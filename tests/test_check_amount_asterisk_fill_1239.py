@@ -155,16 +155,11 @@ def test_a_negative_amount_keeps_its_minus_sign_first():
 
 def _feature_off_template():
     """check_pdf.html as it was before #1239: the amount filter without the
-    asterisks and no asterisk style block. Rendering it is the feature's
-    code path taken out."""
+    asterisks. Rendering it is the feature's code path taken out (where a
+    long payee is cut follows the amount box, tests/test_check_payee_cut.py,
+    and with the box off the box is today's)."""
     src = (pdf_service.TEMPLATE_DIR / "check_pdf.html").read_text(encoding="utf-8")
-    src, n = re.subn(
-        r"\{%- if asterisk_fill and position == 'top' %\}.*?\{%- endif %\}\n",
-        "",
-        src,
-        flags=re.S,
-    )
-    assert n == 1
+    assert "asterisk_fill and" not in src
     src, n = re.subn(
         r"check_amount\(no_dollar_sign, asterisk_fill\)",
         "check_amount(no_dollar_sign)",
@@ -210,16 +205,10 @@ def test_on_the_amount_box_alone_takes_the_asterisks(stock, position, no_sign):
     plain, filled = _BOXES[(no_sign, False)], _BOXES[(no_sign, True)]
     assert _box(filled) in on and _box(plain) not in on
     assert _WORDS in on
-    # the one change on the face is the amount box (and, with the check on
-    # top, the payee's longest length); the stubs and vouchers keep "$"
+    # the one change on the face is the amount box (a payee this short is
+    # not cut either way); the stubs and vouchers keep "$"
     expected = off.replace(_box(plain), _box(filled))
-    if position == "top":
-        assert on.count(".check-top .pay-to-line { max-width: 5in; }") == 1
-        on = re.sub(
-            r"\n<style>\n    /\* The amount's asterisks.*?</style>", "", on, flags=re.S
-        )
-    else:
-        assert "max-width: 5in" not in on
+    assert "pay-to-line payee-cut" not in on
     assert on == expected
     assert on.count("$1,234.56") == off.count("$1,234.56") - (0 if no_sign else 1)
 
@@ -389,8 +378,9 @@ def test_the_figures_keep_their_right_edge_and_nothing_else_moves():
 # where the payee's line ends, in points from the sheet's left edge: the
 # 0.5 in page margin and the body's 8 px, then at the bottom the face's
 # 0.25 in padding and the line's 4 in minimum; on top the line starts at
-# 0.75 in, its minimum is 4.6 in, and a long name is cut at 5.2 in (5 in
-# with the asterisks)
+# 0.75 in and its minimum is 4.6 in. A long name is cut short of the amount
+# box (tests/test_check_payee_cut.py): on top before "$**1,234.56", after
+# 50 letters, 5 in
 _FACE_LEFT = 0.5 + 1 / 12
 _PAYEE_LINE_END = {
     "bottom": (_FACE_LEFT + 0.25 + 4.0) * 72,
@@ -410,8 +400,7 @@ def test_the_filled_amount_clears_the_payee_line():
             word = _amount(words, check_amount_figures(Decimal(amount), False, True))
             box_left = word[1] - _BOX_LEFT_PAD * 0.75
             assert box_left > _PAYEE_LINE_END[position], (case, word, box_left)
-    # on top, the payee's line is cut at its longest; with the asterisks it
-    # is cut 0.2 in sooner, so it still ends short of "$**1,234.56"
+    # on top, a long payee's line is cut short of "$**1,234.56"
     payee = "Northern Lakes Regional Mechanical Contracting Services Cooperative"
     checks = [_check(payee=payee)]
     words = _face_words(_settings(False, True, check_position="top"), checks)
@@ -419,4 +408,6 @@ def test_the_filled_amount_clears_the_payee_line():
     box_left = word[1] - _BOX_LEFT_PAD * 0.75
     assert box_left > _TOP_PAYEE_LONGEST_END, ("long payee, check top", word)
     html = render_checks_html(checks, _settings(False, True, check_position="top"))
-    assert ".check-top .pay-to-line { max-width: 5in; }" in html, "long payee"
+    assert '<span class="pay-to-line payee-cut" style="max-width: 5.0716in;">' in (
+        html
+    ), "long payee"

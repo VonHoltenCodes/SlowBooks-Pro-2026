@@ -679,7 +679,9 @@ jobs:
           # test_browser_register_sub_account_paths.py, one module without playwright.
           # 478 with the check amount's asterisks (#1239): two WeasyPrint tests in
           # test_check_amount_asterisk_fill_1239.py that loop over their PDF cases.
-          MAX_SKIPS: "478"
+          # 479 with the payee cut before the amount box in every position: one
+          # WeasyPrint test in test_check_payee_cut.py that loops over its PDF cases.
+          MAX_SKIPS: "479"
         run: |
           total=0
           for f in shards/*/skips.txt; do

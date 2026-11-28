@@ -38,7 +38,19 @@
     .check-company-addr { font-size: 8pt; color: #444; margin-bottom: 16px; }
     .pay-to { margin-top: 0.5in; }
     .pay-to-label { font-size: 8pt; color: #666; }
+    /* The payee is one line, as the stock's own line is: a name longer than
+       the room before the amount box is cut there with an ellipsis, and
+       never runs under the amount or off the sheet. Such a check's line
+       carries its room as its own max-width (check_payee_style() in
+       pdf_service), worked out from where its amount box starts, so the one
+       rule holds in either position, with or without the dollar sign and
+       the asterisks, for any amount. A name that fits carries neither, and
+       prints exactly where it always has. The cut line is aligned by its
+       top: clipped, a line's baseline would be its bottom edge, and at the
+       bottom the amount in words under it would move down; its top is
+       where it already sits, as the tallest thing on its line. */
     .pay-to-line { font-size: 12pt; font-weight: bold; border-bottom: 1px solid #000; padding-bottom: 2px; display: inline-block; min-width: 4in; }
+    .pay-to-line.payee-cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
     .amount-box { position: absolute; top: 1in; right: 0.25in; border: 2px solid #000; padding: 4px 12px; font-size: 14pt; font-weight: bold; }
     .amount-words { margin-top: 8px; font-size: 9pt; border-bottom: 1px solid #000; padding-bottom: 2px; }
     .memo-line { position: absolute; bottom: 0.5in; left: 0.25in; font-size: 8pt; }
@@ -104,9 +116,11 @@
     .check-top .check-date { top: 0.57in; right: 0.4in; text-align: right; }
     .check-top .pay-to { position: absolute; top: 1.07in; left: 0; margin: 0; }
     .check-top .pay-to-label { position: absolute; top: 0; left: 0.05in; width: 0.6in; font-size: 6.5pt; line-height: 1.1; }
-    /* The payee is one line, as the stock's own line is: a name longer than
-       the room before the amount is cut there with an ellipsis, and never
-       runs under the amount or off the sheet. */
+    /* The payee is one line on top for every name, as it always was: a
+       name that fits never wraps inside the line's shrink-to-fit width. A
+       long one is cut before the amount box as at the bottom (the
+       .pay-to-line rule above); its own max-width takes the place of the
+       5.2 in here. */
     .check-top .pay-to-line { position: absolute; top: 0; left: 0.75in; min-width: 4.6in; max-width: 5.2in; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .check-top .amount-box { top: 1.01in; right: 0.1in; font-size: 12pt; }
     .check-top .amount-words { position: absolute; top: 1.4in; left: 0.1in; right: 1.1in; margin: 0; }
@@ -124,16 +138,6 @@
     .voucher-table td { padding: 2px 6px; }
     .voucher-table td.r { text-align: right; }
     .voucher-foot { position: absolute; bottom: 0.45in; left: 0.25in; right: 0.25in; display: flex; justify-content: space-between; font-weight: bold; }
-</style>
-{%- endif %}
-{%- if asterisk_fill and position == 'top' %}
-<style>
-    /* The amount's asterisks (#1239) widen the right-aligned amount box to
-       the left by two figures (0.2 in at 12 pt), so a payee long enough to
-       be cut is cut that much sooner and still ends 0.09 in short of
-       "$**1,234.56". Shorter payees and the check at the bottom, which has
-       the room, are unchanged. */
-    .check-top .pay-to-line { max-width: 5in; }
 </style>
 {%- endif %}
 {%- if blank %}
@@ -198,7 +202,7 @@
             <div class="check-date"><span class="check-date-label">DATE</span> {{ field('date', check.date | fdate) }}</div>
             <div class="pay-to">
                 <span class="pay-to-label">PAY TO THE ORDER OF</span>
-                <span class="pay-to-line">{{ field('payee', check.payee) }}</span>
+                <span class="pay-to-line{% if check.payee_style %} payee-cut" style="{{ check.payee_style }}{% endif %}">{{ field('payee', check.payee) }}</span>
             </div>
             <div class="amount-box">{{ field('amount', check.amount | check_amount(no_dollar_sign, asterisk_fill)) }}</div>
             <div class="amount-words">{{ field('amount_words', check.amount_words ~ ' ******') }}</div>
@@ -312,7 +316,7 @@
             </div>
             <div class="pay-to">
                 <span class="pay-to-label">PAY TO THE ORDER OF</span><br>
-                <span class="pay-to-line">{{ field('payee', check.payee) }}</span>
+                <span class="pay-to-line{% if check.payee_style %} payee-cut" style="{{ check.payee_style }}{% endif %}">{{ field('payee', check.payee) }}</span>
             </div>
             <div class="amount-box">{{ field('amount', check.amount | check_amount(no_dollar_sign, asterisk_fill)) }}</div>
             <div class="amount-words">{{ field('amount_words', check.amount_words ~ ' ******') }}</div>
