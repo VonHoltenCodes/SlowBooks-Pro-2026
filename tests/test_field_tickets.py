@@ -767,6 +767,97 @@ def test_a_line_added_by_hand_is_not_read_as_a_ticket_line(con, seed_customer):
     assert "Dumpster" not in note
 
 
+TRIP = {
+    "line_type": "other",
+    "description": "Trip charge",
+    "quantity": 1,
+    "cost_rate": 0,
+    "bill_rate": 95,
+}
+
+
+def _put_lines(con, co, lines, **extra):
+    r = con.put(f"/api/change-orders/{co['id']}", json={"lines": lines, **extra})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_a_ticket_line_with_spaces_round_its_name_keeps_its_note(con, seed_customer):
+    """The ticket keeps a line's description as typed; saving from the
+    Change orders tab trims every line's. The trimmed line is still the
+    ticket's line and still misses the bill, so the note stays."""
+    job = _job(con, seed_customer.id, job_number="2606")
+    t = _signed(con, job["id"], [{**LABOR}, {**TRIP, "description": "Trip charge "}])
+    made = _make_co(con, [t["id"]])
+    [warning] = made["warnings"]
+    pco = made["change_order"]
+    assert pco["ticket_bill_notes"] == [warning]
+    # the lines as the Change orders tab sends them: descriptions trimmed
+    lines = [_line_in(ln, description=ln["description"].strip()) for ln in pco["lines"]]
+    saved = _put_lines(con, pco, lines, title="Extra trip")
+    [note] = saved["ticket_bill_notes"]
+    assert "sells for 600.00 but the tickets bill 695.00" in note
+    assert "2606-TM-001: Trip charge has no cost to mark up" in note
+    assert note.startswith(f"{pco['number']} sells")
+
+
+def test_the_note_pairs_lines_by_name_not_by_place(con, seed_customer):
+    """A ticket line is found on the change order by its name and quantity,
+    wherever it sits: lines reordered, removed, or with a line added by hand
+    ahead of them do not borrow another ticket line's bill."""
+    job = _job(con, seed_customer.id, job_number="2607")
+    t = _signed(con, job["id"], [{**LABOR}, {**TRIP}])
+    made = _make_co(con, [t["id"]])
+    [warning] = made["warnings"]
+    pco = made["change_order"]
+    foreman, trip = pco["lines"]
+    assert trip["description"] == "2607-TM-001: Trip charge"
+
+    # reordered: the same note
+    saved = _put_lines(con, pco, [_line_in(trip), _line_in(foreman)])
+    assert saved["ticket_bill_notes"] == [warning]
+
+    # the Foreman line removed: Trip charge is compared with its own 95.00
+    saved = _put_lines(con, pco, [_line_in(trip)])
+    [note] = saved["ticket_bill_notes"]
+    assert note.startswith(
+        f"{pco['number']} sells for 0.00 but the tickets bill 95.00."
+    )
+    assert "Trip charge has no cost to mark up" in note
+    assert "Foreman" not in note
+
+    # a line typed in by hand first: the ticket lines still pair with their own
+    extra = {"description": "Dumpster", "cost_type": "other", "quantity": 1}
+    saved = _put_lines(
+        con,
+        pco,
+        [{**extra, "unit_cost": 300}, _line_in(foreman), _line_in(trip)],
+    )
+    [note] = saved["ticket_bill_notes"]
+    assert note.startswith(
+        f"The billed lines on {pco['number']} sell for 600.00 but the tickets "
+        "bill 695.00."
+    )
+    assert "2607-TM-001: Trip charge has no cost to mark up" in note
+    assert "Dumpster" not in note and "Foreman" not in note
+
+
+def test_a_ticket_line_given_another_quantity_is_read_as_retyped(con, seed_customer):
+    """A ticket line whose quantity was changed on the change order is no
+    longer the ticket's line: it is not compared with the ticket's bill."""
+    job = _job(con, seed_customer.id, job_number="2608")
+    t = _signed(con, job["id"], [{**LABOR}, {**TRIP}])
+    pco = _make_co(con, [t["id"]])["change_order"]
+    foreman, trip = pco["lines"]
+    saved = _put_lines(con, pco, [_line_in(foreman, quantity=9), _line_in(trip)])
+    [note] = saved["ticket_bill_notes"]
+    assert note.startswith(
+        f"The billed lines on {pco['number']} sell for 0.00 but the tickets "
+        "bill 95.00."
+    )
+    assert "Foreman" not in note
+
+
 def test_markup_for_bill_lands_on_the_cent():
     from app.services.change_orders import line_sell
     from app.services.field_tickets import markup_for_bill

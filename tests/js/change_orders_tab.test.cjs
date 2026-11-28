@@ -179,3 +179,16 @@ test('a change order with nothing to say about the tickets shows no note', () =>
     assert.ok(!page.coFormHtml(null).includes('co-bill-notes'));
     assert.ok(!page.coLogHtml([{ ...co, cost_total: 0, markup_total: 0, sell_total: 0 }]).includes('tickets\' bill'));
 });
+
+test('a line name with markup in the bill note is shown as text', () => {
+    const ctx = jobsContext(true);
+    ctx.escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    const page = ctx.JobsPage;
+    page.coLineRowHtml = () => '';
+    const note = '2604-PCO-001 sells for 0.00 but the tickets bill 95.00. '
+        + '2604-TM-001: <img src=x onerror=alert(1)> has no cost to mark up. Settle the difference with the owner.';
+    const html = page.coFormHtml({ id: 9, number: '2604-PCO-001', kind: 'pco', status: 'draft', funding: 'contract', lines: [], ticket_bill_notes: [note] });
+    assert.ok(!html.includes('<img src=x'));
+    assert.ok(html.includes('2604-TM-001: &lt;img src=x onerror=alert(1)&gt; has no cost to mark up'));
+});

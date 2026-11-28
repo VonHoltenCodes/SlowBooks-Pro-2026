@@ -439,17 +439,21 @@ def ticket_line_pairs(tickets, co_lines) -> list:
     """(ticket line, change order line) for each change order line that is
     still a ticket line as _co_lines made it: the same "<ticket>: <line>"
     description and quantity, each ticket line used once. In the change
-    order's line order; a line added or retyped by hand pairs with none."""
+    order's line order; a line added or retyped by hand pairs with none.
+    Descriptions compare without leading and trailing spaces: the ticket
+    keeps a line's description as typed, and saving from the Change orders
+    tab trims every line's."""
     free = [
-        (f"{t.number}: {ln.description or ln.line_type}", ln)
+        (f"{t.number}: {ln.description or ln.line_type}".strip(), ln)
         for t in tickets
         for ln in t.lines
         if _d(ln.quantity) != 0
     ]
     pairs = []
     for cl in co_lines:
+        have = (cl.description or "").strip()
         for i, (want, ln) in enumerate(free):
-            if cl.description == want and _d(cl.quantity) == _d(ln.quantity):
+            if have == want and _d(cl.quantity) == _d(ln.quantity):
                 pairs.append((ln, cl))
                 del free[i]
                 break
