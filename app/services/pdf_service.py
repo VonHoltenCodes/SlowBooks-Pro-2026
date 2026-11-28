@@ -6,6 +6,7 @@ import calendar
 import re
 import unicodedata
 from contextvars import ContextVar
+from decimal import ROUND_FLOOR, Decimal
 from pathlib import Path
 from typing import NamedTuple
 
@@ -1932,6 +1933,215 @@ def check_field_layout_css(company_settings: dict) -> tuple:
     return "\n".join(rules), wrapped
 
 
+# The check at the bottom, for check_payee_style(). Across the face, in
+# inches: the face is letter's 8.5 in less the page's two 0.5 in margins and
+# the body's 8 px each side, with 0.25 in of padding each side; the payee's
+# line starts at that padding and is at least 4 in long; the amount box is
+# right-aligned 0.25 in in from the face's right edge, its figures 14 pt,
+# with 12 px of padding and a 2 px border each side (check_pdf.html).
+_CHECK_FACE_WIDTH_IN = Decimal("7.5") - Decimal(16) / 96
+_CHECK_FACE_PADDING_IN = Decimal("0.25")
+_CHECK_PAYEE_MIN_WIDTH_IN = Decimal(4)
+_CHECK_AMOUNT_INSET_IN = Decimal("0.25")
+_CHECK_AMOUNT_SIZE_PT = Decimal(14)
+_CHECK_AMOUNT_BOX_CHROME_IN = Decimal(28) / 96
+_CHECK_PAYEE_SIZE_PT = Decimal(12)
+# the face's fonts are monospaced, 0.6 em a letter (Courier New, Courier,
+# Liberation Mono; DejaVu Sans Mono's 0.602 em is inside the clearance)
+_CHECK_FACE_ADVANCE_EM = Decimal("0.6")
+# what is left clear between the payee's last letter and the amount box's
+# border: small, so that a name that already cleared the box keeps every
+# letter (the letters are 0.1 in apart at 12 pt)
+_CHECK_PAYEE_CLEARANCE_IN = Decimal("0.02")
+# Down the face, in points, as WeasyPrint lays it out: the amount box's
+# border runs 24.86 pt down from its top edge, whatever the size of its
+# figures (a per-field size sets them in a span that takes no line height).
+# The payee's baseline sits 15.36 pt below the box's top edge with no
+# address line under the company's name, 27.6 pt with one and 36.48 pt with
+# two, at any payee size up to 12 pt (a larger one moves it down). The
+# lowest a name's letters reach above the baseline is a lowercase letter's
+# height, a little over 0.5 em. Only a name whose letters reach at least a
+# point into the box's height, and are at least a point below its top,
+# prints over the box: with two address lines the name is clear of it.
+_CHECK_AMOUNT_BOX_HEIGHT_PT = Decimal("24.86")
+_CHECK_PAYEE_BASELINE_PT = (Decimal("15.36"), Decimal("27.6"), Decimal("36.48"))
+_CHECK_PAYEE_LOW_TOP_EM = Decimal("0.5")
+_CHECK_PAYEE_OVERLAP_PT = Decimal(1)
+# A cut line clips to its own height, the 12 pt line's: a payee set larger
+# than that would lose the tops and bottoms of its letters, so it is not cut
+_CHECK_PAYEE_CUT_MAX_PT = Decimal(12)
+# the company's name (11 pt) and each address line (8 pt) above the payee
+# must surely take one line each for the face to know where the payee is;
+# a logo on blank stock takes 1.25 in of their width
+_CHECK_COMPANY_NAME_PT = Decimal(11)
+_CHECK_COMPANY_ADDRESS_PT = Decimal(8)
+_CHECK_LOGO_MARGIN_IN = Decimal("1.25")
+_CHECK_LINE_SPARE_IN = Decimal("0.1")
+
+
+# The characters the face's own font draws, each 0.6 em wide: the ones
+# Courier New and Liberation Mono both have (Latin, the Greek and Cyrillic
+# alphabets, and the punctuation a name is typed with). Any other character
+# is drawn from whatever font the system falls back to, at a width the face
+# cannot know: a circled digit (U+2460 on) prints about 1 em wide.
+_CHECK_FACE_CHARACTERS = (
+    (0x0020, 0x007E),
+    (0x00A0, 0x017F),
+    (0x0384, 0x03CE),
+    (0x0400, 0x045F),
+    (0x2013, 0x2014),
+    (0x2018, 0x2019),
+    (0x201C, 0x201D),
+    (0x2022, 0x2022),
+    (0x2026, 0x2026),
+    (0x20AC, 0x20AC),
+    (0x2122, 0x2122),
+)
+
+
+def _check_payee_letters(payee: str):
+    """How many letter widths the payee's name takes in the face's
+    monospaced font, a combining mark none; None when the name holds a
+    character the face's font does not draw, whose width is not known."""
+    letters = 0
+    for ch in payee:
+        if unicodedata.combining(ch):
+            continue
+        code = ord(ch)
+        if unicodedata.category(ch) == "Cn" or not any(
+            first <= code <= last for first, last in _CHECK_FACE_CHARACTERS
+        ):
+            return None
+        letters += 1
+    return letters
+
+
+def _check_company_address_lines(company: dict, logo: bool):
+    """How many address lines the face prints under the company's name (0,
+    1 or 2), as check_pdf.html prints them; None when the face cannot be
+    sure where the payee's line then sits: the name or a line may take two
+    lines, or holds a character the face's font does not draw."""
+
+    def text(key):
+        # as the template prints it: a missing value is "", None is "None"
+        return str(company[key]) if key in company else ""
+
+    def one_line(value, size_pt):
+        letters = _check_payee_letters(value)
+        if letters is None or not value.strip():
+            return False
+        room = _CHECK_FACE_WIDTH_IN - 2 * _CHECK_FACE_PADDING_IN - _CHECK_LINE_SPARE_IN
+        if logo:
+            room -= _CHECK_LOGO_MARGIN_IN
+        return letters * _CHECK_FACE_ADVANCE_EM * size_pt / 72 <= room
+
+    if not one_line(text("company_name") or "Company", _CHECK_COMPANY_NAME_PT):
+        return None
+    lines = []
+    if company.get("company_address1"):
+        lines.append(text("company_address1"))
+    if company.get("company_city"):
+        lines.append(
+            f"{text('company_city')}, {text('company_state')} {text('company_zip')}"
+        )
+    if not all(one_line(line, _CHECK_COMPANY_ADDRESS_PT) for line in lines):
+        return None
+    return len(lines)
+
+
+def _check_payee_meets_the_box(layout: dict, company: dict, logo: bool) -> bool:
+    """Whether a long payee's letters, with the check at the bottom, would
+    surely print over the amount box: its line shares the box's height. Not
+    when an address line or two under the company's name puts it below the
+    box, or the per-field layout's offsets move it clear, or the face cannot
+    be sure (see _check_company_address_lines), or the payee is set larger
+    than a cut line holds whole."""
+    payee_attrs = layout.get("payee") or {}
+    amount = layout.get("amount") or {}
+    size = Decimal(str(payee_attrs.get("size", _CHECK_PAYEE_SIZE_PT)))
+    if size > _CHECK_PAYEE_CUT_MAX_PT:
+        return False
+    lines = _check_company_address_lines(company, logo)
+    if lines is None:
+        return False
+    # the per-field layout's offsets move the payee and the box down
+    baseline = (
+        _CHECK_PAYEE_BASELINE_PT[lines]
+        + Decimal(str(payee_attrs.get("y", 0))) * 72
+        - Decimal(str(amount.get("y", 0))) * 72
+    )
+    top = baseline - _CHECK_PAYEE_LOW_TOP_EM * size
+    return (
+        top <= _CHECK_AMOUNT_BOX_HEIGHT_PT - _CHECK_PAYEE_OVERLAP_PT
+        and baseline >= _CHECK_PAYEE_OVERLAP_PT
+    )
+
+
+def check_payee_style(
+    position: str,
+    amount_text: str,
+    layout: dict,
+    payee: str,
+    company: dict,
+    logo: bool = False,
+) -> str:
+    """The payee line's inline style on the check face: "" for a line that
+    prints exactly as it always has; for a long name that would print over
+    the amount box, the widest the line may run, a clearance short of the
+    box's left edge. check_pdf.html cuts such a line there with an ellipsis
+    (.payee-cut).
+
+    Only the check at the bottom, and only where the payee's line shares
+    the amount box's height (_check_payee_meets_the_box): a name the box
+    is not beside prints whole, as it always has. With the check on top
+    every line prints as it always has (cut at its own longest, 5.2 in).
+
+    The amount box is right-aligned, so its left edge follows from the
+    figures it holds (the dollar sign and the asterisks included), their
+    size and the per-field layout's offsets (#749). The room is rounded
+    down to 0.0001 in; a room narrower than the line's own minimum width
+    takes the minimum down with it. A name within a letter of the room is
+    cut by the same rule, so a name the estimate misjudges by a letter is
+    still cut rather than printed over the box. A name with a character the
+    face's font does not draw (a wide East Asian one, a symbol from a
+    fallback font) always carries the room, so the line itself stops short
+    of the box whatever its letters measure; such a name that fits prints
+    where it would have."""
+    payee = payee or ""
+    if position == "top" or not any(ch.isalnum() for ch in payee):
+        return ""
+    if not _check_payee_meets_the_box(layout, company, logo):
+        return ""
+    amount = layout.get("amount") or {}
+    payee_attrs = layout.get("payee") or {}
+    size_pt = Decimal(str(amount.get("size", _CHECK_AMOUNT_SIZE_PT)))
+    figures = Decimal(len(amount_text)) * _CHECK_FACE_ADVANCE_EM * size_pt / 72
+    box_left = (
+        _CHECK_FACE_WIDTH_IN
+        - _CHECK_AMOUNT_INSET_IN
+        - _CHECK_AMOUNT_BOX_CHROME_IN
+        - figures
+        + Decimal(str(amount.get("x", 0)))
+    )
+    room = (
+        box_left
+        - _CHECK_FACE_PADDING_IN
+        - Decimal(str(payee_attrs.get("x", 0)))
+        - _CHECK_PAYEE_CLEARANCE_IN
+    )
+    room = max(room, Decimal(0)).quantize(Decimal("0.0001"), rounding=ROUND_FLOOR)
+    payee_size = Decimal(str(payee_attrs.get("size", _CHECK_PAYEE_SIZE_PT)))
+    letter = _CHECK_FACE_ADVANCE_EM * payee_size / 72
+    letters = _check_payee_letters(payee)
+    if letters is not None and (letters + 1) * letter <= room:
+        return ""
+    width = f"{room.normalize():f}in"
+    style = f"max-width: {width};"
+    if room < _CHECK_PAYEE_MIN_WIDTH_IN:
+        style += f" min-width: {width};"
+    return style
+
+
 def _blank_stock_fields(check_data: dict, micr_amount: bool) -> None:
     """The bank's lines and the MICR line of one check on blank stock, from
     its `bank_details`; a check without routing and account numbers prints
@@ -1986,14 +2196,37 @@ def render_checks_html(checks: list, company_settings: dict, options=None) -> st
             _blank_stock_fields(check_data, blank["micr_amount"])
         extra = {"blank": True, "logo": _company_logo_data_uri(company_settings)}
     field_css, field_wrap = check_field_layout_css(company_settings)
+    position = check_position(company_settings)
+    no_dollar_sign = check_amount_no_dollar_sign(company_settings)
+    asterisk_fill = check_amount_asterisk_fill(company_settings)
+    from app.services.settings_service import check_field_layout
+
+    layout = check_field_layout(company_settings.get("check_field_layout"))
+    logo = bool(extra.get("logo"))
+    # where each check's payee line is cut, if it is: short of its amount box
+    payee_styles = [
+        check_payee_style(
+            position,
+            check_amount_figures(
+                check_data.get("amount", 0), no_dollar_sign, asterisk_fill
+            ),
+            layout,
+            str(check_data.get("payee") or ""),
+            company_settings,
+            logo,
+        )
+        for check_data in checks
+    ]
     return template.render(
         checks=checks,
         company=company_settings,
-        position=check_position(company_settings),
+        position=position,
+        payee_styles=payee_styles,
+        payee_cut=any(payee_styles),
         field_css=field_css,
         field_wrap=field_wrap,
-        no_dollar_sign=check_amount_no_dollar_sign(company_settings),
-        asterisk_fill=check_amount_asterisk_fill(company_settings),
+        no_dollar_sign=no_dollar_sign,
+        asterisk_fill=asterisk_fill,
         **opts,
         **extra,
     )

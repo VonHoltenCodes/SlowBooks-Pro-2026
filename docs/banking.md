@@ -372,10 +372,19 @@ upgrade, whichever stock is chosen; turn them on to suit your stock. The
 figures stay right-aligned, so the last figure ends where it always has and
 the asterisks take room to its left; with the check on top, a payee's name
 long enough to be cut before the amount is cut 0.2 in sooner to leave them
-that room. Either box applies to the check at the bottom and on top, to
-plain, pre-printed and blank stock, to every print path and to the test
-check, saved or not. The amount in words, the stubs, the vouchers and the
-MICR line print as they always have. The API keeps them as
+that room. With the check at the bottom and no address line under the
+company's name, or one, the payee's line sits beside the amount box, and a
+name long enough to reach it is cut with "…" just short of the box,
+whatever the amount and either box; with both address lines the line is
+below the box and a long name prints whole. A check prints as it did
+before where the app cannot be sure the line is beside the box: a payee set
+larger than 12 pt or moved part of the way off the box in the layout, or a
+company name or address line that might wrap or has letters the check's
+font does not have. Either box applies to the check
+at the bottom and on top, to plain, pre-printed and blank stock, to every
+print path and to the test check, saved or not. The amount in words, the
+stubs, the vouchers and the MICR line print as they always have. The API
+keeps them as
 `check_amount_no_dollar_sign` and `check_amount_asterisk_fill`, `"true"` or
 `"false"` on `PUT /api/settings`.
 
