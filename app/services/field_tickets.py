@@ -435,17 +435,42 @@ def _co_lines(tickets, at_bill: bool = False) -> list:
     return out
 
 
-def _bill_mismatch_warnings(pco: ChangeOrder, tickets) -> list[str]:
-    """A sentence when the PCO does not sell for what the tickets bill, naming
-    each line that misses and why. Only lines with a bill rate are compared;
-    one with none (a ticket saved before T&M tickets had them) has no signed
-    figure to match. The PCO's lines are in the order _co_lines made them."""
-    ticket_lines = [ln for t in tickets for ln in t.lines if _d(ln.quantity) != 0]
+def ticket_line_pairs(tickets, co_lines) -> list:
+    """(ticket line, change order line) for each change order line that is
+    still a ticket line as _co_lines made it: the same "<ticket>: <line>"
+    description and quantity, each ticket line used once. In the change
+    order's line order; a line added or retyped by hand pairs with none."""
+    free = [
+        (f"{t.number}: {ln.description or ln.line_type}", ln)
+        for t in tickets
+        for ln in t.lines
+        if _d(ln.quantity) != 0
+    ]
+    pairs = []
+    for cl in co_lines:
+        for i, (want, ln) in enumerate(free):
+            if cl.description == want and _d(cl.quantity) == _d(ln.quantity):
+                pairs.append((ln, cl))
+                del free[i]
+                break
+    return pairs
+
+
+def _bill_mismatch_warnings(co: ChangeOrder, tickets) -> list[str]:
+    """A sentence when a change order made from T&M tickets does not sell for
+    what the tickets bill, naming each line that misses and why. Only lines
+    with a bill rate are compared; one with none (a ticket saved before T&M
+    tickets had them) has no signed figure to match. Said once after Make
+    change order and again, from the same stored lines, on the change order
+    itself (ticket_bill_notes)."""
+    from app.services.change_orders import line_sell
+
+    pairs = ticket_line_pairs(tickets, co.lines)
     sell = billed = _ZERO
     reasons = []
     no_cost = False
-    skipped = False
-    for tl, cl in zip(ticket_lines, pco.lines):
+    skipped = len(pairs) < len(co.lines)
+    for tl, cl in pairs:
         bill = line_bill(tl)
         if bill is None:
             skipped = True
@@ -456,13 +481,22 @@ def _bill_mismatch_warnings(pco: ChangeOrder, tickets) -> list[str]:
         if line_sell_amount == bill:
             continue
         name = cl.description
-        if line_cost(tl) <= 0:
+        cost = _q(cl.amount)
+        reach = markup_for_bill(cost, bill)
+        if cost <= 0:
             no_cost = True
             reasons.append(f"{name} has no cost to mark up")
         elif _d(cl.markup_pct) >= _MARKUP_MAX and line_sell_amount < bill:
             reasons.append(
                 f"{name} bills more than 11 times its cost, past the "
                 f"{_MARKUP_MAX}% a line's Markup % holds"
+            )
+        elif reach is not None and line_sell(cost, reach, "pco") == bill:
+            # only after the line was edited: a markup does reach the bill
+            reasons.append(
+                f"{name} sells for {line_sell_amount:,.2f}, not the ticket's "
+                f"{bill:,.2f}; a Markup % of {reach.normalize():f} sells it "
+                "at the bill"
             )
         else:
             reasons.append(
@@ -471,9 +505,7 @@ def _bill_mismatch_warnings(pco: ChangeOrder, tickets) -> list[str]:
             )
     if not reasons:
         return []
-    what = (
-        f"The billed lines on {pco.number} sell" if skipped else f"{pco.number} sells"
-    )
+    what = f"The billed lines on {co.number} sell" if skipped else f"{co.number} sells"
     todo = (
         "Give a line with no cost a unit cost on the Change orders tab, "
         "or settle the difference with the owner."
@@ -484,6 +516,32 @@ def _bill_mismatch_warnings(pco: ChangeOrder, tickets) -> list[str]:
         f"{what} for {sell:,.2f} but the tickets bill {billed:,.2f}. "
         f"{'; '.join(reasons)}. {todo}"
     ]
+
+
+def ticket_bill_notes(db: Session, co: ChangeOrder) -> list[str]:
+    """The Make change order warning, read again from what is stored: the T&M
+    tickets whose change order chain ends at `co` (priced on it, on a PCO
+    revised into it, or on a PCO promoted into it) against its lines now.
+    Empty for a change order no ticket was priced on, and once every
+    billed line sells at its ticket's bill amount."""
+    if co.kind not in ("pco", "owner") or co.id is None or not co.lines:
+        return []
+    rows = (
+        db.query(FieldTicket)
+        .filter(
+            FieldTicket.job_id == co.job_id,
+            FieldTicket.kind == "tm",
+            FieldTicket.change_order_id.isnot(None),
+        )
+        .order_by(FieldTicket.id)
+        .all()
+    )
+    tickets = [
+        t for t in rows if (end := chain_end(db, t.change_order)) and end.id == co.id
+    ]
+    if not tickets:
+        return []
+    return _bill_mismatch_warnings(co, tickets)
 
 
 def make_change_order(db: Session, ticket_ids: list[int]) -> dict:

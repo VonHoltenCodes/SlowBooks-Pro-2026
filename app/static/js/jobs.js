@@ -1122,7 +1122,7 @@ const JobsPage = {
             <td>${co.kind === 'pco' && (co.status === 'draft' || co.status === 'pending') ? `<input type="checkbox" class="co-pick" value="${co.id}" aria-label="Select ${escapeHtml(co.number)} to roll up"> ` : ''}${escapeHtml(co.number)}${co.revision > 1 ? ` <span style="color:var(--text-muted)">rev ${co.revision}</span>` : ''}</td>
             <td>${escapeHtml(JobsPage.CO_KINDS[co.kind] || co.kind)}</td>
             <td><span class="badge">${escapeHtml(JobsPage.CO_STATUS_LABELS[co.status] || co.status)}</span></td>
-            <td>${escapeHtml(co.title || '')}</td>
+            <td>${escapeHtml(co.title || '')}${(co.ticket_bill_notes || []).length ? ` <span class="co-bill-flag" style="color:var(--text-muted)">· not at the tickets' bill</span>` : ''}</td>
             <td>${escapeHtml(JobsPage.CO_FUNDING[co.funding] || co.funding)}${co.funding !== 'contract' && co.apply_markup ? ' <span style="color:var(--text-muted)">+ markup</span>' : ''}</td>
             <td class="amount">${m(co.cost_total)}</td>
             <td class="amount">${m(co.markup_total)}</td>
@@ -1183,7 +1183,7 @@ const JobsPage = {
         const commitOpts = ['<option value="">— commitment —</option>'].concat((JobsPage._coCommitments || []).map(c =>
             `<option value="${c.id}" ${String(co.commitment_id) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.number)} · ${escapeHtml(c.vendor_name || '')}</option>`)).join('');
         const lineRows = (co.lines || []).map((l, i) => JobsPage.coLineRowHtml(l, i)).join('');
-        return `<form id="co-form" data-write onsubmit="JobsPage.coSave(event, ${co.id || 'null'})">
+        return `${JobsPage.coBillNotesHtml(co)}<form id="co-form" data-write onsubmit="JobsPage.coSave(event, ${co.id || 'null'})">
             <h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 6px 0">${co.id ? `Change order ${escapeHtml(co.number || '')}` : 'New change order'}${co.allowance_return ? ` ${hint('This change order returns an allowance\'s unspent amount to the owner: it takes the amount off the contract with no markup. Change its amount, title or date; funding and markup are fixed.', co.id ? `Change order ${co.number || ''}` : 'New change order')}` : ''}</h4>
             <div class="form-grid">
                 <div class="form-group"><label>Title</label><input id="co-title" ${d} maxlength="200" value="${escapeHtml(co.title || '')}"></div>
@@ -1212,6 +1212,20 @@ const JobsPage = {
             </div>`}
         </form>
         ${co.id && typeof activityPanelHtml !== 'undefined' ? activityPanelHtml('change_order', co.id) : ''}`;
+    },
+
+    // A change order priced from signed T&M tickets names each line that
+    // does not sell at its ticket's bill amount, in the words Make change
+    // order's warning used; the server reads them from the stored lines, so
+    // they show after a reload too. Outside the form, which a read-only user
+    // does not see.
+    coBillNotesHtml(co) {
+        const notes = (co && co.ticket_bill_notes) || [];
+        if (!notes.length) return '';
+        return `<div id="co-bill-notes" class="card note--caution" role="status" style="padding:10px 12px;margin:4px 0 8px">
+            <p style="margin:0"><strong>Not at the tickets' bill.</strong></p>
+            ${notes.map(n => `<p style="margin:4px 0 0">${escapeHtml(n)}</p>`).join('')}
+        </div>`;
     },
 
     coLineRowHtml(line, i) {

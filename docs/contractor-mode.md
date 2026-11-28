@@ -1608,7 +1608,14 @@ Two ways out, from the tab (tick the signed tickets first):
   cost sells for 0.01; a cost so large that four decimal places of markup
   miss the cent). A line with no bill rate (a ticket saved before T&M
   tickets had them) is priced at the PCO's or the job's markup and is left
-  out of that check. A sub's ticket is
+  out of that check. The same sentence stays on the change order: its form on
+  the **Change orders** tab shows it above the lines (and the list marks the
+  row "not at the tickets' bill"), read again from the stored lines each
+  time, so it follows the PCO through revision and promotion, reads to a
+  read-only user too, says what Markup % would reach the bill once a line
+  given a cost still misses, and goes away once every billed line sells at
+  its ticket's bill amount. The API's change order carries it as
+  `ticket_bill_notes`. A sub's ticket is
   subcontract cost on the PCO, and also goes, at cost with no markup, on a
   draft **sub change order** on its commitment (one per commitment), so the
   sub's contract rises with the owner's; link it to the owner CO once the PCO

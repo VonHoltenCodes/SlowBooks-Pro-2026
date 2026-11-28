@@ -637,6 +637,136 @@ def test_a_line_with_no_bill_rate_does_not_hide_another_lines_gap(
     assert "Foreman" not in warning
 
 
+def _line_in(ln, **change):
+    keys = ("description", "cost_type", "cost_code_id", "trade_package_id")
+    keys += ("quantity", "unit", "unit_cost", "markup_pct")
+    return {**{k: ln[k] for k in keys}, **change}
+
+
+def test_the_change_order_names_the_line_its_toast_named(con, seed_customer):
+    """The line Make change order's warning names (no cost to mark up) is
+    named again on the change order itself, in the same words, read from the
+    stored lines: on the list and on the change order after a reload, and on
+    the owner change order it is promoted into. Fixing the line clears it."""
+    job = _job(con, seed_customer.id, job_number="2604")
+    con.put(f"/api/jobs/{job['id']}/contract", json={"co_markup_pct": 10})
+    t = _signed(
+        con,
+        job["id"],
+        [
+            {**LABOR},  # 8 h: 400 cost, 600 billed
+            {
+                "line_type": "other",
+                "description": "Trip charge",
+                "quantity": 1,
+                "cost_rate": 0,
+                "bill_rate": 95,
+            },
+        ],
+    )
+    made = _make_co(con, [t["id"]])
+    [warning] = made["warnings"]
+    assert "2604-TM-001: Trip charge has no cost to mark up" in warning
+    pco = made["change_order"]
+    assert pco["ticket_bill_notes"] == [warning]
+    # persistently: the change order read again, and the job's list
+    assert con.get(f"/api/change-orders/{pco['id']}").json()["ticket_bill_notes"] == [
+        warning
+    ]
+    [listed] = con.get(f"/api/change-orders?job_id={job['id']}").json()
+    assert listed["ticket_bill_notes"] == [warning]
+
+    # a revision carries it under its own number; the superseded one does not
+    rev = con.post(f"/api/change-orders/{pco['id']}/revise").json()
+    assert rev["ticket_bill_notes"] == [warning.replace(pco["number"], rev["number"])]
+    old = con.get(f"/api/change-orders/{pco['id']}").json()
+    assert old["ticket_bill_notes"] == []
+
+    # a unit cost with no Markup % of its own takes the job's 10%: the line
+    # still misses, and the note says what markup would reach the bill
+    lines = rev["lines"]
+    r = con.put(
+        f"/api/change-orders/{rev['id']}",
+        json={"lines": [_line_in(lines[0]), _line_in(lines[1], unit_cost=50)]},
+    )
+    assert r.status_code == 200, r.text
+    [note] = r.json()["ticket_bill_notes"]
+    assert "sells for 655.00 but the tickets bill 695.00" in note
+    assert (
+        "2604-TM-001: Trip charge sells for 55.00, not the ticket's 95.00; "
+        "a Markup % of 90 sells it at the bill"
+    ) in note
+    assert "Settle the difference with the owner." in note
+
+    # promoted, the owner change order names it; the PCO no longer does
+    owner = con.post(f"/api/change-orders/{rev['id']}/promote").json()
+    [on_owner] = owner["ticket_bill_notes"]
+    assert on_owner.startswith(f"{owner['number']} sells for 655.00")
+    assert con.get(f"/api/change-orders/{rev['id']}").json()["ticket_bill_notes"] == []
+
+    # the line at the markup that reaches the bill: nothing left to say
+    lines = owner["lines"]
+    r = con.put(
+        f"/api/change-orders/{owner['id']}",
+        json={"lines": [_line_in(lines[0]), _line_in(lines[1], markup_pct=90)]},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["ticket_bill_notes"] == []
+    # still empty once approved (the tickets close)
+    assert _approve(con, owner["id"])["ticket_bill_notes"] == []
+
+
+def test_a_change_order_with_no_ticket_carries_no_bill_note(con, seed_customer):
+    """Typed in by hand, at whatever markup: no ticket, nothing to compare."""
+    job = _job(con, seed_customer.id)
+    r = con.post(
+        "/api/change-orders",
+        json={
+            "job_id": job["id"],
+            "kind": "pco",
+            "funding": "contract",
+            "lines": [{"cost_type": "other", "quantity": 1, "unit_cost": 0}],
+        },
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["ticket_bill_notes"] == []
+
+
+def test_a_line_added_by_hand_is_not_read_as_a_ticket_line(con, seed_customer):
+    """A line added to a ticket's PCO is not compared with any ticket line,
+    and the note's total then reads as the billed lines'."""
+    job = _job(con, seed_customer.id, job_number="2605")
+    con.put(f"/api/jobs/{job['id']}/contract", json={"co_markup_pct": 10})
+    t = _signed(
+        con,
+        job["id"],
+        [
+            {
+                "line_type": "other",
+                "description": "Trip charge",
+                "quantity": 1,
+                "cost_rate": 0,
+                "bill_rate": 95,
+            }
+        ],
+    )
+    pco = _make_co(con, [t["id"]])["change_order"]
+    extra = {"description": "Dumpster", "cost_type": "other", "quantity": 1}
+    r = con.put(
+        f"/api/change-orders/{pco['id']}",
+        json={
+            "lines": [_line_in(pco["lines"][0]), {**extra, "unit_cost": 300}],
+        },
+    )
+    assert r.status_code == 200, r.text
+    [note] = r.json()["ticket_bill_notes"]
+    assert note.startswith(
+        f"The billed lines on {pco['number']} sell for 0.00 but the tickets "
+        "bill 95.00."
+    )
+    assert "Dumpster" not in note
+
+
 def test_markup_for_bill_lands_on_the_cent():
     from app.services.change_orders import line_sell
     from app.services.field_tickets import markup_for_bill

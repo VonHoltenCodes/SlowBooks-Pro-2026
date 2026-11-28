@@ -69,8 +69,11 @@ def _get(db: Session, co_id: int) -> ChangeOrder:
 
 
 def _co_out(db: Session, co: ChangeOrder) -> ChangeOrderOut:
+    from app.services.field_tickets import ticket_bill_notes
+
     recompute(co, co.job)
     out = ChangeOrderOut.model_validate(co)
+    out.ticket_bill_notes = ticket_bill_notes(db, co)
     for line_out, line in zip(out.lines, co.lines):
         line_out.cost_code_label = line.cost_code.label if line.cost_code else None
         line_out.trade_package_name = (

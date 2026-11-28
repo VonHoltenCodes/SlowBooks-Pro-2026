@@ -151,3 +151,31 @@ test('the change-order write actions are registered', () => {
         assert.match(block, new RegExp(`'JobsPage\\.${fn}'`));
     }
 });
+
+test('a change order from field tickets names the line not at the bill, outside the form', () => {
+    const page = jobsContext(true).JobsPage;
+    page.coLineRowHtml = () => '';
+    const note = '2604-PCO-001 sells for 600.00 but the tickets bill 695.00. '
+        + '2604-TM-001: Trip charge has no cost to mark up. Give a line with no cost '
+        + 'a unit cost on the Change orders tab, or settle the difference with the owner.';
+    const co = { id: 9, number: '2604-PCO-001', kind: 'pco', status: 'approved', funding: 'contract', lines: [], ticket_bill_notes: [note] };
+    const html = page.coFormHtml(co);
+    // the server's sentence, word for word, in a status region with words of its own
+    assert.match(html, /id="co-bill-notes"[^>]*role="status"/);
+    assert.match(html, /Not at the tickets' bill\./);
+    assert.ok(html.includes(note));
+    // before the data-write form, which a read-only user does not see
+    assert.ok(html.indexOf('co-bill-notes') < html.indexOf('<form id="co-form"'));
+    assert.ok(!/<div id="co-bill-notes"[^>]*data-write/.test(html));
+    // the list says it too, in words
+    assert.match(page.coLogHtml([{ ...co, cost_total: 400, markup_total: 200, sell_total: 600 }]), /not at the tickets' bill/);
+});
+
+test('a change order with nothing to say about the tickets shows no note', () => {
+    const page = jobsContext(true).JobsPage;
+    page.coLineRowHtml = () => '';
+    const co = { id: 3, number: 'CO-0003', kind: 'owner', status: 'draft', funding: 'contract', lines: [], ticket_bill_notes: [] };
+    assert.ok(!page.coFormHtml(co).includes('co-bill-notes'));
+    assert.ok(!page.coFormHtml(null).includes('co-bill-notes'));
+    assert.ok(!page.coLogHtml([{ ...co, cost_total: 0, markup_total: 0, sell_total: 0 }]).includes('tickets\' bill'));
+});

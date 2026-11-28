@@ -190,5 +190,8 @@ class ChangeOrderOut(BaseModel):
     by_cost_type: dict = {}
     # Approve only: what the approval did that is worth a second look.
     warnings: List[str] = []
+    # A change order priced from signed T&M tickets: the lines that do not
+    # sell at their ticket's bill amount and why, in Make change order's words.
+    ticket_bill_notes: List[str] = []
 
     model_config = {"from_attributes": True}
