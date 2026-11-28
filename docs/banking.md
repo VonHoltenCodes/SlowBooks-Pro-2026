@@ -370,13 +370,17 @@ figures so nothing can be written ahead of them:
 off by default, so a check that prints right today prints the same after an
 upgrade, whichever stock is chosen; turn them on to suit your stock. The
 figures stay right-aligned, so the last figure ends where it always has and
-the asterisks take room to its left. A payee's name too long for its line
-is cut with "…" just short of the amount box, with the check at the bottom
-or on top, whatever the amount and either box; a name that fits prints
-whole. Either box applies to the check at the bottom and on top, to
-plain, pre-printed and blank stock, to every print path and to the test
-check, saved or not. The amount in words, the stubs, the vouchers and the
-MICR line print as they always have. The API keeps them as
+the asterisks take room to its left; with the check on top, a payee's name
+long enough to be cut before the amount is cut 0.2 in sooner to leave them
+that room. With the check at the bottom and no address line under the
+company's name, or one, the payee's line sits beside the amount box, and a
+name long enough to reach it is cut with "…" just short of the box,
+whatever the amount and either box; with both address lines the line is
+below the box and a long name prints whole. Either box applies to the check
+at the bottom and on top, to plain, pre-printed and blank stock, to every
+print path and to the test check, saved or not. The amount in words, the
+stubs, the vouchers and the MICR line print as they always have. The API
+keeps them as
 `check_amount_no_dollar_sign` and `check_amount_asterisk_fill`, `"true"` or
 `"false"` on `PUT /api/settings`.
 
