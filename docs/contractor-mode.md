@@ -1599,7 +1599,9 @@ Two ways out, from the tab (tick the signed tickets first):
   the line's own, so the PCO's **Markup %** does not move these lines; edit a
   line's Markup % to change one. When a line cannot get there it gets the
   markup that comes nearest, and the response's `warnings` names both totals
-  and each line that misses, and the tab shows it: a bill amount on a line
+  and each line that misses, and the tab shows it once, in the message right
+  after **Make change order** (the change order's form does not repeat it
+  afterward, so act on it or note it then): a bill amount on a line
   with no cost ("…-PCO-001 sells for 600.00 but the tickets bill 695.00.
   …-TM-001: Trip charge has no cost to mark up. Give a line with no cost a
   unit cost on the Change orders tab, or settle the difference with the
