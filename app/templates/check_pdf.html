@@ -84,6 +84,25 @@
     .check-page-bottom .memo-line, .check-page-bottom .signature-line { bottom: 0.59in; }
 </style>
 {%- endif %}
+{%- if payee_cut %}
+<style>
+    /* A long payee at the bottom: where the payee's line shares the amount
+       box's height (the company's name with no address line under it, or
+       one), a name that would run into the box is cut there with an
+       ellipsis on one line. Such a check's line carries its room as its
+       own max-width (check_payee_style() in pdf_service), worked out from
+       where its amount box starts. Every other line prints as it always
+       has, and with no line cut this block is left out. The cut line is
+       aligned by its top: clipped, a line's baseline would be its bottom
+       edge, and the amount in words under it would move down; its top is
+       where it already sits, as the tallest thing on its line. The clip is
+       the line's padding box, whose top is the 12 pt line's own: an accent
+       over a capital reaches just past it, so the box takes 4 pt more
+       above, and gives it back in its margin, so nothing moves. A cut line
+       is never larger than 12 pt (pdf_service). */
+    .pay-to-line.payee-cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top; padding-top: 4pt; margin-top: -4pt; }
+</style>
+{%- endif %}
 {%- if position == 'top' %}
 <style>
     /* Check on top (#727): the face in the top third and two vouchers
@@ -184,7 +203,7 @@
 {%- macro field(name, value) -%}
 {%- if name in field_wrap %}<span class="check-field-{{ name }}">{{ value }}</span>{% else %}{{ value }}{% endif -%}
 {%- endmacro %}
-{%- for check in checks %}
+{%- for check in checks %}{% set payee_style = payee_styles[loop.index0] %}
     <div class="check-page {% if position == 'top' %}check-page-top{% else %}check-page-bottom{% endif %}">
 {%- if position == 'top' %}
         <!-- Check (top) -->
@@ -312,7 +331,7 @@
             </div>
             <div class="pay-to">
                 <span class="pay-to-label">PAY TO THE ORDER OF</span><br>
-                <span class="pay-to-line">{{ field('payee', check.payee) }}</span>
+                <span class="pay-to-line{% if payee_style %} payee-cut" style="{{ payee_style }}{% endif %}">{{ field('payee', check.payee) }}</span>
             </div>
             <div class="amount-box">{{ field('amount', check.amount | check_amount(no_dollar_sign, asterisk_fill)) }}</div>
             <div class="amount-words">{{ field('amount_words', check.amount_words ~ ' ******') }}</div>
