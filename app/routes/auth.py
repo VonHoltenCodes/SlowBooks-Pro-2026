@@ -30,6 +30,7 @@ from app.database import get_db, use_company
 from app.models.auth import LoginAttempt
 from app.services import served_companies
 from app.services.auth import (
+    IDLE_EXPIRED_MESSAGE,
     SESSION_USER_ID_KEY,
     SESSION_ENDED_MESSAGE,
     SESSION_VERSION_KEY,
@@ -1192,15 +1193,19 @@ def logout(request: Request):
 
 
 def _still_good(session) -> bool:
-    """A signed-in session the gate would still let through. Never fatal:
-    when it cannot be checked (the books cannot be reached) it is not."""
+    """A signed-in session that is still this person's sign-in: one the gate
+    would let through, or one only idle past the limit (its version still
+    matches, so a copy of it kept active elsewhere must end too). Never
+    fatal: when it cannot be checked (the books cannot be reached) it is
+    not."""
     if session.get("authenticated") is not True:
         return False
     try:
-        return sign_in_refusal(session) is None
+        refusal = sign_in_refusal(session)
     except Exception:
         logger.warning("could not check a sign-in at sign-out")
         return False
+    return refusal is None or refusal == IDLE_EXPIRED_MESSAGE
 
 
 def _sign_out_ended(session) -> None:

@@ -405,13 +405,13 @@ def sign_in_refusal(session: dict) -> str | None:
     verified, and counts as ended."""
     if session.get("authenticated") is not True:
         return None
-    if signed_in_before_this_start(session):
-        return RESTARTED_MESSAGE
-    if signed_in_to_another_company(session):
-        return ANOTHER_COMPANY_MESSAGE
     from app.services import served_companies
 
     try:
+        if signed_in_before_this_start(session):
+            return RESTARTED_MESSAGE
+        if signed_in_to_another_company(session):
+            return ANOTHER_COMPANY_MESSAGE
         state, db_role, db_version = check_session_user(session)
     except served_companies.CompanyUnavailable:
         return SESSION_ENDED_MESSAGE

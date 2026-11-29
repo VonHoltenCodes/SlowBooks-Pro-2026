@@ -371,6 +371,26 @@ def test_status_reports_a_sign_in_idle_too_long_as_signed_out(
     assert session.get("/api/auth/status").json()["authenticated"] is False
 
 
+def test_sign_out_from_an_idle_sign_in_still_ends_a_copy_kept_active(
+    client, db_session, monkeypatch
+):
+    import app.main as main_module
+
+    _with_idle_cap(monkeypatch)
+    _user, password = _ordinary_user(db_session)
+    session = _sign_in("keeper", password)
+    assert session.get("/api/customers").status_code == 200
+    copy = _copy_of(session)
+
+    base = main_module._time.time()
+    _clock_at(monkeypatch, base, 30)
+    assert copy.get("/api/customers").status_code == 200
+    # past the cap for the original, not for the copy
+    _clock_at(monkeypatch, base, 80)
+    assert session.post("/api/auth/logout").status_code == 200
+    assert copy.get("/api/customers").status_code == 401
+
+
 def test_setting_the_first_password_counts_as_activity(client, db_session, monkeypatch):
     import app.main as main_module
 
