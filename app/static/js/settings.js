@@ -1154,9 +1154,9 @@ const SettingsPage = {
                     <div id="payment-term-list"></div>
                     <label for="invoice-show-amount-due" style="font-weight:normal; display:block; margin-top:12px;">
                         <input type="checkbox" id="invoice-show-amount-due" name="invoice_show_amount_due" value="true" data-bool data-write aria-describedby="invoice-show-amount-due-help" style="width:auto; vertical-align:middle; margin-right:6px;" ${s.invoice_show_amount_due !== 'false' ? 'checked' : ''}>
-                        Show the Amount Due box on ${T('invoices')}
+                        Show the Amount Due box on ${Terms.isNonprofit() ? 'pledges and invoices' : 'invoices'}
                     </label>
-                    <div id="invoice-show-amount-due-help" style="font-size:10px; color:var(--text-muted); margin-top:4px;">The box beside Bill To with the balance owing and the due date, on ${T('invoices')} and pledges. Without it, the due date still shows in the row under the title and the balance in the totals.</div>
+                    <div id="invoice-show-amount-due-help" style="font-size:10px; color:var(--text-muted); margin-top:4px;">The box beside Bill To with the balance owing and the due date, on ${Terms.isNonprofit() ? 'pledges and invoices' : 'invoices'}. Without it, the due date still shows in the row under the title and the balance in the totals.</div>
                 </div>
 
                 <div class="settings-section" data-group="sales" role="group" aria-labelledby="settings-h-invoice-messages">

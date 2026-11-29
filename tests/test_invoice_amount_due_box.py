@@ -131,5 +131,10 @@ def test_settings_offers_the_box():
     js = (Path(__file__).resolve().parents[1] / "app/static/js/settings.js").read_text(
         encoding="utf-8"
     )
-    assert 'name="invoice_show_amount_due" value="true" data-bool' in js
+    tag = re.search(r'<input[^>]*name="invoice_show_amount_due"[^>]*>', js).group(0)
+    assert 'id="invoice-show-amount-due"' in tag and "data-write" in tag
+    assert "data-bool" in tag  # an unticked box saves "false"
     assert "Show the Amount Due box on" in js
+    # a nonprofit issues pledges and ordinary invoices; the box goes off both
+    label = js[js.index("Show the Amount Due box on") :][:120]
+    assert "'pledges and invoices' : 'invoices'" in label
