@@ -72,8 +72,22 @@ _ROOM = re.compile(r"max-width: ([\d.]+)in;")
 
 
 def _payee(kind, length):
+    """The kind's letters over and over, cut at `length`. A name never ends
+    or begins in a space (no name people type does, and an older Pango
+    breaks a line before the last word of a name that ends in one): where
+    the cut would land on a space, the name begins at a later word of the
+    kind's letters instead, keeping its length; at a whole number of the
+    kind's letters, where every word's start ends in a space, the name ends
+    in a period in its place ("Supply, LLC.")."""
     letters = _KINDS[kind]
-    return (letters * (length // len(letters) + 1))[:length]
+    starts = [0] + [m.end() for m in re.finditer(r"\s+", letters)]
+    for start in starts:
+        turned = letters[start:] + letters[:start]
+        name = (turned * (length // len(turned) + 1))[:length]
+        if name == name.strip():
+            return name
+    name = (letters * (length // len(letters) + 1))[:length].rstrip()
+    return name + "." * (length - len(name))
 
 
 def _check(payee, amount, number, **extra):
