@@ -17,6 +17,7 @@ import ipaddress
 import logging
 from datetime import date
 import os
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -30,10 +31,10 @@ from app.models.auth import LoginAttempt
 from app.services import served_companies
 from app.services.auth import (
     SESSION_USER_ID_KEY,
+    SESSION_ENDED_MESSAGE,
     SESSION_VERSION_KEY,
     authenticate,
     bump_session_version,
-    check_session_user,
     ensure_admin_user,
     is_multi_user,
     password_is_set,
@@ -746,6 +747,16 @@ def set_own_password(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The current password is not right.",
             )
+    # The re-check above read the row on a connection of its own: claim the
+    # version it found here, in this transaction, so that of two sign-ins
+    # setting a password at the same moment only one goes through and the
+    # other is ended, as it would be one after the other.
+    if not _claim_session_version(db, user, request.session.get(SESSION_VERSION_KEY)):
+        db.rollback()
+        _sign_out_ended(request.session)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail=SESSION_ENDED_MESSAGE
+        )
     user.password_hash = hash_password(payload.new_password)
     user.must_change_password = False
     # revocable sessions: a changed password ends this user's OTHER
@@ -757,8 +768,38 @@ def set_own_password(
     db.commit()
     request.session["must_change_password"] = False
     request.session["session_version"] = user.session_version
+    # setting a password is activity, as any gated request is
+    request.session["last_activity"] = int(time.time())
     _keep_keyring_current(user, payload.new_password, force=True)
     return {"status": "ok"}
+
+
+def _claim_session_version(db: Session, user, seen) -> bool:
+    """Raise this user row's session version in the caller's transaction,
+    only if it is still the one the session holds (the row's, when the
+    session holds none). False when it has moved on since: the session has
+    ended. The row stays locked until the caller commits or rolls back, and
+    the loaded object keeps the version it was read with, so the caller's
+    own bump writes the same value."""
+    from sqlalchemy import update
+
+    from app.models.users import User
+
+    if seen is None:
+        seen = user.session_version
+    elif seen != user.session_version:
+        return False
+    version = User.session_version
+    claimed = db.execute(
+        update(User)
+        .where(
+            User.id == user.id,
+            version.is_(None) if seen is None else version == seen,
+        )
+        .values(session_version=(seen or 0) + 1)
+        .execution_options(synchronize_session=False)
+    )
+    return claimed.rowcount == 1
 
 
 def _working_in_another_company() -> str | None:
@@ -1229,26 +1270,18 @@ def choose_company(request: Request, payload: CompanyChoice):
         )
     session = request.session
     # Revocable sessions: /api/auth/ is outside the gate that re-checks a
-    # session against its user row, so it is re-checked here, against the
-    # company the session is in, before the cookie's role opens anything. A
-    # session ended since (deactivated, demoted, password reset, sign-in
-    # ended) is signed out, as at Sign out, and goes on as not signed in:
-    # the target asks for its own password. The role is the row's. A session
-    # whose own company cannot be opened now (its file missing or locked)
-    # cannot be verified, and counts as signed out the same way: the switch
-    # is how the sign-in screen offers the companies that do open.
-    try:
-        state, db_role, db_version = check_session_user(session)
-    except served_companies.CompanyUnavailable:
-        state, db_role, db_version = "revoked", None, None
-    if state == "revoked":
-        here = session.get(served_companies.SESSION_FILE_KEY)
-        session.clear()
-        if here:
-            session[served_companies.SESSION_FILE_KEY] = here
-    elif state == "ok":
-        session["role"] = db_role
-        session[SESSION_VERSION_KEY] = db_version
+    # session, so it is re-checked here with the gate's own checks, against
+    # the company the session is in, before the cookie's role opens anything.
+    # A session ended since (deactivated, demoted, password reset, sign-in
+    # ended, idle too long, signed in to another company, from before a
+    # restart that asks for the password) is signed out, as at Sign out, and
+    # goes on as not signed in: the target asks for its own password. The
+    # role is the row's. A session whose own company cannot be opened now
+    # (its file missing or locked) cannot be verified, and counts as signed
+    # out the same way: the switch is how the sign-in screen offers the
+    # companies that do open.
+    if sign_in_refusal(session) is not None:
+        _sign_out_ended(session)
     username = session.get("username") or ""
     opens = session.get(served_companies.SESSION_OPENS_KEY) or []
     fingerprints = session.get(served_companies.SESSION_OPENS_FP_KEY) or {}

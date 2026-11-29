@@ -152,6 +152,7 @@ from app.services.auth import (
     check_session_user as _check_session_user,
     SESSION_VERSION_KEY as _SESSION_VERSION_KEY,
     ANOTHER_COMPANY_MESSAGE as _ANOTHER_COMPANY_MESSAGE,
+    IDLE_EXPIRED_MESSAGE as _IDLE_EXPIRED_MESSAGE,
     RESTARTED_MESSAGE as _RESTARTED_MESSAGE,
     SESSION_ENDED_MESSAGE as _SESSION_ENDED_MESSAGE,
 )
@@ -1764,7 +1765,7 @@ async def _require_session(request: Request, call_next):
             request.session.clear()
             return JSONResponse(
                 status_code=401,
-                content={"detail": "Session expired (idle timeout)"},
+                content={"detail": _IDLE_EXPIRED_MESSAGE},
             )
         request.session["last_activity"] = now
 

@@ -307,3 +307,144 @@ def test_sign_out_still_ends_every_copy_of_a_good_sign_in(client, db_session):
     copy = _copy_of(session)
     assert session.post("/api/auth/logout").status_code == 200
     assert copy.get("/api/customers").status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# The idle cap, and two sign-ins setting a password at the same moment
+# ---------------------------------------------------------------------------
+
+IDLE = "Session expired (idle timeout)"
+
+
+def _with_idle_cap(monkeypatch, seconds=60):
+    """Turn the idle cap on (the test harness turns it off): the gate's own
+    copy of the setting and the one the /api/auth/ routes read."""
+    import app.config as config_module
+    import app.main as main_module
+
+    monkeypatch.setattr(main_module, "SESSION_IDLE_TIMEOUT_SECONDS", seconds)
+    monkeypatch.setattr(config_module, "SESSION_IDLE_TIMEOUT_SECONDS", seconds)
+
+
+def _clock_at(monkeypatch, base, offset):
+    import app.main as main_module
+
+    monkeypatch.setattr(main_module._time, "time", lambda: base + offset)
+
+
+def test_a_one_time_password_sign_in_idle_too_long_cannot_set_a_password(
+    client, db_session, monkeypatch
+):
+    import app.main as main_module
+
+    _with_idle_cap(monkeypatch)
+    inv = _invite(client)
+    session = _sign_in("cpa", inv["password"])
+    # the shell's own read stamps the sign-in's last activity
+    assert session.get("/api/system").status_code == 200
+    before = _hash_of(db_session, inv["id"])
+
+    _clock_at(monkeypatch, main_module._time.time(), 3600)
+    r = session.post("/api/auth/password", json={"new_password": _new_password()})
+    assert r.status_code == 401, r.text
+    assert r.json()["detail"] == IDLE
+    assert _hash_of(db_session, inv["id"]) == before
+    assert _row(db_session, inv["id"]).must_change_password is True
+    _signed_out(session)
+
+
+def test_status_reports_a_sign_in_idle_too_long_as_signed_out(
+    client, db_session, monkeypatch
+):
+    import app.main as main_module
+
+    _with_idle_cap(monkeypatch)
+    _user, password = _ordinary_user(db_session)
+    session = _sign_in("keeper", password)
+    assert session.get("/api/customers").status_code == 200
+
+    base = main_module._time.time()
+    _clock_at(monkeypatch, base, 30)
+    # a status check reads the last activity but does not refresh it
+    assert session.get("/api/auth/status").json()["authenticated"] is True
+    _clock_at(monkeypatch, base, 90)
+    assert session.get("/api/auth/status").json()["authenticated"] is False
+
+
+def test_setting_the_first_password_counts_as_activity(client, db_session, monkeypatch):
+    import app.main as main_module
+
+    _with_idle_cap(monkeypatch)
+    inv = _invite(client)
+    session = _sign_in("cpa", inv["password"])
+    assert session.get("/api/system").status_code == 200
+
+    base = main_module._time.time()
+    _clock_at(monkeypatch, base, 45)
+    r = session.post("/api/auth/password", json={"new_password": _new_password()})
+    assert r.status_code == 200, r.text
+    _clock_at(monkeypatch, base, 90)
+    assert session.get("/api/customers").status_code == 200
+
+
+def test_a_password_set_elsewhere_after_the_check_still_ends_this_sign_in(
+    client, db_session, monkeypatch
+):
+    """Two sign-ins with the same one-time password set a password at the
+    same moment: the other one's change lands after this one's check and
+    before its write. This one is ended and changes nothing."""
+    import app.routes.auth as auth_routes
+
+    inv = _invite(client)
+    session = _sign_in("cpa", inv["password"])
+    real_refusal = auth_routes.sign_in_refusal
+    elsewhere = auth_service.hash_password(_new_password())
+
+    def refusal_then_the_other_change(s):
+        out = real_refusal(s)
+        row = _row(db_session, inv["id"])
+        row.password_hash = elsewhere
+        row.must_change_password = False
+        auth_service.bump_session_version(row)
+        db_session.commit()
+        return out
+
+    monkeypatch.setattr(auth_routes, "sign_in_refusal", refusal_then_the_other_change)
+    _refused_as_ended(
+        session.post("/api/auth/password", json={"new_password": _new_password()})
+    )
+    monkeypatch.setattr(auth_routes, "sign_in_refusal", real_refusal)
+    assert _hash_of(db_session, inv["id"]) == elsewhere
+    _signed_out(session)
+
+
+def test_the_version_claim_refuses_a_row_that_moved_on_since_it_was_read(client):
+    """The claim is made against the database, not the copy in hand: a row
+    whose version moved on after it was read is not written."""
+    from sqlalchemy import update
+
+    import app.database as database
+    import app.routes.auth as auth_routes
+
+    inv = _invite(client)
+    db = database.SessionLocal()
+    try:
+        stale = db.get(User, inv["id"])
+        seen = stale.session_version or 0
+        # another sign-in's change lands; the object in hand keeps the old value
+        db.execute(
+            update(User)
+            .where(User.id == inv["id"])
+            .values(session_version=seen + 1)
+            .execution_options(synchronize_session=False)
+        )
+        assert stale.session_version == seen
+        assert auth_routes._claim_session_version(db, stale, seen) is False
+
+        db.refresh(stale)
+        assert auth_routes._claim_session_version(db, stale, seen + 1) is True
+        db.commit()
+        db.expire_all()
+        assert db.get(User, inv["id"]).session_version == seen + 2
+    finally:
+        db.close()
