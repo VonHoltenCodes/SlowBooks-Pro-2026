@@ -998,3 +998,179 @@ def test_a_first_line_ending_in_a_state_and_zip_is_the_company_when_a_city_line_
         "IL",
         "62704",
     )
+
+
+# ── review round 5 ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "company, first",
+    [
+        ("Acme Supply Inc.", "Acme Supply Inc"),
+        ("Acme Supply Inc", "Acme Supply, Inc."),
+        ("Acme Supply Co", "The Acme Supply Co"),
+        ("ABC Plumbing Inc", "A.B.C. Plumbing, Inc."),
+    ],
+)
+def test_the_company_spelled_another_way_on_line_1_is_the_name_line(company, first):
+    # the Company field plus a name line that went stale after an edit: the
+    # street stays Address 1, and the name line is not kept
+    assert _v(
+        NAME="ASI",
+        COMPANYNAME=company,
+        ADDR1=first,
+        ADDR2="100 Main St",
+        ADDR4="Springfield, IL 62704",
+    ) == (company, "100 Main St", None, "Springfield", "IL", "62704")
+
+
+def test_another_name_on_line_1_with_the_company_filled_goes_to_attn():
+    assert _v(
+        NAME="ASI",
+        COMPANYNAME="Acme Supply Co",
+        ADDR1="Bob's Plumbing",
+        ADDR2="100 Main St",
+        ADDR4="Springfield, IL 62704",
+    ) == (
+        "Acme Supply Co",
+        "100 Main St",
+        "Attn: Bob's Plumbing",
+        "Springfield",
+        "IL",
+        "62704",
+    )
+    assert _v(
+        NAME="ASI",
+        COMPANYNAME="Acme Supply",
+        ADDR1="Remit: Acme Lockbox",
+        ADDR2="PO Box 900",
+        ADDR4="Springfield, IL 62704",
+    )[1:3] == ("PO Box 900", "Attn: Remit: Acme Lockbox")
+    # a contact, then the company again: neither is the street
+    assert _v(
+        NAME="Acme",
+        COMPANYNAME="Acme Supply",
+        ADDR1="Bob Jones",
+        ADDR2="Acme Supply",
+        ADDR3="100 Main St",
+        ADDR4="Springfield, IL 62704",
+    ) == ("Acme Supply", "100 Main St", "Attn: Bob Jones", "Springfield", "IL", "62704")
+    # with no street below it, a first line is still the street
+    assert _v(
+        NAME="Acme",
+        COMPANYNAME="Acme Supply",
+        ADDR1="One Lakeshore Plaza",
+        ADDR2="Springfield, IL 62704",
+    ) == ("Acme Supply", "One Lakeshore Plaza", None, "Springfield", "IL", "62704")
+
+
+@pytest.mark.parametrize(
+    "line4, state, note",
+    [
+        ("Springfield, IL", "IL", "Acct, 44556"),
+        ("Springfield, IL", "IL", "Member ID 10234"),
+        ("Springfield, IL", "IL", "Store ID 55012"),
+        ("Springfield, Illinois", "IL", "Customer ID 55012"),
+        ("Springfield, IL", "IL", "Ref PA 19103"),
+    ],
+)
+def test_a_line_4_city_with_no_zip_beats_a_note_below_it(line4, state, note):
+    assert _v(
+        NAME="Acme",
+        ADDR1="Acme Supply",
+        ADDR2="100 Main St",
+        ADDR4=line4,
+        ADDR5=note,
+    ) == ("Acme Supply", "100 Main St", note, "Springfield", state, None)
+    assert _c(
+        NAME="Acme", ADDR1="Acme", ADDR2="100 Main St", ADDR4=line4, ADDR5=note
+    ) == (
+        "100 Main St",
+        note,
+        "Springfield",
+        state,
+        None,
+    )
+
+
+def test_a_line_4_city_with_no_zip_beats_a_note_above_it():
+    assert _c(
+        NAME="Acme",
+        ADDR1="Acme",
+        ADDR2="PO Box 4",
+        ADDR3="Lockbox, 60690",
+        ADDR4="Springfield, IL",
+    ) == ("PO Box 4", "Lockbox, 60690", "Springfield", "IL", None)
+
+
+def test_a_country_or_a_name_alone_on_baddr_does_not_hide_the_addr_address():
+    row = dict(
+        NAME="Acme", ADDR1="Acme", ADDR2="100 Main St", ADDR4="Springfield, IL 62704"
+    )
+    f = _customer_fields({**row, "BADDR5": "USA"})
+    assert _c(**row, BADDR5="USA") == (
+        "100 Main St",
+        None,
+        "Springfield",
+        "IL",
+        "62704",
+    )
+    assert f["bill_country"] == "US"
+    assert _c(**row, BADDR1="Bob Jones") == (
+        "100 Main St",
+        None,
+        "Springfield",
+        "IL",
+        "62704",
+    )
+    # a whole BADDR address is still the bill-to
+    assert _c(
+        **row,
+        BADDR1="Acme",
+        BADDR2="1 Bill St",
+        BADDR4="Joliet, IL 60431",
+    ) == ("1 Bill St", None, "Joliet", "IL", "60431")
+    # and BADDR with a street and no city line, with no ADDR address, is kept
+    assert _c(NAME="Acme", BADDR1="Acme", BADDR2="1 Bill St") == (
+        "1 Bill St",
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("Springfield, IL 62704  1234", ("Springfield", "IL", "62704-1234")),
+        ("Springfield, IL  62704 - 1234", ("Springfield", "IL", "62704-1234")),
+        ("Springfield, IL 62704-", ("Springfield", "IL", "62704")),
+        ("Toronto, ON  M5E  1E5", ("Toronto", "ON", "M5E 1E5")),
+        ("Springfield, IL\t62704", ("Springfield", "IL", "62704")),
+    ],
+)
+def test_a_city_line_with_odd_spacing_in_its_zip(line, expected):
+    assert _city_line(line) == expected
+    assert (
+        _c(NAME="Acme", ADDR1="Acme", ADDR2="100 Main St", ADDR4=line)[2:] == expected
+    )
+
+
+def test_a_city_and_zip_with_no_comma_on_line_4():
+    assert _c(
+        NAME="Acme", ADDR1="Acme", ADDR2="100 Main St", ADDR4="Springfield 62704"
+    ) == (
+        "100 Main St",
+        None,
+        "Springfield",
+        None,
+        "62704",
+    )
+    assert _v(
+        NAME="Acme", ADDR1="Acme Supply", ADDR2="100 Main St", ADDR4="Springfield 62704"
+    )[3:] == ("Springfield", None, "62704")
+    # a box number is not a city
+    assert (
+        _c(NAME="Acme", ADDR1="Acme", ADDR2="100 Main St", ADDR4="Box 62704")[2] is None
+    )

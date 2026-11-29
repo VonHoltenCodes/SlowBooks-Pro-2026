@@ -187,7 +187,12 @@ it sits, because QuickBooks' five address lines are free text. A first line
 that is the name (the list name, the company, a person's first and last
 name, or either part of a sub-customer's "Parent:Sub" name) is left off,
 and only the first line: a second line that starts with the name ("3M
-Center", a contact's name) stays. A line such as "Springfield, IL 62704",
+Center", a contact's name) stays. When the file's company name is filled
+in, a first line that isn't part of the address, above the street, is the
+name line too: the company spelled another way ("Acme Supply, Inc." for
+"Acme Supply Inc") is left off, and anything else (a contact, a trade name)
+is kept as an "Attn:" street line, with the company left off if it comes
+again on the next line. A line such as "Springfield, IL 62704",
 "Astoria, OR", "Astoria, 97103" or "OR 97000" gives the city, state and ZIP
 (US territories and APO/FPO addresses included), and a fourth line such as
 "Boston, MA 2108" or "Washington, D.C." is split as it always was; a
