@@ -40,6 +40,7 @@ from app.services.auth import (
     remember_this_start,
     set_password,
     remember_this_company,
+    sign_in_refusal,
     signed_in_before_this_start,
     signed_in_to_another_company,
 )
@@ -320,6 +321,13 @@ def _auth_status(request: Request, db: Session) -> dict:
         # from before this start is signed out here too, or the page would
         # be told it is signed in while every request answers 401.
         request.session.clear()
+        authenticated = False
+    if authenticated and sign_in_refusal(request.session) is not None:
+        # a sign-in that has ended (its user deactivated, demoted, past its
+        # end date, or its password changed or reset since) is told it is
+        # signed out, as the gate tells it on every other page, rather than
+        # signed in with a name and a role the cookie alone carried
+        _sign_out_ended(request.session)
         authenticated = False
     setup_needed = not password_is_set(db)
     out = {
@@ -708,7 +716,16 @@ def set_own_password(
     from app.models.users import User
     from app.services.auth import MIN_PASSWORD_LEN, hash_password, verify_password
 
-    user_id = request.session.get("user_id")
+    # /api/auth/ is outside the gate that re-checks a session against its
+    # user row, so this route re-checks it before it trusts the cookie (its
+    # one-time-password flag above all, which waives the current password).
+    # A sign-in that has ended is signed out and nothing is changed.
+    refusal = sign_in_refusal(request.session)
+    if refusal is not None:
+        _sign_out_ended(request.session)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=refusal)
+    signed_in = request.session.get("authenticated") is True
+    user_id = request.session.get("user_id") if signed_in else None
     user = db.get(User, user_id) if user_id else None
     if user is None:
         raise HTTPException(
@@ -1119,15 +1136,39 @@ def logout(request: Request):
     """Clear the session cookie. On a server serving several companies the
     sign-in screen stays in the company signed out of (#358). Sign out bumps
     the user's session version too, so a copy of the cookie taken before it
-    does not keep working; a sign-out still succeeds when the books cannot
-    be reached, or the session names no user row (a desktop or legacy
-    session)."""
+    does not keep working; a sign-in that has already ended signs only
+    itself out. A sign-out still succeeds when the books cannot be reached,
+    or the session names no user row (a desktop or legacy session)."""
     company = request.session.get(served_companies.SESSION_FILE_KEY)
-    _end_sessions_of(request.session.get(SESSION_USER_ID_KEY))
+    if _still_good(request.session):
+        # only a sign-in that is still good ends the others: a copy that was
+        # ended already signs itself out and leaves the current ones alone
+        _end_sessions_of(request.session.get(SESSION_USER_ID_KEY))
     request.session.clear()
     if company and served_companies.enabled():
         request.session[served_companies.SESSION_FILE_KEY] = company
     return {"status": "ok"}
+
+
+def _still_good(session) -> bool:
+    """A signed-in session the gate would still let through. Never fatal:
+    when it cannot be checked (the books cannot be reached) it is not."""
+    if session.get("authenticated") is not True:
+        return False
+    try:
+        return sign_in_refusal(session) is None
+    except Exception:
+        logger.warning("could not check a sign-in at sign-out")
+        return False
+
+
+def _sign_out_ended(session) -> None:
+    """Sign out a session that has ended, keeping the company a server
+    serving several shows its sign-in screen for (#358)."""
+    here = session.get(served_companies.SESSION_FILE_KEY)
+    session.clear()
+    if here and served_companies.enabled():
+        session[served_companies.SESSION_FILE_KEY] = here
 
 
 def _end_sessions_of(user_id) -> None:

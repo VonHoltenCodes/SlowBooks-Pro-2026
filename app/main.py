@@ -151,6 +151,9 @@ from app.services.auth import (
     signed_in_to_another_company as _signed_in_to_another_company,
     check_session_user as _check_session_user,
     SESSION_VERSION_KEY as _SESSION_VERSION_KEY,
+    ANOTHER_COMPANY_MESSAGE as _ANOTHER_COMPANY_MESSAGE,
+    RESTARTED_MESSAGE as _RESTARTED_MESSAGE,
+    SESSION_ENDED_MESSAGE as _SESSION_ENDED_MESSAGE,
 )
 
 from app import __version__
@@ -1592,20 +1595,14 @@ async def _require_session(request: Request, call_next):
             request.session.clear()
             return JSONResponse(
                 status_code=401,
-                content={
-                    "detail": "SlowBooks Pro was restarted. Enter the password "
-                    "to continue."
-                },
+                content={"detail": _RESTARTED_MESSAGE},
             )
         if _signed_in_to_another_company(request.session):
             # A sign-in belongs to the company it was made in (R6-1).
             request.session.clear()
             return JSONResponse(
                 status_code=401,
-                content={
-                    "detail": "That sign-in was for another company. Enter this "
-                    "company's password to continue."
-                },
+                content={"detail": _ANOTHER_COMPANY_MESSAGE},
             )
         # Revocable sessions: the signed cookie is no longer trusted
         # on its own. Re-read the user this session names (one cheap lookup
@@ -1624,9 +1621,7 @@ async def _require_session(request: Request, call_next):
             request.session.clear()
             return JSONResponse(
                 status_code=401,
-                content={
-                    "detail": "Your sign-in has ended. Sign in again to continue."
-                },
+                content={"detail": _SESSION_ENDED_MESSAGE},
             )
         if state == "ok":
             role = db_role

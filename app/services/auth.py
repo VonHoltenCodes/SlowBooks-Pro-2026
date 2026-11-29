@@ -367,6 +367,45 @@ def check_session_user(session: dict):
         db.close()
 
 
+# What a signed-in session that is no longer good is told, by the central
+# gate (app.main) and by the routes outside it that re-check a session
+# themselves (sign_in_refusal below).
+SESSION_ENDED_MESSAGE = "Your sign-in has ended. Sign in again to continue."
+RESTARTED_MESSAGE = "SlowBooks Pro was restarted. Enter the password to continue."
+ANOTHER_COMPANY_MESSAGE = (
+    "That sign-in was for another company. Enter this company's password to "
+    "continue."
+)
+
+
+def sign_in_refusal(session: dict) -> str | None:
+    """For a route outside the central gate (the /api/auth/ routes): the
+    gate's own checks of a signed-in session, in the gate's order. Returns
+    the sentence the gate would refuse it with, or None when the session is
+    still good or is not signed in at all. The caller clears a refused
+    session. A good session takes its role and version from the user row,
+    as at the gate; one whose company cannot be opened now cannot be
+    verified, and counts as ended."""
+    if session.get("authenticated") is not True:
+        return None
+    if signed_in_before_this_start(session):
+        return RESTARTED_MESSAGE
+    if signed_in_to_another_company(session):
+        return ANOTHER_COMPANY_MESSAGE
+    from app.services import served_companies
+
+    try:
+        state, db_role, db_version = check_session_user(session)
+    except served_companies.CompanyUnavailable:
+        return SESSION_ENDED_MESSAGE
+    if state == "revoked":
+        return SESSION_ENDED_MESSAGE
+    if state == "ok":
+        session["role"] = db_role
+        session[SESSION_VERSION_KEY] = db_version
+    return None
+
+
 def bump_session_version(user) -> None:
     """End this user's existing sessions: raise the row's version so
     the version each live session stored no longer matches and its next
