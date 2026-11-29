@@ -138,3 +138,8 @@ def test_settings_offers_the_box():
     # a nonprofit issues pledges and ordinary invoices; the box goes off both
     label = js[js.index("Show the Amount Due box on") :][:120]
     assert "'pledges and invoices' : 'invoices'" in label
+    # the help line names the same documents, never "pledges and pledges"
+    help_start = js.index('id="invoice-show-amount-due-help"')
+    help_line = js[help_start : js.index("</div>", help_start)]
+    assert "'pledges and invoices' : 'invoices'" in help_line
+    assert "and pledges" not in help_line
