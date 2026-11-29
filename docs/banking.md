@@ -629,7 +629,9 @@ uncategorised and is categorised in the review queue.
      keeps the new vendor picked. The line stays in To review with the
      vendor as its Name, and the lines the rule matches show it. **+ New
      Vendor** is in the Vendor box on Banking > Bank Rules too, and is not
-     offered to a read-only or accountant sign-in.
+     offered to a read-only or accountant sign-in. A name typed in the
+     Vendor box that matches no vendor does not add one on its own: choose
+     **+ New Vendor** for that.
    - **Payout…** — on a Stripe, PayPal or Square payout, when payments post
      to a clearing account: posts the payout against it, fee and all
      ([setup-stripe.md](setup-stripe.md), "How it posts").

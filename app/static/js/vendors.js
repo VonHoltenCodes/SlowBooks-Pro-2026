@@ -713,8 +713,11 @@ const VendorQuickAdd = {
 
     // The "+ New Vendor" choice for a page that draws its own select (the
     // bank rule form, #1221), or nothing for a sign-in that can't add.
-    option() {
-        return this.canAdd() ? `<option value="${this.NEW}">+ New Vendor</option>` : '';
+    // explicit: a type-ahead box takes it only when it is chosen, never as
+    // what an unmatched name falls to (combobox.js, data-explicit).
+    option({ explicit = false } = {}) {
+        if (!this.canAdd()) return '';
+        return `<option value="${this.NEW}"${explicit ? ' data-explicit' : ''}>+ New Vendor</option>`;
     },
 
     // The quick-add box under the select: the name and Save/Cancel.
@@ -764,8 +767,13 @@ const VendorQuickAdd = {
         return null;
     },
 
+    // The last vendor each picker made or took ({id, name, added}), by the
+    // select's id: a form can tell a vendor its own Save made (#1221).
+    made: {},
+
     async _create(id, name) {
         let vendor;
+        let added = true;
         try {
             vendor = await API.post('/vendors', { name });
         } catch (err) {
@@ -774,8 +782,10 @@ const VendorQuickAdd = {
             const dupes = err.status === 409 && err.detail && err.detail.duplicates;
             if (!dupes || !dupes.length) throw err;
             vendor = dupes[0];
+            added = false;
             toast(`Using existing vendor "${vendor.name}"`);
         }
+        this.made[id] = { id: vendor.id, name: vendor.name, added };
         const sel = $(`#${id}`);
         if (sel) {
             if (!sel.querySelector(`option[value="${vendor.id}"]`)) {

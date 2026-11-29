@@ -98,7 +98,7 @@ test('the Vendor box offers + New Vendor and its name box, labelled as on a bill
     const { BR, calls } = load();
     await BR.showForm();
     const html = calls.modal;
-    assert.match(html, /<select id="bank-rule-vendor" name="vendor_id" aria-describedby="bank-rule-vendor-hint" onchange="VendorQuickAdd\.selected\('bank-rule-vendor'\)"><option value="">-- None --<\/option><option value="__new__">\+ New Vendor<\/option><option value="5"/);
+    assert.match(html, /<select id="bank-rule-vendor" name="vendor_id" aria-describedby="bank-rule-vendor-hint" onchange="BankRulesPage\.vendorPicked\(\)"><option value="">-- None --<\/option><option value="__new__" data-explicit>\+ New Vendor<\/option><option value="5"/);
     assert.match(html, /<input id="bank-rule-vendor-new-name" placeholder="Name \*" aria-label="Vendor name" aria-required="true"/);
     assert.match(html, /<label for="bank-rule-vendor">Vendor /);
     // the panel sits in the Vendor box's own group, before the Customer one
@@ -163,7 +163,7 @@ test('a vendor that cannot be made saves no rule, and says why', async () => {
     await BR.showForm(null, fromLine(calls, { new_vendor: 'Acme Supply' }));
     await submit();
     assert.deepEqual(calls.post.map(p => p[0]), ['/vendors']);
-    assert.deepEqual(calls.toast.at(-1), ['The rule was not saved: the vendor could not be added. Vendor name is too long', 'error']);
+    assert.deepEqual(calls.toast.at(-1), ['The rule was not saved: the vendor could not be added. Vendor name is too long.', 'error']);
     assert.equal(els['bank-rule-vendor'].value, '__new__');
     assert.deepEqual(calls.after, []);
 });
@@ -174,7 +174,7 @@ test('a blank name saves nothing', async () => {
     els['bank-rule-vendor'].value = '__new__';
     await submit();
     assert.deepEqual(calls.post, []);
-    assert.deepEqual(calls.toast.at(-1), ['The rule was not saved: the vendor could not be added. Enter a name for the new vendor', 'error']);
+    assert.deepEqual(calls.toast.at(-1), ['The rule was not saved: enter a name for the new vendor.', 'error']);
 });
 
 test('a rule refused after the vendor was made says so, with the vendor kept picked', async () => {
@@ -201,4 +201,80 @@ test('Rule… on a line hands its unknown Name over, and keeps the vendor made a
     // before the rules run over the queue and the register is drawn again
     assert.ok(rule.indexOf('_keepNewVendor(lineId') < rule.indexOf("API.post('/bank-rules/apply')"));
     assert.match(rule, /box\.value = vendor\.name;\n\s+await BankingPage\.setPicks\(lineId\);/);
+});
+
+// A close match: "Acme Supply" typed, "Acme Supplies" already in the books.
+const closeMatch = () => {
+    const err = new Error('A similarly-named vendor already exists.');
+    err.status = 409;
+    err.detail = { duplicates: [{ id: 9, name: 'Acme Supplies' }] };
+    throw err;
+};
+
+test('a vendor made with the panel\'s own Save goes to the line on Create Rule', async () => {
+    const { BR, ctx, calls, els, submit } = load({ vendorPost: closeMatch });
+    await BR.showForm(null, fromLine(calls, { new_vendor: 'Acme Supply' }));
+    await ctx.VendorQuickAdd.save('bank-rule-vendor');
+    assert.equal(els['bank-rule-vendor'].value, 9);
+    await submit();
+    assert.deepEqual(calls.post.map(p => p[0]), ['/vendors', '/bank-rules']);
+    assert.equal(calls.post[1][1].vendor_id, 9);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.after)), [{ vendor: { id: 9, name: 'Acme Supplies', added: false } }]);
+});
+
+test('a rule refused, then saved, still hands the vendor made to the line', async () => {
+    const { BR, ctx, calls, submit } = load({ vendorPost: closeMatch });
+    ctx.ruleFails = true;
+    await BR.showForm(null, fromLine(calls, { new_vendor: 'Acme Supply' }));
+    await submit();
+    assert.deepEqual(calls.after, []);
+    ctx.ruleFails = false;
+    await submit();
+    assert.deepEqual(calls.post.map(p => p[0]), ['/vendors', '/bank-rules', '/bank-rules']);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.after)), [{ vendor: { id: 9, name: 'Acme Supplies', added: false } }]);
+});
+
+test('a vendor picked from the list is no vendor the form made', async () => {
+    const { BR, calls, els, submit } = load({ vendorPost: () => assert.fail('no vendor is posted') });
+    await BR.showForm(null, fromLine(calls, { new_vendor: 'Acme Supply' }));
+    els['bank-rule-vendor'].value = '5';
+    await submit();
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.after)), [{ vendor: null }]);
+});
+
+test('a made vendor from an earlier form is forgotten when the form opens again', async () => {
+    const { BR, ctx, calls, els, submit } = load({ vendorPost: (b) => ({ id: 77, name: b.name }) });
+    await BR.showForm(null, fromLine(calls, { new_vendor: 'Acme Supply' }));
+    await ctx.VendorQuickAdd.save('bank-rule-vendor');
+    await BR.showForm(null, fromLine(calls));
+    els['bank-rule-vendor'].insertAdjacentHTML('beforeend', '<option value="77">Acme Supply</option>');
+    els['bank-rule-vendor'].value = '77';
+    await submit();
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.after)), [{ vendor: null }]);
+});
+
+test('a second save while the first is still out posts nothing more', async () => {
+    let release;
+    const gate = new Promise(r => { release = r; });
+    const { BR, calls, submit } = load({ vendorPost: async (b) => { await gate; return { id: 77, name: b.name }; } });
+    await BR.showForm(null, fromLine(calls, { new_vendor: 'Acme Supply' }));
+    const first = submit();
+    const second = submit();
+    release();
+    await Promise.all([first, second]);
+    assert.deepEqual(calls.post.map(p => p[0]), ['/vendors', '/bank-rules']);
+    // and the form takes a save again once it is done
+    assert.equal(BR._saving, false);
+});
+
+test('choosing + New Vendor shows the name box and leaves the keyboard on the Vendor box', async () => {
+    const { BR, calls, els } = load();
+    await BR.showForm();
+    els['bank-rule-vendor'].value = '__new__';
+    BR.vendorPicked();
+    assert.equal(els['bank-rule-vendor-new'].style.display, 'block');
+    assert.deepEqual(calls.focused, []);
+    els['bank-rule-vendor'].value = '5';
+    BR.vendorPicked();
+    assert.equal(els['bank-rule-vendor-new'].style.display, 'none');
 });
