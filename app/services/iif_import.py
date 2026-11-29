@@ -823,14 +823,12 @@ def _customer_fields(row: dict) -> dict:
     keeps a customer's bill-to address in BADDR1-5 and the ship-to in
     SADDR1-5 (an older file may have ADDR1-5)."""
     a = _address(row, "BADDR")
-    if not any(a[k] for k in ("city", "state", "zip")):
-        # the first ADDR line is who the bill goes to, as the import always
-        # read it, unless it reads as part of the address. A file with both
-        # sets takes ADDR1-5 when BADDR1-5 has no city line and they do (a
-        # country or a contact's name alone on BADDR)
-        old = _address(_owner_line(row)[1], name_first=False)
-        if not any(a.values()) or any(old[k] for k in ("city", "state", "zip")):
-            a = {**old, "country": old["country"] or a["country"]}
+    # the first ADDR line is who the bill goes to, as the import always read
+    # it, unless it reads as part of the address. A file with both sets
+    # takes ADDR1-5 whenever they hold an address, as the import always did
+    old = _address(_owner_line(row)[1], name_first=False)
+    if any(old[k] for k in ("street1", "street2", "city", "state", "zip")):
+        a = {**old, "country": old["country"] or a["country"]}
     sh = _address(row, "SADDR")
     fields = dict(
         company=row.get("COMPANYNAME", "").strip() or None,
@@ -2558,27 +2556,72 @@ _LOOSE_CITY_LINE = re.compile(
     r"(?P<st>[A-Za-z][A-Za-z.]*)"
     r"(?:\s+(?P<zip>\d{4,9}|\d{5}-\d{4}))?$"
 )
-# a city and ZIP with no comma, "Springfield 62704"
-_CITY_ZIP_LINE = re.compile(r"^(?P<city>[A-Za-z][A-Za-z .'-]*?)\s+(?P<zip>\d{5})$")
+# a city and ZIP with no comma: "Springfield 62704", a ZIP+4, a ZIP that lost
+# its leading zero or its hyphen ("Boston 2108"), a Canadian postal code
+_CITY_ZIP_LINE = re.compile(
+    r"^(?P<city>[A-Za-z][A-Za-z .'-]*?)\s+"
+    r"(?P<zip>\d{5}\s*-\s*\d{4}|\d{5}\s\d{4}|\d{4,9}|[A-Za-z]\d[A-Za-z]\s?\d[A-Za-z]\d)$"
+)
 # a unit after a comma is still the street ("Main Plaza, Suite 1200")
 _UNIT_WORD = re.compile(
     r"^(?:suite|ste|unit|apt|apartment|room|rm|floor|fl|bldg|building|box|"
     r"dept|po|p\.o)\.?$",
     re.IGNORECASE,
 )
+# a box, route or road number is not a city and its ZIP ("Lockbox 60690")
+_NOT_A_CITY = re.compile(
+    r"^(?:lock\s*box|pmb|drawer|highway|hwy|route|rte|rr|county\s+road)\b",
+    re.IGNORECASE,
+)
+# a first line that is a unit or route number ("Suite 200", "RR 2"): part of
+# the street, never someone to attend
+_UNIT_LINE = re.compile(
+    r"^(?:suite|ste|unit|apt|apartment|room|rm|floor|fl|bldg|building|dept|"
+    r"rr|route|rte|lock\s*box|pmb|drawer)\.?\s*#?\s*[A-Za-z]?\d",
+    re.IGNORECASE,
+)
 # a phone number on a line of its own
 _PHONE_LINE = re.compile(r"^(?:ph(?:one)?|tel|fax)?[.:\s]*[\d()+.\-\s/x]{7,}$", re.I)
 
 
+def _city_zip_line(line: str):
+    """(city, None, ZIP, country code or None) from a city and ZIP with no
+    comma ("Springfield 62704", "Springfield 62704-1234 USA", "Toronto
+    M5E1E5"); None if it isn't one, or if it is a box or route number
+    ("Box 62704", "Lockbox 60690")."""
+    line = re.sub(r"\s+", " ", line.strip())
+    country = None
+    m = _CITY_ZIP_LINE.match(line)
+    if not m:
+        c = _COUNTRY_END.match(line)
+        m = _CITY_ZIP_LINE.match(c.group("rest").strip()) if c else None
+        if m:
+            key = c.group("country").lower().strip(".")
+            country = _COUNTRY_LINE.get(key) or _OTHER_COUNTRIES.get(key)
+    if not m:
+        return None
+    city = m.group("city").strip()
+    if _UNIT_WORD.match(city.split()[0]) or _NOT_A_CITY.match(city):
+        return None
+    zipcode = m.group("zip").upper()
+    if _CA_POSTAL.match(zipcode):
+        zipcode = zipcode.replace(" ", "")
+        zipcode = f"{zipcode[:3]} {zipcode[3:]}"
+        country = country or "CA"
+    else:
+        zipcode = re.sub(r"^(\d{5})\s*[-\s]\s*(\d{4})$", r"\1-\2", zipcode)
+    return city, None, zipcode, country
+
+
 def _loose_city_line(line: str):
-    """(city, state, ZIP) from a "City, ST ZIP" line the readers above pass
-    over, read as the import always read ADDR4, or a city and ZIP with no
-    comma ("Springfield 62704"); None if it isn't one. The
+    """(city, state, ZIP, country code or None) from a "City, ST ZIP" line
+    the readers above pass over, read as the import always read ADDR4, or a
+    city and ZIP with no comma (_city_zip_line); None if it isn't one. The
     state is kept as written, unless it is a known code with dots
     ("D.C." is DC)."""
-    m = _CITY_ZIP_LINE.match(line.strip())
-    if m and not _UNIT_WORD.match(m.group("city").split()[0]):
-        return m.group("city"), None, m.group("zip")  # "Springfield 62704"
+    found = _city_zip_line(line)
+    if found:
+        return found
     m = _LOOSE_CITY_LINE.match(line.strip())
     if not m or _STREET_START.match(line) or _UNIT_WORD.match(m.group("st")):
         return None
@@ -2590,7 +2633,7 @@ def _loose_city_line(line: str):
         return None  # a city and an abbreviation with no ZIP: "Washington, D.C."
     if st.replace(".", "").upper() in (_CA_PROVINCES | _US_STATES):
         st = st.replace(".", "").upper()
-    return m.group("city").strip(), st, m.group("zip")
+    return m.group("city").strip(), st, m.group("zip"), None
 
 
 def _note_line(line: str) -> bool:
@@ -2677,6 +2720,45 @@ def _spelling(name: str) -> str:
     return " ".join(words)
 
 
+# endings a company name is written with or without
+_COMPANY_ENDINGS = {
+    "inc",
+    "incorporated",
+    "co",
+    "company",
+    "corp",
+    "corporation",
+    "llc",
+    "ltd",
+    "limited",
+}
+
+
+def _company_words(name: str) -> list:
+    """A company name's words with its spelling (_spelling), "and" or "&",
+    and an ending such as Inc, Co or Corporation set aside."""
+    words = [w for w in _spelling(name).split() if w != "and"]
+    while words and words[-1] in _COMPANY_ENDINGS:
+        words.pop()
+    return words
+
+
+def _same_company(line: str, names: set, first_word: bool = False) -> bool:
+    """Whether a line is one of ``names`` written another way: "Acme Supply
+    Co." for "Acme Supply Company", "Smith and Sons" for "Smith & Sons", or,
+    with ``first_word``, its first word alone ("ACME" for "Acme Supply")."""
+    words = _company_words(line)
+    if not words:
+        return False
+    for name in names:
+        full = _company_words(name)
+        if full and words == full:
+            return True
+        if first_word and full and len(words) == 1 and full[0] == words[0]:
+            return True
+    return False
+
+
 def _address_like(line: str) -> bool:
     """Whether a line reads as part of an address: a street, a P.O. box, a
     city line, or a country."""
@@ -2758,16 +2840,19 @@ def _address(row: dict, prefix: str = "ADDR", name_first: bool = True) -> dict:
             _clean(row.get("COMPANYNAME"))
             and lines[0] == _clean(row.get(f"{prefix}1"))
             and not _address_like(lines[0])
-            and any(_STREET_START.match(ln) for ln in lines[1:])
+            and (
+                any(_STREET_START.match(ln) for ln in lines[1:])
+                or (len(lines) > 1 and _same_company(lines[1], names))
+            )
         ):
             # the company column is filled: a first line that isn't part of
             # the address is who it goes to, as the import always read it,
             # spelled another way ("Acme Supply, Inc.") or a contact, with
-            # the street below it; a contact is kept as Attn
-            spelled = {_spelling(n) for n in names}
+            # the street (or the company again) below it; a contact is kept
+            # as Attn
             first, lines = lines[0], lines[1:]
-            attn = "" if _spelling(first) in spelled else first
-            if lines and _spelling(lines[0]) in spelled:
+            attn = "" if _same_company(first, names, first_word=True) else first
+            if lines and _same_company(lines[0], names):
                 lines = lines[1:]  # the company again, under a contact
     country = None
     kept = []
@@ -2841,7 +2926,8 @@ def _address(row: dict, prefix: str = "ADDR", name_first: bool = True) -> dict:
                 if country is None:
                     country = "CA" if state in _CA_PROVINCES else "US"
             elif loose:
-                city, state, zipcode = loose
+                city, state, zipcode, named = loose
+                country = country or named
                 lines.remove(line4)
             elif (
                 line4 in lines
@@ -2850,8 +2936,12 @@ def _address(row: dict, prefix: str = "ADDR", name_first: bool = True) -> dict:
             ):
                 city = line4
                 lines.remove(line4)
-    if attn:
-        lines.append(f"Attn: {attn}")
+    if attn and _UNIT_LINE.match(attn):
+        lines.append(attn)  # "Suite 200" above the street is the street
+    elif attn:
+        attn = _ATTN_WORD.sub("", attn, count=1).strip(" .,:;-–—").strip()
+        if attn:
+            lines.append(f"Attn: {attn}")
     return {
         "street1": lines[0] if lines else None,
         "street2": ", ".join(lines[1:]) or None,

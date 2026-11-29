@@ -190,9 +190,10 @@ and only the first line: a second line that starts with the name ("3M
 Center", a contact's name) stays. When the file's company name is filled
 in, a first line that isn't part of the address, above the street, is the
 name line too: the company spelled another way ("Acme Supply, Inc." for
-"Acme Supply Inc") is left off, and anything else (a contact, a trade name)
-is kept as an "Attn:" street line, with the company left off if it comes
-again on the next line. A line such as "Springfield, IL 62704",
+"Acme Supply Inc", "Smith and Sons" for "Smith & Sons") is left off, a
+suite or route number ("Suite 200") is kept as a street line, and anything
+else (a contact, a trade name) is kept as an "Attn:" street line, with the
+company left off if it comes again on the next line. A line such as "Springfield, IL 62704",
 "Astoria, OR", "Astoria, 97103" or "OR 97000" gives the city, state and ZIP
 (US territories and APO/FPO addresses included), and a fourth line such as
 "Boston, MA 2108" or "Washington, D.C." is split as it always was; a
@@ -200,7 +201,8 @@ country line gives the country; the other lines are the street, in order. A firs
 someone to attend after a dash, a colon or "attn" ("Stone Law Firm - Jordan
 Reyes") keeps that person as an "Attn:" street line. A customer's bill-to
 and ship-to come from QuickBooks' bill-to and ship-to lines (in an older
-file, its one address is the bill-to). A vendor's company comes from the
+file, its one address is the bill-to, and so is that address when a file
+carries both). A vendor's company comes from the
 file's company name; a vendor whose company name is blank (or a file
 without the column: an older file, or SlowBooks Pro's own export) takes the
 first line as the company, as it always did, unless that line is the street

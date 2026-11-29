@@ -1123,13 +1123,14 @@ def test_a_country_or_a_name_alone_on_baddr_does_not_hide_the_addr_address():
         "IL",
         "62704",
     )
-    # a whole BADDR address is still the bill-to
+    # with an address on both, ADDR is the bill-to, as the import always read
+    # it (#1273 review): nothing the old import stored is dropped
     assert _c(
         **row,
         BADDR1="Acme",
         BADDR2="1 Bill St",
         BADDR4="Joliet, IL 60431",
-    ) == ("1 Bill St", None, "Joliet", "IL", "60431")
+    ) == ("100 Main St", None, "Springfield", "IL", "62704")
     # and BADDR with a street and no city line, with no ADDR address, is kept
     assert _c(NAME="Acme", BADDR1="Acme", BADDR2="1 Bill St") == (
         "1 Bill St",
@@ -1174,3 +1175,160 @@ def test_a_city_and_zip_with_no_comma_on_line_4():
     assert (
         _c(NAME="Acme", ADDR1="Acme", ADDR2="100 Main St", ADDR4="Box 62704")[2] is None
     )
+
+
+@pytest.mark.parametrize(
+    "line4, city, zipcode, country",
+    [
+        ("Springfield 62704-1234", "Springfield", "62704-1234", None),
+        ("Springfield 62704 - 1234", "Springfield", "62704-1234", None),
+        ("Boston 2108", "Boston", "2108", None),
+        ("Springfield 627041234", "Springfield", "627041234", None),
+        ("Springfield 62704 USA", "Springfield", "62704", "US"),
+        ("Springfield 6270", "Springfield", "6270", None),
+        ("Toronto M5E 1E5", "Toronto", "M5E 1E5", "CA"),
+        ("Toronto M5E1E5", "Toronto", "M5E 1E5", "CA"),
+    ],
+)
+def test_a_city_and_any_zip_with_no_comma_on_line_4(line4, city, zipcode, country):
+    # the old import kept a line 4 like these as the city; it is still the
+    # city (and its ZIP), never Address 2 (#1273 review)
+    assert _v(NAME="Acme", ADDR1="Acme Supply", ADDR2="100 Main St", ADDR4=line4) == (
+        "Acme Supply",
+        "100 Main St",
+        None,
+        city,
+        None,
+        zipcode,
+    )
+    f = _customer_fields(
+        {"NAME": "Acme", "ADDR1": "Acme", "ADDR2": "1 K St", "ADDR4": line4}
+    )
+    assert (f["bill_address1"], f["bill_address2"], f["bill_city"]) == (
+        "1 K St",
+        None,
+        city,
+    )
+    assert f["bill_zip"] == zipcode
+    assert f.get("bill_country") == country
+    # a note below it stays the street's, not the city's
+    assert _v(
+        NAME="Acme",
+        ADDR1="Acme Supply",
+        ADDR2="100 Main St",
+        ADDR4=line4,
+        ADDR5="Attn: AP",
+    )[2:4] == ("Attn: AP", city)
+
+
+@pytest.mark.parametrize("line4", ["Lockbox 60690", "PMB 12345", "Highway 12345"])
+def test_a_box_or_route_number_on_line_4_is_not_a_city_and_zip(line4):
+    assert _v(NAME="Acme", ADDR1="Acme Supply", ADDR2="100 Main St", ADDR4=line4) == (
+        "Acme Supply",
+        "100 Main St",
+        line4,
+        None,
+        None,
+        None,
+    )
+
+
+def test_a_customer_with_both_address_sets_keeps_the_addr_address():
+    # a hand-merged file: the old import read ADDR1-5, and still does
+    # whenever they hold an address (#1273 review)
+    row = dict(
+        NAME="Acme", ADDR1="Acme", ADDR2="100 Main St", ADDR4="Springfield, IL 62704"
+    )
+    assert _c(**row, BADDR4="Joliet, IL 60431") == (
+        "100 Main St",
+        None,
+        "Springfield",
+        "IL",
+        "62704",
+    )
+    assert _c(
+        NAME="Acme",
+        ADDR1="Acme",
+        ADDR2="100 Main St",
+        BADDR1="Acme",
+        BADDR2="200 Bill St",
+    ) == ("100 Main St", None, None, None, None)
+    for baddr in (
+        ("Acme", "1 Bill St", "Joliet, IL 60431", "Ring bell"),
+        ("Acme", "200 Bill St", "Joliet, IL", "Mon-Fri"),
+    ):
+        extra = {f"BADDR{i}": ln for i, ln in enumerate(baddr, 1)}
+        assert _c(**row, **extra)[0] == "100 Main St"
+        assert _c(**row, **extra)[2:] == ("Springfield", "IL", "62704")
+    # a name alone on ADDR does not hide the BADDR address
+    assert _c(
+        NAME="Acme",
+        ADDR1="Acme",
+        BADDR1="Acme",
+        BADDR2="1 Bill St",
+        BADDR4="Joliet, IL 60431",
+    ) == ("1 Bill St", None, "Joliet", "IL", "60431")
+
+
+@pytest.mark.parametrize(
+    "first, company",
+    [
+        ("Acme Supply Co.", "Acme Supply Company"),
+        ("Acme Supply", "Acme Supply Inc"),
+        ("Smith & Sons", "Smith and Sons"),
+        ("Acme Supply Corp", "Acme Supply Corporation"),
+        ("Acme Supply", "Acme Supply & Co"),
+        ("ACME", "Acme Supply"),
+    ],
+)
+def test_the_company_spelled_another_way_is_not_an_attn_line(first, company):
+    assert _v(
+        NAME="Vend1",
+        COMPANYNAME=company,
+        ADDR1=first,
+        ADDR2="100 Main St",
+        ADDR4="Springfield, IL 62704",
+    ) == (company, "100 Main St", None, "Springfield", "IL", "62704")
+
+
+@pytest.mark.parametrize(
+    "first, street", [("Suite 200", "100 Main St"), ("RR 2", "Box 45")]
+)
+def test_a_unit_line_above_the_street_is_a_street_line_not_attn(first, street):
+    assert _v(
+        NAME="Vend1",
+        COMPANYNAME="Acme Supply",
+        ADDR1=first,
+        ADDR2=street,
+        ADDR4="Springfield, IL 62704",
+    ) == ("Acme Supply", street, first, "Springfield", "IL", "62704")
+
+
+def test_an_attn_first_line_is_not_labeled_attn_twice():
+    assert _v(
+        NAME="Vend1",
+        COMPANYNAME="Acme Supply",
+        ADDR1="Attn: Accounts Payable",
+        ADDR2="100 Main St",
+        ADDR4="Springfield, IL 62704",
+    )[1:3] == ("100 Main St", "Attn: Accounts Payable")
+
+
+def test_the_company_again_under_a_contact_is_left_off():
+    # with no street below it
+    assert _v(
+        NAME="Vend1",
+        COMPANYNAME="Acme Supply",
+        ADDR1="Bob Jones",
+        ADDR2="Acme Supply",
+        ADDR4="Springfield, IL 62704",
+    ) == ("Acme Supply", "Attn: Bob Jones", None, "Springfield", "IL", "62704")
+    # and spelled another way
+    assert _v(
+        NAME="Vend1",
+        COMPANYNAME="Acme Supply",
+        ADDR1="Bob Jones",
+        ADDR2="Acme Supply Inc",
+        ADDR3="100 Main St",
+        ADDR4="Springfield, IL 62704",
+    ) == ("Acme Supply", "100 Main St", "Attn: Bob Jones", "Springfield", "IL", "62704")
