@@ -185,11 +185,13 @@ still finds each name, whichever way it spells it.
 Customer and vendor addresses are read by what each line says, not by where
 it sits, because QuickBooks' five address lines are free text. A first line
 that is the name (the list name, the company, a person's first and last
-name, or either part of a sub-customer's "Parent:Sub" name) is left off; a
-line such as "Springfield, IL 62704", "Astoria, OR" or "OR 97000" gives the
-city, state and ZIP (US territories and APO/FPO addresses included); a
-country line gives the
-country; the other lines are the street, in order. A first line that names
+name, or either part of a sub-customer's "Parent:Sub" name) is left off,
+and only the first line: a second line that starts with the name ("3M
+Center", a contact's name) stays. A line such as "Springfield, IL 62704",
+"Astoria, OR", "Astoria, 97103" or "OR 97000" gives the city, state and ZIP
+(US territories and APO/FPO addresses included), and a fourth line such as
+"Boston, MA 2108" or "Washington, D.C." is split as it always was; a
+country line gives the country; the other lines are the street, in order. A first line that names
 someone to attend after a dash, a colon or "attn" ("Stone Law Firm - Jordan
 Reyes") keeps that person as an "Attn:" street line. A customer's bill-to
 and ship-to come from QuickBooks' bill-to and ship-to lines (in an older

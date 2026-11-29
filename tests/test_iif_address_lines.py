@@ -663,3 +663,201 @@ def test_a_state_and_zip_with_no_city_exported_and_imported_again(
         c.bill_state,
         c.bill_zip,
     ) == ("1 Broadway", None, None, "OR", "97000")
+
+
+def _c(**row):
+    f = _customer_fields(row)
+    return (
+        f["bill_address1"],
+        f["bill_address2"],
+        f["bill_city"],
+        f["bill_state"],
+        f["bill_zip"],
+    )
+
+
+def test_the_name_line_comes_off_once():
+    # the first line is taken as the company or who the bill goes to; the
+    # next line is part of the address even when it starts with the name
+    assert _v(
+        NAME="Lindqvist & Partners",
+        COMPANYNAME="",
+        FIRSTNAME="Dana",
+        LASTNAME="Lindqvist",
+        ADDR1="Lindqvist & Partners",
+        ADDR2="Dana Lindqvist, Attorney",
+        ADDR3="P.O. Box 2836",
+        ADDR4="Middlefield CA 94482",
+    ) == (
+        "Lindqvist & Partners",
+        "Dana Lindqvist, Attorney",
+        "P.O. Box 2836",
+        "Middlefield",
+        "CA",
+        "94482",
+    )
+    assert _v(
+        NAME="Westfield",
+        ADDR1="Westfield Group",
+        ADDR2="Westfield Mall Suite 4",
+        ADDR4="Springfield, IL 62704",
+    )[:2] == ("Westfield Group", "Westfield Mall Suite 4")
+    # an older customer file (ADDR1-5): the contact under the company stays
+    assert _c(
+        NAME="Tilly's Toy Barn",
+        COMPANYNAME="Tilly's Toy Barn",
+        FIRSTNAME="Tilly",
+        LASTNAME="Marsh",
+        ADDR1="Tilly's Toy Barn",
+        ADDR2="Tilly Marsh",
+        ADDR3="1060 Dear Dr.",
+        ADDR4="Ken, CA 94423",
+    ) == ("Tilly Marsh", "1060 Dear Dr.", "Ken", "CA", "94423")
+    for row, street in [
+        (dict(NAME="Riverside", ADDR1="Riverside", ADDR2="Riverside Plaza"), None),
+        (dict(NAME="3M", COMPANYNAME="3M Company", ADDR1="3M Company"), "3M Center"),
+        (dict(NAME="Oak Park:Smith", ADDR1="Oak Park"), "Oak Park Ave 12"),
+        (dict(NAME="Maple St:Unit 5", ADDR1="Unit 5"), "Unit 5 Rear"),
+        (
+            dict(NAME="Smith, John", FIRSTNAME="John", LASTNAME="Smith"),
+            "John Smith Building",
+        ),
+    ]:
+        row.setdefault("ADDR1", "John Smith")
+        row.setdefault("ADDR2", street)
+        row["ADDR4"] = "Springfield, IL 62704"
+        assert _c(**row)[0] == row["ADDR2"], row["NAME"]
+
+
+def test_a_job_named_after_its_street_keeps_the_street():
+    row = dict(NAME="Okafor, Ben:6856 Ocean View", FIRSTNAME="Ben", LASTNAME="Okafor")
+    assert _c(
+        **row, ADDR1="Ben Okafor", ADDR2="6856 Ocean View", ADDR3="Bayshore CA 94326"
+    ) == ("6856 Ocean View", None, "Bayshore", "CA", "94326")
+    assert _c(**row, BADDR1="6856 Ocean View", BADDR2="Bayshore CA 94326")[0] == (
+        "6856 Ocean View"
+    )
+
+
+def test_a_blank_first_line_is_no_owner_line():
+    city = "Springfield, IL 62704"
+    assert _c(NAME="Acme", ADDR1="", ADDR2="100 Main St", ADDR3="", ADDR4=city) == (
+        "100 Main St",
+        None,
+        "Springfield",
+        "IL",
+        "62704",
+    )
+    assert _c(NAME="Acme", ADDR1="", ADDR2="100 Main St", ADDR4="Springfield")[:3] == (
+        "100 Main St",
+        None,
+        "Springfield",
+    )
+    assert _c(NAME="Acme", ADDR2="100 Main St", ADDR3="Suite 5", ADDR4=city)[:2] == (
+        "100 Main St",
+        "Suite 5",
+    )
+    assert _v(NAME="Acme", ADDR1="", ADDR2="100 Main St", ADDR4=city)[:2] == (
+        None,
+        "100 Main St",
+    )
+
+
+@pytest.mark.parametrize(
+    "line, want",
+    [
+        ("Boston, MA 2108", ("Boston", "MA", "2108")),
+        ("Washington, D.C. 20001", ("Washington", "DC", "20001")),
+        ("Washington, D.C.", ("Washington", "DC", None)),
+        ("Springfield, Ill. 62704", ("Springfield", "Ill.", "62704")),
+        ("Springfield, IL 627041234", ("Springfield", "IL", "627041234")),
+        ("Springfield, Ilinois 62704", ("Springfield", "Ilinois", "62704")),
+        ("Mexico City, CDMX 06600", ("Mexico City", "CDMX", "06600")),
+        ("Springfield, IL 6270", ("Springfield", "IL", "6270")),
+        ("Astoria, 97103", ("Astoria", None, "97103")),
+        # still the street
+        ("Main Plaza, Suite 1200", (None, None, None)),
+        ("Smith, J.", (None, None, None)),
+    ],
+)
+def test_a_city_line_on_line_4_the_readers_pass_over_splits_as_it_always_did(
+    line, want
+):
+    got = _c(NAME="Acme", ADDR1="Acme", ADDR2="100 Main St", ADDR4=line)
+    assert got[2:] == want
+    assert got[1] == (None if want[0] else line)
+    v = _v(NAME="Acme", ADDR1="Acme Supply", ADDR2="100 Main St", ADDR4=line)
+    assert v[3:] == want
+
+
+def test_a_city_on_line_4_with_a_note_on_line_5():
+    assert _c(
+        NAME="Acme",
+        ADDR1="Acme",
+        ADDR2="100 Main St",
+        ADDR4="Springfield",
+        ADDR5="Attn Bob",
+    ) == ("100 Main St", "Attn Bob", "Springfield", None, None)
+    assert _c(
+        NAME="Acme",
+        ADDR1="Acme",
+        ADDR2="100 Main St",
+        ADDR4="Springfield, IL",
+        ADDR5="Attn: Bob",
+    ) == ("100 Main St", "Attn: Bob", "Springfield", "IL", None)
+    assert _v(
+        NAME="Acme",
+        ADDR1="Acme Supply",
+        ADDR2="100 Main St",
+        ADDR4="Springfield",
+        ADDR5="(555) 555-0100",
+    )[1:5] == ("100 Main St", "(555) 555-0100", "Springfield", None)
+
+
+def test_a_vendor_whose_street_starts_with_its_company_and_a_city_with_no_state(
+    client, db_session, seed_accounts
+):
+    from app.models.contacts import Customer, Vendor
+    from app.services.iif_import import import_customers, import_vendors
+
+    db_session.add(
+        Vendor(
+            name="3M",
+            company="3M Company",
+            address1="3M Center",
+            city="St Paul",
+            state="MN",
+            zip="55144",
+        )
+    )
+    db_session.add(
+        Customer(
+            name="No State",
+            bill_address1="5 Elm Rd",
+            bill_city="Astoria",
+            bill_zip="97103",
+        )
+    )
+    db_session.commit()
+    vend = _export(client, "vendors")["VEND"]
+    cust = _export(client, "customers")["CUST"]
+    db_session.query(Vendor).delete()
+    db_session.query(Customer).delete()
+    db_session.commit()
+    assert import_vendors(db_session, vend)["imported"] == 1
+    assert import_customers(db_session, cust)["imported"] == 1
+    v = db_session.query(Vendor).filter_by(name="3M").one()
+    assert (v.company, v.address1, v.city, v.state, v.zip) == (
+        "3M Company",
+        "3M Center",
+        "St Paul",
+        "MN",
+        "55144",
+    )
+    c = db_session.query(Customer).filter_by(name="No State").one()
+    assert (c.bill_address1, c.bill_city, c.bill_state, c.bill_zip) == (
+        "5 Elm Rd",
+        "Astoria",
+        None,
+        "97103",
+    )

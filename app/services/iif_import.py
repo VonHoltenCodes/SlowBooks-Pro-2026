@@ -826,7 +826,7 @@ def _customer_fields(row: dict) -> dict:
     if not any(a.values()):
         # the first ADDR line is who the bill goes to, as the import always
         # read it, unless it reads as part of the address
-        a = _address(_owner_line(row)[1])
+        a = _address(_owner_line(row)[1], name_first=False)
     sh = _address(row, "SADDR")
     fields = dict(
         company=row.get("COMPANYNAME", "").strip() or None,
@@ -945,7 +945,9 @@ def _vendor_fields(row: dict) -> dict:
         # own export, an older file): the first line is the company unless
         # it reads as part of the address
         company, row = _owner_line(row)
-    a = _address(row)
+        a = _address(row, name_first=False)
+    else:
+        a = _address(row)
     return dict(
         company=company,
         email=row.get("EMAIL", "").strip() or None,
@@ -2464,6 +2466,14 @@ def _city_line(line: str):
     if m2 and m2.group("st").upper() in (_CA_PROVINCES | _US_STATES):
         city = (m2.group("city") or "").strip().rstrip(",").strip()
         return city or None, m2.group("st").upper(), zipcode
+    # "Astoria, 97103" is SlowBooks' own line for a city and ZIP, no state
+    if (
+        "," in line.strip()[len(m.group("rest")) :]
+        and "," not in rest
+        and re.search(r"[A-Za-z]", rest)
+        and not re.search(r"\d", rest)
+    ):
+        return rest, None, zipcode
     return None
 
 
@@ -2500,6 +2510,49 @@ def _city_line_no_zip(line: str):
     return m.group("city").strip(), code, None
 
 
+# a "City, ST ZIP" line _city_line does not take, as the import always split
+# ADDR4: a ZIP that lost its leading zero ("Boston, MA 2108"), nine digits
+# with no hyphen, "D.C.", an old abbreviation ("Ill.") or another spelling
+_LOOSE_CITY_LINE = re.compile(
+    r"^(?P<city>[^,\d]*[A-Za-z][^,\d]*),\s*"
+    r"(?P<st>[A-Za-z][A-Za-z.]*)"
+    r"(?:\s+(?P<zip>\d{4,9}|\d{5}-\d{4}))?$"
+)
+# a unit after a comma is still the street ("Main Plaza, Suite 1200")
+_UNIT_WORD = re.compile(
+    r"^(?:suite|ste|unit|apt|apartment|room|rm|floor|fl|bldg|building|box|"
+    r"dept|po|p\.o)\.?$",
+    re.IGNORECASE,
+)
+# a phone number on a line of its own
+_PHONE_LINE = re.compile(r"^(?:ph(?:one)?|tel|fax)?[.:\s]*[\d()+.\-\s/x]{7,}$", re.I)
+
+
+def _loose_city_line(line: str):
+    """(city, state, ZIP) from a "City, ST ZIP" line the readers above pass
+    over, read as the import always read ADDR4; None if it isn't one. The
+    state is kept as written, unless it is a known code with dots
+    ("D.C." is DC)."""
+    m = _LOOSE_CITY_LINE.match(line.strip())
+    if not m or _STREET_START.match(line) or _UNIT_WORD.match(m.group("st")):
+        return None
+    st = m.group("st")
+    letters = len(re.sub(r"[^A-Za-z]", "", st))
+    if not 2 <= letters <= 14:
+        return None
+    if not m.group("zip") and ("." not in st or letters > 6):
+        return None  # a city and an abbreviation with no ZIP: "Washington, D.C."
+    if st.replace(".", "").upper() in (_CA_PROVINCES | _US_STATES):
+        st = st.replace(".", "").upper()
+    return m.group("city").strip(), st, m.group("zip")
+
+
+def _note_line(line: str) -> bool:
+    """Whether a line is a note after the city line: someone to attend or a
+    phone number."""
+    return bool(_ATTN_WORD.match(line) or _PHONE_LINE.match(line))
+
+
 # a separator or word that brings in someone to attend after the name
 # ("Stone Law Firm - Jordan Reyes", "Quill Legal Attn Sam Patel")
 _ATTN_SEP = re.compile(r"^(?:\s*[-–—]\s|\s+[-–—]|\s*:)")
@@ -2520,11 +2573,17 @@ def _row_names(row: dict) -> set:
     last name ("John Smith" for "Smith, John", with the middle initial or
     the salutation or both), and each part of a sub-customer's
     "Parent:Sub" name: its own name, or its parent's, which QuickBooks
-    puts on a sub-customer's first bill-to line."""
+    puts on a sub-customer's first bill-to line. A part that reads as a
+    street ("6856 Ocean View", a job named after its address) is left out:
+    a line that says it is the street."""
     names = {_clean(row.get(k)).lower() for k in ("NAME", "COMPANYNAME", "PRINTAS")}
     full = _clean(row.get("NAME"))
     if ":" in full:
-        names.update(part.strip().lower() for part in full.split(":"))
+        names.update(
+            part.strip().lower()
+            for part in full.split(":")
+            if not _STREET_START.match(part.strip())
+        )
     first, mid, last, sal = (
         _clean(row.get(k)) for k in ("FIRSTNAME", "MIDINIT", "LASTNAME", "SALUTATION")
     )
@@ -2585,16 +2644,15 @@ def _owner_line(row: dict, prefix: str = "ADDR"):
     a country. A line that starts with a number is the street only when the
     city line is the very next line, as on a vendor entered street-first
     ("1200 Lakeshore Road", then "Springfield, IL 62704"); a company whose
-    name starts with a number ("24 Hour Fitness") keeps it otherwise."""
-    for i in range(1, 6):
-        key = f"{prefix}{i}"
-        line = _clean(row.get(key))
-        if line:
-            break
-    else:
+    name starts with a number ("24 Hour Fitness") keeps it otherwise. Only
+    the first line can be the owner line: when it is blank, the address
+    starts on the next line, as the import always read it."""
+    key = f"{prefix}1"
+    line = _clean(row.get(key))
+    if not line:
         return None, row
     if _name_line(line, _row_names(row)) is None and _address_like(line):
-        nxt = _clean(row.get(f"{prefix}{i + 1}"))
+        nxt = _clean(row.get(f"{prefix}2"))
         city_next = bool(nxt) and not _STREET_START.match(nxt)
         city_next = city_next and bool(_address_like(nxt) or _city_line_no_zip(nxt))
         if not _STREET_START.match(line) or city_next:
@@ -2602,7 +2660,7 @@ def _owner_line(row: dict, prefix: str = "ADDR"):
     return line, {**row, key: ""}
 
 
-def _address(row: dict, prefix: str = "ADDR") -> dict:
+def _address(row: dict, prefix: str = "ADDR", name_first: bool = True) -> dict:
     """A list row's address as SlowBooks keeps it.
 
     QuickBooks keeps up to five free lines (ADDR1-5 on a vendor, BADDR1-5
@@ -2615,12 +2673,14 @@ def _address(row: dict, prefix: str = "ADDR") -> dict:
     those; failing that, a last line "City, ST" with no ZIP, or a city
     alone on line 4, is the city line, as the import always read line 4;
     every other line is the street, in order (a second and later line join
-    Address 2)."""
+    Address 2). ``name_first`` False: the caller has already taken the
+    first line as who the address goes to (_owner_line), so no second line
+    is left off as the name."""
     lines = [_clean(row.get(f"{prefix}{i}")) for i in range(1, 6)]
     lines = [ln for ln in lines if ln]
     line4 = _clean(row.get(f"{prefix}4"))
     attn = None
-    if lines:
+    if lines and name_first:
         attn = _name_line(lines[0], _row_names(row))
         if attn is not None:
             lines = lines[1:]
@@ -2642,7 +2702,8 @@ def _address(row: dict, prefix: str = "ADDR") -> dict:
             city, state, zipcode = found
             lines = lines[:i] + lines[i + 1 :]
             if country is None:
-                country = "CA" if state in _CA_PROVINCES else "US"
+                canada = state in _CA_PROVINCES or _CA_POSTAL.match(zipcode)
+                country = "CA" if canada else "US"
             break
     else:
         for i in range(len(lines) - 1, -1, -1):
@@ -2657,13 +2718,27 @@ def _address(row: dict, prefix: str = "ADDR") -> dict:
                     lines = lines[:i] + lines[i + 1 :]
                 break
         else:
-            last = lines[-1] if lines else ""
+            # the last line, or line 4 when only a note (Attn, a phone
+            # number) follows it
+            at = len(lines) - 1
+            if line4 in lines:
+                i4 = lines.index(line4)
+                if all(_note_line(ln) for ln in lines[i4 + 1 :]):
+                    at = i4
+            last = lines[at] if lines else ""
             found = _city_line_no_zip(last) if last else None
+            loose = None
+            if not found and line4 in lines:
+                # failing all of those, ADDR4 as the import always split it
+                loose = _loose_city_line(line4)
             if found:
                 city, state, _ = found
-                lines = lines[:-1]
+                lines = lines[:at] + lines[at + 1 :]
                 if country is None:
                     country = "CA" if state in _CA_PROVINCES else "US"
+            elif loose:
+                city, state, zipcode = loose
+                lines.remove(line4)
             elif (
                 last
                 and last == line4
@@ -2671,7 +2746,7 @@ def _address(row: dict, prefix: str = "ADDR") -> dict:
                 and not _ATTN_WORD.match(last)
             ):
                 city = last
-                lines = lines[:-1]
+                lines = lines[:at] + lines[at + 1 :]
     if attn:
         lines.append(f"Attn: {attn}")
     return {
