@@ -505,7 +505,7 @@ curl -f -H "$H" http://localhost:3001/api/analytics/export.pdf > snapshot.pdf
 - **Saved reports** — Full CRUD on named `(report_type, parameters)` tuples at `/api/saved-reports`. Lets users one-click rerun their favorite P&L, Balance Sheet, Trial Balance (#806) or account drill-down without re-entering dates
 
 ## Security & Authentication
-- Named sign-ins in four roles with Argon2id password hashing and rate-limited login (see **Who can do what** at the top); sessions end after four hours idle and when a user is deactivated, re-roled or given a new password, and Sign Out ends the person's other sessions; a new company opens on setup with its name; an opt-in setting asks for the password each time the app starts
+- Named sign-ins in four roles with Argon2id password hashing and rate-limited login (see **Who can do what** at the top); sessions end after four hours idle and when a user is deactivated, re-roled or given a new password, and Sign Out ends the person's other sessions (from a sign-in that has already ended, only itself); a new company opens on setup with its name; an opt-in setting asks for the password each time the app starts
 - Closing date override password: asked for when a change falls in the closed period; five wrong passwords lock the override for ten minutes
 - App-level HTTPS redirect, HSTS, and `Secure` session cookie when `FORCE_HTTPS=true`; behind a proxy `FORWARDED_ALLOW_IPS` names it, and with several workers `RATE_LIMIT_STORAGE_URI` shares the rate-limit counters ([tls-proxy-setup.md](tls-proxy-setup.md))
 - Field-level Fernet encryption for bank routing/account numbers, with zero-downtime key rotation
@@ -731,8 +731,8 @@ All endpoints under `/api/`. Swagger docs at `/docs`, the schema at `/openapi.js
 | `/api/whoami` | GET | The company, role and token behind a request: `{company_file, company_name, role, label, ends_with_maker}` (`label` null for a signed-in person; `ends_with_maker` true for a token that stops working when the administrator who made it is no longer one there) |
 | `/api/auth/setup` | POST | First-run password setup (min 8 chars); optional `entity_type` / `llc_tax_election` seed the equity accounts (#488) |
 | `/api/auth/login` | POST | Login with password (`username` too once there is more than one user); on a Server Edition host the status also lists `companies`, and `/api/auth/company` chooses one |
-| `/api/auth/logout` | POST | Clear session (and the person's other sessions) |
-| `/api/auth/password` | POST | Change the signed-in user's password |
+| `/api/auth/logout` | POST | Clear session (and the person's other sessions; a sign-in that has already ended signs out only itself) |
+| `/api/auth/password` | POST | Change the signed-in user's password; a sign-in that has ended answers 401 with the gate's `detail` and is signed out |
 | `/api/journal` | GET | Hand-entered and posted journal entries, a page at a time (#817): `skip`, `limit` (100 by default, at most 500); answers `{entries, total, skip, limit, start_date, end_date, default_range}`, `total` counting the whole filter; with neither `start_date` nor `end_date`, the current fiscal year; `sort=date\|entered`, `start_date`, `end_date` (v2.31.5, #687) |
 | `/api/expenses/{id}/replace`, `/api/cc-charges/{id}/replace`, `/api/transfers/{id}/replace`, `/api/credit-memos/{id}/replace`, `/api/vendor-credits/{id}/replace`, `/api/payments/{id}/replace`, `/api/bill-payments/{id}/replace` | POST | Void the record and post a new one from the kind's create payload in one transaction, each naming the other (`replaces_id` / `replaced_by_id`); a void's refusals apply (v2.31.5, #689) |
 | `/api/companies/sample` | POST | Make the sample company (Henry Brown's Auto Body Shop) as its own company file, marked `sample` in `GET /api/companies`; administrators (v2.31.5) |
