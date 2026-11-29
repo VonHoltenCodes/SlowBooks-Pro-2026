@@ -820,12 +820,12 @@ def _create_opening_balance_entry(db: Session, balances: list) -> dict:
 
 def _customer_fields(row: dict) -> dict:
     """A CUST row's contact fields, as Customer takes them. The bill-to is
-    QuickBooks' bill-to lines (BADDR1-5) when the row has any, else ADDR1-5
-    read as the import always read them (_addr_lines); the ship-to is the
-    ship-to lines (SADDR1-5) when the row has any (_list_address)."""
-    if _has_lines(row, "BADDR"):
-        bill = _list_address(row, "BADDR")
-    else:
+    QuickBooks' bill-to lines (BADDR1-5) when they hold more than the
+    customer's name, else ADDR1-5 read as the import always read them
+    (_addr_lines); the ship-to is the ship-to lines (SADDR1-5) when the row
+    has any (_list_address)."""
+    bill = _list_address(row, "BADDR") if _has_lines(row, "BADDR") else {}
+    if not any(bill.values()):
         bill = _addr_lines(row, vendor=False)
     fields = dict(
         company=row.get("COMPANYNAME", "").strip() or None,
@@ -934,8 +934,7 @@ def import_customers(db: Session, rows: list, sub_customers: bool = False) -> di
 def _vendor_fields(row: dict) -> dict:
     """A VEND row's contact fields, as Vendor takes them: ADDR1-5 read as
     the import always read them, ADDR1 the company, except where that
-    reading is certainly wrong (_addr_lines). A filled company name column
-    is the company."""
+    reading is certainly wrong (_addr_lines)."""
     a = _addr_lines(row, vendor=True)
     return dict(
         company=a["company"],
@@ -2361,9 +2360,20 @@ _CITY_LINE = re.compile(
     r"(?:\s*,\s*|\s+)(?P<st>[A-Za-z]{2})\s+"
     r"(?:(?P<zip>\d{5}(?:-\d{4})?)|(?P<postal>[A-Za-z]\d[A-Za-z] ?\d[A-Za-z]\d))$"
 )
-# a house number and more words ("1200 Lakeshore Road"), or a P.O. box
+# words that label a reference number, not a city ("Store ID 55012",
+# "Ref PA 19103"); a city line holding one is not a city line
+_LABELS = frozenset(
+    "id ref acct account customer member store dept attn net tax invoice "
+    "lockbox suite ste unit apt bldg floor".split()
+)
+# a house number, a street name and a street type ("1200 Lakeshore Road",
+# "4631 W Indian Trail", "12 Oak St NW"), or a P.O. box; a company named with
+# a number ("84 Lumber Company", "3M Company") is not one
 _STREET = re.compile(
-    r"^(?:\d+[A-Za-z]?(?:-\d+[A-Za-z]?)?\s+\S"
+    r"^(?:\d+[A-Za-z]?(?:-\d+[A-Za-z]?)?(?:\s+\S+)+?\s+"
+    r"(?:st|street|ave|av|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way"
+    r"|ct|court|pl|place|pkwy|parkway|hwy|highway|cir|circle|ter|terrace"
+    r"|trl|trail|sq|square|pike)\.?(?:\s+(?:n|s|e|w|ne|nw|se|sw)\.?)?$"
     r"|p\.?\s?o\.?\s?box\s+\S|post\s+office\s+box\s+\S)",
     re.IGNORECASE,
 )
@@ -2377,7 +2387,7 @@ def _strict_city_line(line: str):
     """(city, state, ZIP) from a line that is certainly a city line, as
     written; None for anything else."""
     m = _CITY_LINE.match(line.strip())
-    if not m:
+    if not m or _LABELS & set(_plain(m.group("city")).split()):
         return None
     st = m.group("st")
     if m.group("zip") and st.upper() in _US_CODES:
@@ -2387,15 +2397,17 @@ def _strict_city_line(line: str):
     return None
 
 
-def _street_first(row: dict, lines: list) -> int:
+def _street_first(row: dict, lines: list, vendor: bool) -> int:
     """The index of the city line when ADDR1 is certainly a street (a
-    street-first address); 0 otherwise. ADDR1 is a house number and more
-    words or a P.O. box, is not the row's name, company or print-as name, and
-    the very next line (or the one after a unit line) is a city line, with
-    no other city line below it."""
-    first = lines[0]
-    names = {row.get(k, "").strip().lower() for k in ("NAME", "COMPANYNAME", "PRINTAS")}
-    if not _STREET.match(first) or first.lower() in names:
+    street-first address); 0 otherwise. ADDR1 is a street (_STREET), is not
+    the row's name, company or print-as name (for a vendor, not the start of
+    one, nor one the start of it), and the very next line (or the one after
+    a unit line) is a city line, with no other city line below it."""
+    first = _plain(lines[0])
+    names = {_plain(row.get(k, "")) for k in ("NAME", "COMPANYNAME", "PRINTAS")} - {""}
+    if not _STREET.match(lines[0]) or first in names:
+        return 0
+    if vendor and any(n.startswith(first) or first.startswith(n) for n in names):
         return 0
     at = 2 if _UNIT.match(lines[1]) else 1
     if not _strict_city_line(lines[at]):
@@ -2417,15 +2429,18 @@ def _addr_lines(row: dict, vendor: bool) -> dict:
     - ADDR4 a city line (_strict_city_line): it is split by the pattern, so
       "Ottawa, ON  K1A 0B1" keeps its postal code whole and "Bayshore CA
       94326" is split at all;
-    - ADDR4 empty and the last line a city line: it gives the city, state
-      and ZIP instead of staying a street line."""
+    - ADDR4 empty and the last line the only city line: it gives the city,
+      state and ZIP instead of staying a street line.
+
+    A vendor's company name column is the company when ADDR1 is empty or
+    the same name; any other ADDR1 stays the company, as it always was."""
     lines = [row.get(f"ADDR{i}", "").strip() for i in range(1, 6)]
     company = row.get("COMPANYNAME", "").strip()
-    if vendor and not company:
+    if vendor and lines[0] and lines[0].lower() != company.lower():
         company = lines[0]
     street = [lines[1], lines[2]]
     city, state, zipcode = _parse_city_state_zip(lines[3])
-    at = _street_first(row, lines)
+    at = _street_first(row, lines, vendor)
     if at:
         if vendor:
             company = row.get("COMPANYNAME", "").strip()
@@ -2436,7 +2451,8 @@ def _addr_lines(row: dict, vendor: bool) -> dict:
         city, state, zipcode = _strict_city_line(lines[3])
     elif not lines[3]:
         filled = [i for i in (1, 2, 4) if lines[i]]
-        if filled and _strict_city_line(lines[filled[-1]]):
+        cities = [i for i in range(5) if _strict_city_line(lines[i])]
+        if filled and cities == filled[-1:]:
             city, state, zipcode = _strict_city_line(lines[filled[-1]])
             if filled[-1] < 3:
                 street[filled[-1] - 1] = ""
@@ -2476,20 +2492,18 @@ def _row_names(row: dict) -> set:
 def _list_address(row: dict, prefix: str) -> dict:
     """A customer's bill-to (BADDR1-5) or ship-to (SADDR1-5): a first line
     that is the customer's name (_row_names) is left off, unless it reads as
-    a street (a job named after its street), the last city line
-    (_strict_city_line) gives the city, state and ZIP, and every other line
-    is the street, in order (the first one Address 1, the rest Address 2)."""
+    a street (a job named after its street), the one city line
+    (_strict_city_line) gives the city, state and ZIP (two or more give
+    none), and every other line is the street, in order (the first one
+    Address 1, the rest Address 2)."""
     lines = [row.get(f"{prefix}{i}", "").strip() for i in range(1, 6)]
     lines = [ln for ln in lines if ln]
     if lines and not _STREET.match(lines[0]) and _plain(lines[0]) in _row_names(row):
         lines = lines[1:]
     city = state = zipcode = None
-    for i in range(len(lines) - 1, -1, -1):
-        found = _strict_city_line(lines[i])
-        if found:
-            city, state, zipcode = found
-            del lines[i]
-            break
+    cities = [i for i, ln in enumerate(lines) if _strict_city_line(ln)]
+    if len(cities) == 1:
+        city, state, zipcode = _strict_city_line(lines.pop(cities[0]))
     return {
         "address1": lines[0] if lines else None,
         "address2": ", ".join(lines[1:]) or None,

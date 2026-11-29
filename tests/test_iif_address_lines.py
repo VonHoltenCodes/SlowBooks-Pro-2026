@@ -82,6 +82,10 @@ def test_a_strict_city_line(line, expected):
     "line",
     [
         "Springfield, IL",  # no ZIP
+        "Store ID 55012",  # a reference number with a label
+        "Customer ID 10442",
+        "Ref PA 19103",
+        "Dept, MA 02110",
         "Springfield 62704",  # no state
         "IL 62704",  # no city
         "Springfield, Illinois 62704",  # a state spelled out
@@ -158,10 +162,27 @@ def test_a_line_5_and_a_customers_first_line_stay_as_they_were():
 
 
 def test_a_vendors_company_name_column_is_its_company():
-    assert _v(NAME="Pine Co", COMPANYNAME="Pine Supply LLC", ADDR1="Pine Co")[:2] == (
+    # when the first line is empty or the same name
+    assert _v(NAME="Pine Co", COMPANYNAME="Pine Supply LLC")[:2] == (
         "Pine Supply LLC",
         None,
     )
+    assert _v(NAME="Pine Co", COMPANYNAME="Pine Supply LLC", ADDR1="PINE SUPPLY LLC")[
+        :2
+    ] == ("Pine Supply LLC", None)
+    # any other first line stays the company, as it always was, so a street,
+    # a P.O. box or a contact on it is not lost
+    assert _v(NAME="Pine Co", COMPANYNAME="Pine Supply LLC", ADDR1="Pine Co")[:2] == (
+        "Pine Co",
+        None,
+    )
+    assert _v(
+        NAME="Birch Supply",
+        COMPANYNAME="Birch Supply",
+        ADDR1="PO Box 12",
+        ADDR2="Dept 44",
+        ADDR3="Joliet, IL 60435",
+    ) == ("PO Box 12", "Dept 44", None, "Joliet", "IL", "60435")
     # blank, the first line is the company, as it always was
     assert _v(
         NAME="Bob's",
@@ -449,14 +470,22 @@ def test_any_other_bill_to_line_is_kept_in_order():
         BADDR2="12 Oak St",
         BADDR3="Springfield, IL",
     ) == ("12 Oak St", "Springfield, IL", None, None, None)
-    # the last city line is the city line
+    # two city lines to choose between: neither is read, both are kept
     assert _c(
         NAME="Oak Props",
         BADDR1="Oak Props",
         BADDR2="Joliet, IL 60431",
         BADDR3="12 Oak St",
         BADDR4="Springfield, IL 62704",
-    ) == ("Joliet, IL 60431", "12 Oak St", "Springfield", "IL", "62704")
+    ) == ("Joliet, IL 60431", "12 Oak St, Springfield, IL 62704", None, None, None)
+    # a reference number shaped like a city line is not one
+    assert _c(
+        NAME="Kim Lee",
+        BADDR1="Kim Lee",
+        BADDR2="9 Oak Ave",
+        BADDR3="Lockport, IL 60441",
+        BADDR4="Customer ID 10442",
+    ) == ("9 Oak Ave", "Customer ID 10442", "Lockport", "IL", "60441")
 
 
 def test_a_job_named_after_its_street_keeps_the_street():

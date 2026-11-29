@@ -7,10 +7,11 @@ comma into city, state and ZIP. Guessing at free-text lines cannot be made
 safe everywhere, so the import keeps that reading and departs from it only
 under three narrow triggers:
 
-- T1 street-first: ADDR1 is certainly a street (a house number and more
-  words, or a P.O. box), is not the row's name, and the next line (or the
-  one after a unit line) is a strict city line;
-- T2 ADDR4 empty and the last of ADDR2, ADDR3 and ADDR5 a strict city line;
+- T1 street-first: ADDR1 is certainly a street (a house number, a street
+  name and a street type, or a P.O. box), is not the row's name, and the
+  next line (or the one after a unit line) is a strict city line;
+- T2 ADDR4 empty and the last of ADDR2, ADDR3 and ADDR5 the row's only
+  strict city line;
 - T3 ADDR4 a strict city line, split by the pattern.
 
 This file holds a frozen copy of the old reading (``_main_reading``), every
@@ -23,6 +24,7 @@ read, lose no word but a first line that is the customer's name. Every name
 and address below is made up, apart from the QuickBooks sample file's."""
 
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -70,6 +72,12 @@ def _main_reading(kind: str, row: dict) -> dict:
     if addr4:
         city, state, zipcode = _main_split(addr4)
     company = row.get("COMPANYNAME" if kind == "C" else "ADDR1", "").strip()
+    if kind == "V":
+        # a filled company name column is the company when ADDR1 is empty
+        # or the same name (#1273); any other ADDR1 stays the company
+        named = row.get("COMPANYNAME", "").strip()
+        if named and (not company or company.lower() == named.lower()):
+            company = named
     return {
         "company": company or None,
         "address1": row.get("ADDR2", "").strip() or None,
@@ -103,26 +111,32 @@ def _lines(row: dict, prefix: str = "ADDR") -> list:
     return [row.get(f"{prefix}{i}", "").strip() for i in range(1, 6)]
 
 
-def _triggers(row: dict) -> set:
+def _triggers(kind: str, row: dict) -> set:
     lines = _lines(row)
     found = set()
-    if _street_first(row, lines):
+    if _street_first(row, lines, kind == "V"):
         found.add("T1")
     elif _strict_city_line(lines[3]):
         found.add("T3")
     elif not lines[3]:
-        filled = [ln for ln in (lines[1], lines[2], lines[4]) if ln]
-        if filled and _strict_city_line(filled[-1]):
+        filled = [i for i in (1, 2, 4) if lines[i]]
+        cities = [i for i in range(5) if _strict_city_line(lines[i])]
+        if filled and cities == filled[-1:]:
             found.add("T2")
     return found
 
 
-def _words(*texts) -> list:
-    return [w for t in texts if t for w in re.findall(r"\w+", t)]
+def _words(*texts) -> Counter:
+    """The words of the texts, ignoring case, counted."""
+    return Counter(w.lower() for t in texts if t for w in re.findall(r"\w+", t))
 
 
-def _has_bill_lines(row: dict) -> bool:
-    return any(_lines(row, "BADDR"))
+def _bill_lines_used(row: dict) -> bool:
+    """The row's bill-to lines hold more than a first line that is its name."""
+    lines = [ln for ln in _lines(row, "BADDR") if ln]
+    if lines and not _STREET.match(lines[0]) and _plain(lines[0]) in _row_names(row):
+        lines = lines[1:]
+    return bool(lines)
 
 
 # rows from the four earlier rounds of checking and every row their findings quoted
@@ -627,6 +641,43 @@ MORE = [
     ('C', {'NAME': 'Oak Props', 'BADDR1': 'Oak Props', 'BADDR2': '12 Oak St', 'BADDR3': 'Springfield, IL 62704', 'SADDR2': '9 Ship Rd', 'SADDR3': 'Dock 4', 'SADDR4': 'Lockport IL 60441'}),
     ('C', {'NAME': 'Oak Props', 'ADDR1': 'Oak Props', 'ADDR2': '1 Old Rd', 'ADDR4': 'Peoria, IL 61602', 'SADDR1': 'Oak Props', 'SADDR2': '9 Ship Rd', 'SADDR3': 'Lockport, IL 60441'}),
     ('C', {'NAME': 'Oak Props', 'ADDR1': 'Oak Props', 'ADDR2': '1 Old Rd', 'ADDR4': 'Peoria, IL 61602', 'BADDR1': 'Oak Props', 'BADDR2': '12 Oak St', 'BADDR3': 'Springfield, IL 62704'}),
+    # round five: a vendor's ADDR1 that is not its company name stays
+    ('V', {'NAME': 'Birch Supply', 'COMPANYNAME': 'Birch Supply', 'ADDR1': '500 Industrial Pkwy', 'ADDR2': 'Building C', 'ADDR3': 'Joliet, IL 60435'}),
+    ('V', {'NAME': 'Birch Supply', 'COMPANYNAME': 'Birch Supply', 'ADDR1': 'PO Box 12', 'ADDR2': 'Dept 44', 'ADDR3': 'Joliet, IL 60435'}),
+    ('V', {'NAME': 'Birch Supply', 'COMPANYNAME': 'Birch Supply', 'ADDR1': 'PO Box 12', 'ADDR2': 'Dept 44', 'ADDR4': 'Joliet, Illinois 60435'}),
+    ('V', {'NAME': 'Birch Supply', 'COMPANYNAME': 'Birch Supply', 'ADDR1': 'Attn: Accounts Payable', 'ADDR2': '500 Industrial Pkwy', 'ADDR3': 'Joliet, IL 60435'}),
+    ('V', {'NAME': 'Birch Supply', 'COMPANYNAME': 'Birch Supply', 'ADDR1': 'Lena Park', 'ADDR2': '500 Industrial Pkwy', 'ADDR4': 'Joliet, IL 60435'}),
+    ('V', {'NAME': 'Birch Supply', 'COMPANYNAME': 'Birch Supply', 'ADDR1': 'BIRCH SUPPLY', 'ADDR2': '500 Industrial Pkwy', 'ADDR4': 'Joliet, IL 60435'}),
+    ('V', {'NAME': 'Birch Supply', 'COMPANYNAME': 'Birch Supply', 'ADDR2': '500 Industrial Pkwy', 'ADDR3': 'Joliet, IL 60435'}),
+    # an ID or reference note shaped like a city line
+    ('V', {'NAME': 'Acme Tool', 'ADDR1': 'Acme Tool', 'ADDR2': '12 Main St', 'ADDR3': 'Joliet, IL 60435', 'ADDR5': 'Customer ID 10442'}),
+    ('C', {'NAME': 'Rosa Diaz', 'ADDR1': 'Rosa Diaz', 'ADDR2': '12 Main St', 'ADDR3': 'Joliet, IL 60435', 'ADDR5': 'Store ID 55012'}),
+    ('V', {'NAME': '84 Lumber Co', 'ADDR1': '84 Lumber', 'ADDR2': 'Joliet, IL 60435', 'ADDR5': 'Store ID 55012'}),
+    ('V', {'NAME': 'Acme Tool', 'ADDR2': '12 Main St', 'ADDR3': 'Ref PA 19103'}),
+    ('V', {'NAME': 'Acme Tool', 'ADDR1': 'Acme Tool', 'ADDR2': '12 Main St', 'ADDR4': 'Member ID 55012'}),
+    ('V', {'NAME': 'Acme Tool', 'ADDR1': 'Acme Tool', 'ADDR2': 'Joliet, IL 60435', 'ADDR3': 'Lockport, IL 60441'}),
+    ('C', {'NAME': 'Kim Lee', 'BADDR1': 'Kim Lee', 'BADDR2': '9 Oak Ave', 'BADDR3': 'Lockport, IL 60441', 'BADDR4': 'Customer ID 10442'}),
+    ('C', {'NAME': 'Kim Lee', 'BADDR1': 'Kim Lee', 'BADDR2': '9 Oak Ave', 'BADDR3': 'Lockport, IL 60441', 'BADDR4': 'Joliet, IL 60435'}),
+    ('C', {'NAME': 'Kim Lee', 'SADDR1': '9 Oak Ave', 'SADDR2': 'Lockport, IL 60441', 'SADDR3': 'Ref PA 19103'}),
+    # a vendor company that starts with a number
+    ('V', {'NAME': '84 Lumber Co', 'ADDR1': '84 Lumber', 'ADDR2': 'Joliet, IL 60435'}),
+    ('V', {'NAME': '3M Company Co', 'ADDR1': '3M Company', 'ADDR2': 'Suite 5', 'ADDR3': 'Joliet, IL 60435'}),
+    ('V', {'NAME': '84 Lumber Inc', 'COMPANYNAME': '84 Lumber Inc', 'ADDR1': '84 Lumber', 'ADDR2': 'Joliet, IL 60435'}),
+    ('V', {'NAME': '84 Lumber', 'ADDR1': '84 Lumber Company', 'ADDR2': 'Bayshore, CA 94326'}),
+    ('V', {'NAME': 'Three M', 'ADDR1': '3M Company', 'ADDR2': 'Saint Paul, MN 55144-1000'}),
+    ('V', {'NAME': 'Flowers', 'ADDR1': '1-800 Flowers Inc', 'ADDR2': 'Carle Place, NY 11514'}),
+    ('V', {'NAME': '84 Lumber', 'ADDR1': '84 Lumber Company', 'ADDR2': 'Ste 5', 'ADDR3': 'Eighty Four, PA 15330'}),
+    ('V', {'NAME': '84 Lumber - Joliet', 'ADDR1': '84 Lumber', 'ADDR2': 'Joliet, IL 60435'}),
+    ('V', {'NAME': 'Deli', 'ADDR1': '100 Main St Deli', 'ADDR2': 'Joliet, IL 60435'}),
+    ('V', {'NAME': '100 Main St Deli', 'ADDR1': '100 Main St', 'ADDR2': 'Joliet, IL 60435'}),
+    ('V', {'NAME': 'Gym', 'ADDR1': '24 Hour Fitness', 'ADDR2': 'Joliet, IL 60435'}),
+    ('V', {'NAME': 'Corner', 'ADDR1': '7 Eleven Store 44', 'ADDR2': 'Joliet, IL 60435'}),
+    ('V', {'NAME': 'Signs', 'ADDR1': '360 Signs', 'ADDR2': 'Joliet, IL 60435'}),
+    ('V', {'NAME': 'Trail Co', 'ADDR1': '4631 W Indian Trail', 'ADDR2': 'Aurora, IL 60506'}),
+    ('V', {'NAME': 'Oak Co', 'ADDR1': '12 Oak St NW', 'ADDR2': 'Unit 4', 'ADDR3': 'Aurora, IL 60506'}),
+    # a bill-to that is only the name line: the ADDR lines give the bill-to
+    ('C', {'NAME': 'Lo, Dana', 'FIRSTNAME': 'Dana', 'LASTNAME': 'Lo', 'BADDR1': 'Dana Lo', 'ADDR1': 'Dana Lo', 'ADDR2': '12 Maple St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme', 'COMPANYNAME': 'Acme Corp', 'BADDR1': 'Acme Corp', 'BADDR2': 'Attn: Payables', 'BADDR3': '12 Maple St', 'BADDR4': 'Springfield, IL 62704', 'BADDR5': 'USA'}),
 ]
 # fmt: on
 
@@ -640,9 +691,11 @@ def _sample_rows() -> list:
 SAMPLE = _sample_rows()
 ALL = SAMPLE + ROUNDS + MORE
 # the rows read by ADDR1-5: every vendor, and a customer with no bill-to lines
-ADDR_ROWS = [(k, r) for k, r in ALL if k == "V" or not _has_bill_lines(r)]
+ADDR_ROWS = [(k, r) for k, r in ALL if k == "V" or not _bill_lines_used(r)]
 LIST_ROWS = [
-    r for k, r in ALL if k == "C" and (_has_bill_lines(r) or any(_lines(r, "SADDR")))
+    r
+    for k, r in ALL
+    if k == "C" and (any(_lines(r, "BADDR")) or any(_lines(r, "SADDR")))
 ]
 
 
@@ -655,7 +708,7 @@ def test_the_table_is_large_and_every_trigger_is_in_it():
     assert len(ALL) >= 500
     counts = {"T1": 0, "T2": 0, "T3": 0, "none": 0}
     for _kind, row in ADDR_ROWS:
-        for t in _triggers(row) or {"none"}:
+        for t in _triggers(_kind, row) or {"none"}:
             counts[t] += 1
     assert counts["T1"] >= 15, counts
     assert counts["T2"] >= 30, counts
@@ -668,30 +721,26 @@ def test_the_table_is_large_and_every_trigger_is_in_it():
 def test_the_addr_lines_read_as_before_unless_a_trigger_holds(kind, row):
     ref = _main_reading(kind, row)
     company = row.get("COMPANYNAME", "").strip()
-    if kind == "V" and company:
-        ref["company"] = company  # a filled company name column is the company
     got = _read(kind, row)
-    triggers = _triggers(row)
+    triggers = _triggers(kind, row)
     if not triggers:
         assert got == ref
         return
 
     lines = _lines(row)
-    # the lines the old reading took (ADDR1 is a customer's name line, and a
-    # vendor's only when the company column is blank), and the lines a
-    # trigger reads: ADDR1 street-first, ADDR5 as the last line
+    # the lines the old reading took (ADDR1 is a customer's name line and a
+    # vendor's company), and the lines a trigger reads: ADDR1 street-first,
+    # ADDR5 as the last line; every word of them survives, as often as it
+    # was there
     taken = lines[1:4]
-    if "T1" in triggers or (kind == "V" and not company):
+    if "T1" in triggers or kind == "V":
         taken.append(lines[0])
     if triggers & {"T1", "T2"}:
         taken.append(lines[4])
     out = _words(*got.values())
-    for word in _words(*taken):
-        assert word in out, (word, got)
+    assert not _words(*taken) - out, (_words(*taken) - out, got)
     # nothing made up
-    source = _words(*lines, company)
-    for word in out:
-        assert word in source, (word, got)
+    assert not out - _words(*lines, company), (out - _words(*lines, company), got)
     # whatever city, state and ZIP the old reading found is still found
     for k in ("city", "state", "zip"):
         if ref[k]:
@@ -703,6 +752,8 @@ def test_the_addr_lines_read_as_before_unless_a_trigger_holds(kind, row):
     if "T2" in triggers:
         at = max(i for i in (1, 2, 4) if lines[i])
         assert lines[at] not in (got["address1"], got["address2"])
+        # no other line could have been the city line
+        assert [i for i in range(5) if _strict_city_line(lines[i])] == [at]
         assert got["company"] == ref["company"]
         for k in ("address1", "address2"):
             assert got[k] in (ref[k], None)
@@ -720,6 +771,10 @@ def test_the_bill_to_and_ship_to_lines_lose_nothing_but_the_name(row):
     f = _customer_fields(dict(row))
     for prefix, part in (("BADDR", "bill"), ("SADDR", "ship")):
         lines = [ln for ln in _lines(row, prefix) if ln]
+        if prefix == "BADDR" and lines and not _bill_lines_used(row):
+            # nothing but the name: the bill-to is read from ADDR1-5, and the
+            # row is in ADDR_ROWS
+            continue
         if not lines:
             if prefix == "SADDR":
                 assert "ship_address1" not in f
@@ -728,20 +783,184 @@ def test_the_bill_to_and_ship_to_lines_lose_nothing_but_the_name(row):
         named = _plain(lines[0]) in _row_names(row)
         kept = lines[1:] if named and not _STREET.match(lines[0]) else lines
         out = _words(*got.values())
-        for word in _words(*kept):
-            assert word in out, (prefix, word, got)
-        for word in out:
-            assert word in _words(*lines), (prefix, word, got)
+        assert not _words(*kept) - out, (prefix, got)
+        assert not out - _words(*lines), (prefix, got)
         cities = [ln for ln in kept if _strict_city_line(ln)]
-        if cities:
+        if len(cities) == 1:
             assert (got["city"], got["state"], got["zip"]) == _strict_city_line(
-                cities[-1]
+                cities[0]
             )
         else:
+            # no city line, or two to choose between: none is read
             assert (got["city"], got["state"], got["zip"]) == (None, None, None)
-        streets = [ln for ln in kept if ln not in cities[-1:]]
-        if len(streets) == len(kept) - (1 if cities else 0):
-            assert got["address1"] == (streets[0] if streets else None)
+            cities = []
+        streets = [ln for ln in kept if ln not in cities]
+        assert got["address1"] == (streets[0] if streets else None)
+        assert got["address2"] == (", ".join(streets[1:]) or None)
+
+
+# Lines that are not city lines and vendor companies that start with a
+# number, written down here rather than sorted by the import's own patterns:
+# a row built from any of them fires no trigger and reads exactly as before.
+NOT_CITY_LINES = [
+    "Store ID 55012",
+    "Customer ID 10442",
+    "Member ID 55012",
+    "Ref PA 19103",
+    "Dept MA 02110",
+    "Attn AL 35203",
+    "Net CA 90210",
+    "Acct NY 10001",
+    "Account TX 75201",
+    "Lockbox IL 60690",
+    "Tax ID 36-1234567",
+    "Invoice OH 45401",
+]
+NUMBERED_COMPANIES = [
+    "84 Lumber",
+    "84 Lumber Company",
+    "3M Company",
+    "24 Hour Fitness",
+    "1 Stop Shop",
+    "7 Eleven Store 44",
+    "1-800 Flowers",
+    "1-800 Flowers Inc",
+    "360 Signs",
+    "1200 Club",
+    "21 Century Supply",
+    "100 Main St Deli",
+]
+
+
+def _note_rows():
+    rows = []
+    for note in NOT_CITY_LINES:
+        for kind in ("V", "C"):
+            base = {"NAME": "Acme Tool", "ADDR1": "Acme Tool", "ADDR2": "12 Main St"}
+            rows += [
+                (kind, {**base, "ADDR3": note}),
+                (kind, {**base, "ADDR4": note}),
+                (kind, {**base, "ADDR3": "Joliet, IL 60435", "ADDR5": note}),
+                (kind, {"NAME": "Acme Tool", "ADDR1": "12 Main St", "ADDR2": note}),
+            ]
+    return rows
+
+
+def _numbered_rows():
+    rows = []
+    for company in NUMBERED_COMPANIES:
+        for name in (company + " Co", "Vendor 9", company + " - Joliet"):
+            rows += [
+                {"NAME": name, "ADDR1": company, "ADDR2": "Joliet, IL 60435"},
+                {"NAME": name, "ADDR1": company, "ADDR3": "Joliet, IL 60435"},
+                {
+                    "NAME": name,
+                    "ADDR1": company,
+                    "ADDR2": "Suite 5",
+                    "ADDR3": "Joliet, IL 60435",
+                },
+                {
+                    "NAME": name,
+                    "ADDR1": company,
+                    "ADDR2": "Suite 5",
+                    "ADDR4": "Joliet, IL 60435",
+                },
+            ]
+    return rows
+
+
+NOTES = _note_rows()
+NUMBERED = _numbered_rows()
+
+
+@pytest.mark.parametrize("kind, row", NOTES, ids=_ids(NOTES))
+def test_a_note_shaped_like_a_city_line_reads_as_before(kind, row):
+    assert not _triggers(kind, row)
+    assert _read(kind, row) == _main_reading(kind, row)
+
+
+@pytest.mark.parametrize("note", NOT_CITY_LINES)
+def test_a_note_above_the_real_city_line_stays_a_street_line(note):
+    row = {
+        "NAME": "Acme Tool",
+        "ADDR1": "Acme Tool",
+        "ADDR2": "12 Main St",
+        "ADDR3": note,
+        "ADDR5": "Joliet, IL 60435",
+    }
+    assert _read("V", row) == {
+        "company": "Acme Tool",
+        "address1": "12 Main St",
+        "address2": note,
+        "city": "Joliet",
+        "state": "IL",
+        "zip": "60435",
+    }
+
+
+@pytest.mark.parametrize("row", NUMBERED, ids=[r["NAME"][:20] for r in NUMBERED])
+def test_a_vendor_company_that_starts_with_a_number_stays_the_company(row):
+    assert "T1" not in _triggers("V", row)
+    got, ref = _read("V", row), _main_reading("V", row)
+    assert got["company"] == row["ADDR1"] == ref["company"]
+    for k in ("address1", "address2"):
+        assert got[k] in (ref[k], None)
+
+
+def test_neither_is_read_as_a_city_line_or_a_street():
+    for line in NOT_CITY_LINES:
+        assert _strict_city_line(line) is None, line
+        assert _strict_city_line(line.replace(" ", ", ", 1)) is None, line
+    for company in NUMBERED_COMPANIES:
+        assert not _STREET.match(company), company
+
+
+def test_a_numbered_company_with_the_city_on_the_next_line():
+    """It stays the company; the city line under it gives the city."""
+    for company in NUMBERED_COMPANIES:
+        row = {"NAME": "Vendor 9", "ADDR1": company, "ADDR2": "Joliet, IL 60435"}
+        assert not _street_first(row, _lines(row), True)
+        assert _read("V", row) == {
+            "company": company,
+            "address1": None,
+            "address2": None,
+            "city": "Joliet",
+            "state": "IL",
+            "zip": "60435",
+        }
+
+
+def test_a_vendors_first_line_is_kept_beside_its_company_name():
+    row = {
+        "NAME": "Birch Supply",
+        "COMPANYNAME": "Birch Supply",
+        "ADDR1": "500 Industrial Pkwy",
+        "ADDR2": "Building C",
+        "ADDR3": "Joliet, IL 60435",
+    }
+    assert _read("V", row) == {
+        "company": "500 Industrial Pkwy",
+        "address1": "Building C",
+        "address2": None,
+        "city": "Joliet",
+        "state": "IL",
+        "zip": "60435",
+    }
+    row["ADDR1"] = "birch supply"
+    assert _read("V", row)["company"] == "Birch Supply"
+
+
+def test_a_bill_to_of_only_the_name_leaves_the_addr_lines_in_charge():
+    row = {
+        "NAME": "Lo, Dana",
+        "FIRSTNAME": "Dana",
+        "LASTNAME": "Lo",
+        "BADDR1": "Dana Lo",
+        "ADDR1": "Dana Lo",
+        "ADDR2": "12 Maple St",
+        "ADDR4": "Springfield, IL 62704",
+    }
+    assert _read("C", row) == _main_reading("C", row)
 
 
 def test_a_dropped_first_line_is_one_of_the_rows_names():
