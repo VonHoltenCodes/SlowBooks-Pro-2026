@@ -702,7 +702,24 @@ const VendorQuickAdd = {
         const change = `VendorQuickAdd.selected('${id}');${onchange}`;
         return `
             <select name="vendor_id" id="${id}" ${required ? 'required' : ''} onchange="${change}">
-                <option value="">Select...</option><option value="${this.NEW}">+ New Vendor</option>${opts}</select>
+                <option value="">Select...</option><option value="${this.NEW}">+ New Vendor</option>${opts}</select>${this.panel(id)}`;
+    },
+
+    // A sign-in that can't add a vendor (read-only, an accountant's) is not
+    // offered "+ New Vendor": the server would refuse the save.
+    canAdd() {
+        return !(typeof App !== 'undefined' && App && typeof App.isLocked === 'function' && App.isLocked());
+    },
+
+    // The "+ New Vendor" choice for a page that draws its own select (the
+    // bank rule form, #1221), or nothing for a sign-in that can't add.
+    option() {
+        return this.canAdd() ? `<option value="${this.NEW}">+ New Vendor</option>` : '';
+    },
+
+    // The quick-add box under the select: the name and Save/Cancel.
+    panel(id) {
+        return `
             <div id="${id}-new" style="display:none; margin-top:8px; padding:8px; border:1px solid var(--gray-300); border-radius:4px; background:var(--primary-light);">
                 <div style="font-weight:700; font-size:11px; margin-bottom:6px;">Quick Add Vendor</div>
                 <input id="${id}-new-name" placeholder="Name *" aria-label="Vendor name" aria-required="true" style="width:100%; margin-bottom:4px;">
