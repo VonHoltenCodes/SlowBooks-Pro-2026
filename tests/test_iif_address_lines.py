@@ -861,3 +861,140 @@ def test_a_vendor_whose_street_starts_with_its_company_and_a_city_with_no_state(
         None,
         "97103",
     )
+
+
+def test_line_4_city_with_no_zip_and_any_line_after_it():
+    # the import always split ADDR4: "City, ST" or a city alone there is the
+    # city line whatever follows it, not only an Attn or phone note
+    assert _v(
+        NAME="Acme",
+        ADDR1="Acme Supply",
+        ADDR2="100 Main St",
+        ADDR4="Springfield, IL",
+        ADDR5="Ship via UPS",
+    ) == ("Acme Supply", "100 Main St", "Ship via UPS", "Springfield", "IL", None)
+    assert _v(
+        NAME="Acme",
+        ADDR1="Acme",
+        ADDR2="100 Main St",
+        ADDR4="Springfield, Illinois",
+        ADDR5="orders@acme.example",
+    )[3:5] == ("Springfield", "IL")
+    assert _v(
+        NAME="Acme",
+        ADDR1="Acme Supply",
+        ADDR2="PO Box 9",
+        ADDR4="Springfield",
+        ADDR5="Mon-Fri 8-5",
+    ) == ("Acme Supply", "PO Box 9", "Mon-Fri 8-5", "Springfield", None, None)
+    assert _v(
+        NAME="Acme",
+        ADDR1="Acme",
+        ADDR4="Springfield, IL",
+        ADDR5="100 Main St",
+    ) == ("Acme", "100 Main St", None, "Springfield", "IL", None)
+    assert _c(NAME="Acme", ADDR1="Acme", ADDR4="Springfield", ADDR5="PO Box 1234") == (
+        "PO Box 1234",
+        None,
+        "Springfield",
+        None,
+        None,
+    )
+    # "U.S." is a country line
+    f = _customer_fields(
+        dict(
+            NAME="Acme",
+            ADDR1="Acme",
+            ADDR2="100 Main St",
+            ADDR4="Springfield, IL",
+            ADDR5="U.S.",
+        )
+    )
+    assert (f["bill_address2"], f["bill_city"], f["bill_state"]) == (
+        None,
+        "Springfield",
+        "IL",
+    )
+    assert f["bill_country"] == "US"
+
+
+@pytest.mark.parametrize(
+    "note",
+    ["Lockbox, 60690", "Acct, 44556", "Store ID 55012", "Customer ID, 55012"],
+)
+def test_a_note_under_the_line_4_city_line_is_not_the_city(note):
+    # line 4 is read first, as the import always read it
+    assert _v(
+        NAME="Acme",
+        ADDR1="Acme Supply",
+        ADDR2="100 Main St",
+        ADDR4="Springfield, IL 62704",
+        ADDR5=note,
+    ) == ("Acme Supply", "100 Main St", note, "Springfield", "IL", "62704")
+    assert _c(
+        NAME="Acme",
+        ADDR1="Acme",
+        ADDR2="100 Main St",
+        ADDR4="Springfield, IL 62704",
+        ADDR5=note,
+    ) == ("100 Main St", note, "Springfield", "IL", "62704")
+
+
+@pytest.mark.parametrize(
+    "line, city, state, zipcode, country",
+    [
+        ("Springfield, IL 62704 USA", "Springfield", "IL", "62704", "US"),
+        ("Springfield, IL 62704, USA", "Springfield", "IL", "62704", "US"),
+        ("Springfield, IL 62704 U.S.A.", "Springfield", "IL", "62704", "US"),
+        ("Springfield, IL 62704-1234 USA", "Springfield", "IL", "62704-1234", "US"),
+        ("Springfield, IL 62704 1234", "Springfield", "IL", "62704-1234", "US"),
+        ("Toronto, ON M5E 1E5 Canada", "Toronto", "ON", "M5E 1E5", "CA"),
+    ],
+)
+def test_a_city_line_with_its_country_or_a_split_zip_plus_4(
+    line, city, state, zipcode, country
+):
+    a = _address({"NAME": "Acme", "ADDR1": "Acme", "ADDR2": "1 Main St", "ADDR4": line})
+    assert a == {
+        "street1": "1 Main St",
+        "street2": None,
+        "city": city,
+        "state": state,
+        "zip": zipcode,
+        "country": country,
+    }
+
+
+def test_a_city_and_state_named_ca_keeps_its_state():
+    # "CA" after a city with no ZIP is California, not a country
+    a = _address(
+        {"NAME": "Acme", "ADDR1": "Acme", "ADDR2": "1 Main St", "ADDR4": "Fresno, CA"}
+    )
+    assert (a["city"], a["state"], a["country"]) == ("Fresno", "CA", "US")
+
+
+def test_a_first_line_ending_in_a_state_and_zip_is_the_company_when_a_city_line_follows():
+    # with no company column, ADDR1 is the company as the import always read
+    # it: the real city line further down shows it is not the city
+    assert _v(
+        NAME="Acme",
+        ADDR1="Ohio Valley Electric, OH 45601",
+        ADDR2="100 Main St",
+        ADDR4="Rosemont, IL 60018",
+    ) == (
+        "Ohio Valley Electric, OH 45601",
+        "100 Main St",
+        None,
+        "Rosemont",
+        "IL",
+        "60018",
+    )
+    # a city line on its own on line 1 is still the city
+    assert _v(NAME="Acme", ADDR1="Springfield, IL 62704", ADDR2="100 Main St") == (
+        None,
+        "100 Main St",
+        None,
+        "Springfield",
+        "IL",
+        "62704",
+    )

@@ -2413,7 +2413,7 @@ _US_STATES = set(_STATES.values()) | {"FM", "MH", "PW", "AA", "AE", "AP"}
 _REGION_NAMES = sorted({**_PROVINCES, **_STATES}, key=len, reverse=True)
 _POSTAL_END = re.compile(
     r"^(?P<rest>.*?)[,\s]+"
-    r"(?P<zip>[A-Za-z]\d[A-Za-z]\s?\d[A-Za-z]\d|\d{5}(?:-\d{4})?)$"
+    r"(?P<zip>[A-Za-z]\d[A-Za-z]\s?\d[A-Za-z]\d|\d{5}(?:[-\s]\d{4})?)$"
 )
 _COUNTRY_LINE = {
     "canada": "CA",
@@ -2421,6 +2421,7 @@ _COUNTRY_LINE = {
     "usa": "US",
     "us": "US",
     "u.s.a": "US",
+    "u.s": "US",
     "united states": "US",
     "united states of america": "US",
 }
@@ -2453,6 +2454,8 @@ def _city_line(line: str):
     if _CA_POSTAL.match(zipcode):
         zipcode = zipcode.replace(" ", "")
         zipcode = f"{zipcode[:3]} {zipcode[3:]}"
+    else:
+        zipcode = zipcode.replace(" ", "-")  # "62704 1234" is 62704-1234
     low = rest.lower()
     for name in _REGION_NAMES:
         if low.endswith(name) and (
@@ -2474,6 +2477,34 @@ def _city_line(line: str):
         and not re.search(r"\d", rest)
     ):
         return rest, None, zipcode
+    return None
+
+
+_COUNTRY_END = re.compile(
+    r"^(?P<rest>.*?)[,\s]+(?P<country>"
+    + "|".join(
+        re.escape(n).replace(r"\.", r"\.?")
+        for n in sorted({**_COUNTRY_LINE, **_OTHER_COUNTRIES}, key=len, reverse=True)
+    )
+    + r")\.?$",
+    re.IGNORECASE,
+)
+
+
+def _city_line_country(line: str):
+    """(city, state, ZIP, country code or None) from a city line, which may
+    end in its country ("Springfield, IL 62704 USA", "Toronto, ON M5E 1E5,
+    Canada"); None if it isn't one. The country is taken off only when what
+    is left is a city line, so "Sacramento, CA" stays a city and state."""
+    found = _city_line(line)
+    if found:
+        return (*found, None)
+    m = _COUNTRY_END.match(line.strip())
+    if m:
+        found = _city_line(m.group("rest"))
+        if found:
+            key = m.group("country").lower().strip(".")
+            return (*found, _COUNTRY_LINE.get(key) or _OTHER_COUNTRIES.get(key))
     return None
 
 
@@ -2651,6 +2682,15 @@ def _owner_line(row: dict, prefix: str = "ADDR"):
     line = _clean(row.get(key))
     if not line:
         return None, row
+    later = [_clean(row.get(f"{prefix}{i}")) for i in range(2, 6)]
+    if (
+        _city_line(line)
+        and not _STREET_START.match(line)
+        and any(_city_line(ln) for ln in later if ln)
+    ):
+        # a city line further down: this one is a name that ends in a state
+        # and ZIP ("Ohio Valley Electric, OH 45601")
+        return line, {**row, key: ""}
     if _name_line(line, _row_names(row)) is None and _address_like(line):
         nxt = _clean(row.get(f"{prefix}2"))
         city_next = bool(nxt) and not _STREET_START.match(nxt)
@@ -2668,10 +2708,12 @@ def _address(row: dict, prefix: str = "ADDR", name_first: bool = True) -> dict:
     street / City, Prov  Postal" on one, "street / City, Province, Postal /
     Attn: …" on the next. A first line that is the name or company name is
     left off; a line that is a country gives the country; the line that
-    reads as a city, province and postal code (or city, state and ZIP, or
-    a city and another country, its postal code on the next line) gives
-    those; failing that, a last line "City, ST" with no ZIP, or a city
-    alone on line 4, is the city line, as the import always read line 4;
+    reads as a city, province and postal code (or city, state and ZIP, with
+    or without its country after it, or a city and another country, its
+    postal code on the next line) gives those, line 4 first; failing that,
+    a last line "City, ST" with no ZIP, or line 4 as "City, ST" or a city
+    alone, whatever follows it, is the city line, as the import always read
+    line 4;
     every other line is the street, in order (a second and later line join
     Address 2). ``name_first`` False: the caller has already taken the
     first line as who the address goes to (_owner_line), so no second line
@@ -2696,10 +2738,18 @@ def _address(row: dict, prefix: str = "ADDR", name_first: bool = True) -> dict:
             kept.append(ln)
     lines = kept
     city = state = zipcode = None
-    for i in range(len(lines) - 1, -1, -1):
-        found = _city_line(lines[i])
+    # line 4 first, as the import always read it, then from the bottom up:
+    # a note under the city line ("Store ID 55012", "Lockbox, 60690") is
+    # not the city
+    order = list(range(len(lines) - 1, -1, -1))
+    if line4 in lines:
+        order.remove(lines.index(line4))
+        order.insert(0, lines.index(line4))
+    for i in order:
+        found = _city_line_country(lines[i])
         if found:
-            city, state, zipcode = found
+            city, state, zipcode, named = found
+            country = country or named
             lines = lines[:i] + lines[i + 1 :]
             if country is None:
                 canada = state in _CA_PROVINCES or _CA_POSTAL.match(zipcode)
@@ -2729,8 +2779,13 @@ def _address(row: dict, prefix: str = "ADDR", name_first: bool = True) -> dict:
             found = _city_line_no_zip(last) if last else None
             loose = None
             if not found and line4 in lines:
-                # failing all of those, ADDR4 as the import always split it
-                loose = _loose_city_line(line4)
+                # failing all of those, ADDR4 as the import always split it,
+                # whatever follows it
+                found = _city_line_no_zip(line4)
+                if found:
+                    at = lines.index(line4)
+                else:
+                    loose = _loose_city_line(line4)
             if found:
                 city, state, _ = found
                 lines = lines[:at] + lines[at + 1 :]
@@ -2740,13 +2795,12 @@ def _address(row: dict, prefix: str = "ADDR", name_first: bool = True) -> dict:
                 city, state, zipcode = loose
                 lines.remove(line4)
             elif (
-                last
-                and last == line4
-                and not re.search(r"[\d,]", last)
-                and not _ATTN_WORD.match(last)
+                line4 in lines
+                and not re.search(r"[\d,]", line4)
+                and not _ATTN_WORD.match(line4)
             ):
-                city = last
-                lines = lines[:at] + lines[at + 1 :]
+                city = line4
+                lines.remove(line4)
     if attn:
         lines.append(f"Attn: {attn}")
     return {
