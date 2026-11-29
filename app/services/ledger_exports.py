@@ -211,7 +211,7 @@ def account_transactions_csv(data: dict, company: str, words) -> str:
             "Date",
             "Payee",
             "Reference",
-            "Description",
+            "Memo",
             "Source",
             "Debit",
             "Credit",
