@@ -967,22 +967,41 @@ def test_an_owed_drop_is_made_soon_after_the_lock_frees_with_nothing_else_happen
         return real_lock(wait=wait, pay=pay)
 
     monkeypatch.setattr(link, "_record_lock", watched)
+    # which thread makes the drop: the retry's, and no other holder's
+    real_drop = link._drop_held
+    made_by = []
+
+    def noted(owed_books):
+        done = real_drop(owed_books)
+        if done:
+            made_by.append(threading.current_thread())
+        return done
+
+    monkeypatch.setattr(link, "_drop_held", noted)
     let_go = threading.Event()
     holder = _hold_the_record_lock(let_go)
     try:
         assert link.drop_secret(books) is False
         assert link._drop_owed(books)
+        retry = link._owed_retry["thread"]
+        assert retry is not None
         # the retry is waiting for the lock while it is still held
         assert tried.wait(10)
         assert _record()["companies"][0]["token"] != ""
     finally:
         let_go.set()
         holder.join(10)
-    assert _wait_until(lambda: _record()["companies"][0]["token"] == "")
+    # the retry runs once and ends: its end is the moment to look. The file
+    # is not read while the retry may be writing it, as Windows refuses to
+    # replace a file another handle has open, which would fail the drop.
+    retry.join(10)
+    assert not retry.is_alive()
+    assert made_by == [retry]
     entry = _record()["companies"][0]
-    assert entry["books"] == books and entry["off"] == link.OFF_REFUSED
+    assert entry["books"] == books and entry["token"] == ""
+    assert entry["off"] == link.OFF_REFUSED
     assert not link._owed_drops
-    assert _wait_until(lambda: link._owed_retry["thread"] is None)
+    assert link._owed_retry["thread"] is None
 
 
 def test_a_call_refused_as_owed_makes_the_drop_itself(relay, client, monkeypatch):

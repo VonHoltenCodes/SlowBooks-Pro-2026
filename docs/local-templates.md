@@ -104,7 +104,7 @@ document after every upgrade.
 
 ## The templates
 
-The ones a local file can replace (the customer portal, the online pay page
+The ones a local file can replace (the employee portal, the online pay page
 and the invoice email body are not printed documents and are not covered; the
 email body is customized under Settings → Email → Email Templates):
 

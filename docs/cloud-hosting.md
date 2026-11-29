@@ -361,6 +361,15 @@ sudo apt update && sudo apt upgrade -y     # monthly, for the host itself
   Cloudflare Access, and open 443 only to that.
 - **A managed service.** Nobody is watching this server but you. The
   provider's uptime alerts and the backup log are your monitoring.
+- **A hidden address.** Every page the server sends tells search engines
+  not to list it (`X-Robots-Tag: noindex`), and its `robots.txt` lets them
+  fetch pages so they see that. Search engines that honor it leave the
+  sign-in screen and the company's name out of their results; it does not
+  keep anyone from reaching the address. The sign-in, a strong password and opening the
+  server no wider than you need are what protect it. If a search engine
+  already lists the address, it drops out as the engine crawls it again;
+  to have it removed sooner, use that search engine's own removal request
+  for a site you control.
 - **Compliance paperwork.** [hipaa-compliance.md](hipaa-compliance.md) is
   honest about the gaps if you need to answer to an auditor.
 
