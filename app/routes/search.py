@@ -68,11 +68,29 @@ def _is_amount(column, amount):
     return column.between(amount - _HALF_CENT, amount + _HALF_CENT)
 
 
+def _named_vendors(pattern):
+    """The vendors whose name or company holds the text,
+    inactive ones too (their history is still theirs), so a vendor's name
+    finds its bills, cheques and bill payments, as QuickBooks' Find does."""
+    return select(Vendor.id).where(
+        Vendor.name.ilike(pattern) | Vendor.company.ilike(pattern)
+    )
+
+
+def _named_customers(pattern):
+    """The customers whose name or company holds the text, for the same."""
+    return select(Customer.id).where(
+        Customer.name.ilike(pattern) | Customer.company.ilike(pattern)
+    )
+
+
 @router.get("")
 def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
     pattern = f"%{q}%"
     amount = _amount(q)
     results = {}
+    vendors_named = _named_vendors(pattern)
+    customers_named = _named_customers(pattern)
 
     # Customers
     customers = (
@@ -168,6 +186,7 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
         .filter(
             Invoice.is_sales_receipt.is_(False),
             Invoice.invoice_number.ilike(pattern)
+            | Invoice.customer_id.in_(customers_named)
             | _is_amount(Invoice.total, amount)
             | (
                 (Invoice.status != InvoiceStatus.VOID)
@@ -196,7 +215,9 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
         db.query(Invoice)
         .filter(
             Invoice.is_sales_receipt.is_(True),
-            Invoice.invoice_number.ilike(pattern) | _is_amount(Invoice.total, amount),
+            Invoice.invoice_number.ilike(pattern)
+            | Invoice.customer_id.in_(customers_named)
+            | _is_amount(Invoice.total, amount),
         )
         .order_by(Invoice.date.desc())
         .limit(LIMIT_PER)
@@ -219,6 +240,7 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
         db.query(Bill)
         .filter(
             Bill.bill_number.ilike(pattern)
+            | Bill.vendor_id.in_(vendors_named)
             | _is_amount(Bill.total, amount)
             | ((Bill.status != BillStatus.VOID) & _is_amount(Bill.balance_due, amount))
         )
@@ -242,7 +264,9 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
     memos = (
         db.query(CreditMemo)
         .filter(
-            CreditMemo.memo_number.ilike(pattern) | _is_amount(CreditMemo.total, amount)
+            CreditMemo.memo_number.ilike(pattern)
+            | CreditMemo.customer_id.in_(customers_named)
+            | _is_amount(CreditMemo.total, amount)
         )
         .order_by(CreditMemo.date.desc())
         .limit(LIMIT_PER)
@@ -264,7 +288,9 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
     estimates = (
         db.query(Estimate)
         .filter(
-            Estimate.estimate_number.ilike(pattern) | _is_amount(Estimate.total, amount)
+            Estimate.estimate_number.ilike(pattern)
+            | Estimate.customer_id.in_(customers_named)
+            | _is_amount(Estimate.total, amount)
         )
         .order_by(Estimate.date.desc())
         .limit(LIMIT_PER)
@@ -289,6 +315,7 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
             (
                 Payment.reference.ilike(pattern)
                 | Payment.check_number.ilike(pattern)
+                | Payment.customer_id.in_(customers_named)
                 | _is_amount(Payment.amount, amount)
             )
         )
@@ -308,7 +335,7 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
             for p in payments
         ]
 
-    txns = _transactions(db, pattern, amount)
+    txns = _transactions(db, pattern, amount, vendors_named, customers_named)
     if txns:
         results["transactions"] = txns
 
@@ -323,10 +350,18 @@ _OWN_SECTION = ("invoice", "bill", "credit_memo", "payment")
 _SIDE_POSTINGS = ("_void", "_edit", "_apply")
 
 
-def _transactions(db: Session, pattern: str, amount):
+def _transactions(
+    db: Session, pattern: str, amount, vendors_named=None, customers_named=None
+):
     """Posted transactions whose memo, description, reference or check
     number holds the text, or whose total is the amount to the cent; newest
-    first. Voided ones are found too, marked."""
+    first. Voided ones are found too, marked. Also those paid
+    to a vendor (a cheque, a bill payment, a register entry linked to it) or
+    naming a customer on a line, whose name holds the text."""
+    if vendors_named is None:
+        vendors_named = _named_vendors(pattern)
+    if customers_named is None:
+        customers_named = _named_customers(pattern)
     total = (
         select(func.coalesce(func.sum(TransactionLine.debit), 0))
         .where(TransactionLine.transaction_id == Transaction.id)
@@ -341,6 +376,15 @@ def _transactions(db: Session, pattern: str, amount):
         .exists()
     )
     bp_check = select(BillPayment.id).where(BillPayment.check_number.ilike(pattern))
+    bp_vendor = select(BillPayment.id).where(BillPayment.vendor_id.in_(vendors_named))
+    line_customer = (
+        select(TransactionLine.id)
+        .where(
+            TransactionLine.transaction_id == Transaction.id,
+            TransactionLine.customer_id.in_(customers_named),
+        )
+        .exists()
+    )
     kind = func.coalesce(Transaction.source_type, "")
     query = db.query(Transaction, total).filter(
         kind.notin_(_OWN_SECTION),
@@ -350,6 +394,11 @@ def _transactions(db: Session, pattern: str, amount):
         | Transaction.reference.ilike(pattern)
         | line_memo
         | ((kind == "bill_payment") & Transaction.source_id.in_(bp_check))
+        # an expense's source_id is its vendor (expenses.py)
+        | ((kind == "expense") & Transaction.source_id.in_(vendors_named))
+        | ((kind == "bill_payment") & Transaction.source_id.in_(bp_vendor))
+        | Transaction.vendor_id.in_(vendors_named)
+        | line_customer
         | _is_amount(total, amount),
     )
     rows = (
