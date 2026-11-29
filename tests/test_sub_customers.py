@@ -435,6 +435,38 @@ def test_the_iif_export_spells_a_sub_customer_as_parent_sub(client):
     assert names == ["Maple St", "Maple St:Unit 4B"]
 
 
+def test_a_sub_customer_exported_and_imported_again_keeps_its_address(
+    client, db_session
+):
+    """The export writes the sub's own name ("Unit 4B") as its first address
+    line under "Maple St:Unit 4B": the import knows it for the name and
+    leaves it off the street."""
+    from app.services.iif_import import import_customers, parse_iif
+
+    _property_and_tenant(client)
+    rows = parse_iif(client.get("/api/iif/export/customers").text)["CUST"]
+    db_session.query(Customer).filter(Customer.parent_customer_id.isnot(None)).delete()
+    db_session.query(Customer).delete()
+    db_session.commit()
+    assert import_customers(db_session, rows, sub_customers=True)["imported"] == 2
+    maple = db_session.query(Customer).filter(Customer.name == "Maple St").one()
+    unit = db_session.query(Customer).filter(Customer.name == "Unit 4B").one()
+    assert unit.parent_customer_id == maple.id
+    assert (
+        maple.bill_address1,
+        maple.bill_address2,
+        maple.bill_city,
+        maple.bill_state,
+        maple.bill_zip,
+    ) == ("12 Maple St", None, "Springfield", "IL", "62704")
+    # no ZIP and no state: the city alone on line 4
+    assert (unit.bill_address1, unit.bill_address2, unit.bill_city) == (
+        "12 Maple St, Apt 4B",
+        None,
+        "Springfield",
+    )
+
+
 def test_the_qbo_customer_list_makes_parent_sub_a_sub_customer(db_session):
     """QuickBooks Online's Customer Contact List carries no parent column:
     a sub-customer is the "Parent:Sub" spelling of its name (a colon is

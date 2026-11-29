@@ -182,6 +182,21 @@ books is renamed. Look over the examples first: a name that should stay in
 capitals (a company's initials) may not. A transactions file imported later
 still finds each name, whichever way it spells it.
 
+Customer and vendor addresses are read by what each line says, not by where
+it sits, because QuickBooks' five address lines are free text. A first line
+that is the name (the list name, the company, a person's first and last
+name, or a sub-customer's own name) is left off; a line such as
+"Springfield, IL 62704" or "Astoria, OR" gives the city, state and ZIP (US
+territories and APO/FPO addresses included); a country line gives the
+country; the other lines are the street, in order. A first line that names
+someone to attend after a dash, a colon or "attn" ("Stone Law Firm - Jordan
+Reyes") keeps that person as an "Attn:" street line. A customer's bill-to
+and ship-to come from QuickBooks' bill-to and ship-to lines (in an older
+file, its one address is the bill-to). A vendor's company comes from the
+file's company name; a file without one (an older file, or SlowBooks Pro's
+own export) takes the first line as the company, as it always did, unless
+that line is the street of a vendor entered street-first.
+
 Opening balances come with the **first** import of the lists. Importing the
 lists again later (to pick up new customers or vendors, say) posts none; the
 result names any account it created that carries a balance in the file, so

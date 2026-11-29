@@ -10,7 +10,7 @@ own importer, then read "None" as the ZIP code. A customer with no state got
 import pytest
 
 from app.models.contacts import Customer, Vendor
-from app.services.iif_import import _parse_city_state_zip
+from app.services.iif_import import _customer_fields
 
 
 def _rows(client, kind: str) -> list[dict]:
@@ -89,4 +89,5 @@ def test_quickbooks_reads_the_line_back_without_a_none_zip(
     )
     db_session.commit()
     (row,) = _rows(client, "customers")
-    assert _parse_city_state_zip(row["ADDR4"]) == ("Astoria", "OR", "")
+    f = _customer_fields(row)
+    assert (f["bill_city"], f["bill_state"], f["bill_zip"]) == ("Astoria", "OR", None)

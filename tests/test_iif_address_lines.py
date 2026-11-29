@@ -9,10 +9,12 @@ its own. Read by position, a street-first vendor's street became its
 company, its city line its street, and a two-word postal code ("K1A 0B1")
 was split. Every name and address below is made up."""
 
+import pytest
+
 from app.services.iif_import import (
     _address,
+    _city_line,
     _customer_fields,
-    _parse_city_state_zip,
 )
 
 
@@ -89,12 +91,12 @@ def test_a_line_that_is_not_an_address_stays_a_street_line():
 
 
 def test_the_city_line_reader_keeps_a_postal_code_whole():
-    assert _parse_city_state_zip("Springfield, IL 62704") == (
+    assert _city_line("Springfield, IL 62704") == (
         "Springfield",
         "IL",
         "62704",
     )
-    assert _parse_city_state_zip("Ottawa, ON  K1A 0B1") == ("Ottawa", "ON", "K1A 0B1")
+    assert _city_line("Ottawa, ON  K1A 0B1") == ("Ottawa", "ON", "K1A 0B1")
 
 
 def _b(name, *lines):
@@ -142,9 +144,9 @@ def test_an_attention_line_after_the_city_line():
 
 
 def test_the_name_in_full_or_with_someone_to_attend_is_the_name():
-    # the list name cut short ("... Holdings I"), the address line in full
+    # the list name short ("... Holdings"), the address line in full
     a = _b(
-        "Riverbend Development Holdings I",
+        "Riverbend Development Holdings",
         "Riverbend Development Holdings Inc.",
         "500 River Rd, Suite 7",
         "Austin, TX  78701",
@@ -177,13 +179,13 @@ def test_another_country_and_its_postal_code_on_a_line_of_its_own():
         "Coral Partners Inc",
         "Coral Partners Inc.",
         "Cedar Court, Ground Floor",
-        "Harbour Business Park",
+        "Harbor Business Park",
         "Wildey, St Michael, Barbados",
         "BB14006",
     )
     assert a == {
         "street1": "Cedar Court, Ground Floor",
-        "street2": "Harbour Business Park",
+        "street2": "Harbor Business Park",
         "city": "Wildey",
         "state": "St Michael",
         "zip": "BB14006",
@@ -245,3 +247,286 @@ def test_vendors_import_with_the_street_in_the_street(db_session):
         "IL",
         "62704",
     )
+
+
+# ── rows the import always read, and SlowBooks' own export ────────────────
+
+
+def _v(**row):
+    from app.services.iif_import import _vendor_fields
+
+    f = _vendor_fields(row)
+    return f["company"], f["address1"], f["address2"], f["city"], f["state"], f["zip"]
+
+
+def test_a_vendor_row_with_no_company_column_takes_its_first_line_as_the_company():
+    # SlowBooks' own export and older files carry no COMPANYNAME: the first
+    # line is the company, as the import always read it
+    assert _v(
+        NAME="Bob's",
+        ADDR1="Robert Smith Plumbing Inc",
+        ADDR2="12 Elm St",
+        ADDR4="Joliet, IL 60435",
+    ) == ("Robert Smith Plumbing Inc", "12 Elm St", None, "Joliet", "IL", "60435")
+    assert _v(NAME="Pine Co", ADDR1="Pine Co")[0] == "Pine Co"
+    # a company named with a number, the city line further down
+    assert _v(
+        NAME="Gym", ADDR1="24 Hour Fitness", ADDR2="", ADDR3="", ADDR4="Joliet, IL"
+    ) == ("24 Hour Fitness", None, None, "Joliet", "IL", None)
+    # street-first: the city line straight after the street
+    assert _v(NAME="Lake", ADDR1="1200 Lakeshore Road", ADDR2="Springfield, IL 62704")[
+        :2
+    ] == (None, "1200 Lakeshore Road")
+    # a file that has the column takes the company from it
+    assert _v(NAME="Pine Co", COMPANYNAME="", ADDR1="Pine Co", ADDR2="1 Oak St")[
+        :2
+    ] == (None, "1 Oak St")
+
+
+def test_a_city_line_with_no_zip_or_a_city_alone_on_line_4():
+    a = _address(
+        {"NAME": "X", "ADDR1": "X", "ADDR2": "1 Pier Rd", "ADDR4": "Astoria, OR"}
+    )
+    assert (a["street1"], a["street2"], a["city"], a["state"], a["zip"]) == (
+        "1 Pier Rd",
+        None,
+        "Astoria",
+        "OR",
+        None,
+    )
+    a = _address({"NAME": "X", "ADDR2": "1 Pier Rd", "ADDR4": "Springfield"})
+    assert (a["street1"], a["street2"], a["city"], a["state"]) == (
+        "1 Pier Rd",
+        None,
+        "Springfield",
+        None,
+    )
+    a = _address({"NAME": "X", "ADDR1": "1 Pier Rd", "ADDR2": "Santa Fe, New Mexico"})
+    assert (a["street1"], a["city"], a["state"], a["country"]) == (
+        "1 Pier Rd",
+        "Santa Fe",
+        "NM",
+        "US",
+    )
+    # an attention line on line 4 is not a city
+    a = _address({"NAME": "X", "ADDR2": "1 Pier Rd", "ADDR4": "Attn Kim Wu"})
+    assert (a["street2"], a["city"]) == ("Attn Kim Wu", None)
+
+
+def test_territories_and_military_addresses():
+    for line, want in [
+        ("San Juan, PR 00901", ("San Juan", "PR", "00901")),
+        ("Hagatna, GU 96910", ("Hagatna", "GU", "96910")),
+        ("St Thomas, Virgin Islands 00802", ("St Thomas", "VI", "00802")),
+        ("Pago Pago, AS 96799", ("Pago Pago", "AS", "96799")),
+        ("Saipan, MP 96950", ("Saipan", "MP", "96950")),
+        ("APO, AE 09012", ("APO", "AE", "09012")),
+        ("FPO AP 96601-1234", ("FPO", "AP", "96601-1234")),
+        ("Miami, AA 34001", ("Miami", "AA", "34001")),
+    ]:
+        a = _address({"NAME": "X", "ADDR1": "Unit 2050 Box 4190", "ADDR2": line})
+        assert (a["city"], a["state"], a["zip"]) == want, line
+        assert (a["street1"], a["country"]) == ("Unit 2050 Box 4190", "US")
+
+
+def test_a_first_line_that_only_starts_with_the_name_makes_up_no_attention_line():
+    a = _b(
+        "Smith Plumbing",
+        "Smith Plumbing & Heating Inc",
+        "12 Elm St",
+        "Joliet, IL 60435",
+    )
+    assert (a["street1"], a["street2"]) == ("12 Elm St", None)
+    # the name never ends inside a word
+    a = _b("Ace", "Acetylene Supply Co", "12 Elm St", "Joliet, IL 60435")
+    assert (a["street1"], a["street2"]) == ("Acetylene Supply Co", "12 Elm St")
+    assert _v(NAME="Ace", ADDR1="Acetylene Supply Co", ADDR2="12 Elm St")[:2] == (
+        "Acetylene Supply Co",
+        "12 Elm St",
+    )
+    # someone to attend only after a separator or the word itself
+    assert _b("Birch Law", "Birch Law - attn Kim Wu", "1 Elm St")["street2"] == (
+        "Attn: Kim Wu"
+    )
+    assert _b("Birch Law", "Birch Law: Kim Wu", "1 Elm St")["street2"] == (
+        "Attn: Kim Wu"
+    )
+    assert _b("Birch Law", "Birch Law, c/o Kim Wu", "1 Elm St")["street2"] == (
+        "Attn: Kim Wu"
+    )
+    assert _b("Ace", "Ace-Hi Supply", "1 Elm St")["street2"] is None
+
+
+def test_a_person_customers_first_and_last_name_is_the_name_line():
+    base = {"NAME": "Smith, John", "FIRSTNAME": "John", "LASTNAME": "Smith"}
+    for first_line, extra in [
+        ("John Smith", {}),
+        ("John Q Smith", {"MIDINIT": "Q"}),
+        ("John Q. Smith", {"MIDINIT": "Q"}),
+        ("Mr. John Smith", {"SALUTATION": "Mr."}),
+        ("Dr. John Q. Smith", {"SALUTATION": "Dr.", "MIDINIT": "Q"}),
+    ]:
+        f = _customer_fields(
+            {
+                **base,
+                **extra,
+                "BADDR1": first_line,
+                "BADDR2": "12 Elm St",
+                "BADDR3": "Joliet, IL 60435",
+            }
+        )
+        assert (f["bill_address1"], f["bill_address2"]) == (
+            "12 Elm St",
+            None,
+        ), first_line
+
+
+def test_a_country_only_after_a_comma_or_on_its_own_line():
+    a = _address({"NAME": "X", "ADDR1": "88 Jamaica"})
+    assert (a["street1"], a["city"], a["country"]) == ("88 Jamaica", None, None)
+    a = _address({"NAME": "X", "ADDR1": "88, Jamaica"})
+    assert (a["street1"], a["city"], a["country"]) == ("88, Jamaica", None, None)
+    a = _address({"NAME": "X", "ADDR1": "1 Bay St", "ADDR2": "Kingston, Jamaica"})
+    assert (a["street1"], a["city"], a["country"]) == ("1 Bay St", "Kingston", "JM")
+    a = _address(
+        {"NAME": "X", "ADDR1": "1 Bay St", "ADDR2": "Kingston", "ADDR3": "Jamaica"}
+    )
+    assert a["country"] == "JM"
+
+
+@pytest.mark.parametrize(
+    "city_line",
+    ["Joliet, IL 60435", "Joliet, IL 60435-1234", "Astoria, OR", "Springfield", ""],
+)
+@pytest.mark.parametrize(
+    "street1, street2", [("12 Elm St", ""), ("12 Elm St", "Suite 4"), ("", "")]
+)
+def test_a_row_laid_out_as_the_import_always_read_it_reads_the_same(
+    city_line, street1, street2
+):
+    """ADDR1 the company or name, ADDR2-3 the street, ADDR4 the city line:
+    the layout the import read by position, and what SlowBooks exports."""
+    row = {
+        "NAME": "Pine Co",
+        "ADDR1": "Pine Supply LLC",
+        "ADDR2": street1,
+        "ADDR3": street2,
+        "ADDR4": city_line,
+    }
+    city, _, rest = city_line.partition(", ")
+    state, _, zipcode = rest.partition(" ")
+    want = (
+        street1 or None,
+        street2 or None,
+        city or None,
+        state or None,
+        zipcode or None,
+    )
+    assert _v(**row) == ("Pine Supply LLC",) + want
+    f = _customer_fields({**row, "COMPANYNAME": ""})
+    assert (
+        f["bill_address1"],
+        f["bill_address2"],
+        f["bill_city"],
+        f["bill_state"],
+        f["bill_zip"],
+    ) == want
+
+
+def _export(client, kind):
+    from app.services.iif_import import parse_iif
+
+    r = client.get(f"/api/iif/export/{kind}")
+    assert r.status_code == 200, r.text
+    return parse_iif(r.content.decode("cp1252"))
+
+
+VENDORS = [
+    dict(name="Bob's", company="Robert Smith Plumbing Inc", zip="60435"),
+    dict(name="Pine Co", company=None, zip="60435"),
+    dict(name="Gym", company="24 Hour Fitness", zip=None),
+    dict(name="Ace", company="Acetylene Supply Co", zip=None),
+]
+
+
+def test_vendors_exported_and_imported_again_come_back_the_same(
+    client, db_session, seed_accounts
+):
+    from app.models.contacts import Vendor
+    from app.services.iif_import import import_vendors
+
+    for v in VENDORS:
+        db_session.add(
+            Vendor(
+                **v,
+                address1="12 Elm St",
+                address2="Suite 4",
+                city="Joliet",
+                state="IL",
+                is_active=True,
+            )
+        )
+    db_session.commit()
+    rows = _export(client, "vendors")["VEND"]
+    db_session.query(Vendor).delete()
+    db_session.commit()
+    assert import_vendors(db_session, rows)["imported"] == len(VENDORS)
+    for v in VENDORS:
+        got = db_session.query(Vendor).filter_by(name=v["name"]).one()
+        assert (
+            got.company,
+            got.address1,
+            got.address2,
+            got.city,
+            got.state,
+            got.zip,
+        ) == (
+            v["company"] or v["name"],  # ADDR1 carries the name when no company
+            "12 Elm St",
+            "Suite 4",
+            "Joliet",
+            "IL",
+            v["zip"],
+        ), v[
+            "name"
+        ]
+
+
+CUSTOMERS = [
+    dict(name="John Smith", company=None, bill_zip="60435"),
+    dict(name="Oak Props", company="Oak Properties LLC", bill_zip=None),
+    dict(name="Mary Ann Lee", company=None, bill_zip=None),
+]
+
+
+def test_customers_exported_and_imported_again_come_back_the_same(
+    client, db_session, seed_accounts
+):
+    from app.models.contacts import Customer
+    from app.services.iif_import import import_customers
+
+    for c in CUSTOMERS:
+        db_session.add(
+            Customer(
+                **c,
+                bill_address1="12 Elm St",
+                bill_city="Joliet",
+                bill_state="IL",
+                is_active=True,
+            )
+        )
+    db_session.commit()
+    rows = _export(client, "customers")["CUST"]
+    db_session.query(Customer).delete()
+    db_session.commit()
+    assert import_customers(db_session, rows)["imported"] == len(CUSTOMERS)
+    for c in CUSTOMERS:
+        got = db_session.query(Customer).filter_by(name=c["name"]).one()
+        assert (
+            got.company,
+            got.bill_address1,
+            got.bill_address2,
+            got.bill_city,
+            got.bill_state,
+            got.bill_zip,
+        ) == (c["company"], "12 Elm St", None, "Joliet", "IL", c["bill_zip"]), c["name"]
