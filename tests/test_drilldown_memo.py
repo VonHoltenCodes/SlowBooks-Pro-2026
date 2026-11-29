@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from app.services.bank_register import _own_memo
+
 ROOT = Path(__file__).resolve().parents[1]
 PERIOD = {"start_date": "2026-10-01", "end_date": "2026-10-31"}
 
@@ -117,6 +119,24 @@ def test_a_memo_that_says_nothing_new_is_not_shown_twice(client, seed_accounts, 
     (e,) = _drill(client, seed_accounts["6400"]).json()["entries"]
     assert e["memo"] == ""
     assert _shown(e) == e["description"] and e["description"].strip()
+
+
+@pytest.mark.parametrize(
+    "memo, payee, description, expected",
+    [
+        ("   ", "Harbor Supply", "Expense: Harbor Supply", ""),  # blank
+        (None, "Harbor Supply", "Expense: Harbor Supply", ""),  # none
+        ("  harbor SUPPLY ", "Harbor Supply", "x", ""),  # the payee, padded
+        (" expense: HARBOR supply", "", " Expense: Harbor Supply ", ""),
+        (" Fund quarterly tax ", "Harbor Supply", None, "Fund quarterly tax"),
+        (" Fund ", "", None, "Fund"),  # no payee, no description
+    ],
+)
+def test_the_memo_rule_trims_and_ignores_case(memo, payee, description, expected):
+    """The rule itself, on text that was not trimmed when it was saved (an
+    import or an older row): the API trims a line's description first, so
+    the cases above it cannot reach the trimming."""
+    assert _own_memo(memo, payee, description) == expected
 
 
 def test_a_memo_that_repeats_the_description_is_not_shown_twice(client, seed_accounts):
