@@ -278,9 +278,46 @@ def test_a_vendor_row_with_no_company_column_takes_its_first_line_as_the_company
         :2
     ] == (None, "1200 Lakeshore Road")
     # a file that has the column takes the company from it
-    assert _v(NAME="Pine Co", COMPANYNAME="", ADDR1="Pine Co", ADDR2="1 Oak St")[
-        :2
-    ] == (None, "1 Oak St")
+    assert _v(NAME="Pine Co", COMPANYNAME="Pine Supply LLC", ADDR1="Pine Co")[:2] == (
+        "Pine Supply LLC",
+        None,
+    )
+
+
+def test_a_blank_company_name_takes_the_first_line_as_the_company():
+    # QuickBooks Desktop always writes the COMPANYNAME column; a vendor
+    # whose Company field is blank has it empty, and its first line is
+    # still the company, not the street
+    assert _v(
+        NAME="Bob's",
+        COMPANYNAME="",
+        ADDR1="Robert Smith Plumbing Inc",
+        ADDR2="12 Elm St",
+        ADDR4="Joliet, IL 60435",
+    ) == ("Robert Smith Plumbing Inc", "12 Elm St", None, "Joliet", "IL", "60435")
+    assert _v(
+        NAME="Lake",
+        COMPANYNAME="",
+        ADDR1="1200 Lakeshore Road",
+        ADDR2="Springfield, IL 62704",
+    )[:2] == (None, "1200 Lakeshore Road")
+
+
+def test_quickbooks_sample_vendors_keep_their_company():
+    from pathlib import Path
+
+    from app.services.iif_import import _vendor_fields, parse_iif
+
+    path = Path(__file__).parent / "fixtures" / "sample_qbmac_opening_balances.iif"
+    rows = parse_iif(path.read_text(encoding="utf-8", errors="replace"))["VEND"]
+    by_name = {r["NAME"]: _vendor_fields(r) for r in rows}
+    for name, company, street in [
+        ("Brown Equipment Rental", "Brown Equipment Rental", "33 Old Bayshore Rd"),
+        ("Nye Properties", "Carl Nye", "101 N. Main Street"),
+        ("Sult Advertising", "Wayne Sult Advertising", "P.O. Box 783"),
+    ]:
+        f = by_name[name]
+        assert (f["company"], f["address1"]) == (company, street), name
 
 
 def test_a_city_line_with_no_zip_or_a_city_alone_on_line_4():
@@ -379,6 +416,62 @@ def test_a_person_customers_first_and_last_name_is_the_name_line():
             "12 Elm St",
             None,
         ), first_line
+
+
+def test_a_sub_customers_parent_on_its_first_bill_to_line_is_the_name():
+    # QuickBooks' own export puts the parent's name on a sub-customer's
+    # first bill-to line
+    f = _customer_fields(
+        {
+            "NAME": "Golliday Sporting Goods:155 Wilks Blvd.",
+            "COMPANYNAME": "",
+            "BADDR1": "Golliday Sporting Goods",
+            "BADDR2": "370 Easy Steet",
+            "BADDR3": "Middlefield, CA 94482",
+        }
+    )
+    assert (f["bill_address1"], f["bill_address2"], f["bill_city"]) == (
+        "370 Easy Steet",
+        None,
+        "Middlefield",
+    )
+    f = _customer_fields(
+        {
+            "NAME": "McCale, Ron:Residential",
+            "BADDR1": "Mccale, Ron",
+            "BADDR2": "4589 S. McNalley Rd",
+            "BADDR3": "Bayshore, CA 94482",
+        }
+    )
+    assert (f["bill_address1"], f["bill_address2"]) == ("4589 S. McNalley Rd", None)
+
+
+def test_a_state_and_zip_with_no_city():
+    # SlowBooks Pro writes "OR 97000" for a contact with a state and ZIP
+    # but no city
+    assert _city_line("OR 97000") == (None, "OR", "97000")
+    assert _v(
+        NAME="NoCity", ADDR1="NoCity Co", ADDR2="1 Broadway", ADDR4="OR 97000"
+    ) == (
+        "NoCity Co",
+        "1 Broadway",
+        None,
+        None,
+        "OR",
+        "97000",
+    )
+    f = _customer_fields(
+        {"NAME": "NoCity", "BADDR1": "1 Broadway", "BADDR2": "OR 97000"}
+    )
+    assert (f["bill_address1"], f["bill_city"], f["bill_state"], f["bill_zip"]) == (
+        "1 Broadway",
+        None,
+        "OR",
+        "97000",
+    )
+    # a two-letter word that is no state stays on the street
+    a = _address({"NAME": "X", "ADDR1": "1 Main St", "ADDR2": "XY 12345"})
+    assert (a["street2"], a["state"]) == ("XY 12345", None)
 
 
 def test_a_country_only_after_a_comma_or_on_its_own_line():
@@ -530,3 +623,43 @@ def test_customers_exported_and_imported_again_come_back_the_same(
             got.bill_state,
             got.bill_zip,
         ) == (c["company"], "12 Elm St", None, "Joliet", "IL", c["bill_zip"]), c["name"]
+
+
+def test_a_state_and_zip_with_no_city_exported_and_imported_again(
+    client, db_session, seed_accounts
+):
+    from app.models.contacts import Customer, Vendor
+    from app.services.iif_import import import_customers, import_vendors
+
+    db_session.add(
+        Vendor(name="NoCity", address1="1 Broadway", state="OR", zip="97000")
+    )
+    db_session.add(
+        Customer(
+            name="NoCity", bill_address1="1 Broadway", bill_state="OR", bill_zip="97000"
+        )
+    )
+    db_session.commit()
+    vend = _export(client, "vendors")["VEND"]
+    cust = _export(client, "customers")["CUST"]
+    db_session.query(Vendor).delete()
+    db_session.query(Customer).delete()
+    db_session.commit()
+    assert import_vendors(db_session, vend)["imported"] == 1
+    assert import_customers(db_session, cust)["imported"] == 1
+    v = db_session.query(Vendor).filter_by(name="NoCity").one()
+    assert (v.address1, v.address2, v.city, v.state, v.zip) == (
+        "1 Broadway",
+        None,
+        None,
+        "OR",
+        "97000",
+    )
+    c = db_session.query(Customer).filter_by(name="NoCity").one()
+    assert (
+        c.bill_address1,
+        c.bill_address2,
+        c.bill_city,
+        c.bill_state,
+        c.bill_zip,
+    ) == ("1 Broadway", None, None, "OR", "97000")

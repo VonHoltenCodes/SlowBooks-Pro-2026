@@ -939,10 +939,11 @@ def _vendor_fields(row: dict) -> dict:
     """A VEND row's contact fields, as Vendor takes them. The address lines
     are read by what they say (_address), not by their position: a vendor
     entered street-first had its street taken for the company name."""
-    company = row.get("COMPANYNAME", "").strip() or None
-    if "COMPANYNAME" not in row:
-        # no company column (SlowBooks' own export, an older file): the
-        # first line is the company unless it reads as part of the address
+    company = _clean(row.get("COMPANYNAME")) or None
+    if not company:
+        # no company name (a blank Company field in QuickBooks, SlowBooks'
+        # own export, an older file): the first line is the company unless
+        # it reads as part of the address
         company, row = _owner_line(row)
     a = _address(row)
     return dict(
@@ -2458,9 +2459,10 @@ def _city_line(line: str):
             code = _PROVINCES.get(name) or _STATES[name]
             city = rest[: len(rest) - len(name)].strip().rstrip(",").strip()
             return city or None, code, zipcode
-    m2 = re.match(r"^(?P<city>.*?)[,\s]+(?P<st>[A-Za-z]{2})\.?$", rest)
+    # "OR 97000" alone is SlowBooks' own line for a state and ZIP, no city
+    m2 = re.match(r"^(?:(?P<city>.*?)[,\s]+)?(?P<st>[A-Za-z]{2})\.?$", rest)
     if m2 and m2.group("st").upper() in (_CA_PROVINCES | _US_STATES):
-        city = m2.group("city").strip().rstrip(",").strip()
+        city = (m2.group("city") or "").strip().rstrip(",").strip()
         return city or None, m2.group("st").upper(), zipcode
     return None
 
@@ -2516,12 +2518,13 @@ def _row_names(row: dict) -> set:
     """The ways a list row's first address line can name who it goes to:
     the list name, the company, the print-as name, a person's first and
     last name ("John Smith" for "Smith, John", with the middle initial or
-    the salutation or both), and a sub-customer's own name (the part of
-    "Parent:Sub" after the last colon)."""
+    the salutation or both), and each part of a sub-customer's
+    "Parent:Sub" name: its own name, or its parent's, which QuickBooks
+    puts on a sub-customer's first bill-to line."""
     names = {_clean(row.get(k)).lower() for k in ("NAME", "COMPANYNAME", "PRINTAS")}
     full = _clean(row.get("NAME"))
     if ":" in full:
-        names.add(full.rsplit(":", 1)[1].strip().lower())
+        names.update(part.strip().lower() for part in full.split(":"))
     first, mid, last, sal = (
         _clean(row.get(k)) for k in ("FIRSTNAME", "MIDINIT", "LASTNAME", "SALUTATION")
     )
