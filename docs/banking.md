@@ -378,9 +378,10 @@ name long enough to reach it is cut with "…" just short of the box,
 whatever the amount and either box; with both address lines the line is
 below the box and a long name prints whole. A check prints as it did
 before where the app cannot be sure the line is beside the box: a payee set
-larger than 12 pt or moved part of the way off the box in the layout, or a
-company name or address line that might wrap or has letters the check's
-font does not have. Either box applies to the check
+larger than 12 pt or moved part of the way off the box in the layout, a
+payee set smaller than 7.5 pt with one address line (a long name that small
+can still touch the bottom of the box), or a company name or address line
+that might wrap or has letters the check's font does not have. Either box applies to the check
 at the bottom and on top, to plain, pre-printed and blank stock, to every
 print path and to the test check, saved or not. The amount in words, the
 stubs, the vouchers and the MICR line print as they always have. The API
