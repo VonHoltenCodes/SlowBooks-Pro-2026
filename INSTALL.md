@@ -296,6 +296,14 @@ such as `ufw`; the bind address is what keeps it off the network.
 For production, use `docker-compose.prod.yml`, which publishes neither service
 and expects your own TLS-terminating reverse proxy in front.
 
+Wherever it is reachable, SlowBooks Pro tells search engines not to list it:
+every response carries `X-Robots-Tag: noindex, nofollow, noarchive`, and
+`/robots.txt` lets them fetch pages so they see it. That is no substitute for
+the sign-in, a strong password and exposing the server no more than you need.
+An address a search engine already lists drops out as it is crawled again; to
+have it removed sooner, use that search engine's own removal request for a
+site you control.
+
 ### Allowing a different browser origin
 
 CORS defaults to `http://localhost:APP_PORT` and `http://127.0.0.1:APP_PORT`.

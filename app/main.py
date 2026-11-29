@@ -22,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -1149,6 +1149,11 @@ def _csp_for(request: Request) -> str:
 _CSP = _CSP_DESKTOP if _DESKTOP_FLAG else _CSP_STRICT
 
 
+# Sent on every response (security_headers) and served as robots.txt's
+# reason below.
+_NO_INDEX = "noindex, nofollow, noarchive"
+
+
 def _set_if_unset(headers, name: str, value: str) -> None:
     """Only write a header the route handler did not already set. Lets
     sensitive routes (portal, public pay page) opt into stricter values
@@ -1198,6 +1203,14 @@ async def security_headers(request: Request, call_next):
     # forbids serving from cache without asking.
     _set_if_unset(response.headers, "Cache-Control", "no-cache")
     _set_if_unset(response.headers, "Content-Security-Policy", _csp_for(request))
+    # A server reachable from the internet must not be listed by a search
+    # engine: the sign-in and unlock screens it would list show the company's
+    # name. Set on every response, overriding any route, so the HTML shell,
+    # static files, the API, error and redirect responses, the portal and the
+    # pay page all carry it. /robots.txt deliberately allows crawling: a
+    # search engine only sees this header on a page it fetches, so a blanket
+    # Disallow would leave an address it already lists in its results.
+    response.headers["X-Robots-Tag"] = _NO_INDEX
     # HSTS instructs browsers to refuse plain HTTP for HSTS_MAX_AGE seconds.
     # Only emit when HTTPS is actually enforced; sending it under plain HTTP
     # would lock users out if they later visit via http://.
@@ -1242,6 +1255,7 @@ _AUTH_EXEMPT_EXACT = {
     "/openapi.json",
     "/analytics",  # redirect to SPA hash route
     "/favicon.ico",
+    "/robots.txt",  # for search engines: no sign-in, no company opened
     "/api/stripe/webhook",  # legacy alias — Stripe auth via signature
     "/api/mercury/webhook",  # Mercury raw-body HMAC authenticates deliveries
 }
@@ -2176,6 +2190,29 @@ index_path = Path(__file__).parent.parent / "index.html"
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():
     return FileResponse(static_dir / "favicon.ico")
+
+
+# robots.txt allows crawling on purpose. Every response says
+# "X-Robots-Tag: noindex" (security_headers), and the major search engines
+# only see that on a page they are allowed to fetch: a page robots.txt
+# blocks is never re-read, so an address already listed stays in the results
+# as a bare link (Google Search Central, "Block search indexing with
+# noindex"). Allowing the fetch lets a listed page drop out when it is next
+# crawled and keeps new ones out. Answered before the auth gate with no
+# database or company touched; the same file in Server Edition, encrypted
+# or locked companies included.
+_ROBOTS_TXT = (
+    "# SlowBooks Pro: every page this server sends carries\n"
+    f"# X-Robots-Tag: {_NO_INDEX}, which a search engine reads only on a\n"
+    "# page it may fetch, so crawling is allowed and listing is not.\n"
+    "User-agent: *\n"
+    "Allow: /\n"
+)
+
+
+@app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
+async def robots_txt():
+    return PlainTextResponse(_ROBOTS_TXT)
 
 
 @app.get("/health")
