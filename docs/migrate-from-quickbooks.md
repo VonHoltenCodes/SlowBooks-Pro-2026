@@ -182,31 +182,28 @@ books is renamed. Look over the examples first: a name that should stay in
 capitals (a company's initials) may not. A transactions file imported later
 still finds each name, whichever way it spells it.
 
-Customer and vendor addresses are read by what each line says, not by where
-it sits, because QuickBooks' five address lines are free text. A first line
-that is the name (the list name, the company, a person's first and last
-name, or either part of a sub-customer's "Parent:Sub" name) is left off,
-and only the first line: a second line that starts with the name ("3M
-Center", a contact's name) stays. When the file's company name is filled
-in, a first line that isn't part of the address, above the street, is the
-name line too: the company spelled another way ("Acme Supply, Inc." for
-"Acme Supply Inc", "Smith and Sons" for "Smith & Sons") is left off, a
-suite or route number ("Suite 200") is kept as a street line, and anything
-else (a contact, a trade name) is kept as an "Attn:" street line, with the
-company left off if it comes again on the next line. A line such as "Springfield, IL 62704",
-"Astoria, OR", "Astoria, 97103" or "OR 97000" gives the city, state and ZIP
-(US territories and APO/FPO addresses included), and a fourth line such as
-"Boston, MA 2108" or "Washington, D.C." is split as it always was; a
-country line gives the country; the other lines are the street, in order. A first line that names
-someone to attend after a dash, a colon or "attn" ("Stone Law Firm - Jordan
-Reyes") keeps that person as an "Attn:" street line. A customer's bill-to
-and ship-to come from QuickBooks' bill-to and ship-to lines (in an older
-file, its one address is the bill-to, and so is that address when a file
-carries both). A vendor's company comes from the
-file's company name; a vendor whose company name is blank (or a file
-without the column: an older file, or SlowBooks Pro's own export) takes the
-first line as the company, as it always did, unless that line is the street
-of a vendor entered street-first.
+QuickBooks keeps five free address lines, and the import reads a vendor's
+(and a customer's, when the file has no bill-to lines) the way it always has:
+the first line is the vendor's company (a customer's first line is who the
+bill goes to, and is left off), the second and third are the street, and the
+fourth is the city, state and ZIP. A vendor's company comes from the file's
+company name when that is filled in. The import reads the lines differently
+only where that reading is certainly wrong, and only for a city line it can
+be sure of: a city, a two-letter state or province code and a ZIP or postal
+code ("Springfield, IL 62704", "Springfield IL 62704-1234", "Ottawa, ON K1A
+0B1"). A vendor or customer entered street-first (a first line such as "1200
+Lakeshore Road" or "P.O. Box 77" that is not the name, with such a city line
+right after it, or after a "Suite 200" line) comes in with that line as the
+street; the company then comes from the company name, or stays empty. When
+the fourth line is empty and the last line is such a city line, it gives the
+city, state and ZIP. When the fourth line is such a city line, it is split
+by it, so a postal code such as "K1A 0B1" stays whole and a line with no
+comma is split at all. Everything else reads as before. A customer's bill-to
+and ship-to come from QuickBooks' bill-to and ship-to lines: a first line
+that is the customer's name (the list name, either part of a "Parent:Sub"
+name, the company, the print-as name or the person's first and last name)
+is left off, unless it is a street (a job named after its street), the last such city line gives the city, state and ZIP, and
+every other line is kept as a street line, in order.
 
 Opening balances come with the **first** import of the lists. Importing the
 lists again later (to pick up new customers or vendors, say) posts none; the

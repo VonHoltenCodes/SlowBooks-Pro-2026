@@ -1,0 +1,869 @@
+"""The QuickBooks IIF address reading departs from the old one only where
+the old one is certainly wrong (#1273).
+
+The import always read a list row's ADDR1-5 by position: ADDR1 a vendor's
+company (a customer's name line), ADDR2-3 the street, ADDR4 split at its
+comma into city, state and ZIP. Guessing at free-text lines cannot be made
+safe everywhere, so the import keeps that reading and departs from it only
+under three narrow triggers:
+
+- T1 street-first: ADDR1 is certainly a street (a house number and more
+  words, or a P.O. box), is not the row's name, and the next line (or the
+  one after a unit line) is a strict city line;
+- T2 ADDR4 empty and the last of ADDR2, ADDR3 and ADDR5 a strict city line;
+- T3 ADDR4 a strict city line, split by the pattern.
+
+This file holds a frozen copy of the old reading (``_main_reading``), every
+VEND and CUST row of the QuickBooks sample file and a table of hand-built
+rows, and checks for each row: with no trigger, the import reads exactly
+what the old code read; with one, no word the reading takes is lost and
+every city, state or ZIP the old code found is still found. A customer's
+bill-to and ship-to lines (BADDR1-5, SADDR1-5), which the old code never
+read, lose no word but a first line that is the customer's name. Every name
+and address below is made up, apart from the QuickBooks sample file's."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from app.services.iif_import import (
+    _STREET,
+    _customer_fields,
+    _row_names,
+    _plain,
+    _street_first,
+    _strict_city_line,
+    _vendor_fields,
+    parse_iif,
+)
+
+FIELDS = ("company", "address1", "address2", "city", "state", "zip")
+
+
+# ── the old reading, frozen (origin/main before #1273) ────────────────────
+
+
+def _main_split(s: str) -> tuple:
+    city, state, zipcode = "", "", ""
+    if not s:
+        return city, state, zipcode
+    if "," in s:
+        parts = s.split(",", 1)
+        city = parts[0].strip()
+        remainder = parts[1].strip()
+        rparts = remainder.rsplit(" ", 1)
+        if len(rparts) == 2:
+            state = rparts[0].strip()
+            zipcode = rparts[1].strip()
+        else:
+            state = remainder
+    else:
+        city = s.strip()
+    return city, state, zipcode
+
+
+def _main_reading(kind: str, row: dict) -> dict:
+    """What the import read from a row's ADDR1-5 before #1273."""
+    addr4 = row.get("ADDR4", "").strip()
+    city, state, zipcode = "", "", ""
+    if addr4:
+        city, state, zipcode = _main_split(addr4)
+    company = row.get("COMPANYNAME" if kind == "C" else "ADDR1", "").strip()
+    return {
+        "company": company or None,
+        "address1": row.get("ADDR2", "").strip() or None,
+        "address2": row.get("ADDR3", "").strip() or None,
+        "city": city or None,
+        "state": state or None,
+        "zip": zipcode or None,
+    }
+
+
+# ── what the import reads now ─────────────────────────────────────────────
+
+
+def _read(kind: str, row: dict) -> dict:
+    if kind == "V":
+        f = _vendor_fields(dict(row))
+        return {k: f[k] for k in FIELDS}
+    f = _customer_fields(dict(row))
+    return {
+        "company": f["company"],
+        **{k: f[f"bill_{k}"] for k in FIELDS[1:]},
+    }
+
+
+def _ship(row: dict) -> dict:
+    f = _customer_fields(dict(row))
+    return {k: f.get(f"ship_{k}") for k in FIELDS[1:]}
+
+
+def _lines(row: dict, prefix: str = "ADDR") -> list:
+    return [row.get(f"{prefix}{i}", "").strip() for i in range(1, 6)]
+
+
+def _triggers(row: dict) -> set:
+    lines = _lines(row)
+    found = set()
+    if _street_first(row, lines):
+        found.add("T1")
+    elif _strict_city_line(lines[3]):
+        found.add("T3")
+    elif not lines[3]:
+        filled = [ln for ln in (lines[1], lines[2], lines[4]) if ln]
+        if filled and _strict_city_line(filled[-1]):
+            found.add("T2")
+    return found
+
+
+def _words(*texts) -> list:
+    return [w for t in texts if t for w in re.findall(r"\w+", t)]
+
+
+def _has_bill_lines(row: dict) -> bool:
+    return any(_lines(row, "BADDR"))
+
+
+# rows from the four earlier rounds of checking and every row their findings quoted
+# fmt: off
+ROUNDS = [
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply Inc', 'ADDR2': '100 Main St', 'ADDR3': 'Suite 200', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Inc'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704-1234'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': 'PO Box 55', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': 'P.O. Box 55', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': 'Attn: Bob Jones', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': 'c/o Jane Doe', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': '100 Main St', 'ADDR2': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Bob Smith', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Smith, John', 'ADDR1': 'John Smith', 'ADDR2': '5 Elm Rd', 'ADDR4': 'Joliet, IL 60431', 'FIRSTNAME': 'John', 'LASTNAME': 'Smith'}),
+    ('C', {'NAME': 'Smith, John', 'ADDR1': 'Mr. John Q. Smith', 'ADDR2': '5 Elm Rd', 'ADDR4': 'Joliet, IL 60431', 'FIRSTNAME': 'John', 'LASTNAME': 'Smith', 'MIDINIT': 'Q', 'SALUTATION': 'Mr.'}),
+    ('C', {'NAME': 'Smith, John', 'ADDR1': 'John Smith', 'ADDR2': '5 Elm Rd', 'ADDR3': 'Apt 2', 'ADDR4': 'Joliet, IL 60431', 'ADDR5': 'USA', 'FIRSTNAME': 'John', 'LASTNAME': 'Smith'}),
+    ('C', {'NAME': 'Maple St:Unit 4B', 'ADDR1': 'Maple St', 'ADDR2': 'Unit 4B', 'ADDR3': '12 Maple St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Maple St:Unit 4B', 'ADDR1': 'Unit 4B', 'ADDR2': '12 Maple St', 'ADDR3': 'Apt 4B', 'ADDR4': 'Springfield'}),
+    ('C', {'NAME': 'Maple St:Unit 4B', 'ADDR1': 'Pat Tenant', 'ADDR2': '12 Maple St', 'ADDR3': 'Apt 4B', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Jones:Kitchen Remodel', 'ADDR1': 'Jones', 'ADDR2': '44 Oak Ave', 'ADDR4': 'Lockport, IL 60441'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St'}),
+    ('C', {'NAME': 'Acme Supply'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'San Juan, PR 00901'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': 'Unit 2050 Box 4190', 'ADDR4': 'APO, AP 96278'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': 'PSC 1234 Box 5678', 'ADDR4': 'APO AE 09012'}),
+    ('C', {'NAME': 'Maple Leaf', 'ADDR1': 'Maple Leaf', 'ADDR2': '1 Yonge St', 'ADDR4': 'Toronto, ON M5E 1E5', 'ADDR5': 'Canada'}),
+    ('C', {'NAME': 'Maple Leaf', 'ADDR1': 'Maple Leaf', 'ADDR2': '1 Yonge St', 'ADDR4': 'Toronto, Ontario M5E1E5'}),
+    ('C', {'NAME': 'Island Co', 'ADDR1': 'Island Co', 'ADDR2': '1 Bay St', 'ADDR4': 'Bridgetown, Barbados'}),
+    ('C', {'NAME': 'Island Co', 'ADDR1': 'Island Co', 'ADDR2': '1 Bay St', 'ADDR3': 'Wildey, St Michael, Barbados', 'ADDR4': 'BB11000'}),
+    ('C', {'NAME': 'Full Five', 'ADDR1': 'Full Five', 'ADDR2': '100 Main St', 'ADDR3': 'Suite 9', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Attn: AP Dept'}),
+    ('C', {'NAME': 'Full Five', 'ADDR1': 'Full Five', 'ADDR2': 'Bldg 3', 'ADDR3': '100 Main St', 'ADDR4': 'Floor 2', 'ADDR5': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Long One', 'ADDR1': 'Long One', 'ADDR2': 'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX', 'ADDR3': 'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Long One', 'ADDR1': 'Long One', 'ADDR2': '1 Main St', 'ADDR4': 'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX, IL 62704'}),
+    ('C', {'NAME': "O'Brien & Sons, LLC", 'ADDR1': "O'Brien & Sons, LLC", 'ADDR2': '9 Shamrock Ln', 'ADDR4': 'Chicago, IL 60601'}),
+    ('C', {'NAME': 'Café Ünïcode', 'ADDR1': 'Café Ünïcode', 'ADDR2': '12 Rue de Paix', 'ADDR4': 'Québec, QC G1R 4P5'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Albany, New York, 12207'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Illinois 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': 'One Main Street', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 6270'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'London SW1A 1AA', 'ADDR5': 'United Kingdom'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Berlin 10115, Germany'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply - Sam Lee', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'BADDR1': 'Acme Supply', 'BADDR2': '200 Bill St', 'BADDR4': 'Joliet, IL 60431', 'SADDR1': 'Acme Supply', 'SADDR2': '9 Ship Rd', 'SADDR3': 'Dock 4', 'SADDR4': 'Lockport, IL 60441'}),
+    ('C', {'NAME': 'Acme Supply', 'BADDR1': 'Acme Supply', 'BADDR2': '200 Bill St', 'BADDR3': 'Joliet, IL 60431'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'SADDR1': 'Acme Supply', 'SADDR2': '9 Ship Rd', 'SADDR3': 'Lockport, IL 60441'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Washington, DC 20001'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Kansas City, MO 64105'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Washington'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Building, 3', 'ADDR4': 'Springfield'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'St. Louis'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': 'Rural Route 2', 'ADDR4': 'Peoria, IL 61602'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR5': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Il. 62704'}),
+    ('C', {'NAME': '1st Choice', 'ADDR1': '1st Choice', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': '1st Choice'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Ste 5', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Canada'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Attn Bob'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield,IL 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL, 62704'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '2000 Route 66 Building 12345', 'ADDR4': 'Springfield'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Unit 12345', 'ADDR4': 'Joliet'}),
+    ('V', {'NAME': 'Lakeshore', 'ADDR1': 'Lakeshore Hardware', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Lakeshore', 'ADDR1': 'Lakeshore Hardware', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Lakeshore Hardware'}),
+    ('V', {'NAME': 'Lakeshore', 'ADDR1': '1200 Lakeshore Road', 'ADDR2': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Lakeshore', 'ADDR1': 'Lakeshore', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': '24 Hour Fitness', 'ADDR1': '24 Hour Fitness', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Fit', 'ADDR1': '24 Hour Fitness', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Fit', 'ADDR1': '24 Hour Fitness', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'PO Box 7', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'PO Box 7', 'ADDR2': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply'}),
+    ('V', {'NAME': 'Acme'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Suite 4', 'ADDR4': 'Springfield, IL'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Toronto, ON M5E 1E5'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'Attn: Sue', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'USA'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Co'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': "Bob's Plumbing", 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Co'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Canada', 'ADDR2': '100 Main St'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Springfield', 'ADDR2': '100 Main St'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Texas Roadhouse', 'ADDR2': '100 Main St', 'ADDR4': 'Austin, TX 78701'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Georgia Pacific', 'ADDR2': '100 Main St', 'ADDR4': 'Atlanta, GA 30303'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Washington Mutual', 'ADDR2': '100 Main St', 'ADDR4': 'Seattle, WA 98101'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Box Office Inc', 'ADDR2': '100 Main St', 'ADDR4': 'Seattle, WA 98101'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': '3M Company', 'ADDR2': '3M Center', 'ADDR4': 'St Paul, MN 55144'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': '7-Eleven', 'ADDR2': '100 Main St', 'ADDR4': 'Dallas, TX 75201'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': '7-Eleven Inc', 'ADDR2': '100 Main St'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': '   '}),
+    ('V', {'NAME': 'Acme', 'ADDR1': '"Acme Supply"', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Wildey, St Michael, Barbados'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Jamaica Imports', 'ADDR2': '88 Jamaica Ave', 'ADDR4': 'Queens, NY 11432'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '88 Jamaica', 'ADDR4': 'Queens, NY 11432'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR5': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR2': 'Acme Supply', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Bogus, ZZ 12345'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704 USA'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Building, 3', 'ADDR4': 'Springfield'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Nova Scotia Fisheries', 'ADDR2': '100 Main St', 'ADDR4': 'Halifax, NS B3H 1A1'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'New York Life', 'ADDR2': '100 Main St', 'ADDR4': 'New York, NY 10001'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Main Street Bakery 12345', 'ADDR2': '100 Main St'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Apt 3', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Suite 100', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': '100 Main St', 'ADDR2': 'Suite 100', 'ADDR3': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Mexico'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'US Foods', 'ADDR2': '100 Main St', 'ADDR4': 'Rosemont, IL 60018'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'USA Bank', 'ADDR2': '100 Main St', 'ADDR4': 'Rosemont, IL 60018'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'CA Technologies', 'ADDR2': '100 Main St', 'ADDR4': 'Rosemont, IL 60018'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Ohio Valley Electric, OH 45601', 'ADDR2': '100 Main St', 'ADDR4': 'Rosemont, IL 60018'}),
+    ('C', {'NAME': 'Riverside', 'ADDR1': 'Riverside', 'ADDR2': 'Riverside Plaza', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': '3M', 'ADDR1': '3M Company', 'ADDR2': '3M Center', 'ADDR4': 'St Paul, MN 55144', 'COMPANYNAME': '3M Company'}),
+    ('C', {'NAME': 'Hilton', 'ADDR1': 'Hilton', 'ADDR2': 'Hilton Garden Inn - 100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Westfield', 'ADDR1': 'Westfield Group', 'ADDR2': 'Westfield Mall Suite 4', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Westfield', 'ADDR1': 'Westfield Group', 'ADDR2': 'Westfield Mall Suite 4', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Westfield Group'}),
+    ('C', {'NAME': 'Maple St:Unit 4B', 'ADDR1': 'Maple St', 'ADDR2': 'Maple St Apartments', 'ADDR3': 'Unit 4B', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Oak Park:Smith', 'ADDR1': 'Oak Park', 'ADDR2': 'Oak Park Ave 12', 'ADDR4': 'Oak Park, IL 60302'}),
+    ('C', {'NAME': 'Smith, John', 'ADDR1': 'John Smith', 'ADDR2': 'John Smith Building', 'ADDR4': 'Joliet, IL 60431', 'FIRSTNAME': 'John', 'LASTNAME': 'Smith'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Mon-Fri 8-5'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'U.S.'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': 'Gate code 4411'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': 'U.S.'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'www.acme.example'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': 'Rear entrance'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Illinois', 'ADDR5': 'bob@acme.example'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Phone: 217-555-0100'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': 'Attn Bob'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': '62704-1234'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Acct, 44556'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Account No, 10234'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Customer ID, 55012'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Lower Level, 60601', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': 'Riverside Plaza, 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield,62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'St. Louis, 63101'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': 'Bldg 2', 'ADDR4': 'Main Plaza, Tower 1200'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Corporate Center, Ste. 1200'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Oak Court, N.E.'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': 'Oak Court', 'ADDR4': 'Rear, Bldg. 12345'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704 1234'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704, USA'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Boston, MA 2108'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 627041234'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Washington, D.C.'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Washington, D.C. 20001'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Ill.'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Ill. 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, Ill. 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Boston, MA 2108', 'ADDR5': 'Attn Bob'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': 'Acme', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'Acme Supply', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': 'Acme - Attn Bob', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': 'Acme', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': 'Acme', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': 'Acme', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme'}),
+    ('C', {'NAME': 'Smith, John', 'ADDR1': 'John Smith', 'ADDR2': 'John Smith', 'ADDR3': '5 Elm Rd', 'ADDR4': 'Joliet, IL 60431', 'FIRSTNAME': 'John', 'LASTNAME': 'Smith'}),
+    ('C', {'NAME': 'Acme', 'ADDR2': 'Acme', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Suite 4', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR2': 'Acme', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Suite 4', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Suite 4', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Inc'}),
+    ('V', {'NAME': 'Acme', 'ADDR2': 'Acme Inc', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Inc'}),
+    ('C', {'NAME': 'Acme', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR4': 'Springfield'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Remit: Acme Lockbox', 'ADDR2': 'PO Box 900', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ABC Plumbing', 'ADDR1': 'A.B.C. Plumbing, Inc.', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'ABC Plumbing Inc'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Bob Jones', 'ADDR2': 'Acme Supply', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': '100 Main St', 'ADDR2': 'Suite 4', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Acme', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('C', {'NAME': 'Acme', 'BADDR1': 'Acme', 'BADDR2': '200 Bill St', 'BADDR4': 'Joliet, IL', 'BADDR5': 'Mon-Fri', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Mon-Fri'}),
+    ('C', {'NAME': 'Acme', 'BADDR1': 'Acme', 'BADDR2': '200 Bill St', 'BADDR4': 'Joliet', 'BADDR5': 'Dock 2'}),
+    ('C', {'NAME': 'Acme', 'BADDR1': 'Acme', 'BADDR2': '200 Bill St', 'BADDR4': 'Joliet, 60431'}),
+    ('C', {'NAME': 'Acme', 'BADDR2': 'Acme', 'BADDR3': '200 Bill St', 'BADDR4': 'Joliet, IL 60431'}),
+    ('C', {'NAME': 'Acme', 'ADDR2': 'Acme', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'SADDR1': 'Acme', 'SADDR2': '9 Ship', 'SADDR4': 'Lockport, IL', 'SADDR5': 'Dock 4'}),
+    ('C', {'NAME': '12 Oak Ave:Kitchen', 'ADDR1': '12 Oak Ave', 'ADDR2': 'Springfield, IL 62704'}),
+    ('C', {'NAME': '12 Oak Ave:Kitchen', 'ADDR1': 'Jones', 'ADDR2': '12 Oak Ave', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Jones:12 Oak Ave', 'ADDR1': 'Jones', 'ADDR2': '12 Oak Ave', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Jones:12 Oak Ave', 'ADDR1': '12 Oak Ave', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Jones:12 Oak Ave', 'ADDR1': '12 Oak Ave', 'ADDR2': 'Unit 3', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': '101 Holdings:Unit 4', 'ADDR1': '101 Holdings', 'ADDR2': '50 Pine St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': '101 Holdings', 'ADDR1': '101 Holdings', 'ADDR2': '50 Pine St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': '21st Century Supply', 'ADDR1': '21 Century Supply', 'ADDR2': '50 Pine St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': 'Oak Court', 'ADDR4': 'Springfield', 'ADDR5': '1200 Main St'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR4': 'Springfield', 'ADDR5': 'PO Box 1234'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR4': 'Springfield, IL', 'ADDR5': '100 Main St'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': '555-0100 x12'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Fax 217.555.0101'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'c/o Kim'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Ship via UPS'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'PO Box 9', 'ADDR4': 'Springfield', 'ADDR5': 'Mon-Fri 8-5'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Acct 4471'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Rear dock', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL', 'ADDR4': 'Rear dock'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Store ID 55012'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Tax ID 36-1234567'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Member ID 10234'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704', 'ADDR4': 'Acct, 44556'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Lockbox, 60690'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704 U.S.A.'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704-1234 USA'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704, USA'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '1 Yonge St', 'ADDR4': 'Toronto, ON M5E 1E5 Canada'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL. 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield IL'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Saint Paul, Minn. 55101'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield,  IL  62704'}),
+    ('V', {'NAME': 'Ohio Valley', 'ADDR1': 'Ohio Valley Electric, OH 45601', 'ADDR2': '100 Main St', 'ADDR4': 'Chillicothe, OH 45601'}),
+    ('V', {'NAME': 'Ohio Valley', 'ADDR1': 'Chillicothe, OH 45601', 'ADDR2': '100 Main St', 'ADDR5': 'Lockbox, 60690'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Springfield, IL 62704', 'ADDR5': 'Acct, 44556'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Building C, 10234', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Suite 200, IL 62704', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'One Main Plaza, Springfield IL 62704', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme Supply, IL 62704', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Chicago, IL 60601', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'Springfield, IL 62704', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704 US'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Los Angeles, CA 90001 CA'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704 United States'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Albuquerque, New Mexico 87101 Mexico'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Toronto, ON M5E 1E5, Canada', 'COMPANYNAME': 'Acme Supply'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704 U.S.'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704', 'ADDR4': 'USA'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Paris 75001, France'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'PO Box 12345 6789', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704  1234'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'Route 9 Box 12345 1234', 'ADDR4': 'Springfield, IL'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Store 10234 5678', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'Attn: AP', 'ADDR3': '100 Main St', 'ADDR4': 'Lockbox, 60690', 'ADDR5': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Suite 400', 'ADDR5': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704', 'ADDR4': 'Building C, 10234'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704', 'ADDR4': 'Rear dock'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704', 'ADDR4': 'Springfield, IL'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704', 'ADDR4': 'Dept, 55012'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Joliet, IL 60431', 'ADDR5': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Suite 4'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Springfield'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL', 'ADDR4': 'Rear Entrance'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL', 'ADDR4': 'Building B', 'ADDR5': 'Gate 4'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Main Plaza, Suite 1200', 'ADDR5': 'Springfield, IL'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Rear Building', 'ADDR5': 'Springfield, IL'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Loading Dock', 'ADDR5': 'Joliet'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'Oak Court', 'ADDR4': 'Springfield', 'ADDR5': '1200 Main St'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': 'Joliet, IL'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Rear Entrance', 'ADDR5': 'Joliet, IL'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Ill.', 'ADDR5': 'Mon-Fri'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Washington, D.C.', 'ADDR5': 'Rear'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Boston, MA 2108', 'ADDR5': 'Rear'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Paris, TX', 'ADDR5': 'Ring bell'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Astoria, 97103'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Astoria, 97103', 'ADDR5': 'Oregon'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Astoria, 97103', 'ADDR4': 'Rear dock'}),
+    ('V', {'NAME': 'Acme', 'ADDR2': 'Acme Supply', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Smith, John', 'ADDR1': 'John Smith', 'ADDR2': 'John Smith', 'ADDR3': '5 Elm Rd', 'ADDR4': 'Joliet, IL 60431', 'FIRSTNAME': 'John', 'LASTNAME': 'Smith'}),
+    ('V', {'NAME': 'Smith, John', 'ADDR1': 'Smith Plumbing', 'ADDR2': 'John Smith', 'ADDR3': '5 Elm Rd', 'ADDR4': 'Joliet, IL 60431', 'FIRSTNAME': 'John', 'LASTNAME': 'Smith'}),
+    ('V', {'NAME': 'Smith, John', 'ADDR1': 'Smith Plumbing', 'ADDR2': 'John Smith', 'ADDR3': '5 Elm Rd', 'ADDR4': 'Joliet, IL 60431', 'COMPANYNAME': 'Smith Plumbing', 'FIRSTNAME': 'John', 'LASTNAME': 'Smith'}),
+    ('C', {'NAME': 'Smith, John', 'ADDR1': 'Acme Supply', 'ADDR2': 'John Smith', 'ADDR3': '5 Elm Rd', 'ADDR4': 'Joliet, IL 60431', 'COMPANYNAME': 'Acme Supply', 'FIRSTNAME': 'John', 'LASTNAME': 'Smith'}),
+    ('C', {'NAME': 'Jones:Kitchen', 'ADDR1': 'Jones', 'ADDR2': 'Kitchen', 'ADDR3': '44 Oak Ave', 'ADDR4': 'Lockport, IL 60441'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply, Inc.', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Inc'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'ACME SUPPLY INC', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Inc'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply Inc', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Inc.'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'The Acme Supply Co', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Co'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply Inc', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Inc'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'PO Box 9', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply Inc', 'COMPANYNAME': 'Acme Supply Inc'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply Inc', 'ADDR2': '100 Main St', 'ADDR3': 'Suite 2', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Attn: AP', 'COMPANYNAME': 'Acme Supply Inc'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply Inc', 'ADDR2': '100 Main St', 'ADDR3': 'Suite 2', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Attn: AP'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'BADDR5': 'USA'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'BADDR1': 'Bob Jones'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'BADDR1': 'Acme'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'SADDR1': 'Acme', 'SADDR2': '9 Ship Rd', 'SADDR4': 'Lockport, IL 60441'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'BADDR1': 'Acme', 'BADDR2': '1 Bill St', 'BADDR4': 'Joliet, IL 60431', 'BADDR5': 'Ring bell'}),
+    ('C', {'NAME': 'Acme', 'BADDR2': 'Acme', 'BADDR3': '1 Bill St', 'BADDR4': 'Joliet, IL 60431'}),
+    ('C', {'NAME': 'Acme', 'BADDR1': 'Acme', 'BADDR2': '1 Bill St', 'BADDR3': 'Joliet, IL', 'BADDR4': 'Rear', 'SADDR1': 'Acme', 'SADDR2': '9 Ship Rd', 'SADDR3': 'Lockport, IL 60441 USA'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Acct, 44556'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Member ID 10234'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Store ID 55012'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': 'Lockbox, 60690'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': 'Vendor ID 77001'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Acct, 44556'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Illinois', 'ADDR5': 'Customer ID 55012'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Ref PA 19103'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield,  IL  62704-1234'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL  62704 - 1234'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL\t62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 627041234'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704-'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704  1234'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Toronto, ON  M5E  1E5'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply, IL 62704', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Acct, 44556'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme Supply, IL 62704', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704', 'ADDR4': 'Joliet, IL'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': 'PO Box 4', 'ADDR3': 'Lockbox, 60690', 'ADDR4': 'Springfield, IL'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'PO Box 4', 'ADDR3': 'Dept 4471, 60690', 'ADDR4': 'Springfield, IL'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': "Bob's Plumbing", 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Co'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Remit: Acme Lockbox', 'ADDR2': 'PO Box 900', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ABC', 'ADDR1': 'A.B.C. Plumbing, Inc.', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'ABC Plumbing Inc'}),
+    ('C', {'NAME': 'ASI', 'ADDR1': 'Acme Supply Inc', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Inc.'}),
+    ('C', {'NAME': 'ASI', 'ADDR1': "Bob's Plumbing", 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Co'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': 'Joliet, IL'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704-1234'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704-1234'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Toronto M5E 1E5'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Lockbox 60690'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'PMB 12345'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main Street', 'ADDR3': 'Suite 4', 'ADDR4': 'Highway 12345'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704', 'ADDR5': 'Attn: AP'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704', 'ADDR5': 'Joliet, IL 60431'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'St. Louis 63101'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield  62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': 'Springfield 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 6270'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 H St', 'ADDR4': 'Washington, NE', 'ADDR5': 'Washington, DC 20002'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704', 'ADDR4': 'Attn: Jane Roe, MD'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704', 'ADDR4': 'Smith, Al'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': '62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Co'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Net 30, 2% 10'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Ill.', 'ADDR5': 'Store 12345'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Bldg 4, Ste 200', 'ADDR4': 'Springfield, IL'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply Co.', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Company'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Smith & Sons', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Smith and Sons'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Inc'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'RR 2', 'ADDR2': 'Box 45', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'One Main Plaza', 'ADDR2': 'PO Box 55', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Suite 200', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Attn: Accounts Payable', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Bob Jones', 'ADDR2': 'Acme Supply Inc', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Bob Jones', 'ADDR2': 'The Acme Supply', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Bob Jones', 'ADDR2': 'Acme Supply', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply', 'ADDR2': 'Bob Jones', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Hilton Garden Inn - 100 Main St', 'ADDR2': '200 Oak Ave', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR2': 'Bob Jones', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Bob Jones', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Bob Jones', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Rear Entrance', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Dock 4', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply', 'ADDR2': 'Acme Supply', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('C', {'NAME': 'ASI', 'ADDR1': 'Bob Jones', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('C', {'NAME': 'ASI', 'BADDR1': 'Bob Jones', 'BADDR2': 'Acme Supply', 'BADDR3': '100 Main St', 'BADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('C', {'NAME': 'ASI', 'BADDR1': 'Building C', 'BADDR2': '100 Main St', 'BADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'BADDR1': 'Acme', 'BADDR2': '200 Bill St'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'BADDR1': 'Acme', 'BADDR2': '200 Bill St'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'BADDR1': 'Acme', 'BADDR2': '200 Bill St', 'BADDR3': 'Joliet IL'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'BADDR4': 'Joliet, IL 60431'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'BADDR5': 'Canada'}),
+    ('C', {'NAME': 'Acme', 'SADDR1': 'Acme', 'SADDR2': '9 Ship Rd', 'SADDR4': 'Lockport, IL 60441'}),
+    ('C', {'NAME': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Fax 555-0100'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR3': 'Suite 4', 'ADDR4': 'Springfield, IL 62704', 'ADDR5': 'Rear door'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': 'Rear door'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield', 'ADDR5': 'Bldg 5, Ste 2'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, 62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield,62704-1234'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield , 62704'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, 62704', 'ADDR5': 'USA'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704 -'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': '1200 Lakeshore Road', 'ADDR2': 'Springfield,  IL  62704'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': '1200 Lakeshore Road', 'ADDR2': 'Springfield, IL 62704-'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '1 K St', 'ADDR4': 'Boston 2108'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '1 K St', 'ADDR4': 'Boston 2108'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '1 K St', 'ADDR4': 'Springfield 627041234'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '1 Yonge St', 'ADDR4': 'Toronto M5E1E5'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704', 'ADDR5': 'USA'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704 USA'}),
+    ('V', {'NAME': 'Acme', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704-1234', 'ADDR5': 'Attn: AP'}),
+    ('C', {'NAME': 'Crider', 'BADDR1': 'Critters Inc', 'BADDR2': '300 Main Street', 'BADDR3': 'Bayshore, CA 94326', 'COMPANYNAME': 'Critters, Inc'}),
+    ('C', {'NAME': 'Crider', 'BADDR1': 'Criders Critters', 'BADDR2': '300 Main Street', 'BADDR3': 'Bayshore, CA 94326', 'COMPANYNAME': "Crider's Critters"}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply & Co'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'Acme Supply Corp', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Corporation'}),
+    ('V', {'NAME': 'ASI', 'ADDR1': 'ACME', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704-1234'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Boston 2108'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 627041234'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704 USA'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 6270'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Toronto M5E 1E5'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Toronto M5E1E5'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Lockbox 60690'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'PMB 12345'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Highway 12345'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704'}),
+    ('V', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704-1234', 'ADDR5': 'Attn: AP'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield 62704-1234'}),
+    ('C', {'NAME': 'Acme Supply', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Boston 2108'}),
+    ('C', {'NAME': 'Acme', 'ADDR1': 'Acme', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'BADDR1': 'Acme', 'BADDR2': '1 Bill St', 'BADDR3': 'Joliet, IL 60431', 'BADDR4': 'Ring bell'}),
+    ('C', {'NAME': 'Acme', 'BADDR1': 'Acme', 'BADDR2': '1 Bill St', 'BADDR4': 'Joliet, IL 60431'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'Acme Supply Co.', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Company'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Inc'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'Smith & Sons', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Smith and Sons'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'Acme Supply Corp', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply Corporation'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'Acme Supply', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply & Co'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'ACME', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'Suite 200', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'RR 2', 'ADDR2': 'Box 45', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'Attn: Accounts Payable', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'Bob Jones', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'Bob Jones', 'ADDR2': 'Acme Supply', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+    ('V', {'NAME': 'Vend1', 'ADDR1': 'Bob Jones', 'ADDR2': 'Acme Supply Inc', 'ADDR3': '100 Main St', 'ADDR4': 'Springfield, IL 62704', 'COMPANYNAME': 'Acme Supply'}),
+]
+# fmt: on
+
+
+# rows for each trigger, each place it stops, and the bill-to and ship-to reading
+# fmt: off
+MORE = [
+    ("C", {"NAME": "Lo, Dana:4631 W Indian Trail", "FIRSTNAME": "Dana", "LASTNAME": "Lo", "BADDR1": "Dana Lo", "BADDR2": "1 Elm St", "BADDR3": "Middlefield, CA 98731", "SADDR1": "4631 W Indian Trail", "SADDR2": "Middlefield, CA 98731"}),
+    ("C", {"NAME": "100 Main St", "BADDR1": "100 Main St", "BADDR2": "Springfield, IL 62704"}),
+    ('V', {'NAME': 'Harbor Freight Lines', 'ADDR1': '4410 Dock St', 'ADDR2': 'Suite 12', 'ADDR3': 'Tacoma, WA 98421'}),
+    ('V', {'NAME': 'Harbor Freight Lines', 'ADDR1': '4410 Dock St', 'ADDR2': 'Ste. 12', 'ADDR3': 'Tacoma WA 98421-1234', 'ADDR5': 'USA'}),
+    ('V', {'NAME': 'Harbor Freight Lines', 'ADDR1': '4410 Dock St', 'ADDR2': '# 7', 'ADDR3': 'Tacoma, WA 98421'}),
+    ('V', {'NAME': 'Harbor Freight Lines', 'ADDR1': '4410 Dock St', 'ADDR2': 'Apt 4B', 'ADDR3': 'Tacoma, WA 98421', 'ADDR4': 'Attn: AP'}),
+    ('V', {'NAME': 'Harbor Freight Lines', 'COMPANYNAME': 'Harbor Freight Lines Inc', 'ADDR1': '4410 Dock St', 'ADDR2': 'Tacoma, WA 98421'}),
+    ('V', {'NAME': 'Dayton Paper', 'ADDR1': 'P.O. Box 77', 'ADDR2': 'Dayton, OH 45401'}),
+    ('V', {'NAME': 'Dayton Paper', 'ADDR1': 'PO Box 77', 'ADDR2': 'Dayton OH 45401', 'ADDR3': 'Rear dock'}),
+    ('V', {'NAME': 'Dayton Paper', 'ADDR1': 'Post Office Box 77', 'ADDR2': 'Dayton, OH 45401', 'ADDR4': 'Ship via UPS'}),
+    ('V', {'NAME': 'Dayton Paper', 'ADDR1': '12B Mill Rd', 'ADDR2': 'Dayton, OH 45401'}),
+    ('V', {'NAME': 'Dayton Paper', 'ADDR1': '10-12 Mill Rd', 'ADDR2': 'Dayton, OH 45401', 'ADDR5': 'Canada'}),
+    ('V', {'NAME': 'Maple Leaf Co', 'ADDR1': '1 Yonge St', 'ADDR2': 'Toronto, ON M5E 1E5'}),
+    ('V', {'NAME': 'Maple Leaf Co', 'ADDR1': '1 Yonge St', 'ADDR2': 'Unit 9', 'ADDR3': 'Toronto ON M5E1E5'}),
+    ('C', {'NAME': 'Diaz, Rosa', 'FIRSTNAME': 'Rosa', 'LASTNAME': 'Diaz', 'ADDR1': '77 Elm Ct', 'ADDR2': 'Ottawa, ON K1A 0B1'}),
+    ('C', {'NAME': 'Diaz, Rosa', 'FIRSTNAME': 'Rosa', 'LASTNAME': 'Diaz', 'ADDR1': '77 Elm Ct', 'ADDR2': 'Apt 2', 'ADDR3': 'Joliet, IL 60431'}),
+    ('C', {'NAME': 'Diaz, Rosa', 'FIRSTNAME': 'Rosa', 'LASTNAME': 'Diaz', 'COMPANYNAME': 'Diaz Design', 'ADDR1': '77 Elm Ct', 'ADDR2': 'Joliet IL 60431'}),
+    ('V', {'NAME': '1200 Club', 'ADDR1': '1200 Club', 'ADDR2': 'Tacoma, WA 98421'}),
+    ('V', {'NAME': 'Club', 'COMPANYNAME': '1200 Club', 'ADDR1': '1200 club', 'ADDR2': 'Tacoma, WA 98421'}),
+    ('V', {'NAME': 'Club', 'PRINTAS': '1200 Club', 'ADDR1': ' 1200 Club ', 'ADDR2': 'Tacoma, WA 98421'}),
+    ('V', {'NAME': 'Club', 'ADDR1': '1200 Club', 'ADDR2': '', 'ADDR3': 'Tacoma, WA 98421'}),
+    ('V', {'NAME': 'Club', 'ADDR1': '4410 Dock St', 'ADDR2': 'Suite 12 North', 'ADDR3': 'Tacoma, WA 98421'}),
+    ('V', {'NAME': 'Club', 'ADDR1': '4410 Dock St', 'ADDR2': 'Tacoma, WA 98421', 'ADDR4': 'Seattle, WA 98101'}),
+    ('V', {'NAME': 'Club', 'ADDR1': '4410 Dock St', 'ADDR2': 'Tacoma, Washington 98421'}),
+    ('V', {'NAME': 'Club', 'ADDR1': 'Box 12', 'ADDR2': 'Tacoma, WA 98421'}),
+    ('V', {'NAME': 'Club', 'ADDR1': 'One Dock St', 'ADDR2': 'Tacoma, WA 98421'}),
+    ('C', {'NAME': 'Club', 'ADDR1': '4410 Dock St', 'ADDR2': 'Tacoma, WA'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR3': 'Suite 4', 'ADDR5': 'Springfield IL 62704-1234'}),
+    ('V', {'NAME': 'Pine Co', 'COMPANYNAME': 'Pine Supply LLC', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR3': 'Halifax, NS B3H 1A1'}),
+    ('C', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield IL 62704'}),
+    ('C', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '', 'ADDR3': '100 Main St', 'ADDR5': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': 'Springfield, IL 62704', 'ADDR3': '100 Main St'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704', 'ADDR4': 'Rear dock'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR3': 'Springfield, IL 62704', 'ADDR5': 'Attn: AP'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Springfield, IL 62704'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Ottawa, ON  K1A 0B1'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Ottawa ON K1A0B1'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield IL 62704-1234'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Il 62704'}),
+    ('C', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'East Bayshore CA 94327', 'ADDR5': 'USA'}),
+    ('C', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': "Coeur d'Alene, ID 83814"}),
+    ('C', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Winston-Salem NC 27101'}),
+    ('C', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'FPO AP 96601'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Toronto, ON 12345'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, ZZ 62704'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, Illinois 62704'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 6270'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL 62704 USA'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'OR 97000'}),
+    ('V', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Astoria, 97103'}),
+    ('C', {'NAME': 'Pine Co', 'ADDR1': 'Pine Co', 'ADDR2': '100 Main St', 'ADDR4': 'Springfield, IL', 'ADDR5': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Diaz, Rosa', 'FIRSTNAME': 'Rosa', 'LASTNAME': 'Diaz', 'BADDR1': 'Rosa Diaz', 'BADDR2': '77 Elm Ct', 'BADDR3': 'Joliet, IL 60431'}),
+    ('C', {'NAME': 'Diaz, Rosa', 'FIRSTNAME': 'Rosa', 'LASTNAME': 'Diaz', 'BADDR1': 'Diaz, Rosa', 'BADDR2': '77 Elm Ct', 'BADDR3': 'Joliet IL 60431'}),
+    ('C', {'NAME': 'Diaz, Rosa', 'FIRSTNAME': 'Rosa', 'LASTNAME': 'Diaz', 'MIDINIT': 'M', 'BADDR1': 'Rosa M. Diaz', 'BADDR2': '77 Elm Ct', 'BADDR3': 'Joliet, IL 60431'}),
+    ('C', {'NAME': 'Diaz, Rosa', 'FIRSTNAME': 'Rosa', 'LASTNAME': 'Diaz', 'BADDR1': 'Ms. Rosa Diaz', 'BADDR2': '77 Elm Ct', 'BADDR3': 'Joliet, IL 60431'}),
+    ('C', {'NAME': 'Diaz, Rosa:Kitchen', 'FIRSTNAME': 'Rosa', 'LASTNAME': 'Diaz', 'BADDR1': 'Rosa Diaz', 'BADDR2': '77 Elm Ct', 'BADDR3': 'Joliet, IL 60431', 'SADDR1': 'Kitchen', 'SADDR2': '9 Oak Ln', 'SADDR3': 'Lockport, IL 60441'}),
+    ('C', {'NAME': 'Oak Props:Unit 4B', 'BADDR1': 'Oak Props', 'BADDR2': '12 Oak St', 'BADDR3': 'Apt 4B', 'BADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Oak Props', 'COMPANYNAME': 'Oak Properties, LLC', 'BADDR1': 'OAK PROPERTIES LLC', 'BADDR2': '12 Oak St', 'BADDR3': 'Springfield, IL 62704', 'BADDR4': 'Attn: Lee Park'}),
+    ('C', {'NAME': 'Oak Props', 'PRINTAS': 'Oak Properties', 'BADDR1': 'Oak Properties', 'BADDR2': '12 Oak St', 'BADDR3': 'Springfield IL 62704'}),
+    ('C', {'NAME': 'Oak Props', 'BADDR1': 'Lee Park', 'BADDR2': '12 Oak St', 'BADDR3': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Oak Props', 'BADDR1': 'Oak Props', 'BADDR2': '12 Oak St', 'BADDR3': 'Springfield, IL'}),
+    ('C', {'NAME': 'Oak Props', 'BADDR1': 'Oak Props', 'BADDR2': 'Joliet, IL 60431', 'BADDR3': '12 Oak St', 'BADDR4': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Oak Props', 'BADDR1': 'Oak Props', 'BADDR2': '12 Oak St', 'BADDR3': 'Springfield, IL 62704', 'BADDR4': 'Gate code 4411'}),
+    ('C', {'NAME': 'Oak Props', 'BADDR1': '12 Oak St', 'BADDR2': 'Springfield, IL 62704'}),
+    ('C', {'NAME': 'Oak Props', 'BADDR1': 'Oak Props', 'BADDR2': '1 Yonge St', 'BADDR3': 'Toronto, ON M5E 1E5', 'BADDR4': 'Canada'}),
+    ('C', {'NAME': 'Oak Props', 'BADDR1': 'Oak Props', 'BADDR2': '12 Oak St', 'BADDR3': 'Springfield, IL 62704', 'SADDR2': '9 Ship Rd', 'SADDR3': 'Dock 4', 'SADDR4': 'Lockport IL 60441'}),
+    ('C', {'NAME': 'Oak Props', 'ADDR1': 'Oak Props', 'ADDR2': '1 Old Rd', 'ADDR4': 'Peoria, IL 61602', 'SADDR1': 'Oak Props', 'SADDR2': '9 Ship Rd', 'SADDR3': 'Lockport, IL 60441'}),
+    ('C', {'NAME': 'Oak Props', 'ADDR1': 'Oak Props', 'ADDR2': '1 Old Rd', 'ADDR4': 'Peoria, IL 61602', 'BADDR1': 'Oak Props', 'BADDR2': '12 Oak St', 'BADDR3': 'Springfield, IL 62704'}),
+]
+# fmt: on
+
+
+def _sample_rows() -> list:
+    path = Path(__file__).parent / "fixtures" / "sample_qbmac_opening_balances.iif"
+    parsed = parse_iif(path.read_text(encoding="utf-8", errors="replace"))
+    return [("V", r) for r in parsed["VEND"]] + [("C", r) for r in parsed["CUST"]]
+
+
+SAMPLE = _sample_rows()
+ALL = SAMPLE + ROUNDS + MORE
+# the rows read by ADDR1-5: every vendor, and a customer with no bill-to lines
+ADDR_ROWS = [(k, r) for k, r in ALL if k == "V" or not _has_bill_lines(r)]
+LIST_ROWS = [
+    r for k, r in ALL if k == "C" and (_has_bill_lines(r) or any(_lines(r, "SADDR")))
+]
+
+
+def _ids(rows):
+    return [f"{i}-{k}-{r['NAME'][:20]}" for i, (k, r) in enumerate(rows)]
+
+
+def test_the_table_is_large_and_every_trigger_is_in_it():
+    assert len(SAMPLE) == 37 + 65
+    assert len(ALL) >= 500
+    counts = {"T1": 0, "T2": 0, "T3": 0, "none": 0}
+    for _kind, row in ADDR_ROWS:
+        for t in _triggers(row) or {"none"}:
+            counts[t] += 1
+    assert counts["T1"] >= 15, counts
+    assert counts["T2"] >= 30, counts
+    assert counts["T3"] >= 40, counts
+    assert counts["none"] >= 150, counts
+    assert len(LIST_ROWS) >= 60
+
+
+@pytest.mark.parametrize("kind, row", ADDR_ROWS, ids=_ids(ADDR_ROWS))
+def test_the_addr_lines_read_as_before_unless_a_trigger_holds(kind, row):
+    ref = _main_reading(kind, row)
+    company = row.get("COMPANYNAME", "").strip()
+    if kind == "V" and company:
+        ref["company"] = company  # a filled company name column is the company
+    got = _read(kind, row)
+    triggers = _triggers(row)
+    if not triggers:
+        assert got == ref
+        return
+
+    lines = _lines(row)
+    # the lines the old reading took (ADDR1 is a customer's name line, and a
+    # vendor's only when the company column is blank), and the lines a
+    # trigger reads: ADDR1 street-first, ADDR5 as the last line
+    taken = lines[1:4]
+    if "T1" in triggers or (kind == "V" and not company):
+        taken.append(lines[0])
+    if triggers & {"T1", "T2"}:
+        taken.append(lines[4])
+    out = _words(*got.values())
+    for word in _words(*taken):
+        assert word in out, (word, got)
+    # nothing made up
+    source = _words(*lines, company)
+    for word in out:
+        assert word in source, (word, got)
+    # whatever city, state and ZIP the old reading found is still found
+    for k in ("city", "state", "zip"):
+        if ref[k]:
+            assert got[k], (k, got)
+    if "T3" in triggers:
+        # only the city line is read differently
+        assert {k: got[k] for k in FIELDS[:3]} == {k: ref[k] for k in FIELDS[:3]}
+        assert (got["city"], got["state"], got["zip"]) == _strict_city_line(lines[3])
+    if "T2" in triggers:
+        at = max(i for i in (1, 2, 4) if lines[i])
+        assert lines[at] not in (got["address1"], got["address2"])
+        assert got["company"] == ref["company"]
+        for k in ("address1", "address2"):
+            assert got[k] in (ref[k], None)
+        assert not (ref["city"] or ref["state"] or ref["zip"])
+        assert got["city"] and got["state"] and got["zip"]
+    if "T1" in triggers:
+        assert got["address1"] == lines[0]
+        assert not _strict_city_line(got["address2"] or "")
+        assert got["company"] == (company or None)
+        assert got["city"] and got["state"] and got["zip"]
+
+
+@pytest.mark.parametrize("row", LIST_ROWS, ids=[r["NAME"][:20] for r in LIST_ROWS])
+def test_the_bill_to_and_ship_to_lines_lose_nothing_but_the_name(row):
+    f = _customer_fields(dict(row))
+    for prefix, part in (("BADDR", "bill"), ("SADDR", "ship")):
+        lines = [ln for ln in _lines(row, prefix) if ln]
+        if not lines:
+            if prefix == "SADDR":
+                assert "ship_address1" not in f
+            continue
+        got = {k: f[f"{part}_{k}"] for k in FIELDS[1:]}
+        named = _plain(lines[0]) in _row_names(row)
+        kept = lines[1:] if named and not _STREET.match(lines[0]) else lines
+        out = _words(*got.values())
+        for word in _words(*kept):
+            assert word in out, (prefix, word, got)
+        for word in out:
+            assert word in _words(*lines), (prefix, word, got)
+        cities = [ln for ln in kept if _strict_city_line(ln)]
+        if cities:
+            assert (got["city"], got["state"], got["zip"]) == _strict_city_line(
+                cities[-1]
+            )
+        else:
+            assert (got["city"], got["state"], got["zip"]) == (None, None, None)
+        streets = [ln for ln in kept if ln not in cities[-1:]]
+        if len(streets) == len(kept) - (1 if cities else 0):
+            assert got["address1"] == (streets[0] if streets else None)
+
+
+def test_a_dropped_first_line_is_one_of_the_rows_names():
+    """The bill-to's first line comes off only when it is the row's name,
+    company, print-as name or First [M] Last / Last, First, whatever its
+    case and punctuation."""
+    row = {
+        "NAME": "Diaz, Rosa:Kitchen",
+        "COMPANYNAME": "Diaz Design, Inc.",
+        "PRINTAS": "R. Diaz",
+        "FIRSTNAME": "Rosa",
+        "MIDINIT": "M",
+        "LASTNAME": "Diaz",
+    }
+    for line in [
+        "Diaz, Rosa:Kitchen",
+        "diaz rosa",
+        "Kitchen",
+        "Diaz Design Inc",
+        "R Diaz",
+        "Rosa Diaz",
+        "Rosa M. Diaz",
+        "Diaz, Rosa",
+    ]:
+        assert _plain(line) in _row_names(row), line
+    for line in ["Ms. Rosa Diaz", "Rosa Diaz Design", "Diaz Kitchen", "Rosa"]:
+        assert _plain(line) not in _row_names(row), line
+
+
+# ── SlowBooks' own export, imported again, reads as it always did ─────────
+
+
+def _export(client, kind):
+    r = client.get(f"/api/iif/export/{kind}")
+    assert r.status_code == 200, r.text
+    return parse_iif(r.content.decode("cp1252"))
+
+
+ADDRESSES = [
+    dict(
+        address1="12 Elm St", address2="Suite 4", city="Joliet", state="IL", zip="60435"
+    ),
+    dict(address1="12 Elm St", city="Joliet", state="IL"),  # no ZIP
+    dict(address1="12 Elm St", state="OR", zip="97000"),  # no city
+    dict(address1="12 Elm St", city="Joliet"),  # a city alone
+    dict(address1="12 Elm St"),  # no city line
+]
+
+
+def test_vendors_exported_and_imported_again_read_as_before(
+    client, db_session, seed_accounts
+):
+    from app.models.contacts import Vendor
+    from app.services.iif_import import import_vendors
+
+    made = []
+    for i, a in enumerate(ADDRESSES):
+        for company in (None, f"Vendor {i}", f"Vendor {i} Supply LLC"):
+            name = f"Vendor {i}" + ("" if company is None else f" {len(made)}")
+            db_session.add(Vendor(name=name, company=company, is_active=True, **a))
+            made.append((name, company, a))
+    db_session.commit()
+    rows = _export(client, "vendors")["VEND"]
+    for row in rows:
+        assert _read("V", row) == _main_reading("V", row), row
+    db_session.query(Vendor).delete()
+    db_session.commit()
+    assert import_vendors(db_session, rows)["imported"] == len(made)
+    for name, company, a in made:
+        v = db_session.query(Vendor).filter_by(name=name).one()
+        row = next(r for r in rows if r["NAME"] == name)
+        assert {k: getattr(v, k) for k in FIELDS} == _main_reading("V", row)
+        assert v.company == (company or name)
+        assert (v.address1, v.address2) == (a["address1"], a.get("address2"))
+        if a.get("city") and (a.get("state") or not a.get("zip")):
+            assert (v.city, v.state, v.zip) == (a["city"], a.get("state"), a.get("zip"))
+
+
+def test_customers_and_sub_customers_exported_and_imported_again_read_as_before(
+    client, db_session, seed_accounts
+):
+    from app.models.contacts import Customer
+    from app.services.iif_import import import_customers
+
+    made = []
+    for i, a in enumerate(ADDRESSES):
+        for company in (None, f"Customer {i}", f"Customer {i} Holdings LLC"):
+            name = f"Customer {i}" + ("" if company is None else f" {len(made)}")
+            c = Customer(
+                name=name,
+                company=company,
+                is_active=True,
+                **{f"bill_{k}": v for k, v in a.items()},
+            )
+            db_session.add(c)
+            db_session.flush()
+            made.append((name, company, a))
+            sub = Customer(
+                name=f"Unit {len(made)}",
+                parent_customer_id=c.id,
+                is_active=True,
+                **{f"bill_{k}": v for k, v in a.items()},
+            )
+            db_session.add(sub)
+            made.append((sub.name, None, a))
+    db_session.commit()
+    rows = _export(client, "customers")["CUST"]
+    assert len(rows) == len(made)
+    for row in rows:
+        assert _read("C", row) == _main_reading("C", row), row
+    db_session.query(Customer).filter(Customer.parent_customer_id.isnot(None)).delete()
+    db_session.query(Customer).delete()
+    db_session.commit()
+    assert import_customers(db_session, rows, sub_customers=True)["imported"] == len(
+        made
+    )
+    for name, company, a in made:
+        c = db_session.query(Customer).filter_by(name=name).one()
+        row = next(r for r in rows if r["NAME"].split(":")[-1] == name)
+        got = {"company": c.company}
+        got.update({k: getattr(c, f"bill_{k}") for k in FIELDS[1:]})
+        assert got == _main_reading("C", row)
+        assert c.company == company
+        assert (c.bill_address1, c.bill_address2) == (a["address1"], a.get("address2"))
+        assert c.ship_address1 is None
