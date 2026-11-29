@@ -18,7 +18,8 @@
 # Names (#1276): a vendor's or customer's name (or company), inactive ones
 # included, also finds their documents and postings: a vendor's bills,
 # checks, bill payments and register entries, a customer's invoices, sales
-# receipts, estimates, credit memos, payments and deposit lines. In every
+# receipts, estimates, credit memos, payments, and any deposit or register
+# entry with a line naming the customer. In every
 # section the direct matches (number, reference, memo, amount) come first,
 # newest first, and the name matches after them, so a name that holds the
 # text typed ("84 Lumber" for 84, "Co" in every "Co.") never pushes a

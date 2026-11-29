@@ -272,67 +272,67 @@ def _line(rate):
     return {"description": "Work", "quantity": 1, "rate": rate, "line_order": 0}
 
 
-def _invoice(client, cid):
+def _invoice(client, cid, when="2026-09-01", amount="100.00"):
     return _post(
         client,
         "/api/invoices",
-        {"customer_id": cid, "date": "2026-09-01", "lines": [_line("100.00")]},
+        {"customer_id": cid, "date": when, "tax_rate": "0", "lines": [_line(amount)]},
     )["id"]
 
 
-def _sales_receipt(client, cid):
+def _sales_receipt(client, cid, when="2026-09-02", amount="25.00"):
     return _post(
         client,
         "/api/sales-receipts",
         {
             "customer_id": cid,
-            "date": "2026-09-02",
+            "date": when,
             "tax_rate": "0",
             "method": "Cash",
-            "lines": [_line("25.00")],
+            "lines": [_line(amount)],
         },
     )["invoice"]["id"]
 
 
-def _estimate(client, cid):
+def _estimate(client, cid, when="2026-09-03", amount="400.00"):
     return _post(
         client,
         "/api/estimates",
-        {"customer_id": cid, "date": "2026-09-03", "lines": [_line("400.00")]},
+        {"customer_id": cid, "date": when, "tax_rate": "0", "lines": [_line(amount)]},
     )["id"]
 
 
-def _credit_memo(client, cid):
+def _credit_memo(client, cid, when="2026-09-04", amount="15.00"):
     return _post(
         client,
         "/api/credit-memos",
-        {"customer_id": cid, "date": "2026-09-04", "lines": [_line("15.00")]},
+        {"customer_id": cid, "date": when, "tax_rate": "0", "lines": [_line(amount)]},
     )["id"]
 
 
-def _payment(client, cid):
+def _payment(client, cid, when="2026-09-05", amount="60.00"):
     return _post(
         client,
         "/api/payments",
         {
             "customer_id": cid,
-            "date": "2026-09-05",
-            "amount": "60.00",
+            "date": when,
+            "amount": amount,
             "check_number": "3307",
         },
     )["id"]
 
 
-@pytest.mark.parametrize(
-    "section, make",
-    [
-        ("invoices", _invoice),
-        ("sales_receipts", _sales_receipt),
-        ("estimates", _estimate),
-        ("credit_memos", _credit_memo),
-        ("payments", _payment),
-    ],
-)
+_CUSTOMER_SECTIONS = [
+    ("invoices", _invoice),
+    ("sales_receipts", _sales_receipt),
+    ("estimates", _estimate),
+    ("credit_memos", _credit_memo),
+    ("payments", _payment),
+]
+
+
+@pytest.mark.parametrize("section, make", _CUSTOMER_SECTIONS)
 def test_a_customer_name_finds_each_of_its_documents(
     client, db_session, seed_accounts, section, make
 ):
@@ -342,6 +342,26 @@ def test_a_customer_name_finds_each_of_its_documents(
     make(client, other.id)
     found = _find(client, "harbor bak")
     assert [d["id"] for d in found[section]] == [doc]
+
+
+@pytest.mark.parametrize("section, make", _CUSTOMER_SECTIONS)
+def test_a_customer_name_holding_the_amount_never_crowds_out_the_exact_document(
+    client, db_session, seed_accounts, section, make
+):
+    """A customer named "84 Market" with six newer documents, and another
+    customer's document for exactly $84.00: searching 84 still lists that
+    document, first, in every customer section."""
+    market = _customer(db_session, "84 Market")
+    florist = _customer(db_session, "Valley Florist")
+    exact = make(client, florist.id, "2026-08-01", "84.00")
+    newest = [
+        make(client, market.id, f"2026-09-0{n + 1}", f"{300 + n}.00") for n in range(6)
+    ]
+    docs = _find(client, "84")[section]
+    assert len(docs) == 5
+    assert docs[0]["id"] == exact
+    # the name matches follow, newest first
+    assert [d["id"] for d in docs[1:]] == newest[::-1][:4]
 
 
 def test_a_bank_entry_is_found_by_its_vendor(client, db_session, seed_accounts):
@@ -389,3 +409,26 @@ def test_a_deposit_line_naming_a_customer_finds_the_deposit(
     deposit = r.json()["transaction_id"]
     hits = [t["id"] for t in _find(client, "lakeside rot").get("transactions", [])]
     assert hits == [deposit]
+
+
+def test_a_register_entry_naming_a_customer_is_found_by_the_customer(
+    client, db_session, seed_accounts
+):
+    """Not only a deposit: any register or bank entry with a line naming the
+    customer is listed under Transactions."""
+    customer = _customer(db_session, "Maple Street Dental")
+    entry = _post(
+        client,
+        "/api/banking/transactions",
+        {
+            "account_id": seed_accounts["1000"].id,
+            "date": "2026-09-12",
+            "amount": "-18.00",
+            "category_account_id": seed_accounts["6000"].id,
+            "payee": "Courier",
+            "description": "Delivery",
+            "customer_id": customer.id,
+        },
+    )
+    hits = {t["id"]: t for t in _find(client, "maple street").get("transactions", [])}
+    assert hits[entry["id"]]["source_type"] == "bank_entry"
