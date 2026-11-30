@@ -165,10 +165,24 @@ def _starts_like_a_street(line: str) -> bool:
     return words[:2] == ["po", "box"] or words[:3] == ["post", "office", "box"]
 
 
+def _named_after_its_street(row: dict, line: str) -> bool:
+    """The job part of a "Parent:Job" name that starts like a street and is
+    none of the row's other names: such a first line is kept. A whole name,
+    company or print-as name that starts with a number ("84 Lumber") is not
+    one."""
+    name = row.get("NAME", "")
+    if ":" not in name or not _starts_like_a_street(line):
+        return False
+    parent, job = name.rsplit(":", 1)
+    return _plain(line) == _plain(job) and _plain(line) not in _row_names(
+        {**row, "NAME": parent}
+    )
+
+
 def _drops_first(row: dict, lines: list) -> bool:
     return (
         bool(lines)
-        and not _starts_like_a_street(lines[0])
+        and not _named_after_its_street(row, lines[0])
         and _plain(lines[0]) in _row_names(row)
     )
 
@@ -750,6 +764,13 @@ MORE = [
     ('C', {'NAME': 'Hill Homes:7521 W. Vista Del Mar', 'SADDR1': '7521 W. Vista Del Mar', 'SADDR2': 'Bayshore, CA 94326'}),
     ('C', {'NAME': 'Box Co:PO Box 12', 'BADDR1': 'PO Box 12', 'BADDR2': 'Joliet, IL 60435'}),
     ('C', {'NAME': '1st Choice', 'BADDR1': '1st Choice', 'BADDR2': '12 Oak St', 'BADDR3': 'Joliet, IL 60435'}),
+    # round seven: a number-led customer name is the name, not a street
+    ('C', {'NAME': '3 Rivers Plumbing', 'BADDR1': '3 Rivers Plumbing', 'BADDR2': 'Dale Ortiz', 'BADDR3': '5 Fern Ln', 'BADDR4': 'Joliet, IL 60435'}),
+    ('C', {'NAME': '84 Lumber', 'BADDR1': '84 Lumber', 'BADDR2': '5 Fern Ln', 'BADDR3': 'Joliet, IL 60435', 'SADDR1': '84 Lumber', 'SADDR2': '5 Fern Ln', 'SADDR3': 'Joliet, IL 60435'}),
+    ('C', {'NAME': '84 Lumber', 'COMPANYNAME': '84 Lumber', 'ADDR1': '84 Lumber', 'ADDR2': '5 Fern Ln', 'ADDR4': 'Joliet, IL 60435', 'BADDR1': '84 Lumber', 'BADDR2': '5 Fern Ln', 'BADDR3': 'Joliet, IL 60435'}),
+    ('C', {'NAME': 'Pine Co', 'COMPANYNAME': '24 Hour Fitness', 'BADDR1': '24 Hour Fitness', 'BADDR2': '5 Fern Ln', 'BADDR3': 'Joliet, IL 60435'}),
+    ('C', {'NAME': '3M Company:Plant 2', 'BADDR1': '3M Company', 'BADDR2': '5 Fern Ln', 'BADDR3': 'Joliet, IL 60435'}),
+    ('C', {'NAME': '9 Elm Homes:9 Elm Homes', 'BADDR1': '9 Elm Homes', 'BADDR2': '5 Fern Ln', 'BADDR3': 'Joliet, IL 60435'}),
     # round six: a real city with a label word (a known limit: no city read)
     ('C', {'NAME': 'Quill, Pat', 'FIRSTNAME': 'Pat', 'LASTNAME': 'Quill', 'BADDR1': 'Pat Quill', 'BADDR2': '12 Oak St', 'BADDR3': 'Ste. Genevieve, MO 63670'}),
 ]
@@ -1122,6 +1143,46 @@ def test_a_bill_to_first_line_named_after_its_street_is_kept():
         for part in ("bill", "ship"):
             got = [f[f"{part}_{k}"] for k in FIELDS[1:]]
             assert got == [line, None, "Bayshore", "CA", "94326"], (part, got)
+
+
+def test_a_bill_to_first_line_that_is_a_number_led_name_is_left_off():
+    rows = [
+        {"NAME": "3 Rivers Plumbing", "BADDR1": "3 Rivers Plumbing"},
+        {"NAME": "84 Lumber", "BADDR1": "84 Lumber"},
+        {
+            "NAME": "Pine Co",
+            "COMPANYNAME": "24 Hour Fitness",
+            "BADDR1": "24 Hour Fitness",
+        },
+        {"NAME": "Pine Co", "PRINTAS": "1-800 Flowers", "BADDR1": "1-800 Flowers"},
+        {"NAME": "3M Company:Plant 2", "BADDR1": "3M Company"},
+        {"NAME": "9 Elm Homes:9 Elm Homes", "BADDR1": "9 Elm Homes"},
+    ]
+    for row in rows:
+        row.update(BADDR2="Dale Ortiz", BADDR3="5 Fern Ln", BADDR4="Joliet, IL 60435")
+        for i in (1, 2, 3, 4):
+            row[f"SADDR{i}"] = row[f"BADDR{i}"]
+        f = _customer_fields(row)
+        for part in ("bill", "ship"):
+            got = [f[f"{part}_{k}"] for k in FIELDS[1:]]
+            assert got == ["Dale Ortiz", "5 Fern Ln", "Joliet", "IL", "60435"], (
+                row["NAME"],
+                part,
+                got,
+            )
+    row = {
+        "NAME": "84 Lumber",
+        "COMPANYNAME": "84 Lumber",
+        "ADDR1": "84 Lumber",
+        "ADDR2": "5 Fern Ln",
+        "ADDR4": "Joliet, IL 60435",
+        "BADDR1": "84 Lumber",
+        "BADDR2": "5 Fern Ln",
+        "BADDR3": "Joliet, IL 60435",
+    }
+    f = _customer_fields(row)
+    got = [f[f"bill_{k}"] for k in FIELDS[1:]]
+    assert got == ["5 Fern Ln", None, "Joliet", "IL", "60435"]
 
 
 def test_a_numbered_company_with_the_city_on_the_next_line():

@@ -2383,8 +2383,8 @@ _STREET = re.compile(
     re.IGNORECASE,
 )
 # a line that starts like a street, suffix or not ("2877 S Rosebush", "PO
-# Box 7"): a bill-to or ship-to first line like this is kept even when it is
-# a job's name (a job named after its street)
+# Box 7"): a bill-to or ship-to first line like this is kept when it is the
+# job part of a "Parent:Job" name (a job named after its street, _job_street)
 _HOUSE = re.compile(
     r"^(?:\d+[A-Za-z]?(?:-\d+[A-Za-z]?)?\s+\S"
     r"|p\.?\s?o\.?\s?box\s+\S|post\s+office\s+box\s+\S)",
@@ -2508,16 +2508,30 @@ def _row_names(row: dict) -> set:
     return {_plain(n) for n in names} - {""}
 
 
+def _job_street(row: dict, line: str) -> bool:
+    """The line starts like a street (_HOUSE) and is the job part of a
+    "Parent:Job" name and none of the row's other names (the parent, the
+    company, the print-as name, the person's name): a job named after its
+    street ("2877 S Rosebush"). A customer named "84 Lumber" is not one."""
+    name = row.get("NAME", "")
+    if ":" not in name or not _HOUSE.match(line):
+        return False
+    parent, job = name.rsplit(":", 1)
+    if _plain(line) != _plain(job):
+        return False
+    return _plain(line) not in _row_names({**row, "NAME": parent})
+
+
 def _list_address(row: dict, prefix: str) -> dict:
     """A customer's bill-to (BADDR1-5) or ship-to (SADDR1-5): a first line
-    that is the customer's name (_row_names) is left off, unless it starts
-    like a street (_HOUSE: a job named after its street), the one city line
+    that is the customer's name (_row_names) is left off, unless it is a job
+    named after its street (_job_street), the one city line
     (_strict_city_line) gives the city, state and ZIP (two or more give
     none), and every other line is the street, in order (the first one
     Address 1, the rest Address 2)."""
     lines = [row.get(f"{prefix}{i}", "").strip() for i in range(1, 6)]
     lines = [ln for ln in lines if ln]
-    if lines and not _HOUSE.match(lines[0]) and _plain(lines[0]) in _row_names(row):
+    if lines and not _job_street(row, lines[0]) and _plain(lines[0]) in _row_names(row):
         lines = lines[1:]
     city = state = zipcode = None
     cities = [i for i, ln in enumerate(lines) if _strict_city_line(ln)]

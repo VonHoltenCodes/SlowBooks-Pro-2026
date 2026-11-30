@@ -211,8 +211,9 @@ split at all. Everything else reads as before. A customer's bill-to and
 ship-to come from QuickBooks' bill-to and ship-to lines: a first line that
 is the customer's name (the list name, either part of a "Parent:Sub" name,
 the company, the print-as name or the person's first and last name) is left
-off, unless it starts with a house number or a P.O. box (a job named after
-its street, such as "2877 S Rosebush"); the one such
+off, unless it is a job named after its street: the job part of a
+"Parent:Job" name that starts with a house number or a P.O. box, such as
+"2877 S Rosebush" (a customer named "84 Lumber" is still left off); the one such
 city line gives the city, state and ZIP (with two, neither is read); and
 every other line is kept as a street line, in order.
 
