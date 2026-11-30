@@ -702,7 +702,27 @@ const VendorQuickAdd = {
         const change = `VendorQuickAdd.selected('${id}');${onchange}`;
         return `
             <select name="vendor_id" id="${id}" ${required ? 'required' : ''} onchange="${change}">
-                <option value="">Select...</option><option value="${this.NEW}">+ New Vendor</option>${opts}</select>
+                <option value="">Select...</option><option value="${this.NEW}">+ New Vendor</option>${opts}</select>${this.panel(id)}`;
+    },
+
+    // A sign-in that can't add a vendor (read-only, an accountant's) is not
+    // offered "+ New Vendor": the server would refuse the save.
+    canAdd() {
+        return !(typeof App !== 'undefined' && App && typeof App.isLocked === 'function' && App.isLocked());
+    },
+
+    // The "+ New Vendor" choice for a page that draws its own select (the
+    // bank rule form, #1221), or nothing for a sign-in that can't add.
+    // explicit: a type-ahead box takes it only when it is chosen, never as
+    // what an unmatched name falls to (combobox.js, data-explicit).
+    option({ explicit = false } = {}) {
+        if (!this.canAdd()) return '';
+        return `<option value="${this.NEW}"${explicit ? ' data-explicit' : ''}>+ New Vendor</option>`;
+    },
+
+    // The quick-add box under the select: the name and Save/Cancel.
+    panel(id) {
+        return `
             <div id="${id}-new" style="display:none; margin-top:8px; padding:8px; border:1px solid var(--gray-300); border-radius:4px; background:var(--primary-light);">
                 <div style="font-weight:700; font-size:11px; margin-bottom:6px;">Quick Add Vendor</div>
                 <input id="${id}-new-name" placeholder="Name *" aria-label="Vendor name" aria-required="true" style="width:100%; margin-bottom:4px;">
@@ -747,8 +767,13 @@ const VendorQuickAdd = {
         return null;
     },
 
+    // The last vendor each picker made or took ({id, name, added}), by the
+    // select's id: a form can tell a vendor its own Save made (#1221).
+    made: {},
+
     async _create(id, name) {
         let vendor;
+        let added = true;
         try {
             vendor = await API.post('/vendors', { name });
         } catch (err) {
@@ -757,8 +782,10 @@ const VendorQuickAdd = {
             const dupes = err.status === 409 && err.detail && err.detail.duplicates;
             if (!dupes || !dupes.length) throw err;
             vendor = dupes[0];
+            added = false;
             toast(`Using existing vendor "${vendor.name}"`);
         }
+        this.made[id] = { id: vendor.id, name: vendor.name, added };
         const sel = $(`#${id}`);
         if (sel) {
             if (!sel.querySelector(`option[value="${vendor.id}"]`)) {

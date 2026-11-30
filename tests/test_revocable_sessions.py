@@ -389,3 +389,24 @@ def test_an_admin_still_sets_a_new_company_up_at_a_switch(served):
     assert _sign_in(client, "pat", A_PW).status_code == 200
     r = client.post("/api/auth/company", json={"file": "charlie.db"})
     assert r.json() == {"status": "ok", "authenticated": False, "setup": True}
+
+
+def test_an_admin_idle_too_long_cannot_set_up_a_new_company_at_a_switch(
+    served, monkeypatch
+):
+    import app.config as config_module
+    import app.main as main_module
+
+    monkeypatch.setattr(main_module, "SESSION_IDLE_TIMEOUT_SECONDS", 60)
+    monkeypatch.setattr(config_module, "SESSION_IDLE_TIMEOUT_SECONDS", 60)
+    _new_company(served, "Charlie Cafe", "charlie.db")
+    client = TestClient(app)
+    assert _sign_in(client, "pat", A_PW).status_code == 200
+    assert client.get("/api/customers").status_code == 200
+    base = main_module._time.time()
+    monkeypatch.setattr(main_module._time, "time", lambda: base + 3600)
+
+    r = client.post("/api/auth/company", json={"file": "charlie.db"})
+    assert r.status_code == 200, r.text
+    assert "setup" not in r.json()
+    assert r.json()["authenticated"] is False

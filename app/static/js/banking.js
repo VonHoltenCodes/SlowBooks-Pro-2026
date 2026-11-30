@@ -2324,12 +2324,31 @@ const BankingPage = {
             job_id: picks.job_id || '',
             customer_id: picks.customer_id || '',
             memo: picks.memo || '',
+            // a Name that is no vendor's: the form offers it as a new
+            // vendor (#1221)
+            new_vendor: picks.payee || '',
             from: 'a statement line',
-            afterSave: async () => {
+            afterSave: async ({ vendor } = {}) => {
+                // a vendor the form made for this line's Name: the line
+                // keeps it as its pick, as it keeps a vendor named on it
+                if (vendor && picks.payee) await BankingPage._keepNewVendor(lineId, vendor);
                 try { await API.post('/bank-rules/apply'); } catch (e) { /* the rule is saved; the queue catches it on the next import */ }
                 App.refresh();
             },
         });
+    },
+
+    // The vendor a rule from this line made (#1221): known to the Name
+    // boxes, and named in this line's, saved as its pick.
+    async _keepNewVendor(lineId, vendor) {
+        const key = (vendor.name || '').trim().toLowerCase();
+        if (!key) return;
+        if (BankingPage._vendorsByName) BankingPage._vendorsByName.set(key, { id: vendor.id, name: vendor.name });
+        if (BankingPage._vendorNames) BankingPage._vendorNames.add(key);
+        const box = document.getElementById(`rv-vendor-${lineId}`);
+        if (!box) return;
+        box.value = vendor.name;
+        await BankingPage.setPicks(lineId);
     },
 
     setCategory(lineId, sel) {

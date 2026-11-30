@@ -15,6 +15,7 @@ import os
 import secrets
 import string
 import threading
+import time
 import weakref
 from datetime import date
 from pathlib import Path
@@ -365,6 +366,63 @@ def check_session_user(session: dict):
         return ("ok", user.role, user.session_version)
     finally:
         db.close()
+
+
+# What a signed-in session that is no longer good is told, by the central
+# gate (app.main) and by the routes outside it that re-check a session
+# themselves (sign_in_refusal below).
+SESSION_ENDED_MESSAGE = "Your sign-in has ended. Sign in again to continue."
+RESTARTED_MESSAGE = "SlowBooks Pro was restarted. Enter the password to continue."
+ANOTHER_COMPANY_MESSAGE = (
+    "That sign-in was for another company. Enter this company's password to "
+    "continue."
+)
+IDLE_EXPIRED_MESSAGE = "Session expired (idle timeout)"
+
+
+def idle_too_long(session: dict) -> bool:
+    """True when a signed-in session has been idle past the configured cap
+    (SESSION_IDLE_TIMEOUT_SECONDS; 0 turns it off), the gate's own test. A
+    session not yet stamped with any activity is not idle. Reads the time of
+    the last activity and never writes it."""
+    from app import config
+
+    timeout = config.SESSION_IDLE_TIMEOUT_SECONDS
+    if timeout <= 0:
+        return False
+    last = session.get("last_activity")
+    return isinstance(last, int) and int(time.time()) - last > timeout
+
+
+def sign_in_refusal(session: dict) -> str | None:
+    """For a route outside the central gate (the /api/auth/ routes): the
+    gate's own checks of a signed-in session, in the gate's order. Returns
+    the sentence the gate would refuse it with, or None when the session is
+    still good or is not signed in at all. The caller clears a refused
+    session. Like the gate's idle cap, it reads the time of the last activity
+    but does not refresh it, so a status check is not a keep-alive. A good session takes its role and version from the user row,
+    as at the gate; one whose company cannot be opened now cannot be
+    verified, and counts as ended."""
+    if session.get("authenticated") is not True:
+        return None
+    from app.services import served_companies
+
+    try:
+        if signed_in_before_this_start(session):
+            return RESTARTED_MESSAGE
+        if signed_in_to_another_company(session):
+            return ANOTHER_COMPANY_MESSAGE
+        state, db_role, db_version = check_session_user(session)
+    except served_companies.CompanyUnavailable:
+        return SESSION_ENDED_MESSAGE
+    if state == "revoked":
+        return SESSION_ENDED_MESSAGE
+    if idle_too_long(session):
+        return IDLE_EXPIRED_MESSAGE
+    if state == "ok":
+        session["role"] = db_role
+        session[SESSION_VERSION_KEY] = db_version
+    return None
 
 
 def bump_session_version(user) -> None:

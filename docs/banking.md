@@ -617,6 +617,21 @@ uncategorised and is categorised in the review queue.
      job_id, vendor_id, customer_id, payee}]}`).
    - **Find matches** — re-runs auto-match for the feed.
    - **Rule…** — makes a bank rule from the line, for the next one like it.
+     The rule form opens with the line's payee as the pattern and its
+     category, class, job and name filled in. When the line's Name is a
+     vendor, the Vendor box picks that vendor; when it is a name that is no
+     vendor's yet, the Vendor box opens on **+ New Vendor** with the name
+     filled in, so creating the rule adds the vendor too (v2.32.0). The
+     vendor is added first; a name close to an active vendor's uses that
+     vendor instead, as a bill's quick add does. If the vendor cannot be
+     added, the rule is not saved and the message says why; if the rule is
+     refused after the vendor was added, the message says so and the form
+     keeps the new vendor picked. The line stays in To review with the
+     vendor as its Name, and the lines the rule matches show it. **+ New
+     Vendor** is in the Vendor box on Banking > Bank Rules too, and is not
+     offered to a read-only or accountant sign-in. A name typed in the
+     Vendor box that matches no vendor does not add one on its own: choose
+     **+ New Vendor** for that.
    - **Payout…** — on a Stripe, PayPal or Square payout, when payments post
      to a clearing account: posts the payout against it, fee and all
      ([setup-stripe.md](setup-stripe.md), "How it posts").

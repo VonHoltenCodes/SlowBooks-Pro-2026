@@ -87,5 +87,8 @@ def test_the_review_row_hands_the_payee_and_category_to_the_rule_form():
     rules = open("app/static/js/bank_rules.js", encoding="utf-8").read()
     assert "async showForm(id = null, prefill = null)" in rules
     assert "BankRulesPage._afterSave = afterSave || null;" in rules
-    assert "if (after) { await after(); return; }" in rules
+    assert (
+        "if (after) { await after({ vendor: vendor || BankRulesPage._formVendor(data.vendor_id) }); return; }"
+        in rules
+    )
     assert "A shorter pattern catches other spellings" in rules
