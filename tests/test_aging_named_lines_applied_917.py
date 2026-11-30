@@ -214,3 +214,46 @@ def test_a_customers_paid_invoices_leave_nothing_overdue(
     assert sum(
         c.amount for c in receivable_lines(db_session, date.fromisoformat(AS_OF))
     ) == Decimal("-50.00")
+
+
+def test_import_snapshot_replaces_only_its_named_vendor_journal(
+    client, db_session, seed_accounts
+):
+    from sqlalchemy import text
+
+    vendor = Vendor(name="Example supplier", is_active=True)
+    db_session.add(vendor)
+    db_session.commit()
+    expense = seed_accounts["6000"].id
+    ap = seed_accounts["2000"].id
+    imported = _entry(
+        db_session, date(2026, 7, 1), expense, ap, 100, vendor_id=vendor.id
+    )
+    _entry(db_session, date(2026, 7, 1), expense, ap, 30, vendor_id=vendor.id)
+    db_session.execute(
+        text(
+            "CREATE TABLE desktop_managed_target(side TEXT,transaction_id INTEGER,contact_id INTEGER,snapshot_date TEXT)"
+        )
+    )
+    db_session.execute(
+        text(
+            "CREATE TABLE desktop_open_item(side TEXT,contact_id INTEGER,due_date TEXT,snapshot_date TEXT,cents INTEGER)"
+        )
+    )
+    params = {"vid": vendor.id, "tid": imported.id}
+    db_session.execute(
+        text("INSERT INTO desktop_managed_target VALUES ('AP',:tid,:vid,'2026-09-01')"),
+        params,
+    )
+    db_session.execute(
+        text(
+            "INSERT INTO desktop_open_item VALUES ('AP',:vid,'2026-07-01','2026-09-01',2000)"
+        ),
+        params,
+    )
+    db_session.commit()
+    for day, expected in (("2026-08-31", 130), ("2026-09-01", 50)):
+        report = client.get(f"/api/reports/ap-aging?as_of_date={day}")
+        assert report.status_code == 200
+        row = next(i for i in report.json()["items"] if i["vendor_id"] == vendor.id)
+        assert Decimal(str(row["total"])) == expected
