@@ -2357,15 +2357,20 @@ _CA_CODES = frozenset("AB BC MB NB NL NS NT NU ON PE QC SK YT".split())
 # digits or commas, a two-letter code, a ZIP or postal code
 _CITY_LINE = re.compile(
     r"^(?P<city>[^\W\d_][^\W\d_ .'-]*(?:[ .'-]+[^\W\d_][^\W\d_.'-]*)*\.?)"
-    r"(?:\s*,\s*|\s+)(?P<st>[A-Za-z]{2})\s+"
+    r"(?P<sep>\s*,\s*|\s+)(?P<st>[A-Za-z]{2})\s+"
     r"(?:(?P<zip>\d{5}(?:-\d{4})?)|(?P<postal>[A-Za-z]\d[A-Za-z] ?\d[A-Za-z]\d))$"
 )
 # words that label a reference number, not a city ("Store ID 55012",
 # "Ref PA 19103"); a city line holding one is not a city line
 _LABELS = frozenset(
     "id ref acct account customer member store dept attn net tax invoice "
-    "lockbox suite ste unit apt bldg floor".split()
+    "lockbox suite ste unit apt bldg floor vendor vend client supplier cust "
+    "job order site employee route rep box bin".split()
 )
+# state codes that are also English words ("Vendor ID 55012", "Due IN
+# 46204", "Call ME 04101"): with no comma before them, a line ending in one
+# is not certainly a city line
+_WORD_CODES = frozenset("ID IN ME OR OK HI AS".split())
 # a house number, a street name and a street type ("1200 Lakeshore Road",
 # "4631 W Indian Trail", "12 Oak St NW"), or a P.O. box; a company named with
 # a number ("84 Lumber Company", "3M Company") is not one
@@ -2374,6 +2379,14 @@ _STREET = re.compile(
     r"(?:st|street|ave|av|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way"
     r"|ct|court|pl|place|pkwy|parkway|hwy|highway|cir|circle|ter|terrace"
     r"|trl|trail|sq|square|pike)\.?(?:\s+(?:n|s|e|w|ne|nw|se|sw)\.?)?$"
+    r"|p\.?\s?o\.?\s?box\s+\S|post\s+office\s+box\s+\S)",
+    re.IGNORECASE,
+)
+# a line that starts like a street, suffix or not ("2877 S Rosebush", "PO
+# Box 7"): a bill-to or ship-to first line like this is kept even when it is
+# a job's name (a job named after its street)
+_HOUSE = re.compile(
+    r"^(?:\d+[A-Za-z]?(?:-\d+[A-Za-z]?)?\s+\S"
     r"|p\.?\s?o\.?\s?box\s+\S|post\s+office\s+box\s+\S)",
     re.IGNORECASE,
 )
@@ -2390,6 +2403,8 @@ def _strict_city_line(line: str):
     if not m or _LABELS & set(_plain(m.group("city")).split()):
         return None
     st = m.group("st")
+    if "," not in m.group("sep") and st.upper() in _WORD_CODES:
+        return None
     if m.group("zip") and st.upper() in _US_CODES:
         return m.group("city"), st, m.group("zip")
     if m.group("postal") and st.upper() in _CA_CODES:
@@ -2402,7 +2417,8 @@ def _street_first(row: dict, lines: list, vendor: bool) -> int:
     street-first address); 0 otherwise. ADDR1 is a street (_STREET), is not
     the row's name, company or print-as name (for a vendor, not the start of
     one, nor one the start of it), and the very next line (or the one after
-    a unit line) is a city line, with no other city line below it."""
+    a unit line) is a city line, with no other city line below it and no
+    city, state and ZIP the old reading found on ADDR4."""
     first = _plain(lines[0])
     names = {_plain(row.get(k, "")) for k in ("NAME", "COMPANYNAME", "PRINTAS")} - {""}
     if not _STREET.match(lines[0]) or first in names:
@@ -2413,6 +2429,9 @@ def _street_first(row: dict, lines: list, vendor: bool) -> int:
     if not _strict_city_line(lines[at]):
         return 0
     if any(_strict_city_line(ln) for ln in lines[at + 1 :] if ln):
+        return 0
+    if all(_parse_city_state_zip(lines[3])):
+        # the old reading found a city, state and ZIP on ADDR4: it stands
         return 0
     return at
 
@@ -2491,14 +2510,14 @@ def _row_names(row: dict) -> set:
 
 def _list_address(row: dict, prefix: str) -> dict:
     """A customer's bill-to (BADDR1-5) or ship-to (SADDR1-5): a first line
-    that is the customer's name (_row_names) is left off, unless it reads as
-    a street (a job named after its street), the one city line
+    that is the customer's name (_row_names) is left off, unless it starts
+    like a street (_HOUSE: a job named after its street), the one city line
     (_strict_city_line) gives the city, state and ZIP (two or more give
     none), and every other line is the street, in order (the first one
     Address 1, the rest Address 2)."""
     lines = [row.get(f"{prefix}{i}", "").strip() for i in range(1, 6)]
     lines = [ln for ln in lines if ln]
-    if lines and not _STREET.match(lines[0]) and _plain(lines[0]) in _row_names(row):
+    if lines and not _HOUSE.match(lines[0]) and _plain(lines[0]) in _row_names(row):
         lines = lines[1:]
     city = state = zipcode = None
     cities = [i for i, ln in enumerate(lines) if _strict_city_line(ln)]

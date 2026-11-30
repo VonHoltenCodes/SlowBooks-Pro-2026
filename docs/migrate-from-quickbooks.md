@@ -193,11 +193,15 @@ lost. The import reads the lines differently only where that reading is
 certainly wrong, and only for a city line it can be sure of: a city, a
 two-letter state or province code and a ZIP or postal code ("Springfield,
 IL 62704", "Springfield IL 62704-1234", "Ottawa, ON K1A 0B1"), where the
-city is not a label such as "Store ID" or "Ref". A vendor or customer
+city is not a label such as "Store ID" or "Ref". With no comma, a state
+code that is also an English word (ID, IN, ME, OR, OK, HI, AS) is not taken
+for one, so a note such as "Vendor ID 55012" stays a street line; write
+"Boise, ID 83702" with its comma. A vendor or customer
 entered street-first (a first line such as "1200 Lakeshore Road" or "P.O.
 Box 77", a house number, a street name and a street type, that is not the
 name, with such a city line right after it, or after a "Suite 200" line,
-and no other city line below it) comes in with that line as the street; the
+and no other city line below it, nor a city, state and ZIP on the fourth
+line) comes in with that line as the street; the
 company then comes from the company name, or stays empty. A company named
 with a number ("84 Lumber Company") stays the company. When the fourth line
 is empty and the last line is the only such city line, it gives the city,
@@ -207,7 +211,8 @@ split at all. Everything else reads as before. A customer's bill-to and
 ship-to come from QuickBooks' bill-to and ship-to lines: a first line that
 is the customer's name (the list name, either part of a "Parent:Sub" name,
 the company, the print-as name or the person's first and last name) is left
-off, unless it is a street (a job named after its street); the one such
+off, unless it starts with a house number or a P.O. box (a job named after
+its street, such as "2877 S Rosebush"); the one such
 city line gives the city, state and ZIP (with two, neither is read); and
 every other line is kept as a street line, in order.
 
