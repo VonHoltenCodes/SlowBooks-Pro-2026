@@ -269,7 +269,8 @@ The refusal says:
 > Credit ticked under Customize Report > Display; set Customize Report > Filters >
 > Account > All accounts rather than adding an Account column.
 
-Import your lists IIF first, then upload the report under
+Before importing, make a backup (**Settings → Backups → Backup / Restore →
+Create Backup**). Import your lists IIF first, then upload the report under
 **Interoperability → Import from Report CSV**. Every deposit, check,
 transfer, general journal entry and opening balance comes across as a
 journal entry with its date, number, name and memo, and each account ends
@@ -280,9 +281,10 @@ so do not also import Deposit Detail, Check Detail or the Invoice or Sales
 Receipt reports (under *Other transaction reports* below) for the same
 dates: those are for books not brought in this way, and importing one on
 top posts those transactions a second time. If that happens, the bank
-balance jumps above QuickBooks' and Books Check as of today flags
-Undeposited Funds; restore the backup you made before the import (Settings
-→ Backups → Backup / Restore) and import only this report.
+balance, A/R or income no longer matches QuickBooks' for the same dates (a
+doubled Deposit Detail also makes Books Check as of today flag Undeposited
+Funds); restore the backup you made before the import (Settings → Backups →
+Backup / Restore) and import only this report.
 
 The file is checked first. One that checks out imports at once. A row
 whose date or amount cannot be read refuses the whole file, every such row
