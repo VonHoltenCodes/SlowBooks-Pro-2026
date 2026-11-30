@@ -165,24 +165,20 @@ def _starts_like_a_street(line: str) -> bool:
     return words[:2] == ["po", "box"] or words[:3] == ["post", "office", "box"]
 
 
-def _named_after_its_street(row: dict, line: str) -> bool:
-    """The job part of a "Parent:Job" name that starts like a street and is
-    none of the row's other names: such a first line is kept. A whole name,
-    company or print-as name that starts with a number ("84 Lumber") is not
-    one."""
-    name = row.get("NAME", "")
-    if ":" not in name or not _starts_like_a_street(line):
-        return False
-    parent, job = name.rsplit(":", 1)
-    return _plain(line) == _plain(job) and _plain(line) not in _row_names(
-        {**row, "NAME": parent}
+def _named_after_its_street(row: dict, lines: list) -> bool:
+    """The first line starts like a street and no other line does: it is the
+    block's only street line, so it is kept even when it is the row's name
+    (a job or a property named after its street). With a street on a later
+    line ("84 Lumber", then "5 Fern Ln") the first line is the name."""
+    return _starts_like_a_street(lines[0]) and not any(
+        _starts_like_a_street(ln) for ln in lines[1:]
     )
 
 
 def _drops_first(row: dict, lines: list) -> bool:
     return (
         bool(lines)
-        and not _named_after_its_street(row, lines[0])
+        and not _named_after_its_street(row, lines)
         and _plain(lines[0]) in _row_names(row)
     )
 
@@ -1143,6 +1139,20 @@ def test_a_bill_to_first_line_named_after_its_street_is_kept():
         for part in ("bill", "ship"):
             got = [f[f"{part}_{k}"] for k in FIELDS[1:]]
             assert got == [line, None, "Bayshore", "CA", "94326"], (part, got)
+
+
+def test_a_property_named_by_its_street_keeps_the_street():
+    """The name is the block's only street line, so it stays: a property with
+    a unit under it, and a customer whose whole name is its address."""
+    for name in ["12 Larkspur Ln:Unit 2", "12 Larkspur Ln", "100 Main St"]:
+        line = name.split(":")[0]
+        row = {"NAME": name, "BADDR1": line, "BADDR2": "Unit 2"}
+        row.update(BADDR3="Joliet, IL 60435")
+        row.update(SADDR1=line, SADDR2="Unit 2", SADDR3="Joliet, IL 60435")
+        f = _customer_fields(row)
+        for part in ("bill", "ship"):
+            got = [f[f"{part}_{k}"] for k in FIELDS[1:]]
+            assert got == [line, "Unit 2", "Joliet", "IL", "60435"], (name, part, got)
 
 
 def test_a_bill_to_first_line_that_is_a_number_led_name_is_left_off():
