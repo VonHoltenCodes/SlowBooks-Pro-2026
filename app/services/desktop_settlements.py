@@ -58,13 +58,42 @@ def prepare_void(db, side, payment):
             "this payment on both accounting bases.",
         )
 
+    credit = None
+    credit_cents = 0
+    credit_target = None
+    if side == "AP" and _installed(db, "desktop_reversal_credit"):
+        evidence = db.execute(
+            text(
+                "SELECT credit_id,cents,target FROM desktop_reversal_credit WHERE payment_id=:pid"
+            ),
+            params,
+        ).first()
+        if evidence:
+            from app.models.vendor_credits import VendorCredit, VendorCreditStatus
+
+            credit_id, credit_cents, credit_target = evidence
+            credit = (
+                db.query(VendorCredit)
+                .filter_by(id=credit_id)
+                .with_for_update()
+                .one_or_none()
+            )
+            if (
+                credit is None
+                or credit.vendor_id != payment.vendor_id
+                or credit.status != VendorCreditStatus.APPLIED
+                or credit.amount_applied != Decimal(credit_cents) / 100
+                or credit.balance_remaining
+            ):
+                raise HTTPException(409, "The imported vendor credit has changed.")
+    params.update(credit_cents=credit_cents, credit_target=credit_target)
     # Require a complete target set before changing the journal or any document.
     missing = db.execute(
         text("""
         SELECT 1 FROM desktop_settlement s LEFT JOIN desktop_reversal_target t
           ON t.side=s.side AND t.payment_id=s.payment_id AND t.target=s.target
         WHERE s.side=:side AND s.payment_id=:pid
-          AND (t.target IS NULL OR t.home_cents != s.cents) LIMIT 1
+          AND (t.target IS NULL OR t.home_cents != s.cents + CASE WHEN s.target=:credit_target THEN :credit_cents ELSE 0 END) LIMIT 1
     """),
         params,
     ).first()
@@ -114,6 +143,10 @@ def prepare_void(db, side, payment):
             source_type="desktop_" + side.lower() + "_cash_void",
             source_id=payment.id,
         )
+    if credit is not None:
+        credit.amount_applied -= Decimal(credit_cents) / 100
+        credit.balance_remaining += Decimal(credit_cents) / 100
+        credit.status = VendorCreditStatus.ISSUED
 
 
 def reopened_items(db, side, as_of):

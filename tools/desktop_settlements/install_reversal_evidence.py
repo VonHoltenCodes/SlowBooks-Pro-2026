@@ -73,36 +73,52 @@ def install(folder):
             pool = defaultdict(list)
             for r in candidates:
                 pool[r[3]].append(r)
-            for group in pool.values():
-                if len({keys[r[1]] for r in group}) != 1:
-                    return []
-            allocations = {}
+            demand = {}
             for owner in sorted(claimants[target, dt]):
-                due = [
-                    (t, amt)
+                due = {
+                    t: amt
                     for t, _, amt, _ in links[owner]
                     if amt and len(dates[t]) == 1 and max(dates[t] | dates[owner]) == dt
-                ]
-                if len(due) != 1 or due[0][0] != target:
-                    return []
+                }
                 amounts = Counter(-r[3] for r in cash[owner] if r[0] == dt)
-                # Cancel the independent bank/control pair only when those amounts
-                # are absent from the target recognition.
+                for other, applied_amount in due.items():
+                    if other == target:
+                        continue
+                    other_rows = [r for r in cash[other] if r[0] == dt]
+                    if (
+                        claimants[other, dt] == {owner}
+                        and abs(sum(r[3] for r in other_rows)) == applied_amount
+                        and all(r[3] * other_rows[0][3] > 0 for r in other_rows)
+                    ):
+                        amounts.subtract(r[3] for r in other_rows)
+                    elif any(r[3] in pool for r in other_rows):
+                        return []
+                    else:
+                        for n in {r[3] for r in other_rows}:
+                            amounts.pop(n, None)
                 for n in list(amounts):
                     if n > 0 and n not in pool and -n not in pool:
                         cancel = min(amounts[n], amounts[-n])
                         amounts[n] -= cancel
                         amounts[-n] -= cancel
-                chosen = []
-                for n, count in amounts.items():
-                    if count > len(pool.get(n, ())):
-                        return []
-                    for _ in range(count):
-                        chosen.append(pool[n].pop())
-                if abs(sum(r[3] for r in chosen)) != due[0][1]:
+                if (
+                    any(v < 0 for v in amounts.values())
+                    or abs(sum(n * v for n, v in amounts.items())) != due[target]
+                ):
                     return []
-                allocations[owner] = chosen
-            return [] if any(pool.values()) else allocations.get(payer, [])
+                demand[owner] = +amounts
+            allocations = defaultdict(list)
+            totals = sum(demand.values(), Counter())
+            if totals != Counter({n: len(group) for n, group in pool.items()}):
+                return []
+            for n, group in pool.items():
+                owners = [owner for owner, counts in demand.items() if counts[n]]
+                if len(owners) > 1 and len({keys[r[1]] for r in group}) != 1:
+                    return []
+                for owner in owners:
+                    for _ in range(demand[owner][n]):
+                        allocations[owner].append(group.pop())
+            return allocations[payer]
 
         for side, table, ordinary, sign in (
             ("AR", "payments", "Invoice", -1),
@@ -210,6 +226,12 @@ def install(folder):
                         continue
                 reasons["recognition shared or ambiguous"] += 1
             print(side, dict(reasons))
+        from desktop_credit_only import credit_only
+
+        print(
+            "Additional credit-only reversals",
+            credit_only(db, Path(folder), cash, keys, dates),
+        )
 
 
 if __name__ == "__main__":
