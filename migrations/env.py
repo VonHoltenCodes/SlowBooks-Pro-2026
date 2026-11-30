@@ -41,6 +41,13 @@ if _url_override:
     config.set_main_option("sqlalchemy.url", _url_override)
 elif os.getenv("DATABASE_URL"):
     config.set_main_option("sqlalchemy.url", os.environ["DATABASE_URL"])
+else:
+    # Nothing named a database: use the app's own default, so a native
+    # install whose .env leaves DATABASE_URL commented out migrates the same
+    # database the app opens, not the placeholder in alembic.ini.
+    from app.config import DATABASE_URL as _app_default_url
+
+    config.set_main_option("sqlalchemy.url", _app_default_url)
 
 # Interpret the config file for Python logging.
 # disable_existing_loggers=False: alembic also runs in-process (desktop
