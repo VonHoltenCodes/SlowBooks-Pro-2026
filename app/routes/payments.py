@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.services.terminology import said
+from app.services import desktop_settlements
 from app.database import get_db
 from app.routes._helpers import clamp_pagination
 from app.models.payments import Payment, PaymentAllocation
@@ -92,6 +93,7 @@ def _response(payment: Payment, customer_name: str = None) -> PaymentResponse:
                 db, model.invoice, "invoice", payment, bool(model.from_remainder)
             )
     applied = sum((Decimal(str(a.amount)) for a in payment.allocations), Decimal("0"))
+    applied += desktop_settlements.amount(db, "AR", payment.id)
     resp.unapplied = (
         Decimal("0")
         if payment.is_voided
@@ -554,6 +556,7 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             ),
         )
     applied = sum((Decimal(str(a.amount)) for a in payment.allocations), Decimal("0"))
+    applied += desktop_settlements.amount(db, "AR", payment.id)
     unapplied = _q(Decimal(str(payment.amount)) - applied)
     wanted = _q(sum((Decimal(str(a.amount)) for a in data.allocations), Decimal("0")))
     if wanted > unapplied:
@@ -949,6 +952,7 @@ def void_payment_unchecked(
     # A payment the QuickBooks Online import created came in through the
     # ledger import's posting, not one of its own.
     refuse_void_if_deposited(db, payment, qbo_documents.money_in_posting(db, payment))
+    desktop_settlements.prepare_void(db, "AR", payment)
     qbo_documents.void_payment_import_posting(db, payment)
     # A payment the QuickBooks Online import carried onto 1100 with no
     # posting: its amount moves back onto 1100 from QuickBooks' receivable,
@@ -981,6 +985,7 @@ def void_payment_unchecked(
                 "description": void_line_memo(ol.description),
                 "class_id": ol.class_id,
                 "job_id": ol.job_id,
+                "customer_id": ol.customer_id,
                 "cost_code_id": ol.cost_code_id,
                 "cost_type": ol.cost_type,
                 "function": ol.function,

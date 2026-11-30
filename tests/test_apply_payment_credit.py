@@ -272,3 +272,53 @@ def test_an_amount_that_rounds_to_nothing_is_refused(
         "Allocation 1: An allocation amount is in whole cents; 0.001 isn't."
     )
     assert _snapshot(TestSession) == before
+
+
+def test_desktop_payment_cannot_reuse_ledger_credit_and_void_reopens_both_targets(
+    client, db_session, seed_accounts, salt
+):
+    from sqlalchemy import text
+
+    invoice = _invoice(client, salt, 80)
+    payment = _payment(client, salt, 100, [(invoice["id"], 80)])
+    pid = payment["id"]
+    posting = db_session.get(Payment, pid).transaction_id
+    statements = [
+        "CREATE TABLE desktop_settlement(side TEXT,payment_id INTEGER,target TEXT,effective_date TEXT,cents INTEGER)",
+        "CREATE TABLE desktop_open_item(side TEXT,contact_id INTEGER,due_date TEXT,snapshot_date TEXT,cents INTEGER)",
+        "CREATE TABLE desktop_reversal_target(side TEXT,payment_id INTEGER,target TEXT,target_date TEXT,home_cents INTEGER)",
+        "CREATE TABLE desktop_reversal_verified(side TEXT,payment_id INTEGER,posting_id INTEGER)",
+        "CREATE TABLE desktop_reversal_cash(side TEXT,payment_id INTEGER,line_id INTEGER UNIQUE)",
+        "CREATE TABLE desktop_reversal_receipt(side TEXT,payment_id INTEGER,PRIMARY KEY(side,payment_id))",
+        "INSERT INTO desktop_settlement VALUES ('AR',:p,'journal-1','2026-09-10',2000)",
+        "INSERT INTO desktop_reversal_target VALUES ('AR',:p,'journal-1','2026-09-01',2000)",
+    ]
+    for sql in statements:
+        db_session.execute(text(sql), {"p": pid})
+    db_session.commit()
+
+    assert Decimal(client.get(f"/api/payments/{pid}").json()["unapplied"]) == 0
+    assert _apply(client, pid, (invoice["id"], 0.01)).status_code == 400
+    assert client.post(f"/api/payments/{pid}/void").status_code == 409
+    assert Decimal(str(client.get(f"/api/customers/{salt}").json()["balance"])) == 0
+
+    db_session.execute(
+        text("INSERT INTO desktop_reversal_verified VALUES ('AR',:p,:txn)"),
+        {"p": pid, "txn": posting},
+    )
+    db_session.execute(
+        text(
+            "INSERT INTO desktop_reversal_cash SELECT 'AR',:p,id FROM transaction_lines "
+            "WHERE transaction_id=:txn AND basis='cash'"
+        ),
+        {"p": pid, "txn": posting},
+    )
+    db_session.commit()
+    r = client.post(f"/api/payments/{pid}/void")
+    assert r.status_code == 200, r.text
+    assert (
+        Decimal(str(client.get(f"/api/invoices/{invoice['id']}").json()["balance_due"]))
+        == 80
+    )
+    assert Decimal(str(client.get(f"/api/customers/{salt}").json()["balance"])) == 100
+    assert client.post(f"/api/payments/{pid}/void").status_code == 400

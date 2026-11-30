@@ -1,0 +1,216 @@
+"""Build a private cash-line ownership manifest from a verified Desktop staging export."""
+
+import sqlite3
+from collections import Counter, defaultdict
+from decimal import Decimal
+from pathlib import Path
+import sys
+
+
+def cents(value):
+    result = Decimal(str(value)) * 100
+    if result != result.to_integral_value():
+        raise ValueError("Non-cent transaction line")
+    return int(result)
+
+
+def install(folder):
+    with sqlite3.connect(
+        (Path(folder) / "staging.db").resolve().as_uri() + "?mode=rw", uri=True
+    ) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("""CREATE TABLE IF NOT EXISTS desktop_reversal_target(
+            side TEXT, payment_id INTEGER, target TEXT, target_date TEXT NOT NULL,
+            home_cents INTEGER NOT NULL, PRIMARY KEY(side,payment_id,target))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS desktop_reversal_cash(
+            side TEXT,payment_id INTEGER,line_id INTEGER UNIQUE REFERENCES transaction_lines(id),
+            PRIMARY KEY(side,payment_id,line_id))""")
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS desktop_reversal_verified(
+            side TEXT,payment_id INTEGER,posting_id INTEGER NOT NULL,PRIMARY KEY(side,payment_id))"""
+        )
+        db.execute("""CREATE TABLE IF NOT EXISTS desktop_reversal_receipt(
+            side TEXT,payment_id INTEGER,PRIMARY KEY(side,payment_id))""")
+        if db.execute("SELECT 1 FROM desktop_reversal_receipt LIMIT 1").fetchone():
+            raise ValueError(
+                "Rebuild reversal evidence only on a fresh comparison copy"
+            )
+        for table in (
+            "desktop_reversal_cash",
+            "desktop_reversal_target",
+            "desktop_reversal_verified",
+        ):
+            db.execute("DELETE FROM " + table)
+        # The report identifies both the source transaction and recognition date.
+        cash = defaultdict(list)
+        keys = {}
+        for sid, dt, lid, tid, debit, credit, *dimensions in db.execute(
+            """SELECT r.txn_id,r.source_day,l.id,
+                l.transaction_id,l.debit,l.credit,l.account_id,l.class_id,l.job_id,l.customer_id FROM qb_cash_report_line r
+                JOIN transaction_lines l ON l.id=r.target_line"""
+        ):
+            keys[lid] = (cents(debit) - cents(credit), *dimensions)
+            if sid:
+                cash[sid].append((dt, lid, tid, cents(debit) - cents(credit)))
+        dates = defaultdict(set)
+        for sid, dt in db.execute("SELECT qbid,dt FROM qb_gl_map"):
+            dates[sid].add(dt)
+        links = defaultdict(list)
+        claimants = defaultdict(set)
+        for sid, target, typ, amount, discount in db.execute(
+            "SELECT * FROM qb_payment_link"
+        ):
+            amt = cents(amount)
+            links[sid].append((target, typ, amt, cents(discount or 0)))
+            if amt and len(dates[sid]) == len(dates[target]) == 1:
+                dt = max(dates[sid] | dates[target])
+                claimants[target, dt].add(sid)
+
+        def shared_rows(target, dt, candidates, payer):
+            """Partition a shared recognition by the exact opposite payment-line amounts.
+            Equal amounts must have interchangeable account and reporting dimensions.
+            Every claimant and every cent of the target must participate."""
+            pool = defaultdict(list)
+            for r in candidates:
+                pool[r[3]].append(r)
+            for group in pool.values():
+                if len({keys[r[1]] for r in group}) != 1:
+                    return []
+            allocations = {}
+            for owner in sorted(claimants[target, dt]):
+                due = [
+                    (t, amt)
+                    for t, _, amt, _ in links[owner]
+                    if amt and len(dates[t]) == 1 and max(dates[t] | dates[owner]) == dt
+                ]
+                if len(due) != 1 or due[0][0] != target:
+                    return []
+                amounts = Counter(-r[3] for r in cash[owner] if r[0] == dt)
+                # Cancel the independent bank/control pair only when those amounts
+                # are absent from the target recognition.
+                for n in list(amounts):
+                    if n > 0 and n not in pool and -n not in pool:
+                        cancel = min(amounts[n], amounts[-n])
+                        amounts[n] -= cancel
+                        amounts[-n] -= cancel
+                chosen = []
+                for n, count in amounts.items():
+                    if count > len(pool.get(n, ())):
+                        return []
+                    for _ in range(count):
+                        chosen.append(pool[n].pop())
+                if abs(sum(r[3] for r in chosen)) != due[0][1]:
+                    return []
+                allocations[owner] = chosen
+            return [] if any(pool.values()) else allocations.get(payer, [])
+
+        for side, table, ordinary, sign in (
+            ("AR", "payments", "Invoice", -1),
+            ("AP", "bill_payments", "Bill", 1),
+        ):
+            reasons = Counter()
+            query = f"""SELECT DISTINCT s.payment_id,p.transaction_id,m.source_id,p.date,
+                       p.amount,p.currency,p.exchange_rate FROM desktop_settlement s
+                       JOIN {table} p ON p.id=s.payment_id JOIN qb_source_map m
+                       ON m.target_id=p.id AND m.target_table=? WHERE s.side=?"""
+            for pid, posting, sid, paid, amount, currency, rate in db.execute(
+                query, (table, side)
+            ):
+                parts = links[sid]
+                if (
+                    not posting
+                    or dates[sid] != {paid}
+                    or currency not in (None, "", "USD")
+                    or Decimal(str(rate or 1)) != 1
+                    or any(d or amt < 0 for _, _, amt, d in parts)
+                    or any(len(dates[t]) != 1 for t, _, _, _ in parts)
+                ):
+                    reasons["unsupported source detail"] += 1
+                    continue
+                rows = list(cash[sid])
+                owned = {r[1] for r in rows}
+                attached = {
+                    r[0]
+                    for r in db.execute(
+                        "SELECT id FROM transaction_lines WHERE transaction_id=? AND basis='cash'",
+                        (posting,),
+                    )
+                }
+                if (
+                    not cents(amount)
+                    or not rows
+                    or not attached <= owned
+                    or sum(r[3] for r in rows) != -sign * cents(amount)
+                ):
+                    reasons["cash ownership incomplete"] += 1
+                    continue
+                for target, typ, amt, _ in parts:
+                    if not amt:
+                        continue
+                    (target_date,) = dates[target]
+                    dt = max(paid, target_date)
+                    candidates = [r for r in cash[target] if r[0] == dt]
+                    # On its original date a check can carry its independent journal
+                    # plus payment recognition. Retain the entire original journal only
+                    # when each line has exactly one dimensional match in the cash report.
+                    if (
+                        typ != ordinary
+                        and dt == target_date
+                        and any(r[3] * sign <= 0 for r in candidates)
+                    ):
+                        original = db.execute(
+                            """SELECT l.debit,l.credit,l.account_id,l.class_id,l.job_id,l.customer_id
+                            FROM qb_gl_map g JOIN transaction_lines l ON l.transaction_id=g.txn
+                            WHERE g.qbid=? AND g.dt=? AND l.basis='accrual'""",
+                            (target, dt),
+                        ).fetchall()
+                        remaining = list(candidates)
+                        for debit, credit, *dimensions in original:
+                            key = (cents(debit) - cents(credit), *dimensions)
+                            matches = [r for r in remaining if keys[r[1]] == key]
+                            if len(matches) != 1:
+                                break
+                            remaining.remove(matches[0])
+                        else:
+                            candidates = remaining
+                    if len(claimants[target, dt]) > 1:
+                        candidates = shared_rows(target, dt, candidates, sid)
+                    if (
+                        not candidates
+                        or (
+                            typ != ordinary
+                            and any(r[3] * sign <= 0 for r in candidates)
+                        )
+                        or sum(r[3] for r in candidates) != sign * amt
+                    ):
+                        break
+                    rows.extend(candidates)
+                else:
+                    by_day = Counter()
+                    for dt, lid, tid, net in rows:
+                        by_day[dt] += net
+                    if not any(by_day.values()) and len(rows) == len(
+                        {r[1] for r in rows}
+                    ):
+                        db.execute(
+                            "INSERT INTO desktop_reversal_verified VALUES(?,?,?)",
+                            (side, pid, posting),
+                        )
+                        for target, typ, amt, _ in parts:
+                            if typ != ordinary:
+                                db.execute(
+                                    "INSERT INTO desktop_reversal_target VALUES(?,?,?,?,?)",
+                                    (side, pid, target, next(iter(dates[target])), amt),
+                                )
+                        db.executemany(
+                            "INSERT INTO desktop_reversal_cash VALUES(?,?,?)",
+                            [(side, pid, r[1]) for r in rows],
+                        )
+                        reasons["verified"] += 1
+                        continue
+                reasons["recognition shared or ambiguous"] += 1
+            print(side, dict(reasons))
+
+
+if __name__ == "__main__":
+    install(sys.argv[1])

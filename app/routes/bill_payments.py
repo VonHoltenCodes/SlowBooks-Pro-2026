@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.services.terminology import said
+from app.services import desktop_settlements
 from app.database import get_db
 from app.models.bills import Bill, BillStatus, BillPayment, BillPaymentAllocation
 from app.models.contacts import Vendor
@@ -612,6 +613,7 @@ def void_bill_payment(bill_payment_id: int, db: Session = Depends(get_db)):
 
         assert_not_reconciled(payment.transaction)
 
+    desktop_settlements.prepare_void(db, "AP", payment)
     if payment.transaction_id:
         # every line, the cash-basis ones included, each undone on its
         # own basis (#483)
@@ -624,6 +626,7 @@ def void_bill_payment(bill_payment_id: int, db: Session = Depends(get_db)):
                 "description": void_line_memo(ol.description),
                 "class_id": ol.class_id,
                 "job_id": ol.job_id,
+                "customer_id": ol.customer_id,
                 "cost_code_id": ol.cost_code_id,
                 "cost_type": ol.cost_type,
                 "function": ol.function,
