@@ -256,3 +256,4 @@ def test_an_emailed_statement_keeps_the_customers_name(
     assert names == ["Statement_Łódź Signs.pdf"]
     part = next(p for p in msg.walk() if p.get_filename())
     assert part.get_content_disposition() == "attachment"
+    assert part.get_content_type() == "application/pdf"

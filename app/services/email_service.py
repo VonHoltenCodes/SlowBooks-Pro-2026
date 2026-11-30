@@ -459,7 +459,8 @@ def send_email(
     msg.attach(MIMEText(html_body, "html"))
 
     if attachment_bytes and attachment_name:
-        part = MIMEApplication(attachment_bytes, Name=attachment_name)
+        subtype = "pdf" if attachment_name.lower().endswith(".pdf") else "octet-stream"
+        part = MIMEApplication(attachment_bytes, subtype, Name=attachment_name)
         # add_header encodes a name with accents or other letters the RFC
         # 2231 way (filename*=utf-8''…). Setting the header as one string
         # sent "Statement_Łódź Signs.pdf" as an encoded-word covering the
