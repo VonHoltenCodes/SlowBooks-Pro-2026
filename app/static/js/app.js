@@ -2120,8 +2120,10 @@ const App = {
                 // amount (612.30) shows which document matched.
                 const doc = (num, who, amt) => [num, who, formatCurrency(amt)].filter(Boolean).join(' · ');
                 const sections = [
-                    { key: 'customers', label: T('Customers'), onClick: (item) => `App.navigate('#/customers');closeSearchDropdown();` },
-                    { key: 'vendors', label: 'Vendors', onClick: (item) => `App.navigate('#/vendors');closeSearchDropdown();` },
+                    // a customer or vendor opens its own page (its documents and
+                    // payments), not the whole list
+                    { key: 'customers', label: T('Customers'), onClick: (item) => `App.navigate('#/customers/${Number(item.id)}');closeSearchDropdown();` },
+                    { key: 'vendors', label: 'Vendors', onClick: (item) => `App.navigate('#/vendors/${Number(item.id)}');closeSearchDropdown();` },
                     { key: 'items', label: 'Items', onClick: (item) => `App.navigate('#/items');closeSearchDropdown();` },
                     // an account opens its register (#240): the bank register for a
                     // bank or card account, the drill-down for the rest

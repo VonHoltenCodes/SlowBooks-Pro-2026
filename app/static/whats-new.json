@@ -62,7 +62,10 @@
       "A company whose file was deleted shows as Missing in the companies list, with Remove from list, and a file last opened by a newer version says to update instead of failing.",
       "On a Mac a landscape report opens the print panel on Landscape.",
       "The desktop window's title names the open company, and its text (figures, names, notes, the sign-in code) can be selected and copied.",
-      "The Windows portable .zip starts after a plain Extract All, and the page you choose while the app is still loading is the page you get."
+      "The Windows portable .zip starts after a plain Extract All, and the page you choose while the app is still loading is the page you get.",
+      "A bank rule can add its vendor: the rule form's Vendor box has + New Vendor, and Rule… on a To review line with a new name typed opens with that name filled in, so one save makes the vendor and its rule.",
+      "Search finds a vendor's or customer's bills, checks, invoices and payments by the name, with exact number and amount matches listed first; the account drill-down shows each line's own memo; and a setting leaves the Amount Due box off invoices.",
+      "The QuickBooks Desktop IIF import brings in customers' bill-to and ship-to addresses, reads a vendor entered street-first, and splits the city, state and ZIP wherever the city line sits."
     ]
   },
   "2.31.14": {

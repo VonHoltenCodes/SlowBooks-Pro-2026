@@ -138,7 +138,7 @@ analytics snapshot and the tax and payroll forms) gets:
 
 | Name | What it is |
 |---|---|
-| `company` | The company's settings as a dict of strings: `company_name`, `display_name`, `company_address1`, `company_address2`, `company_city`, `company_state`, `company_zip`, `company_phone`, `company_email`, `invoice_footer`, `invoice_logo_only`, `pdf_paper_size` and every other company setting |
+| `company` | The company's settings as a dict of strings: `company_name`, `display_name`, `company_address1`, `company_address2`, `company_city`, `company_state`, `company_zip`, `company_phone`, `company_email`, `invoice_footer`, `invoice_logo_only`, `invoice_show_amount_due`, `pdf_paper_size` and every other company setting |
 | `terms` | The company's words: `terms('Invoice')` prints "Pledge" for a nonprofit |
 | `company_logo_data_uri` | The logo as a `data:` URI, or `""` (on invoices, `""` when "show logo" is off) |
 | `paper_size` | `"letter"` or `"a4"` |

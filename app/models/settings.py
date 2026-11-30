@@ -145,6 +145,8 @@ DEFAULT_SETTINGS = {
     # when a logo prints: without one the heading stays, so a document never
     # goes out nameless. The address block prints either way.
     "invoice_logo_only": "false",
+    # the Amount Due box beside Bill To on invoices and pledges (#680)
+    "invoice_show_amount_due": "true",
     # The company's own logo in SlowBooks Pro (2.32.0): "true" shows the logo
     # above in the top bar while signed in, on the sign-in screen and beside
     # the company in the lists of companies (app/services/company_logo.py).
