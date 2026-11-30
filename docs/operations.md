@@ -239,6 +239,12 @@ PostgreSQL server (Docker, or a native install on PostgreSQL) there is
 no picker to switch to, and the sign-in page never lists companies: it names
 the company the server serves.
 
+On a native install, the database user in `DATABASE_URL` must be allowed
+to create databases, or **Companies → + New Company** fails. A user made
+without `--createdb` gets it with
+`sudo -u postgres psql -c "ALTER ROLE bookkeeper CREATEDB"` (on macOS,
+`psql postgres -c "ALTER ROLE bookkeeper CREATEDB"`).
+
 **Companies → + New Company** on a server install creates the new company as
 its own PostgreSQL database, migrated and seeded, and lists it under Company
 Files. Nothing serves it until a server points at it. Two ways:

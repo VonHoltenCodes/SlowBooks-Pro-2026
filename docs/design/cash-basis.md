@@ -360,7 +360,8 @@ cost of goods / Cr inventory, under the invoice's own source) is among
 the invoice's recognition lines, so on the cash basis the cost of a sale
 lands with its income, in the paid proportion; a bill's inventory debit
 likewise lands when the bill is paid. The cash Balance Sheet carries the
-inventory paid for.
+inventory paid for, less the cost of the sales paid for, so Inventory can
+read negative there while a supplier's bill is unpaid.
 
 **Multi-currency.** A payment relieves A/R at each invoice's booked rate
 (`ar_home_credits`), and the cash pair is built from the home-currency
