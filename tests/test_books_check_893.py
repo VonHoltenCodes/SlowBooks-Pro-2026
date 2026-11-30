@@ -379,6 +379,88 @@ def test_a_pay_run_whose_entry_disagrees_with_its_stubs_is_named(
     ]
 
 
+def _sub_account(db_session, name, parent):
+    """A liability under `parent` with no number, as a converted file's
+    payroll sub-accounts arrive."""
+    from app.models.accounts import AccountType
+
+    acct = Account(
+        name=name,
+        account_type=AccountType.LIABILITY,
+        parent_id=parent.id,
+        balance=Decimal("0"),
+    )
+    db_session.add(acct)
+    db_session.commit()
+    return acct
+
+
+def test_imported_balances_under_payroll_liabilities_are_read_as_opening(
+    db_session, seed_accounts
+):
+    """Converted books with no pay run here: the withholdings sit in
+    sub-accounts of 2300 (one nested a level deeper). The row reads them and
+    counts the imported balance as brought in, so both sides show it."""
+    a = seed_accounts
+    federal = _sub_account(db_session, "Federal Withholding", a["2300"])
+    state = _sub_account(db_session, "State Withholding", federal)
+    _entry(
+        db_session,
+        [
+            (a["3000"].id, "2068.34", "0"),
+            (federal.id, "0", "1500.00"),
+            (state.id, "0", "568.34"),
+        ],
+        source_type="iif_import",
+    )
+    pr = _rows(db_session)["payroll_liabilities"]
+    assert pr["status"] == "pass", pr
+    assert pr["control"] == pr["subledger"] == 2068.34
+
+    # a credit to the nested account outside a pay run is still named
+    txn = _entry(db_session, [(a["6000"].id, "25", "0"), (state.id, "0", "25")])
+    pr = _rows(db_session)["payroll_liabilities"]
+    assert pr["status"] == "difference" and pr["difference"] == -25.0
+    assert [(d["type"], d["id"]) for d in pr["documents"]] == [("journal", txn.id)]
+
+
+def test_pay_run_books_with_no_sub_accounts_read_the_same_accounts(
+    agreeing, db_session, seed_accounts
+):
+    from app.services.books_check import _payroll_liability_accounts
+
+    a = seed_accounts
+    credited = {
+        aid
+        for (aid,) in db_session.query(TransactionLine.account_id)
+        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+        .filter(Transaction.source_type == "payroll", TransactionLine.credit > 0)
+    }
+    ids = set(_payroll_liability_accounts(db_session))
+    assert a["2300"].id in ids
+    payables = {a[n].id for n in ("2300", "2310", "2320", "2330", "2340", "2350")}
+    assert ids <= credited | payables | {a[n].id for n in ("2360", "2370")}
+    pr = _rows(db_session)["payroll_liabilities"]
+    assert pr["status"] == "pass"
+    assert pr["control"] == pr["subledger"] > 0
+
+
+def test_an_account_the_pto_accruals_post_to_stays_out_of_the_row(
+    db_session, seed_accounts
+):
+    from app.services.books_check import _payroll_liability_accounts
+
+    a = seed_accounts
+    pto = _sub_account(db_session, "Accrued Vacation", a["2300"])
+    _entry(
+        db_session,
+        [(a["6000"].id, "40", "0"), (pto.id, "0", "40")],
+        source_type="pto",
+    )
+    assert pto.id not in _payroll_liability_accounts(db_session)
+    assert _rows(db_session)["payroll_liabilities"]["status"] == "pass"
+
+
 def test_a_journal_entry_on_sales_tax_payable_is_named(
     agreeing, db_session, seed_accounts
 ):

@@ -1158,7 +1158,8 @@ def _payroll_liability_accounts(db: Session) -> list[int]:
     """The liability accounts payroll owes from: every liability a pay run's
     entry ever credited, the payables the Payroll Accounts settings post to
     (their seeded defaults when none is chosen) and 2300 Payroll
-    Liabilities. Bank and card accounts never."""
+    Liabilities with every liability under it. Bank and card accounts
+    never."""
     from app.services.payroll_accounts import PIECES, default_account, posting_accounts
     from app.services.payroll_accounts import PayrollAccountProblem
 
@@ -1182,8 +1183,34 @@ def _payroll_liability_accounts(db: Session) -> list[int]:
     umbrellas = {
         n for piece in PIECES if "liability" in piece.kinds for n in piece.numbers[1:]
     }
-    for umbrella in db.query(Account).filter(Account.account_number.in_(umbrellas)):
-        ids.add(umbrella.id)
+    found = [
+        a.id for a in db.query(Account).filter(Account.account_number.in_(umbrellas))
+    ]
+    umbrella_ids = set(found)
+    # and every account under the umbrella, at any depth: a converted file's
+    # payroll payables often sit in sub-accounts of their own. An account
+    # the PTO accruals post to is left out: they accrue it, not a pay run.
+    pto_ids = {
+        aid
+        for (aid,) in db.query(TransactionLine.account_id)
+        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+        .filter(Transaction.source_type == "pto")
+        .distinct()
+    }
+    children: dict[int, list[int]] = defaultdict(list)
+    for aid, parent in db.query(Account.id, Account.parent_id).filter(
+        Account.parent_id.isnot(None)
+    ):
+        children[parent].append(aid)
+    seen: set[int] = set()
+    while found:
+        aid = found.pop()
+        if aid in seen:
+            continue
+        seen.add(aid)
+        if aid in umbrella_ids or aid not in pto_ids:
+            ids.add(aid)
+        found.extend(children.get(aid, ()))
     if not ids:
         return []
     return [
