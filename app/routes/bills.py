@@ -974,7 +974,10 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
                     raise HTTPException(
                         status_code=422,
                         detail=f"Line id {sent.id} is not a line of this bill. "
-                        "Send a line without an id to add it.",
+                        "The bill was probably changed after you opened it: "
+                        "close it and open it again, then make your change. "
+                        "(Through the API, add a new line by sending it "
+                        "without an id.)",
                     )
 
         # each old line leaves a DELETE event with its amounts (#289)

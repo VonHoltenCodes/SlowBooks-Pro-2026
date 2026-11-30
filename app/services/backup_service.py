@@ -153,6 +153,16 @@ def _parse_db_url(url: str) -> dict:
     }
 
 
+def _owner_only(path: Path) -> None:
+    """A backup holds the whole ledger: only the account that runs the app
+    may read it. Windows ignores the bits; a failure leaves the file as it
+    was rather than failing the backup."""
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        logger.warning("Could not restrict access to backup %s", path.name)
+
+
 def _create_sqlite_backup(
     db: Session, notes: str, backup_type: str, tag: str | None = None
 ) -> dict:
@@ -186,6 +196,7 @@ def _create_sqlite_backup(
         filepath.unlink(missing_ok=True)
         return {"success": False, "error": "SQLite backup failed. Check logs."}
 
+    _owner_only(filepath)
     file_size = filepath.stat().st_size
     backup = Backup(
         filename=filename,
@@ -363,6 +374,7 @@ def create_backup(
         if result.returncode != 0:
             return {"success": False, "error": result.stderr}
 
+        _owner_only(filepath)
         file_size = filepath.stat().st_size
 
         backup = Backup(

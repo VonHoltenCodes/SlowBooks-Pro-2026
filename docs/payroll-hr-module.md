@@ -51,6 +51,18 @@ setting, when its headcount disagrees (`app/services/state_tax/employer_share.py
 
 All 50 states + DC: dedicated engines for WA / CA / NY / OR, a table-driven engine for the rest (`app/services/state_tax/tables.py`). Parameters, sources and the employee inputs (allowances, extra withholding, elected rate, local rate) are in [state-withholding.md](state-withholding.md). Reciprocity in `state_tax/reciprocity.py`.
 
+State unemployment tax (SUTA) is figured at one rate, `SUTA_RATE` in the
+install's `.env` file (a decimal; the default `0.012` is 1.2%), and that
+rate applies to every company and every state on that install. Before the
+first pay run, set it to the rate your state assigned you and restart the
+app; the file is `%LOCALAPPDATA%\SlowBooksPro\.env` in the Windows app,
+`~/Library/Application Support/SlowBooksPro/.env` in the macOS app, and
+the `.env` in the install folder on a Docker or native install.
+
+New Pay Run takes each hourly employee's total hours and pays them all at
+the regular rate. To pay overtime and double time, enter the hours as time
+entries, approve them, and tick **Use approved time entries** on the pay run.
+
 ## Onboarding, time entries and time off
 
 ### Models
