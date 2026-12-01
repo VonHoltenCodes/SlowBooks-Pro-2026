@@ -19,10 +19,11 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "publish-latest.sh"
 
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32" or not shutil.which("bash") or not shutil.which("git"),
-    reason="the publish script is bash and is run from a Linux box",
-)
+if sys.platform == "win32" or not shutil.which("bash") or not shutil.which("git"):
+    pytest.skip(
+        "the publish script is bash and is run from a Linux box",
+        allow_module_level=True,
+    )
 
 TAGS = ["v2.32.0-beta.3", "v2.32.0", "v2.32.1", "v2.33.0-rc.1", "v2.33.0-rc.2"]
 

@@ -681,7 +681,10 @@ jobs:
           # test_check_amount_asterisk_fill_1239.py that loop over their PDF cases.
           # 479 with a long payee cut before the amount box at the bottom: one
           # WeasyPrint test in test_check_payee_cut.py that loops over its PDF cases.
-          MAX_SKIPS: "479"
+          # 480 with the update endpoint's release-tags-only rule:
+          # test_publish_latest_release_tags_only.py runs scripts/publish-latest.sh,
+          # which is bash and is run from a Linux box; one module on Windows.
+          MAX_SKIPS: "480"
         run: |
           total=0
           for f in shards/*/skips.txt; do
