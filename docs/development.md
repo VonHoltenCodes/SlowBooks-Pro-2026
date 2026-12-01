@@ -232,7 +232,7 @@ release tag.
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for the full guide. The short
 version:
 
-1. Branch off `main`
+1. Branch off `release-candidate` for anything new, or off `main` for a fix to the released version
 2. Make changes; add/update tests
 3. `pytest` green locally
 4. Open a PR — CI runs lint, the full suite on Linux and Windows, pip-audit, CodeQL and the Docker build; the installer and DMG build on their own workflows

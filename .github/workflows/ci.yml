@@ -2,18 +2,18 @@ name: CI
 
 on:
   push:
-    branches: [main, server-edition, feat/v2.8, "claude/**", "se/**"]
+    branches: [main, release-candidate, server-edition, feat/v2.8, "claude/**", "se/**"]
   pull_request:
-    branches: [main, server-edition, feat/v2.8]
+    branches: [main, release-candidate, server-edition, feat/v2.8]
 
 # A newer push to a pull request (or a feature branch) cancels the run still
 # going for the older one (#1095: several agents pushing at once queued
-# 25-minute runs behind each other). A push to main or a release/* branch is
-# never cancelled: its group is the run's own id, so no later run shares it.
+# 25-minute runs behind each other). A push to main, release-candidate or a
+# release/* branch is never cancelled: its group is the run's own id, so no later run shares it.
 # (A group that main shared would also drop a QUEUED main run when the next
 # push arrived, cancel-in-progress or not.)
 concurrency:
-  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) && github.run_id || github.ref }}
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release-candidate' || startsWith(github.ref, 'refs/heads/release/')) && github.run_id || github.ref }}
   cancel-in-progress: true
 
 # How the suite is split (#1095). The one-job run had grown to 20-25 minutes
