@@ -1,10 +1,10 @@
 """Build a private cash-line ownership manifest from a verified Desktop staging export."""
 
 import sqlite3
+import sys
 from collections import Counter, defaultdict
 from decimal import Decimal
 from pathlib import Path
-import sys
 
 
 def cents(value):
@@ -109,12 +109,80 @@ def install(folder):
                 demand[owner] = +amounts
             allocations = defaultdict(list)
             totals = sum(demand.values(), Counter())
-            if totals != Counter({n: len(group) for n, group in pool.items()}):
+            supply = Counter({n: len(group) for n, group in pool.items()})
+            # The bank and control legs can have the same denomination as an
+            # application. Cancel an extra opposing pair only for a single owner.
+            excess = totals - supply
+            for n, count in list(excess.items()):
+                if n <= 0:
+                    continue
+                owners = [
+                    who
+                    for who, counts in demand.items()
+                    if counts[n] >= count and counts[-n] >= count
+                ]
+                if excess[-n] != count or len(owners) != 1:
+                    return []
+                demand[owners[0]][n] -= count
+                demand[owners[0]][-n] -= count
+            totals = sum(demand.values(), Counter())
+            if totals - supply:
                 return []
+            residual = supply - totals
+            if residual:
+                if dates[target] != {dt} or any(
+                    residual[n] != residual[-n] for n in residual
+                ):
+                    return []
+                ordinary = next(
+                    (kind for t, kind, _, _ in links[payer] if t == target), None
+                )
+                if ordinary not in ("Invoice", "Bill"):
+                    return []
+                # Negative document items settle portions of positive items at issue.
+                # Their mirrored cash pieces are independent of the external payments.
+                sign = -1 if ordinary == "Invoice" else 1
+                control = db.execute(
+                    "SELECT l.account_id FROM qb_gl_map g JOIN transaction_lines l ON l.transaction_id=g.txn JOIN accounts a ON a.id=l.account_id WHERE g.qbid=? AND l.basis='accrual' AND a.account_number=?",
+                    (target, "1100" if sign == -1 else "2000"),
+                ).fetchall()
+                if len(control) != 1:
+                    return []
+                original = Counter()
+                for debit, credit, *dims in db.execute(
+                    """SELECT l.debit,l.credit,l.account_id,l.class_id,l.job_id,l.customer_id
+                    FROM qb_gl_map g JOIN transaction_lines l ON l.transaction_id=g.txn WHERE g.qbid=? AND l.basis='accrual' AND l.account_id!=?""",
+                    (target, control[0][0]),
+                ):
+                    net = cents(debit) - cents(credit)
+                    if net * sign < 0:
+                        original[tuple(dims)] += net
+                matched = Counter()
+                for n, count in residual.items():
+                    if totals[n] and len({keys[r[1]] for r in pool[n]}) != 1:
+                        from desktop_document_split import split_document
+
+                        return split_document(
+                            db, target, dt, ordinary, candidates, demand, payer, keys
+                        )
+                    if n * sign < 0:
+                        for r in pool[n][:count]:
+                            matched[keys[r[1]][1:]] += n
+                if matched != original:
+                    return []
             for n, group in pool.items():
                 owners = [owner for owner, counts in demand.items() if counts[n]]
                 if len(owners) > 1 and len({keys[r[1]] for r in group}) != 1:
-                    return []
+                    from desktop_document_split import split_document
+
+                    ordinary = next(
+                        (kind for t, kind, _, _ in links[payer] if t == target), None
+                    )
+                    if ordinary not in ("Invoice", "Bill"):
+                        return []
+                    return split_document(
+                        db, target, dt, ordinary, candidates, demand, payer, keys
+                    )
                 for owner in owners:
                     for _ in range(demand[owner][n]):
                         allocations[owner].append(group.pop())
@@ -199,9 +267,24 @@ def install(folder):
                         )
                         or sum(r[3] for r in candidates) != sign * amt
                     ):
+                        from desktop_cash_witness import partial_rows
+
+                        rows = partial_rows(
+                            db,
+                            sid,
+                            paid,
+                            posting,
+                            parts,
+                            dates,
+                            cash,
+                            keys,
+                            side,
+                            sign,
+                            cents,
+                        )
                         break
                     rows.extend(candidates)
-                else:
+                if rows:
                     by_day = Counter()
                     for dt, lid, tid, net in rows:
                         by_day[dt] += net
