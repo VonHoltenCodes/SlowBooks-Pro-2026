@@ -371,3 +371,10 @@ come in under the Contributor Terms in [CONTRIBUTING.md](CONTRIBUTING.md).
 Maintainers by platform are in [CONTRIBUTING.md](CONTRIBUTING.md). Everyone
 who has contributed is credited in the [CHANGELOG](CHANGELOG.md) entry that
 shipped their work and in the git history.
+
+Building something? `main` is the stable 2.32 line and takes bug and
+security fixes only; new work goes to the
+[`release-candidate`](https://github.com/VonHoltenCodes/SlowBooks-Pro-2026/tree/release-candidate)
+branch, where the next version, 2.33.0, is built.
+[CONTRIBUTING.md](CONTRIBUTING.md#two-lines-stable-and-release-candidate)
+says which branch a pull request belongs on.

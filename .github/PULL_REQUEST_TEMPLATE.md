@@ -5,6 +5,10 @@ something for each that does. Bullet points are fine; this isn't an essay.
 
 ## Summary
 
+<!-- Base branch: `release-candidate` for anything new (a feature, an
+     enhancement); `main` for a fix to the released version. See "Two
+     lines" in CONTRIBUTING.md. -->
+
 <!-- One or two sentences. What does this PR change, and why? -->
 
 ## Changes
