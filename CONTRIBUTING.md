@@ -57,7 +57,8 @@ a `release/<version>` PR there records the exact commit under test, each
 platform (Windows 11, macOS on Apple Silicon, Linux + Docker/PostgreSQL)
 installs the build from that commit and posts findings, and the tag is cut
 from the recorded commit only. A fix the gate finds goes on top of the
-release branch as an ordinary commit and the gate re-runs on the new
+line being gated (`main` for a 2.32.x release, `release-candidate` for a
+release candidate) as an ordinary commit and the gate re-runs on the new
 commit. The gate records are public; `reports/<version>/GATE.md` is the
 checklist and each platform's findings file is the evidence.
 

@@ -11,14 +11,24 @@
 # Run AFTER the GitHub release is verified on a real Windows machine —
 # publishing is what lights up the badge on existing installs.
 #
+# Only a release is ever published: a pre-release tag (v2.33.0-rc.1,
+# v2.32.0-beta.3) is skipped when the newest tag is looked up and refused when
+# it is named, so the update check never offers a release candidate. (The
+# candidates of the next version sort ABOVE the stable line's fix releases.)
+#
 # Usage:
-#   scripts/publish-latest.sh [vX.Y.Z]          # default: newest v* tag
+#   scripts/publish-latest.sh [vX.Y.Z]          # default: newest vX.Y.Z tag
 #   SSH_HOST=starbase2-lan is the default; SB2 is LAN-only — publish on-LAN
 # ============================================================================
 set -euo pipefail
 
-TAG="${1:-$(git tag -l 'v*' --sort=-v:refname | head -1)}"
-[ -n "$TAG" ] || { echo "ERROR: no v* tag found and none given" >&2; exit 1; }
+RELEASE_TAG='^v[0-9]+\.[0-9]+\.[0-9]+$'
+TAG="${1:-$(git tag -l 'v*' --sort=-v:refname | grep -E "$RELEASE_TAG" | head -1 || true)}"
+[ -n "$TAG" ] || { echo "ERROR: no vX.Y.Z release tag found and none given" >&2; exit 1; }
+if ! [[ "$TAG" =~ $RELEASE_TAG ]]; then
+    echo "ERROR: $TAG is not a release tag (vX.Y.Z). A release candidate or a beta is never published to the update check." >&2
+    exit 1
+fi
 VER="${TAG#v}"
 SSH_HOST="${SSH_HOST:-starbase2-lan}"
 WEBROOT="/var/www/dl.slowbookspro.com"
