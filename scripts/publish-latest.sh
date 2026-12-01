@@ -22,10 +22,10 @@
 # ============================================================================
 set -euo pipefail
 
-RELEASE_TAG='^v[0-9]+\.[0-9]+\.[0-9]+$'
-TAG="${1:-$(git tag -l 'v*' --sort=-v:refname | grep -E "$RELEASE_TAG" | head -1 || true)}"
+RELEASE_TAG='v[0-9]+\.[0-9]+\.[0-9]+'   # matched against the whole tag (grep -x)
+TAG="${1:-$(git tag -l 'v*' --sort=-v:refname | grep -Ex -- "$RELEASE_TAG" | head -1 || true)}"
 [ -n "$TAG" ] || { echo "ERROR: no vX.Y.Z release tag found and none given" >&2; exit 1; }
-if ! [[ "$TAG" =~ $RELEASE_TAG ]]; then
+if ! printf '%s\n' "$TAG" | grep -Eqx -- "$RELEASE_TAG"; then
     echo "ERROR: $TAG is not a release tag (vX.Y.Z). A release candidate or a beta is never published to the update check." >&2
     exit 1
 fi
