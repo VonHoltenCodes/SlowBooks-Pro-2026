@@ -742,6 +742,8 @@ def duplicate_invoice(
         currency=original.currency,
         exchange_rate=original.exchange_rate,
         is_pledge=original.is_pledge,
+        # a copy of an invoice kept off online payment is kept off too (#1295)
+        no_online_payment=original.no_online_payment,
         fair_value_amount=original.fair_value_amount,
         fair_value_description=original.fair_value_description,
         notes=original.notes,

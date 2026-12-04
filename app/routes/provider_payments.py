@@ -83,8 +83,15 @@ def create_checkout(
     """Create a hosted checkout for an invoice (public; token = capability)."""
     provider, settings = _require_provider(db, provider_name)
 
+    # an invoice kept off online payment holds no token; the flag is asked
+    # all the same, so no checkout is ever made for one (#1295)
     invoice = (
-        db.query(Invoice).filter(Invoice.payment_token == data.payment_token).first()
+        db.query(Invoice)
+        .filter(
+            Invoice.payment_token == data.payment_token,
+            Invoice.no_online_payment.is_(False),
+        )
+        .first()
     )
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
@@ -212,6 +219,20 @@ NO_PAYMENT_LINK = (
 )
 
 
+def _linkable_invoice(db: Session, invoice_id: int) -> Invoice:
+    """The invoice a payment link may be read or made for. One kept off
+    online payment (#1295) is refused with the same 404 as an id that is
+    not in the books, so the answer says nothing of whether it exists."""
+    invoice = (
+        db.query(Invoice)
+        .filter(Invoice.id == invoice_id, Invoice.no_online_payment.is_(False))
+        .first()
+    )
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    return invoice
+
+
 def _pay_url(request: Request, invoice: Invoice) -> dict:
     base_url = str(request.base_url).rstrip("/")
     return {"url": f"{base_url}/pay/{invoice.payment_token}"}
@@ -226,10 +247,9 @@ def get_payment_link(invoice_id: int, request: Request, db: Session = Depends(ge
     a bookkeeper's or an administrator's (#822): the middleware refuses a
     read-only or accountant sign-in or token before this runs
     (app.main._SENDING_READ_RE), since copying the link is how the invoice
-    is sent."""
-    invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
-    if not invoice:
-        raise HTTPException(status_code=404, detail="Invoice not found")
+    is sent. An invoice kept off online payment has no link and answers as
+    an id not in the books does (#1295)."""
+    invoice = _linkable_invoice(db, invoice_id)
     if not invoice.payment_token:
         return {"url": None, "note": NO_PAYMENT_LINK}
     return _pay_url(request, invoice)
@@ -239,10 +259,9 @@ def get_payment_link(invoice_id: int, request: Request, db: Session = Depends(ge
 def make_payment_link(invoice_id: int, request: Request, db: Session = Depends(get_db)):
     """Make the invoice's public payment link, or answer the one it has
     (the link is stable: making it twice is the same link). A write, so
-    the roles that may write reach it and a read-only one cannot (#659)."""
-    invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
-    if not invoice:
-        raise HTTPException(status_code=404, detail="Invoice not found")
+    the roles that may write reach it and a read-only one cannot (#659).
+    None is made for an invoice kept off online payment (#1295)."""
+    invoice = _linkable_invoice(db, invoice_id)
     if not invoice.payment_token:
         invoice.payment_token = str(uuid.uuid4())
         db.commit()

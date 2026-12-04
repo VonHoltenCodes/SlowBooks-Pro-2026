@@ -89,7 +89,13 @@ def public_payment_page(
     db: Session = Depends(get_db),
 ):
     """Public invoice payment page — no auth required."""
-    invoice = db.query(Invoice).filter(Invoice.payment_token == token).first()
+    # An invoice kept off online payment holds no token, and is asked for
+    # all the same: its page is the 404 of a token never made (#1295).
+    invoice = (
+        db.query(Invoice)
+        .filter(Invoice.payment_token == token, Invoice.no_online_payment.is_(False))
+        .first()
+    )
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
 

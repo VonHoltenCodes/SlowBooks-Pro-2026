@@ -380,6 +380,7 @@ _FIELD_WORDS = {
     "is_billable": "Billable",
     "is_adjusting": "Adjusting entry",
     "is_pledge": "Pledge",
+    "no_online_payment": "No online payment",
     "is_burden": "Burden",
     "is_1099_vendor": "1099 vendor",
     "is_1099_eligible": "1099 eligible",

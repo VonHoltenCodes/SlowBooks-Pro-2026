@@ -142,6 +142,7 @@ def create_recurring(data: RecurringCreate, db: Session = Depends(get_db)):
         notes=data.notes,
         class_id=data.class_id,
         job_id=data.job_id,
+        no_online_payment=data.no_online_payment,
     )
     db.add(rec)
     db.flush()

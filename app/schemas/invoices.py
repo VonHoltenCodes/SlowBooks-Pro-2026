@@ -120,6 +120,16 @@ class InvoiceLineResponse(BaseModel):
         return quantity_text(value)
 
 
+NO_ONLINE_PAYMENT_DESCRIPTION = (
+    "No online payment (#1295): true keeps the invoice off online payment. "
+    "It has no pay token and no public pay link (the payment-link endpoints "
+    "answer 404 for it), and its emails and PDFs carry no Pay Online link. "
+    "A payment entered in the app or through POST /api/payments applies to "
+    "it by its invoice id as usual. False (the default) is an ordinary "
+    "invoice; turned off again, the invoice gets a new link."
+)
+
+
 class InvoiceCreate(StrictModel):
     customer_id: int
     date: dt_date
@@ -159,6 +169,7 @@ class InvoiceCreate(StrictModel):
     lines: list[InvoiceLineCreate] = []
     # Nonprofit: pledge face; goods/services the donor received (gala dinner)
     is_pledge: bool = False
+    no_online_payment: bool = Field(False, description=NO_ONLINE_PAYMENT_DESCRIPTION)
     fair_value_amount: Optional[Decimal] = None
     fair_value_description: Optional[str] = Field(None, max_length=200)
     # An invoice that adds up to $0.00 (no-charge warranty work) is saved
@@ -217,6 +228,9 @@ class InvoiceUpdate(StrictModel):
     currency: Optional[str] = None
     exchange_rate: Optional[Decimal] = None
     is_pledge: Optional[bool] = None
+    no_online_payment: Optional[bool] = Field(
+        None, description=NO_ONLINE_PAYMENT_DESCRIPTION
+    )
     fair_value_amount: Optional[Decimal] = None
     fair_value_description: Optional[str] = Field(None, max_length=200)
     lines: Optional[list[InvoiceLineCreate]] = None
@@ -355,6 +369,7 @@ class InvoiceResponse(BaseModel):
     recurring_invoice_id: Optional[int] = None
     currency: Optional[str] = None
     exchange_rate: Optional[Decimal] = None
+    no_online_payment: bool = Field(False, description=NO_ONLINE_PAYMENT_DESCRIPTION)
     payment_token: Optional[str] = None
     checkout_provider: Optional[str] = None
     lines: list[InvoiceLineResponse] = []

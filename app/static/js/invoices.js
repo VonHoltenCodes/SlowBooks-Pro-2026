@@ -378,6 +378,7 @@ const InvoicesPage = {
                 <div class="total-row grand-total"><span class="label">Balance Due</span><span class="value">${money(inv.balance_due)}</span></div>
             </div>
             ${inv.notes ? `<p style="margin-top:12px;color:var(--gray-500);">${escapeHtml(inv.notes)}</p>` : ''}
+            ${inv.no_online_payment ? `<p class="hint" id="inv-no-online-payment" style="margin-top:12px;">No online payment: this ${T('invoice')} has no pay link, and its emails carry none. Record payments for it under Receive Payments.</p>` : ''}
             <div id="inv-credit-note"></div>
             ${InvoicesPage.linkedPOsPanelHtml(inv)}
             ${InvoicesPage.attachmentsPanelHtml('invoice', inv.id)}
@@ -387,7 +388,7 @@ const InvoicesPage = {
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="window.open('/api/invoices/${inv.id}/print-preview','_blank')">Print</button>
                 <button class="btn btn-secondary" onclick="InvoicesPage.duplicate(${inv.id})">Duplicate</button>
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${T('Invoice')}</button>
-                <button class="btn btn-secondary" onclick="InvoicesPage.copyPaymentLink(${inv.id})">Copy Payment Link</button>
+                ${inv.no_online_payment ? '' : `<button class="btn btn-secondary" onclick="InvoicesPage.copyPaymentLink(${inv.id})">Copy Payment Link</button>`}
                 ${inv.checkout_provider && inv.status !== 'paid' && inv.status !== 'void' ? `<button class="btn btn-secondary" onclick="InvoicesPage.checkPaymentStatus(${inv.id}, '${inv.checkout_provider}')">Check Payment Status</button>` : ''}
                 ${inv.status === 'draft' ? `<button class="btn btn-primary" onclick="InvoicesPage.markSent(${inv.id})">Mark Sent</button>` : ''}
                 ${inv.status !== 'void' && parseFloat(inv.balance_due) > 0 ? `<button class="btn btn-secondary" onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)})">Write Off</button>` : ''}
@@ -804,6 +805,8 @@ const InvoicesPage = {
         if (InvoicesPage.costCells()) await SalesCost.load();
         // Nonprofit: a pledge prints as one; program fees and rentals stay invoices
         const pledgeGroup = Terms.isNonprofit() ? `<div class="form-group"><label>Document</label><label style="font-weight:normal;"><input type="checkbox" name="is_pledge" ${(id ? inv.is_pledge : true) ? 'checked' : ''}> This is a pledge (prints as PLEDGE)</label></div>` : '';
+        // No online payment (#1295): no pay link, no Pay Online in its emails
+        const onlineGroup = `<div class="form-group"><label>Online payment</label><label style="font-weight:normal;"><input type="checkbox" name="no_online_payment" title="Paid some other way: no pay link is made for it and its emails carry none. Payments are entered under Receive Payments." ${inv.no_online_payment ? 'checked' : ''}> No online payment (no pay link)</label></div>`;
         if (inv.lines.length === 0) inv.lines = [{ item_id: '', description: '', quantity: 1, rate: 0 }];
 
         InvoicesPage.lineCount = inv.lines.length;
@@ -843,7 +846,7 @@ const InvoicesPage = {
                             title="Auto-calculated from Date + Terms. Edit to override."></div>
                     <div class="form-group"><label>PO #</label>
                         <input name="po_number" value="${escapeHtml(inv.po_number || '')}"></div>
-                    ${classGroup}${jobGroup}${TaxExempt.switchHtml(!!inv.tax_exempt, 'InvoicesPage.recalc()')}${pledgeGroup}
+                    ${classGroup}${jobGroup}${TaxExempt.switchHtml(!!inv.tax_exempt, 'InvoicesPage.recalc()')}${pledgeGroup}${onlineGroup}
                     ${currencyFormGroupsHtml(inv.currency, inv.exchange_rate)}
                     <div class="form-group"><label>Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${+((inv.tax_rate || 0) * 100).toFixed(4)}"
@@ -890,14 +893,15 @@ const InvoicesPage = {
         // Populate due_date for fresh invoices that don't already have one.
         if (!inv.due_date) InvoicesPage._recomputeDueDate();
         // A pay application's invoice is changed on the application, not here:
-        // only the notes are editable (the server refuses the rest, #576).
+        // only the notes and No online payment are editable (the server
+        // refuses the rest, #576, #1295).
         InvoicesPage._payAppInvoice = !!inv.pay_application_id;
         if (InvoicesPage._payAppInvoice) {
             $$('#invoice-form input, #invoice-form select, #invoice-form textarea, #invoice-form button[type="button"]').forEach(el => {
-                if (el.name !== 'notes' && !/Cancel/.test(el.textContent || '')) el.disabled = true;
+                if (el.name !== 'notes' && el.name !== 'no_online_payment' && !/Cancel/.test(el.textContent || '')) el.disabled = true;
             });
             $('#invoice-form .form-actions').insertAdjacentHTML('beforebegin',
-                '<div class="form-hint">This invoice comes from a payment application. Change the application to change the amounts; only the notes can be edited here.</div>');
+                '<div class="form-hint">This invoice comes from a payment application. Change the application to change the amounts; only the notes and No online payment can be edited here.</div>');
         }
     },
 
@@ -1062,8 +1066,12 @@ const InvoicesPage = {
         const form = e.target;
         if (id && InvoicesPage._payAppInvoice) {
             try {
-                // Notes only: nothing reposts, so no closed-period question here.
-                await API.put('/invoices/' + id, { notes: form.notes.value || null });
+                // Notes and No online payment only: nothing reposts, so no
+                // closed-period question here.
+                await API.put('/invoices/' + id, {
+                    notes: form.notes.value || null,
+                    no_online_payment: form.no_online_payment ? form.no_online_payment.checked : false,
+                });
                 toastPosted(Terms.text('Invoice updated'));
                 App.refresh();
             } catch (err) { toast(err.message, 'error'); }
@@ -1097,6 +1105,7 @@ const InvoicesPage = {
             payment_term_id: termSel.payment_term_id,
             po_number: form.po_number.value || null,
             is_pledge: form.is_pledge ? form.is_pledge.checked : false,
+            no_online_payment: form.no_online_payment ? form.no_online_payment.checked : false,
             class_id: classIdFromForm(form),
             job_id: jobIdFromForm(form),
             tax_exempt: TaxExempt.value(form),

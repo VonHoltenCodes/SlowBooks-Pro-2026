@@ -38,6 +38,14 @@ class InvoiceStatus(str, enum.Enum):
     VOID = "void"
 
 
+def _new_pay_token(context):
+    """A new invoice's pay token: none for one kept off online payment
+    (#1295), whose row says so in the same INSERT."""
+    if context.get_current_parameters().get("no_online_payment"):
+        return None
+    return str(uuid.uuid4())
+
+
 class Invoice(Base):
     __tablename__ = "invoices"
 
@@ -120,9 +128,18 @@ class Invoice(Base):
         unique=True,
         nullable=True,
         index=True,
-        default=lambda: str(uuid.uuid4()),
+        default=_new_pay_token,
     )
     stripe_checkout_session_id = Column(String(255), nullable=True)
+    # No online payment (#1295): the invoice is paid some other way and is
+    # never collected online. It has no payment_token (cleared on every
+    # insert and update, see _no_pay_token), so no pay link, no /pay/
+    # page and no checkout reach it; a payment entered in the app or
+    # through the API applies to it by its id as on any invoice. Off on
+    # every invoice there was before.
+    no_online_payment = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     # Most recent checkout attempt: which provider, and its session/order id.
     # checkout_external_id is indexed because providers without metadata
     # passthrough (Square) resolve the invoice by this id on webhook/poll.
@@ -180,6 +197,18 @@ class Invoice(Base):
         order_by="InvoiceLine.line_order",
     )
     transaction = relationship("Transaction", foreign_keys=[transaction_id])
+
+
+@event.listens_for(Invoice, "before_insert")
+@event.listens_for(Invoice, "before_update")
+def _no_pay_token(_mapper, _connection, target):
+    """An invoice kept off online payment holds no pay token (#1295), on
+    whatever path saves it: the form and the API, Duplicate, a recurring
+    schedule, an importer. A token a maker set is cleared before the row is
+    written, and one held when the switch goes on goes with that save; the
+    column's default (_new_pay_token) makes none for it."""
+    if target.no_online_payment:
+        target.payment_token = None
 
 
 @event.listens_for(Invoice, "before_insert")

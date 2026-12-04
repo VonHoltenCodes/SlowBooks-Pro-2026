@@ -1,3 +1,4 @@
+import uuid
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -267,6 +268,7 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
             job_id=data.job_id,
             tax_exempt=exempt,
             is_pledge=data.is_pledge,
+            no_online_payment=data.no_online_payment,
             fair_value_amount=data.fair_value_amount,
             fair_value_description=data.fair_value_description,
             **cust_fields,
@@ -383,17 +385,25 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
     check_closing_date(db, invoice.date)
     words = terms_from_db(db)
     # A pay application's invoice carries the retainage leg (1150); an edit here
-    # would repost it without that leg, so only the notes change (#576).
+    # would repost it without that leg, so only the notes change (#576), and
+    # the No online payment switch (#1295), which posts nothing.
     if invoice.pay_application_id is not None:
-        other = set(data.model_fields_set) - {"notes"}
+        other = set(data.model_fields_set) - {"notes", "no_online_payment"}
         if other:
             raise HTTPException(
                 status_code=409,
                 detail=(
                     "This invoice comes from a payment application; change the "
-                    "application instead. Only the notes can be edited here."
+                    "application instead. Only the notes and No online payment "
+                    "can be edited here."
                 ),
             )
+    # Turning No online payment on ends the pay token; a checkout opened
+    # from it that could still take the money holds the switch back (#1295).
+    if data.no_online_payment and not invoice.no_online_payment:
+        from app.services.payments import refuse_open_checkout
+
+        refuse_open_checkout(db, invoice)
 
     # An open invoice carried over from QuickBooks Online onto 1100 has no
     # posting of its own: its balance is the history's. An edit of its lines
@@ -649,10 +659,17 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
     # An explicit pick of a list entry is set through picked_term_id below,
     # not straight onto the column, so a bad one is refused (#664).
     pick = update_data.pop("payment_term_id", None)
+    kept_off_online = invoice.no_online_payment
     for key, val in update_data.items():
         if key == "is_pledge" and val is None:
             continue
         setattr(invoice, key, val)
+    # Kept off online payment (#1295): the pay token goes with the save
+    # (models.invoices._no_pay_token), so a link already sent stops
+    # working. Put back on, the invoice gets a new link, as a new invoice
+    # does; the old one is not brought back.
+    if kept_off_online and not invoice.no_online_payment:
+        invoice.payment_token = str(uuid.uuid4())
     # Terms the person changed tie the invoice to the entry they name now
     # (#664); the same terms sent back (the form always sends them) leave
     # it as it was saved, tied or not.
