@@ -85,7 +85,7 @@ def _sign_in_page(
 
 def test_a_plain_desktop_file_sets_a_new_password_at_the_window(browser):  # noqa: F811
     forgot = {"kind": "reset_here", "message": HERE, "elsewhere": ELSEWHERE}
-    page, logins = _sign_in_page(browser, forgot, bridge=True)
+    page, _ = _sign_in_page(browser, forgot, bridge=True)
     try:
         assert page.is_hidden("#auth-forgot-panel")
         page.click("#auth-forgot")
@@ -108,9 +108,11 @@ def test_a_plain_desktop_file_sets_a_new_password_at_the_window(browser):  # noq
         assert page.evaluate("() => window.__resets") == []
         page.fill("#auth-reset-password", "a-brand-new-password")
         page.fill("#auth-reset-confirm", "a-brand-new-password")
-        with page.expect_request("**/api/auth/login"):
+        # the request itself carries what was posted: the route handler that
+        # fills `logins` may not have run yet when expect_request returns
+        with page.expect_request("**/api/auth/login") as sent:
             page.click("#auth-submit")
-        assert logins and logins[0]["password"] == "a-brand-new-password"
+        assert sent.value.post_data_json["password"] == "a-brand-new-password"
     finally:
         page.close()
 

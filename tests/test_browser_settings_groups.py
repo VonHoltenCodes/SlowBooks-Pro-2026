@@ -125,9 +125,12 @@ def test_the_list_is_the_groups_this_sign_in_can_see(
         if desktop:
             _desktop(page, handled)
         if "security" in listed:
-            page.wait_for_function(
-                "() => !document.getElementById('settings-tab-security').hidden"
-            )
+            # the tab is there once the page is drawn, and listed once the
+            # section's loader has shown it
+            page.wait_for_function("""() => {
+                const tab = document.getElementById('settings-tab-security');
+                return !!tab && !tab.hidden;
+            }""")
         got = _state(page)
         # every section carries one of the known groups
         assert got["known"] == ALL_GROUPS
