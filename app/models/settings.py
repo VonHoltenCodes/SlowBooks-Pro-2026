@@ -125,7 +125,8 @@ DEFAULT_SETTINGS = {
     "closing_date": "",
     "closing_date_password": "",
     # with no closing-date password, a change in the closed period is
-    # refused ("refuse") or warned about and saved ("warn", as QuickBooks)
+    # refused ("refuse") or warned about and saved once a signed-in person
+    # confirms it ("warn", #1277)
     "closing_date_no_password": "refuse",
     # Feature 8: SMTP Email
     "smtp_host": "",

@@ -40,11 +40,14 @@ Entries** lists them for a period, as PDF or CSV, and the Profit & Loss and
 Trial Balance can be run *without* them, for a before-and-after view.
 
 Set a **Closing Date** (Settings → Company → Closing Date, with its own password) once
-they have signed off a period, the way QuickBooks' closing date works: a
-change dated into the closed period then takes the password, and each use
-is written to the audit log. Reports → **Closing Date Exceptions** lists who
-used the password, when, and every row changed, before and after, as PDF or
-CSV.
+they have signed off a period: a change dated into the closed period then
+takes the password, and each use is written to the audit log. With no
+password, the closed period refuses the change by default; **Without a
+password → Warn, then let it be saved** asks the person instead and saves
+the change when they confirm (an API token or AI assistant can never
+confirm). Reports → **Closing Date Exceptions** lists who used the password
+or confirmed the warning, which of the two it was, when, and every row
+changed, before and after, as PDF or CSV.
 
 **An accountant's own software or agent** gets an **API token** rather than
 a sign-in: an administrator makes one under **Settings → Users and security → API Tokens** with

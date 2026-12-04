@@ -131,17 +131,31 @@ def _supplied_password(db: Session) -> str | None:
     return closing_date_password.get()
 
 
-# QuickBooks, with a closing date and no closing-date password, warns
-# ("this date is on or before the closing date … continue?") and lets the
-# change be saved. closing_date_no_password = "warn" (Settings → Closing
-# Date → Without a password) does the same: the refusal carries
+# With a closing date and no closing-date password, a company may choose to
+# warn and let the change be saved (#1277): closing_date_no_password = "warn"
+# (Settings → Closing Date → Without a password). The refusal then carries
 # OVERRIDE_HEADER "confirm", the page asks, and sends the change again with
 # CONFIRM_VALUE in PASSWORD_HEADER — the override's own path, so a
-# signed-in person only, never an API token, and recorded as an override
-# like a password. "refuse", the default, keeps the refusal. A password,
-# when set, is asked for either way.
+# signed-in person only, never an API token. It is recorded as an override
+# with its own audit source (WARNED_SOURCE), so the Closing Date Exceptions
+# report tells a warned save from a password. "refuse", the default, keeps
+# the refusal. A password, when set, is asked for either way — and a stored
+# password that can no longer be read is still a password: it refuses,
+# never warns.
 NO_PASSWORD_KEY = "closing_date_no_password"
 CONFIRM_VALUE = "confirm"
+# The audit source of an override made with the password, and of one made
+# by confirming the warning: the OVERRIDE row and every row the request
+# changes after it carry it (audit._after_flush).
+OVERRIDE_SOURCE = "closing_date_override"
+WARNED_SOURCE = "closing_date_warned"
+# What the Session.info flag holds for a warned save (True for a password).
+_WARNED_FLAG = "warned"
+# The warn-mode refusal's own sentence, after the date.
+WARN_REFUSAL = (
+    "The change was not saved: a change in a closed period is saved only "
+    "when a signed-in person confirms it in SlowBooks Pro."
+)
 
 
 def _no_password_mode(db: Session) -> str:
@@ -150,11 +164,30 @@ def _no_password_mode(db: Session) -> str:
     return "warn" if value == "warn" else "refuse"
 
 
+def password_is_set(db: Session) -> bool:
+    """Whether a closing-date password is stored — readable or not. One that
+    can no longer be decrypted (the settings key changed) still counts: the
+    period it guards is never opened to a warned save."""
+    row = db.query(Settings).filter(Settings.key == "closing_date_password").first()
+    return bool(row and row.value)
+
+
 def locked_for_good(db: Session) -> bool:
     """A change in the closed period can't be made at all: no password to
     give, and the company refuses rather than warns."""
-    pw_row = db.query(Settings).filter(Settings.key == "closing_date_password").first()
-    return not (pw_row and pw_row.value) and _no_password_mode(db) == "refuse"
+    return not password_is_set(db) and _no_password_mode(db) == "refuse"
+
+
+def override_source(session) -> str | None:
+    """The audit source for rows a request writes after its closing-date
+    override was recorded, or None when it used none."""
+    info = getattr(session, "info", None)
+    if not isinstance(info, dict):
+        return None
+    flag = info.get("_closing_override_recorded")
+    if not flag:
+        return None
+    return WARNED_SOURCE if flag == _WARNED_FLAG else OVERRIDE_SOURCE
 
 
 def check_closing_date(
@@ -176,7 +209,8 @@ def check_closing_date(
             db.query(Settings).filter(Settings.key == "closing_date_password").first()
         )
         stored = ""
-        if pw_row and pw_row.value:
+        pw_has_value = bool(pw_row and pw_row.value)
+        if pw_has_value:
             try:
                 stored = decrypt_value(pw_row.value)
             except Exception:
@@ -213,18 +247,22 @@ def check_closing_date(
             _clear_wrong(key)
             _record_override(db, closing, txn_date)
             return  # Password override accepted
-        if not stored and _no_password_mode(db) == "warn":
+        # a stored password, even one that can't be read, never warns
+        if not pw_has_value and _no_password_mode(db) == "warn":
             if password == CONFIRM_VALUE:
-                _record_override(db, closing, txn_date)
+                _record_override(db, closing, txn_date, warned=True)
                 return  # warned, and the person chose to go ahead
+            # Read by a person (the page asks "Save the change anyway?" after
+            # it) and by an API token or AI assistant, which can never
+            # confirm: it must read as a refusal.
             raise HTTPException(
                 status_code=403,
                 detail=(
                     f"{document} is dated {txn_date}, on or before the closing "
-                    f"date ({closing}). Saving changes a closed period."
+                    f"date ({closing}). {WARN_REFUSAL}"
                     if document
                     else f"The date {txn_date} is on or before the closing date "
-                    f"({closing}). Saving changes a closed period."
+                    f"({closing}). {WARN_REFUSAL}"
                 ),
                 headers={OVERRIDE_HEADER: "confirm"},
             )
@@ -246,17 +284,22 @@ def check_closing_date(
         raise HTTPException(status_code=403, detail=detail, headers=headers)
 
 
-def _record_override(db: Session, closing: date, txn_date: date) -> None:
+def _record_override(
+    db: Session, closing: date, txn_date: date, warned: bool = False
+) -> None:
     """One audit row per request that used the override (the rows it
     changed are audited as usual), written in the request's own transaction
-    so a change that fails leaves no claim that it happened."""
+    so a change that fails leaves no claim that it happened. `warned`: the
+    person confirmed the warning (no password is set) rather than giving
+    the password; the row and the rows after it carry WARNED_SOURCE."""
     info = getattr(db, "info", None)
     if isinstance(info, dict):
         if info.get("_closing_override_recorded"):
             return
-        info["_closing_override_recorded"] = True
+        info["_closing_override_recorded"] = _WARNED_FLAG if warned else True
     logger.info(
-        "closing-date override used: a %s change inside a period closed through %s",
+        "closing-date %s: a %s change inside a period closed through %s",
+        "warning confirmed" if warned else "override used",
         txn_date,
         closing,
     )
@@ -272,7 +315,7 @@ def _record_override(db: Session, closing: date, txn_date: date) -> None:
                 "closing_date": closing.isoformat(),
                 "transaction_date": txn_date.isoformat(),
             },
-            source="closing_date_override",
+            source=WARNED_SOURCE if warned else OVERRIDE_SOURCE,
         )
     except Exception:
         logger.exception("could not record the closing-date override")

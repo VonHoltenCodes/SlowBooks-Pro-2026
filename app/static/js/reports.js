@@ -441,7 +441,7 @@ const ReportsPage = {
             card('trial-balance', 'Trial Balance', 'Debits and credits by account'),
             card('books-check', 'Books Check', Terms.text('Every subledger beside its control account: the agings, deposits, inventory, payroll and sales tax tied to the ledger, with the documents behind a difference')),
             card('adjusting-entries', 'Adjusting Journal Entries', 'The accountant\'s adjustments for a period, with who posted each'),
-            card('closing-date-exceptions', 'Closing Date Exceptions', 'Every change made into a closed period with the password, before and after'),
+            card('closing-date-exceptions', 'Closing Date Exceptions', 'Every change made into a closed period, with the password or past the warning, before and after'),
             card('accountants-package', "Accountant's Package", 'One zip: statements, ledger, agings, reconciliations, adjustments, exceptions and the audit log'),
             card('reclassify', 'Reclassify Transactions', 'Move many lines from one account to another, or onto a class, as one audited change'),
             card('possible-duplicates', 'Possible Duplicates', 'Bank and card entries that look entered twice: same amount, same or similar payee, a few days apart'),
@@ -2859,7 +2859,8 @@ const ReportsPage = {
     },
 
     // What moved inside a closed period (#342): each use of the
-    // closing-date password, with the rows it changed before and after.
+    // closing-date password, or each save confirmed at the closed-period
+    // warning (#1277), with the rows it changed before and after.
     async closingDateExceptions(prefill) {
         await ReportsPage.openPeriodModal("Closing Date Exceptions", ReportsPage.defaultPeriod(), async (_period, range) => {
             // the period's days and every time shown are the page's clock's:
@@ -2875,9 +2876,9 @@ const ReportsPage = {
                     return c.fields.map((f, i) =>
                         `<tr><td style="padding-left:24px;">${i === 0 ? record : ''}</td>
                              <td>${escapeHtml(f.field)}</td><td>${escapeHtml(f.before)}</td><td>${escapeHtml(f.after)}</td></tr>`).join('');
-                }).join('') || `<tr><td colspan="4" style="padding-left:24px; color:var(--gray-500);">The password was used; the rows it changed were not marked before 2.24.0.</td></tr>`;
+                }).join('') || `<tr><td colspan="4" style="padding-left:24px; color:var(--gray-500);">${ev.how === 'warning' ? 'No changed rows were recorded for this save.' : 'The password was used; the rows it changed were not marked before 2.24.0.'}</td></tr>`;
                 return `<tr style="font-weight:600; background:var(--gray-50);">
-                        <td colspan="4">${when(ev)} · ${escapeHtml(ev.who)} · closing date ${formatDate(ev.closing_date)} · a ${formatDate(ev.transaction_date)} change</td>
+                        <td colspan="4">${when(ev)} · ${escapeHtml(ev.who)} · closing date ${formatDate(ev.closing_date)} · a ${formatDate(ev.transaction_date)} change · ${ev.how === 'warning' ? 'confirmed at the warning (no password set)' : 'with the password'}</td>
                     </tr>${changes}`;
             }).join('');
             return `${ReportsPage._exportButtons('closing-date-exceptions', qs)}

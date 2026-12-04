@@ -67,9 +67,9 @@ const API = {
                 // password set, no header comes back and nothing is asked.
                 const override = res.status === 403 && res.headers && typeof res.headers.get === 'function'
                     ? res.headers.get('X-Closing-Date-Override') : null;
-                // No password set and the company warns, as
-                // QuickBooks does: ask, and send the same change again marked
-                // as answered. Cancel keeps the refusal.
+                // No password set and the company warns (Settings → Closing
+                // Date → Without a password): ask, and send the same change
+                // again marked as answered. Cancel keeps the refusal.
                 if (override === 'confirm' && !closingPassword) {
                     const ok = await API.askClosingDateConfirm(message);
                     if (ok) { closingPassword = 'confirm'; continue; }
@@ -133,8 +133,12 @@ const API = {
     // password dialog. A plain confirm(): the desktop app and the browser
     // each show their own.
     askClosingDateConfirm(message) {
+        // The refusal's second sentence ("The change was not saved: ...")
+        // is for a caller that cannot confirm; the person here can, so the
+        // dialog gives the date and asks.
+        const dated = String(message).split(' The change was not saved:')[0];
         const ask = () => Promise.resolve(window.confirm(
-            `${message}\n\nSave the change anyway?`));
+            `${dated}\n\nSave the change anyway?`));
         const next = API._closingPromptChain.then(ask, ask);
         API._closingPromptChain = next.catch(() => {});
         return next;
