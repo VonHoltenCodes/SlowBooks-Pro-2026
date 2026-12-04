@@ -346,3 +346,18 @@ def test_no_quickbooks_words_in_the_setting():
     js = (ROOT / "app/static/js/settings.js").read_text(encoding="utf-8")
     start = js.index("closing-date-no-password-help")
     assert "QuickBooks" not in js[start : start + 600]
+
+
+def test_the_dialog_leaves_out_the_sentence_meant_for_a_caller_that_cannot_confirm():
+    """The page cuts the refusal at the sentence the service writes for API
+    callers; the two must agree on where that sentence starts."""
+    from pathlib import Path
+
+    from app.services.closing_date import WARN_REFUSAL
+
+    marker = "The change was not saved:"
+    assert WARN_REFUSAL.startswith(marker)
+    api_js = (
+        Path(__file__).resolve().parents[1] / "app" / "static" / "js" / "api.js"
+    ).read_text(encoding="utf-8")
+    assert f"split(' {marker}')[0]" in api_js

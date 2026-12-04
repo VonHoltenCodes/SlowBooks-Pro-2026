@@ -31,6 +31,8 @@ from app.services.closing_date import OVERRIDE_SOURCE, WARNED_SOURCE, get_closin
 _SOURCES = (OVERRIDE_SOURCE, WARNED_SOURCE)
 # How an event opened the closed period, as the report words it
 HOW_WORDS = {"password": "password", "warning": "confirmed at the warning"}
+# The same, as the PDF's event heading says it.
+_HOW_HEADING = {"password": "with the password", "warning": "confirmed at the warning"}
 
 # What a table's rows are called on the report
 _RECORD_WORDS = {
@@ -396,14 +398,18 @@ def exceptions_section(data: dict) -> dict:
         head = (
             f"{ev.get('when_local') or ev['when'][:16].replace('T', ' ')}  {ev['who']}  "
             f"closing date {ev['closing_date']}, a {ev['transaction_date']} change, "
-            f"{HOW_WORDS.get(ev.get('how') or 'password', '')}"
+            f"{_HOW_HEADING.get(ev.get('how') or 'password', '')}"
         )
         rows.append({"cells": [head, "", "", ""], "style": "subtotal"})
         if not ev["changes"]:
             rows.append(
                 {
                     "cells": [
-                        "    (the override was used; the rows it changed were not marked before 2.24.0)",
+                        (
+                            "    (no changed rows were recorded for this save)"
+                            if ev.get("how") == "warning"
+                            else "    (the override was used; the rows it changed were not marked before 2.24.0)"
+                        ),
                         "",
                         "",
                         "",

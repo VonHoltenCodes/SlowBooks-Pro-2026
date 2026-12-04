@@ -2876,7 +2876,7 @@ const ReportsPage = {
                     return c.fields.map((f, i) =>
                         `<tr><td style="padding-left:24px;">${i === 0 ? record : ''}</td>
                              <td>${escapeHtml(f.field)}</td><td>${escapeHtml(f.before)}</td><td>${escapeHtml(f.after)}</td></tr>`).join('');
-                }).join('') || `<tr><td colspan="4" style="padding-left:24px; color:var(--gray-500);">The password was used; the rows it changed were not marked before 2.24.0.</td></tr>`;
+                }).join('') || `<tr><td colspan="4" style="padding-left:24px; color:var(--gray-500);">${ev.how === 'warning' ? 'No changed rows were recorded for this save.' : 'The password was used; the rows it changed were not marked before 2.24.0.'}</td></tr>`;
                 return `<tr style="font-weight:600; background:var(--gray-50);">
                         <td colspan="4">${when(ev)} · ${escapeHtml(ev.who)} · closing date ${formatDate(ev.closing_date)} · a ${formatDate(ev.transaction_date)} change · ${ev.how === 'warning' ? 'confirmed at the warning (no password set)' : 'with the password'}</td>
                     </tr>${changes}`;
