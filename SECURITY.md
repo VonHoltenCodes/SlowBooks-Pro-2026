@@ -4,7 +4,8 @@
 
 | Version | Supported |
 |---------|-----------|
-| Latest (main branch) | Yes |
+| Latest release (`main` branch) | Yes |
+| Release candidates (`release-candidate` branch) | Pre-release: fixed in the next candidate |
 
 ## Reporting a Vulnerability
 

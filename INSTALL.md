@@ -249,9 +249,9 @@ Open **http://localhost:3001** in your browser.
 
 1. PostgreSQL 17 starts and creates the `bookkeeper` database
 2. Alembic runs all migrations (the complete schema — no table depends on app startup)
-3. Chart of Accounts is seeded (56 accounts, including the payroll-liability accounts and 6810 Depreciation Expense; a corporation's or partnership's chart adds its equity accounts) and a default Equipment asset type
+3. Chart of Accounts is seeded (57 accounts, including the payroll-liability accounts and 6810 Depreciation Expense; a corporation's or partnership's chart adds its equity accounts) and a default Equipment asset type
 4. Uvicorn starts serving the app on port 3001
-5. On first visit, you'll be prompted to set an operator password (min 8 characters)
+5. On first visit, a setup form asks for your name and email, the company name, the company email (optional), the legal entity, whether to use account numbers, and a password (at least 8 characters, typed twice)
 
 ### Loading demo data
 
@@ -366,7 +366,7 @@ sudo apt install -y tesseract-ocr poppler-utils
 sudo apt install -y gir1.2-webkit2-4.1
 
 # Create database
-sudo -u postgres createuser bookkeeper -P    # password: bookkeeper
+sudo -u postgres createuser bookkeeper -P --createdb    # password: bookkeeper; --createdb lets Companies → New Company work
 sudo -u postgres createdb bookkeeper -O bookkeeper
 
 # Clone
@@ -383,6 +383,7 @@ pip install -r requirements.txt
 
 # Set up environment
 cp .env.example .env
+chmod 600 .env    # it holds the database password and the encryption secret
 # Edit .env if your database credentials differ, and set these three:
 #     APP_DEBUG=true                # a development install; see below
 #     APP_HOST=127.0.0.1            # the example ships 0.0.0.0, the whole LAN
@@ -434,7 +435,7 @@ brew services start postgresql@17
 brew link --force postgresql@17
 
 # Create database
-createuser bookkeeper -P    # password: bookkeeper
+createuser bookkeeper -P --createdb    # password: bookkeeper; --createdb lets Companies → New Company work
 createdb bookkeeper -O bookkeeper
 
 # Clone and install into a virtual environment (Homebrew's Python refuses a
@@ -452,6 +453,7 @@ export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib"
 # Set up and run: the same .env edits as the Linux install above
 # (APP_DEBUG=true, APP_HOST=127.0.0.1, a real PAYROLL_ENCRYPTION_SECRET)
 cp .env.example .env
+chmod 600 .env
 alembic upgrade head
 python scripts/seed_database.py
 python run.py

@@ -9,24 +9,56 @@ For anything bigger than a typo or a one-line bug fix, open an issue
 first so we can sanity-check direction before you write the code. Quick
 fixes can just be a PR.
 
+## Two lines: stable and release candidate
+
+The repository carries two lines of SlowBooks Pro side by side, each on
+its own branch.
+
+| Branch | What it is | What it takes |
+|---|---|---|
+| `main` | **Stable.** SlowBooks Pro 2.32, the version people keep their books on. | Bug fixes and security fixes, released as 2.32.x. |
+| `release-candidate` | **The next version**, 2.33.0, while it is being built. | New features and enhancements. |
+
+- **A fix for something broken in the released version goes to `main`.**
+  Fixes on `main` are merged forward into `release-candidate`, so a fix
+  is written once.
+- **Anything new goes to `release-candidate`:** a feature, an enhancement,
+  a new report, a new setting. This is the branch to work from if you are
+  building something.
+- Not sure which? Open the issue first and ask, or open the PR against
+  `release-candidate` and say so; a PR can be pointed at the other branch
+  without losing anything.
+
+Builds cut from `release-candidate` are tagged `v2.33.0-rc.1`,
+`v2.33.0-rc.2` and so on, and published as GitHub pre-releases. A release
+candidate is for trying the next version, not for keeping books on:
+SlowBooks Pro's update check never offers one, and a company file a
+release candidate has opened may not open in the stable version again, so
+work on a copy or on the sample company. When a release candidate has
+passed the release gate, `release-candidate` is merged into `main`, that
+commit is tagged `v2.33.0`, and it becomes the stable version.
+
 ## How merges work
 
-`main` is protected: every change lands through a pull request with a
-code-owner (@VonHoltenCodes) review — that's enforced by GitHub, not
-etiquette. Collaborators have full branch and Actions access: push
+`main` and `release-candidate` are protected the same way: every change
+lands through a pull request with a code-owner (@VonHoltenCodes) review —
+that's enforced by GitHub, not etiquette. Collaborators have full branch and Actions access: push
 branches, trigger workflows, download artifacts. CI (black/ruff,
 pytest, CodeQL, pip-audit) must be green before review.
 
 ## How releases work
 
-A merged PR ships with the next release, not on merge. Every release goes
+A merged PR ships with the next release of its line, not on merge: a fix
+on `main` in the next 2.32.x, a feature on `release-candidate` in the next
+release candidate and then in 2.33.0. Every release goes
 through a three-platform gate in the QA repo,
 [SlowBooks-Pro-Testing](https://github.com/VonHoltenCodes/SlowBooks-Pro-Testing):
 a `release/<version>` PR there records the exact commit under test, each
 platform (Windows 11, macOS on Apple Silicon, Linux + Docker/PostgreSQL)
 installs the build from that commit and posts findings, and the tag is cut
 from the recorded commit only. A fix the gate finds goes on top of the
-release branch as an ordinary commit and the gate re-runs on the new
+line being gated (`main` for a 2.32.x release, `release-candidate` for a
+release candidate) as an ordinary commit and the gate re-runs on the new
 commit. The gate records are public; `reports/<version>/GATE.md` is the
 checklist and each platform's findings file is the evidence.
 
@@ -49,13 +81,17 @@ contributors don't have (and don't need). The standard flow:
 
    ```sh
    git remote add fork https://github.com/<you>/SlowBooks-Pro-2026.git
-   git checkout -b feat/my-topic
+   git fetch origin
+   git checkout -b feat/my-topic origin/release-candidate   # a fix: origin/main
    # ...commit...
    git push -u fork feat/my-topic
    ```
 
-3. **Open the PR against `main` here.** GitHub offers a "Compare &
-   pull request" button as soon as you push. CI runs on fork PRs
+3. **Open the PR here, against the line it belongs to** (see *Two
+   lines* above): `release-candidate` for anything new, `main` for a fix
+   to the released version. GitHub offers a "Compare & pull request"
+   button as soon as you push; it proposes `main`, so pick
+   `release-candidate` in the **base** list when the work is new. CI runs on fork PRs
    exactly as it does for collaborators; review and merge work the
    same. (Fork PRs can't see repo secrets or trigger the release
    workflows — that's by design, not a problem with your setup.)

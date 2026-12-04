@@ -15,7 +15,7 @@ the message already written, addressed to `support@slowbookspro.com`.
 anything, and ships no credentials — it only hands a ready-to-send message to
 the mail client you already use. Nothing leaves your machine unless you press
 Send in your mail program. (The desktop app's one call of its own is the
-update check against dl.slowbookspro.com, which Settings can turn off.) Every
+update check against dl.slowbookspro.com.) Every
 sign-in can use the form, a read-only or accountant one included.
 
 Because a `mailto:` link can't attach files, attach screenshots or the log

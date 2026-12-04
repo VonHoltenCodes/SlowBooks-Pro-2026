@@ -758,7 +758,7 @@ def test_the_drill_down_shows_what_the_register_sends_and_links_a_job_cost(
             "Date",
             "Payee",
             "Ref",
-            "Description",
+            "Memo",  # each line's own memo, or the description without one
             "Source",
             "Debit",
             "Credit",

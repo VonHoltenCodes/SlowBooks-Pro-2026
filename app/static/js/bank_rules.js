@@ -59,12 +59,21 @@ const BankRulesPage = {
     CATEGORY_TYPES: ['expense', 'income', 'asset', 'liability', 'cogs'],
     _accounts: [],
 
-    // prefill: a rule's fields filled in from another screen (#259).
+    // The form's Vendor box takes a new vendor (#1221): "+ New Vendor" and
+    // the name box of the Bill and Expense forms (VendorQuickAdd).
+    VENDOR_ID: 'bank-rule-vendor',
+    _vqa() { return typeof VendorQuickAdd !== 'undefined' ? VendorQuickAdd : null; },
+
+    // prefill: a rule's fields filled in from another screen (#259);
+    // new_vendor, a name that is no vendor's (a statement line's Name box),
+    // opens the Vendor box on "+ New Vendor" with it filled in (#1221).
     async showForm(id = null, prefill = null) {
         let rule = { name: '', pattern: '', account_id: '', vendor_id: '', class_id: '', job_id: '', customer_id: '', memo: '', rule_type: 'contains', priority: 0, is_active: true };
         if (id) rule = await API.get(`/bank-rules/${id}`);
+        let newVendor = '';
         if (prefill) {
-            const { afterSave, from, ...fields } = prefill;
+            const { afterSave, from, new_vendor, ...fields } = prefill;
+            newVendor = (new_vendor || '').trim();
             rule = { ...rule, ...fields };
             BankRulesPage._afterSave = afterSave || null;
         } else {
@@ -102,6 +111,11 @@ const BankRulesPage = {
                         <select id="bank-rule-class" name="class_id"><option value="">-- None --</option>${classOpts}</select></div>` : '';
         const jobGroup = jobOpts ? `<div class="form-group"><label for="bank-rule-job">${T('Job')}</label>
                         <select id="bank-rule-job" name="job_id"><option value="">-- None --</option>${jobOpts}</select></div>` : '';
+        // "+ New Vendor", for a sign-in that can add one
+        const vqa = BankRulesPage._vqa();
+        const addVendor = !!(vqa && vqa.canAdd());
+        const vid = BankRulesPage.VENDOR_ID;
+        if (vqa && vqa.made) delete vqa.made[vid];
         const acctOpts = accounts
             .filter(a => BankRulesPage.CATEGORY_TYPES.includes(a.account_type))
             .map(a => `<option value="${a.id}" ${rule.account_id==a.id?'selected':''}>${accountLabel(a)}</option>`).join('');
@@ -123,7 +137,7 @@ const BankRulesPage = {
                     <div class="form-group"><label>Category Account</label>
                         ${AccountQuickAdd.picker(`<select name="account_id" id="rule-account"><option value="">-- None --</option>${acctOpts}</select>`, 'bank-rule')}</div>
                     <div class="form-group"><label for="bank-rule-vendor">Vendor ${hint("A line this rule matches is added for this vendor. The vendor's own name matches too.", 'Vendor', 'bank-rule-vendor-hint')}</label>
-                        <select id="bank-rule-vendor" name="vendor_id" aria-describedby="bank-rule-vendor-hint"><option value="">-- None --</option>${vendorOpts}</select></div>
+                        <select id="bank-rule-vendor" name="vendor_id" aria-describedby="bank-rule-vendor-hint"${addVendor ? ' onchange="BankRulesPage.vendorPicked()"' : ''}><option value="">-- None --</option>${addVendor ? vqa.option({ explicit: true }) : ''}${vendorOpts}</select>${addVendor ? vqa.panel(vid) : ''}</div>
                     <div class="form-group"><label for="bank-rule-customer">${T('Customer')} ${hint('A deposit this rule matches is added for this customer. Money out takes the vendor.', T('Customer'), 'bank-rule-customer-hint')}</label>
                         <select id="bank-rule-customer" name="customer_id" aria-describedby="bank-rule-customer-hint"><option value="">-- None --</option>${customerOpts}</select></div>
                     ${classGroup}
@@ -143,6 +157,65 @@ const BankRulesPage = {
                     <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'} Rule</button>
                 </div>
             </form>`);
+        // a name that is no vendor's: "+ New Vendor" with it filled in, to
+        // confirm; a vendor named on the line stays picked as before
+        if (addVendor && newVendor && !rule.vendor_id) {
+            const sel = document.getElementById(vid);
+            const box = document.getElementById(`${vid}-new-name`);
+            if (sel && box) {
+                box.value = newVendor;
+                sel.value = vqa.NEW;
+                BankRulesPage.vendorPicked();
+            }
+        }
+    },
+
+    // The Vendor box changed: the name box shows for "+ New Vendor" and
+    // hides otherwise. The keyboard stays on the box: arrowing through a
+    // plain select passes "+ New Vendor" on the way to a vendor (#1221).
+    vendorPicked() {
+        const vid = BankRulesPage.VENDOR_ID;
+        const sel = document.getElementById(vid);
+        const panel = document.getElementById(`${vid}-new`);
+        const vqa = BankRulesPage._vqa();
+        if (sel && panel && vqa) panel.style.display = sel.value === vqa.NEW ? 'block' : 'none';
+    },
+
+    // The vendor the form's own "+ New Vendor" made or took, when the Vendor
+    // box still holds it at save: by the panel's Save, or on an earlier
+    // try whose rule was refused (#1221). Null otherwise.
+    _formVendor(vendorId) {
+        const vqa = BankRulesPage._vqa();
+        const made = vqa && vqa.made ? vqa.made[BankRulesPage.VENDOR_ID] : null;
+        return made && vendorId && String(made.id) === String(vendorId) ? { ...made } : null;
+    },
+
+    // The Vendor box at save (#1221): "+ New Vendor" is made first, through
+    // VendorQuickAdd (a near match to an active vendor is used instead, as
+    // on a bill); the box then picks it. Returns {id, name, added} for a
+    // vendor from the name box, null for a vendor picked or none; throws,
+    // in a sentence, when none could be made.
+    async _newVendor(form) {
+        const vqa = BankRulesPage._vqa();
+        const sel = form.querySelector(`#${BankRulesPage.VENDOR_ID}`);
+        if (!vqa || !sel || sel.value !== vqa.NEW) return null;
+        const box = form.querySelector(`#${BankRulesPage.VENDOR_ID}-new-name`);
+        if (!box || !box.value.trim()) {
+            if (box) box.focus();
+            throw new Error('The rule was not saved: enter a name for the new vendor.');
+        }
+        let vendorId;
+        try {
+            vendorId = await vqa.ensure(BankRulesPage.VENDOR_ID);
+        } catch (err) {
+            box.focus();
+            const why = String(err.message || '').trim();
+            throw new Error(`The rule was not saved: the vendor could not be added. ${why}${/[.!?]$/.test(why) ? '' : '.'}`);
+        }
+        const made = BankRulesPage._formVendor(vendorId);
+        if (made) return made;
+        const opt = sel.querySelector(`option[value="${vendorId}"]`);
+        return { id: vendorId, name: opt ? opt.textContent : '', added: false };
     },
 
     // A rule's payee pattern (#1064, NEW-259), read as the server reads it
@@ -211,8 +284,23 @@ const BankRulesPage = {
         input.setCustomValidity('');
     },
 
+    // One save at a time: a second click or Enter while the first is still
+    // out would post the vendor and the rule twice (#1221).
     async save(e, id) {
         e.preventDefault();
+        if (BankRulesPage._saving) return;
+        BankRulesPage._saving = true;
+        const btn = e.target.querySelector ? e.target.querySelector('button[type="submit"]') : null;
+        if (btn) btn.disabled = true;
+        try {
+            await BankRulesPage._save(e, id);
+        } finally {
+            BankRulesPage._saving = false;
+            if (btn) btn.disabled = false;
+        }
+    },
+
+    async _save(e, id) {
         const data = Object.fromEntries(new FormData(e.target).entries());
         // a pattern of only `*` or spaces is refused here as the server
         // refuses it, in its sentence (W-193)
@@ -223,6 +311,9 @@ const BankRulesPage = {
             toast(problem, 'error');
             return;
         }
+        let vendor = null;
+        try { vendor = await BankRulesPage._newVendor(e.target); } catch (err) { toast(err.message, 'error'); return; }
+        if (vendor) data.vendor_id = vendor.id;
         data.account_id = data.account_id ? parseInt(data.account_id) : null;
         data.vendor_id = data.vendor_id ? parseInt(data.vendor_id) : null;
         data.customer_id = data.customer_id ? parseInt(data.customer_id) : null;
@@ -233,12 +324,21 @@ const BankRulesPage = {
         if ('job_id' in data) data.job_id = data.job_id ? parseInt(data.job_id) : null;
         data.priority = parseInt(data.priority) || 0;
         data.is_active = data.is_active === 'true';
+        const made = vendor && vendor.added ? `; vendor "${vendor.name}" added` : '';
         try {
-            if (id) { await API.put(`/bank-rules/${id}`, data); toast('Rule updated'); }
-            else { await API.post('/bank-rules', data); toast('Rule created'); }
+            if (id) { await API.put(`/bank-rules/${id}`, data); toast(`Rule updated${made}`); }
+            else { await API.post('/bank-rules', data); toast(`Rule created${made}`); }
+        } catch (err) {
+            // the vendor is made and stays picked on the form; only the rule is not
+            toast(made ? `Vendor "${vendor.name}" was added, but the rule was not saved: ${err.message}` : err.message, 'error');
+            return;
+        }
+        try {
             const after = BankRulesPage._afterSave;
             BankRulesPage._afterSave = null;
-            if (after) { await after(); return; }
+            // a vendor this form made, now or on an earlier try or by the
+            // panel's own Save, goes to the screen that opened it
+            if (after) { await after({ vendor: vendor || BankRulesPage._formVendor(data.vendor_id) }); return; }
             closeModal();
             App.navigate('#/bank-rules');
         } catch (err) { toast(err.message, 'error'); }

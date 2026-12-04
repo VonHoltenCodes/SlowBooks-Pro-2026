@@ -12,7 +12,7 @@ internal hardening notes see
 
 | Component | Technology |
 |-----------|-----------|
-| Backend | Python 3.13 + FastAPI (89 routers, 735 API operations on 588 paths in 2.31.4) |
+| Backend | Python 3.13 + FastAPI (98 routers, 887 API operations on 726 paths in 2.32.0) |
 | Database | SQLite company files (desktop, Server Edition) or PostgreSQL 17 + SQLAlchemy 2.0 |
 | Migrations | Alembic; every table and column change needs one (see below) |
 | Frontend | Vanilla HTML/CSS/JS (no framework) + self-hosted Chart.js 4.4.6 for analytics |
@@ -232,7 +232,7 @@ release tag.
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for the full guide. The short
 version:
 
-1. Branch off `main`
+1. Branch off `release-candidate` for anything new, or off `main` for a fix to the released version
 2. Make changes; add/update tests
 3. `pytest` green locally
 4. Open a PR — CI runs lint, the full suite on Linux and Windows, pip-audit, CodeQL and the Docker build; the installer and DMG build on their own workflows
