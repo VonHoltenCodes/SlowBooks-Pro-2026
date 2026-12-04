@@ -5,7 +5,9 @@ Notable changes between releases. Format roughly follows
 used during development is captured here so the README can stay focused
 on what the software does, not on what sprint shipped what.
 
-### [Unreleased]
+### Unreleased
+
+**API tokens say they belong to one company (#1296).** On a server that keeps more than one company, a token sent without the `X-SlowBooks-Company` header, or with another company's file in it, was answered "Not authenticated", the words a mistyped token gets, so a correct token looked like a bad one. Settings → Users and security → API Tokens now says a token works in this company only and on a server that keeps several companies shows the exact header to send for the company in use (`X-SlowBooks-Company: <file>.db`), and the refusal says that a token works only in the company it was made in and to name the company with that header. The answer is the same for a mistyped token and for another company's token, so it never says whether a token exists elsewhere or which companies there are. A server with one company still answers "Not authenticated".
 
 **Pre-printed deposit slips: an office copy, and the layout as a file (#1010).** Settings → Check Printing → Deposit slips has **Print an office copy** (off by default): every figure of a deposit on pre-printed slips prints a second time on the same sheet, moved by the copy's own left/right and up/down offset (inches, −11 to 11; 0 and 3.5 by default, one generic slip's height below), for a slip whose office copy sits beside or below the bank's. **Save layout to a file** saves the layout, the office copy and the nudges, as they stand in the form, as a small JSON file, and **Load a layout file** (an administrator's) reads one back into the form, checked by the same rules as Save Settings: a file over 16 KB, one that is not a layout file, one with a key the format does not have, or one with a value out of bounds is refused with the reason. A loaded layout takes effect when the settings are saved. Through the API: `office_copy` in `deposit_slip_layout`, and `GET`/`POST /api/settings/deposit-slip-layout-file` (docs/banking.md).
 

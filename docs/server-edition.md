@@ -375,7 +375,20 @@ and two people can work in two companies at the same time.
   up. Nobody else on the network can set up a company nobody has set up yet.
 - **API tokens** belong to the company they were made in. A token's request
   names that company with an `X-SlowBooks-Company: <file>.db` header; without
-  it, the request goes to the company the server was started for. A header
+  it, the request goes to the company the server was started for. Settings,
+  API Tokens says a token works in that company only and, while the server
+  lists more than one company, shows the exact header to send for the
+  company in use (the desktop app and a one-company server show the
+  sentence alone, since they do not honor the header). A token is looked up only in the
+  company its request is answered from, so a token sent without the header,
+  or with another company's file, is refused with a 401: "Not authenticated.
+  An API token works only in the company it was made in, and this server
+  keeps more than one company: name the company with the
+  X-SlowBooks-Company header, set to its company file as Settings, API
+  Tokens shows it. Nothing was done." A mistyped token gets the same answer,
+  word for word, so the answer never says whether a token belongs to some
+  other company, or which companies there are. A server with one company
+  still answers "Not authenticated". A header
   the server cannot honor (given twice, blank, not a company file's name, or
   a company it does not serve now) is refused with "This server does not
   serve that company for this request. Nothing was done.", never answered
