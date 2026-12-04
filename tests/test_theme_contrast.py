@@ -350,28 +350,13 @@ def browser_fixture():
 _HOP_BY_HOP = {"content-length", "content-encoding", "transfer-encoding", "connection"}
 
 
-# Requests a route handler of _served_by has started on and not yet answered,
-# by the `handled` list they will be added to (its id; an entry is there only
-# while one is in flight, and that handler holds the list, so the id is
-# that list's). settle() waits for these as well as for the list to stop
-# growing: a request is added to `handled` as it is answered, so one still
-# being answered looked like a page that had stopped asking.
-_IN_FLIGHT = {}
-
-
-def _in_flight(handled):
-    return _IN_FLIGHT.get(id(handled), 0)
-
-
 def _served_by(client, handled, served):
     """Every request the page makes, answered by the app through the test
     client, which is signed in to the company above, except the paths in
     `served`, answered with that body. Anything off the origin (web fonts
-    and the like) is refused: not part of what is measured. Each request
-    counts as in flight (settle) from the moment its handler starts until
-    it has been answered."""
+    and the like) is refused: not part of what is measured."""
 
-    def answer(route):
+    def serve(route):
         req = route.request
         url = urlsplit(req.url)
         if f"{url.scheme}://{url.netloc}" != ORIGIN:
@@ -396,18 +381,6 @@ def _served_by(client, handled, served):
             },
             body=resp.content,
         )
-
-    def serve(route):
-        key = id(handled)
-        _IN_FLIGHT[key] = _IN_FLIGHT.get(key, 0) + 1
-        try:
-            return answer(route)
-        finally:
-            left = _IN_FLIGHT[key] - 1
-            if left:
-                _IN_FLIGHT[key] = left
-            else:
-                del _IN_FLIGHT[key]
 
     return serve
 
@@ -479,14 +452,12 @@ def _visit(page, handled, route):
 
 def settle(page, handled):
     """A moment in which the page asks for nothing more: some fill in parts
-    after they open. Quiet is two looks in a row with no request answered
-    since the last look and none still being answered (_served_by)."""
+    after they open."""
     quiet = 0
     for _ in range(125):
         n = len(handled)
         page.wait_for_timeout(40)
-        still = len(handled) == n and not _in_flight(handled)
-        quiet = quiet + 1 if still else 0
+        quiet = quiet + 1 if len(handled) == n else 0
         if quiet >= 2:
             return
 
