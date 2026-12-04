@@ -2078,7 +2078,7 @@ const SettingsPage = {
         try {
             const status = await API.get('/auth/status');
             if (!status.user || status.user.role !== 'admin') return;
-            SettingsPage._showTokenCompany();
+            SettingsPage._showTokenCompany(status);
             const tokens = await API.get('/tokens');
             if (!tokens.length) {
                 $('#api-token-list').innerHTML =
@@ -2110,17 +2110,20 @@ const SettingsPage = {
     },
 
     // A token belongs to the company it was made in (#1296): the section says
-    // so, and gives the exact company header a program sends for this one
-    // on a server that keeps several companies. No file (PostgreSQL): the
-    // sentence alone.
-    async _showTokenCompany() {
+    // so, and on a server that serves several companies (/api/auth/status
+    // lists them only then) gives the exact company header a program sends
+    // for this one. The desktop app, a one-company server and PostgreSQL
+    // (no file) get the sentence alone: there the header is not honored.
+    async _showTokenCompany(status) {
         const el = $('#api-token-company');
         if (!el) return;
         let file = '';
-        try {
-            const me = await API.get('/whoami');
-            file = String((me && me.company_file) || '');
-        } catch (e) { /* the sentence alone */ }
+        if (status && Array.isArray(status.companies) && status.companies.length > 1) {
+            try {
+                const me = await API.get('/whoami');
+                file = String((me && me.company_file) || '');
+            } catch (e) { /* the sentence alone */ }
+        }
         el.innerHTML = file
             ? `A token works in this company only. When this server keeps more than one company, a program names this company on every request with the header <code>X-SlowBooks-Company: ${escapeHtml(file)}</code>; a token sent without it, or with another company's file, is refused.`
             : 'A token works in this company only.';

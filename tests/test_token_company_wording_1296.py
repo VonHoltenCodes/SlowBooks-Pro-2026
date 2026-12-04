@@ -8,8 +8,10 @@
   searched, and nothing in the answer names a company.
 - A single-company server, and a request with no token, keep "Not
   authenticated".
-- Settings, API Tokens says a token works in this company only and shows
-  the header value to send for the company in use.
+- Settings, API Tokens says a token works in this company only and, on a
+  server that serves several companies, shows the header value to send for
+  the company in use. The desktop app and a one-company server, which do
+  not honor the header, get the sentence alone.
 """
 
 import secrets
@@ -136,11 +138,38 @@ def test_whoami_gives_the_screen_the_header_value(served):
     assert client.get("/api/whoami").json()["company_file"] == "alpha.db"
 
 
-def test_the_api_tokens_screen_says_a_token_is_one_companys():
+def test_the_screen_is_told_when_the_header_is_honored(served, monkeypatch):
+    # the screen shows the header only when the sign-in status lists several
+    # companies, which it does on a Server Edition host serving them only
+    client = TestClient(app)
+    assert _sign_in(client, "pat", A_PW).status_code == 200
+    assert len(client.get("/api/auth/status").json()["companies"]) > 1
+    monkeypatch.delenv("SLOWBOOKS_SERVER_MODE")  # the desktop app
+    assert "companies" not in client.get("/api/auth/status").json()
+
+
+def _screen_js():
     js = (Path(__file__).resolve().parents[1] / "app/static/js/settings.js").read_text(
         encoding="utf-8"
     )
+    start = js.index("async _showTokenCompany(status)")
+    return js, js[start : js.index("tokenGrantsFollowRole()", start)]
+
+
+def test_the_api_tokens_screen_says_a_token_is_one_companys():
+    js, shown = _screen_js()
     assert 'id="api-token-company"' in js
-    assert "A token works in this company only." in js
-    assert "X-SlowBooks-Company: ${escapeHtml(file)}" in js
-    assert "API.get('/whoami')" in js
+    assert "SettingsPage._showTokenCompany(status);" in js
+    assert "A token works in this company only." in shown
+    assert "X-SlowBooks-Company: ${escapeHtml(file)}" in shown
+
+
+def test_the_header_is_shown_only_where_it_is_honored():
+    # the desktop app and a one-company server get the sentence alone: there
+    # a header naming another file is answered 421, not by this advice
+    _, shown = _screen_js()
+    gate = (
+        "if (status && Array.isArray(status.companies) && status.companies.length > 1)"
+    )
+    assert gate in shown
+    assert shown.index(gate) < shown.index("API.get('/whoami')")

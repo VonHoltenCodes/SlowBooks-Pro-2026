@@ -376,8 +376,10 @@ and two people can work in two companies at the same time.
 - **API tokens** belong to the company they were made in. A token's request
   names that company with an `X-SlowBooks-Company: <file>.db` header; without
   it, the request goes to the company the server was started for. Settings,
-  API Tokens says a token works in that company only and shows the exact
-  header to send for the company in use. A token is looked up only in the
+  API Tokens says a token works in that company only and, while the server
+  lists more than one company, shows the exact header to send for the
+  company in use (the desktop app and a one-company server show the
+  sentence alone, since they do not honor the header). A token is looked up only in the
   company its request is answered from, so a token sent without the header,
   or with another company's file, is refused with a 401: "Not authenticated.
   An API token works only in the company it was made in, and this server
