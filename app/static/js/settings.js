@@ -748,7 +748,10 @@ const SettingsPage = {
                     <div class="settings-h-row"><h3 id="settings-h-closing-date">Closing Date</h3>${hintList('Closing Date', [
                         { id: 'closing-date-help', text: 'Prevent modifications to transactions before this date.' },
                         { name: 'Password (optional)', id: 'closing-date-password-help', text: [SettingsPage._secretNote(s.closing_date_password), `With a password set, a change dated on or before the closing date asks for it
-                                and goes through when it is right. Without one, such changes are refused.`].filter(Boolean).join(' ') },
+                                and goes through when it is right.`].filter(Boolean).join(' ') },
+                        { name: 'Without a password', id: 'closing-date-no-password-help', text: `With no password set, a change dated on or before the
+                                closing date is refused, or asks &ldquo;Save the change anyway?&rdquo; (as QuickBooks does). Each change
+                                saved that way is listed in the Closing Date Exceptions report.` },
                     ])}</div>
                     <div class="form-grid">
                         <div class="form-group"><label for="closing-date">Closing Date</label>
@@ -767,6 +770,11 @@ const SettingsPage = {
                         <div class="form-group"><label>Password (optional)</label>
                             <input name="closing_date_password" type="password" aria-describedby="closing-date-password-help" value="${escapeHtml(s.closing_date_password || '')}"
                                 placeholder="Leave blank for no password" autocomplete="new-password"></div>
+                        <div class="form-group"><label for="closing-date-no-password">Without a password</label>
+                            <select id="closing-date-no-password" name="closing_date_no_password" aria-describedby="closing-date-no-password-help">
+                                <option value="refuse"${s.closing_date_no_password !== 'warn' ? ' selected' : ''}>Refuse the change</option>
+                                <option value="warn"${s.closing_date_no_password === 'warn' ? ' selected' : ''}>Warn, then let it be saved</option>
+                            </select></div>
                     </div>
                 </div>
 
