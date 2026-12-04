@@ -161,8 +161,26 @@ def _open_at(browser, client, page_hash, width=1280, height=800):
     page.evaluate(
         "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
     )
+    _first_page(page)
     settle(page, handled)
     return page, handled
+
+
+def _first_page(page):
+    """The app's own first page drawn. App.init draws it once its settings
+    are read, which can be after the document has loaded; a test that
+    opens a form before then has it closed by that page landing. As
+    _visit does: wait for the first move to start (App._navSeq counts
+    them), then for the move in charge (App._navRun) to finish, following
+    any move that took over while it ran."""
+    page.wait_for_function("() => window.App && App._navSeq > 0")
+    page.evaluate("""async () => {
+        let run;
+        while (run !== App._navRun) {
+            run = App._navRun;
+            try { await run; } catch (e) { /* the page says so itself */ }
+        }
+    }""")
 
 
 def _type_to_pick(page, box, typed, name):
