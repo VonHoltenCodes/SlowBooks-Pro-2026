@@ -67,9 +67,9 @@ const API = {
                 // password set, no header comes back and nothing is asked.
                 const override = res.status === 403 && res.headers && typeof res.headers.get === 'function'
                     ? res.headers.get('X-Closing-Date-Override') : null;
-                // No password set and the company warns, as
-                // QuickBooks does: ask, and send the same change again marked
-                // as answered. Cancel keeps the refusal.
+                // No password set and the company warns (Settings → Closing
+                // Date → Without a password): ask, and send the same change
+                // again marked as answered. Cancel keeps the refusal.
                 if (override === 'confirm' && !closingPassword) {
                     const ok = await API.askClosingDateConfirm(message);
                     if (ok) { closingPassword = 'confirm'; continue; }

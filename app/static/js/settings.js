@@ -750,8 +750,8 @@ const SettingsPage = {
                         { name: 'Password (optional)', id: 'closing-date-password-help', text: [SettingsPage._secretNote(s.closing_date_password), `With a password set, a change dated on or before the closing date asks for it
                                 and goes through when it is right.`].filter(Boolean).join(' ') },
                         { name: 'Without a password', id: 'closing-date-no-password-help', text: `With no password set, a change dated on or before the
-                                closing date is refused, or asks &ldquo;Save the change anyway?&rdquo; (as QuickBooks does). Each change
-                                saved that way is listed in the Closing Date Exceptions report.` },
+                                closing date is refused, or asks &ldquo;Save the change anyway?&rdquo; and saves it when you say yes. Each change
+                                saved that way is listed in the Closing Date Exceptions report. An API token or AI assistant can never say yes.` },
                     ])}</div>
                     <div class="form-grid">
                         <div class="form-group"><label for="closing-date">Closing Date</label>

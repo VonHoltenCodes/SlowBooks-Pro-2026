@@ -327,6 +327,10 @@ for you to tick the ones to accept and leave the rest:
   how many are dated on or before the closing date and which dates. They
   are left out and the rest imports; to bring them in, move the closing
   date (Settings > Company > Closing Date) and import the file again.
+  An import leaves them out whatever the closing date is set to do
+  without a password: the warning that lets a person save a change in a
+  closed period (Without a password > Warn, then let it be saved) applies
+  to one change made on a form, not to an import.
 
 Each list has Select all and Select none, and is one stop for Tab however
 long: the arrow keys move from row to row (in the accounts, Tab goes on to
