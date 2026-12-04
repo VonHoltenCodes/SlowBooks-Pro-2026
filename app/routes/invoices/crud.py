@@ -1,3 +1,4 @@
+import uuid
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -267,6 +268,7 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
             job_id=data.job_id,
             tax_exempt=exempt,
             is_pledge=data.is_pledge,
+            no_online_payment=data.no_online_payment,
             fair_value_amount=data.fair_value_amount,
             fair_value_description=data.fair_value_description,
             **cust_fields,
@@ -649,10 +651,17 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
     # An explicit pick of a list entry is set through picked_term_id below,
     # not straight onto the column, so a bad one is refused (#664).
     pick = update_data.pop("payment_term_id", None)
+    kept_off_online = invoice.no_online_payment
     for key, val in update_data.items():
         if key == "is_pledge" and val is None:
             continue
         setattr(invoice, key, val)
+    # Kept off online payment (#1295): the pay token goes with the save
+    # (models.invoices._no_pay_token), so a link already sent stops
+    # working. Put back on, the invoice gets a new link, as a new invoice
+    # does; the old one is not brought back.
+    if kept_off_online and not invoice.no_online_payment:
+        invoice.payment_token = str(uuid.uuid4())
     # Terms the person changed tie the invoice to the entry they name now
     # (#664); the same terms sent back (the form always sends them) leave
     # it as it was saved, tied or not.

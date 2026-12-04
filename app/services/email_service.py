@@ -789,6 +789,10 @@ def invoice_email_context(invoice, company_settings: dict, pay_url: str = None) 
     from app.services.terminology import terms_for
 
     terms = terms_for(company_settings)
+    # An invoice kept off online payment (#1295) is sent with no pay link,
+    # whatever the caller built: checked here, where preview and send meet.
+    if getattr(invoice, "no_online_payment", False):
+        pay_url = None
     return {
         "invoice": invoice,
         "inv": invoice,  # the file template's name for it

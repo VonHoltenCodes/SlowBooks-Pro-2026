@@ -106,6 +106,7 @@ const RecurringPage = {
                     <div class="form-group"><label>Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${+((rec.tax_rate || 0) * 100).toFixed(4)}" oninput="RecurringPage.recalc()"></div>
                     ${classGroup}
+                    <div class="form-group"><label>Online payment</label><label style="font-weight:normal;"><input type="checkbox" name="no_online_payment" title="Each ${T('invoice')} it makes is paid some other way: no pay link, and no Pay Online in its emails." ${rec.no_online_payment ? 'checked' : ''}> No online payment (no pay link)</label></div>
                     ${id ? `<div class="form-group"><label style="font-weight:normal"><input type="checkbox" name="is_active" ${rec.is_active !== false ? 'checked' : ''}> Active</label></div>` : ''}
                 </div>
                 <h3 style="margin:12px 0 8px;font-size:14px;">Line Items</h3>
@@ -205,6 +206,7 @@ const RecurringPage = {
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
             class_id: classIdFromForm(form),
+            no_online_payment: form.no_online_payment ? form.no_online_payment.checked : false,
             lines,
         };
         // Active pauses a schedule that has made invoices (it cannot be deleted);

@@ -13,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     Text,
     ForeignKey,
+    false,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -44,6 +45,11 @@ class RecurringInvoice(Base):
     class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
     # Job-costing dimension (QB "Customer:Job"); NULL = no job
     job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
+    # Each invoice it makes is kept off online payment (#1295): no pay
+    # token, no pay link.
+    no_online_payment = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(

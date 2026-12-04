@@ -673,6 +673,8 @@ def _post_installment(
             job_id=job_id,
             recurring_invoice_id=rec.id,
             is_pledge=nonprofit,
+            # the schedule's no online payment (#1295): no pay token
+            no_online_payment=bool(rec.no_online_payment),
         )
         nested = db.begin_nested()
         db.add(candidate)

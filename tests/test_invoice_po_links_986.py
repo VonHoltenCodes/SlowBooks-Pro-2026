@@ -329,8 +329,8 @@ def test_the_migration_adds_the_column_and_walks_back(tmp_path):
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision(REVISION).down_revision == BELOW
     assert script.get_heads() == [
-        "c1128e5a7d0f"
-    ]  # the estimate void (#1128) is the head
+        "c1295b4d6e8a"
+    ]  # no online payment (#1295) is the head
     command.upgrade(cfg, BELOW)  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute("INSERT INTO vendors (id, name, is_active) VALUES (1, 'V', 1)")
