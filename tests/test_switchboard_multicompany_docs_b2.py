@@ -28,10 +28,10 @@ def _read(name):
 
 
 def _unreleased():
-    # The newest section: "Unreleased" while it is open, else the release
-    # section the release commit wrote in its place.
+    # The section these changes shipped in: v2.32.0 (an Unreleased
+    # section opened above it later holds the next release's changes).
     log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    start = log.index("\n### ") + 1
+    start = log.index("\n### v2.32.0 ") + 1
     return _flat(log[start : log.index("\n### ", start + 1)])
 
 
