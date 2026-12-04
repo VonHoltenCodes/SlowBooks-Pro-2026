@@ -164,6 +164,8 @@ Filters: `currency`, `rate`, `qty`, `tax_percent`, `fdate`, `desc`, `own_width`,
 | `retainage_lines` | What a line-less pay-application invoice bills, in place of its lines (each with `description` and `amount`) |
 | `discount_line` | The early-payment discount offer, or none |
 | `discount_taken` | The discount already taken (`amount`, `number`), or none |
+| `line_discount` | The discount lines (negative lines) as a positive amount, `0` when there are none. The built-in totals print Subtotal as `inv.subtotal + line_discount` and a Discount row of `-line_discount`, so Subtotal - Discount + Tax = Total |
+| `early_discount` | The early-payment discount taken as a positive amount (never more than `inv.amount_paid`), `0` when none or on a sales receipt or pledge. `inv.amount_paid` counts it, so the built-in totals print it on its own row and Paid as `inv.amount_paid - early_discount` |
 
 ### `statement_pdf.html`
 

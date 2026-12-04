@@ -77,6 +77,7 @@
     .totals td.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .totals .label { font-weight: 700; color: #4a4a6a; white-space: nowrap; }
     .totals .grand { font-size: 12pt; font-weight: 700; color: #003366; border-top: 2px solid #003366; padding-top: 4px; }
+    .totals .grand.total { font-size: 14pt; } /* the Total, the larger figure at the right (#1009) */
     .totals td.tax-exempt { padding-top: 6px; font-size: 8.5pt; font-style: italic; color: #333; text-align: right; }
     .notes { clear: both; break-before: avoid; page-break-before: avoid; margin-top: 16px; padding-top: 12px; border-top: 1px solid #ccc; font-size: 9pt; color: #666; }
     .footer { clear: both; margin-top: 12px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 8px 0; }
@@ -225,11 +226,18 @@
         <table>
             {# A line-less invoice's $0.00 subtotal and total would lead the block; its retainage lines carry it (#751). #}
             {% if not (lineless and not inv.total and not inv.tax_amount) %}
+            {# Discount lines (#1009): Subtotal is the amount before them, the
+               Discount row takes them off, so Subtotal - Discount + Tax = Total. #}
+            {% if line_discount %}
+            <tr><td class="label">Subtotal</td><td class="r">{{ (inv.subtotal + line_discount) | currency(cur) }}</td></tr>
+            <tr><td class="label">Discount</td><td class="r">-{{ line_discount | currency(cur) }}</td></tr>
+            {% else %}
             <tr><td class="label">Subtotal</td><td class="r">{{ inv.subtotal | currency(cur) }}</td></tr>
+            {% endif %}
             {% if inv.tax_amount and inv.tax_amount != 0 %}
             <tr><td class="label">Tax ({{ inv.tax_rate | tax_percent }}%)</td><td class="r">{{ inv.tax_amount | currency(cur) }}</td></tr>
             {% endif %}
-            <tr><td class="label grand">{% if kind == 'DonationReceipt' %}Contribution{% elif kind == 'Pledge' %}Pledge Amount{% else %}Total{% endif %}</td><td class="r grand">{{ inv.total | currency(cur) }}</td></tr>
+            <tr><td class="label grand total">{% if kind == 'DonationReceipt' %}Contribution{% elif kind == 'Pledge' %}Pledge Amount{% else %}Total{% endif %}</td><td class="r grand total">{{ inv.total | currency(cur) }}</td></tr>
             {% endif %}
             {# Construction progress billing (#555): retainage held / released and the current payment due.
                A line-less invoice already shows them as its lines (#751, #815). A lower percent
@@ -252,7 +260,14 @@
             {# Paid at the time of sale — no balance line on a receipt. #}
             <tr><td class="label">{% if nonprofit %}Received{% else %}Paid{% endif %}</td><td class="r">{{ inv.amount_paid | currency(cur) }}</td></tr>
             {% elif inv.amount_paid and inv.amount_paid != 0 %}
-            <tr><td class="label">{% if nonprofit %}Received{% else %}Paid{% endif %}</td><td class="r">{{ inv.amount_paid | currency(cur) }}</td></tr>
+            {# An early-payment discount taken (#1009) is its own row, not part of
+               Paid: Total - Early-payment discount - Paid = Balance Due. #}
+            {% if early_discount %}
+            <tr><td class="label">Early-payment discount</td><td class="r">-{{ early_discount | currency(cur) }}</td></tr>
+            {% endif %}
+            {% if inv.amount_paid - early_discount != 0 %}
+            <tr><td class="label">{% if nonprofit %}Received{% else %}Paid{% endif %}</td><td class="r">{{ (inv.amount_paid - early_discount) | currency(cur) }}</td></tr>
+            {% endif %}
             <tr><td class="label grand">{% if kind == 'Pledge' %}Balance{% else %}Balance Due{% endif %}</td><td class="r grand">{{ inv.balance_due | currency(cur) }}</td></tr>
             {% endif %}
             {% set exempt_note = tax_exempt_line(inv) %}{% if exempt_note %}
