@@ -1304,6 +1304,8 @@ const SettingsPage = {
                         { name: 'Print a test check', id: 'settings-check-test-help', text: 'Prints a sample check with placeholder values on plain paper. Hold it against your check stock to see how far to nudge the values left/right (horizontal) or up/down (vertical); a positive nudge moves them right and down. The test print uses the stock, check position, nudges, field layout, the amount\'s dollar sign and asterisks and the blank-stock choices as set here, saved or not; on blank stock it prints sample bank details, never a saved account\'s.' },
                         { name: 'Deposit slip stock', id: 'settings-deposit-slip-stock-help', text: 'Pre-printed slips already carry the bank\'s labels, boxes and MICR line. Choose them to have Print on a deposit lay only the figures (the date, the account, the cash, each check\'s number and amount, the checks subtotal and the total) where the layout below puts them, with no labels, no MICR line and no routing or account numbers. Checks past the slip\'s lines continue on another page at the same lines, for the back of the slip or a second one. Plain paper prints the deposit slip as it always has.' },
                         { name: 'Deposit slip layout', id: 'settings-deposit-slip-fields-help', text: 'Where each figure prints on your bank\'s slip, in inches from the slip\'s top-left corner as it feeds into the printer (0 to 11). Left is where a date, the account or a check number starts and where an amount ends, so the cents line up; top is the top of the figure. Amounts print without a dollar sign. Measure your slip with a ruler, then print a test slip and hold it against one. The check number and amount rows place the first check line; the rest follow at the spacing below. Clear Print to leave a figure off.' },
+                        { name: 'Office copy', id: 'settings-deposit-slip-office-help', text: 'For a slip with an office copy on the same sheet: Print an office copy prints every figure a second time, the copy moved right by the left/right offset and down by the up/down offset (inches, -11 to 11; 3.5 is one generic slip\'s height below), so the copy lands in the office copy\'s boxes. Off, the default, each figure prints once. The nudges move both copies.' },
+                        { name: 'Layout file', id: 'settings-deposit-slip-file-help', text: 'Save layout to a file saves the layout, the office copy and the nudges as they stand here, saved or not, as a small file to keep or to use in another company. Load a layout file reads one back into the boxes above; it is checked the way Save Settings checks the boxes, and a file that is not a layout file, is larger than 16 KB or holds a value out of bounds is refused with the reason. A loaded layout takes effect when you save the settings, so print a test slip first.' },
                         { name: 'Print a test slip', id: 'settings-deposit-slip-test-help', text: 'Prints a sample deposit (two checks and some cash, made-up figures) laid out for pre-printed slips, using the layout and nudges as set here, saved or not. Print it on plain paper and hold it against a slip, or print it on a spare slip.' },
                     ])}</div>
                     <div class="form-grid">
@@ -4388,6 +4390,8 @@ const SettingsPage = {
     ],
     DEPOSIT_SLIP_SIZE: 10,
     DEPOSIT_SLIP_LINES: { count: 8, spacing: 0.25 },
+    // the office copy (#1010): off, and one generic slip's height below
+    DEPOSIT_SLIP_OFFICE: { show: false, x: 0, y: 3.5 },
 
     _depositSlipHtml(s) {
         s = s || {};
@@ -4412,6 +4416,8 @@ const SettingsPage = {
         }).join('');
         const lines = layout.check_lines || {};
         const L = SettingsPage.DEPOSIT_SLIP_LINES;
+        const office = layout.office_copy || {};
+        const O = SettingsPage.DEPOSIT_SLIP_OFFICE;
         const pre = s.deposit_slip_stock === 'preprinted';
         return `<div class="form-group full-width" id="settings-deposit-slip" role="group" aria-labelledby="settings-deposit-slip-h">
                             <h4 id="settings-deposit-slip-h" style="margin:12px 0 4px; font-size:12px;">Deposit slips</h4>
@@ -4443,8 +4449,24 @@ const SettingsPage = {
                                             <input type="number" id="deposit-slip-lines-spacing" data-slip-lines="spacing" data-default="${L.spacing}" data-admin min="0.1" max="1" step="0.01" style="width:60px;"
                                                 value="${num(lines.spacing, L.spacing)}" oninput="SettingsPage.syncDepositSlipLayout()"></label>
                                     </div>
+                                    <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:6px; font-size:11px;">
+                                        <label for="deposit-slip-office-show" style="font-weight:normal;"><input type="checkbox" id="deposit-slip-office-show" data-slip-office="show" data-admin style="width:auto; margin:0 4px 0 0;"
+                                            aria-describedby="settings-deposit-slip-office-help" ${office.show === true ? 'checked' : ''} onchange="SettingsPage.syncDepositSlipLayout()">Print an office copy</label>
+                                        <label for="deposit-slip-office-x" style="font-weight:normal;">Office copy left/right offset (in)
+                                            <input type="number" id="deposit-slip-office-x" data-slip-office="x" data-default="${O.x}" data-admin min="-11" max="11" step="0.01" style="width:70px;"
+                                                aria-describedby="settings-deposit-slip-office-help" value="${num(office.x, O.x)}" oninput="SettingsPage.syncDepositSlipLayout()"></label>
+                                        <label for="deposit-slip-office-y" style="font-weight:normal;">Office copy up/down offset (in)
+                                            <input type="number" id="deposit-slip-office-y" data-slip-office="y" data-default="${O.y}" data-admin min="-11" max="11" step="0.01" style="width:70px;"
+                                                aria-describedby="settings-deposit-slip-office-help" value="${num(office.y, O.y)}" oninput="SettingsPage.syncDepositSlipLayout()"></label>
+                                    </div>
                                     <div style="margin-top:6px;" data-write>
                                         <button type="button" class="btn btn-sm btn-secondary" data-admin data-write onclick="SettingsPage.resetDepositSlipLayout()">Reset deposit slip layout to defaults</button>
+                                    </div>
+                                    <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:6px; font-size:11px;">
+                                        <button type="button" class="btn btn-sm btn-secondary" aria-describedby="settings-deposit-slip-file-help" onclick="SettingsPage.saveDepositSlipLayoutFile()">Save layout to a file</button>
+                                        <label for="deposit-slip-layout-load" style="font-weight:normal;">Load a layout file
+                                            <input type="file" id="deposit-slip-layout-load" accept=".json,application/json" data-admin aria-describedby="settings-deposit-slip-file-help"
+                                                onchange="SettingsPage.loadDepositSlipLayoutFile(this)"></label>
                                     </div>
                                 </div>
                                 <div class="form-group full-width">
@@ -4480,6 +4502,15 @@ const SettingsPage = {
         document.querySelectorAll('#settings-deposit-slip-fields [data-slip-lines]').forEach(el => {
             take('check_lines', el.getAttribute('data-slip-lines'), el);
         });
+        // the office copy (#1010): off by default, so a tick is what is kept
+        document.querySelectorAll('#settings-deposit-slip-fields [data-slip-office]').forEach(el => {
+            const attr = el.getAttribute('data-slip-office');
+            if (attr === 'show') {
+                if (el.checked) (layout.office_copy = layout.office_copy || {}).show = true;
+            } else {
+                take('office_copy', attr, el);
+            }
+        });
         hidden.value = SettingsPage._checkLayoutJson(layout);
     },
 
@@ -4488,6 +4519,10 @@ const SettingsPage = {
     resetDepositSlipLayout() {
         document.querySelectorAll('#settings-deposit-slip-fields [data-slip-field], #settings-deposit-slip-fields [data-slip-lines]').forEach(el => {
             if (el.getAttribute('data-attr') === 'show') el.checked = true;
+            else el.value = el.getAttribute('data-default');
+        });
+        document.querySelectorAll('#settings-deposit-slip-fields [data-slip-office]').forEach(el => {
+            if (el.getAttribute('data-slip-office') === 'show') el.checked = false;
             else el.value = el.getAttribute('data-default');
         });
         SettingsPage.syncDepositSlipLayout();
@@ -4505,6 +4540,64 @@ const SettingsPage = {
         }
         const qs = params.toString();
         window.open('/api/deposits/test-slip' + (qs ? `?${qs}` : ''), '_blank');
+    },
+
+    // The layout, the office copy and the nudges as they stand in the form,
+    // saved or not, as a file (#1010). Asked for inline with the desktop
+    // header: the desktop app's web view takes an "attachment" answer to a
+    // page's own fetch() for a download and never hands it back.
+    async saveDepositSlipLayoutFile() {
+        const form = document.getElementById('settings-form');
+        const params = new URLSearchParams();
+        for (const name of ['deposit_slip_layout', 'deposit_slip_nudge_x_in', 'deposit_slip_nudge_y_in']) {
+            const el = form && form.querySelector(`[name="${name}"]`);
+            if (el) params.set(name, el.value);
+        }
+        const qs = params.toString();
+        const name = 'Deposit slip layout.json';
+        try {
+            const res = await fetch('/api/settings/deposit-slip-layout-file' + (qs ? `?${qs}` : ''), { headers: { 'X-Slowbooks-Desktop': '1' } });
+            if (!res.ok) throw new Error(await API.responseError(res, 'The layout file could not be made'));
+            const blob = await res.blob();
+            const desktop = window.SlowbooksDesktop;
+            if (desktop && await desktop.saveFile(blob, name)) return;
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = name;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+            toast(`Saved ${name}`);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // Reads a layout file back into the form (#1010): the server checks it
+    // the way Save Settings would and answers the values to fill in. Nothing
+    // is saved until Save Settings.
+    async loadDepositSlipLayoutFile(input) {
+        const file = input && input.files && input.files[0];
+        if (!file) return;
+        const formData = new FormData();
+        formData.append('file', file);
+        try {
+            const resp = await fetch('/api/settings/deposit-slip-layout-file', { method: 'POST', body: formData });
+            if (!resp.ok) throw new Error(await API.responseError(resp, 'The layout file could not be loaded'));
+            const loaded = await resp.json();
+            const stock = document.getElementById('settings-deposit-slip-stock');
+            const block = document.getElementById('settings-deposit-slip');
+            if (block) {
+                block.outerHTML = SettingsPage._depositSlipHtml({
+                    deposit_slip_stock: stock ? stock.value : 'plain',
+                    deposit_slip_layout: loaded.deposit_slip_layout,
+                    deposit_slip_nudge_x_in: loaded.deposit_slip_nudge_x_in,
+                    deposit_slip_nudge_y_in: loaded.deposit_slip_nudge_y_in,
+                });
+            }
+            SettingsPage._updateDirty();
+            toast('Layout loaded. Print a test slip, then Save Settings to keep it.');
+        } catch (err) {
+            if (input) input.value = '';
+            toast(err.message, 'error');
+        }
     },
 
     // ----- a bank account's details for blank check stock (#739) --------

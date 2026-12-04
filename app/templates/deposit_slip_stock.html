@@ -13,6 +13,9 @@
     .slip-page { position: relative; width: 100%; height: {{ '11.6in' if paper_size == 'a4' else '10.9in' }}; overflow: hidden; page-break-after: always; }
     .slip-page:last-child { page-break-after: auto; }
     .slip-field { position: absolute; line-height: 1; white-space: nowrap; }
+    /* the office copy (#1010): the same figures again, the whole set moved
+       by the copy's offset; what runs past the sheet is cut at its edge */
+    .slip-office-copy { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
     .slip-amount { width: {{ amount_width }}in; text-align: right; font-variant-numeric: tabular-nums; }
     /* a check number or an account name is one line in the room the slip
        gives it: a longer one is cut there, and never runs over a figure
@@ -24,11 +27,19 @@
 </style>
 </head>
 <body>
-{% for page in pages %}
-    <div class="slip-page">
+{% macro figures(page) %}
     {% for f in page %}
         <div class="slip-field slip-{{ f.field }}{% if f.amount %} slip-amount{% endif %}" data-field="{{ f.field }}" style="left: {{ '%g' % f.left }}in; top: {{ '%g' % f.top }}in; font-size: {{ '%g' % f.size }}pt;">{{ f.text }}</div>
     {% endfor %}
+{% endmacro %}
+{% for page in pages %}
+    <div class="slip-page">
+    {{ figures(page) }}
+    {% if office_copy %}
+        <div class="slip-office-copy" style="left: {{ '%g' % office_copy.left }}in; top: {{ '%g' % office_copy.top }}in;">
+        {{ figures(page) }}
+        </div>
+    {% endif %}
     </div>
 {% endfor %}
 </body>
