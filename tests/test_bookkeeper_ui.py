@@ -136,6 +136,10 @@ SETTINGS_KEPT = {
     "Check Printing › Print a test slip": [
         ("GET", "/api/deposits/test-slip", None, 200)
     ],
+    # and the layout as a file to keep (#1010): a read, like the test slip
+    "Check Printing › Save layout to a file": [
+        ("GET", "/api/settings/deposit-slip-layout-file", None, 200)
+    ],
     "Equipment › Add Equipment": [
         ("POST", "/api/equipment", {"name": "Mini excavator", "hourly_rate": 95}, 201)
     ],
@@ -233,6 +237,13 @@ SETTINGS_TAKEN = {
     ),
     "Company Logo › #logo-upload": ("POST", "/api/uploads/logo", UPLOAD),
     "Company Logo › Remove logo": ("DELETE", "/api/uploads/logo", None),
+    # loading a deposit slip layout file (#1010) fills the administrator's
+    # settings form, so the server reads one for an administrator only
+    "Check Printing › #deposit-slip-layout-load": (
+        "POST",
+        "/api/settings/deposit-slip-layout-file",
+        UPLOAD,
+    ),
     # a bank account's details for blank check stock (#739) sit under
     # /api/settings: an administrator's, like the rest of check printing's setup
     "Check Printing › Save bank account details": (
@@ -386,6 +397,13 @@ SETTINGS_TAKEN_PARTS = {
     "Check Printing › #deposit-slip-lines-spacing": (
         "Check Printing › Reset deposit slip layout to defaults"
     ),
+    # the office copy (#1010), part of the same layout
+    **{
+        f"Check Printing › #deposit-slip-office-{attr}": (
+            "Check Printing › Reset deposit slip layout to defaults"
+        )
+        for attr in ("show", "x", "y")
+    },
     "AI Insights › #ai-settings-provider": "AI Insights › Save AI settings",
     "AI Insights › #ai-settings-model-select": "AI Insights › Save AI settings",
     "AI Insights › #ai-settings-key": "AI Insights › Save AI settings",
