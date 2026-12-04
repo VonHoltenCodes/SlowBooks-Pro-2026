@@ -1447,6 +1447,7 @@ const SettingsPage = {
                         A token whose name starts with "AI assistant" stops working
                         when the administrator who made it is no longer one here.` },
                     ])}</div>
+                    <p id="api-token-company" style="font-size:11px; color:var(--text-muted); margin:0 0 10px;">A token works in this company only.</p>
                     <div id="api-token-reveal" style="display:none; margin-bottom:12px; padding:10px; border:1px solid var(--qb-gold); border-radius:4px; background:rgba(224,158,36,0.08); font-size:12px;">
                         <strong>Copy this token now — it will never be shown again:</strong>
                         <div style="display:flex; align-items:center; gap:8px; margin-top:6px;">
@@ -2077,6 +2078,7 @@ const SettingsPage = {
         try {
             const status = await API.get('/auth/status');
             if (!status.user || status.user.role !== 'admin') return;
+            SettingsPage._showTokenCompany(status);
             const tokens = await API.get('/tokens');
             if (!tokens.length) {
                 $('#api-token-list').innerHTML =
@@ -2105,6 +2107,26 @@ const SettingsPage = {
                 <tbody>${rows}</tbody></table></div>`;
             SettingsPage._showSection(section, true);
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
+    },
+
+    // A token belongs to the company it was made in (#1296): the section says
+    // so, and on a server that serves several companies (/api/auth/status
+    // lists them only then) gives the exact company header a program sends
+    // for this one. The desktop app, a one-company server and PostgreSQL
+    // (no file) get the sentence alone: there the header is not honored.
+    async _showTokenCompany(status) {
+        const el = $('#api-token-company');
+        if (!el) return;
+        let file = '';
+        if (status && Array.isArray(status.companies) && status.companies.length > 1) {
+            try {
+                const me = await API.get('/whoami');
+                file = String((me && me.company_file) || '');
+            } catch (e) { /* the sentence alone */ }
+        }
+        el.innerHTML = file
+            ? `A token works in this company only. When this server keeps more than one company, a program names this company on every request with the header <code>X-SlowBooks-Company: ${escapeHtml(file)}</code>; a token sent without it, or with another company's file, is refused.`
+            : 'A token works in this company only.';
     },
 
     // Payroll and imports are a bookkeeper token's only (#755): the boxes
