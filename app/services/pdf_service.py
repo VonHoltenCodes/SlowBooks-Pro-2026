@@ -1261,6 +1261,49 @@ def _render(template_name: str, company_settings: dict, **context) -> str:
     )
 
 
+def invoice_totals_discounts(invoice, taken=None, db=None) -> dict:
+    """The discounts the printed invoice's totals show on rows of their own
+    (#1009), so Subtotal - Discount + Tax = Total and Total - Early-payment
+    discount - Paid = Balance Due, to the cent:
+
+    - ``line_discount``: the discount lines (a negative line on an item
+      that takes a negative price: one marked Discount or concession, or the
+      item a QuickBooks Online discount came in on), as a positive amount; 0
+      when there are none. inv.subtotal already has them taken off, so the
+      printed Subtotal is inv.subtotal + line_discount. Any other negative
+      line (an accepted deduct alternate carried over from an estimate, a
+      pay application's deduct or deductive change order) is a smaller
+      scope, not a discount, and stays netted in the Subtotal.
+    - ``early_discount``: the early-payment discount taken (#664), which a
+      credit applied to the invoice counts in amount_paid; never more than
+      amount_paid, and 0 on a sales receipt or a pledge, or with none."""
+    from decimal import Decimal
+
+    from app.services.discount_items import negative_price_item_ids
+
+    zero = Decimal("0")
+    discount_items = negative_price_item_ids(db) if db is not None else set()
+    line_discount = sum(
+        (
+            -Decimal(str(line.amount))
+            for line in (invoice.lines or [])
+            if line.amount is not None
+            and Decimal(str(line.amount)) < 0
+            and line.item_id in discount_items
+        ),
+        zero,
+    )
+    early = zero
+    if (
+        taken
+        and not getattr(invoice, "is_sales_receipt", False)
+        and not getattr(invoice, "is_pledge", False)
+    ):
+        paid = Decimal(str(invoice.amount_paid or 0))
+        early = max(zero, min(Decimal(str(taken.get("amount") or 0)), paid))
+    return {"line_discount": line_discount, "early_discount": early}
+
+
 def render_invoice_html(invoice, company_settings: dict) -> str:
     """Use the same invoice face and logo preference for PDF and Print."""
     from sqlalchemy.orm import object_session
@@ -1278,6 +1321,7 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
 
     _db = object_session(invoice)
     number = pay_application_number(_db, invoice)
+    taken = document_discount_taken(_db, invoice) if _db is not None else None
     return _render(
         "invoice_pdf.html",
         company_settings,
@@ -1289,9 +1333,9 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
         retainage_lines=invoice_retainage_lines(invoice, number),
         discount_line=document_discount_line(invoice),
         # the discount already taken, shown in place of the offer (#664)
-        discount_taken=(
-            document_discount_taken(_db, invoice) if _db is not None else None
-        ),
+        discount_taken=taken,
+        # the totals block's Discount and Early-payment discount rows (#1009)
+        **invoice_totals_discounts(invoice, taken, _db),
         company_logo_data_uri=(
             _company_logo_data_uri(company_settings)
             if company_settings.get("invoice_show_logo", "true") != "false"
