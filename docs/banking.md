@@ -528,6 +528,29 @@ slip layout to defaults** puts every figure back. Save Settings saves the
 stock, the nudges and the layout, an administrator's change like the rest of
 the settings; anyone who prints deposits can print the test slip.
 
+**An office copy on the same sheet.** Some slips carry the office copy beside
+or below the bank's copy on the same sheet, with its own boxes. Tick **Print
+an office copy** (off by default) and every figure prints a second time, the
+whole set moved right by **Office copy left/right offset** and down by
+**Office copy up/down offset** (inches, −11 to 11, 0.01 steps; a negative
+offset moves it left or up). The defaults, 0 and 3.5, put the copy one
+generic slip's height below. The copy's figures are the same, at the same
+sizes and with the same figures left off; the nudges move both copies, and a
+deposit that runs onto more pages prints the office copy on each. Anything
+the offset pushes past the sheet's edge is cut there. Plain paper never
+prints an office copy.
+
+**The layout as a file.** **Save layout to a file** saves the layout, the
+office copy and the nudges as they stand in the form, saved or not, as
+`Deposit slip layout.json`, to keep, to set up another company with, or to
+put back after a reset; anyone who prints deposits can save one. **Load a
+layout file** (an administrator's) reads one back into the boxes, checked
+the way Save Settings checks them: a file larger than 16 KB, one that is not
+a layout file, one with a key the format does not have (or a key given
+twice), and one holding a value out of bounds are each refused with a
+sentence saying why, and nothing changes. A loaded layout takes effect when
+the settings are saved, so print a test slip first.
+
 **The format, for making your own.** Through the API the layout is the
 setting `deposit_slip_layout`: JSON keyed by figure (`date`, `account`,
 `cash`, `check_number`, `check_amount`, `checks_subtotal`, `total`), each
@@ -544,6 +567,10 @@ holding only what differs from the defaults above — `x` and `y` (inches),
 }
 ```
 
+`office_copy` (#1010) holds `show` (`true` prints the office copy; off by
+default), `x` and `y` (the copy's offset in inches, −11 to 11, defaults 0
+and 3.5): `{"office_copy": {"show": true, "y": 4}}`.
+
 `""` (the default) is the defaults. `PUT /api/settings` with
 `deposit_slip_stock` (`plain` | `preprinted`), `deposit_slip_layout` (the
 object or its JSON text), `deposit_slip_nudge_x_in` and
@@ -553,6 +580,30 @@ sentence naming the figure, and nothing is saved. `GET
 (each optional) answers the test slip, and a deposit's own
 `GET /api/deposits/{id}/pdf` and `/print-preview` print by the layout when
 the stock is pre-printed.
+
+The layout file is JSON with exactly these keys: `format` (always `"SlowBooks
+Pro deposit slip layout"`), `version` (`1`), `layout` (the setting's object:
+every figure written out, or only what differs from the defaults) and,
+optionally, `nudge_x_in` and `nudge_y_in` (left out, 0):
+
+```json
+{
+  "format": "SlowBooks Pro deposit slip layout",
+  "version": 1,
+  "layout": {"date": {"x": 1.25}, "office_copy": {"show": true, "y": 4}},
+  "nudge_x_in": 0.05,
+  "nudge_y_in": 0
+}
+```
+
+`GET /api/settings/deposit-slip-layout-file?deposit_slip_layout=&deposit_slip_nudge_x_in=&deposit_slip_nudge_y_in=`
+(each optional, checked as saving would; left out, the saved setting) answers
+the file. `POST /api/settings/deposit-slip-layout-file` with the file as
+`file` (multipart) answers `deposit_slip_layout`, `deposit_slip_nudge_x_in`
+and `deposit_slip_nudge_y_in` as `PUT /api/settings` would store them, and
+stores nothing; a file it will not read is a 422 whose `detail` starts "This
+file was not loaded:" and says why. Loading is an administrator's, as the
+settings are.
 
 ## Transfers
 
