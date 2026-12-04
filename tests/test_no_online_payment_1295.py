@@ -308,3 +308,134 @@ def test_the_migration_adds_the_column_false_everywhere(tmp_path):
     with sqlite3.connect(db) as conn:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(invoices)")}
         assert "no_online_payment" not in cols
+
+
+def test_a_pay_applications_invoice_can_be_switched(
+    client, unauthed_client, db_session, seed_accounts, seed_customer
+):
+    """A pay application's invoice edits only its notes (#576), and No online
+    payment, which posts nothing; its amounts are still refused."""
+    from tests.test_pay_applications import _approved_30k
+
+    _job, _sov, app = _approved_30k(client, seed_customer.id)
+    inv_id = app["invoice_id"]
+    token = _token(db_session, inv_id)
+    assert token
+    r = client.put(f"/api/invoices/{inv_id}", json={"no_online_payment": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["no_online_payment"] is True
+    assert _token(db_session, inv_id) is None
+    assert unauthed_client.get(f"/pay/{token}").status_code == 404
+    # the form's save on such an invoice sends the notes with the switch
+    r = client.put(
+        f"/api/invoices/{inv_id}",
+        json={"notes": "Paid by check", "no_online_payment": True},
+    )
+    assert r.status_code == 200, r.text
+    r = client.put(
+        f"/api/invoices/{inv_id}", json={"no_online_payment": True, "tax_rate": 0.07}
+    )
+    assert r.status_code == 409, r.text
+    assert float(client.get(f"/api/invoices/{inv_id}").json()["total"]) == 30000.0
+
+
+def test_the_pay_app_form_leaves_the_switch_open():
+    """The form of a pay application's invoice leaves the box open and its
+    notes-only save sends it."""
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "app/static/js/invoices.js").read_text()
+    assert "el.name !== 'no_online_payment'" in js
+    assert "no_online_payment: form.no_online_payment" in js
+
+
+def _open_checkout(db_session, invoice_id, monkeypatch, status):
+    """The invoice's last checkout is at Stripe, and Stripe says ``status``
+    of it (a Stripe set up here, asked through poll_status)."""
+    from app.services.payments.base import PaymentResult
+    from app.services.payments.stripe import StripeProvider
+
+    inv = db_session.get(Invoice, invoice_id)
+    inv.checkout_provider = "stripe"
+    inv.checkout_external_id = "cs_1295_open"
+    inv.stripe_checkout_session_id = "cs_1295_open"
+    db_session.commit()
+    asked = []
+
+    def poll(self, external_id, settings):
+        asked.append(external_id)
+        if status == "unreachable":
+            raise ConnectionError("down")
+        return PaymentResult(status=status, external_id=external_id)
+
+    monkeypatch.setattr(StripeProvider, "is_configured", lambda self, s: True)
+    monkeypatch.setattr(StripeProvider, "poll_status", poll)
+    return asked
+
+
+@pytest.mark.parametrize("status", ["pending", "paid", "unreachable"])
+def test_an_open_checkout_holds_the_switch_back(
+    client,
+    unauthed_client,
+    db_session,
+    seed_accounts,
+    seed_customer,
+    monkeypatch,
+    status,
+):
+    inv = _invoice(client, seed_customer.id)
+    token = inv["payment_token"]
+    asked = _open_checkout(db_session, inv["id"], monkeypatch, status)
+    r = client.put(f"/api/invoices/{inv['id']}", json={"no_online_payment": True})
+    assert r.status_code == 409, r.text
+    assert "Stripe" in r.json()["detail"]
+    assert asked == ["cs_1295_open"]
+    # nothing changed: the link, and the return the checkout comes back to
+    assert _token(db_session, inv["id"]) == token
+    got = client.get(f"/api/invoices/{inv['id']}").json()
+    assert got["no_online_payment"] is False
+
+
+@pytest.mark.parametrize("status", ["cancelled", "unknown"])
+def test_an_expired_checkout_lets_it_go_on(
+    client, db_session, seed_accounts, seed_customer, monkeypatch, status
+):
+    inv = _invoice(client, seed_customer.id)
+    _open_checkout(db_session, inv["id"], monkeypatch, status)
+    r = client.put(f"/api/invoices/{inv['id']}", json={"no_online_payment": True})
+    assert r.status_code == 200, r.text
+    assert _token(db_session, inv["id"]) is None
+
+
+def test_a_checkout_already_recorded_is_not_asked_again(
+    client, db_session, seed_accounts, seed_customer, monkeypatch
+):
+    """A payment recorded under the checkout's id (the webhook's or a poll's)
+    settles it: the provider is not asked and the switch goes on."""
+    inv = _invoice(client, seed_customer.id)
+    asked = _open_checkout(db_session, inv["id"], monkeypatch, "pending")
+    r = client.post(
+        "/api/payments",
+        json={
+            "customer_id": seed_customer.id,
+            "date": "2026-11-10",
+            "amount": "100.00",
+            "method": "Stripe",
+            "reference": "cs_1295_open",
+            "allocations": [{"invoice_id": inv["id"], "amount": "100.00"}],
+        },
+    )
+    assert r.status_code == 201, r.text
+    r = client.put(f"/api/invoices/{inv['id']}", json={"no_online_payment": True})
+    assert r.status_code == 200, r.text
+    assert asked == []
+
+
+def test_an_ordinary_edit_never_asks_the_provider(
+    client, db_session, seed_accounts, seed_customer, monkeypatch
+):
+    inv = _invoice(client, seed_customer.id)
+    asked = _open_checkout(db_session, inv["id"], monkeypatch, "pending")
+    r = client.put(f"/api/invoices/{inv['id']}", json={"notes": "Called"})
+    assert r.status_code == 200, r.text
+    assert asked == []

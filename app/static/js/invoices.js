@@ -893,14 +893,15 @@ const InvoicesPage = {
         // Populate due_date for fresh invoices that don't already have one.
         if (!inv.due_date) InvoicesPage._recomputeDueDate();
         // A pay application's invoice is changed on the application, not here:
-        // only the notes are editable (the server refuses the rest, #576).
+        // only the notes and No online payment are editable (the server
+        // refuses the rest, #576, #1295).
         InvoicesPage._payAppInvoice = !!inv.pay_application_id;
         if (InvoicesPage._payAppInvoice) {
             $$('#invoice-form input, #invoice-form select, #invoice-form textarea, #invoice-form button[type="button"]').forEach(el => {
-                if (el.name !== 'notes' && !/Cancel/.test(el.textContent || '')) el.disabled = true;
+                if (el.name !== 'notes' && el.name !== 'no_online_payment' && !/Cancel/.test(el.textContent || '')) el.disabled = true;
             });
             $('#invoice-form .form-actions').insertAdjacentHTML('beforebegin',
-                '<div class="form-hint">This invoice comes from a payment application. Change the application to change the amounts; only the notes can be edited here.</div>');
+                '<div class="form-hint">This invoice comes from a payment application. Change the application to change the amounts; only the notes and No online payment can be edited here.</div>');
         }
     },
 
@@ -1065,8 +1066,12 @@ const InvoicesPage = {
         const form = e.target;
         if (id && InvoicesPage._payAppInvoice) {
             try {
-                // Notes only: nothing reposts, so no closed-period question here.
-                await API.put('/invoices/' + id, { notes: form.notes.value || null });
+                // Notes and No online payment only: nothing reposts, so no
+                // closed-period question here.
+                await API.put('/invoices/' + id, {
+                    notes: form.notes.value || null,
+                    no_online_payment: form.no_online_payment ? form.no_online_payment.checked : false,
+                });
                 toastPosted(Terms.text('Invoice updated'));
                 App.refresh();
             } catch (err) { toast(err.message, 'error'); }

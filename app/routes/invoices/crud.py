@@ -385,17 +385,25 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
     check_closing_date(db, invoice.date)
     words = terms_from_db(db)
     # A pay application's invoice carries the retainage leg (1150); an edit here
-    # would repost it without that leg, so only the notes change (#576).
+    # would repost it without that leg, so only the notes change (#576), and
+    # the No online payment switch (#1295), which posts nothing.
     if invoice.pay_application_id is not None:
-        other = set(data.model_fields_set) - {"notes"}
+        other = set(data.model_fields_set) - {"notes", "no_online_payment"}
         if other:
             raise HTTPException(
                 status_code=409,
                 detail=(
                     "This invoice comes from a payment application; change the "
-                    "application instead. Only the notes can be edited here."
+                    "application instead. Only the notes and No online payment "
+                    "can be edited here."
                 ),
             )
+    # Turning No online payment on ends the pay token; a checkout opened
+    # from it that could still take the money holds the switch back (#1295).
+    if data.no_online_payment and not invoice.no_online_payment:
+        from app.services.payments import refuse_open_checkout
+
+        refuse_open_checkout(db, invoice)
 
     # An open invoice carried over from QuickBooks Online onto 1100 has no
     # posting of its own: its balance is the history's. An edit of its lines
