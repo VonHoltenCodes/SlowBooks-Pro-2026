@@ -92,7 +92,8 @@ def _as_value(text: str):
         return None
     try:
         return ast.literal_eval(text)
-    except (ValueError, SyntaxError, MemoryError, RecursionError):
+    except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+        # TypeError: a set or dict key that cannot be hashed, as "{{}}".
         return None
 
 
