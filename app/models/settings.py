@@ -124,6 +124,9 @@ DEFAULT_SETTINGS = {
     # Feature 10: Closing Date Enforcement
     "closing_date": "",
     "closing_date_password": "",
+    # with no closing-date password, a change in the closed period is
+    # refused ("refuse") or warned about and saved ("warn", as QuickBooks)
+    "closing_date_no_password": "refuse",
     # Feature 8: SMTP Email
     "smtp_host": "",
     "smtp_port": "587",

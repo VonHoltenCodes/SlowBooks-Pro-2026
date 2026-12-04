@@ -7,7 +7,8 @@
 //   "call": ["POST", "/invoices", {...body}],
 //   "responses": [{"status": 403, "body": {...}, "headers": {...}}, ...],
 //   "answers": ["pw", null],  // what the closing-date prompt returns, in turn
-//   "auth": true              // what SlowbooksAuth.promptAuth() resolves to
+//   "auth": true,             // what SlowbooksAuth.promptAuth() resolves to
+//   "confirms": [true]        // window.confirm's answers (the closed-period warning)
 // }
 // A call still unsettled after a moment is reported as {"pending": true}.
 const fs = require('fs'), vm = require('vm');
@@ -43,6 +44,9 @@ const ctx = {
     return makeResponse(r);
   },
 };
+const confirmAnswers = (scenario.confirms || []).slice();
+const confirms = [];
+ctx.window.confirm = (message) => { confirms.push(message); return confirmAnswers.length ? !!confirmAnswers.shift() : false; };
 let authPrompts = 0;
 if ('auth' in scenario) {
   ctx.window.SlowbooksAuth = { promptAuth: async () => { authPrompts++; return scenario.auth; } };
@@ -69,5 +73,6 @@ ctx.API.askClosingDatePassword = async (message, wrong) => {
     out.error = { message: e.message, status: e.status === undefined ? null : e.status };
   }
   if ('auth' in scenario) out.auth_prompts = authPrompts;
+  if ('confirms' in scenario) out.confirms = confirms;
   console.log(JSON.stringify(out));
 })();

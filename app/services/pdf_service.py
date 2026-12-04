@@ -1479,7 +1479,7 @@ def deposit_slip_text_room(company_settings: dict) -> dict:
     slip."""
     from app.services.settings_service import (
         DEPOSIT_SLIP_AMOUNTS,
-        DEPOSIT_SLIP_DEFAULTS,
+        DEPOSIT_SLIP_FIELDS,
         deposit_slip_layout,
     )
 
@@ -1487,8 +1487,8 @@ def deposit_slip_text_room(company_settings: dict) -> dict:
     sheet = _SLIP_SHEET_IN[paper_size_of(company_settings)]
     figures = [float(layout[f]["x"]) for f in DEPOSIT_SLIP_AMOUNTS]
     room = {}
-    for field in DEPOSIT_SLIP_DEFAULTS:
-        if field in DEPOSIT_SLIP_AMOUNTS or "x" not in layout[field]:
+    for field in DEPOSIT_SLIP_FIELDS:
+        if field in DEPOSIT_SLIP_AMOUNTS:
             continue
         x = float(layout[field]["x"])
         right = [f - _SLIP_FIGURE_ROOM_IN for f in figures if f > x]
@@ -1497,13 +1497,31 @@ def deposit_slip_text_room(company_settings: dict) -> dict:
     return room
 
 
+def deposit_slip_office_copy(company_settings: dict) -> dict | None:
+    """Where the office copy of a pre-printed slip's figures goes (#1010):
+    {"left", "top"}, inches right of and below the slip's own figures, or
+    None when the layout leaves it off (the default). Every page prints
+    its figures again at that offset, the same figures at the same sizes;
+    a copy that runs past the sheet's edge is cut there."""
+    from app.services.settings_service import deposit_slip_layout
+
+    copy = deposit_slip_layout(company_settings.get("deposit_slip_layout"))[
+        "office_copy"
+    ]
+    if not copy.get("show"):
+        return None
+    return {"left": float(copy["x"]), "top": float(copy["y"])}
+
+
 def render_deposit_slip_stock_html(deposit: dict, company_settings: dict) -> str:
     """The deposit on the bank's pre-printed slip (#798): the figures alone,
     each at its place on the slip (deposit_slip_pages), with no labels, no
     logo, no MICR line and no routing or account digits, which the slip
-    already carries."""
+    already carries; and, when the layout turns it on, the same figures again
+    at the office copy's offset (#1010)."""
     return _jinja_env.get_template("deposit_slip_stock.html").render(
         pages=deposit_slip_pages(deposit, company_settings),
+        office_copy=deposit_slip_office_copy(company_settings),
         text_room=deposit_slip_text_room(company_settings),
         paper_size=paper_size_of(company_settings),
         amount_width=_SLIP_AMOUNT_WIDTH_IN,

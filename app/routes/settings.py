@@ -11,7 +11,7 @@ import hashlib
 import json
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -87,6 +87,7 @@ ENUM_SETTINGS = {
         {"", "disregarded", "partnership", "s_corp", "c_corp"}
     ),
     "ask_password_on_start": frozenset({"true", "false"}),
+    "closing_date_no_password": frozenset({"warn", "refuse"}),
     "invoice_show_logo": frozenset({"true", "false"}),
     "invoice_logo_only": frozenset({"true", "false"}),
     # the Amount Due box beside Bill To (#680): shown unless turned off
@@ -271,6 +272,12 @@ def _guard_closing_period(request: Request, db: Session, fields: dict):
         raise HTTPException(
             status_code=403,
             detail="API tokens cannot set the closing-date override password.",
+        )
+
+    if fields.get("closing_date_no_password") == "warn":
+        raise HTTPException(
+            status_code=403,
+            detail="API tokens cannot loosen the closing date.",
         )
 
     if "closing_date" not in fields:
@@ -858,3 +865,74 @@ def put_bank_check_details(
     """Save a bank account's details for blank check stock (#739)."""
     _check_bank_account(db, account_id)
     return bank_check_details.save(db, account_id, data.model_dump(exclude_unset=True))
+
+
+# ----- the deposit slip layout as a file (#1010) ----------------------------
+
+
+@router.get("/deposit-slip-layout-file")
+def download_deposit_slip_layout_file(
+    request: Request,
+    deposit_slip_layout: str | None = None,
+    deposit_slip_nudge_x_in: str | None = None,
+    deposit_slip_nudge_y_in: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """The deposit slip layout and nudges as a file to keep and load back
+    (#1010): JSON naming its format and version, every figure written out.
+
+    The Settings page passes the form's current (unsaved) layout and nudges,
+    each checked the way saving it would be, as the test slip does; any left
+    out reads the saved setting. Nothing is stored."""
+    from app.services.request_utils import content_disposition
+    from app.services.settings_service import (
+        DEPOSIT_SLIP_FILE_NAME,
+        deposit_slip_layout_file,
+    )
+
+    company = dict(get_all_settings(db))
+    for key, value in (
+        ("deposit_slip_layout", deposit_slip_layout),
+        ("deposit_slip_nudge_x_in", deposit_slip_nudge_x_in),
+        ("deposit_slip_nudge_y_in", deposit_slip_nudge_y_in),
+    ):
+        if value is not None:
+            try:
+                company[key] = clean_setting_value(key, value)
+            except SettingValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc))
+    # the desktop app's web view takes an "attachment" answer to the page's
+    # own fetch() for a download of its own; the page saves the file
+    desktop = request.headers.get("X-Slowbooks-Desktop")
+    return Response(
+        content=deposit_slip_layout_file(company),
+        media_type="application/json",
+        headers={
+            "Content-Disposition": content_disposition(
+                DEPOSIT_SLIP_FILE_NAME, "inline" if desktop else "attachment"
+            )
+        },
+    )
+
+
+@router.post("/deposit-slip-layout-file")
+async def read_deposit_slip_layout_file_upload(file: UploadFile = File(...)):
+    """Reads a deposit slip layout file (#1010) and answers the settings it
+    holds, {deposit_slip_layout, deposit_slip_nudge_x_in,
+    deposit_slip_nudge_y_in}, each as Save Settings would store it, for the
+    Settings page to fill its form with. Nothing is stored: the layout takes
+    effect when the form is saved. A file that is too large, is not a layout
+    file, carries a key the format does not have, or holds a value Save
+    Settings would refuse is a 422 saying why. An administrator's, as the
+    settings it fills are."""
+    from app.services.settings_service import (
+        DEPOSIT_SLIP_FILE_MAX_BYTES,
+        read_deposit_slip_layout_file,
+    )
+
+    # one byte past the cap is enough to say it is too large
+    data = await file.read(DEPOSIT_SLIP_FILE_MAX_BYTES + 1)
+    try:
+        return read_deposit_slip_layout_file(data)
+    except SettingValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))

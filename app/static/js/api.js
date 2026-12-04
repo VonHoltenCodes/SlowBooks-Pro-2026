@@ -67,6 +67,13 @@ const API = {
                 // password set, no header comes back and nothing is asked.
                 const override = res.status === 403 && res.headers && typeof res.headers.get === 'function'
                     ? res.headers.get('X-Closing-Date-Override') : null;
+                // No password set and the company warns, as
+                // QuickBooks does: ask, and send the same change again marked
+                // as answered. Cancel keeps the refusal.
+                if (override === 'confirm' && !closingPassword) {
+                    const ok = await API.askClosingDateConfirm(message);
+                    if (ok) { closingPassword = 'confirm'; continue; }
+                }
                 // "locked": too many wrong passwords — show the refusal, don't ask again
                 if (override === 'password' || override === 'wrong-password') {
                     const typed = await API.askClosingDatePassword(message, override === 'wrong-password');
@@ -121,6 +128,16 @@ const API = {
                 API._channel.postMessage({ company: (window.localStorage && window.localStorage.getItem('slowbooks_company')) || '', path });
             }
         } catch (e) { /* no channel: this window still hears its own */ }
+    },
+    // The closed-period warning, one at a time like the
+    // password dialog. A plain confirm(): the desktop app and the browser
+    // each show their own.
+    askClosingDateConfirm(message) {
+        const ask = () => Promise.resolve(window.confirm(
+            `${message}\n\nSave the change anyway?`));
+        const next = API._closingPromptChain.then(ask, ask);
+        API._closingPromptChain = next.catch(() => {});
+        return next;
     },
     // One dialog at a time: a second refused change waits for the first.
     _closingPromptChain: Promise.resolve(),
