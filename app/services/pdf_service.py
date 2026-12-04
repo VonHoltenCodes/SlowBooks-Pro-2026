@@ -1261,27 +1261,35 @@ def _render(template_name: str, company_settings: dict, **context) -> str:
     )
 
 
-def invoice_totals_discounts(invoice, taken=None) -> dict:
+def invoice_totals_discounts(invoice, taken=None, db=None) -> dict:
     """The discounts the printed invoice's totals show on rows of their own
     (#1009), so Subtotal - Discount + Tax = Total and Total - Early-payment
     discount - Paid = Balance Due, to the cent:
 
-    - ``line_discount``: the discount lines (a negative line, on an item
-      marked Discount or concession or a discount that came in on an
-      import), as a positive amount; 0 when there are none. inv.subtotal
-      already has them taken off, so the printed Subtotal is
-      inv.subtotal + line_discount.
+    - ``line_discount``: the discount lines (a negative line on an item
+      that takes a negative price: one marked Discount or concession, or the
+      item a QuickBooks Online discount came in on), as a positive amount; 0
+      when there are none. inv.subtotal already has them taken off, so the
+      printed Subtotal is inv.subtotal + line_discount. Any other negative
+      line (an accepted deduct alternate carried over from an estimate, a
+      pay application's deduct or deductive change order) is a smaller
+      scope, not a discount, and stays netted in the Subtotal.
     - ``early_discount``: the early-payment discount taken (#664), which a
       credit applied to the invoice counts in amount_paid; never more than
       amount_paid, and 0 on a sales receipt or a pledge, or with none."""
     from decimal import Decimal
 
+    from app.services.discount_items import negative_price_item_ids
+
     zero = Decimal("0")
+    discount_items = negative_price_item_ids(db) if db is not None else set()
     line_discount = sum(
         (
             -Decimal(str(line.amount))
             for line in (invoice.lines or [])
-            if line.amount is not None and Decimal(str(line.amount)) < 0
+            if line.amount is not None
+            and Decimal(str(line.amount)) < 0
+            and line.item_id in discount_items
         ),
         zero,
     )
@@ -1327,7 +1335,7 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
         # the discount already taken, shown in place of the offer (#664)
         discount_taken=taken,
         # the totals block's Discount and Early-payment discount rows (#1009)
-        **invoice_totals_discounts(invoice, taken),
+        **invoice_totals_discounts(invoice, taken, _db),
         company_logo_data_uri=(
             _company_logo_data_uri(company_settings)
             if company_settings.get("invoice_show_logo", "true") != "false"

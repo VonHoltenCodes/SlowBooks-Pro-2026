@@ -212,3 +212,80 @@ def test_the_template_variables_are_documented():
 
     doc = (Path(__file__).resolve().parents[1] / "docs/local-templates.md").read_text()
     assert "`line_discount`" in doc and "`early_discount`" in doc
+
+
+# -- a negative line that is not a discount ---------------------------------
+
+
+def test_an_accepted_deduct_alternate_is_not_a_discount(
+    client, db_session, seed_accounts, seed_customer
+):
+    """A deduct alternate carried over from an estimate is a smaller scope:
+    it stays netted in the Subtotal and no Discount row prints."""
+    r = client.post(
+        "/api/estimates",
+        json={
+            "customer_id": seed_customer.id,
+            "date": "2026-10-05",
+            "tax_rate": "0",
+            "lines": [
+                {"description": "Base", "quantity": 1, "rate": "100.00"},
+                {
+                    "description": "Deduct skylight",
+                    "quantity": 1,
+                    "rate": "-20.00",
+                    "line_kind": "alternate",
+                    "alternate_accepted": True,
+                    "line_order": 1,
+                },
+            ],
+        },
+    )
+    assert r.status_code == 201, r.text
+    r = client.post(f"/api/estimates/{r.json()['id']}/convert")
+    assert r.status_code == 200, r.text
+    inv = r.json()
+    assert any(D(str(line["amount"])) < 0 for line in inv["lines"])
+    rows = _rows(db_session, inv["id"])
+    assert [(label, fig) for label, fig, _ in rows] == [
+        ("Subtotal", "$80.00"),
+        ("Total", "$80.00"),
+    ]
+    got = _check_sums(rows)
+    assert got["Total"] == D(str(inv["total"]))
+
+
+def test_a_deductive_change_order_on_a_pay_application_is_not_a_discount(
+    client, db_session, seed_accounts, seed_customer
+):
+    from tests.test_co_effective_date_allowance import _app
+    from tests.test_sov_sections_and_co_lines import _base_job, _signage_co
+
+    job, sov = _base_job(client, seed_customer.id)
+    _signage_co(client, job["id"], cost=-550)
+    co_line = next(
+        s
+        for s in client.get(f"/api/jobs/{job['id']}/contract").json()["sov"]
+        if s["kind"] == "change_order"
+    )
+    app = _app(
+        client,
+        job["id"],
+        "2026-08-31",
+        lines=[
+            {"sov_line_id": sov[0]["id"], "this_period": 10000, "stored": 0},
+            {"sov_line_id": co_line["id"], "this_period": -550, "stored": 0},
+        ],
+    )
+    r = client.post(f"/api/pay-applications/{app['id']}/approve")
+    assert r.status_code == 200, r.text
+    invoice_id = r.json()["invoice_id"]
+    db_session.expire_all()
+    inv = db_session.get(Invoice, invoice_id)
+    assert any(line.amount < 0 for line in inv.lines)
+    rows = _rows(db_session, invoice_id)
+    labels = [label for label, *_ in rows]
+    assert "Discount" not in labels
+    got = _check_sums(rows)
+    assert got["Subtotal"] == D(str(inv.subtotal))
+    assert got["Total"] == D(str(inv.total))
