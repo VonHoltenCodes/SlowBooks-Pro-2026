@@ -1071,3 +1071,182 @@ def test_reclassify_leaves_a_billed_cost_on_its_job(client, db_session, books):
     assert job_cost_billing.line_is_billed(
         db_session, posted, db_session.get(Transaction, bill.transaction_id)
     )
+
+
+# ── a bill's tax, stock items and the bill's currency (review of #1333) ────
+
+
+def _billable(books, description, rate, quantity=1, **extra):
+    return {
+        "description": description,
+        "account_id": books["account"],
+        "quantity": quantity,
+        "rate": rate,
+        "job_id": books["job"],
+        "is_billable": True,
+        **extra,
+    }
+
+
+def test_a_taxed_bills_cost_is_what_the_bill_posted_tax_share_included(
+    client, db_session, books
+):
+    """Tax on a purchase is part of what the lines cost: the job's ledger
+    carries 110.00 for a 100.00 line of a bill taxed 10%, and that is the
+    cost offered, billed 'in full' and marked billed on the job page."""
+    job = _job(client, books["customer"], "Garage")
+    books = {**books, "job": job["id"]}
+    bill = _bill(
+        client,
+        books["vendor"],
+        [
+            _billable(books, "Taxed lumber delivery", 100),
+            {**_billable(books, "Taxed office share", 50), "is_billable": False},
+        ],
+        bill_number="TX-1",
+        tax_rate=0.1,
+    )
+    assert D(str(bill["total"])) == D("165.00")
+    line_id = bill["lines"][0]["id"]
+    posted = (
+        db_session.query(TransactionLine)
+        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+        .filter(
+            Transaction.source_type == "bill",
+            Transaction.source_id == bill["id"],
+            TransactionLine.is_billable.is_(True),
+        )
+        .one()
+    )
+    assert posted.debit == D("110.00")
+    got = _unbilled(client, job["id"])
+    cost = got["costs"][0]
+    assert (cost["amount"], cost["unbilled"]) == (110, 110)
+    assert D(str(got["total_unbilled"])) == D("110.00")
+    report = client.get(f"/api/reports/unbilled-job-costs?job_id={job['id']}").json()
+    assert D(str(report["total_unbilled"])) == D("110.00")
+
+    def line(amount):
+        return {
+            "description": "Lumber delivery",
+            "quantity": 1,
+            "rate": amount,
+            "billed_costs": [{"bill_line_id": line_id, "amount": amount}],
+        }
+
+    r = _invoice(client, books["customer"], [line(110.01)], 409)
+    assert "has 110.00 left to bill" in r["detail"]
+    # 100.00 is part of it; the 10.00 of tax is still waiting
+    first = _invoice(client, books["customer"], [line(100)])
+    assert _unbilled(client, job["id"])["costs"][0]["unbilled"] == 10
+    assert _tree_lines(client, job["id"])["Taxed lumber delivery"]["billed"] == "part"
+    _put(client, first["id"], {"lines": [line(110)]})
+    assert _unbilled(client, job["id"])["costs"] == []
+    assert _tree_lines(client, job["id"])["Taxed lumber delivery"]["billed"] == "billed"
+    # the bill's tax cannot be taken off under what is billed
+    r = client.put(f"/api/bills/{bill['id']}", json={"tax_rate": 0})
+    assert r.status_code == 409, r.text
+    assert "has 110.00 billed to the customer" in _detail(r)
+    assert db_session.query(InvoiceLineCost).one().amount == D("110.00")
+
+
+def _stock_item(client, seed_accounts, name="Framing lumber"):
+    return _post(
+        client,
+        "/api/items",
+        {
+            "name": name,
+            "item_type": "product",
+            "rate": "6.00",
+            "cost": "4.00",
+            "track_inventory": True,
+            "asset_account_id": seed_accounts["1300"].id,
+        },
+    )
+
+
+def test_a_bill_line_that_bought_stock_is_not_a_job_cost_to_bill(
+    client, db_session, seed_accounts, books
+):
+    """Its debit went to Inventory. Billed at quantity 1 on its own item it
+    would sell one unit and leave the rest in stock, so it is not offered,
+    and a line that bills any cost is refused a stock item."""
+    from app.models.items import Item
+
+    item = _stock_item(client, seed_accounts)
+    bill = _bill(
+        client,
+        books["vendor"],
+        [_billable(books, "Studs", 4, quantity=50, item_id=item["id"])],
+        bill_number="LB-9",
+    )
+    stock_line = bill["lines"][0]["id"]
+    for params in ({}, {"include_billed": "true"}):
+        listed = {
+            c["bill_line_id"]
+            for c in _unbilled(client, books["job"], **params)["costs"]
+        }
+        assert stock_line not in listed and books["bill_line"] in listed
+    report = client.get(f"/api/reports/unbilled-job-costs?job_id={books['job']}").json()
+    assert D(str(report["total_unbilled"])) == D("345.50")
+    # asked for by its id all the same: refused, on any item
+    r = _invoice(
+        client,
+        books["customer"],
+        [
+            {
+                "description": "Studs",
+                "quantity": 1,
+                "rate": 200,
+                "billed_costs": [{"bill_line_id": stock_line, "amount": 200}],
+            }
+        ],
+        409,
+    )
+    assert "Bill LB-9 line 1 bought the stock item Framing lumber" in r["detail"]
+    # a real cost on a stock item is refused too
+    r = _invoice(
+        client, books["customer"], [_cost_line(books, 300, item_id=item["id"])], 400
+    )
+    assert r["detail"].startswith(
+        "Line 1 bills a job cost on the stock item Framing lumber"
+    )
+    assert db_session.query(InvoiceLineCost).count() == 0
+    assert db_session.get(Item, item["id"]).quantity_on_hand == 50
+    # a billed line cannot be moved onto a stock item by the bill's edit
+    _invoice(client, books["customer"], [_cost_line(books, 120)])
+    lines = _bill_lines(client, books["bill"])
+    lines[0]["item_id"] = item["id"]
+    r = client.put(f"/api/bills/{books['bill']}", json={"lines": lines})
+    assert r.status_code == 409, r.text
+    assert "so it cannot be put on the stock item Framing lumber" in _detail(r)
+    # and neither setting takes a stock item
+    for key in ("job_cost_item_id", "job_cost_markup_item_id"):
+        r = client.put("/api/settings", json={key: str(item["id"])})
+        assert r.status_code == 422, r.text
+        assert "cannot be a stock item" in r.text
+
+
+def test_a_bill_with_a_billed_line_stays_in_the_companys_currency(
+    client, db_session, books
+):
+    inv = _invoice(client, books["customer"], [_cost_line(books, 100)])
+    r = client.put(
+        f"/api/bills/{books['bill']}", json={"currency": "CAD", "exchange_rate": 1.3}
+    )
+    assert r.status_code == 409, r.text
+    said = _detail(r)
+    assert said.startswith("Line 1 of this bill is billed to the customer on invoice")
+    assert inv["invoice_number"] in said and "so the bill stays in USD" in said
+    # nothing moved: the cost is still listed, and its invoice still saves
+    assert client.get(f"/api/bills/{books['bill']}").json()["currency"] == "USD"
+    cost = _unbilled(client, books["job"], include_billed="true")["costs"][0]
+    assert (cost["billed"], cost["unbilled"]) == (100, 200)
+    _put(client, inv["id"], {"lines": [_cost_line(books, 100)]})
+    # with the cost let go, the bill's currency is the user's to change
+    assert client.post(f"/api/invoices/{inv['id']}/void").status_code == 200
+    r = client.put(
+        f"/api/bills/{books['bill']}", json={"currency": "CAD", "exchange_rate": 1.3}
+    )
+    assert r.status_code == 200, r.text
+    assert db_session.query(InvoiceLineCost).count() == 0

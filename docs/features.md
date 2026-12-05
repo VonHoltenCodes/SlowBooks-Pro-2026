@@ -754,8 +754,8 @@ All endpoints under `/api/`. Swagger docs at `/docs`, the schema at `/openapi.js
 | `/api/items` | GET, POST, PUT, DELETE | Items & services |
 | `/api/invoices` | GET, POST, PUT | Invoice CRUD with line items; another customer's `job_id` on the header or a line is refused (400), a job that does not exist 404; an edit touching neither customer, job nor lines saves as it is (v2.22.0); an edit takes the bill and ship address fields and `ship_to_country`, to correct them or to go with a move to another customer, "" or null blanking a part (v2.31.1); a move to another customer is refused (409 `money_applied`) while a payment or credit memo is applied to the invoice (v2.31.1); every answer names the payment term the invoice is tied to (`payment_term_id`, null when it is tied to none, #810); `tax_exempt`, the document's Sales tax exempt switch (#864): left out, a new invoice starts as its job is, else its customer, and an edit keeps it; true untaxes every line; always true for a non-taxable customer. Every answer carries the document's own copy of its job's certificate (`exempt_certificate_number`, `exempt_certificate_state`, `exempt_certificate_kind`, `exempt_certificate_expires`; all null with no copy), taken when it is made exempt and never changed by a later job edit; they are not sent. `POST /api/sales-receipts` takes `tax_exempt` too |
 | `/api/invoices/{id}/purchase-orders/{po_id}` | POST, DELETE | Link a purchase order to the invoice, or unlink it (#986); each answers the invoice's `linked_purchase_orders` (`{id, po_number, vendor_name, status, total}`), which `GET /api/invoices/{id}` also carries. A PO already filling another invoice, or a void invoice, is refused (409) with a sentence; nothing posts |
-| `/api/invoices` lines: `billed_costs` | POST, PUT | Bill job costs (#1206): a line's `billed_costs` is a list of `{bill_line_id` or `transaction_line_id`, `amount`, `markup_pct}`: the job costs the line bills, each at cost, for no more than the cost has left (409 naming the cost and both figures; 400 for another customer's job, a line on another job, or a foreign-currency invoice; 404 for no such cost). The line is put on the cost's job. The response's lines carry `billed_costs` to send back on an edit: a line sent without them lets its costs go, and an edit that sends lines with no `billed_costs` at all for an invoice that bills costs is refused (409, code `billed_costs_missing`) unless it sends `release_billed_costs: true` |
-| `/api/jobs/{id}/unbilled-costs` | GET | Bill job costs (#1206): the job's bill lines and expense lines marked billable that have something left to bill, oldest first: `source` (`bill` or `expense`), `bill_line_id` or `transaction_line_id`, `document_id`, `date`, `vendor_name`, `number`, `label`, `account_name`, `description`, `job_id`, `cost_code_id`, `cost_type`, `item_id`, `amount`, `billed`, `unbilled`; `include_billed=true` adds the ones billed in full, `invoice_id` counts what that invoice bills as not billed (its own editor's reading) |
+| `/api/invoices` lines: `billed_costs` | POST, PUT | Bill job costs (#1206): a line's `billed_costs` is a list of `{bill_line_id` or `transaction_line_id`, `amount`, `markup_pct}`: the job costs the line bills, each at cost, for no more than the cost has left (409 naming the cost and both figures; 400 for another customer's job, a line on another job, a line on a stock item, or a foreign-currency invoice; 404 for no such cost). The line is put on the cost's job. The response's lines carry `billed_costs` to send back on an edit: a line sent without them lets its costs go, and an edit that sends lines with no `billed_costs` at all for an invoice that bills costs is refused (409, code `billed_costs_missing`) unless it sends `release_billed_costs: true` |
+| `/api/jobs/{id}/unbilled-costs` | GET | Bill job costs (#1206): the job's bill lines and expense lines marked billable that have something left to bill, oldest first: `source` (`bill` or `expense`), `bill_line_id` or `transaction_line_id`, `document_id`, `date`, `vendor_name`, `number`, `label`, `account_name`, `description`, `job_id`, `cost_code_id`, `cost_type`, `item_id`, `amount` (a bill line's with its share of the bill's tax, as posted), `billed`, `unbilled`; a bill line that bought a stock item is not listed; `include_billed=true` adds the ones billed in full, `invoice_id` counts what that invoice bills as not billed (its own editor's reading) |
 | `/api/reports/unbilled-job-costs` (+`/pdf`, `/csv`, `/print`) | GET | Unbilled Job Costs (#1206): the same costs for every job, grouped by customer and job with job totals and `total_amount`, `total_billed`, `total_unbilled`; `as_of` (costs dated by then against invoices dated by then; left out, everything), `customer_id`, `job_id`, and on the JSON `invoice_id` |
 | `/api/invoices/{id}/pdf` | GET | Generate invoice PDF |
 | `/api/invoices/{id}/void` | POST | Void with reversing journal entry |
@@ -1082,8 +1082,13 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
     line per job on the markup item, a line that is the user's to change if
     a cost is taken off later. **Add to invoice** makes one line per cost,
     on the cost's job, with its cost code and type, on the bill line's own
-    item or the one picked under **Bill on item**. A line that bills a cost
-    shows a *job cost* badge.
+    item or the one picked under **Bill on item**; its Tax box follows that
+    item, as when the item is picked by hand. A line that bills a cost
+    shows a *job cost* badge, and is never on a stock item (at quantity 1
+    it would sell one from stock; the save refuses it).
+  - **What a cost is.** A bill line's cost is what the bill posted for it:
+    its amount and its share of the bill's tax, the figure the job's ledger
+    carries. An expense line's cost is its amount.
   - **What saving records.** Each cost is recorded as billed for the amount
     given (`invoice_line_costs`); it is offered again only for what is left
     and never accepted past it. Removing the line, or voiding the invoice,
@@ -1098,8 +1103,9 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
     dated after it.
   - **A billed cost stays as billed.** Its bill, or its expense, cannot be
     voided, and the expense cannot be changed (a change voids it first);
-    editing the bill keeps the billed line: still billable, on its job, for
-    no less than what is billed. Each is refused in a sentence naming the
+    editing the bill keeps the billed line: still billable, on its job, off
+    stock items, for no less than what is billed, and keeps the bill in the
+    company's currency. Each is refused in a sentence naming the
     invoice. Reclassify leaves a billed cost on its job.
   - **Where it shows.** The job page marks a cost *billed* or *part billed*
     and has **Bill job costs (N)**, which opens a new invoice for the job
@@ -1110,9 +1116,12 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
   - **Settings → Sales documents → Bill job costs**: *Item for billed job
     costs*, *Item for markup* and *Default markup (%)*, empty until set
     (`job_cost_item_id`, `job_cost_markup_item_id`, `job_cost_markup_pct`).
+    Neither item may be a stock item.
   - **Not offered:** a cost with no job, a voided bill or expense, a bill in
     another currency (and no cost is billed on a foreign-currency invoice),
-    plain card charges, journal entries, register entries, job cost entries
+    a bill line that bought a stock item (its cost went into Inventory and
+    is billed when the stock is sold, as a line of its own), plain card
+    charges, journal entries, register entries, job cost entries
     and time.
 - IIF `Customer:Job` imports as a job under the customer, or as a
   sub-customer when the import's box is ticked (v2.31.1).

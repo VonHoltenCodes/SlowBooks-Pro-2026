@@ -180,7 +180,8 @@ billable to the job's customer. What has been billed is in
 `invoice_line_id` (both ON DELETE CASCADE), exactly one of `bill_line_id`
 and `transaction_line_id` (an expense's debit line), `amount` (the part of
 the cost billed, at cost, above zero) and `markup_pct`. A cost's unbilled
-amount is its amount less its rows; a row is a record, never a posting, and
+amount is its amount (a bill line's with its share of the bill's tax, as
+the bill posted it) less its rows; a row is a record, never a posting, and
 voiding the invoice deletes its rows. The `billed_invoice_line_id` columns
 reserved on both tables in `f0a1b2c3d4e5` were never written and are unused. `purchase_orders.job_id` /
 `purchase_order_lines.job_id` feed committed cost. Migrations

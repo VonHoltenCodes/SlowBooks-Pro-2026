@@ -258,6 +258,36 @@ def test_markup_on_its_own_line_and_an_edit_that_drops_a_cost(
         page.close()
 
 
+TAX = """() => [...document.querySelectorAll('#inv-lines tr')]
+    .map(r => r.querySelector('.line-taxable').checked)"""
+
+
+def test_a_cost_lines_tax_box_follows_its_item(browser, company, waiting, client):
+    """The item for billed job costs is not taxable, the markup item is: the
+    lines Add to invoice makes are ticked as picking each item by hand would
+    tick them, not by the company's "new lines are taxable" default."""
+    _ok(company.put(f"/api/items/{waiting['item']}", json={"is_taxable": False}))
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/invoices")
+        _form(page, handled, f"InvoicesPage.showForm(null, {waiting['customer']})")
+        # a new line is taxable here unless its item says otherwise
+        assert page.evaluate("() => TaxDefault.checked(undefined)") == "checked"
+        page.evaluate("() => InvoicesPage.openJobCosts()")
+        _tick(page, "#jc-own-line", True)
+        assert page.evaluate("() => InvoicesPage.addJobCosts()") is True
+        assert page.evaluate(TAX) == [False, False, True]
+        page.evaluate("() => document.getElementById('invoice-form').requestSubmit()")
+        settle(page, handled)
+        page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
+        invoices = client.get(f"/api/invoices?customer_id={waiting['customer']}").json()
+        inv = (invoices["items"] if isinstance(invoices, dict) else invoices)[0]
+        saved = client.get(f"/api/invoices/{inv['id']}").json()["lines"]
+        assert [ln["is_taxable"] for ln in saved] == [False, False, True]
+    finally:
+        page.close()
+
+
 def test_the_job_page_offers_bill_job_costs_and_opens_the_invoice_ready(
     browser, company, waiting
 ):

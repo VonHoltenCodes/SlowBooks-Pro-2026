@@ -1113,7 +1113,8 @@ const InvoicesPage = {
         const costs = InvoicesPage.jobCostsLeft();
         if (!panel || !costs.length) return;
         const cfg = InvoicesPage._jobCostSettings || {};
-        const items = (InvoicesPage._items || []).filter(i => !i.is_discount);
+        // never a stock item: a cost line at quantity 1 would sell one from stock
+        const items = (InvoicesPage._items || []).filter(i => !i.is_discount && !i.track_inventory);
         const itemOpts = (picked) => '<option value="">Select...</option>'
             + items.map(i => `<option value="${i.id}" ${String(i.id) === String(picked || '') ? 'selected' : ''}>${escapeHtml(i.name)}</option>`).join('');
         const jobs = [...new Set(costs.map(c => c.job_id))];
@@ -1227,13 +1228,20 @@ const InvoicesPage = {
         if (ownLine && !markupItem) {
             return InvoicesPage.jobCostProblem('Pick the item the markup line goes on.', $('#jc-markup-item'));
         }
-        const known = new Set((InvoicesPage._items || []).map(i => String(i.id)));
+        const byId = Object.fromEntries((InvoicesPage._items || []).map(i => [String(i.id), i]));
+        // The Tax box follows the line's item, as it does when the item is
+        // picked by hand (SalesLines.fillFromItem); an exempt customer's is
+        // held off by TaxExempt.enforce in recalc.
+        const taxable = (id) => !byId[String(id)] || byId[String(id)].is_taxable !== false;
         const lines = picked.map(({ cost, now }) => {
             const doc = `${cost.source === 'bill' ? 'Bill' : 'Expense'} ${cost.number || ''}`.trim();
             const what = [cost.vendor_name, doc].filter(Boolean).join(', ');
+            // the bill line's own item when it is still on the list
+            const own = cost.item_id && byId[String(cost.item_id)] && !byId[String(cost.item_id)].track_inventory;
+            const itemId = own ? cost.item_id : (item ? parseInt(item) : '');
             return {
-                // the bill line's own item when it is still on the list
-                item_id: cost.item_id && known.has(String(cost.item_id)) ? cost.item_id : (item ? parseInt(item) : ''),
+                item_id: itemId,
+                is_taxable: taxable(itemId),
                 description: cost.description ? `${what}: ${cost.description}` : what,
                 quantity: 1,
                 rate: ownLine ? now : SalesLines.cents(now * (1 + markup / 100)),
@@ -1257,6 +1265,7 @@ const InvoicesPage = {
                 const atCost = picked.filter(p => p.cost.job_id === jobId).reduce((sum, p) => sum + p.now, 0);
                 lines.push({
                     item_id: parseInt(markupItem),
+                    is_taxable: taxable(markupItem),
                     description: Terms.text(`Markup ${+markup.toFixed(4)}% on job costs`),
                     quantity: 1,
                     rate: SalesLines.cents(atCost * markup / 100),

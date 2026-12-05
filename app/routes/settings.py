@@ -548,8 +548,8 @@ JOB_COST_ITEM_SETTINGS = {
 
 def _guard_job_cost_items(db: Session, cleaned: dict) -> None:
     """Each Bill job costs item setting is "" or an active item that is not
-    a discount; anything else is refused with a 422 before any setting is
-    written."""
+    a discount nor a stock item; anything else is refused with a 422 before
+    any setting is written."""
     from app.models.items import Item
 
     for key, label in JOB_COST_ITEM_SETTINGS.items():
@@ -569,6 +569,13 @@ def _guard_job_cost_items(db: Session, cleaned: dict) -> None:
             raise HTTPException(
                 status_code=422,
                 detail=f"{label} cannot be a discount item. Nothing was saved.",
+            )
+        if item.track_inventory:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{label} cannot be a stock item: a billed cost goes "
+                "on the invoice at quantity 1, which would sell one from "
+                "stock. Nothing was saved.",
             )
         cleaned[key] = str(item.id)
 

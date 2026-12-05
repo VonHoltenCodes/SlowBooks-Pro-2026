@@ -808,20 +808,23 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
     amount_paid = bill.amount_paid or Decimal("0")
     retally: dict[int, Decimal] = {}
     # Bill job costs (#1206): a line billed to the customer comes back
-    # still billable, on its job and for no less than is billed; checked
-    # here, before anything is torn down.
+    # still billable, on its job and for no less than is billed, and the
+    # bill stays in the company's currency; checked here, before anything
+    # is torn down.
     from app.services import job_cost_billing
 
-    billed_cost_plan = (
-        job_cost_billing.plan_bill_edit(
-            db, bill, effective_lines, update_data.get("job_id", bill.job_id)
-        )
-        if needs_repost
-        else []
-    )
+    billed_cost_plan: list[dict] = []
     if needs_repost:
         tax_rate = data.tax_rate if data.tax_rate is not None else bill.tax_rate
         subtotal, tax_amount, total = compute_line_totals(effective_lines, tax_rate)
+        billed_cost_plan = job_cost_billing.plan_bill_edit(
+            db,
+            bill,
+            effective_lines,
+            update_data.get("job_id", bill.job_id),
+            tax_amount=tax_amount,
+            currency=update_data.get("currency", bill.currency),
+        )
         # the same refusal create gives, before anything is torn down: a
         # figure past the money column would otherwise be stored as it came
         refuse_total_past_column(subtotal, tax_amount, total)

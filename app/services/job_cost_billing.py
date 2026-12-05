@@ -11,12 +11,20 @@ any line does, to its item's account, and the cost's own posting is not
 touched. Voiding the invoice, or saving it without the line, lets the cost
 go, and it is offered again.
 
+A bill line's cost is what the bill posted for it: its amount and its
+share of the bill's tax (tax on a purchase is part of what the lines cost,
+and the job's ledger carries it). An expense line's cost is its debit.
+
 While a cost is billed, the bill or expense it is on cannot be voided, and
-a bill's edit must keep the billed line billable, on its job, and at no
-less than what is billed.
+a bill's edit must keep the bill in the company's currency and the billed
+line billable, on its job, off stock items, and at no less than what is
+billed.
 
 Not offered: a cost with no job, a voided bill or expense, a credit, a bill
-in a foreign currency, journal entries, bank entries and job cost entries.
+in a foreign currency, a bill line that bought a stock item (its cost went
+into Inventory and is billed when the stock is sold), journal entries, bank
+entries and job cost entries. A line that bills a cost is never on a stock
+item: at quantity 1 it would sell one from stock.
 """
 
 from __future__ import annotations
@@ -34,9 +42,11 @@ from app.models.accounts import Account
 from app.models.bills import Bill, BillLine, BillStatus
 from app.models.contacts import Customer, Vendor
 from app.models.invoices import Invoice, InvoiceLine, InvoiceLineCost
+from app.models.items import Item
 from app.models.jobs import Job
 from app.models.transactions import Transaction, TransactionLine
 from app.services.accounting import _q
+from app.services.purchase_posting import spread
 from app.services.terminology import said
 
 EXPENSE_SOURCE = "expense"
@@ -111,6 +121,35 @@ def _is_home(db: Session, doc, home: Optional[str] = None) -> bool:
     return code == home
 
 
+def _ordered(lines) -> list:
+    return sorted(lines, key=lambda x: (x.line_order or 0, x.id))
+
+
+def costs_with_tax(amounts, tax_amount) -> list[Decimal]:
+    """What each line of a bill costs once its share of the bill's tax is
+    in: the split the bill's posting makes (purchase_posting.spread), so a
+    cost here is the debit the line posted."""
+    amounts = [_q(_d(a)) for a in amounts]
+    shares = spread(_d(tax_amount), amounts)
+    return [_q(a + share) for a, share in zip(amounts, shares)]
+
+
+def bill_line_costs(bill: Bill) -> dict[int, Decimal]:
+    """The cost of each line of the bill, by line id, tax share included."""
+    lines = _ordered(bill.lines)
+    costs = costs_with_tax([ln.amount for ln in lines], bill.tax_amount)
+    return {ln.id: cost for ln, cost in zip(lines, costs)}
+
+
+def _stock_item(db: Session, item_id) -> Optional[Item]:
+    """The item when it is a stock item (its quantity is tracked), else
+    None."""
+    if item_id is None:
+        return None
+    item = db.get(Item, item_id)
+    return item if item is not None and item.track_inventory else None
+
+
 def _bill_label(bill: Bill, line: BillLine) -> str:
     return f"Bill {bill.bill_number} line {(line.line_order or 0) + 1}"
 
@@ -181,6 +220,19 @@ def cost_rows(
 
     home = home_currency(db)
     bill_rows = [(ln, b) for ln, b in bq if _is_home(db, b, home)]
+    # a line that bought stock is not a job cost: its debit went to Inventory
+    item_ids = sorted({ln.item_id for ln, _ in bill_rows if ln.item_id is not None})
+    stocked: set[int] = set()
+    for start in range(0, len(item_ids), 500):
+        stocked.update(
+            i
+            for (i,) in db.query(Item.id).filter(
+                Item.id.in_(item_ids[start : start + 500]),
+                Item.track_inventory.is_(True),
+            )
+        )
+    bill_rows = [(ln, b) for ln, b in bill_rows if ln.item_id not in stocked]
+    bill_costs: dict[int, dict[int, Decimal]] = {}
     billed = _billed(
         db,
         InvoiceLineCost.bill_line_id,
@@ -199,7 +251,9 @@ def cost_rows(
         return acct.name if acct is not None else ""
 
     for ln, bill in bill_rows:
-        amount = _q(_d(ln.amount))
+        if bill.id not in bill_costs:
+            bill_costs[bill.id] = bill_line_costs(bill)
+        amount = bill_costs[bill.id][ln.id]
         done = min(billed.get(ln.id, ZERO), amount)
         job = jobs[ln.job_id or bill.job_id]
         rows.append(
@@ -409,6 +463,19 @@ def _locked_cost(db: Session, link) -> tuple[str, object, object]:
                     label,
                 ),
             )
+        stock = _stock_item(db, line.item_id)
+        if stock is not None:
+            _refuse(
+                409,
+                said(
+                    "{} bought the stock item {}, so its cost is in "
+                    "Inventory and is not a job cost to bill. Put the item "
+                    "on the invoice as a line of its own, with the quantity "
+                    "sold.",
+                    label,
+                    stock.name,
+                ),
+            )
         return "bill", line, bill
     line = (
         db.query(TransactionLine)
@@ -468,12 +535,25 @@ def check_links(
     asked: dict[tuple[str, int], Decimal] = defaultdict(lambda: ZERO)
     seen: dict[tuple[str, int], tuple[str, Decimal]] = {}
     for n, line in enumerate(lines, start=1):
+        if _sent(line):
+            stock = _stock_item(db, getattr(line, "item_id", None))
+            if stock is not None:
+                _refuse(
+                    400,
+                    said(
+                        "Line {} bills a job cost on the stock item {}, "
+                        "which would sell one from stock. Bill the cost on "
+                        "an item that is not kept in stock.",
+                        n,
+                        stock.name,
+                    ),
+                )
         for link in _sent(line):
             kind, cost, doc = _locked_cost(db, link)
             if kind == "bill":
                 label = _bill_label(doc, cost)
                 job_id = cost.job_id or doc.job_id
-                amount = _q(_d(cost.amount))
+                amount = bill_line_costs(doc)[cost.id]
             else:
                 label = _expense_label(doc, _expense_payee(db, doc, {}))
                 job_id = cost.job_id or doc.job_id
@@ -646,7 +726,7 @@ def bill_void_blocker(db: Session, bill: Bill):
     """The sentence a bill's void is refused with while one of its lines is
     billed to a customer, else None."""
     links = _bill_links(db, bill)
-    for line in sorted(bill.lines, key=lambda x: (x.line_order or 0, x.id)):
+    for line in _ordered(bill.lines):
         if links.get(line.id):
             return said(
                 "Line {} of this bill is billed to the customer on {}. Take "
@@ -678,26 +758,48 @@ def expense_void_blocker(db: Session, txn: Transaction):
     )
 
 
-def plan_bill_edit(db: Session, bill: Bill, lines, header_job_id) -> list[dict]:
-    """A bill's edit rebuilds its lines. Before anything is torn down: each
-    billed line must come back (sent with its id), still billable, on the
-    job it was billed for, and for no less than what is billed, or the edit
+def plan_bill_edit(
+    db: Session, bill: Bill, lines, header_job_id, *, tax_amount, currency
+) -> list[dict]:
+    """A bill's edit rebuilds its lines. Before anything is torn down: the
+    bill must stay in the company's currency, and each billed line must
+    come back (sent with its id), still billable, on the job it was billed
+    for, off stock items, and for no less than what is billed, or the edit
     is refused in a sentence. Returns what `carry_bill_edit` needs to tie
     the links to the rebuilt lines; [] when no line of the bill is billed.
 
     `lines` are the lines the edit will post, in order (each with an `id`
-    when it is a stored line sent back); `header_job_id` the bill's job
-    after the edit."""
+    when it is a stored line sent back); `header_job_id`, `tax_amount` and
+    `currency` the bill's job, tax and currency after the edit."""
     links = _bill_links(db, bill)
     if not links:
         return []
+    from app.services.currency import home_currency
+
+    home = home_currency(db)
+    if (currency or home).upper() != home:
+        first = _ordered(ln for ln in bill.lines if links.get(ln.id))[0]
+        _refuse(
+            409,
+            said(
+                "Line {} of this bill is billed to the customer on {}, and "
+                "a job cost is billed in the company's own currency, so the "
+                "bill stays in {}. Take it off that invoice first.",
+                (first.line_order or 0) + 1,
+                _invoice_numbers(db, links[first.id]),
+                home,
+            ),
+        )
+    new_costs = costs_with_tax(
+        [_q(_d(ln.quantity) * _d(ln.rate)) for ln in lines], tax_amount
+    )
     position = {
         getattr(ln, "id", None): i
         for i, ln in enumerate(lines)
         if getattr(ln, "id", None) is not None
     }
     plan: list[dict] = []
-    for old in sorted(bill.lines, key=lambda x: (x.line_order or 0, x.id)):
+    for old in _ordered(bill.lines):
         mine = links.get(old.id)
         if not mine:
             continue
@@ -739,8 +841,21 @@ def plan_bill_edit(db: Session, bill: Bill, lines, header_job_id) -> list[dict]:
                     where,
                 ),
             )
+        stock = _stock_item(db, getattr(new, "item_id", None))
+        if stock is not None:
+            _refuse(
+                409,
+                said(
+                    "Line {} of this bill is billed to the customer on {}, "
+                    "so it cannot be put on the stock item {}. Take it off "
+                    "that invoice first.",
+                    n,
+                    where,
+                    stock.name,
+                ),
+            )
         billed = _q(sum((_d(link.amount) for link in mine), ZERO))
-        amount = _q(_d(new.quantity) * _d(new.rate))
+        amount = new_costs[position[old.id]]
         if amount < billed:
             _refuse(
                 409,
@@ -851,9 +966,10 @@ def journal_line_states(db: Session, lines) -> dict[int, dict]:
         )
         if len(costs) != len(ledger):
             continue
+        amounts = bill_line_costs(bill)
         for cost, journal_line in zip(costs, ledger):
             if links.get(cost.id):
-                out[journal_line.id] = _state(db, _d(cost.amount), links[cost.id])
+                out[journal_line.id] = _state(db, amounts[cost.id], links[cost.id])
     return out
 
 

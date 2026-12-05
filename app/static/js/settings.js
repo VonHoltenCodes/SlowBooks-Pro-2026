@@ -505,7 +505,7 @@ const SettingsPage = {
         // the Bill job costs item pickers (#1206); a failed load leaves
         // them empty rather than breaking the page
         const jobCostItems = (await API.get('/items?active_only=true').catch(() => []))
-            .filter(i => !i.is_discount);
+            .filter(i => !i.is_discount && !i.track_inventory);
         const jobCostItemOptions = (picked) => '<option value="">None (the window asks)</option>'
             + jobCostItems.map(i => `<option value="${i.id}" ${String(i.id) === String(picked || '') ? 'selected' : ''}>${escapeHtml(i.name)}</option>`).join('');
         // the payroll posting pickers (#620); a failed load says so in place
