@@ -42,10 +42,12 @@ const JobsPage = {
         pending: 'Pending', awarded: 'Awarded', in_progress: 'In progress',
         closed: 'Closed', not_awarded: 'Not awarded',
     },
-    TAB_LABELS: { overview: 'Overview', costs: 'Cost Detail', budget: 'Budget', transactions: 'Transactions', time: 'Time' },
+    // Billing schedule (#1090) is every company type's: a customer's PO
+    // billed in milestones.
+    TAB_LABELS: { overview: 'Overview', costs: 'Cost Detail', budget: 'Budget', billing: 'Billing schedule', transactions: 'Transactions', time: 'Time' },
 
     // The detail tabs, with the Contract tab folded in (after Budget) only in
-    // construction mode (#552); other companies see today's five tabs exactly.
+    // construction mode (#552); other companies see the tabs above exactly.
     tabLabels() {
         if (!Terms.isConstruction()) return JobsPage.TAB_LABELS;
         const { overview, costs, budget, ...rest } = JobsPage.TAB_LABELS;
@@ -317,6 +319,7 @@ const JobsPage = {
                 case 'changeorders': return await JobsPage.changeOrdersHtml();
                 case 'payapps': return await JobsPage.payAppsHtml();
                 case 'fieldtickets': return await FieldTickets.html(JobsPage._job);
+                case 'billing': return await BillingSchedulePage.html(JobsPage._job);
                 case 'transactions': return await JobsPage.transactionsHtml();
                 case 'time': return await JobsPage.timeHtml();
                 default: return await JobsPage.overviewHtml();

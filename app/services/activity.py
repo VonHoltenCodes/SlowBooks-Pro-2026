@@ -176,6 +176,15 @@ DOC_TYPES: dict[str, DocType] = {
         (("change_order_lines", "change_order_id"),),
         number_fields=("number",),
     ),
+    # a customer's PO billed in milestones (#1090)
+    "billing_schedule": DocType(
+        "Billing Schedule",
+        "billing_schedules",
+        (("billing_milestones", "billing_schedule_id"),),
+        number_fields=("po_number",),
+        line_ids=True,
+        field_words=(("total_amount", "PO value"), ("po_date", "PO date")),
+    ),
     "expense": DocType(
         "Expense",
         "transactions",
@@ -414,6 +423,9 @@ _FIELD_WORDS = {
     "zip": "ZIP",
     "sales_tax_treatment": "Sales tax",
     "closed_on": "Closed on",
+    # a billing schedule's milestone (#1090)
+    "completed_on": "Completed on",
+    "event": "Waits on",
 }
 # The vocabulary keys among those words (terms.text swaps them in prose too)
 _VOCAB_FIELDS = {

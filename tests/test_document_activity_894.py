@@ -583,8 +583,8 @@ def test_the_email_log_sender_migration(tmp_path):
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision("c894a1e7d2b3").down_revision == "b8640c3e4a5b"
     assert script.get_heads() == [
-        "c1295b4d6e8a"
-    ]  # no online payment (#1295) is the head
+        "c1090b5d7f9a"
+    ]  # the billing schedule (#1090) is the head
     command.upgrade(cfg, "b8640c3e4a5b")  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

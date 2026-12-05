@@ -723,7 +723,7 @@ python3 scripts/seed_irs_mock_data.py
 
 ## API reference
 
-All endpoints under `/api/`. Swagger docs at `/docs`, the schema at `/openapi.json`; 890 operations on 728 paths across 98 routers (v2.33.0). Every endpoint needs a signed-in session or an API token (`Authorization: Bearer sbp_…`, Settings → API Tokens; the token's role decides what it reaches, and no token is an administrator; a token works in the company it was made in only, and on a server with several companies every request names that company with `X-SlowBooks-Company: <file>.db`, the value API Tokens shows, or it is answered 401 "Not authenticated. An API token works only in the company it was made in, …", the same answer a mistyped token gets), except sign-in (`/api/auth/*`), `/health`, `/openapi.json`, the public pay page and its checkout (`/pay/{token}`, `/api/payments/{provider}/create-checkout-session`), the provider webhooks (payments, Stripe, Mercury) and the employee portal under `/portal/`. A refused field answers 422 with a `detail` list and a plain `message` per field (v2.31.1); the value sent back in an entry's `input` is cut to 200 characters with an ellipsis (#810). The tables below are a guide, not the whole list: the generated [API index](https://www.slowbookspro.com/ai/api-index.json) has every operation.
+All endpoints under `/api/`. Swagger docs at `/docs`, the schema at `/openapi.json`; 898 operations on 733 paths across 99 routers (v2.33.0). Every endpoint needs a signed-in session or an API token (`Authorization: Bearer sbp_…`, Settings → API Tokens; the token's role decides what it reaches, and no token is an administrator; a token works in the company it was made in only, and on a server with several companies every request names that company with `X-SlowBooks-Company: <file>.db`, the value API Tokens shows, or it is answered 401 "Not authenticated. An API token works only in the company it was made in, …", the same answer a mistyped token gets), except sign-in (`/api/auth/*`), `/health`, `/openapi.json`, the public pay page and its checkout (`/pay/{token}`, `/api/payments/{provider}/create-checkout-session`), the provider webhooks (payments, Stripe, Mercury) and the employee portal under `/portal/`. A refused field answers 422 with a `detail` list and a plain `message` per field (v2.31.1); the value sent back in an entry's `input` is cut to 200 characters with an ellipsis (#810). The tables below are a guide, not the whole list: the generated [API index](https://www.slowbookspro.com/ai/api-index.json) has every operation.
 
 ### Authentication
 | Endpoint | Methods | Description |
@@ -769,6 +769,10 @@ All endpoints under `/api/`. Swagger docs at `/docs`, the schema at `/openapi.js
 | `/api/jobs/{id}/contract` | GET, PUT | The job's contract terms + summary and schedule of values (#552); PUT validates the type and amounts, defaults a GMP cap to the contract sum, stamps the original sum once |
 | `/api/jobs/{id}/contract/from-estimate/{estimate_id}` | POST | Set the contract from an accepted estimate and build its schedule of values (#552); 409 `estimate_not_accepted` or `estimate_job_mismatch` |
 | `/api/jobs/{id}/sov` | PUT | Replace the schedule of values (renumbered 1..n, item no defaulted); returns the contract summary (#552). A scheduled value is in whole cents: a third decimal is refused in a sentence, nothing saved (#813) |
+| `/api/billing-schedules` | GET, POST | Billing schedules (#1090), every company type: a job's customer PO billed in milestones. GET lists them with their milestones and running totals (`job_id`; `status` = `pending`, `ready`, `invoiced` or `paid` keeps the schedules with a milestone in that status). POST takes `job_id`, `po_number`, `po_date`, `total_amount` (the PO value), `notes` and `milestones` (each a `description`, a `percent` of the PO value or a fixed `amount`, an `event` and a `due_date`); 422 when the milestones add up to more than the PO value; 409 when the job already has one, or is billed by a schedule of values on pay applications |
+| `/api/billing-schedules/{id}` | GET, PUT, DELETE | One schedule. PUT edits what is sent; `milestones` is the whole list (with `id` edited, without it new, left out removed). A milestone on an invoice keeps its description and amount and cannot be removed (409); a percent milestone not yet invoiced follows a new PO value. DELETE is refused (409) while a milestone is on an invoice |
+| `/api/billing-schedules/{id}/milestones/{milestone_id}/complete` | POST | Mark the milestone's event complete on `completed_on` (today when left out): it is ready to invoice. `/reopen` takes the completion back |
+| `/api/billing-schedules/{id}/milestones/{milestone_id}/invoice` | POST | Invoice that one milestone (`date`, today when left out): an ordinary invoice to the job's customer for the milestone's amount, with the PO number and the job. 409 unless the milestone is ready, and 409 naming the invoice when it is already invoiced; the closing date and the customer's credit limit (`allow_over_credit_limit`) apply as on any invoice. Voiding the invoice makes the milestone ready again |
 | `/api/jobs/{job_id}/cost-tree/pdf` | GET | The Cost Detail tree as a landscape PDF (#691); `start_date`, `end_date`, `expanded` (comma list of `type:<cost_type>` / `code:<id>` rows to print open; left out, every row) |
 | `/api/jobs/{job_id}/cost-tree/csv` | GET | The Cost Detail tree, every row, as CSV (#691); `start_date`, `end_date` |
 | `/api/jobs/{id}/buyout` | GET | Bid vs buyout per trade package (#553): bid cost, bought, variance, committed-remaining, billed-to-date and the commitments behind each (with Sub compliance flags), plus an Unassigned row and totals |
@@ -1065,6 +1069,20 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
   without its own job inherits the document's.
 - Job Profitability report and per-job detail from posted ledger lines;
   "No job" bucket keeps totals equal to the P&L.
+- **Billing schedule** (v2.33.0, #1090): a job's Billing schedule tab, on
+  every company type, holds a customer's purchase order (number, date and
+  value) and the milestones it is invoiced in, each a percent of the PO
+  value or a fixed amount, waiting on an event you mark complete, on a
+  date, or on an event with its expected date. A milestone that is ready is
+  invoiced on its own with one button, and only once; voiding its invoice
+  makes it ready again. The milestones never add up to more than the PO
+  value. The tab shows PO value, invoiced, paid, unpaid, ready to invoice
+  and left to bill, and each milestone's status (Pending, Ready to invoice,
+  Invoiced, Paid) with its invoice. An edit never changes what was billed.
+  A conditional rule ("the earlier of commissioning or 120 days after
+  delivery") is yours to decide: mark the milestone complete on the day it
+  was met. A job uses one billing tool: a billing schedule, or a schedule
+  of values billed on pay applications, never both.
 - IIF `Customer:Job` imports as a job under the customer, or as a
   sub-customer when the import's box is ticked (v2.31.1).
 - Cost codes, committed cost, change orders, progress billing, time and
