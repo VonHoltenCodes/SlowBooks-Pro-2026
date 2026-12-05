@@ -39,7 +39,7 @@ const VendorsPage = {
                 const inactive = v.is_active === false;
                 // a row opens the vendor's page, as a customer's does (#223);
                 // the buttons on it keep to themselves
-                const haystack = escapeHtml(`${v.name} ${v.company || ''} ${v.phone || ''} ${v.email || ''}`.toLowerCase());
+                const haystack = escapeHtml(`${v.name} ${v.company || ''} ${v.phone || ''} ${v.email || ''} ${ContactsPanel.searchText(v.contacts)}`.toLowerCase());
                 html += `<tr class="clickable vendor-row${inactive ? ' row--dim' : ''}" data-vendor-row="${haystack}" onclick="VendorsPage.showDetails(${v.id})">
                     <td><strong>${escapeHtml(v.name)}</strong>${inactive ? ' <span class="badge badge-draft">inactive</span>' : ''}</td>
                     <td>${escapeHtml(v.company) || ''}</td>
@@ -70,7 +70,8 @@ const VendorsPage = {
     },
 
     // The search box narrows the list as you type (#335): name, company,
-    // phone or email; the note says how many of how many show.
+    // phone or email, or the name, title or email of one of the vendor's
+    // contacts (#1231); the note says how many of how many show.
     filterRows(text) {
         const needle = (text || '').trim().toLowerCase();
         const rows = [...document.querySelectorAll('tr[data-vendor-row]')];
@@ -200,6 +201,9 @@ const VendorsPage = {
                     placeholder="Internal notes about this vendor — visible to everyone with admin access."
                     onblur="VendorsPage._saveNotes(${id}, this.value)">${escapeHtml(vendor.notes || '')}</textarea>
             </div>
+
+            <!-- the people at the vendor (#1231) -->
+            ${ContactsPanel.sectionHtml('vendors', id, vendor.contacts)}
 
             ${creditsHtml}
 
