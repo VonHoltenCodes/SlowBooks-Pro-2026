@@ -81,6 +81,8 @@ class PressClock(link._Deadline):
         self._timer = threading.Timer(HELD, lambda: None)
         # the press's own address on each connection the end step shut
         self.shut = None
+        # set once run_out() has run the end step and filled in ``shut``
+        self.ended = threading.Event()
         PressClock.made.append(self)
 
     def left(self) -> float:
@@ -94,12 +96,20 @@ class PressClock(link._Deadline):
         product's deadline (its own _end). ``shut`` is what that end step
         did: the press's address on each connection it held that the step
         closed (a press that never handed it a connection, or an end step
-        that shuts nothing, leaves it empty)."""
+        that shuts nothing, leaves it empty).
+
+        It is listed in ``ran_out`` before the end step runs: that step
+        shuts the press's connection, which wakes the press in its own
+        thread, and the press (and the test after it) must find its
+        deadline listed however soon it gets there. ``shut`` can only be
+        known after the step, so ``ended`` is set once it is: whatever
+        reads ``shut`` from another thread waits for ``ended`` first."""
         with self._lock:
             held = [(twin, _address(twin)) for twin in self._held]
+        PressClock.ran_out.append(self)
         self._end()
         self.shut = [where for twin, where in held if twin.fileno() == -1]
-        PressClock.ran_out.append(self)
+        self.ended.set()
 
     @classmethod
     def latest(cls) -> "PressClock":
@@ -188,6 +198,9 @@ def ended_by_its_deadline(holder: Holder, clocks: list) -> None:
     ] == clocks, "a press the relay held is not the one whose deadline ran out"
     for one in holder.holds:
         assert one.clock in PressClock.ran_out, "the held press's time never ran out"
+        # run_out() runs in the relay's thread: the press can return before
+        # it has written down what its end step shut
+        assert one.clock.ended.wait(BACKSTOP), "the end step never finished"
         assert one.peer in one.clock.shut, (
             f"the deadline's end step shut {len(one.clock.shut)} connection(s) "
             "and not the one the relay was holding: something else ended the press"
