@@ -2332,6 +2332,8 @@ const SettingsPage = {
         let hidden = [];
         try { hidden = JSON.parse(raw || '[]'); } catch (err) { hidden = []; }
         hidden = (Array.isArray(hidden) ? hidden : []).map(String);
+        // a section the sidebar no longer has reads as the pages it held (#1319)
+        if (typeof App !== 'undefined' && typeof App.hiddenMenuKeys === 'function') hidden = App.hiddenMenuKeys(hidden);
         SettingsPage._hiddenMenuStored = hidden;
         const set = new Set(hidden);
         const box = (key, label, indent) => `<label style="display:block; font-weight:normal; ${indent ? 'margin-left:18px;' : 'margin-top:6px;'}">

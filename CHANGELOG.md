@@ -21,6 +21,8 @@ Release candidate 1 (`v2.33.0-rc.1`) is a pre-release for trying the next versio
 
 **Connect to AI assistant works with Muse.** Muse, Meta's assistant, can now be connected to the books under Settings → Connections → AI assistants → **Connect to AI assistant**, alongside Claude and Grok.
 
+**A shorter sidebar (#1319).** The sidebar has six sections where it had eight, and nothing was taken out of the app. **Employees** and **Payroll** are under **Payroll & HR** with the rest of payroll. **Items & Services**, **Fixed Assets** and **Opening Balances** are under **Accounting**. **Migrate Data**, **Interoperability** and **CSV Import/Export** are under **System**. The Manage and Interop sections are gone, and Banking is down to Bank Accounts, Bank Rules, Make Deposits and CC Charges. **Recurring Invoices** no longer has an entry of its own: its schedules were already listed on **Memorized Transactions** (under Customers & Sales) with Enter now, Pause, Resume, Edit and Delete, and that page now has a **Recurring Invoices** link to the page itself, which says in turn where the rest of the schedules are. Every page opens at the address it always had, so bookmarks, Back, Recent and links keep working; `#/recurring` still opens Recurring Invoices, with Memorized Transactions lit in the sidebar. Keyboard shortcuts, what each role is offered, the nonprofit pages and every Fast Rack button (Recurring Invoices included) are as they were. A company that had hidden the whole Manage or Interop section in Settings → Sidebar keeps those pages hidden where they sit now, and Settings lists them one by one, unticked.
+
 ### Unreleased
 
 ### v2.32.1 — A backup opens on another computer, a restore signs everyone out, and API tokens say which company they belong to

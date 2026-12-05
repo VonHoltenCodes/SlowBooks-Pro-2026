@@ -516,8 +516,8 @@ QuickBooks' Automate Transaction Entry and Add to my Reminders List do. The quic
 document it entered, once that is imported: open the bill on its page and
 press **Memorize**, and the same on a journal entry's page; the form opens
 filled from the document, and only the schedule is left to set. Recurring
-invoices are their own page (Recurring Invoices) and are listed on the
-Memorized Transactions page too.
+invoices are listed on the Memorized Transactions page too; their own page
+(Recurring Invoices) is the link beside Show on that page.
 
 ### Other transaction reports
 

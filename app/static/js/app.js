@@ -72,8 +72,12 @@ const App = {
         '/vendor-credits':{ page: 'vendor-credits',  label: 'Vendor Credits',     render: () => VendorCreditsPage.render() },
         '/vendor-credits/:id': { page: 'vendor-credits', label: 'Vendor Credit',  document: true, render: (id) => App.withDocument(() => VendorCreditsPage.render(), () => VendorCreditsPage.view(id)) },
         // Phase 3: Productivity
-        '/recurring':     { page: 'recurring',       label: 'Recurring Invoices', render: () => RecurringPage.render() },
         '/memorized':     { page: 'memorized',       label: 'Memorized Transactions', render: () => MemorizedPage.render() },
+        // Recurring Invoices is folded into Memorized Transactions (#1319):
+        // the sidebar has the one entry, and this page, at the address it
+        // always had, lights it and is reached from that page. Listed after
+        // '/memorized', which stays the page's own address (App.pageUnder).
+        '/recurring':     { page: 'memorized',       label: 'Recurring Invoices', render: () => RecurringPage.render() },
         '/batch-payments': { page: 'batch-payments', label: 'Batch Payments',     render: () => BatchPaymentsPage.render() },
         // Phase 4: CSV Import/Export
         '/csv':           { page: 'csv',             label: 'CSV Import/Export',  render: () => App.renderCSV() },
@@ -2765,6 +2769,24 @@ const App = {
     // shell shows it. Settings calls this after a save, so a rename shows at
     // once; it used to wait for the next start, and the Restore dialog
     // named the company by its old name meanwhile (2.18.0 gate, skytech N4).
+    // The sections the sidebar no longer has (#1319), and the pages each
+    // held. A company that hid one whole keeps those pages hidden where they
+    // sit now: the stored key reads as its pages, here and in Settings →
+    // Sidebar, which writes the pages in its place at the next save.
+    RETIRED_SECTIONS: {
+        'section:Manage': ['items', 'employees', 'payroll'],
+        'section:Interop': ['iif', 'csv'],
+    },
+
+    hiddenMenuKeys(hidden) {
+        const out = [];
+        (Array.isArray(hidden) ? hidden : []).map(String).forEach(k => {
+            const pages = Object.prototype.hasOwnProperty.call(App.RETIRED_SECTIONS, k) ? App.RETIRED_SECTIONS[k] : [k];
+            pages.forEach(p => { if (!out.includes(p)) out.push(p); });
+        });
+        return out;
+    },
+
     // The sidebar without the items the company hid (#334): a nav-link's
     // page, or a whole section ("section:Payroll & HR"), as the setting
     // lists them. Hidden pages still open by address; a section whose
@@ -2773,7 +2795,7 @@ const App = {
         let hidden = [];
         try { hidden = JSON.parse((s && s.hidden_menu) || '[]'); } catch (e) { hidden = []; }
         if (!Array.isArray(hidden)) hidden = [];
-        const set = new Set(hidden.map(String));
+        const set = new Set(App.hiddenMenuKeys(hidden));
         let sectionHidden = false;
         $$('#sidebar li').forEach(li => {
             if (li.classList.contains('nav-section')) {
