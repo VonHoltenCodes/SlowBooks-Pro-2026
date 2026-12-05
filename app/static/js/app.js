@@ -233,6 +233,13 @@ const App = {
         App.addressShown();
         App.screenShown(null);  // the dialog's own screen, with its title (#336)
     },
+    // A dialog is open over the page, whatever it holds; or `el` is in a
+    // prompt drawn over everything (the closing-date password)
+    dialogOpen(el) {
+        const overlay = $('#modal-overlay');
+        if (overlay && !overlay.classList.contains('hidden')) return true;
+        return !!(el && el.closest && el.closest('[aria-modal="true"]'));
+    },
     editingDialog() {
         const overlay = $('#modal-overlay'), m = $('#modal');
         if (!overlay || !m || overlay.classList.contains('hidden')) return false;
@@ -990,7 +997,7 @@ const App = {
     _passwordChangeHtml() {
         return `<div class="page-header"><h2>Set your password</h2></div>
             <p style="max-width:520px; margin-bottom:12px;">The password you signed in with was for one use. Choose your own to continue; nothing else opens until you do.</p>
-            <form onsubmit="App.savePassword(event)" style="max-width:420px;" data-readonly-ok>
+            <form onsubmit="App.savePassword(event)" style="max-width:420px;" data-readonly-ok data-enter-submits>
                 <div class="form-group"><label>New password <span style="font-weight:normal; color:var(--gray-500);">(at least 8 characters)</span></label>
                     <input name="new_password" type="password" required minlength="8" autocomplete="new-password" autofocus></div>
                 <div class="form-group"><label>Again</label>
@@ -3229,8 +3236,11 @@ const App = {
             // window has no Back of its own, NEW-30)
             if (App.isBackKey(e) && App.backAllowed()) { e.preventDefault(); App.goBack(); return; }
             // Ctrl+Enter: submit a quick entry form (invoices, or bills #487).
-            // Every other form's Ctrl+Enter is utils.js SaveKeys (#1316).
-            if (e.ctrlKey && e.key === 'Enter') {
+            // Every other form's Ctrl+Enter is utils.js SaveKeys (#1316): with
+            // a dialog open over the page (a form, the closing-date prompt)
+            // the key is that dialog's, and the rows under it are not sent
+            // along with it.
+            if (e.ctrlKey && e.key === 'Enter' && !App.dialogOpen(e.target)) {
                 const qeForm = $('#qe-form') || $('#bqe-form');
                 if (qeForm) { qeForm.requestSubmit(); e.preventDefault(); }
             }

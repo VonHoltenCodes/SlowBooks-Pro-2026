@@ -104,6 +104,9 @@ const CCChargesPage = {
         if (!key) return;
         const form = e.currentTarget;
         const more = form && form.querySelector ? form.querySelector('[data-save-new]') : null;
+        // An edit has no Save & New: the key is the main button's, as on
+        // every other form (SaveKeys.handle, on the document, takes it).
+        if (!more) return;
         e.preventDefault();
         e.stopPropagation();
         if (!more || more.disabled || more.classList.contains('hidden')) return;
@@ -131,9 +134,11 @@ const CCChargesPage = {
         Replace.set(form, 'class_id', entry.class_id || '');
         Replace.set(form, 'job_id', entry.job_id || '');
         if (spent.function) Replace.set(form, 'function', spent.function);
-        Replace.mark(form, 'cc_charge', id);
-        // an edit keeps its own card and is one charge: no Save & New (#1011)
+        // an edit keeps its own card and is one charge: no Save & New (#1011).
+        // Removed before the form is marked, so the main button takes
+        // Ctrl+Enter and says so.
         form.querySelector('[data-save-new]')?.remove();
+        Replace.mark(form, 'cc_charge', id);
     },
 
     async save(e) {

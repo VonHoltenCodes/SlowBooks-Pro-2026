@@ -44,13 +44,14 @@ const key = (over = {}) => ({
 });
 
 // A form with one field of the given tag, a main button and Save & New.
-function form({ id = 'customer-form', tag = 'INPUT', type = 'text', disabled = false, attrs = {} } = {}) {
+function form({ id = 'customer-form', tag = 'INPUT', type = 'text', disabled = false, attrs = {}, prompt = false } = {}) {
     const sent = [];
     const main = { hasAttribute: a => a === 'aria-keyshortcuts' && false, disabled, closest: () => null };
     const more = { hasAttribute: a => a === 'data-save-new', disabled: false, closest: () => null };
     const f = {
         id, sent,
         matches: sel => sel.split(',').map(s => s.trim()).includes('#' + id),
+        hasAttribute: a => prompt && a === 'data-enter-submits',
         querySelectorAll: () => [main, more],
         requestSubmit: (b) => sent.push(b === main ? 'main' : b === more ? 'more' : 'none'),
         contains: () => true,
@@ -148,6 +149,75 @@ test('Quick Entry and sign-in keep their own keys', () => {
     }
 });
 
+test('a prompt (data-enter-submits) keeps plain Enter; Ctrl+Enter answers it too', () => {
+    const { SaveKeys } = load({ enterMoves: true });
+    const { f, field } = form({ id: '', prompt: true, type: 'password' });
+    const plain = key({ target: field });
+    SaveKeys.handle(plain);
+    assert.equal(plain.defaultPrevented, false);  // the browser submits it
+    assert.deepEqual(f.sent, []);
+    SaveKeys.handle(key({ ctrlKey: true, target: field }));
+    assert.deepEqual(f.sent, ['main']);
+});
+
+test('the prompts are marked: closing-date password, Set your password, passphrases', () => {
+    assert.match(read('api.js'), /box\.setAttribute\('data-enter-submits', ''\)/);
+    assert.match(read('app.js'), /<form onsubmit="App\.savePassword\(event\)"[^>]*\bdata-enter-submits\b/);
+    assert.match(read('companies.js'), /<form onsubmit="CompaniesPage\.openCopy\(event\)" data-enter-submits>/);
+    assert.equal(read('settings.js').split('<form id="encryption-form" data-enter-submits ').length, 3);
+    // and no record form is: the mark is on these five forms only
+    let marks = 0;
+    for (const file of PAGES) marks += read(file).split('data-enter-submits').length - 1;
+    assert.equal(marks, 5 + 2);  // + SaveKeys.PROMPT and its comment in utils.js
+});
+
+test('Quick Entry\'s Ctrl+Enter is not a dialog\'s: nothing under an open one is sent', () => {
+    const src = read('app.js');
+    assert.match(src, /if \(e\.ctrlKey && e\.key === 'Enter' && !App\.dialogOpen\(e\.target\)\) \{/);
+    const at = src.indexOf('    dialogOpen(el) {');
+    const body = src.slice(at, src.indexOf('\n    },', at) + 7);
+    const ctx = { hidden: true };
+    vm.createContext(ctx);
+    vm.runInContext(`const $ = () => ({ classList: { contains: () => hidden } }); this.A = {${body}};`, ctx);
+    const inPrompt = { closest: sel => (sel === '[aria-modal="true"]' ? {} : null) };
+    const onPage = { closest: () => null };
+    assert.equal(ctx.A.dialogOpen(onPage), false);
+    assert.equal(ctx.A.dialogOpen(inPrompt), true);
+    ctx.hidden = false;
+    assert.equal(ctx.A.dialogOpen(onPage), true);
+});
+
+test('an edit of a payment or card charge leaves Ctrl+Enter to the main button', () => {
+    for (const [file, page] of [['payments.js', 'PaymentsPage'], ['cc_charges.js', 'CCChargesPage']]) {
+        const ctx = { e: null };
+        vm.createContext(ctx);
+        const src = read(file);
+        const at = src.indexOf('    _keys(e) {');
+        const body = src.slice(at, src.indexOf('\n    },', at) + 7);
+        vm.runInContext(`const SaveKeys = { isSaveKey: e => e.ctrlKey && e.key === 'Enter' }; this.P = {${body}};`, ctx);
+        const run = (buttons) => {
+            const sent = [];
+            const e = key({ ctrlKey: true, stopped: false, stopPropagation() { this.stopped = true; } });
+            e.currentTarget = { querySelector: () => buttons[0] || null, requestSubmit: b => sent.push(b) };
+            ctx.P._keys(e);
+            return { e, sent };
+        };
+        // a new one: Save & New takes the key, and the document never sees it
+        const more = { disabled: false, classList: { contains: () => false } };
+        const fresh = run([more]);
+        assert.deepEqual(fresh.sent, [more], page);
+        assert.equal(fresh.e.stopped && fresh.e.defaultPrevented, true, page);
+        // an edit (no Save & New): left for SaveKeys.handle on the document
+        const edit = run([]);
+        assert.deepEqual(edit.sent, [], page);
+        assert.equal(edit.e.stopped || edit.e.defaultPrevented, false, page);
+        // a read-only sign-in (the button hidden): still nothing at all
+        const hidden = run([{ disabled: false, classList: { contains: () => true } }]);
+        assert.deepEqual(hidden.sent, [], page);
+        assert.equal(hidden.e.stopped, true, page);
+    }
+});
+
 test('Save & New: the button, the question, and the fresh form after the page is redrawn', async () => {
     const ctx = load();
     const { SaveAndNew } = ctx;
@@ -183,7 +253,7 @@ test('no form\'s main button has a Create/Update pair, or a bare Save', () => {
             // words that change with new or edit: ${id ? 'Update' : 'Create'}
             assert.doesNotMatch(text, /\$\{\s*(id|bill|entry|[a-z]+\.id)\s*\?/, `${file}: ${text}`);
             assert.notEqual(text, 'Save', file);
-            assert.doesNotMatch(text, /^(Update|Create)$/, `${file}: ${text}`);
+            assert.doesNotMatch(text, /^(Update|Create|Record|Add|Register)\b/, `${file}: ${text}`);
         }
         const src = read(file);
         assert.doesNotMatch(src, /submit\.textContent = 'Save'/, file);
@@ -207,9 +277,10 @@ test('each record form reads Save and its thing', () => {
         'purchase_orders.js': ['Save Purchase Order'],
         'journal.js': ['Save Journal Entry'],
         'app.js': ['Save Account'],
-        'banking.js': ['Save Bank Account', 'Save Entry', 'Save Statement'],
+        'banking.js': ['Save Bank Account', 'Save Entry', 'Save Statement', 'Save Payout', 'Save Token'],
+        'companies.js': ['Save Company'],
         'bank_rules.js': ['Save Bank Rule'],
-        'jobs.js': ["Save ${T('Job')}", 'Save change order', 'Save pay application'],
+        'jobs.js': ["Save ${T('Job')}", 'Save change order', 'Save pay application', 'Save sub order', 'Save Deposit'],
         'field_tickets.js': ['Save ticket'],
         'employees.js': ['Save Employee', 'Save E-Verify Case'],
         'time_entries.js': ['Save Time Entry'],
@@ -221,7 +292,7 @@ test('each record form reads Save and its thing', () => {
         'memorized.js': ['Save Memorized Bill', 'Save Memorized Journal Entry'],
         'recurring.js': ["Save ${T('Recurring Invoices').replace(/s$/, '')}"],
         'reseller_permits.js': ['Save Reseller Permit'],
-        'settings.js': ['Save Settings', 'Save Template', 'Save Message', 'Save Term', 'Save Fund'],
+        'settings.js': ['Save Settings', 'Save Template', 'Save Message', 'Save Term', 'Save Fund', 'Save Payout', 'Save Invitation'],
     };
     for (const [file, words] of Object.entries(want)) {
         const have = submits(file);

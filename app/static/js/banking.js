@@ -713,7 +713,7 @@ const BankingPage = {
                            placeholder="Paste the one-time setup token"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Update token</button>
+                    <button type="submit" class="btn btn-primary">Save Token</button>
                 </div>
             </form>`);
     },
@@ -2186,7 +2186,7 @@ const BankingPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Record payout</button>
+                    <button type="submit" class="btn btn-primary">Save Payout</button>
                 </div>
             </form>`);
     },

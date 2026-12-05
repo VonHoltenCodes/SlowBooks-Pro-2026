@@ -263,9 +263,10 @@ const PaymentsPage = {
         }
         if ((parseFloat(p.unapplied) || 0) > 0 && $('#keep-credit')) $('#keep-credit').checked = true;
         PaymentsPage._updateAllocStatus();
-        Replace.mark(form, 'payment', id);
-        // an edit is one payment: no Save & New (#1006)
+        // an edit is one payment: no Save & New (#1006). Removed before the
+        // form is marked, so the main button takes Ctrl+Enter and says so.
         form.querySelector('[data-save-new]')?.remove();
+        Replace.mark(form, 'payment', id);
     },
     _giveBack: null,
     _giveBackDeposit: null,
@@ -1029,6 +1030,9 @@ const PaymentsPage = {
         if (!key) return;
         const form = e.currentTarget;
         const more = form && form.querySelector ? form.querySelector('[data-save-new]') : null;
+        // An edit has no Save & New: the key is the main button's, as on
+        // every other form (SaveKeys.handle, on the document, takes it).
+        if (!more) return;
         e.preventDefault();
         e.stopPropagation();
         if (!more || more.disabled || more.classList.contains('hidden')) return;

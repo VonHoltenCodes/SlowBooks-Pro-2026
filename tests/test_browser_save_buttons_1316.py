@@ -210,3 +210,149 @@ def test_receive_payment_reads_save_payment_and_keeps_its_own_ctrl_enter(browser
         assert page.evaluate(TITLE) == "Record Payment"
     finally:
         page.close()
+
+
+# Every requestSubmit a key causes, as "form id (or its first words): button".
+SPY = """() => {
+    window.__sent = [];
+    const real = HTMLFormElement.prototype.requestSubmit;
+    HTMLFormElement.prototype.requestSubmit = function (button) {
+        window.__sent.push((this.id || 'form') + ':' + (button ? button.textContent.trim() : '-'));
+    };
+    void real;
+}"""
+
+
+def test_ctrl_enter_in_a_dialog_over_quick_entry_saves_the_dialog_only(browser):
+    """Quick Entry's own Ctrl+Enter is the page's: with a form open over it
+    the key saves that form and the rows under the dialog are left alone."""
+    page = _page(browser, [])
+    try:
+        page.goto(f"{ORIGIN}/#/quick-entry")
+        page.wait_for_selector("#qe-form")
+        _new(page)
+        page.evaluate(SPY)
+        page.fill("#customer-form [name=name]", "Pine Street Bakery")
+        page.focus("#customer-form [name=name]")
+        page.keyboard.press("Control+Enter")
+        page.wait_for_timeout(100)
+        assert page.evaluate("window.__sent") == ["customer-form:Save Customer"]
+        # from a button in the dialog (no field of a form): nothing under it
+        page.evaluate("() => { window.__sent = []; }")
+        page.focus("#modal button")
+        page.keyboard.press("Control+Enter")
+        page.wait_for_timeout(100)
+        assert page.evaluate("window.__sent") == []
+        # with the dialog closed the key is Quick Entry's again
+        page.evaluate("() => closeModal()")
+        page.wait_for_function(MODAL_GONE)
+        page.focus("#qe-form input, #qe-form select")
+        page.keyboard.press("Control+Enter")
+        page.wait_for_timeout(100)
+        assert page.evaluate("window.__sent") == ["qe-form:-"]
+        # the closing-date prompt over the page: the key answers the prompt
+        page.evaluate(
+            "() => { window.__sent = []; API.askClosingDatePassword('Closed.', false); }"
+        )
+        page.wait_for_selector("form[aria-labelledby=closing-pw-title] input")
+        page.focus("form[aria-labelledby=closing-pw-title] input")
+        page.keyboard.press("Control+Enter")
+        page.wait_for_timeout(100)
+        sent = page.evaluate("window.__sent")
+        assert len(sent) == 1 and not sent[0].startswith("qe-form"), sent
+    finally:
+        page.close()
+
+
+EDIT_MAIN = """() => { const b = document.querySelector('#modal-body form button[type=submit]');
+    return [b.textContent.trim(), b.getAttribute('aria-keyshortcuts'), b.title]; }"""
+
+
+def test_ctrl_enter_saves_a_payment_or_card_charge_opened_to_edit(browser):
+    """An edit has no Save & New, so Ctrl+Enter is the main button's there
+    as on every form, and the button says so."""
+    page = _page(browser, [])
+    try:
+        # what PaymentsPage.replace and CCChargesPage.replace do to the form
+        cases = [
+            ("PaymentsPage", "payment", "[name=date]"),
+            ("CCChargesPage", "cc_charge", "[name=date]"),
+        ]
+        for owner, kind, field in cases:
+            page.evaluate(f"() => {owner}.showForm()")
+            page.wait_for_selector(f"#modal-body form {field}")
+            page.evaluate(
+                """(kind) => { const form = document.querySelector('#modal-body form');
+                    form.querySelector('[data-save-new]')?.remove();
+                    Replace.mark(form, kind, 7); }""",
+                kind,
+            )
+            assert page.evaluate(EDIT_MAIN) == [
+                "Void and Replace",
+                "Control+Enter",
+                "Void and Replace (Ctrl+Enter)",
+            ], owner
+            page.evaluate(SPY)
+            page.focus(f"#modal-body form {field}")
+            page.keyboard.press("Control+Enter")
+            page.wait_for_timeout(100)
+            sent = page.evaluate("window.__sent")
+            assert len(sent) == 1 and sent[0].endswith(":Void and Replace"), owner
+            # plain Enter still saves nothing
+            page.evaluate("() => { window.__sent = []; }")
+            page.keyboard.press("Enter")
+            page.wait_for_timeout(100)
+            assert page.evaluate("window.__sent") == [], owner
+            page.evaluate("() => closeModal()")
+            page.wait_for_function(MODAL_GONE)
+    finally:
+        page.close()
+
+
+def test_the_edit_paths_take_save_and_new_off_before_marking_the_form():
+    """Replace.mark labels the main button with the key only once Save & New
+    (which holds it on a new payment or charge) is gone."""
+    from pathlib import Path
+
+    js = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
+    for name, kind in (("payments.js", "payment"), ("cc_charges.js", "cc_charge")):
+        src = (js / name).read_text(encoding="utf-8")
+        gone = src.index("form.querySelector('[data-save-new]')?.remove();")
+        marked = src.index(f"Replace.mark(form, '{kind}', id);")
+        assert gone < marked, name
+
+
+def test_enter_answers_a_prompt_that_saves_no_record(browser):
+    """Set your password and the closing-date password prompt are answered
+    with Enter, as sign-in is: they are not record forms."""
+    page = _page(browser, [])
+    try:
+        # Set your password, the page an invited sign-in gets first
+        page.evaluate(
+            """() => { window.__saved = 0;
+                App.savePassword = (e) => { e.preventDefault(); window.__saved += 1; };
+                document.getElementById('page-content').innerHTML = App._passwordChangeHtml(); }"""
+        )
+        phrase = "correct horse battery"
+        page.fill("#page-content [name=new_password]", phrase)
+        page.fill("#page-content [name=again]", phrase)
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => window.__saved === 1")
+        # the closing-date prompt: Enter gives the typed password back
+        page.evaluate("""() => { window.__answer = undefined;
+                API.askClosingDatePassword('This date is in a closed period.', false)
+                    .then(v => { window.__answer = v; }); }""")
+        box = "form[aria-labelledby=closing-pw-title]"
+        page.wait_for_selector(f"{box} input")
+        page.fill(f"{box} input", phrase)
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => window.__answer !== undefined")
+        assert page.evaluate("window.__answer") == phrase
+        # a record form is not a prompt: Enter still saves nothing there
+        _new(page)
+        page.fill("#customer-form [name=name]", "Pine Street Bakery")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(100)
+        assert page.evaluate(MODAL_SHOWN)
+    finally:
+        page.close()

@@ -840,9 +840,13 @@ function enterMovesOn(e, root) {
 // It moves on when the Enter preference is on, and otherwise stays where
 // it is. Enter on a button still presses that button. The Quick Entry
 // screens and the register's quick row keep their own keys, and sign-in
-// is not a save.
+// is not a save; neither is a prompt for a password or a passphrase
+// (data-enter-submits on its form), which Enter still answers.
 const SaveKeys = {
     EXEMPT: '#qe-form, #bqe-form, #auth-form',
+    // On a form that is a prompt, not a record (the closing-date password,
+    // Set your password, a passphrase): plain Enter answers it
+    PROMPT: 'data-enter-submits',
     // Ctrl+Enter, or ⌘Return on a Mac (where Ctrl+Return saves too, as it
     // did on Receive Payment); never with Alt or Shift
     isSaveKey(e) {
@@ -890,6 +894,9 @@ const SaveKeys = {
             return;
         }
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        // a prompt that asks one thing (a password, a passphrase) is
+        // answered with Enter: it saves no record
+        if (form.hasAttribute && form.hasAttribute(SaveKeys.PROMPT)) return;
         if (_ownsEnter(el)) return;  // a notes box's new line, a button's press, an open list's pick
         if (enterMovesOn(e, form)) return;
         e.preventDefault();  // plain Enter never saves a form

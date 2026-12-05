@@ -155,6 +155,7 @@ const API = {
                 + 'display:flex;align-items:center;justify-content:center;padding:16px;');
             const box = document.createElement('form');
             box.setAttribute('role', 'dialog');
+            box.setAttribute('data-enter-submits', '');  // a prompt: Enter answers it (#1316)
             box.setAttribute('aria-modal', 'true');
             box.setAttribute('aria-labelledby', 'closing-pw-title');
             box.setAttribute('style', 'background:var(--panel-bg,#fff);color:var(--text-primary,#111);'

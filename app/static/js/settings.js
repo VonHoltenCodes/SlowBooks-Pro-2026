@@ -1908,7 +1908,7 @@ const SettingsPage = {
             // browser's download; never a synced Documents folder unasked
         }
         openModal(enable ? 'Turn on company file encryption' : 'Turn off company file encryption', `
-            <form id="encryption-form" onsubmit="SettingsPage.changeEncryption(event, ${enable})">
+            <form id="encryption-form" data-enter-submits onsubmit="SettingsPage.changeEncryption(event, ${enable})">
                 ${what}
                 <p style="margin:0 0 8px;">Nobody else should be using the company while this runs. Type the company's name to confirm.</p>
                 ${SettingsPage._nameConfirmField(company)}
@@ -2003,7 +2003,7 @@ const SettingsPage = {
         const company = await SettingsPage._companyNameNow();
         SettingsPage._encryptionName = company.trim().toLowerCase();
         openModal('Make a new recovery key', `
-            <form id="encryption-form" onsubmit="SettingsPage.newRecoveryKey(event)">
+            <form id="encryption-form" data-enter-submits onsubmit="SettingsPage.newRecoveryKey(event)">
                 <p style="margin:0 0 8px;"><strong>This retires the recovery key you have.</strong> The company file is re-keyed under the
                     new one and shown once; your sign-in unlocks it at once, every other administrator's after their next sign-in.
                     Backups made before today open with the old recovery key only.</p>
@@ -2236,7 +2236,7 @@ const SettingsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Create the invitation</button>
+                    <button type="submit" class="btn btn-primary">Save Invitation</button>
                 </div>
             </form>`);
     },
@@ -2396,7 +2396,7 @@ const SettingsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Record payout</button>
+                    <button type="submit" class="btn btn-primary">Save Payout</button>
                 </div>
             </form>`);
     },
