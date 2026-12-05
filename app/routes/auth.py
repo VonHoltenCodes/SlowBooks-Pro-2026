@@ -31,9 +31,14 @@ from app.models.auth import LoginAttempt
 from app.services import served_companies
 from app.services.auth import (
     IDLE_EXPIRED_MESSAGE,
+    RESTORED_MESSAGE,
+    RESTORING_MESSAGE,
+    SESSION_NOTICE_KEY,
     SESSION_USER_ID_KEY,
+    SIGN_IN_SCREEN_HEADER,
     SESSION_ENDED_MESSAGE,
     SESSION_VERSION_KEY,
+    end_sign_in_keeping_company,
     authenticate,
     bump_session_version,
     ensure_admin_user,
@@ -42,6 +47,8 @@ from app.services.auth import (
     remember_this_start,
     set_password,
     remember_this_company,
+    restore_mark,
+    restore_under_way,
     sign_in_refusal,
     signed_in_before_this_start,
     signed_in_to_another_company,
@@ -324,13 +331,30 @@ def _auth_status(request: Request, db: Session) -> dict:
         # be told it is signed in while every request answers 401.
         request.session.clear()
         authenticated = False
-    if authenticated and sign_in_refusal(request.session) is not None:
+    refusal = sign_in_refusal(request.session) if authenticated else None
+    if refusal == RESTORING_MESSAGE:
+        # the books are being replaced: wait, still signed in
+        _wait_for_the_restore()
+    if refusal is not None:
         # a sign-in that has ended (its user deactivated, demoted, past its
         # end date, or its password changed or reset since) is told it is
         # signed out, as the gate tells it on every other page, rather than
-        # signed in with a name and a role the cookie alone carried
-        _sign_out_ended(request.session)
+        # signed in with a name and a role the cookie alone carried. When
+        # its company was restored, the sentence that says so is kept for
+        # the sign-in screen (W-255).
+        end_sign_in_keeping_company(
+            request.session,
+            RESTORED_MESSAGE if refusal == RESTORED_MESSAGE else None,
+        )
         authenticated = False
+    # the sentence the gate ended a sign-in with when its company was
+    # restored, handed once to the sign-in screen's own request and to no
+    # other page's status check (W-255); a sign-in made since drops it
+    notice = None
+    if authenticated:
+        request.session.pop(SESSION_NOTICE_KEY, None)
+    elif request.headers.get(SIGN_IN_SCREEN_HEADER) == "1":
+        notice = request.session.pop(SESSION_NOTICE_KEY, None)
     setup_needed = not password_is_set(db)
     out = {
         "setup_needed": setup_needed,
@@ -338,6 +362,8 @@ def _auth_status(request: Request, db: Session) -> dict:
         # Login UI shows a username field only when this is true.
         "multi_user": is_multi_user(db),
     }
+    if notice == RESTORED_MESSAGE and not authenticated:
+        out["signed_out"] = notice
     # A program's request (it carries an API token, not a sign-in) is told
     # of its own company alone: no usernames, and no other company's name.
     program = not authenticated and _a_program(request)
@@ -723,6 +749,8 @@ def set_own_password(
     # one-time-password flag above all, which waives the current password).
     # A sign-in that has ended is signed out and nothing is changed.
     refusal = sign_in_refusal(request.session)
+    if refusal == RESTORING_MESSAGE:
+        _wait_for_the_restore()
     if refusal is not None:
         _sign_out_ended(request.session)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=refusal)
@@ -818,7 +846,9 @@ def setup(
 ):
     """First-run setup: store company/operator info and the operator password
     in one transaction, then issue a session. Returns 409 if a password is
-    already set."""
+    already set, and 503 while a backup of this company is being restored."""
+    if restore_under_way():
+        _wait_for_the_restore()
     if password_is_set(db):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -918,7 +948,11 @@ def setup(
         # a company set up from another one's sign-in (#358): the way back
         # is a click when the password is the same there
         _remember_opened(
-            request.session, admin, payload.password, served_companies.current_file()
+            request.session,
+            admin,
+            payload.password,
+            served_companies.current_file(),
+            db,
         )
     out = {"status": "ok", "authenticated": True}
     if payload.encrypt:
@@ -1059,7 +1093,10 @@ def login(
     ~100ms-per-verify cost is the second line. Every attempt — success or
     failure — is recorded in `login_attempts` so a slow patient attacker
     pacing requests under the rate limit still shows up in the audit log.
+    Refused with 503 while a backup of this company is being restored.
     """
+    if restore_under_way():
+        _wait_for_the_restore()
     if not password_is_set(db):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -1103,7 +1140,11 @@ def login(
     _keep_keyring_current(user, payload.password)
     if served_companies.enabled():
         _remember_opened(
-            request.session, user, payload.password, served_companies.current_file()
+            request.session,
+            user,
+            payload.password,
+            served_companies.current_file(),
+            db,
         )
     return {"status": "ok", "authenticated": True}
 
@@ -1125,18 +1166,23 @@ def _user_who_may_open(db: Session, username: str):
     return user
 
 
-def _fingerprint(password_hash: str) -> str:
+def _fingerprint(password_hash: str, mark: str | None = None) -> str:
     """What a session remembers of another company's sign-in: enough to tell
-    at a switch that the password was changed or reset there since, and
-    nothing of the hash itself (the session cookie is signed, not hidden)."""
-    return hashlib.sha256((password_hash or "").encode("utf-8")).hexdigest()[:16]
+    at a switch that the password was changed or reset there since, or that
+    a backup was restored there since (mark, that company's restore mark),
+    and nothing of the hash itself (the session cookie is signed, not
+    hidden)."""
+    seen = password_hash or ""
+    if mark:
+        seen = f"{seen}\0{mark}"
+    return hashlib.sha256(seen.encode("utf-8")).hexdigest()[:16]
 
 
-def _remember_opened(session, user, password: str, here: str) -> None:
+def _remember_opened(session, user, password: str, here: str, db: Session) -> None:
     """The companies this sign-in's password opens, this one included, with
     each one's fingerprint (#358), so a switch to any of them, and back,
     can tell the password is still the one that was given."""
-    opened = {here: _fingerprint(user.password_hash)}
+    opened = {here: _fingerprint(user.password_hash, restore_mark(db))}
     opened.update(_other_companies_opened_by(user.username, password, here))
     session[served_companies.SESSION_FILE_KEY] = here
     session[served_companies.SESSION_OPENS_KEY] = list(opened)
@@ -1164,7 +1210,9 @@ def _other_companies_opened_by(username: str, password: str, here: str) -> dict:
                     if user is not None and verify_password(
                         password, user.password_hash
                     ):
-                        found[company["file"]] = _fingerprint(user.password_hash)
+                        found[company["file"]] = _fingerprint(
+                            user.password_hash, restore_mark(other)
+                        )
                 finally:
                     other.close()
         except Exception:
@@ -1208,13 +1256,18 @@ def _still_good(session) -> bool:
     return refusal is None or refusal == IDLE_EXPIRED_MESSAGE
 
 
+def _wait_for_the_restore() -> None:
+    """A restore of this company is under way: the request is asked to wait
+    and the sign-in is kept, as at the gate."""
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=RESTORING_MESSAGE
+    )
+
+
 def _sign_out_ended(session) -> None:
     """Sign out a session that has ended, keeping the company a server
     serving several shows its sign-in screen for (#358)."""
-    here = session.get(served_companies.SESSION_FILE_KEY)
-    session.clear()
-    if here and served_companies.enabled():
-        session[served_companies.SESSION_FILE_KEY] = here
+    end_sign_in_keeping_company(session)
 
 
 def _end_sessions_of(user_id) -> None:
@@ -1285,7 +1338,10 @@ def choose_company(request: Request, payload: CompanyChoice):
     # (its file missing or locked) cannot be verified, and counts as signed
     # out the same way: the switch is how the sign-in screen offers the
     # companies that do open.
-    if sign_in_refusal(session) is not None:
+    refusal = sign_in_refusal(session)
+    if refusal == RESTORING_MESSAGE:
+        _wait_for_the_restore()
+    if refusal is not None:
         _sign_out_ended(session)
     username = session.get("username") or ""
     opens = session.get(served_companies.SESSION_OPENS_KEY) or []
@@ -1296,6 +1352,8 @@ def choose_company(request: Request, payload: CompanyChoice):
         import app.database as db_module
 
         with use_company(target):
+            if restore_under_way():
+                _wait_for_the_restore()
             db = db_module.SessionLocal()
             try:
                 new_company = not password_is_set(db)
@@ -1315,6 +1373,8 @@ def choose_company(request: Request, payload: CompanyChoice):
         with use_company(target):
             import app.database as db_module
 
+            if restore_under_way():
+                _wait_for_the_restore()
             db = db_module.SessionLocal()
             try:
                 user = _user_who_may_open(db, username)
@@ -1324,7 +1384,8 @@ def choose_company(request: Request, payload: CompanyChoice):
                 if (
                     user is not None
                     and not getattr(user, "must_change_password", False)
-                    and _fingerprint(user.password_hash) == fingerprints.get(target)
+                    and _fingerprint(user.password_hash, restore_mark(db))
+                    == fingerprints.get(target)
                 ):
                     from datetime import datetime, timezone
 

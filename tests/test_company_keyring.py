@@ -106,6 +106,8 @@ def test_the_keyring_file_holds_nothing_secret_and_knows_a_stale_wrapping(tmp_pa
     loaded["key_id"] = "another"
     assert not company_keyring.wrapping_current(loaded, "alice")
     assert company_keyring.status(db)["admins"] == ["alice"]
+    assert company_keyring.status(db)["recovery_made_at"] == ring["recovery_made_at"]
+    assert company_keyring.status(db)["recovery_from_backup"] is False
     assert company_keyring.drop_admin(
         loaded, "alice"
     ) and not company_keyring.drop_admin(loaded, "alice")
@@ -544,8 +546,8 @@ def test_the_restore_route_asks_for_the_recovery_key(client, db_session, monkeyp
         lambda name, key=None: {"code": "other_key", "message": bs.OTHER_KEY_MESSAGE},
     )
     monkeypatch.setattr(bs, "backup_path", lambda name: Path(__file__))  # exists
-    monkeypatch.setattr(bs, "other_company", lambda db, name: None)
-    monkeypatch.setattr(bs, "backup_revision_problem", lambda name: None)
+    monkeypatch.setattr(bs, "other_company", lambda db, name, key=None: None)
+    monkeypatch.setattr(bs, "backup_revision_problem", lambda name, key=None: None)
     r = client.post("/api/backups/restore", json={"filename": "x.db"})
     assert r.status_code == 409 and r.json()["detail"]["code"] == "other_key"
 
@@ -583,6 +585,26 @@ def test_setup_without_the_box_leaves_the_file_plain(unauthed_client, company):
 # ---------------------------------------------------------------------------
 # The pages and the docs
 # ---------------------------------------------------------------------------
+
+
+def test_a_key_that_came_with_a_backup_is_not_dated_by_the_open(tmp_path):
+    """A company opened from an encrypted backup (#1312) has no date for its
+    recovery key (it was made on the other computer); Settings says the key
+    is the one the backup was opened with. A new recovery key made here is
+    dated as any other."""
+    db = tmp_path / "books.db"
+    ring = company_keyring.new_ring(os.urandom(32), company_name=COMPANY)
+    ring["recovery_made_at"] = None
+    ring["recovery_from_backup"] = True
+    company_keyring.save(db, ring)
+    st = company_keyring.status(db)
+    assert st["recovery_made_at"] is None and st["recovery_from_backup"] is True
+    ring["recovery_made_at"] = company_keyring.new_ring(b"")["recovery_made_at"]
+    company_keyring.save(db, ring)
+    st = company_keyring.status(db)
+    assert st["recovery_made_at"] and st["recovery_from_backup"] is False
+    settings = (ROOT / "app/static/js/settings.js").read_text(encoding="utf-8")
+    assert "ring.recovery_from_backup ? ' the backup was opened with'" in settings
 
 
 def test_the_pages_offer_the_key_and_the_docs_explain_it():

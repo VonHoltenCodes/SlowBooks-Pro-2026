@@ -392,6 +392,17 @@ def sqlite_module():
     return _sqlcipher() or sqlite3
 
 
+def readonly_uri(resolved) -> str:
+    """The SQLite URI that opens a file read-only, as it lies. A Windows
+    network path (\\\\server\\share\\...) is written with an empty
+    authority, ``file:////server/share/...``: SQLite refuses a URI that
+    names a host."""
+    uri = resolved.as_uri()
+    if uri.startswith("file://") and not uri.startswith("file:///"):
+        uri = "file:////" + uri[len("file://") :]
+    return uri + "?mode=ro&immutable=1"
+
+
 def connect_raw(path: Path, key: bytes | None = None, *, readonly: bool = False):
     """A DB-API connection to a company file, keyed when ``key`` is given.
 
@@ -414,7 +425,7 @@ def connect_raw(path: Path, key: bytes | None = None, *, readonly: bool = False)
     else:
         mod = sqlite_module()
     if readonly:
-        target = path.resolve().as_uri() + "?mode=ro&immutable=1"
+        target = readonly_uri(path.resolve())
         conn = mod.connect(target, uri=True)
     else:
         conn = mod.connect(str(path))
@@ -579,12 +590,34 @@ def rekey(path: Path, old_key: bytes, new_key: bytes) -> None:
     logger.info("company file %s re-keyed", path.name)
 
 
+# A chosen backup file being brought in (#1312) is written to, or checked,
+# well within this; one untouched for longer was left by a stop.
+INCOMING_STALE_SECONDS = 3600
+
+
+def _stale_incoming(folder: Path) -> list[Path]:
+    import time
+
+    cutoff = time.time() - INCOMING_STALE_SECONDS
+    stale = []
+    for found in folder.glob(".incoming-*"):
+        try:
+            if found.stat().st_mtime < cutoff:
+                stale.append(found)
+        except OSError:
+            pass
+    return stale
+
+
 def sweep_stale_conversions(path: Path | str | None) -> list[str]:
     """Remove what an interrupted rewrite could leave on disk: a
     ``.converting`` file beside the company file (a plain copy of
-    encrypted books, or the other way round) and a ``.restoring`` staged
-    copy in the backups folder. Returns the names removed. Run at every
-    start, before anything opens the file."""
+    encrypted books, or the other way round), a ``.restoring`` staged
+    copy in the backups folder, and a chosen backup file half brought in
+    (``.incoming-*``, #1312) and left untouched for an hour, so a file
+    still being sent or checked for another company is never taken.
+    Returns the names removed. Run at every start, before anything opens
+    the file."""
     removed: list[str] = []
     if path is not None:
         path = Path(path)
@@ -595,6 +628,11 @@ def sweep_stale_conversions(path: Path | str | None) -> list[str]:
             if stale.exists():
                 stale.unlink(missing_ok=True)
                 removed.append(stale.name)
+        # a backup being opened as a new company when the app stopped (#1312)
+        if path.parent.is_dir():
+            for stale in _stale_incoming(path.parent):
+                stale.unlink(missing_ok=True)
+                removed.append(stale.name)
     try:
         from app.services import storage
 
@@ -602,7 +640,11 @@ def sweep_stale_conversions(path: Path | str | None) -> list[str]:
     except Exception:  # pragma: no cover - no backups root in this context
         folder = None
     if folder is not None and Path(folder).is_dir():
-        for stale in Path(folder).glob("*.restoring"):
+        # a staged copy, or a file being sent to restore from (#1312)
+        for stale in [
+            *Path(folder).glob("*.restoring"),
+            *_stale_incoming(Path(folder)),
+        ]:
             stale.unlink(missing_ok=True)
             removed.append(stale.name)
     if removed:

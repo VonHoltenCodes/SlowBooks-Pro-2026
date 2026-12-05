@@ -24,6 +24,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.services import backup_service
+from tests.test_sign_in_per_company import FIXTURE_PW
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,9 +35,14 @@ def _make_books(path, company, value, revision=None):
         conn.execute("INSERT INTO settings VALUES ('company_name', ?)", (company,))
         conn.execute("CREATE TABLE t (v TEXT)")
         conn.execute("INSERT INTO t VALUES (?)", (value,))
-        if revision:
-            conn.execute("CREATE TABLE alembic_version (version_num TEXT)")
-            conn.execute("INSERT INTO alembic_version VALUES (?)", (revision,))
+        # the tables every company file has: a restore checks for them (#1312)
+        conn.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT)")
+        conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)")
+        conn.execute("CREATE TABLE alembic_version (version_num TEXT)")
+        conn.execute(
+            "INSERT INTO alembic_version VALUES (?)",
+            (revision or backup_service._migration_script()[1].get_current_head(),),
+        )
         conn.commit()
 
 
@@ -167,6 +173,10 @@ def test_restore_takes_a_safety_backup_first(books, client):
     assert _value(books.live) == "original"
     # the books as they were are one restore away, and listed as such
     assert _value(books.backups / safety) == "changed since"
+    # a restore signs everyone out, the administrator who ran it too
+    assert client.get("/api/backups").status_code == 401
+    r = client.post("/api/auth/login", json={"password": FIXTURE_PW})
+    assert r.status_code == 200, r.text
     assert _listed(client)[safety]["backup_type"] == "pre-restore"
 
 

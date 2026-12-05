@@ -23,6 +23,8 @@ _SENSITIVE_KEYS = frozenset(
         "session_secret",
         # which company a sign-in belongs to (app/services/auth.py)
         "company_session_id",
+        # the restore a sign-in's users are from (app/services/auth.py)
+        "sign_in_restore_mark",
     }
 )
 

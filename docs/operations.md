@@ -91,6 +91,9 @@ version has still hold foreign keys, and those block the dump's own drops.
   is dropped; a cut-short or damaged file piped into psql could still load
   partway and report success.
 - `--single-transaction` makes the restore all or nothing.
+- `scripts/end_sign_ins.py` ends every sign-in made before the restore, so
+  people sign in again against the users the dump holds. Run it before the
+  app starts: a sign-in from before keeps working until it runs.
 - `-v ON_ERROR_STOP=1` makes psql stop at the first error and exit non-zero;
   without it psql reports each failed statement and still exits 0.
 - **If psql stops with an error**, nothing from the file was kept and the
@@ -111,6 +114,7 @@ docker compose exec -T postgres dropdb -U bookkeeper bookkeeper
 docker compose exec -T postgres createdb -U bookkeeper bookkeeper
 gunzip -c bookkeeper_20260523_020000.sql.gz | \
     docker compose exec -T postgres psql --single-transaction -v ON_ERROR_STOP=1 -U bookkeeper bookkeeper
+docker compose run --rm --no-deps --entrypoint python slowbooks scripts/end_sign_ins.py
 docker compose start slowbooks
 ```
 
@@ -125,6 +129,8 @@ docker compose -f docker-compose.prod.yml exec -T postgres createdb -U bookkeepe
 gunzip -c bookkeeper_20260523_020000.sql.gz | \
     docker compose -f docker-compose.prod.yml exec -T postgres \
     psql --single-transaction -v ON_ERROR_STOP=1 -U bookkeeper bookkeeper
+docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint python \
+    slowbooks scripts/end_sign_ins.py
 docker compose -f docker-compose.prod.yml start slowbooks
 ```
 
@@ -138,6 +144,7 @@ sudo -u postgres dropdb bookkeeper
 sudo -u postgres createdb bookkeeper -O bookkeeper
 gunzip -c bookkeeper_20260523_020000.sql.gz | \
     PGHOST=localhost psql --single-transaction -v ON_ERROR_STOP=1 -U bookkeeper bookkeeper
+python3 scripts/end_sign_ins.py  # in the app's folder, with the Python the app runs on
 sudo systemctl start slowbooks
 ```
 

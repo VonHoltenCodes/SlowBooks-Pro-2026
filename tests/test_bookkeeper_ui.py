@@ -270,6 +270,12 @@ SETTINGS_TAKEN = {
         "/api/backups/restore",
         {"filename": "harbor-light_2026-09-25_2210.db"},
     ),
+    # Restore from a file (#1312) sends the file to the upload route
+    "Backup / Restore › Restore from a file…": (
+        "POST",
+        "/api/backups/restore/upload?filename=harbor-light_2026-09-25_2210.db",
+        None,
+    ),
     "Backup / Restore › Download": (
         "GET",
         "/api/backups/download/harbor-light_2026-09-25_2210.db",
