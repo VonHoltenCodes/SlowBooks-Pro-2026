@@ -154,7 +154,7 @@ const BankRulesPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'} Rule</button>
+                    <button type="submit" class="btn btn-primary">Save Bank Rule</button>
                 </div>
             </form>`);
         // a name that is no vendor's: "+ New Vendor" with it filled in, to

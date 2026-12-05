@@ -355,7 +355,7 @@ const PaymentsPage = {
                 <div id="payment-credits" style="margin-top:12px;"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Record Payment</button>
+                    <button type="submit" class="btn btn-primary">Save Payment</button>
                     <button type="submit" class="btn btn-primary" data-write data-save-new
                         title="Record this payment and start the next one (Ctrl+Enter)" aria-keyshortcuts="Control+Enter">Save &amp; New</button>
                 </div>
@@ -1023,7 +1023,10 @@ const PaymentsPage = {
     // Ctrl+Enter is Save & New (#1006), as on Quick Entry; a sign-in that
     // can't save has the button hidden (data-write) and the keys do nothing.
     _keys(e) {
-        if (!(e.ctrlKey && e.key === 'Enter') || e.altKey || e.metaKey || e.shiftKey) return;
+        const key = typeof SaveKeys === 'undefined'
+            ? (e.ctrlKey && e.key === 'Enter' && !e.altKey && !e.metaKey && !e.shiftKey)
+            : SaveKeys.isSaveKey(e);
+        if (!key) return;
         const form = e.currentTarget;
         const more = form && form.querySelector ? form.querySelector('[data-save-new]') : null;
         e.preventDefault();

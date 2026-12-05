@@ -120,7 +120,7 @@ const VendorCreditsPage = {
                 ${PendingFiles.stripHtml()}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Create Vendor Credit</button>
+                    <button type="submit" class="btn btn-primary">Save Vendor Credit</button>
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
         typeof LineOrder !== 'undefined' && LineOrder.attach('#vc-lines', { add: () => VendorCreditsPage.addLine(), changed: () => VendorCreditsPage.recalc(), remove: true });

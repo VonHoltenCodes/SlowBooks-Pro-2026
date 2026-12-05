@@ -98,7 +98,10 @@ const CCChargesPage = {
     // Ctrl+Enter is Save & New (#1011), as on Quick Entry; a sign-in that
     // can't save has the button hidden (data-write) and the keys do nothing.
     _keys(e) {
-        if (!(e.ctrlKey && e.key === 'Enter') || e.altKey || e.metaKey || e.shiftKey) return;
+        const key = typeof SaveKeys === 'undefined'
+            ? (e.ctrlKey && e.key === 'Enter' && !e.altKey && !e.metaKey && !e.shiftKey)
+            : SaveKeys.isSaveKey(e);
+        if (!key) return;
         const form = e.currentTarget;
         const more = form && form.querySelector ? form.querySelector('[data-save-new]') : null;
         e.preventDefault();

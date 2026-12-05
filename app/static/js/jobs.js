@@ -1207,7 +1207,7 @@ const JobsPage = {
             </table></div>
             ${ro ? '' : `<div class="form-actions" data-write style="justify-content:flex-start;gap:8px">
                 <button type="button" class="btn btn-sm btn-secondary" onclick="JobsPage.coAddLine()">+ Add line</button>
-                <button type="submit" class="btn btn-primary">${co.id ? 'Save change order' : 'Create change order'}</button>
+                <button type="submit" class="btn btn-primary">Save change order</button>
                 <button type="button" class="btn btn-secondary" onclick="JobsPage.setTab('changeorders')">Cancel</button>
             </div>`}
         </form>
@@ -1648,7 +1648,7 @@ const JobsPage = {
             </div>
             ${JobsPage.paWaiverWarning(a.sub_waivers)}
             ${ro ? '' : `<div class="form-actions" data-write style="justify-content:flex-start;gap:8px">
-                <button type="submit" class="btn btn-primary">Save</button>
+                <button type="submit" class="btn btn-primary">Save pay application</button>
                 <button type="button" class="btn btn-secondary" onclick="JobsPage.paSubmit(${a.id})">Submit</button>
                 <button type="button" class="btn btn-secondary" onclick="JobsPage.paApprove(${a.id})">Approve</button>
                 <button type="button" class="btn btn-danger" data-write data-destructive onclick="JobsPage.paDelete(${a.id}, false)">Delete</button>
@@ -2025,7 +2025,7 @@ const JobsPage = {
                 <div class="form-actions">
                     ${id ? `<button data-destructive type="button" class="btn btn-secondary" onclick="JobsPage.remove(${id})" style="margin-right:auto;">Delete</button>` : ''}
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? `Save ${T('Job')}` : `Create ${T('Job')}`}</button>
+                    <button type="submit" class="btn btn-primary">Save ${T('Job')}</button>
                 </div>
             </form>`;
         openModal(id ? `Edit ${T('Job')}` : `New ${T('Job')}`, html);

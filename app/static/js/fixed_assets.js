@@ -74,7 +74,7 @@ const FixedAssetsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Create Type</button>
+                    <button type="submit" class="btn btn-primary">Save Asset Type</button>
                 </div>
             </form>`);
     },
@@ -186,7 +186,7 @@ const FixedAssetsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Register Asset</button>
+                    <button type="submit" class="btn btn-primary">Save Asset</button>
                 </div>
             </form>`);
     },

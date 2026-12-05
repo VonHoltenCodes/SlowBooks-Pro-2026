@@ -382,7 +382,8 @@ const SettingsPage = {
                 typeof FastRack !== 'undefined' ? { name: 'Fast Rack', id: 'fr-hint', text: FastRack.hintText() } : null,
             ]) + '</div>'
             + box('pref-enter-moves', 'enter_moves', 'Enter key moves between fields',
-                'Enter goes to the next field; Enter in the last field (or Save) saves. Off: Enter saves the form, and posts the register&rsquo;s new entry.')
+                'Enter goes to the next field. On or off, Enter never saves a form: Ctrl+Enter (&#8984;Return on a Mac) does, or the Save button. '
+                + 'In the register&rsquo;s new entry row, Enter posts the entry: from any box when this is off, from the last amount when it is on.')
             + box('pref-auto-decimal', 'auto_decimal', 'Automatically place the decimal point',
                 'Type 12345 in an amount for $123.45. A decimal point you type yourself is kept.')
             + box('pref-report-refresh', null, 'Refresh reports automatically',
@@ -5731,7 +5732,7 @@ SettingsPage.editFund = function (id) {
             </div>
             <div class="form-actions">
                 <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                <button type="submit" class="btn btn-primary">Save</button>
+                <button type="submit" class="btn btn-primary">Save Fund</button>
             </div>
         </form>`);
 };

@@ -411,7 +411,7 @@ const MemorizedPage = {
                     <textarea name="notes">${escapeHtml(m.notes || '')}</textarea></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Save Changes' : 'Memorize'}</button>
+                    <button type="submit" class="btn btn-primary">Save Memorized Bill</button>
                 </div>
             </form>`, { wide: true });
         typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
@@ -544,7 +544,7 @@ const MemorizedPage = {
                     </div>
                     <div class="form-actions" style="margin:0;">
                         <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                        <button type="submit" class="btn btn-primary">${id ? 'Save Changes' : 'Memorize'}</button>
+                        <button type="submit" class="btn btn-primary">Save Memorized Journal Entry</button>
                     </div>
                 </div>
             </form>`);

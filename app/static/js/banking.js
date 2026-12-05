@@ -802,7 +802,7 @@ const BankingPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Create</button>
+                    <button type="submit" class="btn btn-primary">Save Bank Account</button>
                 </div>
             </form>`);
         const sel = document.querySelector('select[name=account_id]');
@@ -2925,7 +2925,7 @@ const BankingPage = {
                 ${entry ? '' : PendingFiles.stripHtml()}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Entry</button>
+                    <button type="submit" class="btn btn-primary">Save Entry</button>
                 </div>
             </form>
             ${entry ? BankingPage._attachmentsHtml(entry.id) + (typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('bank_entry', entry.id)) : ''}`, { onClose: () => PendingFiles.discard() });
@@ -3052,8 +3052,6 @@ const BankingPage = {
             const grid = form.querySelector('.form-grid');
             if (grid) grid.appendChild(box);
         }
-        const submit = form.querySelector('button[type="submit"]');
-        if (submit) submit.textContent = 'Save';
         if (entry.splits && entry.splits.length) {
             if (!BankingPage._splitsOpen()) BankingPage.toggleSplits();
             const body = document.getElementById('entry-split-rows');
@@ -3944,7 +3942,7 @@ const BankingPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save</button>
+                    <button type="submit" class="btn btn-primary">Save Statement</button>
                 </div>
             </form>`);
     },

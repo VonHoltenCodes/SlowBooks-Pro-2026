@@ -126,7 +126,7 @@ DIALOG = """() => {
     const box = el => { const r = el.getBoundingClientRect();
         return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
     const modal = document.getElementById('modal');
-    // the form's own submit: Save on the invoice, Post Entry on the register's
+    // the form's own submit: Save Invoice on the invoice, Save Entry on the register's
     const save = [...modal.querySelectorAll('#modal-body .form-actions button[type="submit"]')]
         .filter(b => b.offsetParent !== null)[0];
     return {

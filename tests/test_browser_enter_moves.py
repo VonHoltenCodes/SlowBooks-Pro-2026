@@ -2,12 +2,14 @@
 (#480): "Enter key moves between fields" and "Automatically place the
 decimal point", per user, both off by default.
 
-- Off (the default), Enter does what it did: it saves a dialog's form and
-  posts the register's quick row from any of its fields.
+- Off (the default), Enter posts the register's quick row from any of its
+  fields. In a dialog's form it saves nothing (#1316: plain Enter never
+  saves a form; Ctrl+Enter does).
 - On, Enter in a field moves to the next field; Enter in the last field
-  (or on Save) saves. A text area keeps its new line and a type-ahead box
-  keeps Enter while its list is open (to take the highlighted name);
-  closed, with a name chosen or empty, it moves on like any field.
+  stays there, and Enter on Save presses Save. A text area keeps its new
+  line and a type-ahead box keeps Enter while its list is open (to take
+  the highlighted name); closed, with a name chosen or empty, it moves on
+  like any field.
   The register's quick row follows the same rule: Enter walks Date, Payee,
   Memo, Ref, Category, the two amounts, and only Enter in the last amount
   posts.
@@ -108,16 +110,20 @@ def _fill_quick_row(page, out="25"):
     page.fill("#qe-out", out)
 
 
-# ---- Enter, off: as before ---------------------------------------------------
+# ---- Enter, off --------------------------------------------------------------
 
 
-def test_off_enter_saves_the_dialog_and_posts_the_quick_row(browser):
+def test_off_enter_leaves_the_dialog_unsaved_and_posts_the_quick_row(browser):
     posted = []
     page = _page(browser, None, posted)
     try:
         _probe(page)
         page.focus("#p-name")
         page.keyboard.press("Enter")
+        # plain Enter never saves a form (#1316): Ctrl+Enter does
+        assert page.evaluate("() => window._probeSubmits") == 0
+        assert page.evaluate(ACTIVE) == "p-name"
+        page.keyboard.press("Control+Enter")
         assert page.evaluate("() => window._probeSubmits") == 1
         page.evaluate("() => closeModal()")
 
@@ -131,10 +137,10 @@ def test_off_enter_saves_the_dialog_and_posts_the_quick_row(browser):
         page.close()
 
 
-# ---- Enter, on: moves; the last field saves ---------------------------------
+# ---- Enter, on: moves; the last field stays, Ctrl+Enter saves ---------------
 
 
-def test_on_enter_walks_the_fields_and_the_last_one_saves(browser):
+def test_on_enter_walks_the_fields_and_the_last_one_stays(browser):
     page = _page(browser, {"enter_moves": True})
     try:
         _probe(page)
@@ -175,8 +181,12 @@ def test_on_enter_walks_the_fields_and_the_last_one_saves(browser):
         page.keyboard.press("Enter")
         assert page.evaluate(ACTIVE) == "p-ref"
         assert page.evaluate("() => window._probeSubmits") == 0
-        # the last field saves
+        # the last field stays, and nothing is saved (#1316)
         page.keyboard.press("Enter")
+        assert page.evaluate(ACTIVE) == "p-ref"
+        assert page.evaluate("() => window._probeSubmits") == 0
+        # Ctrl+Enter saves, from any field
+        page.keyboard.press("Control+Enter")
         assert page.evaluate("() => window._probeSubmits") == 1
     finally:
         page.close()

@@ -180,7 +180,9 @@ Tab.*
 | Ctrl+F (⌘F on a Mac), in the desktop app (in a browser Ctrl+F stays the browser's find in page) | Find on this screen (#1092) |
 | Enter / Shift+Enter, Ctrl+G (⌘G) or F3 / Shift+F3, with Find open | Next / previous match |
 | Ctrl+S | Save the open form |
-| Ctrl+Enter | Submit Quick Entry |
+| Ctrl+Enter (⌘Return on a Mac) | Save the form you are in, from any field (v2.33.0, #1316); Save & New on Record Payment and Enter Credit Card Charge |
+| Ctrl+Enter, on a Quick Entry screen | Save & Next |
+| Enter, in a form field | Never saves: stays in the field, or moves to the next one with *Enter key moves between fields* on. A notes box takes a new line; a focused button is pressed |
 | Escape | Close the dialog (in a date field: leave the field first) |
 
 On a Mac the Alt key is Option; the letter shortcuts go by the key, not

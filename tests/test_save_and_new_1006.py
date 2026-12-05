@@ -26,9 +26,9 @@ def _actions():
 def test_save_and_new_sits_after_record_payment():
     actions = _actions()
     assert "Save &amp; New</button>" in actions
-    # Record Payment stays the first submit: Enter in a field and Replace's
-    # "Void and Replace" relabel both go to it
-    assert actions.index(">Record Payment</button>") < actions.index(
+    # Save Payment (#1316; it read Record Payment) stays the first submit:
+    # Ctrl+S and Replace's "Void and Replace" relabel both go to it
+    assert actions.index(">Save Payment</button>") < actions.index(
         "Save &amp; New</button>"
     )
 

@@ -814,9 +814,10 @@ function _ownsEnter(el) {
 }
 
 // Enter moves to the next field when the preference is on. Returns true
-// when the key was taken (moved); false leaves Enter to do what it did
-// before: save from the last field, or the control's own. `root` holds the
-// fields in order (a form, the register's quick row).
+// when the key was taken (moved); false leaves Enter to the caller: in a
+// form it does nothing more (SaveKeys, below), in the register's quick row
+// the last amount posts. `root` holds the fields in order (a form, the
+// register's quick row).
 function enterMovesOn(e, root) {
     if (!DataEntryPrefs.enter_moves || e.key !== 'Enter') return false;
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return false;
@@ -825,27 +826,127 @@ function enterMovesOn(e, root) {
     if (_ownsEnter(el) || !root || !root.contains(el)) return false;
     const fields = _enterFields(root);
     const i = fields.indexOf(el);
-    if (i < 0 || i === fields.length - 1) return false;  // the last one saves
+    if (i < 0 || i === fields.length - 1) return false;  // the last one stays
     e.preventDefault();
     _tabTo(fields[i + 1]);
     return true;
 }
 
-// The one handler for every form (a dialog's, Settings, Quick Entry). The
-// last field saves: a form with a Save button is sent, as Enter sent it
-// before; a select, whose Enter never sent a form, sends it too.
-document.addEventListener('keydown', (e) => {
-    if (!DataEntryPrefs.enter_moves || e.key !== 'Enter' || e.defaultPrevented) return;
-    const el = e.target;
-    const form = el && el.form;
-    if (!form || el.closest('#reg-quick-entry')) return;
-    if (enterMovesOn(e, form)) return;
-    if (el.tagName === 'SELECT' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
-        && form.querySelector('button[type="submit"], input[type="submit"], button:not([type])')) {
-        e.preventDefault();
-        form.requestSubmit();
-    }
-});
+// The save keys (#1316), one rule for every form (a dialog's, Settings, a
+// page's own): Ctrl+Enter (⌘Return on a Mac) saves through the form's main
+// button, from any of its fields, a notes box included. Plain Enter never
+// saves: in a form with lines it belongs to the line, in a notes box it
+// breaks the line, and a save there would post a half-finished document.
+// It moves on when the Enter preference is on, and otherwise stays where
+// it is. Enter on a button still presses that button. The Quick Entry
+// screens and the register's quick row keep their own keys, and sign-in
+// is not a save.
+const SaveKeys = {
+    EXEMPT: '#qe-form, #bqe-form, #auth-form',
+    // Ctrl+Enter, or ⌘Return on a Mac (where Ctrl+Return saves too, as it
+    // did on Receive Payment); never with Alt or Shift
+    isSaveKey(e) {
+        if (!e || e.key !== 'Enter' || e.altKey || e.shiftKey || e.isComposing) return false;
+        const mac = typeof App !== 'undefined' && App && typeof App.isMac === 'function' && App.isMac();
+        return mac ? (e.metaKey !== e.ctrlKey) : (e.ctrlKey && !e.metaKey);
+    },
+    // The key as a person reads it, and as aria-keyshortcuts spells it
+    shown() {
+        const mac = typeof App !== 'undefined' && App && typeof App.isMac === 'function' && App.isMac();
+        return mac ? { text: '⌘Return', aria: 'Meta+Enter' } : { text: 'Ctrl+Enter', aria: 'Control+Enter' };
+    },
+    // The form a key in `el` belongs to, or null where these keys are not
+    // the rule (Quick Entry, the register's quick row, sign-in)
+    formOf(el) {
+        const form = el && (el.form || (el.closest && el.closest('form')));
+        if (!form || !form.matches || form.matches(SaveKeys.EXEMPT)) return null;
+        if (el.closest && el.closest('#reg-quick-entry')) return null;
+        return form;
+    },
+    // The form's main button: its first submit that is not Save & New. A
+    // button outside the form names it with form="…" (Settings).
+    mainButton(form) {
+        const own = [...form.querySelectorAll('button[type="submit"], input[type="submit"], button:not([type])')];
+        const out = form.id ? [...document.querySelectorAll(`button[type="submit"][form="${form.id}"]`)] : [];
+        return own.concat(out).find(b => !b.hasAttribute('data-save-new')) || null;
+    },
+    // Sends the form through its main button; a button that is disabled or
+    // hidden (a read-only sign-in, a save under way) sends nothing.
+    save(form) {
+        const button = SaveKeys.mainButton(form);
+        if (!button || button.disabled || (button.closest && button.closest('.hidden, [hidden]'))) return false;
+        form.requestSubmit(button);
+        return true;
+    },
+    handle(e) {
+        if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing) return;
+        const el = e.target;
+        const form = SaveKeys.formOf(el);
+        if (!form) return;
+        if (SaveKeys.isSaveKey(e)) {
+            e.preventDefault();
+            // a key held down is one save, not one for every repeat
+            if (!e.repeat) SaveKeys.save(form);
+            return;
+        }
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (_ownsEnter(el)) return;  // a notes box's new line, a button's press, an open list's pick
+        if (enterMovesOn(e, form)) return;
+        e.preventDefault();  // plain Enter never saves a form
+    },
+    // The main button of each form under `root` (or of `root`, a form) says
+    // its key: openModal, and Replace.mark after it changes the button's
+    // words. Not where the key is Save & New's (Receive Payment, the card
+    // charge), which says so itself; a title a page wrote is left alone.
+    label(root) {
+        if (!root || !root.querySelectorAll) return;
+        const key = SaveKeys.shown();
+        const forms = root.matches && root.matches('form') ? [root] : root.querySelectorAll('form');
+        for (const form of forms) {
+            if (form.matches(SaveKeys.EXEMPT)) continue;
+            if (form.querySelector('[data-save-new][aria-keyshortcuts]')) continue;
+            const button = SaveKeys.mainButton(form);
+            if (!button) continue;
+            const ours = button.dataset && button.dataset.saveKey === '1';
+            if (button.hasAttribute('aria-keyshortcuts') && !ours) continue;
+            button.setAttribute('aria-keyshortcuts', key.aria);
+            if (!button.title || ours) {
+                button.title = `${button.textContent.trim()} (${key.text})`;
+                if (button.dataset) button.dataset.saveKey = '1';
+            }
+        }
+    },
+};
+if (typeof document !== 'undefined') document.addEventListener('keydown', SaveKeys.handle);
+
+// Save & New (#1316; Receive Payment's #1006 and the card charge's #1011
+// were the first): a second submit beside the main one on the forms people
+// enter in runs. It saves as the main button does, then opens a fresh form
+// of the same kind. A form opened to change a record has no Save & New.
+const SaveAndNew = {
+    // The button, after the form's main one so the main one stays the
+    // form's first submit. `thing` is the record's word, lower case.
+    html(thing) {
+        return `<button type="submit" class="btn btn-primary" data-write data-save-new
+                        title="Save this ${escapeHtml(thing)} and start the next one">Save &amp; New</button>`;
+    },
+    // Whether this submit came from Save & New
+    asked(e) {
+        return !!(e && e.submitter && e.submitter.hasAttribute && e.submitter.hasAttribute('data-save-new'));
+    },
+    // After the save: the page under is redrawn as App.refresh redraws it,
+    // then `open` puts the fresh form over it. A document under the form (a
+    // customer's page the invoice was started from) is left as it is: its
+    // route would open it again over the new form.
+    async next(open) {
+        const { route, param } = App.matchRoute(App.parseHash(location.hash || '#/').path);
+        if (!App._dialogUnder && !(route && route.document && param !== null)) {
+            closeModal({ keepAddress: true });
+            await App.navigate(location.hash);
+        }
+        await open();
+    },
+};
 
 // The date keys (#566), QuickBooks-style, in every <input type="date">:
 // + and - step the date a day, T is today, M and H the first and last day
@@ -1197,6 +1298,8 @@ function openModal(title, html, opts) {
     // in (app.js App.lockForms).
     if (window.App && typeof window.App.lockForms === 'function') window.App.lockForms($('#modal-body'));
     if (window.App && typeof window.App.hideWriteControls === 'function') window.App.hideWriteControls($('#modal-body'));
+    // each form's main button says the key that saves it (#1316)
+    SaveKeys.label($('#modal-body'));
     // A long form names where its lines are (data-skip-to, with the link's
     // words in data-skip-text) and gets a skip link as its first child
     // (#266) — placed here, so the page scripts call nothing new and the
@@ -3061,6 +3164,7 @@ const Replace = {
         form.dataset.replaceKind = kind;
         const submit = form.querySelector('button[type="submit"]');
         if (submit) submit.textContent = 'Void and Replace';
+        SaveKeys.label(form);  // the button's tooltip follows its new words
         const note = `<p class="replace-note" role="note" style="margin:0 0 8px; font-size:11px; color:var(--gray-500);">Saving voids ${escapeHtml(word)} #${Number(id)} and posts this one in its place; the two are linked. A reconciled line or a closed period stops it, as a void does.</p>`;
         form.insertAdjacentHTML('afterbegin', note);
         const title = document.getElementById('modal-title');

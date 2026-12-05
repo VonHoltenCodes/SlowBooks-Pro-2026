@@ -880,7 +880,8 @@ const InvoicesPage = {
                 ${id ? '' : `<div class="hint" id="inv-create-note">Creating this ${T('invoice')} posts it to the books now; Draft means not yet marked sent. Items tracked in inventory come out of stock when it is created.</div>`}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary" data-invoice-logo-action${id ? '' : ' aria-describedby="inv-create-note"'}>${id ? 'Update' : 'Create'} ${T('Invoice')}</button>
+                    <button type="submit" class="btn btn-primary" data-invoice-logo-action${id ? '' : ' aria-describedby="inv-create-note"'}>Save ${T('Invoice')}</button>
+                    ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(T('invoice'))}
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
         if (!id && inv.customer_id) InvoicesPage.customerSelected(inv.customer_id);
@@ -1064,6 +1065,8 @@ const InvoicesPage = {
     async save(e, id) {
         e.preventDefault();
         const form = e.target;
+        // Save & New (#1316): a new invoice only
+        const andNew = !id && typeof SaveAndNew !== 'undefined' && SaveAndNew.asked(e);
         if (id && InvoicesPage._payAppInvoice) {
             try {
                 // Notes and No online payment only: nothing reposts, so no
@@ -1141,7 +1144,8 @@ const InvoicesPage = {
             toastPosted(Terms.text(id ? 'Invoice updated' : 'Invoice created'));
             // a stock item sold past what is on hand (#642): posted, and said
             for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
-            App.refresh();
+            if (andNew) await SaveAndNew.next(() => InvoicesPage.showForm());
+            else App.refresh();
         } catch (err) { toast(err.message, 'error'); }
     },
 

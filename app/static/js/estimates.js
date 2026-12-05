@@ -369,7 +369,7 @@ const EstimatesPage = {
                 ${id ? '' : PendingFiles.stripHtml()}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'} Estimate</button>
+                    <button type="submit" class="btn btn-primary">Save Estimate</button>
                 </div>
             </form>`, { wide: true, onClose: () => PendingFiles.discard() });
         typeof LineOrder !== 'undefined' && LineOrder.attach('#est-lines', { add: () => EstimatesPage.addLine(), changed: () => EstimatesPage.recalc() });

@@ -190,7 +190,9 @@ test('an empty list renders the form the code before #1237 rendered', async (t) 
     };
     // a new payment, and Edit of a bank, Undeposited Funds or blank payment
     for (const keep of [null, SAVINGS.id, UF.id]) {
-        assert.equal(await html(keep, null), await html(keep, before), String(keep));
+        // the main button's words are #1316's change (Save Payment), not #1237's
+        const was = (await html(keep, before)).replace('>Record Payment</button>', '>Save Payment</button>');
+        assert.equal(await html(keep, null), was, String(keep));
     }
 });
 

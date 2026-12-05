@@ -1749,7 +1749,7 @@ const App = {
                 <div id="account-form-error" role="alert" style="color:var(--danger); font-size:12px; margin-top:8px;"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'} Account</button>
+                    <button type="submit" class="btn btn-primary">Save Account</button>
                 </div>
             </form>`);
     },
@@ -3228,7 +3228,8 @@ const App = {
             // behind and no form is open over the page (the Mac app's
             // window has no Back of its own, NEW-30)
             if (App.isBackKey(e) && App.backAllowed()) { e.preventDefault(); App.goBack(); return; }
-            // Ctrl+Enter: submit a quick entry form (invoices, or bills #487)
+            // Ctrl+Enter: submit a quick entry form (invoices, or bills #487).
+            // Every other form's Ctrl+Enter is utils.js SaveKeys (#1316).
             if (e.ctrlKey && e.key === 'Enter') {
                 const qeForm = $('#qe-form') || $('#bqe-form');
                 if (qeForm) { qeForm.requestSubmit(); e.preventDefault(); }

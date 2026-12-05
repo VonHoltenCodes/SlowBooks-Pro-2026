@@ -182,7 +182,7 @@ def test_new_bank_account_from_the_row_is_where_that_row_imports(client, db_sess
         dialog = page.locator("#modal-body")
         dialog.locator("input[name=new_name]").fill("Savings")
         dialog.locator("input[name=name]").fill("Demo Savings")
-        dialog.get_by_role("button", name="Create").click()
+        dialog.get_by_role("button", name="Save Bank Account").click()
         mapping = page.get_by_role("combobox", name="Import Demo Savings into")
         mapping.wait_for()
         # the chart account, its feed's own name after it

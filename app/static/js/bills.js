@@ -506,7 +506,8 @@ const BillsPage = {
                 ${bill ? '' : PendingFiles.stripHtml()}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="ScanHelper.discard(); closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${bill ? 'Save Changes' : 'Save Bill'}</button>
+                    <button type="submit" class="btn btn-primary">Save Bill</button>
+                    ${bill || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('bill')}
                 </div>
             </form></div>
             <aside id="bill-vendor-summary" class="bill-vendor-summary" aria-label="Vendor summary" aria-live="polite" hidden></aside></div>`, { wide: true, onClose: () => PendingFiles.discard() });
@@ -879,6 +880,8 @@ const BillsPage = {
     async save(e, id = null) {
         e.preventDefault();
         const form = e.target;
+        // Save & New (#1316): a new bill only
+        const andNew = !id && typeof SaveAndNew !== 'undefined' && SaveAndNew.asked(e);
         const { lines, missing } = BillsPage.collectLines();
         // A bill for $0.00 is asked about like every document's, and then
         // refused (item picks used to leave the rate at 0 and save one
@@ -926,7 +929,11 @@ const BillsPage = {
                 for (const w of (result && result.warnings) || []) toast(w, 'warning');
             }
             closeModal();
-            App.navigate('#/bills');
+            if (andNew) {
+                // the list redrawn with the bill in it, then the next bill
+                await App.navigate('#/bills');
+                await BillsPage.showForm();
+            } else App.navigate('#/bills');
         } catch (err) { toast(err.message, 'error'); }
     },
 
