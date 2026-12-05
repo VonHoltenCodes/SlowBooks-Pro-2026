@@ -54,6 +54,13 @@ class MilestoneIn(StrictModel):
         "is expected. A milestone with a date and no event is ready to "
         "invoice once the date arrives.",
     )
+    is_taxable: Optional[bool] = Field(
+        None,
+        description="Whether the milestone's invoice line is taxable. The "
+        "amount is before tax: a taxable milestone's invoice adds sales tax on "
+        "top (none for a customer or job that is tax exempt). Left out, a new "
+        "milestone is not taxable and one the schedule has keeps its setting.",
+    )
 
     @field_validator("description")
     @classmethod
@@ -155,6 +162,8 @@ class MilestoneOut(BaseModel):
     event: Optional[str] = None
     due_date: Optional[dt_date] = None
     completed_on: Optional[dt_date] = None
+    # its invoice line is taxable (the amount is before tax)
+    is_taxable: bool = False
     # pending | ready | invoiced | paid
     status: str
     invoice_id: Optional[int] = None
@@ -177,7 +186,8 @@ class BillingScheduleOut(BaseModel):
     total_amount: float
     scheduled: float = 0
     unscheduled: float = 0
-    # Milestone amounts on an invoice, and the PO value not yet invoiced
+    # Milestone amounts on an invoice, and the PO value not yet invoiced:
+    # amounts before tax, as the PO value is
     invoiced: float = 0
     unbilled: float = 0
     # Milestones ready to invoice now

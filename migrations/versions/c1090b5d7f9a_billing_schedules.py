@@ -10,10 +10,12 @@ it.
   and notes.
 - billing_milestones — the schedule's rows: a description, a percent of the
   PO value or a fixed amount, the event and the date it waits on, the day
-  the event was marked complete, and the invoice that billed it.
+  the event was marked complete, whether its invoice line is taxable (off
+  unless ticked), and the invoice that billed it.
 
 Each table is created only when it is missing, so books built by create_all
-upgrade as a no-op. downgrade drops both.
+upgrade as a no-op; a milestones table made before it had its taxable
+column gets the column. downgrade drops both.
 
 Revision ID: c1090b5d7f9a
 Revises: c1295b4d6e8a
@@ -41,6 +43,21 @@ def upgrade() -> None:
         _create_billing_schedules()
     if "billing_milestones" not in existing:
         _create_billing_milestones()
+    else:
+        cols = {
+            c["name"]
+            for c in sa.inspect(op.get_bind()).get_columns("billing_milestones")
+        }
+        if "is_taxable" not in cols:
+            with op.batch_alter_table("billing_milestones") as batch:
+                batch.add_column(_is_taxable())
+
+
+def _is_taxable() -> sa.Column:
+    # off unless the milestone's Taxable box is ticked
+    return sa.Column(
+        "is_taxable", sa.Boolean(), nullable=False, server_default=sa.false()
+    )
 
 
 def _create_billing_schedules() -> None:
@@ -83,6 +100,7 @@ def _create_billing_milestones() -> None:
         sa.Column("event", sa.String(length=200), nullable=True),
         sa.Column("due_date", sa.Date(), nullable=True),
         sa.Column("completed_on", sa.Date(), nullable=True),
+        _is_taxable(),
         sa.Column("invoice_id", sa.Integer(), nullable=True),
         sa.Column(
             "created_at", sa.DateTime(timezone=True), server_default=sa.func.now()

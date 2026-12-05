@@ -19,6 +19,7 @@
 # ============================================================================
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Date,
     DateTime,
@@ -27,6 +28,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    false,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -92,6 +94,9 @@ class BillingMilestone(Base):
     event = Column(String(200), nullable=True)
     due_date = Column(Date, nullable=True)
     completed_on = Column(Date, nullable=True)
+    # Whether its invoice line is taxable: off unless ticked. The amount is
+    # before tax; a taxable milestone's invoice adds sales tax on top.
+    is_taxable = Column(Boolean, nullable=False, default=False, server_default=false())
     # The invoice that billed it. Voiding that invoice clears this.
     invoice_id = Column(
         Integer, ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True

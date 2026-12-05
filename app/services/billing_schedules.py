@@ -16,6 +16,9 @@
 #   or removed, and the invoice keeps its lines, customer and job; voiding
 #   the invoice puts it back to ready, at its share of the PO value as it is
 #   then.
+# - A milestone's invoice line is taxable only when its Taxable box is
+#   ticked (off by default). The schedule's figures are milestone amounts
+#   before tax; a taxable milestone's invoice adds sales tax on top.
 # - A job uses one billing tool: a billing schedule, or a schedule of values
 #   billed on pay applications. A job on a billing schedule keeps no
 #   schedule of values line, not even the ones a contingency or an approved
@@ -180,6 +183,8 @@ def _refuse_invoiced(m: BillingMilestone, action: str) -> None:
 
 
 def _same_measure(m: BillingMilestone, line) -> bool:
+    if line.is_taxable is not None and line.is_taxable != bool(m.is_taxable):
+        return False
     if line.percent is not None:
         return m.percent is not None and Decimal(str(m.percent)) == line.percent
     return m.percent is None and _q(m.amount) == _q(line.amount)
@@ -188,8 +193,9 @@ def _same_measure(m: BillingMilestone, line) -> bool:
 def set_milestones(db: Session, s: BillingSchedule, lines) -> None:
     """Make the schedule's milestones the list sent: a line with an id is
     that milestone edited, one without is new, and a milestone left out is
-    removed. A milestone on an invoice keeps its description and amount and
-    is never removed."""
+    removed. A milestone on an invoice keeps its description, amount and
+    Taxable box and is never removed. A line sent without `is_taxable` is
+    not taxable when new and keeps its setting when it is not."""
     have = {m.id: m for m in s.milestones}
     seen = set()
     for line in lines:
@@ -209,13 +215,17 @@ def set_milestones(db: Session, s: BillingSchedule, lines) -> None:
     for mid, m in have.items():
         if mid not in seen:
             _refuse_invoiced(m, "removed")
+            # deleted through the session, so the audit log (and the
+            # schedule's Activity) has the milestone removed, with what it
+            # was; an orphan left for the cascade was logged as an update
+            db.delete(m)
             s.milestones.remove(m)
     db.flush()
     total = _q(s.total_amount)
     for n, line in enumerate(lines, start=1):
         m = have.get(line.id) if line.id is not None else None
         if m is None:
-            m = BillingMilestone(description=line.description)
+            m = BillingMilestone(description=line.description, is_taxable=False)
             s.milestones.append(m)
         elif _live_invoice(m) is not None:
             if m.description != line.description or not _same_measure(m, line):
@@ -229,6 +239,8 @@ def set_milestones(db: Session, s: BillingSchedule, lines) -> None:
         m.amount = _amount_for(total, line.percent, line.amount)
         m.event = line.event
         m.due_date = line.due_date
+        if line.is_taxable is not None:
+            m.is_taxable = line.is_taxable
     settle_percents(s)
     db.flush()
 
@@ -321,7 +333,9 @@ def invoice_milestone(
     milestone that is ready is billed, and only once: one already on an
     invoice is refused, so a milestone is never billed twice. The invoice is
     made by the one path every invoice is made by (closing date, credit
-    limit, sales tax and numbering as on any invoice)."""
+    limit, sales tax and numbering as on any invoice). Its line is taxable
+    only when the milestone's Taxable box is ticked: the amount is before
+    tax, and a taxable milestone's invoice adds the tax on top."""
     from app.models.contacts import Customer
     from app.routes.invoices import crud
     from app.schemas.invoices import InvoiceCreate, InvoiceLineCreate
@@ -394,6 +408,7 @@ def invoice_milestone(
                     quantity=Decimal("1"),
                     rate=_q(m.amount),
                     job_id=job.id,
+                    is_taxable=bool(m.is_taxable),
                 )
             ],
         ),
@@ -457,9 +472,11 @@ def milestone_of_invoice(db: Session, invoice_id: int) -> Optional[BillingMilest
 def refuse_invoice_edit(db: Session, invoice, data) -> None:
     """A milestone's invoice is what the schedule billed: its lines, its
     customer and its job stay as billed, so the schedule's invoiced and left
-    to bill stay true and it cannot bill past the PO value. The dates, terms,
+    to bill stay true and it cannot bill past the PO value. A line's taxable
+    state is part of its lines: it follows the milestone. The dates, terms,
     notes and the rest edit as on any invoice. The invoice form sends every
-    line as stored: the same lines are no change."""
+    line as stored: the same lines are no change, and a line sent without
+    its tax box keeps the one it has."""
     m = milestone_of_invoice(db, invoice.id)
     if m is None:
         return
@@ -468,6 +485,10 @@ def refuse_invoice_edit(db: Session, invoice, data) -> None:
         data.customer_id is not None and data.customer_id != invoice.customer_id
     ) or ("job_id" in sent and data.job_id != invoice.job_id)
     if not changed and data.lines is not None:
+        stored = list(invoice.lines)
+        for sent, kept in zip(data.lines, stored):
+            if sent.is_taxable is None:
+                sent.is_taxable = bool(kept.is_taxable)
 
         def billed(ln):
             return (
@@ -475,6 +496,7 @@ def refuse_invoice_edit(db: Session, invoice, data) -> None:
                 _q(Decimal(str(ln.quantity)) * Decimal(str(ln.rate))),
                 ln.description or "",
                 ln.job_id,
+                bool(ln.is_taxable),
             )
 
         changed = [billed(ln) for ln in data.lines] != [
@@ -522,6 +544,7 @@ def schedule_out(db: Session, s: BillingSchedule) -> dict:
                 "event": m.event,
                 "due_date": m.due_date,
                 "completed_on": m.completed_on,
+                "is_taxable": bool(m.is_taxable),
                 "status": status,
                 "invoice_id": inv.id if inv is not None else None,
                 "invoice_number": inv.invoice_number if inv is not None else None,

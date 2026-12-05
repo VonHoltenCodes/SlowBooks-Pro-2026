@@ -8,6 +8,11 @@
  * date; one that is ready is invoiced on its own, once. The tiles keep the
  * running view: PO value, invoiced, paid, unpaid and left to bill.
  *
+ * A milestone's Taxable box (off unless ticked) decides whether its invoice
+ * line is taxed. Its amount is before tax, as the PO value is: invoiced and
+ * left to bill count milestone amounts, and a taxable milestone's invoice
+ * adds sales tax on top.
+ *
  * A job uses one billing tool: a job on a billing schedule has no schedule
  * of values or pay applications, and the other way round (the server says
  * so in a sentence).
@@ -54,11 +59,11 @@ const BillingSchedulePage = {
             <div style="font-size:16px;font-weight:700">${value}</div></div>`;
         return `<div id="bs-tiles" style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 18px 0">
             ${tile('PO value', m(s.total_amount))}
-            ${tile('Invoiced', m(s.invoiced), 'Milestones on an invoice')}
+            ${tile('Invoiced', m(s.invoiced), 'Milestone amounts on an invoice, before tax')}
             ${tile('Paid', m(s.paid), 'Received on the milestones’ invoices, sales tax included')}
             ${tile('Unpaid', m(s.unpaid), 'Still owed on the milestones’ invoices, sales tax included')}
             ${tile(escapeHtml(BillingSchedulePage.say('Ready to invoice')), m(s.ready))}
-            ${tile('Left to bill', m(s.unbilled), 'PO value less what has been invoiced')}
+            ${tile('Left to bill', m(s.unbilled), 'PO value less the milestone amounts invoiced, before tax')}
             ${s.unscheduled ? tile('Not on a milestone', m(s.unscheduled), 'PO value no milestone covers yet') : ''}
         </div>`;
     },
@@ -79,6 +84,7 @@ const BillingSchedulePage = {
             <td>${escapeHtml(r.description)}</td>
             <td class="amount">${r.percent === null || r.percent === undefined ? '' : `${r.percent}%`}</td>
             <td class="amount">${m(r.amount)}</td>
+            <td>${r.is_taxable ? 'Yes' : ''}</td>
             <td>${BillingSchedulePage.waitsOn(r)}</td>
             <td>${r.completed_on ? escapeHtml(formatDate(r.completed_on)) : ''}</td>
             <td><span class="badge">${escapeHtml(BillingSchedulePage.say(BillingSchedulePage.STATUS[r.status] || r.status))}</span></td>
@@ -90,10 +96,10 @@ const BillingSchedulePage = {
             <div class="table-container"><table class="data-table" id="bs-milestones" style="font-size:12px">
                 <caption class="visually-hidden">Milestones</caption>
                 <thead><tr>
-                    <th scope="col">#</th><th scope="col">Milestone</th><th scope="col" class="amount">Percent</th><th scope="col" class="amount">Amount</th>
+                    <th scope="col">#</th><th scope="col">Milestone</th><th scope="col" class="amount">Percent</th><th scope="col" class="amount">Amount</th><th scope="col">Taxable</th>
                     <th scope="col">Waits on</th><th scope="col">Completed</th><th scope="col">Status</th><th scope="col">${escapeHtml(T('Invoice'))}</th><th scope="col"></th>
                 </tr></thead>
-                <tbody>${body || '<tr><td colspan="9" style="color:var(--text-muted)">No milestones yet. Edit the schedule to add them.</td></tr>'}</tbody>
+                <tbody>${body || '<tr><td colspan="10" style="color:var(--text-muted)">No milestones yet. Edit the schedule to add them.</td></tr>'}</tbody>
             </table></div>
             ${s.notes ? `<p style="font-size:12px;margin:8px 0 0 0;white-space:pre-wrap">${escapeHtml(s.notes)}</p>` : ''}
             <div class="form-actions" data-write style="justify-content:flex-start;margin-top:8px;gap:6px">
@@ -124,6 +130,7 @@ const BillingSchedulePage = {
             <td class="amount"><input class="bs-pct" ${d} type="number" step="0.0001" min="0" max="100" aria-label="Percent of the PO value" value="${n(r.percent)}" oninput="BillingSchedulePage.recalc(this)" style="width:80px"></td>
             <td class="amount"><input class="bs-amt" ${d} type="number" step="0.01" min="0" aria-label="Amount" value="${r.percent === null || r.percent === undefined ? n(r.amount) : ''}" oninput="BillingSchedulePage.recalc(this)" style="width:110px"></td>
             <td class="amount bs-line-amt"></td>
+            <td style="text-align:center"><input class="bs-tax" ${d} type="checkbox" aria-label="Taxable: its invoice adds sales tax on top of the amount" ${r.is_taxable ? 'checked' : ''}></td>
             <td><input class="bs-event" ${d} maxlength="200" aria-label="Event the milestone waits on" value="${escapeHtml(r.event || '')}" placeholder="Drawing approval"></td>
             <td><input class="bs-due" ${d} type="date" aria-label="Date due or expected" value="${r.due_date || ''}"></td>
             <td>${d ? `<span style="color:var(--text-muted)">On ${escapeHtml(T('Invoice').toLowerCase())} ${escapeHtml(r.invoice_number || '')}</span>` : '<button type="button" class="btn btn-sm btn-secondary" aria-label="Remove milestone" onclick="this.closest(\'tr\').remove(); BillingSchedulePage.recalc()">✕</button>'}</td>
@@ -143,13 +150,13 @@ const BillingSchedulePage = {
             <div class="table-container"><table class="data-table" id="bs-lines" style="font-size:12px">
                 <caption class="visually-hidden">Milestones: give each a percent of the PO value or a fixed amount</caption>
                 <thead><tr>
-                    <th scope="col">Milestone</th><th scope="col" class="amount">Percent</th><th scope="col" class="amount">or amount</th><th scope="col" class="amount">Comes to</th>
+                    <th scope="col">Milestone</th><th scope="col" class="amount">Percent</th><th scope="col" class="amount">or amount</th><th scope="col" class="amount">Comes to</th><th scope="col">Taxable</th>
                     <th scope="col">Waits on (event)</th><th scope="col">Date due or expected</th><th scope="col"></th>
                 </tr></thead>
                 <tbody id="bs-line-body">${rows}</tbody>
                 <tfoot id="bs-line-foot"></tfoot>
             </table></div>
-            <p style="color:var(--text-muted); font-size:11px; margin:4px 0 0 0;">${escapeHtml(BillingSchedulePage.say('A milestone with an event is ready to invoice when you mark it complete. One with only a date is ready when the date arrives.'))}</p>
+            <p style="color:var(--text-muted); font-size:11px; margin:4px 0 0 0;">${escapeHtml(BillingSchedulePage.say('A milestone with an event is ready to invoice when you mark it complete. One with only a date is ready when the date arrives. Amounts are before tax: tick Taxable and the milestone\'s invoice adds sales tax on top.'))}</p>
             <div class="form-actions" style="justify-content:flex-start;gap:8px">
                 <button type="button" class="btn btn-sm btn-secondary" onclick="BillingSchedulePage.addRow()">+ Add milestone</button>
                 <button type="submit" class="btn btn-primary">${s.id ? 'Save schedule' : 'Create schedule'}</button>
@@ -225,7 +232,7 @@ const BillingSchedulePage = {
         const left = totalCents - scheduled;
         if (foot) {
             foot.innerHTML = `<tr><td colspan="3" class="amount"><strong>Milestones</strong></td><td class="amount"><strong>${formatCurrency(scheduled / 100)}</strong></td>
-                <td colspan="3" role="status" style="${left < 0 ? 'color:var(--text-danger)' : 'color:var(--text-muted)'}">${left < 0
+                <td colspan="4" role="status" style="${left < 0 ? 'color:var(--text-danger)' : 'color:var(--text-muted)'}">${left < 0
                     ? `${formatCurrency(-left / 100)} more than the PO value`
                     : left > 0 ? `${formatCurrency(left / 100)} of the PO value is not on a milestone` : 'The milestones add up to the PO value'}</td></tr>`;
         }
@@ -241,6 +248,7 @@ const BillingSchedulePage = {
                 description: tr.querySelector('.bs-desc').value.trim(),
                 event: tr.querySelector('.bs-event').value.trim() || null,
                 due_date: tr.querySelector('.bs-due').value || null,
+                is_taxable: tr.querySelector('.bs-tax').checked,
             };
             if (tr.dataset.id) line.id = parseInt(tr.dataset.id, 10);
             // the numbers travel as typed, so the server judges the cents
@@ -318,7 +326,8 @@ const BillingSchedulePage = {
         const s = BillingSchedulePage._schedule;
         const m = (s.milestones || []).find(r => r.id === id);
         if (!m) return;
-        const date = BillingSchedulePage._askDate(`${T('Invoice')} this milestone for ${formatCurrency(m.amount)}? ${T('Invoice')} date (YYYY-MM-DD):`);
+        const tax = m.is_taxable ? ' plus sales tax' : '';
+        const date = BillingSchedulePage._askDate(`${T('Invoice')} this milestone for ${formatCurrency(m.amount)}${tax}? ${T('Invoice')} date (YYYY-MM-DD):`);
         if (date === null) return;
         try {
             const made = await SalesLines.sendAllowingZero(

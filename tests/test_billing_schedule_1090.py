@@ -972,6 +972,158 @@ def test_every_write_is_in_the_audit_log_and_activity_tells_it(
     assert inv.status_code == 200 and inv.json()["events"]
 
 
+# ── a milestone's Taxable box ───────────────────────────────────────
+
+
+def _taxed_books(books):
+    r = books.put("/api/settings", json={"default_tax_rate": "8"})
+    assert r.status_code == 200, r.text
+
+
+def test_a_milestone_is_not_taxable_unless_its_box_is_ticked(books, seed_customer):
+    _taxed_books(books)
+    job = _job(books, seed_customer.id)
+    s = _schedule(
+        books,
+        job["id"],
+        milestones=[
+            QUARTER,
+            {**QUARTER, "description": "Taxed part", "is_taxable": True},
+        ],
+        total_amount="10000.00",
+    )
+    rows = _by_no(s)
+    assert rows[1]["is_taxable"] is False and rows[2]["is_taxable"] is True
+    plain = _invoice(books, s, rows[1])
+    inv = books.get(f"/api/invoices/{plain['invoice_id']}").json()
+    # the default is off: a taxed customer pays the PO value, no tax on top
+    assert inv["lines"][0]["is_taxable"] is False
+    assert float(inv["tax_amount"]) == 0 and float(inv["total"]) == 2500.0
+    taxed = _invoice(books, s, rows[2])
+    inv = books.get(f"/api/invoices/{taxed['invoice_id']}").json()
+    assert inv["lines"][0]["is_taxable"] is True
+    assert float(inv["subtotal"]) == 2500.0
+    assert float(inv["tax_amount"]) == 200.0 and float(inv["total"]) == 2700.0
+    # the schedule's figures are milestone amounts before tax
+    s = taxed["schedule"]
+    assert s["invoiced"] == 5000.0 and s["unbilled"] == 5000.0
+    assert s["unpaid"] == 2500.0 + 2700.0
+
+
+def test_the_box_is_kept_when_left_out_and_locked_once_invoiced(books, seed_customer):
+    _taxed_books(books)
+    job = _job(books, seed_customer.id)
+    s = _schedule(
+        books,
+        job["id"],
+        milestones=[{**QUARTER, "is_taxable": True}, {**QUARTER, "description": "B"}],
+        total_amount="10000.00",
+    )
+    rows = _by_no(s)
+    # an edit that leaves the box out keeps it; a new milestone starts off
+    sent = [
+        {
+            k: v
+            for k, v in r.items()
+            if k in ("id", "description", "percent", "due_date")
+        }
+        for r in s["milestones"]
+    ]
+    r = books.put(
+        f"/api/billing-schedules/{s['id']}",
+        json={"milestones": sent + [{"description": "C", "amount": "100.00"}]},
+    )
+    assert r.status_code == 200, r.text
+    assert [m["is_taxable"] for m in r.json()["milestones"]] == [True, False, False]
+    made = _invoice(books, s, rows[1])
+    # on an invoice, the box stays as billed
+    r = books.put(
+        f"/api/billing-schedules/{s['id']}",
+        json={"milestones": [{**sent[0], "is_taxable": False}, sent[1]]},
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == (
+        f"Milestone 1 (25% upon order) is on invoice {made['invoice_number']} "
+        "and cannot be changed. Void the invoice first."
+    )
+    # and the invoice line follows the milestone: its tax box is locked
+    inv = books.get(f"/api/invoices/{made['invoice_id']}").json()
+    line = {
+        k: inv["lines"][0][k]
+        for k in ("item_id", "description", "quantity", "rate", "job_id")
+    }
+    r = books.put(
+        f"/api/invoices/{inv['id']}", json={"lines": [{**line, "is_taxable": False}]}
+    )
+    assert r.status_code == 409, r.text
+    assert "stay as billed" in r.json()["detail"]
+    # sent as stored, or without its tax box, the line is no change
+    for body in ({**line, "is_taxable": True}, line):
+        r = books.put(f"/api/invoices/{inv['id']}", json={"lines": [body]})
+        assert r.status_code == 200, r.text
+        assert r.json()["lines"][0]["is_taxable"] is True
+        assert float(r.json()["tax_amount"]) == 200.0
+
+
+def _age(db):
+    """Move the audit rows written so far back a minute, so the next save
+    is its own event (SQLite stamps to the second)."""
+    for row in db.query(AuditLog).all():
+        if row.timestamp is not None:
+            row.timestamp = row.timestamp - timedelta(minutes=1)
+    db.commit()
+
+
+def test_activity_calls_a_billing_schedules_line_a_milestone(
+    books, seed_customer, db_session
+):
+    job = _job(books, seed_customer.id)
+    s = _schedule(books, job["id"], milestones=[QUARTER], total_amount="10000.00")
+    one = s["milestones"][0]
+    _age(db_session)
+    r = books.put(
+        f"/api/billing-schedules/{s['id']}",
+        json={
+            "milestones": [
+                {"id": one["id"], "description": "25% upon order", "percent": "30"},
+                {"description": "Balance", "amount": "1000.00"},
+            ]
+        },
+    )
+    assert r.status_code == 200, r.text
+    two = r.json()["milestones"][1]
+    _age(db_session)
+    r = books.put(
+        f"/api/billing-schedules/{s['id']}",
+        json={
+            "milestones": [
+                {"id": two["id"], "description": "Balance", "amount": "1000.00"}
+            ]
+        },
+    )
+    assert r.status_code == 200, r.text
+    events = books.get(f"/api/activity?type=billing_schedule&id={s['id']}").json()[
+        "events"
+    ]
+    details = [d for e in events for d in e["details"]]
+    assert any(d.startswith("Milestone: 25% upon order") for d in details)
+    assert any(d.startswith("Milestone 25% upon order") for d in details)
+    assert any(d.startswith("Milestone added: Balance") for d in details)
+    assert any(d.startswith("Milestone removed: 25% upon order") for d in details)
+    assert not any(d.startswith("Line") for d in details)
+    # the milestone removed is a DELETE in the audit log, with what it was
+    gone = (
+        db_session.query(AuditLog)
+        .filter(
+            AuditLog.table_name == "billing_milestones",
+            AuditLog.action == "DELETE",
+            AuditLog.record_id == one["id"],
+        )
+        .one()
+    )
+    assert gone.old_values["description"] == "25% upon order"
+
+
 # ── the migration ───────────────────────────────────────────────────
 
 
@@ -1004,7 +1156,7 @@ def test_the_migration_adds_and_drops_the_two_tables(tmp_path):
     with sqlite3.connect(db) as conn:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(billing_milestones)")}
         assert {"percent", "amount", "event", "due_date", "completed_on"} <= cols
-        assert "invoice_id" in cols
+        assert "invoice_id" in cols and "is_taxable" in cols
         # one schedule per job
         conn.execute("INSERT INTO customers (id, name, is_active) VALUES (1, 'A', 1)")
         conn.execute(
@@ -1021,6 +1173,41 @@ def test_the_migration_adds_and_drops_the_two_tables(tmp_path):
     command.upgrade(cfg, "c1090b5d7f9a")  # again: a no-op
     command.downgrade(cfg, "c1295b4d6e8a")
     assert not {"billing_schedules", "billing_milestones"} & tables()
+
+
+def test_the_migration_gives_an_earlier_milestones_table_its_taxable_column(
+    tmp_path,
+):
+    from alembic import command
+    from alembic.config import Config
+
+    db = tmp_path / "earlier.db"
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
+    command.upgrade(cfg, "c1295b4d6e8a")
+    with sqlite3.connect(db) as conn:
+        # the tables as this migration first made them, before the column
+        conn.execute(
+            "CREATE TABLE billing_schedules (id INTEGER PRIMARY KEY, "
+            "job_id INTEGER NOT NULL, total_amount NUMERIC NOT NULL DEFAULT 0)"
+        )
+        conn.execute(
+            "CREATE TABLE billing_milestones (id INTEGER PRIMARY KEY, "
+            "billing_schedule_id INTEGER NOT NULL, description VARCHAR(200))"
+        )
+        conn.execute(
+            "INSERT INTO billing_milestones (billing_schedule_id, description) "
+            "VALUES (1, 'A')"
+        )
+    command.upgrade(cfg, "c1090b5d7f9a")
+    with sqlite3.connect(db) as conn:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(billing_milestones)")}
+        assert "is_taxable" in cols
+        # a milestone already there is not taxable
+        assert conn.execute("SELECT is_taxable FROM billing_milestones").fetchall() == [
+            (0,)
+        ]
 
 
 # ── the job tab and the docs ─────────────────────────────────────────
