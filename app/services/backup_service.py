@@ -456,6 +456,78 @@ def restore_backup(db: Session, filename: str, recovery_key: str | None = None) 
         return {"success": False, "error": "pg_restore not found"}
 
 
+# ---------------------------------------------------------------------------
+# A restore keeps the backups' records (2.32.1 gate, NEW-287)
+# ---------------------------------------------------------------------------
+
+_RECORD_FIELDS = ("filename", "file_size", "backup_type", "notes", "created_at")
+
+
+def backup_records() -> list[dict] | None:
+    """The backups' records as the books hold them now, read just before a
+    restore replaces the books; None when they cannot be read.
+
+    A record describes a file in the backups folder, not the books: a
+    backup's record is written after its copy is taken, so no backup holds
+    its own record, nor those of the backups made after it. A restore would
+    lose them, and this company's own backups would be listed as if they
+    had come from another computer. Read in a session of its own, closed
+    before the file is replaced: a connection left open across the copy
+    would see the old file."""
+    import app.database as database
+
+    db = database.SessionLocal()
+    try:
+        return [
+            {field: getattr(row, field) for field in _RECORD_FIELDS}
+            for row in db.query(Backup).order_by(Backup.id).all()
+        ]
+    except Exception:
+        logger.exception("Could not read the backups' records before a restore")
+        return None
+    finally:
+        db.close()
+
+
+def put_back_backup_records(records: list[dict] | None) -> int:
+    """After a restore: add to the restored books the records they lack, by
+    file name, for backups whose files are still in the folder, as they
+    were (made at the same moment). A record the restored books hold is
+    kept as it is: records are never changed once written, so it is the
+    same backup's own. A file that had no record has none afterwards. Never
+    raises: when this fails, those backups are listed by the time in their
+    names, and the restore stands. The number of records put back."""
+    if not records:
+        return 0
+    import app.database as database
+
+    db = database.SessionLocal()
+    try:
+        have = {name for (name,) in db.query(Backup.filename).all()}
+        added = 0
+        for record in records:
+            name = record.get("filename")
+            if not name or name in have:
+                continue
+            path = backup_path(name)
+            if path is None or not path.is_file():
+                continue  # its file is gone: nothing to describe
+            db.add(Backup(**{field: record.get(field) for field in _RECORD_FIELDS}))
+            have.add(name)
+            added += 1
+        db.commit()
+        return added
+    except Exception:
+        logger.exception("Could not put the backups' records back after a restore")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return 0
+    finally:
+        db.close()
+
+
 def list_backup_files() -> list[dict]:
     """List every backup file in the (shared) backup directory, any company."""
     files = []
