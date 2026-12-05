@@ -8,6 +8,7 @@ The restore is then the one every listed backup has.
 
 import json
 import secrets
+import shutil
 import sqlite3
 import subprocess
 from contextlib import closing
@@ -208,6 +209,7 @@ S._backups = [
 """
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_the_confirmation_never_names_a_time_it_does_not_know():
     root = Path(__file__).resolve().parents[1]
     out = subprocess.run(
