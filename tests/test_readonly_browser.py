@@ -284,6 +284,8 @@ FOUND_ON_PAGES = {
         "Import CSV",
         "Save AI settings",
         "Test",
+        # bank feed setup's, on Banking until #1322
+        "Connect",
     },
     "#/batch-payments": {"Select All", "Apply Batch Payment"},
     # the other deposits' rows on the slip (#792)
@@ -732,6 +734,9 @@ ADMIN_ON_PAGES = {
 KEEPER_NOTES = {
     "#/settings": [
         "Company settings are changed by an administrator.",
+        # bank feed setup, the first section of Connections (#1322; the
+        # sentence was on Banking's feed cards)
+        "An administrator connects the bank feed.",
         "AI settings are changed by an administrator.",
         "Backups are made, downloaded and restored by an administrator.",
     ],

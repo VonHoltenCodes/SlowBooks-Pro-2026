@@ -27,6 +27,22 @@ hold (`GET /api/banking/ledger-balance?account_id=&as_of=`); the API
 answers 409 `ledger_has_balance` until the request carries
 `post_difference: true`.
 
+**The overview** (since 2.33.0). The Banking page lists every bank and
+credit-card account in a row of its own: the account, its **Balance** (the
+ledger's; a card's is the amount owed), when it was **Last reconciled** (the
+statement date of its last finished reconciliation, or Never) and how many
+statement lines wait **To review** (0 when none do). A row is a link to the
+account's register: click it, or Tab to it and press Enter or Space.
+`GET /api/banking/overview` returns the same rows.
+
+**Bank feeds.** Connecting a SimpleFIN or Mercury feed, choosing the account
+each of its accounts imports into and the rest of a feed's setup are in
+**Settings → Connections → Bank Feeds** (since 2.33.0; they were on the
+Banking page). The Banking page keeps what is done with a connected feed day
+to day (Sync Now, Fetch older history…, Sync Mercury) and a **Bank feed
+setup** link that opens that section. See
+[setup-bank-feeds.md](setup-bank-feeds.md) and [setup-mercury.md](setup-mercury.md).
+
 ## One sign rule
 
 | amount | bank account | credit card |

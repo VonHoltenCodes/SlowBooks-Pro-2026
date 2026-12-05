@@ -17,15 +17,18 @@ to your SimpleFIN bridge over HTTPS.
 2. On the bridge's site, you connect your bank(s). The bridge handles the
    bank login, MFA, and aggregation.
 3. The bridge gives you a one-time **setup token**. Paste it into
-   **Banking → Bank Feeds (SimpleFIN) → Connect**. Connecting, mapping,
-   refreshing the account list, moving a mapping, updating the token and
-   disconnecting are an administrator's; a bookkeeper runs the syncs.
+   **Settings → Connections → Bank Feeds → Bank Feeds (SimpleFIN) →
+   Connect**. Connecting, mapping, refreshing the account list, moving a
+   mapping, updating the token and disconnecting are an administrator's,
+   and all of them are in that section (since 2.33.0; they were on the
+   Banking page, which now has a **Bank feed setup** link that opens it).
+   A bookkeeper runs the syncs, on Banking.
 4. SlowBooks exchanges the token once for a permanent read-only access
    credential, stored encrypted-at-rest in your company file and never
    shown again, anywhere.
-5. Map each bridge account: the **Imports into** list offers every bank and
-   credit-card account in your chart, and picking one makes the feed for it
-   when you save the mapping (since 2.31.1). An account is offered once its
+5. Map each bridge account, in the same section: the **Imports into** list
+   offers every bank and credit-card account in your chart, and picking one
+   makes the feed for it. A choice is saved as you make it (since 2.33.0). An account is offered once its
    detail type is Bank or Credit Card. If none is, the row says "No account
    in your chart is marked as a bank or credit-card account yet." and offers
    **+ New bank account** (the account it makes is where that feed imports)
@@ -36,11 +39,16 @@ to your SimpleFIN bridge over HTTPS.
    case for a checking account added to the chart as a plain asset. A
    sign-in other than the administrator's sees where each feed imports as
    text. Each feed imports into an account of its own: two feeds into one
-   account would bring its lines in twice, so the save says "Map each
-   SimpleFIN account to a separate bank account" (since 2.32.0). Tick
-   **Reverse signs** on a feed
-   whose bridge reports money out as positive. Then click **Sync Now**
-   whenever you want fresh transactions.
+   account would bring its lines in twice, so the choice is refused with
+   "Map each SimpleFIN account to a separate bank account" and the list
+   goes back to what is saved (since 2.32.0). Tick **Reverse signs** on a
+   feed whose bridge reports money out as positive.
+6. Open **Bank Accounts** (the Banking page). The connected feed has a card
+   there with its accounts, their balances and where each imports, and the
+   two things done with a feed day to day: click **Sync Now** whenever you
+   want fresh transactions, and **Fetch older history…** to reach further
+   back. **Bank feed setup** on the card goes back to the section in
+   Settings.
 
 Synced transactions land in the same review flow as OFX/CSV imports:
 
@@ -120,7 +128,7 @@ sample transactions to play with. Disconnect afterward to clear it.
 - **"Could not reach the SimpleFIN bridge: the connection was not answered…"**
   is a different thing: the bridge's address never answered the connection
   at all (the time named is what was measured, not the setting). Check the
-  bridge address in Settings → Connections → SimpleFIN and that this
+  connection in Settings → Connections → Bank Feeds and that this
   computer can reach the internet; raising the timeout does not help here.
 
 - **Setup tokens are single-use.** If a connect attempt fails and the
@@ -135,7 +143,7 @@ sample transactions to play with. Disconnect afterward to clear it.
   Now is one request; fetching 12 months of older history is about five.
 - **Payouts from Stripe, PayPal or Square** show a **Payout…** button in To
   review when the clearing-account option is on ([setup-stripe.md](setup-stripe.md)).
-- **Disconnecting** (Banking → Bank Feeds → Disconnect) forgets the
+- **Disconnecting** (Settings → Connections → Bank Feeds → Disconnect) forgets the
   credential, mapping, and cache. Transactions already imported stay in
   your registers. To replace only the credential, use **Update token…**
   instead: it keeps the mappings.

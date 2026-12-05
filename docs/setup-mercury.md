@@ -13,16 +13,19 @@ its other bank activity. The connector only reads Mercury; it cannot send money.
 
 1. In Mercury, open **All Settings → Tokens**, create a **Read Only** token,
    and copy it. See [Mercury's token guide](https://docs.mercury.com/docs/getting-started).
-2. In SlowBooks, sign in as an administrator and open **Banking**. In
-   **Bank Feed (Mercury)**, paste the token and click **Connect Mercury**.
+2. In SlowBooks, sign in as an administrator and open **Settings →
+   Connections → Bank Feeds** (since 2.33.0; the Banking page's **Bank feed
+   setup** link opens it). In **Bank Feed (Mercury)**, paste the token and
+   click **Connect Mercury**.
 3. Map each Mercury account to its corresponding SlowBooks bank account under
-   **Imports into**. When the chart has no account marked as a bank account,
+   **Imports into**, in the same section. A choice is saved as you make it. When the chart has no account marked as a bank account,
    the row says so and offers **+ New bank account** and **Use an account I
    already have…**, which turns an asset account already in your chart into a
    bank account and maps the feed to it. The company books must
    use USD; each Mercury account needs a separate bank feed linked to a bank
    ledger account.
-4. Choose **Import transactions posted since** and click **Sync Mercury**.
+4. Open **Bank Accounts** (the Banking page). In its **Bank Feed (Mercury)**
+   card, choose **Import transactions posted since** and click **Sync Mercury**.
    The initial date is 90 days ago. Choose an earlier date for older history.
 5. Open the bank account's **To review** list. Match deposits to payments you
    have already recorded, or review their category and add them to the books.
@@ -36,8 +39,9 @@ imported. Reversed transactions produce a warning for manual reconciliation;
 the connector does not change existing ledger entries or remove imported rows.
 
 Use one source for an account: Mercury IDs do not identify duplicates from
-SimpleFIN or a CSV/OFX export. **Refresh accounts** discovers newly available
-Mercury accounts and updates displayed bank balances. The register balance
+SimpleFIN or a CSV/OFX export. **Refresh accounts** (on the Banking card and
+in the setup) discovers newly available Mercury accounts and updates displayed
+bank balances. The register balance
 comes from your ledger; connecting does not create an opening balance.
 
 ## Credentials and connectivity
@@ -62,9 +66,9 @@ wait and sync again; repeated successful syncs skip previously imported IDs.
 
 ## Automatic balance updates with webhooks
 
-Open SlowBooks at your public HTTPS address. Under **Banking → Bank Feed
-(Mercury) → Balance webhooks**, the app shows your webhook URL and registration
-JSON. The endpoint is:
+Open SlowBooks at your public HTTPS address. Under **Settings → Connections →
+Bank Feeds → Bank Feed (Mercury) → Balance webhooks**, the app shows your
+webhook URL and registration JSON. The endpoint is:
 
 ```text
 https://your-slowbooks-host/api/mercury/webhook
@@ -99,8 +103,8 @@ curl --request POST "https://api.mercury.com/api/v1/webhooks/$MERCURY_WEBHOOK_ID
   --data '{"eventType":"checkingAccount.balance.updated"}'
 ```
 
-**Last webhook received** reports the most recent verified delivery, including
-test events. Only events for connected checking and savings accounts update
+**Last webhook received**, on the Banking page's Mercury card, reports the most
+recent verified delivery, including test events. Only events for connected checking and savings accounts update
 balances. The Banking table shows **Current balance**, **Available**, and
 **Incoming transfers**; a dash means an incoming-transfer balance has not been
 reported. While Banking is open, it reads the locally stored balances every 15
