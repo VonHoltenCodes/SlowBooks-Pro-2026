@@ -1790,7 +1790,7 @@ const SettingsPage = {
             else if (ring) {
                 const who = ring.admins.length ? ring.admins.map(escapeHtml).join(', ') : 'nobody yet';
                 keyWords = `An administrator's sign-in unlocks it (${who}${ring.stale.length ? `; ${ring.stale.map(escapeHtml).join(', ')} at their next sign-in` : ''}), `
-                    + `and so does the recovery key${ring.recovery_made_at ? ` made ${SettingsPage._when(ring.recovery_made_at)}` : ''}. `
+                    + `and so does the recovery key${ring.recovery_made_at ? ` made ${SettingsPage._when(ring.recovery_made_at)}` : (ring.recovery_from_backup ? ' the backup was opened with' : '')}. `
                     + 'Keep the recovery key where the backups are not: it opens the file, and every backup of it, if every administrator\'s password is lost.';
             } else keyWords = 'The key comes from the launcher.';
             // backups made before Turn on stay plain SQLite in the same list
