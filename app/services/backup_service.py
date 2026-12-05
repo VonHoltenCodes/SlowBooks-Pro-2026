@@ -636,14 +636,17 @@ def list_company_backups(db: Session) -> list[dict]:
     return listed
 
 
-def other_company(db: Session, filename: str) -> dict | None:
+def other_company(
+    db: Session, filename: str, recovery_key: str | None = None
+) -> dict | None:
     """None when the backup is this company's (or nothing says otherwise);
     else {"backup_company", "current_company"} naming both. A backup named
     for another company, or carrying another company name in its settings,
-    belongs to that company."""
+    belongs to that company. An encrypted backup made under another key is
+    read with the recovery key given, if any."""
     current = current_company_name(db)
     parsed = parse_backup_name(filename)
-    stored = read_backup_facts(filename).get("company_name")
+    stored = read_backup_facts(filename, recovery_key).get("company_name")
     if stored and not _same_name(stored, current):
         return {"backup_company": stored, "current_company": current}
     if parsed and parsed["slug"] not in (company_slug(), LEGACY_SLUG):

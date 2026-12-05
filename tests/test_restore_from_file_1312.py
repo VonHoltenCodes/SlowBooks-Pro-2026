@@ -16,7 +16,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services import backup_files, backup_service, migration_floor
+from app.services import backup_files, backup_service, company_file, company_keyring
+from app.services import migration_floor
 
 
 def _head():
@@ -98,6 +99,7 @@ def test_a_downloaded_backup_lands_in_the_list_and_restores(client, books):
     r = _upload(client, made, made.name)
     assert r.status_code == 200, r.text
     name = r.json()["filename"]
+    assert r.json()["checked"] is True
     # this company's name, the stamp from the file's own name
     assert name == "harbor-light-bakery_20261201_101500.db"
     listed = [b["filename"] for b in client.get("/api/backups").json()]
@@ -255,3 +257,52 @@ def test_the_upload_is_checked_before_it_is_opened(client, books, monkeypatch):
     made = _company_file(books.elsewhere / "b.db", "Harbor Light Bakery", "x")
     assert _upload(client, made, made.name).status_code == 200
     assert opened and all(opened)
+
+
+@pytest.mark.skipif(not company_file.available(), reason="no SQLCipher here")
+def test_another_companys_encrypted_backup_asks_a_second_time_once_its_key_is_in(
+    client, books
+):
+    """An encrypted backup made under another key names its company only
+    when its recovery key is given; the upload renamed it for this company,
+    so the stored name is what says whose it is."""
+    recovery = company_keyring.new_recovery_key()
+    made = _company_file(books.elsewhere / "x.db", "Riverbend Farm", "theirs")
+    company_file.convert(
+        made, company_keyring.key_from_recovery(recovery), encrypt=True
+    )
+    r = _upload(client, made, "riverbend-farm_20261201_101500.db")
+    assert r.status_code == 200, r.text
+    assert r.json()["checked"] is False
+    name = r.json()["filename"]
+    assert name.startswith("harbor-light-bakery_")
+
+    r = client.post("/api/backups/restore", json={"filename": name})
+    assert r.status_code == 409
+    assert r.json()["detail"]["code"] == "other_key"
+    body = {"filename": name, "recovery_key": recovery}
+    r = client.post("/api/backups/restore", json=body)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["code"] == "other_company"
+    assert r.json()["detail"]["backup_company"] == "Riverbend Farm"
+    assert _value(books.live) == "here"
+
+
+@pytest.mark.skipif(not company_file.available(), reason="no SQLCipher here")
+def test_a_file_that_only_looks_encrypted_is_kept_unchecked_and_never_restored(
+    client, books
+):
+    """Random bytes in whole pages cannot be told from an encrypted backup
+    without its key: the answer says the file was not checked, and the
+    restore refuses it at the recovery key."""
+    r = _upload(client, secrets.token_bytes(8192), "archive.tar")
+    assert r.status_code == 200, r.text
+    assert r.json()["checked"] is False
+    name = r.json()["filename"]
+    r = client.post("/api/backups/restore", json={"filename": name})
+    assert r.json()["detail"]["code"] == "other_key"
+    body = {"filename": name, "recovery_key": company_keyring.new_recovery_key()}
+    r = client.post("/api/backups/restore", json=body)
+    assert r.status_code == 409
+    assert r.json()["detail"]["code"] == "wrong_recovery_key"
+    assert _value(books.live) == "here"

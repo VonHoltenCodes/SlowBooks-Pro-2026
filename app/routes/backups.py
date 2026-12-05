@@ -8,6 +8,7 @@ import logging
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from app.services.terminology import said
@@ -120,7 +121,9 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
             status_code=404, detail=said("Backup file not found: {}", filepath.name)
         )
 
-    other = backup_service.other_company(db, filepath.name)
+    # An encrypted backup made under another key names its company only
+    # once its recovery key is given: then this asks, before anything else.
+    other = backup_service.other_company(db, filepath.name, data.recovery_key)
     if other and not data.allow_other_company:
         raise HTTPException(
             status_code=409,
@@ -233,7 +236,9 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
     # picker) kept the name from before the restore, so a backup made before
     # a rename left the two disagreeing until the next start (2.18.0 gate,
     # skytech N4). Same rule as a rename in Settings: the books' name wins.
-    restored_name = backup_service.read_backup_facts(filepath.name).get("company_name")
+    restored_name = backup_service.read_backup_facts(
+        filepath.name, data.recovery_key
+    ).get("company_name")
     if restored_name:
         from app.services.company_service import sync_manifest_name
 
@@ -246,9 +251,7 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
 
 
 @router.post("/restore/upload")
-async def upload_for_restore(
-    request: Request, filename: str = "", db: Session = Depends(get_db)
-):
+async def upload_for_restore(request: Request, filename: str = ""):
     """Restore from a file (#1312): a backup file chosen on this computer,
     sent as the request body, is checked and brought into the backups
     folder under a name the list shows for this company. The restore itself
@@ -258,8 +261,10 @@ async def upload_for_restore(
     token under /api/backups/restore. Refused, with nothing kept: a body
     over the size cap (413), a file that is not a SlowBooks Pro company
     backup (400), a backup from a newer version or from before the oldest
-    this version migrates (409). An encrypted backup made under another key
-    is kept: the restore asks for its recovery key and checks it then."""
+    this version migrates (409). A file that could be a backup encrypted
+    under another key cannot be read without its recovery key: it is kept
+    with "checked": false in the answer, and the restore asks for that key
+    and checks the file then."""
     from app.routes._roles import require_admin
     from app.services import backup_files
 
@@ -302,32 +307,43 @@ async def upload_for_restore(
             os.chmod(staged, 0o600)
         except OSError:
             pass
-        try:
-            kind = backup_files.staged_kind(staged)
-            key = None
-            if kind == "encrypted":
-                key = backup_service._key_in_hand(staged)
-            if kind == "plain" or key is not None:
-                facts = backup_files.inspect(staged, key)
-                problem = backup_files.version_problem(facts["revisions"])
-                if problem is not None:
-                    raise problem
-        except backup_files.BackupFileRefused as exc:
-            status = 409 if exc.code in ("newer_version", "before_floor") else 400
-            raise HTTPException(
-                status_code=status, detail={"code": exc.code, "message": str(exc)}
-            )
-        name = backup_files.restore_name(
-            filename, backup_service.company_slug(), folder
-        )
-        target = backup_service.backup_path(name)
-        if target is None or os.path.lexists(target):
-            raise HTTPException(status_code=409, detail="Try again in a moment.")
-        os.replace(staged, target)
+        # reading a file of up to 1 GB takes a while: off the event loop
+        name, checked = await run_in_threadpool(_keep_upload, staged, filename)
     finally:
         staged.unlink(missing_ok=True)
     logger.info("a backup file was brought in to restore from as %s", name)
-    return {"filename": name, "file_size": size}
+    return {"filename": name, "file_size": size, "checked": checked}
+
+
+def _keep_upload(staged, filename: str) -> tuple[str, bool]:
+    """Check a file sent to restore from and move it into the backups
+    folder; (its name there, whether it was read). Raises the HTTP answer
+    for a file that is refused."""
+    from app.services import backup_files
+
+    try:
+        kind = backup_files.staged_kind(staged)
+        key = None
+        if kind == "encrypted":
+            key = backup_service._key_in_hand(staged)
+        checked = kind == "plain" or key is not None
+        if checked:
+            facts = backup_files.inspect(staged, key)
+            problem = backup_files.version_problem(facts["revisions"])
+            if problem is not None:
+                raise problem
+    except backup_files.BackupFileRefused as exc:
+        status = 409 if exc.code in ("newer_version", "before_floor") else 400
+        raise HTTPException(
+            status_code=status, detail={"code": exc.code, "message": str(exc)}
+        )
+    folder = staged.parent
+    name = backup_files.restore_name(filename, backup_service.company_slug(), folder)
+    target = backup_service.backup_path(name)
+    if target is None or os.path.lexists(target):
+        raise HTTPException(status_code=409, detail="Try again in a moment.")
+    os.replace(staged, target)
+    return name, checked
 
 
 def _sign_out_here(request: Request) -> None:

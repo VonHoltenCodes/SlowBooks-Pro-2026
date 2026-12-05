@@ -11,8 +11,10 @@ a file path; the system's Open dialog and the server start are stand-ins.
 """
 
 import json
+import os
 import secrets
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -281,7 +283,7 @@ def test_an_encrypted_backup_asks_for_its_recovery_key(data):
 
     wrong = api.open_backup(company_keyring.new_recovery_key())
     assert wrong["needs_key"] is True
-    assert wrong["error"] == company_keyring.WRONG_RECOVERY_MESSAGE
+    assert wrong["error"] == backup_files.WRONG_KEY_MESSAGE
     assert _listed() == [] and _company_dir_files() == []
 
     out = api.open_backup(recovery)
@@ -319,9 +321,10 @@ def test_a_cancelled_dialog_changes_nothing(data):
 
 
 def test_nothing_opens_the_chosen_file_as_a_database(data, monkeypatch):
-    """The header is checked before any database open; every open is
-    read-only, of the copy in the data folder, never the chosen file, and
-    nothing is attached."""
+    """The header is checked before any database open; every open of the
+    copy being checked is read-only, of the copy in the data folder, never
+    the chosen file, and nothing is attached. The one write is to the new
+    company file, after every check."""
     opened = []
     statements = []
     real = company_file.connect_raw
@@ -342,10 +345,12 @@ def test_nothing_opens_the_chosen_file_as_a_database(data, monkeypatch):
     src = _company_file(data.outside / "good.db", "Harbor Light Bakery")
     assert _picker(src).open_backup("")["success"] is True
     assert opened, "the copy was inspected"
+    added = company_service.companies_dir() / "harbor-light-bakery.db"
     for path, readonly in opened:
-        assert readonly is True
+        assert readonly is True or path == added
         assert path != src
         assert path.parent == company_service.companies_dir()
+    assert [p for p, ro in opened if not ro] == [added]
     assert not any(s.lstrip().upper().startswith("ATTACH") for s in statements)
 
 
@@ -390,6 +395,188 @@ def test_a_copy_half_brought_in_is_removed_at_the_next_start(data):
     backups.mkdir()
     sent = backups / ".incoming-fedcba9876543210.part"
     sent.write_bytes(b"SQLite format 3\x00")
+    long_ago = time.time() - company_file.INCOMING_STALE_SECONDS - 60
+    for stale in (half, sent):
+        os.utime(stale, (long_ago, long_ago))
+    # one being sent or checked right now, for another company: kept
+    live = backups / ".incoming-00112233aabbccdd.part"
+    live.write_bytes(b"SQLite format 3\x00")
     removed = company_file.sweep_stale_conversions(company)
     assert half.name in removed and sent.name in removed
     assert not half.exists() and not sent.exists() and company.exists()
+    assert live.exists() and live.name not in removed
+
+
+# ---------------------------------------------------------------------------
+# What the file says is untrusted too
+# ---------------------------------------------------------------------------
+
+# a 1x1 PNG
+_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c63000100000500010d0a2db40000000049454e44ae426082"
+)
+
+
+def test_a_company_name_from_the_file_is_cleaned_and_shown_as_text(data):
+    """A backup's company name reaches the first screen's list, where the
+    company's logo shows it in a quoted attribute: control characters are
+    taken out, the length is capped, and the page escapes quotes."""
+    from app.services import company_logo
+
+    stored = 'Harbor" onload="x()" <b>\x00\x1b\u202e' + "y" * 300
+    src = _company_file(
+        data.outside / "named.db",
+        stored,
+        extra_sql=(
+            "CREATE TABLE stored_files (id INTEGER PRIMARY KEY, kind TEXT, "
+            "content_type TEXT, data BLOB, missing INTEGER DEFAULT 0)",
+        ),
+    )
+    with closing(sqlite3.connect(src)) as conn:
+        conn.execute(
+            "INSERT INTO stored_files (id, kind, content_type, data) "
+            "VALUES (1, ?, 'image/png', ?)",
+            (company_logo.KIND_LOGO, _PNG),
+        )
+        conn.execute("INSERT INTO settings VALUES (?, 'true')", (company_logo.SETTING,))
+        conn.execute(
+            "INSERT INTO settings VALUES (?, ?)",
+            (company_logo._LOGO_PATH_KEY, "/api/uploads/logo/1"),
+        )
+        conn.commit()
+    api = _picker(src)
+    out = api.open_backup("")
+    assert out["success"] is True, out
+    ((name, _file),) = _listed()
+    assert name == backup_files.clean_name(stored)
+    assert len(name) == 100
+    assert not any(ord(ch) < 32 or ch == "\u202e" for ch in name)
+    assert name.startswith('Harbor" onload="x()" <b>')
+    listed = api.list_companies()["companies"]
+    assert listed[0]["logo"].startswith("data:image/png;base64,")
+    # the page writes every name with esc(), which escapes both quotes
+    body = dl.PICKER_HTML[dl.PICKER_HTML.index("function esc(s)") :]
+    body = body[: body.index("}") + 1]
+    assert "replace(/\"/g, '&quot;')" in body
+    assert "replace(/'/g, '&#39;')" in body
+    assert "innerHTML" not in body
+    assert "alt=\"' + esc(c.name) + '\"" in dl.PICKER_HTML
+
+
+@pytest.mark.parametrize("stored", ["", "   ", "\x00\x01\x7f"])
+def test_a_backup_with_no_usable_name_is_listed_as_company(data, stored):
+    src = _company_file(data.outside / "blank.db", stored)
+    assert _picker(src).open_backup("")["success"] is True
+    assert _listed() == [("Company", "company.db")]
+
+
+def test_the_opened_company_has_an_id_of_its_own(data):
+    """A sign-in to the original company was made under its id and restore
+    mark: the copy gets its own, so that sign-in does not open it."""
+    from app.services import auth
+
+    src = _company_file(
+        data.outside / "harbor.db",
+        "Harbor Light Bakery",
+        extra_sql=(
+            f"INSERT INTO settings VALUES ('{auth.COMPANY_SESSION_SETTING}', 'a' )",
+            f"INSERT INTO settings VALUES ('{auth.RESTORE_MARK_SETTING}', 'b')",
+        ),
+    )
+    assert _picker(src).open_backup("")["success"] is True
+    opened = company_service.company_db_path("harbor-light-bakery.db")
+    with closing(sqlite3.connect(opened)) as conn:
+        rows = dict(
+            conn.execute(
+                "SELECT key, value FROM settings WHERE key IN (?, ?)",
+                (auth.COMPANY_SESSION_SETTING, auth.RESTORE_MARK_SETTING),
+            ).fetchall()
+        )
+        counts = conn.execute(
+            "SELECT count(*) FROM settings WHERE key IN (?, ?)",
+            (auth.COMPANY_SESSION_SETTING, auth.RESTORE_MARK_SETTING),
+        ).fetchone()[0]
+    assert counts == 2
+    assert rows[auth.COMPANY_SESSION_SETTING] not in ("", "a")
+    assert rows[auth.RESTORE_MARK_SETTING] not in ("", "b")
+
+
+@pytest.mark.skipif(not company_file.available(), reason="no SQLCipher here")
+def test_a_file_that_only_looks_encrypted_says_it_may_not_be_a_backup(data):
+    """Random bytes in whole pages look like an encrypted file from outside:
+    the question for its recovery key says the file may not be a backup at
+    all, and a key that does not open it says so again."""
+    src = data.outside / "archive.tar"
+    src.write_bytes(secrets.token_bytes(8192))
+    api = _picker(src)
+    asked = api.open_backup("")
+    assert asked["needs_key"] is True
+    assert asked["error"] == backup_files.NEEDS_KEY_MESSAGE
+    assert "not a SlowBooks Pro company backup" in asked["error"]
+    wrong = api.open_backup(company_keyring.new_recovery_key())
+    assert wrong["success"] is False
+    assert wrong["error"] == backup_files.WRONG_KEY_MESSAGE
+    assert _listed() == [] and _company_dir_files() == []
+    assert data.launched == []
+
+
+# ---------------------------------------------------------------------------
+# Brought up to this version, or not added at all
+# ---------------------------------------------------------------------------
+
+
+def _books_at(path, revision, name, usernames):
+    """A company file made by an older version: the migrations up to
+    ``revision`` only, with a company name and users in it."""
+    from alembic import command
+
+    cfg, _script = backup_service._migration_script()
+    cfg.attributes["database_url"] = "sqlite:///" + Path(path).as_posix()
+    command.upgrade(cfg, revision)
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('company_name', ?)", (name,)
+        )
+        for username in usernames:
+            conn.execute(
+                "INSERT INTO users (username, display_name, password_hash, role, "
+                "is_active, created_at) VALUES (?, ?, 'x', 'admin', 1, "
+                "CURRENT_TIMESTAMP)",
+                (username, username),
+            )
+        conn.commit()
+    return Path(path)
+
+
+def test_a_backup_from_an_older_version_is_brought_up_to_date(data):
+    src = _books_at(
+        data.outside / "harbor-light-bakery_20260101_090000.db",
+        migration_floor.MIGRATION_FLOOR,
+        "Harbor Light Bakery",
+        ("owner", "clerk"),
+    )
+    out = _picker(src).open_backup("")
+    assert out["success"] is True, out
+    opened = company_service.company_db_path("harbor-light-bakery.db")
+    with closing(sqlite3.connect(opened)) as conn:
+        revisions = [
+            r[0] for r in conn.execute("SELECT version_num FROM alembic_version")
+        ]
+    assert revisions == [_head()]
+    assert _users(opened) == ["owner", "clerk"]
+    assert _listed() == [("Harbor Light Bakery", "harbor-light-bakery.db")]
+
+
+@pytest.mark.parametrize("step", ["_bring_up_to_date", "_new_identity"])
+def test_a_backup_that_fails_after_it_is_copied_leaves_nothing(data, monkeypatch, step):
+    def _fails(*args, **kwargs):
+        raise RuntimeError("stopped part-way")
+
+    monkeypatch.setattr(backup_files, step, _fails)
+    src = _company_file(data.outside / "harbor.db", "Harbor Light Bakery")
+    out = _picker(src).open_backup("")
+    assert out["success"] is False
+    assert out["code"] in ("not_updated", "unreadable")
+    assert _listed() == [] and _company_dir_files() == []
+    assert data.launched == []

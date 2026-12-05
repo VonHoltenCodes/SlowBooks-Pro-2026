@@ -26,6 +26,7 @@ import os
 import re
 import secrets
 import stat
+import unicodedata
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -60,7 +61,13 @@ TOO_LARGE_MESSAGE = (
 )
 UNREADABLE_MESSAGE = "This file could not be read. Nothing was changed."
 NEEDS_KEY_MESSAGE = (
-    "This backup is encrypted. Enter the recovery key it was made under to " "open it."
+    "This file is encrypted, or it is not a SlowBooks Pro company backup. If "
+    "it is an encrypted backup, enter the recovery key it was made under to "
+    "open it."
+)
+WRONG_KEY_MESSAGE = (
+    "That recovery key does not open this file. If the key is right, the file "
+    "is not a SlowBooks Pro company backup. Nothing was changed."
 )
 NOT_UPDATED_MESSAGE = (
     "This backup could not be brought up to this version of SlowBooks Pro. "
@@ -194,9 +201,7 @@ def key_for(path: Path, recovery_key: str = "") -> tuple[bytes | None, bool]:
         try:
             return company_keyring.unlock_with_recovery(path, recovery_key), True
         except company_file.CompanyFileLocked as exc:
-            raise BackupFileRefused(
-                company_keyring.WRONG_RECOVERY_MESSAGE, "wrong_recovery_key"
-            ) from exc
+            raise BackupFileRefused(WRONG_KEY_MESSAGE, "wrong_recovery_key") from exc
     raise BackupFileRefused(NEEDS_KEY_MESSAGE, "needs_key")
 
 
@@ -306,13 +311,29 @@ def staging_path(folder: Path, suffix: str = ".part") -> Path:
 # ---------------------------------------------------------------------------
 
 
+# The longest company name the list takes from a backup file.
+_NAME_MAX_CHARS = 100
+
+
+def clean_name(stored: str) -> str:
+    """The company name a backup file states, fit for the company list: no
+    control characters, runs of spaces made one, at most _NAME_MAX_CHARS
+    characters; "Company" when nothing is left."""
+    kept = "".join(
+        " " if unicodedata.category(ch).startswith("C") else ch
+        for ch in str(stored or "")
+    )
+    kept = " ".join(kept.split())[:_NAME_MAX_CHARS].strip()
+    return kept or "Company"
+
+
 def _free_name(stored: str, manifest: dict, folder: Path) -> tuple[str, str]:
     """(company name, file name) for a backup's company that no company on
     the list has: the stored name when it is free, else "<name> (2)" and
     up, so the two can be told apart."""
     from app.services.company_service import company_filename_for
 
-    stored = stored or "Company"
+    stored = clean_name(stored)
     stem = (company_filename_for(stored) or "company.db")[: -len(".db")]
     stem = stem[:56].rstrip("-") or "company"
     names = {(c.get("name") or "").strip().casefold() for c in manifest["companies"]}
@@ -345,6 +366,23 @@ def _bring_up_to_date(path: Path, key: bytes | None) -> None:
     cfg.attributes["database_url"] = url
     cfg.attributes["company_file_key"] = key
     command.upgrade(cfg, "head")
+
+
+def _new_identity(path: Path, key: bytes | None) -> None:
+    """Give a company opened from a backup an id and a restore mark of its
+    own. The backup carries the original company's, and a sign-in records
+    them: with the original's, a sign-in to the original company that was
+    never signed out would pass as a sign-in to this one."""
+    from app.services import auth
+
+    with closing(company_file.connect_raw(path, key)) as conn:
+        for setting in (auth.COMPANY_SESSION_SETTING, auth.RESTORE_MARK_SETTING):
+            conn.execute("DELETE FROM settings WHERE key = ?", (setting,))
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?)",
+                (setting, secrets.token_hex(16)),
+            )
+        conn.commit()
 
 
 def _remove_company_files(path: Path) -> None:
@@ -397,6 +435,7 @@ def add_company_from_backup(src: Path | str, recovery_key: str = "") -> dict:
                 str(exc) if isinstance(exc, CompanyFileRefused) else NOT_UPDATED_MESSAGE
             )
             raise BackupFileRefused(message, "not_updated") from exc
+        _new_identity(final, key)
         if with_recovery:
             company_keyring.save(
                 final, company_keyring.new_ring(key, company_name=name)
@@ -408,7 +447,8 @@ def add_company_from_backup(src: Path | str, recovery_key: str = "") -> dict:
         if final is not None:
             _remove_company_files(final)
         return {"success": False, "error": str(exc), "code": exc.code}
-    except OSError:
+    except Exception:
+        # whatever stopped it, the new company file does not stay half added
         logger.exception("Could not open a backup as a new company")
         if final is not None:
             _remove_company_files(final)

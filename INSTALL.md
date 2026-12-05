@@ -166,16 +166,23 @@ key you were shown once; keep that too.
    list under the name stored in the backup (with "(2)" after it if a
    company there already has that name) and opens at its sign-in screen;
    sign in with the same usernames and passwords as before. An encrypted
-   backup asks for its recovery key and stays encrypted under it.
+   backup asks for its recovery key and stays encrypted under it. An
+   encrypted file cannot be told from a file that is not a backup until
+   its recovery key opens it, so a key that does not open the file says the
+   file may not be a backup at all.
 3. If the old computer's `.env` came along and the new computer has no
    other company yet, close SlowBooks Pro and copy `PAYROLL_ENCRYPTION_SECRET`
-   and `SETTINGS_ENCRYPTION_KEY` from the old `.env` into the new one, in the same folder as above. Payroll bank numbers and saved
-   connections read with those keys.
+   and `SETTINGS_ENCRYPTION_KEY` from the old `.env` into the new one:
+   `%LOCALAPPDATA%\SlowBooksPro\.env` on Windows,
+   `~/Library/Application Support/SlowBooksPro/.env` on a Mac. Payroll bank
+   numbers and saved connections read with those keys.
 
 To replace the books of a company that is already on the new computer
 instead, open it and use **Settings → Backups → Backup / Restore → Restore
 from a file…**: the file joins that company's list of backups and restores
-like any other, with a safety copy taken first.
+like any other, with a safety copy taken first. A backup encrypted under
+another key is checked when the restore asks for its recovery key, not
+when it joins the list.
 
 ### Tradeoffs versus Option 1 (Docker + PostgreSQL)
 
@@ -204,6 +211,10 @@ company is an ordinary SQLite file under
 `~/Library/Application Support/SlowBooksPro/data/companies/`. Settings,
 backups, uploads, and `launcher.log` live under the same `data` directory and
 remain outside the app bundle during upgrades.
+
+To bring your books over from another computer, Windows or Mac, see
+[Moving your books to another computer](#moving-your-books-to-another-computer):
+the steps are the same here.
 
 This path has the same single-user tradeoffs as the Windows desktop app. The
 app is built for Apple Silicon only; Intel Macs use Docker or the

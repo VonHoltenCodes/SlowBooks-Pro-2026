@@ -354,7 +354,10 @@ file copied back by hand keeps the sign-ins made before. A backup from
 somewhere else (another computer, a download) goes in with **Restore from a
 file…** in the same place: an administrator's browser sends the file, up to
 1 GB, it is checked and added to the company's list of backups, and the
-restore then runs as for any listed backup.
+restore then runs as for any listed backup. Behind a reverse proxy, the
+proxy's upload limit has to allow the file too (`client_max_body_size` in
+[tls-proxy-setup.md](tls-proxy-setup.md) is 50M). A backup encrypted under
+another key is checked when the restore asks for its recovery key.
 
 ## Several companies on one server
 

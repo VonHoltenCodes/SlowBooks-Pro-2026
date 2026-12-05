@@ -3643,6 +3643,10 @@ const SettingsPage = {
             if (!res.ok) throw new Error(await API.responseError(res, 'The file could not be used'));
             const result = await res.json();
             await SettingsPage.loadBackups();
+            if (result.checked === false) {
+                // an encrypted file needs its recovery key before it can be read
+                toast(`${result.filename} could be a backup encrypted under another key, or not a backup at all. The restore asks for its recovery key and checks it then.`);
+            }
             SettingsPage.confirmRestore(result.filename);
         } catch (err) {
             toast(err.message, 'error');

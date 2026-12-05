@@ -920,7 +920,7 @@ PICKER_HTML = """<!DOCTYPE html>
   </div>
   <div id="backupkey" hidden>
     <h2>Open an encrypted backup</h2>
-    <p>This backup is encrypted. Enter the recovery key it was made under. The company stays encrypted under that key.</p>
+    <p>An encrypted backup opens with the recovery key it was made under, and the company stays encrypted under that key.</p>
     <label for="backupkey-key">Recovery key</label>
     <input id="backupkey-key" autocomplete="off" placeholder="ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567" spellcheck="false">
     <div class="row">
@@ -1036,10 +1036,12 @@ function setBusy(busy) {
     el.style.opacity = busy ? '0.6' : '1';
   });
 }
+// Text for the page, in an element or inside a quoted attribute: a company
+// name can come from a backup file, so quotes are escaped too.
 function esc(s) {
-  const d = document.createElement('div');
-  d.textContent = s == null ? '' : String(s);
-  return d.innerHTML;
+  return (s == null ? '' : String(s))
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 async function refresh() {
   const info = await window.pywebview.api.list_companies();
