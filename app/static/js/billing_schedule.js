@@ -119,7 +119,7 @@ const BillingSchedulePage = {
         // a milestone on an invoice is what was billed: shown, not edited
         const d = r.invoice_id ? 'disabled' : '';
         const n = (v) => (v === null || v === undefined) ? '' : v;
-        return `<tr class="bs-line" data-id="${r.id || ''}" data-locked="${r.invoice_id ? '1' : ''}">
+        return `<tr class="bs-line" data-id="${r.id || ''}" data-locked="${r.invoice_id ? '1' : ''}" data-cents="${r.invoice_id ? Math.round(Number(r.amount) * 100) : ''}">
             <td><input class="bs-desc" ${d} required maxlength="200" aria-label="Milestone description" value="${escapeHtml(r.description || '')}" placeholder="25% upon order"></td>
             <td class="amount"><input class="bs-pct" ${d} type="number" step="0.0001" min="0" max="100" aria-label="Percent of the PO value" value="${n(r.percent)}" oninput="BillingSchedulePage.recalc(this)" style="width:80px"></td>
             <td class="amount"><input class="bs-amt" ${d} type="number" step="0.01" min="0" aria-label="Amount" value="${r.percent === null || r.percent === undefined ? n(r.amount) : ''}" oninput="BillingSchedulePage.recalc(this)" style="width:110px"></td>
@@ -177,6 +177,27 @@ const BillingSchedulePage = {
         return Math.round(Number(amount) * 100);
     },
 
+    // What every row comes to, in cents, as the server settles it. rows are
+    // { percent, amount, locked, cents }: a locked row is on an invoice and
+    // stays at the cents it was billed for. Percents that add up to exactly
+    // 100 add up to exactly the PO value: the last percent row not on an
+    // invoice takes the odd cents (50% and 50% of 1,000.01 are 500.01 and
+    // 500.00). Pure.
+    splitCents(totalCents, rows) {
+        const isPct = (r) => r.percent !== '' && r.percent !== null && r.percent !== undefined && !isNaN(Number(r.percent));
+        const natural = rows.map(r => BillingSchedulePage.lineCents(totalCents, r.percent, r.amount));
+        const out = rows.map((r, i) => (r.locked && r.cents !== '' && r.cents !== null && r.cents !== undefined) ? Number(r.cents) : natural[i]);
+        let units = 0, sum = 0, last = -1;
+        rows.forEach((r, i) => {
+            if (!isPct(r)) return;
+            units += Math.round(Number(r.percent) * 10000);
+            sum += natural[i];
+            if (!r.locked) last = i;
+        });
+        if (units === 1000000 && last >= 0) out[last] = natural[last] + (totalCents - sum);
+        return out;
+    },
+
     // Each row's amount and the footer: scheduled, and what the PO value
     // has left (or how far the milestones run past it). Typing a percent
     // clears the row's amount and the other way round: a milestone is one
@@ -189,10 +210,16 @@ const BillingSchedulePage = {
         }
         const totalCents = Math.round(Number($('#bs-total')?.value || 0) * 100);
         let scheduled = 0;
-        $$('#bs-line-body tr.bs-line').forEach(tr => {
-            const cents = BillingSchedulePage.lineCents(totalCents, tr.querySelector('.bs-pct').value, tr.querySelector('.bs-amt').value);
-            scheduled += cents;
-            tr.querySelector('.bs-line-amt').textContent = formatCurrency(cents / 100);
+        const trs = Array.from($$('#bs-line-body tr.bs-line'));
+        const each = BillingSchedulePage.splitCents(totalCents, trs.map(tr => ({
+            percent: tr.querySelector('.bs-pct').value,
+            amount: tr.querySelector('.bs-amt').value,
+            locked: !!tr.dataset.locked,
+            cents: tr.dataset.cents,
+        })));
+        trs.forEach((tr, i) => {
+            scheduled += each[i];
+            tr.querySelector('.bs-line-amt').textContent = formatCurrency(each[i] / 100);
         });
         const foot = $('#bs-line-foot');
         const left = totalCents - scheduled;

@@ -44,7 +44,10 @@ from app.schemas.jobs import (
 )
 from app.schemas.pay_applications import JobDepositCreate
 from app.models.estimates import Estimate
-from app.services.billing_schedules import refuse_pay_application_billing
+from app.services.billing_schedules import (
+    refuse_pay_application_billing,
+    schedule_for_job,
+)
 from app.services.contracts import (
     build_sov,
     contract_is_locked,
@@ -637,7 +640,10 @@ def set_contract(job_id: int, data: ContractTerms, db: Session = Depends(get_db)
             detail="A GMP needs a contract amount — its guaranteed maximum.",
         )
     _stamp_contract_defaults(job)
-    if "contingency_amount" in changes:
+    # A job on a billing schedule keeps no schedule of values line (#1090):
+    # the contingency is saved as a term, and its line is written when the
+    # billing schedule is deleted.
+    if "contingency_amount" in changes and schedule_for_job(db, job.id) is None:
         sync_contingency_line(db, job)
     db.commit()
     db.refresh(job)

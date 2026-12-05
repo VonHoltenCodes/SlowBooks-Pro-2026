@@ -92,6 +92,7 @@ def create_billing_schedule(data: BillingScheduleCreate, db: Session = Depends(g
     if svc.schedule_for_job(db, job.id) is not None:
         raise HTTPException(status_code=409, detail=ALREADY_HAS_ONE)
     svc.refuse_job_on_pay_applications(db, job)
+    svc.take_over_billing(db, job)
     s = BillingSchedule(
         job_id=job.id,
         po_number=data.po_number,
@@ -144,7 +145,10 @@ def delete_billing_schedule(schedule_id: int, db: Session = Depends(get_db)):
     on an invoice: void the invoice first."""
     s = _get(db, schedule_id)
     svc.refuse_delete(s)
+    job = s.job
     db.delete(s)
+    db.flush()
+    svc.hand_back_billing(db, job)
     db.commit()
     return {"deleted": True}
 
@@ -161,7 +165,8 @@ def complete_milestone(
 ):
     """Mark a milestone's event complete, on the day it happened (today when
     no date is sent): the milestone is ready to invoice. Sent again, it
-    corrects the date."""
+    corrects the date. A day after today is refused (422): the event has not
+    happened yet."""
     s = _get(db, schedule_id)
     m = svc.get_milestone(s, milestone_id)
     svc.complete_milestone(m, data.completed_on if data else None)

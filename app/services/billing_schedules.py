@@ -10,10 +10,17 @@
 #   marked complete (or, with a date and no event, until the date arrives),
 #   then ready to invoice, invoiced once it has an invoice, and paid when
 #   that invoice is paid in full.
+# - Percents that add up to exactly 100 add up to exactly the PO value: the
+#   last percent milestone not on an invoice takes the odd cents.
 # - A milestone is invoiced once. While it is on an invoice it is not edited
-#   or removed; voiding the invoice puts it back to ready.
+#   or removed, and the invoice keeps its lines, customer and job; voiding
+#   the invoice puts it back to ready, at its share of the PO value as it is
+#   then.
 # - A job uses one billing tool: a billing schedule, or a schedule of values
-#   billed on pay applications.
+#   billed on pay applications. A job on a billing schedule keeps no
+#   schedule of values line, not even the ones a contingency or an approved
+#   change order writes; those come back when the billing schedule is
+#   deleted.
 # ============================================================================
 
 from datetime import date
@@ -65,15 +72,48 @@ def refuse_pay_application_billing(db: Session, job_id: int) -> None:
         raise HTTPException(status_code=409, detail=ON_BILLING_SCHEDULE)
 
 
+# Schedule of values lines nobody typed: the contract's contingency term and
+# an approved owner change order each write their own.
+WRITTEN_FOR_THE_JOB = ("contingency", "change_order")
+
+
 def refuse_job_on_pay_applications(db: Session, job: Job) -> None:
     """A job with a schedule of values, or with any pay application, takes
-    no billing schedule."""
-    has_sov = db.query(SovLine.id).filter(SovLine.job_id == job.id).first()
+    no billing schedule. A line the contingency term or a change order wrote
+    is not the job having chosen a schedule of values."""
+    has_sov = (
+        db.query(SovLine.id)
+        .filter(SovLine.job_id == job.id, SovLine.kind.notin_(WRITTEN_FOR_THE_JOB))
+        .first()
+    )
     has_app = (
         db.query(PayApplication.id).filter(PayApplication.job_id == job.id).first()
     )
     if has_sov is not None or has_app is not None:
         raise HTTPException(status_code=409, detail=ON_PAY_APPLICATIONS)
+
+
+def take_over_billing(db: Session, job: Job) -> None:
+    """The job goes on a billing schedule: the lines its contingency term
+    and its change orders wrote leave the schedule of values (nothing bills
+    them: the job has no pay application), so the job has one billing tool.
+    The contingency and the change orders themselves are untouched."""
+    for line in list(job.sov_lines):
+        db.delete(line)
+    db.flush()
+    db.expire(job, ["sov_lines"])
+
+
+def hand_back_billing(db: Session, job: Job) -> None:
+    """The billing schedule is deleted: the schedule of values gets back the
+    lines the contingency term and the approved change orders write."""
+    from app.services.change_orders import restore_sov_lines
+    from app.services.contracts import sync_contingency_line
+
+    db.expire(job, ["sov_lines"])
+    restore_sov_lines(db, job)
+    if job.contingency_amount is not None:
+        sync_contingency_line(db, job)
 
 
 # ── Milestones ─────────────────────────────────────────────────────────────
@@ -104,6 +144,23 @@ def _amount_for(total: Decimal, percent, amount) -> Decimal:
     if percent is not None:
         return _q(Decimal(str(total)) * Decimal(str(percent)) / _HUNDRED)
     return _q(amount)
+
+
+def settle_percents(s: BillingSchedule) -> None:
+    """Percents that add up to exactly 100 bill exactly the PO value: each
+    is rounded to the cent on its own, and the last percent milestone not on
+    an invoice takes the cents the rounding left over or ran past (50% and
+    50% of 1,000.01 are 500.01 and 500.00)."""
+    rows = [m for m in s.milestones if m.percent is not None]
+    if not rows or sum(Decimal(str(m.percent)) for m in rows) != _HUNDRED:
+        return
+    total = _q(s.total_amount)
+    odd = total - sum((_amount_for(total, m.percent, None) for m in rows), _ZERO)
+    free = [m for m in rows if _live_invoice(m) is None]
+    if not free:
+        return
+    last = max(free, key=lambda m: m.line_no)
+    last.amount = _amount_for(total, last.percent, None) + odd
 
 
 def _label(m: BillingMilestone) -> str:
@@ -170,6 +227,7 @@ def set_milestones(db: Session, s: BillingSchedule, lines) -> None:
         m.amount = _amount_for(total, line.percent, line.amount)
         m.event = line.event
         m.due_date = line.due_date
+    settle_percents(s)
     db.flush()
 
 
@@ -180,6 +238,7 @@ def follow_po_value(s: BillingSchedule) -> None:
     for m in s.milestones:
         if m.percent is not None and _live_invoice(m) is None:
             m.amount = _amount_for(total, m.percent, None)
+    settle_percents(s)
 
 
 def check_within_po_value(s: BillingSchedule) -> None:
@@ -209,9 +268,18 @@ def get_milestone(s: BillingSchedule, milestone_id: int) -> BillingMilestone:
 
 
 def complete_milestone(m: BillingMilestone, on: Optional[date]) -> None:
-    """Record the day the milestone's event happened: it is ready to invoice."""
+    """Record the day the milestone's event happened: it is ready to invoice.
+    A day that has not come yet is refused: the event has not happened."""
     _refuse_invoiced(m, "changed")
-    m.completed_on = on or date.today()
+    today = date.today()
+    if on is not None and on > today:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{_label(m)} cannot be marked complete on {on.isoformat()}: "
+            "that day has not come yet. Give the day it was reached, today or "
+            "earlier.",
+        )
+    m.completed_on = on or today
 
 
 def reopen_milestone(m: BillingMilestone) -> None:
@@ -253,10 +321,19 @@ def invoice_milestone(
     made by the one path every invoice is made by (closing date, credit
     limit, sales tax and numbering as on any invoice)."""
     from app.models.contacts import Customer
-    from app.routes.invoices.crud import post_invoice
+    from app.routes.invoices import crud
     from app.schemas.invoices import InvoiceCreate, InvoiceLineCreate
     from app.services.settings_service import get_setting_raw
 
+    # Two requests for one milestone wait their turn here, and the second
+    # reads what the first one did.
+    m = (
+        db.query(BillingMilestone)
+        .filter(BillingMilestone.id == m.id)
+        .with_for_update()
+        .populate_existing()
+        .one()
+    )
     status = milestone_status(m)
     if status in ("invoiced", "paid"):
         raise HTTPException(
@@ -275,6 +352,20 @@ def invoice_milestone(
         else:
             waits = "is not marked complete. Mark it complete before invoicing it."
         raise HTTPException(status_code=409, detail=f"{_label(m)} {waits}")
+    # The schedule never bills past the PO value (a save checks the
+    # milestones; a void can bring one back at a larger share of a PO value
+    # raised since).
+    billed = sum(
+        (_q(o.amount) for o in s.milestones if _live_invoice(o) is not None), _ZERO
+    )
+    if billed + _q(m.amount) > _q(s.total_amount):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Invoicing {_label(m)} for {_money(m.amount)} would take "
+            f"this schedule to {_money(billed + _q(m.amount))} invoiced, more "
+            f"than the PO value of {_money(s.total_amount)}. Change the "
+            "milestones or the PO value first.",
+        )
     job = s.job
     customer = db.get(Customer, job.customer_id)
     terms = (
@@ -284,7 +375,8 @@ def invoice_milestone(
     ).strip()
     schedule_id, milestone_id = s.id, m.id
     count = len(s.milestones)
-    resp = post_invoice(
+    label = _label(m)
+    resp = crud.post_invoice(
         InvoiceCreate(
             customer_id=job.customer_id,
             date=invoice_date or date.today(),
@@ -305,20 +397,95 @@ def invoice_milestone(
         ),
         db,
     )
-    # the invoice path committed: read the milestone again and link it
-    m = db.get(BillingMilestone, milestone_id)
-    m.invoice_id = resp.id
-    db.flush()
+    # The invoice path committed, which let go of the milestone: take it
+    # again and link it only if it is still free. Another request that
+    # billed it meanwhile keeps it, and this invoice is voided, so one
+    # milestone is never left on two invoices.
+    m = (
+        db.query(BillingMilestone)
+        .filter(BillingMilestone.id == milestone_id)
+        .with_for_update()
+        .populate_existing()
+        .one_or_none()
+    )
+    linked = m is not None and m.invoice_id is None
+    if linked:
+        m.invoice_id = resp.id
+        db.flush()
+    if not linked:
+        from app.routes.invoices.lifecycle import void_invoice_unchecked
+
+        db.rollback()
+        void_invoice_unchecked(resp.id, db)
+        m = db.get(BillingMilestone, milestone_id)
+        other = _live_invoice(m) if m is not None else None
+        raise HTTPException(
+            status_code=409,
+            detail=f"{label} was invoiced by someone else just now"
+            + (f", on invoice {other.invoice_number}" if other is not None else "")
+            + f". Invoice {resp.invoice_number}, made here for it, was voided. "
+            "A milestone is invoiced once.",
+        )
     return db.get(BillingSchedule, schedule_id), m, resp
 
 
 def release_invoice(db: Session, invoice) -> None:
     """An invoice was voided: the milestone it billed is ready to invoice
-    again."""
+    again. A percent milestone kept what was billed while it was on the
+    invoice; free again, it is its share of the PO value as it is now."""
     for m in db.query(BillingMilestone).filter(
         BillingMilestone.invoice_id == invoice.id
     ):
         m.invoice_id = None
+        if m.percent is not None:
+            s = m.schedule
+            m.amount = _amount_for(_q(s.total_amount), m.percent, None)
+            settle_percents(s)
+
+
+def milestone_of_invoice(db: Session, invoice_id: int) -> Optional[BillingMilestone]:
+    return (
+        db.query(BillingMilestone)
+        .filter(BillingMilestone.invoice_id == invoice_id)
+        .first()
+    )
+
+
+def refuse_invoice_edit(db: Session, invoice, data) -> None:
+    """A milestone's invoice is what the schedule billed: its lines, its
+    customer and its job stay as billed, so the schedule's invoiced and left
+    to bill stay true and it cannot bill past the PO value. The dates, terms,
+    notes and the rest edit as on any invoice. The invoice form sends every
+    line as stored: the same lines are no change."""
+    m = milestone_of_invoice(db, invoice.id)
+    if m is None:
+        return
+    sent = set(data.model_fields_set)
+    changed = (
+        data.customer_id is not None and data.customer_id != invoice.customer_id
+    ) or ("job_id" in sent and data.job_id != invoice.job_id)
+    if not changed and data.lines is not None:
+
+        def billed(ln):
+            return (
+                ln.item_id,
+                _q(Decimal(str(ln.quantity)) * Decimal(str(ln.rate))),
+                ln.description or "",
+                ln.job_id,
+            )
+
+        changed = [billed(ln) for ln in data.lines] != [
+            billed(ln) for ln in invoice.lines
+        ]
+    if changed:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This invoice bills {_label(m)} of the job's billing "
+            "schedule, so its lines, customer and job stay as billed. To "
+            "change them, void the invoice, change the milestone on the "
+            "billing schedule and invoice it again. The dates, terms and "
+            "notes can be edited here.",
+        )
 
 
 # ── Output ─────────────────────────────────────────────────────────────────

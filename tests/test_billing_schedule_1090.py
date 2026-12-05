@@ -565,6 +565,327 @@ def test_a_job_on_a_schedule_of_values_takes_no_billing_schedule(books, seed_cus
     _schedule(books, job["id"])
 
 
+def _sov(client, job_id):
+    return client.get(f"/api/jobs/{job_id}/contract").json()["sov"]
+
+
+def test_a_contingency_writes_no_sov_line_on_a_billing_schedule_job(
+    books, seed_customer
+):
+    """The contingency term writes its own schedule of values line. On a job
+    with a billing schedule it is saved as a term only, and its line comes
+    with the schedule of values when the billing schedule is deleted; a job
+    whose only line is that one is still free to take a billing schedule."""
+    assert (
+        books.put("/api/settings", json={"company_type": "construction"}).status_code
+        == 200
+    )
+    job = _job(books, seed_customer.id)
+    s = _schedule(books, job["id"])
+    terms = {
+        "contract_type": "lump_sum",
+        "contract_amount": 10000,
+        "contingency_amount": 500,
+    }
+    r = books.put(f"/api/jobs/{job['id']}/contract", json=terms)
+    assert r.status_code == 200, r.text
+    assert float(r.json()["contract"]["contingency_amount"]) == 500.0
+    assert _sov(books, job["id"]) == []
+    # deleted: the schedule of values gets the contingency's line
+    assert books.delete(f"/api/billing-schedules/{s['id']}").status_code == 200
+    lines = _sov(books, job["id"])
+    assert [(ln["kind"], float(ln["scheduled_value"])) for ln in lines] == [
+        ("contingency", 500.0)
+    ]
+    # and that line, which nobody typed, does not lock the job out
+    _schedule(books, job["id"])
+    assert _sov(books, job["id"]) == []
+
+
+def test_an_approved_change_order_writes_no_sov_line_on_a_billing_schedule_job(
+    books, seed_customer
+):
+    assert (
+        books.put("/api/settings", json={"company_type": "construction"}).status_code
+        == 200
+    )
+    job = _job(books, seed_customer.id)
+    r = books.put(
+        f"/api/jobs/{job['id']}/contract",
+        json={"contract_type": "lump_sum", "contract_amount": 10000},
+    )
+    assert r.status_code == 200, r.text
+    s = _schedule(books, job["id"])
+    line = {
+        "description": "Added bracing",
+        "cost_type": "material",
+        "quantity": 1,
+        "unit_cost": 1000,
+        "markup_pct": 10,
+    }
+
+    def change_order():
+        r = books.post(
+            "/api/change-orders",
+            json={
+                "job_id": job["id"],
+                "kind": "owner",
+                "funding": "contract",
+                "lines": [line],
+            },
+        )
+        assert r.status_code == 201, r.text
+        co = r.json()
+        assert books.post(f"/api/change-orders/{co['id']}/submit").status_code == 200
+        r = books.post(f"/api/change-orders/{co['id']}/approve")
+        assert r.status_code == 200, r.text
+        return co
+
+    kept, undone = change_order(), change_order()
+    contract = books.get(f"/api/jobs/{job['id']}/contract").json()
+    # the contract moved by both; the schedule of values got no line
+    assert float(contract["contract"]["contract_amount"]) == 12200.0
+    assert contract["sov"] == []
+    # one is voided with no line to remove
+    r = books.post(f"/api/change-orders/{undone['id']}/void")
+    assert r.status_code == 200, r.text
+    # deleted: the change order still approved gets its line, once
+    assert books.delete(f"/api/billing-schedules/{s['id']}").status_code == 200
+    lines = _sov(books, job["id"])
+    assert [(ln["kind"], float(ln["scheduled_value"])) for ln in lines] == [
+        ("change_order", 1100.0)
+    ]
+    assert lines[0]["description"].startswith(kept["number"])
+    # a line a change order wrote does not lock the job out either
+    _schedule(books, job["id"])
+    assert _sov(books, job["id"]) == []
+
+
+# ── what was billed stays billed ──────────────────────────────────────
+
+
+QUARTER = {"description": "25% upon order", "percent": 25, "due_date": "2026-01-05"}
+
+
+def _quarter_invoiced(books, customer_id):
+    job = _job(books, customer_id)
+    s = _schedule(books, job["id"], milestones=[QUARTER], total_amount="10000.00")
+    made = _invoice(books, s, _by_no(s)[1])
+    return job, s, books.get(f"/api/invoices/{made['invoice_id']}").json()
+
+
+def test_a_milestones_invoice_keeps_its_lines_customer_and_job(books, seed_customer):
+    job, s, inv = _quarter_invoiced(books, seed_customer.id)
+    refusal = (
+        "This invoice bills Milestone 1 (25% upon order) of the job's billing "
+        "schedule, so its lines, customer and job stay as billed. To change "
+        "them, void the invoice, change the milestone on the billing schedule "
+        "and invoice it again. The dates, terms and notes can be edited here."
+    )
+    other = books.post("/api/customers", json={"name": "Second buyer"})
+    assert other.status_code == 201, other.text
+    for body in (
+        {"lines": [{"description": "25% upon order", "rate": "50000.00"}]},
+        {"job_id": None},
+        {"customer_id": other.json()["id"]},
+    ):
+        r = books.put(f"/api/invoices/{inv['id']}", json=body)
+        assert r.status_code == 409, (body, r.text)
+        assert r.json()["detail"] == refusal
+    # the invoice form sends every line as stored with what was edited
+    as_stored = [
+        {
+            "item_id": ln["item_id"],
+            "description": ln["description"],
+            "quantity": ln["quantity"],
+            "rate": ln["rate"],
+            "job_id": ln["job_id"],
+        }
+        for ln in inv["lines"]
+    ]
+    r = books.put(
+        f"/api/invoices/{inv['id']}",
+        json={
+            "customer_id": inv["customer_id"],
+            "job_id": job["id"],
+            "notes": "Sent to the buyer's payables desk",
+            "date": "2026-02-12",
+            "terms": "Net 15",
+            "lines": as_stored,
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["notes"] == "Sent to the buyer's payables desk"
+    assert float(r.json()["subtotal"]) == 2500.0
+    s = books.get(f"/api/billing-schedules/{s['id']}").json()
+    assert s["invoiced"] == 2500.0 and s["unbilled"] == 7500.0
+    assert _by_no(s)[1]["invoice_total"] == s["unpaid"] == float(r.json()["total"])
+    assert _by_no(s)[1]["invoice_date"] == "2026-02-12"
+
+
+def test_a_voided_percent_milestone_comes_back_at_todays_po_value(books, seed_customer):
+    _, s, inv = _quarter_invoiced(books, seed_customer.id)
+    r = books.put(
+        f"/api/billing-schedules/{s['id']}", json={"total_amount": "20000.00"}
+    )
+    assert r.status_code == 200, r.text
+    assert _by_no(r.json())[1]["amount"] == 2500.0  # what was billed
+    assert books.post(f"/api/invoices/{inv['id']}/void").status_code == 200
+    s = books.get(f"/api/billing-schedules/{s['id']}").json()
+    row = _by_no(s)[1]
+    assert (row["status"], row["percent"], row["amount"]) == ("ready", 25.0, 5000.0)
+    again = _invoice(books, s, row)
+    assert again["total"] == 5000.0
+
+
+def test_a_void_never_lets_the_schedule_bill_past_the_po_value(books, seed_customer):
+    """While a percent milestone is on an invoice the PO value is raised and
+    the room is given to another milestone. Voided, the first is its larger
+    share again, and the two no longer fit: the one that would bill past the
+    PO value is refused."""
+    _, s, inv = _quarter_invoiced(books, seed_customer.id)
+    r = books.put(
+        f"/api/billing-schedules/{s['id']}",
+        json={
+            "total_amount": "20000.00",
+            "milestones": [
+                {"id": _by_no(s)[1]["id"], **QUARTER},
+                {
+                    "description": "Balance",
+                    "amount": "17500.00",
+                    "due_date": "2026-01-06",
+                },
+            ],
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert books.post(f"/api/invoices/{inv['id']}/void").status_code == 200
+    s = books.get(f"/api/billing-schedules/{s['id']}").json()
+    assert s["scheduled"] == 22500.0
+    _invoice(books, s, _by_no(s)[2])
+    refused = _invoice(books, s, _by_no(s)[1], status=409)
+    assert refused["detail"] == (
+        "Invoicing Milestone 1 (25% upon order) for $5,000.00 would take this "
+        "schedule to $22,500.00 invoiced, more than the PO value of "
+        "$20,000.00. Change the milestones or the PO value first."
+    )
+
+
+def _split(*percents):
+    return [
+        {"description": f"Part {n}", "percent": p} for n, p in enumerate(percents, 1)
+    ]
+
+
+@pytest.mark.parametrize(
+    "total, percents, amounts, unscheduled",
+    [
+        # each half rounds up to 500.01: the last one takes the odd cent
+        ("1000.01", ("50", "50"), [500.01, 500.0], 0.0),
+        ("100.02", ("25", "25", "25", "25"), [25.01, 25.01, 25.01, 24.99], 0.0),
+        # the rounding can leave a cent over as well
+        ("100.00", ("33.3333", "33.3333", "33.3334"), [33.33, 33.33, 33.34], 0.0),
+        # not 100%: nothing is settled, and the cent stays off the milestones
+        ("1000.00", ("33.3333", "33.3333", "33.3333"), [333.33, 333.33, 333.33], 0.01),
+    ],
+)
+def test_percents_that_add_up_to_100_add_up_to_the_po_value(
+    books, seed_customer, total, percents, amounts, unscheduled
+):
+    job = _job(books, seed_customer.id)
+    s = _schedule(books, job["id"], milestones=_split(*percents), total_amount=total)
+    assert [m["amount"] for m in s["milestones"]] == amounts
+    assert s["scheduled"] == float(total) - unscheduled
+    assert s["unscheduled"] == unscheduled
+
+
+def test_a_full_percent_split_follows_a_new_po_value_and_an_invoice(
+    books, seed_customer
+):
+    job = _job(books, seed_customer.id)
+    s = _schedule(
+        books,
+        job["id"],
+        milestones=[
+            {"description": "Half upon order", "percent": 50, "due_date": "2026-01-05"},
+            {
+                "description": "Half upon delivery",
+                "percent": 50,
+                "due_date": "2026-01-06",
+            },
+        ],
+        total_amount="1000.01",
+    )
+    r = books.put(f"/api/billing-schedules/{s['id']}", json={"total_amount": "1000.03"})
+    assert [m["amount"] for m in r.json()["milestones"]] == [500.02, 500.01]
+    # the last one is on an invoice: the other takes the odd cent
+    _invoice(books, s, _by_no(s)[2])
+    r = books.put(f"/api/billing-schedules/{s['id']}", json={"total_amount": "1000.01"})
+    assert r.status_code == 200, r.text
+    assert [m["amount"] for m in r.json()["milestones"]] == [500.0, 500.01]
+
+
+def test_two_requests_for_one_milestone_leave_it_on_one_invoice(
+    books, seed_customer, db_session, monkeypatch
+):
+    """The invoice path commits before the milestone is linked. A second
+    request that billed the milestone in that gap keeps it: this one voids
+    the invoice it made and says so."""
+    from app.models.invoices import Invoice, InvoiceStatus
+    from app.routes.invoices import crud
+
+    job = _job(books, seed_customer.id)
+    s = _schedule(books, job["id"])
+    row = _by_no(s)[1]
+    real = crud.post_invoice
+    theirs = {}
+
+    def racing(data, db, **kw):
+        mine = real(data, db, **kw)
+        if not theirs:
+            other = real(data, db, **kw)
+            theirs.update(id=other.id, number=other.invoice_number)
+            db.query(BillingMilestone).filter(BillingMilestone.id == row["id"]).update(
+                {"invoice_id": other.id}
+            )
+            db.commit()
+        return mine
+
+    monkeypatch.setattr(crud, "post_invoice", racing)
+    refused = _invoice(books, s, row, status=409)
+    assert refused["detail"].startswith(
+        "Milestone 1 (25% upon order) was invoiced by someone else just now, "
+        f"on invoice {theirs['number']}. Invoice "
+    )
+    assert refused["detail"].endswith(
+        ", made here for it, was voided. A milestone is invoiced once."
+    )
+    db_session.expire_all()
+    live = db_session.query(Invoice).filter(Invoice.status != InvoiceStatus.VOID).all()
+    assert [i.id for i in live] == [theirs["id"]]
+    assert db_session.query(Invoice).count() == 2
+    s = books.get(f"/api/billing-schedules/{s['id']}").json()
+    assert _by_no(s)[1]["invoice_id"] == theirs["id"]
+    assert s["invoiced"] == 10000.0
+
+
+def test_a_milestone_is_not_marked_complete_on_a_day_yet_to_come(books, seed_customer):
+    job = _job(books, seed_customer.id)
+    s = _schedule(books, job["id"])
+    ahead = (date.today() + timedelta(days=1)).isoformat()
+    refused = _complete(books, s, _by_no(s)[2], on=ahead, status=422)
+    assert refused["detail"] == (
+        f"Milestone 2 (25% upon drawing approval) cannot be marked complete on "
+        f"{ahead}: that day has not come yet. Give the day it was reached, "
+        "today or earlier."
+    )
+    s = books.get(f"/api/billing-schedules/{s['id']}").json()
+    assert _by_no(s)[2]["status"] == "pending"
+    _invoice(books, s, _by_no(s)[2], status=409)
+    s = _complete(books, s, _by_no(s)[2], on=date.today().isoformat())
+    assert _by_no(s)[2]["status"] == "ready"
+
+
 # ── roles, the audit log and Activity ─────────────────────────────────
 
 
@@ -772,6 +1093,34 @@ console.log(JSON.stringify([
 ]));
 """
     assert json.loads(_node(script)) == [1000000, 3334, 2010, 0, 1]
+
+
+@requires_node
+def test_the_form_settles_a_full_percent_split_as_the_server_does():
+    script = """
+const fs = require('fs'), vm = require('vm');
+const ctx = { console, window: {} };
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync('app/static/js/billing_schedule.js', 'utf8') + '\\nthis.B = BillingSchedulePage;', ctx);
+const B = ctx.B;
+const p = (percent, more) => ({ percent, amount: '', ...more });
+console.log(JSON.stringify([
+  B.splitCents(100001, [p('50'), p('50')]),
+  B.splitCents(10002, [p('25'), p('25'), p('25'), p('25')]),
+  B.splitCents(10000, [p('33.3333'), p('33.3333'), p('33.3334')]),
+  B.splitCents(100000, [p('33.3333'), p('33.3333'), p('33.3333')]),
+  B.splitCents(100001, [p('50'), p('50', { locked: true, cents: '50002' })]),
+  B.splitCents(100001, [p('50'), { percent: '', amount: '10.00' }]),
+]));
+"""
+    assert json.loads(_node(script)) == [
+        [50001, 50000],
+        [2501, 2501, 2501, 2499],
+        [3333, 3333, 3334],
+        [33333, 33333, 33333],
+        [50000, 50002],
+        [50001, 1000],
+    ]
 
 
 def test_the_docs_state_the_api_tally_and_the_feature():
