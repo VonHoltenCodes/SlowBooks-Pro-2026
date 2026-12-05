@@ -1701,6 +1701,11 @@ a:hover { text-decoration: underline; }
     scroll-padding: var(--grid-head, 0px) 0 0 var(--grid-frozen, 0px);
     padding-bottom: 8px;
 }
+/* In a dialog the grid sits under the report's filters and toolbar, so
+   the dialog scrolls too: once the grid is at its last row, a wheel or a
+   swipe goes on to the dialog, or Net Income stays below the dialog's
+   edge on a short window. Sideways the grid still keeps its scroll. */
+.modal .grid-scroll { overscroll-behavior-y: auto; }
 /* the grid's own ring, not the keyboard's gold ring and halo; on its edge,
    not inside it, where the frozen header row and Account column painted
    over half of it */
