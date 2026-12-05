@@ -270,6 +270,12 @@ def test_a_name_already_on_the_list_gets_one_of_its_own(data):
     # the company that was there is untouched
     assert existing.read_bytes() == kept
     assert _users(made / "harbor-light-bakery-2.db") == ["someone-else"]
+    # the name inside is the business's own, printed on its invoices and
+    # reports: only the list entry (and its file name) tells the copy apart
+    with closing(sqlite3.connect(made / "harbor-light-bakery-2.db")) as conn:
+        assert conn.execute(
+            "SELECT value FROM settings WHERE key = 'company_name'"
+        ).fetchone() == ("Harbor Light Bakery",)
     assert data.launched[0]["file"] == "harbor-light-bakery-2.db"
 
 
@@ -306,6 +312,13 @@ def test_an_encrypted_backup_asks_for_its_recovery_key(data):
     ]
     ring = company_keyring.load(opened)
     assert ring is not None and company_keyring.admins(ring) == []
+    # the key was made on the other computer, on a date the backup does not
+    # carry: no date is made up from this open, and Settings says where the
+    # key came from
+    assert ring["recovery_made_at"] is None
+    status = company_keyring.status(opened)
+    assert status["recovery_made_at"] is None
+    assert status["recovery_from_backup"] is True
     # opened with the key, and the sign-in page may set a new administrator
     # password with the recovery key (#719)
     assert data.launched[0]["key"] == key
@@ -316,9 +329,102 @@ def test_an_encrypted_backup_asks_for_its_recovery_key(data):
 
 def test_a_cancelled_dialog_changes_nothing(data):
     api = _picker(None)
+    api._startup_status = "a line left from an earlier open"
     out = api.open_backup("")
     assert out == {"success": False, "cancelled": True}
     assert _listed() == []
+    assert api.startup_status() == {"text": ""}
+
+
+def test_cancel_in_the_recovery_key_box_clears_its_sentence():
+    """A wrong key's red sentence goes with the box, as Cancel in the Open
+    dialog clears the status."""
+    html = dl.PICKER_HTML
+    hide = html[html.index("function hideBackupKey()") :]
+    hide = hide[: hide.index("\n}") + 2]
+    assert "setStatus('')" in hide
+    assert 'onclick="hideBackupKey()">Cancel</button>' in html
+
+
+def test_the_status_line_follows_the_open_once_the_file_is_chosen(data):
+    """While the backup is checked, brought up to date and started, the
+    first screen's start-up watch reads what is happening, not "Choose the
+    backup file…"."""
+    src = _books_at(
+        data.outside / "harbor-light-bakery_20260101_090000.db",
+        migration_floor.MIGRATION_FLOOR,
+        "Harbor Light Bakery",
+        ("owner",),
+    )
+    api = _picker(src)
+    seen = []
+    dialog = api._window.create_file_dialog
+
+    def _dialog(*args, **kwargs):
+        seen.append(("dialog", api.startup_status()["text"]))
+        return dialog(*args, **kwargs)
+
+    api._window.create_file_dialog = _dialog
+    set_status = api._set_startup_status
+
+    def _record(text):
+        seen.append(("status", text))
+        set_status(text)
+
+    api._set_startup_status = _record
+    api._startup_status = "a line left from an earlier open"
+    out = api.open_backup("")
+    assert out["success"] is True, out
+    # nothing stale while the dialog is up; the lines once it returned
+    assert seen[:2] == [("status", ""), ("dialog", "")]
+    assert [t for kind, t in seen[2:]] == [
+        "Opening the backup",
+        "Bringing the backup up to this version",
+        "Starting Harbor Light Bakery",
+    ]
+    # the server's own start-up lines follow; its "" keeps the line shown
+    on_progress = data.launched[0]["on_progress"]
+    on_progress("")
+    assert api.startup_status() == {"text": "Starting Harbor Light Bakery"}
+    on_progress("Checking account balances against the ledger")
+    assert api.startup_status()["text"] == (
+        "Checking account balances against the ledger"
+    )
+    # the page polls this from before the bridge call, and a poll answered
+    # after the call returned never covers the sentence set then
+    html = dl.PICKER_HTML
+    body = html[html.index("async function openBackup(") :]
+    assert body.index("watchStartup()") < body.index("api.open_backup(")
+    watch = html[html.index("function watchStartup()") :]
+    watch = watch[: watch.index("\n}") + 2]
+    assert "!stopped" in watch and "stopped = true" in watch
+
+
+def test_a_backup_at_this_version_skips_the_migration_line(data):
+    """A backup that needs no migrations never says it is being brought up
+    to this version."""
+    src = _company_file(data.outside / "good.db", "Harbor Light Bakery")
+    api = _picker(src)
+    seen = []
+    set_status = api._set_startup_status
+
+    def _record(text):
+        seen.append(text)
+        set_status(text)
+
+    api._set_startup_status = _record
+    out = api.open_backup("")
+    assert out["success"] is True, out
+    assert seen == ["", "Opening the backup", "Starting Harbor Light Bakery"]
+
+
+def test_a_refused_backup_leaves_no_start_up_line(data):
+    api = _picker(data.outside / "missing.db")
+    (data.outside / "missing.db").write_bytes(b"not a company file at all")
+    api._startup_status = "a line left from an earlier open"
+    out = api.open_backup("")
+    assert out["success"] is False
+    assert api.startup_status() == {"text": ""}
 
 
 # ---------------------------------------------------------------------------

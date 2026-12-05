@@ -367,4 +367,8 @@ def status(db_path: Path | str | None) -> dict | None:
             if entry.get("key_id") != ring.get("key_id")
         ),
         "recovery_made_at": ring.get("recovery_made_at"),
+        # a company opened from a backup (#1312): the key was made on the
+        # other computer, on a date the backup does not carry
+        "recovery_from_backup": bool(ring.get("recovery_from_backup"))
+        and not ring.get("recovery_made_at"),
     }

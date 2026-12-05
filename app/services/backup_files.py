@@ -298,24 +298,32 @@ def check(path: Path, recovery_key: str = "") -> tuple[dict, bytes | None, bool]
 # Settings > Backups: a name the list recognizes for this company
 # ---------------------------------------------------------------------------
 
-_STAMP_RE = re.compile(r"(?<!\d)(\d{8}_\d{6})(?!\d)")
+_STAMP_RE = re.compile(r"(?<!\d)(\d{8}_\d{6})(?!\d)(-arrived)?")
+# The mark after the time stamp of a file whose own name had none: the
+# stamp is then when it arrived, not when the backup was made, and the list
+# says the time it was made is not known (NEW-283).
+ARRIVED_TAG = "arrived"
 
 
 def restore_name(original: str, slug: str, folder: Path) -> str:
     """The name a chosen file takes in the backups folder: this company's
     part, the time stamp from the file's own name when it has one (a name a
-    download gave " (1)" keeps it too), else now; "-2" and up when that name
-    is taken."""
+    download gave " (1)" keeps it too), else now marked "-arrived"; "-2"
+    and up when that name is taken."""
     stamp = None
+    arrived = False
     found = _STAMP_RE.search(os.path.basename(str(original or "")))
     if found:
         try:
             datetime.strptime(found.group(1), "%Y%m%d_%H%M%S")
             stamp = found.group(1)
+            arrived = bool(found.group(2))  # brought in before, still undated
         except ValueError:
             stamp = None
-    stamp = stamp or datetime.now().strftime("%Y%m%d_%H%M%S")
-    base = f"{slug}_{stamp}"
+    if stamp is None:
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        arrived = True
+    base = f"{slug}_{stamp}" + (f"-{ARRIVED_TAG}" if arrived else "")
     name = f"{base}.db"
     n = 2
     while (folder / name).exists():
@@ -376,6 +384,13 @@ def _free_name(stored: str, manifest: dict, folder: Path) -> tuple[str, str]:
         n += 1
 
 
+def _needs_migrating(revisions: list[str]) -> bool:
+    """Whether a file at these revisions has migrations still to run here."""
+    from app.services.backup_service import _migration_script
+
+    return set(revisions) != set(_migration_script()[1].get_heads())
+
+
 def _bring_up_to_date(path: Path, key: bytes | None) -> None:
     """Migrate a company file to this version, as opening it does."""
     from alembic import command
@@ -414,7 +429,9 @@ def _remove_company_files(path: Path) -> None:
         Path(str(path) + extra).unlink(missing_ok=True)
 
 
-def add_company_from_backup(src: Path | str, recovery_key: str = "") -> dict:
+def add_company_from_backup(
+    src: Path | str, recovery_key: str = "", on_progress=None
+) -> dict:
     """Open a backup file as a new company on the list (#1312).
 
     Returns {"success": True, "name", "file", "encrypted", "key",
@@ -426,7 +443,13 @@ def add_company_from_backup(src: Path | str, recovery_key: str = "") -> dict:
     stays encrypted under the same key, so the same recovery key opens it,
     and no decrypted copy is written anywhere. A keyring with no sign-ins in
     it goes beside it; each administrator's sign-in is added the first time
-    they sign in."""
+    they sign in. ``on_progress(text)`` is told when the migrations that
+    bring it up to this version start, for the first screen's status line;
+    a backup already at this version runs none and is told nothing.
+
+    The recovery key's date is not in the backup (it was in the keyring
+    beside the original), so the new keyring records none and says the key
+    came with the backup: dating it by this open would be a wrong date."""
     from app.services import company_keyring, company_service
 
     folder = company_service.companies_dir()
@@ -453,6 +476,11 @@ def add_company_from_backup(src: Path | str, recovery_key: str = "") -> dict:
         else:
             raise BackupFileRefused(UNREADABLE_MESSAGE, "unreadable")
         os.replace(staged, final)
+        if on_progress is not None and _needs_migrating(facts["revisions"]):
+            try:
+                on_progress("Bringing the backup up to this version")
+            except Exception:
+                pass  # the status line is a courtesy
         try:
             _bring_up_to_date(final, key)
         except Exception as exc:
@@ -465,9 +493,10 @@ def add_company_from_backup(src: Path | str, recovery_key: str = "") -> dict:
             raise BackupFileRefused(message, "not_updated") from exc
         _new_identity(final, key)
         if with_recovery:
-            company_keyring.save(
-                final, company_keyring.new_ring(key, company_name=name)
-            )
+            ring = company_keyring.new_ring(key, company_name=name)
+            ring["recovery_made_at"] = None
+            ring["recovery_from_backup"] = True
+            company_keyring.save(final, ring)
         manifest = company_service._read_manifest()
         manifest["companies"].append({"name": name, "file": safe})
         company_service._write_manifest(manifest)
