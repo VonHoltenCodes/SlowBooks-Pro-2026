@@ -334,3 +334,226 @@ def test_ending_the_sign_ins_after_books_put_back_by_hand(served):
     assert r.status_code == 401
     assert "restored from a backup" in r.json()["detail"]
     assert _signed_in("lee", A_PW).get("/api/customers").status_code == 200
+
+
+def test_sign_in_setup_and_company_switch_wait_while_the_books_are_replaced(served):
+    elsewhere = _signed_in("lee", B_PW, company="bravo.db")
+    with auth_service.restoring_company():
+        refused = TestClient(app).post(
+            "/api/auth/login", json={"username": "lee", "password": A_PW}
+        )
+        assert refused.status_code == 503
+        assert refused.json()["detail"] == auth_service.RESTORING_MESSAGE
+        setup = TestClient(app).post(
+            "/api/auth/setup",
+            json={"password": secrets.token_urlsafe(16), "company_name": "Alpha"},
+        )
+        assert setup.status_code == 503
+        assert setup.json()["detail"] == auth_service.RESTORING_MESSAGE
+        # bravo's administrator asks to work in alpha, which is being restored
+        switch = elsewhere.post("/api/auth/company", json={"file": "alpha.db"})
+        assert switch.status_code == 503
+        assert switch.json()["detail"] == auth_service.RESTORING_MESSAGE
+    # nothing was restored: bravo's sign-in goes on, and alpha signs in
+    assert served_tests._company_name(elsewhere) == "Bravo Food Pantry"
+    assert _signed_in("lee", A_PW).get("/api/customers").status_code == 200
+
+
+def test_a_company_restored_since_the_sign_in_asks_for_its_password(served):
+    # pat's password opens alpha and bravo, so a sign-in to alpha moves to
+    # bravo with a click. A restore of bravo since then ends that: the
+    # switch asks for bravo's password.
+    pat = _signed_in("pat", A_PW)
+    bravo_admin = _signed_in("lee", B_PW, company="bravo.db")
+    r = _restore(bravo_admin, _backup(bravo_admin))
+    assert r.status_code == 200, r.text
+    switch = pat.post("/api/auth/company", json={"file": "bravo.db"})
+    assert switch.status_code == 200, switch.text
+    assert switch.json()["authenticated"] is False
+    assert switch.json()["username"] == "pat"
+    # a new sign-in to alpha learns bravo's new mark, and the click works
+    pat = _signed_in("pat", A_PW)
+    switch = pat.post("/api/auth/company", json={"file": "bravo.db"})
+    assert switch.json()["authenticated"] is True
+    assert served_tests._company_name(pat) == "Bravo Food Pantry"
+
+
+def _write_record(path, until, mark, pid):
+    import json
+
+    path.write_text(
+        json.dumps({"until": until, "mark": mark, "pid": pid}), encoding="utf-8"
+    )
+
+
+def test_the_desktop_app_finishes_a_restore_an_earlier_start_left(served, monkeypatch):
+    import os
+    import time
+
+    keeper = _signed_in("lee", A_PW)
+    path = auth_service.restore_record_path()
+    mark = auth_service.new_restore_mark()
+    later = time.time() + auth_service.RESTORE_RECORD_SECONDS
+
+    # On a server with several worker processes, a record another process
+    # wrote may be a restore still running there: the request waits.
+    _write_record(path, later, mark, os.getpid() + 1)
+    assert keeper.get("/api/customers").status_code == 503
+
+    # The desktop app runs one server process: a record this process did
+    # not write was left by an earlier start, and is finished at once.
+    monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
+    r = keeper.get("/api/customers")
+    assert r.status_code == 401
+    assert "restored from a backup" in r.json()["detail"]
+    assert not path.exists()
+
+    # one this process wrote is a restore under way here
+    _write_record(path, later, auth_service.new_restore_mark(), os.getpid())
+    try:
+        assert (
+            TestClient(app)
+            .post("/api/auth/login", json={"username": "lee", "password": A_PW})
+            .status_code
+            == 503
+        )
+    finally:
+        path.unlink()
+    monkeypatch.delenv("SLOWBOOKS_DESKTOP")
+    assert _signed_in("lee", A_PW).get("/api/customers").status_code == 200
+
+
+def test_the_restore_record_goes_before_the_restore_is_counted_done(
+    served, monkeypatch
+):
+    from pathlib import Path
+
+    path = auth_service.restore_record_path()
+    counted_at_removal = []
+    real_unlink = Path.unlink
+
+    def watch(self, *args, **kwargs):
+        if self == path:
+            counted_at_removal.append(bool(auth_service._restores))
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", watch)
+    with auth_service.restoring_company():
+        assert path.exists()
+    assert counted_at_removal == [True]
+    assert not path.exists()
+    assert not auth_service._restores
+
+
+def test_a_record_that_cannot_be_removed_does_not_break_the_requests(
+    served, monkeypatch
+):
+    from pathlib import Path
+
+    keeper = _signed_in("lee", A_PW)
+    path = auth_service.restore_record_path()
+    _write_record(path, 0, auth_service.new_restore_mark(), None)
+    real_unlink = Path.unlink
+
+    def refuse(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError("in use")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    r = keeper.get("/api/customers")
+    assert r.status_code == 401
+    assert "restored from a backup" in r.json()["detail"]
+    monkeypatch.setattr(Path, "unlink", real_unlink)
+    assert _signed_in("lee", A_PW).get("/api/customers").status_code == 200
+    assert not path.exists()
+
+
+def test_every_worker_finishes_an_unreadable_record_with_one_mark(served):
+    import os
+
+    keeper = _signed_in("lee", A_PW)
+    path = auth_service.restore_record_path()
+    path.write_text("not a record", encoding="utf-8")
+    os.utime(path, (0, 0))
+    first = auth_service._read_restore_record(path)
+    second = auth_service._read_restore_record(path)
+    assert first["mark"] and first["mark"] == second["mark"]
+    assert first["until"] < 3600 * 2
+
+    r = keeper.get("/api/customers")
+    assert r.status_code == 401
+    assert not path.exists()
+    assert _signed_in("lee", A_PW).get("/api/customers").status_code == 200
+
+
+def test_books_that_cannot_be_put_back_keep_this_companys_id(served, monkeypatch):
+    from app.routes import backups as backups_route
+
+    admin = _signed_in("pat", A_PW)
+    keeper = _signed_in("lee", A_PW)
+    backup = _backup(admin)
+    before = auth_service._company_id()
+    with closing(sqlite3.connect(backup_service.BACKUP_DIR / backup)) as conn:
+        conn.execute(
+            "UPDATE settings SET value = ? WHERE key = 'company_session_id'",
+            (secrets.token_hex(16),),
+        )
+        conn.commit()
+    monkeypatch.setattr(
+        backup_service,
+        "bring_restored_books_up_to_date",
+        lambda: {"success": False, "error": "Could not be brought up to date."},
+    )
+    real_restore = backups_route.restore_backup
+    calls = []
+
+    def put_back_fails(db, filename, *args):
+        calls.append(filename)
+        if len(calls) == 1:
+            return real_restore(db, filename, *args)
+        return {"success": False, "error": "Could not put it back."}
+
+    monkeypatch.setattr(backups_route, "restore_backup", put_back_fails)
+    assert _restore(admin, backup).status_code == 500
+    assert len(calls) == 2
+    with closing(sqlite3.connect(_alpha(served))) as conn:
+        stored = conn.execute(
+            "SELECT value FROM settings WHERE key = 'company_session_id'"
+        ).fetchone()
+    assert stored == (before,)
+    # what the books hold is not known: every sign-in has ended
+    assert keeper.get("/api/customers").status_code == 401
+
+
+def test_a_restore_that_starts_during_the_check_makes_the_request_wait(
+    served, monkeypatch
+):
+    import os
+    import time
+
+    keeper = _signed_in("lee", A_PW)
+    path = auth_service.restore_record_path()
+    real_check = auth_service._check_against_the_books
+
+    def restore_begins_meanwhile(session):
+        checked = real_check(session)
+        _write_record(
+            path,
+            time.time() + auth_service.RESTORE_RECORD_SECONDS,
+            auth_service.new_restore_mark(),
+            os.getpid(),
+        )
+        return checked
+
+    monkeypatch.setattr(
+        auth_service, "_check_against_the_books", restore_begins_meanwhile
+    )
+    try:
+        r = keeper.get("/api/customers")
+        assert r.status_code == 503
+        assert r.json()["detail"] == auth_service.RESTORING_MESSAGE
+    finally:
+        path.unlink(missing_ok=True)
+    monkeypatch.setattr(auth_service, "_check_against_the_books", real_check)
+    assert keeper.get("/api/customers").status_code == 200

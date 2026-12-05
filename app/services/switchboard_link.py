@@ -2203,6 +2203,7 @@ def _admin_of(session, company_file: str) -> bool:
     if not username or company_file not in opens or not isinstance(prints, dict):
         return False
     from app.routes.auth import _fingerprint, _user_who_may_open
+    from app.services.auth import restore_mark
 
     try:
         with _in_company(company_file) as db:
@@ -2211,7 +2212,8 @@ def _admin_of(session, company_file: str) -> bool:
                 user is not None
                 and user.role == ROLE_ADMIN
                 and not getattr(user, "must_change_password", False)
-                and _fingerprint(user.password_hash) == prints.get(company_file)
+                and _fingerprint(user.password_hash, restore_mark(db))
+                == prints.get(company_file)
             )
     except Exception as exc:
         _log_fault("an administrator of another company could not be checked", exc)

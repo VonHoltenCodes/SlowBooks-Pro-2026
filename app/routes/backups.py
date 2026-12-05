@@ -192,12 +192,14 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
     mark = auth_service.new_restore_mark()
     try:
         with auth_service.restoring_company(mark, company_id):
-            result = _replace_books(db, filepath.name, data.recovery_key, safety)
+            result = _replace_books(
+                db, filepath.name, data.recovery_key, safety, company_id
+            )
             try:
                 auth_service.end_sign_ins_after_restore(company_id, mark)
             except Exception:
                 logger.exception("Could not end the sign-ins after a restore")
-                _put_back(db, safety["filename"])
+                _put_back(db, safety["filename"], company_id)
                 raise HTTPException(
                     status_code=500,
                     detail=(
@@ -247,11 +249,12 @@ def _sign_out_here(request: Request) -> None:
         request.session[served_companies.SESSION_FILE_KEY] = here
 
 
-def _put_back(db: Session, safety_name: str) -> None:
+def _put_back(db: Session, safety_name: str, company_id: str | None) -> None:
     """Put the books back from the safety copy after a restore that failed.
     The safety copy carries the restore mark the live sessions were signed in
     under, so they go on as before. When the books cannot be put back, what
-    is there now is not known, and every sign-in is ended."""
+    is there now is not known, and every sign-in is ended; the books keep
+    this company's id (company_id)."""
     back = restore_backup(db, safety_name)
     if back.get("success"):
         return
@@ -259,12 +262,14 @@ def _put_back(db: Session, safety_name: str) -> None:
     from app.services import auth as auth_service
 
     try:
-        auth_service.end_sign_ins_after_restore(None)
+        auth_service.end_sign_ins_after_restore(company_id)
     except Exception:
         logger.exception("Could not end the sign-ins after a failed restore")
 
 
-def _replace_books(db: Session, filename: str, recovery_key, safety: dict) -> dict:
+def _replace_books(
+    db: Session, filename: str, recovery_key, safety: dict, company_id: str | None
+) -> dict:
     """Copy the backup over the books and bring them up to this version;
     on a failure put the books back and raise the HTTP answer."""
     result = restore_backup(db, filename, recovery_key)
@@ -281,7 +286,7 @@ def _replace_books(db: Session, filename: str, recovery_key, safety: dict) -> di
             status_code = 500
             # A copy that failed part-way must not be left in place: put the
             # books back from the safety copy, and say where it is either way.
-            _put_back(db, safety["filename"])
+            _put_back(db, safety["filename"], company_id)
             err = (
                 f"{err} Your books as they were are in the safety backup "
                 f"{safety['filename']}."
@@ -292,7 +297,7 @@ def _replace_books(db: Session, filename: str, recovery_key, safety: dict) -> di
     if not upgraded.get("success"):
         # Put the books back as they were rather than leave a file this
         # version cannot use.
-        _put_back(db, safety["filename"])
+        _put_back(db, safety["filename"], company_id)
         raise HTTPException(
             status_code=500,
             detail=(
