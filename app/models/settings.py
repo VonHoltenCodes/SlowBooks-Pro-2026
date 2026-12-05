@@ -92,9 +92,9 @@ DEFAULT_SETTINGS = {
     "estimate_default_markup_pct": "",
     # Bill job costs (#1206): the item a billed job cost goes on when its
     # bill line has none, the item a markup shown on its own line goes on,
-    # and the markup percent the Job costs to bill window starts with (0 to
+    # and the markup percent the Job costs to bill panel starts with (0 to
     # 999.9999, blank is 0). All empty until the company sets them; the
-    # window asks for an item when none is set.
+    # panel asks for an item when none is set.
     "job_cost_item_id": "",
     "job_cost_markup_item_id": "",
     "job_cost_markup_pct": "",
