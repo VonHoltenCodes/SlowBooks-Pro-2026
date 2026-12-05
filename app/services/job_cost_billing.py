@@ -1,0 +1,888 @@
+"""Bill job costs (#1206): put the costs a job ran up on its customer's
+invoice, and know which costs have been billed.
+
+A cost is a bill line, or a line of an expense, marked billable and on a
+job. An invoice line may say which costs it bills and how much of each, at
+cost (``billed_costs`` on the line); each is one ``invoice_line_costs`` row.
+What a cost has left to bill is its amount less its rows, so a cost can be
+billed in parts, on one invoice or several, and is never offered past what
+is left. A row is a record and never a posting: the invoice line posts as
+any line does, to its item's account, and the cost's own posting is not
+touched. Voiding the invoice, or saving it without the line, lets the cost
+go, and it is offered again.
+
+While a cost is billed, the bill or expense it is on cannot be voided, and
+a bill's edit must keep the billed line billable, on its job, and at no
+less than what is billed.
+
+Not offered: a cost with no job, a voided bill or expense, a credit, a bill
+in a foreign currency, journal entries, bank entries and job cost entries.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date
+from decimal import Decimal
+from typing import Iterable, Optional
+
+from fastapi import HTTPException
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.models.accounts import Account
+from app.models.bills import Bill, BillLine, BillStatus
+from app.models.contacts import Customer, Vendor
+from app.models.invoices import Invoice, InvoiceLine, InvoiceLineCost
+from app.models.jobs import Job
+from app.models.transactions import Transaction, TransactionLine
+from app.services.accounting import _q
+from app.services.terminology import said
+
+EXPENSE_SOURCE = "expense"
+EXPENSE_VOID_SOURCE = "expense_void"
+ZERO = Decimal("0")
+
+
+def _d(value) -> Decimal:
+    return Decimal(str(value or 0))
+
+
+def _money(value) -> str:
+    return f"{_q(_d(value)):,.2f}"
+
+
+# ── what is billed ─────────────────────────────────────────────────────────
+
+
+def _billed(
+    db: Session,
+    column,
+    ids: Iterable[int],
+    *,
+    exclude_invoice_id: Optional[int] = None,
+    as_of: Optional[date] = None,
+) -> dict[int, Decimal]:
+    """How much of each cost is billed, by the cost's line id. A link row
+    always belongs to a live invoice (a void deletes its rows)."""
+    ids = list(ids)
+    if not ids:
+        return {}
+    out: dict[int, Decimal] = {}
+    # in pieces, so a long list never passes the database's parameter limit
+    for start in range(0, len(ids), 500):
+        q = db.query(column, func.sum(InvoiceLineCost.amount)).filter(
+            column.in_(ids[start : start + 500])
+        )
+        if exclude_invoice_id is not None:
+            q = q.filter(InvoiceLineCost.invoice_id != exclude_invoice_id)
+        if as_of is not None:
+            q = q.join(Invoice, Invoice.id == InvoiceLineCost.invoice_id).filter(
+                Invoice.date <= as_of
+            )
+        for line_id, total in q.group_by(column):
+            out[line_id] = _q(_d(total))
+    return out
+
+
+def _voided_expenses(db: Session, txn_ids: Iterable[int]) -> set[int]:
+    ids = list(txn_ids)
+    out: set[int] = set()
+    for start in range(0, len(ids), 500):
+        rows = db.query(Transaction.source_id).filter(
+            Transaction.source_type == EXPENSE_VOID_SOURCE,
+            Transaction.source_id.in_(ids[start : start + 500]),
+        )
+        out.update(r[0] for r in rows)
+    return out
+
+
+def _is_home(db: Session, doc, home: Optional[str] = None) -> bool:
+    """A document in the company's own currency (the first cut bills no
+    cost of, and no cost onto, a foreign-currency document). `home` is the
+    company's currency when the caller has read it already."""
+    code = (getattr(doc, "currency", None) or "").upper()
+    if not code:
+        return True
+    if home is None:
+        from app.services.currency import home_currency
+
+        home = home_currency(db)
+    return code == home
+
+
+def _bill_label(bill: Bill, line: BillLine) -> str:
+    return f"Bill {bill.bill_number} line {(line.line_order or 0) + 1}"
+
+
+def _expense_payee(db: Session, txn: Transaction, vendors: dict) -> str:
+    if txn.source_id:
+        if txn.source_id not in vendors:
+            vendors[txn.source_id] = db.get(Vendor, txn.source_id)
+        vendor = vendors[txn.source_id]
+        if vendor is not None:
+            return vendor.name
+    return (txn.description or "").removeprefix("Expense: ").strip()
+
+
+def _expense_label(txn: Transaction, payee: str) -> str:
+    what = f"Expense {txn.reference}" if txn.reference else "Expense"
+    who = f" to {payee}" if payee else ""
+    return f"{what}{who} of {txn.date.isoformat()}"
+
+
+# ── the costs waiting ──────────────────────────────────────────────────────
+
+
+def cost_rows(
+    db: Session,
+    *,
+    job_ids: Optional[Iterable[int]] = None,
+    customer_id: Optional[int] = None,
+    as_of: Optional[date] = None,
+    exclude_invoice_id: Optional[int] = None,
+    include_billed: bool = False,
+) -> list[dict]:
+    """The billable costs of the jobs named (or of every job of the
+    customer, or of every job), each with its amount, what is billed and
+    what is left. Only costs with something left unless ``include_billed``.
+    Oldest first. ``as_of`` reads the costs dated on or before it against
+    the invoices dated on or before it. ``exclude_invoice_id`` counts what
+    that invoice bills as not billed: its own editor's reading."""
+    jobs_q = db.query(Job)
+    if job_ids is not None:
+        wanted = list(job_ids)
+        if not wanted:
+            return []
+        jobs_q = jobs_q.filter(Job.id.in_(wanted))
+    if customer_id is not None:
+        jobs_q = jobs_q.filter(Job.customer_id == customer_id)
+    jobs = {j.id: j for j in jobs_q}
+    if not jobs:
+        return []
+    job_filter = list(jobs)
+
+    rows: list[dict] = []
+
+    bill_job = func.coalesce(BillLine.job_id, Bill.job_id)
+    bq = (
+        db.query(BillLine, Bill)
+        .join(Bill, Bill.id == BillLine.bill_id)
+        .filter(
+            BillLine.is_billable.is_(True),
+            BillLine.amount > 0,
+            Bill.status != BillStatus.VOID,
+            bill_job.in_(job_filter),
+        )
+    )
+    if as_of is not None:
+        bq = bq.filter(Bill.date <= as_of)
+    from app.services.currency import home_currency
+
+    home = home_currency(db)
+    bill_rows = [(ln, b) for ln, b in bq if _is_home(db, b, home)]
+    billed = _billed(
+        db,
+        InvoiceLineCost.bill_line_id,
+        [ln.id for ln, _ in bill_rows],
+        exclude_invoice_id=exclude_invoice_id,
+        as_of=as_of,
+    )
+    accounts: dict[int, Optional[Account]] = {}
+
+    def account_name(account_id) -> str:
+        if account_id is None:
+            return ""
+        if account_id not in accounts:
+            accounts[account_id] = db.get(Account, account_id)
+        acct = accounts[account_id]
+        return acct.name if acct is not None else ""
+
+    for ln, bill in bill_rows:
+        amount = _q(_d(ln.amount))
+        done = min(billed.get(ln.id, ZERO), amount)
+        job = jobs[ln.job_id or bill.job_id]
+        rows.append(
+            {
+                "source": "bill",
+                "bill_line_id": ln.id,
+                "transaction_line_id": None,
+                "document_id": bill.id,
+                "date": bill.date,
+                "vendor_name": bill.vendor.name if bill.vendor else "",
+                "number": bill.bill_number or "",
+                "label": _bill_label(bill, ln),
+                "account_name": account_name(ln.account_id),
+                "description": ln.description or "",
+                "job_id": job.id,
+                "job_name": job.name,
+                "customer_id": job.customer_id,
+                "cost_code_id": ln.cost_code_id,
+                "cost_type": ln.cost_type,
+                "item_id": ln.item_id,
+                "amount": amount,
+                "billed": done,
+                "unbilled": _q(amount - done),
+            }
+        )
+
+    txn_job = func.coalesce(TransactionLine.job_id, Transaction.job_id)
+    eq = (
+        db.query(TransactionLine, Transaction)
+        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+        .filter(
+            Transaction.source_type == EXPENSE_SOURCE,
+            TransactionLine.is_billable.is_(True),
+            TransactionLine.debit > 0,
+            txn_job.in_(job_filter),
+        )
+    )
+    if as_of is not None:
+        eq = eq.filter(Transaction.date <= as_of)
+    expense_rows = list(eq)
+    voided = _voided_expenses(db, {t.id for _, t in expense_rows})
+    expense_rows = [(ln, t) for ln, t in expense_rows if t.id not in voided]
+    billed = _billed(
+        db,
+        InvoiceLineCost.transaction_line_id,
+        [ln.id for ln, _ in expense_rows],
+        exclude_invoice_id=exclude_invoice_id,
+        as_of=as_of,
+    )
+    vendors: dict = {}
+    for ln, txn in expense_rows:
+        amount = _q(_d(ln.debit))
+        done = min(billed.get(ln.id, ZERO), amount)
+        job = jobs[ln.job_id or txn.job_id]
+        payee = _expense_payee(db, txn, vendors)
+        rows.append(
+            {
+                "source": "expense",
+                "bill_line_id": None,
+                "transaction_line_id": ln.id,
+                "document_id": txn.id,
+                "date": txn.date,
+                "vendor_name": payee,
+                "number": txn.reference or "",
+                "label": _expense_label(txn, payee),
+                "account_name": account_name(ln.account_id),
+                "description": ln.description or "",
+                "job_id": job.id,
+                "job_name": job.name,
+                "customer_id": job.customer_id,
+                "cost_code_id": ln.cost_code_id,
+                "cost_type": ln.cost_type,
+                "item_id": None,
+                "amount": amount,
+                "billed": done,
+                "unbilled": _q(amount - done),
+            }
+        )
+
+    if not include_billed:
+        rows = [r for r in rows if r["unbilled"] > 0]
+    rows.sort(
+        key=lambda r: (
+            r["date"],
+            r["source"],
+            r["document_id"],
+            r["bill_line_id"] or r["transaction_line_id"],
+        )
+    )
+    return rows
+
+
+def unbilled_report(
+    db: Session,
+    *,
+    customer_id: Optional[int] = None,
+    job_id: Optional[int] = None,
+    as_of: Optional[date] = None,
+    exclude_invoice_id: Optional[int] = None,
+) -> dict:
+    """Unbilled Job Costs: every job with costs waiting to be billed,
+    grouped by customer and job, with each job's total and the total."""
+    rows = cost_rows(
+        db,
+        job_ids=[job_id] if job_id is not None else None,
+        customer_id=customer_id,
+        as_of=as_of,
+        exclude_invoice_id=exclude_invoice_id,
+    )
+    customers: dict[int, str] = {}
+    by_job: dict[int, dict] = {}
+    for r in rows:
+        cid = r["customer_id"]
+        if cid not in customers:
+            customer = db.get(Customer, cid)
+            customers[cid] = customer.name if customer is not None else ""
+        group = by_job.setdefault(
+            r["job_id"],
+            {
+                "customer_id": cid,
+                "customer_name": customers[cid],
+                "job_id": r["job_id"],
+                "job_name": r["job_name"],
+                "costs": [],
+                "amount": ZERO,
+                "billed": ZERO,
+                "unbilled": ZERO,
+            },
+        )
+        group["costs"].append(r)
+        for key in ("amount", "billed", "unbilled"):
+            group[key] = _q(group[key] + r[key])
+    groups = sorted(
+        by_job.values(),
+        key=lambda g: (g["customer_name"].lower(), g["job_name"].lower(), g["job_id"]),
+    )
+    return {
+        "as_of": as_of,
+        "jobs": groups,
+        "count": len(rows),
+        "total_amount": _q(sum((g["amount"] for g in groups), ZERO)),
+        "total_billed": _q(sum((g["billed"] for g in groups), ZERO)),
+        "total_unbilled": _q(sum((g["unbilled"] for g in groups), ZERO)),
+    }
+
+
+# ── an invoice bills costs ─────────────────────────────────────────────────
+
+
+def _sent(line) -> list:
+    return list(getattr(line, "billed_costs", None) or [])
+
+
+def lines_name_costs(lines) -> bool:
+    """Whether any line sent says what it bills (an empty list counts: it
+    says the line bills no cost)."""
+    return any(getattr(ln, "billed_costs", None) is not None for ln in lines or [])
+
+
+def invoice_bills_costs(db: Session, invoice_id: int) -> bool:
+    return (
+        db.query(InvoiceLineCost.id)
+        .filter(InvoiceLineCost.invoice_id == invoice_id)
+        .first()
+        is not None
+    )
+
+
+def _refuse(status: int, sentence) -> None:
+    raise HTTPException(status_code=status, detail=sentence)
+
+
+def _locked_cost(db: Session, link) -> tuple[str, object, object]:
+    """The cost a link names, its row locked so two invoices saved at once
+    cannot both take what is left: ("bill", BillLine, Bill) or ("expense",
+    TransactionLine, Transaction). Refused in a sentence when there is no
+    such cost, or it cannot be billed."""
+    if link.bill_line_id is not None:
+        line = (
+            db.query(BillLine)
+            .filter(BillLine.id == link.bill_line_id)
+            .with_for_update()
+            .first()
+        )
+        if line is None:
+            _refuse(404, f"There is no bill line {link.bill_line_id} to bill.")
+        bill = line.bill
+        label = _bill_label(bill, line)
+        if bill.status == BillStatus.VOID:
+            _refuse(409, said("{} is on a voided bill and cannot be billed.", label))
+        if not line.is_billable:
+            _refuse(
+                409,
+                said(
+                    "{} is not marked billable. Tick Billable on the bill "
+                    "line first.",
+                    label,
+                ),
+            )
+        if not _is_home(db, bill):
+            _refuse(
+                409,
+                said(
+                    "{} is on a bill in another currency, and a cost in "
+                    "another currency cannot be billed this way yet. Enter "
+                    "it on the invoice as a line of its own.",
+                    label,
+                ),
+            )
+        return "bill", line, bill
+    line = (
+        db.query(TransactionLine)
+        .filter(TransactionLine.id == link.transaction_line_id)
+        .with_for_update()
+        .first()
+    )
+    txn = db.get(Transaction, line.transaction_id) if line is not None else None
+    if line is None or txn is None or txn.source_type != EXPENSE_SOURCE:
+        _refuse(
+            404,
+            f"There is no expense line {link.transaction_line_id} to bill. "
+            "transaction_line_id is the id of a line of an expense, as "
+            "the unbilled costs list gives it.",
+        )
+    label = _expense_label(txn, _expense_payee(db, txn, {}))
+    if txn.id in _voided_expenses(db, [txn.id]):
+        _refuse(409, said("{} is voided and cannot be billed.", label))
+    if not line.is_billable or _d(line.debit) <= 0:
+        _refuse(
+            409,
+            said(
+                "{} is not marked billable. Change the expense and tick "
+                "Billable on its line first.",
+                label,
+            ),
+        )
+    return "expense", line, txn
+
+
+def check_links(
+    db: Session,
+    *,
+    customer_id: int,
+    lines,
+    currency_is_home: bool,
+    invoice_id: Optional[int] = None,
+) -> None:
+    """Every cost the lines say they bill can be billed on this invoice, or
+    the save is refused in a sentence before anything is written.
+
+    A cost must be billable and live, on a job of this customer, and have
+    at least the amount asked left to bill (what this invoice itself bills
+    now is not counted against it: an edit sends its costs back). A line
+    that bills a cost is on the cost's job: left without a job it takes the
+    cost's, and another job is refused. Each line's ``job_id`` is set here.
+    """
+    if not any(_sent(ln) for ln in lines or []):
+        return
+    if not currency_is_home:
+        _refuse(
+            400,
+            "Job costs are billed on an invoice in the company's own "
+            "currency. Take the job costs off this invoice, or enter them "
+            "as lines of their own.",
+        )
+    asked: dict[tuple[str, int], Decimal] = defaultdict(lambda: ZERO)
+    seen: dict[tuple[str, int], tuple[str, Decimal]] = {}
+    for n, line in enumerate(lines, start=1):
+        for link in _sent(line):
+            kind, cost, doc = _locked_cost(db, link)
+            if kind == "bill":
+                label = _bill_label(doc, cost)
+                job_id = cost.job_id or doc.job_id
+                amount = _q(_d(cost.amount))
+            else:
+                label = _expense_label(doc, _expense_payee(db, doc, {}))
+                job_id = cost.job_id or doc.job_id
+                amount = _q(_d(cost.debit))
+            job = db.get(Job, job_id) if job_id is not None else None
+            if job is None:
+                _refuse(
+                    409,
+                    said(
+                        "{} is on no job, so there is no customer to bill "
+                        "it to. Put the cost on a job first.",
+                        label,
+                    ),
+                )
+            if job.customer_id != customer_id:
+                _refuse(
+                    400,
+                    said(
+                        "{} is a cost of the job {}, which belongs to a "
+                        "different customer than this invoice. Bill it on "
+                        "an invoice to that job's customer.",
+                        label,
+                        job.name,
+                    ),
+                )
+            if line.job_id is not None and line.job_id != job.id:
+                _refuse(
+                    400,
+                    said(
+                        "Line {} bills {}, a cost of the job {}, and is on "
+                        "another job. Leave the line's job empty or set it "
+                        "to the cost's job.",
+                        n,
+                        label,
+                        job.name,
+                    ),
+                )
+            line.job_id = job.id
+            key = (kind, cost.id)
+            asked[key] += _q(_d(link.amount))
+            seen[key] = (label, amount)
+    bill_ids = [i for kind, i in asked if kind == "bill"]
+    expense_ids = [i for kind, i in asked if kind == "expense"]
+    billed = {
+        **{
+            ("bill", k): v
+            for k, v in _billed(
+                db,
+                InvoiceLineCost.bill_line_id,
+                bill_ids,
+                exclude_invoice_id=invoice_id,
+            ).items()
+        },
+        **{
+            ("expense", k): v
+            for k, v in _billed(
+                db,
+                InvoiceLineCost.transaction_line_id,
+                expense_ids,
+                exclude_invoice_id=invoice_id,
+            ).items()
+        },
+    }
+    for key, want in asked.items():
+        label, amount = seen[key]
+        left = _q(amount - billed.get(key, ZERO))
+        if want > left:
+            if left <= 0:
+                _refuse(
+                    409,
+                    said(
+                        "{} is already billed in full. Take it off this invoice.",
+                        label,
+                    ),
+                )
+            _refuse(
+                409,
+                said(
+                    "{} has {} left to bill; {} was asked.",
+                    label,
+                    _money(left),
+                    _money(want),
+                ),
+            )
+
+
+def write_links(db: Session, invoice: Invoice, lines, rows: list[InvoiceLine]) -> None:
+    """The link rows for the invoice's new lines: ``lines`` are the lines as
+    sent (checked by check_links), ``rows`` the InvoiceLine made for each,
+    in the same order and flushed."""
+    for sent, row in zip(lines, rows):
+        for link in _sent(sent):
+            db.add(
+                InvoiceLineCost(
+                    invoice_id=invoice.id,
+                    invoice_line_id=row.id,
+                    bill_line_id=link.bill_line_id,
+                    transaction_line_id=link.transaction_line_id,
+                    amount=_q(_d(link.amount)),
+                    markup_pct=_d(link.markup_pct),
+                )
+            )
+    db.flush()
+
+
+def release_invoice(db: Session, invoice: Invoice) -> int:
+    """The invoice was voided: the costs it billed are free to bill again.
+    Each link row is deleted through the session, so the audit log has it."""
+    links = (
+        db.query(InvoiceLineCost).filter(InvoiceLineCost.invoice_id == invoice.id).all()
+    )
+    for link in links:
+        db.delete(link)
+    if links:
+        db.flush()
+    return len(links)
+
+
+def refuse_silent_release(db: Session, invoice: Invoice, lines, release: bool) -> None:
+    """An edit that resends the lines of an invoice that bills job costs,
+    with no line saying what it bills, would let every cost go without
+    anyone having asked: an older API client, or a tool that copies the
+    lines it read before this field was there. Refused unless the request
+    says it means it (``release_billed_costs``)."""
+    if lines is None or release or lines_name_costs(lines):
+        return
+    if not invoice_bills_costs(db, invoice.id):
+        return
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": "billed_costs_missing",
+            "message": (
+                "This invoice bills job costs, and the lines sent do not "
+                "say which. Send each line's billed_costs back as the "
+                "invoice returned them, or send release_billed_costs: true "
+                "to take every job cost off this invoice."
+            ),
+        },
+    )
+
+
+# ── a billed cost stays as billed ──────────────────────────────────────────
+
+
+def _invoice_numbers(db: Session, links: list[InvoiceLineCost]) -> str:
+    ids = sorted({link.invoice_id for link in links})
+    numbers = [
+        n
+        for (n,) in db.query(Invoice.invoice_number)
+        .filter(Invoice.id.in_(ids))
+        .order_by(Invoice.id)
+    ]
+    if len(numbers) == 1:
+        return f"invoice {numbers[0]}"
+    return "invoices " + ", ".join(numbers[:-1]) + f" and {numbers[-1]}"
+
+
+def _bill_links(db: Session, bill: Bill) -> dict[int, list[InvoiceLineCost]]:
+    ids = [ln.id for ln in bill.lines]
+    out: dict[int, list[InvoiceLineCost]] = defaultdict(list)
+    if not ids:
+        return out
+    for link in db.query(InvoiceLineCost).filter(InvoiceLineCost.bill_line_id.in_(ids)):
+        out[link.bill_line_id].append(link)
+    return out
+
+
+def bill_void_blocker(db: Session, bill: Bill):
+    """The sentence a bill's void is refused with while one of its lines is
+    billed to a customer, else None."""
+    links = _bill_links(db, bill)
+    for line in sorted(bill.lines, key=lambda x: (x.line_order or 0, x.id)):
+        if links.get(line.id):
+            return said(
+                "Line {} of this bill is billed to the customer on {}. Take "
+                "it off that invoice, or void the invoice, first.",
+                (line.line_order or 0) + 1,
+                _invoice_numbers(db, links[line.id]),
+            )
+    return None
+
+
+def expense_void_blocker(db: Session, txn: Transaction):
+    """The sentence an expense's void (and so its change, which voids it and
+    posts another) is refused with while one of its lines is billed to a
+    customer, else None."""
+    ids = [ln.id for ln in txn.lines]
+    if not ids:
+        return None
+    links = (
+        db.query(InvoiceLineCost)
+        .filter(InvoiceLineCost.transaction_line_id.in_(ids))
+        .all()
+    )
+    if not links:
+        return None
+    return said(
+        "This expense is billed to the customer on {}. Take it off that "
+        "invoice, or void the invoice, first.",
+        _invoice_numbers(db, links),
+    )
+
+
+def plan_bill_edit(db: Session, bill: Bill, lines, header_job_id) -> list[dict]:
+    """A bill's edit rebuilds its lines. Before anything is torn down: each
+    billed line must come back (sent with its id), still billable, on the
+    job it was billed for, and for no less than what is billed, or the edit
+    is refused in a sentence. Returns what `carry_bill_edit` needs to tie
+    the links to the rebuilt lines; [] when no line of the bill is billed.
+
+    `lines` are the lines the edit will post, in order (each with an `id`
+    when it is a stored line sent back); `header_job_id` the bill's job
+    after the edit."""
+    links = _bill_links(db, bill)
+    if not links:
+        return []
+    position = {
+        getattr(ln, "id", None): i
+        for i, ln in enumerate(lines)
+        if getattr(ln, "id", None) is not None
+    }
+    plan: list[dict] = []
+    for old in sorted(bill.lines, key=lambda x: (x.line_order or 0, x.id)):
+        mine = links.get(old.id)
+        if not mine:
+            continue
+        n = (old.line_order or 0) + 1
+        where = _invoice_numbers(db, mine)
+        if old.id not in position:
+            _refuse(
+                409,
+                said(
+                    "Line {} of this bill is billed to the customer on {}, "
+                    "so it cannot be removed. Take it off that invoice "
+                    "first. (Through the API, send the line back with its "
+                    "id.)",
+                    n,
+                    where,
+                ),
+            )
+        new = lines[position[old.id]]
+        if not getattr(new, "is_billable", False):
+            _refuse(
+                409,
+                said(
+                    "Line {} of this bill is billed to the customer on {}, "
+                    "so it stays billable. Take it off that invoice first.",
+                    n,
+                    where,
+                ),
+            )
+        was_job = old.job_id or bill.job_id
+        now_job = getattr(new, "job_id", None) or header_job_id
+        if now_job != was_job:
+            _refuse(
+                409,
+                said(
+                    "Line {} of this bill is billed to the customer on {}, "
+                    "so it stays on its job. Take it off that invoice "
+                    "first.",
+                    n,
+                    where,
+                ),
+            )
+        billed = _q(sum((_d(link.amount) for link in mine), ZERO))
+        amount = _q(_d(new.quantity) * _d(new.rate))
+        if amount < billed:
+            _refuse(
+                409,
+                said(
+                    "Line {} of this bill has {} billed to the customer on "
+                    "{}, so it cannot be less than that. Bill less of it on "
+                    "that invoice first.",
+                    n,
+                    _money(billed),
+                    where,
+                ),
+            )
+        plan.append(
+            {
+                "position": position[old.id],
+                "links": [
+                    {
+                        "invoice_id": link.invoice_id,
+                        "invoice_line_id": link.invoice_line_id,
+                        "amount": link.amount,
+                        "markup_pct": link.markup_pct,
+                        "created_at": link.created_at,
+                    }
+                    for link in mine
+                ],
+                "rows": mine,
+            }
+        )
+    return plan
+
+
+def detach_bill_edit(db: Session, plan: list[dict]) -> None:
+    """Before the bill's old lines are deleted: their links come off (a
+    line a link names cannot be deleted)."""
+    for entry in plan:
+        for row in entry.pop("rows"):
+            db.delete(row)
+    if plan:
+        db.flush()
+
+
+def carry_bill_edit(db: Session, bill: Bill, plan: list[dict]) -> None:
+    """After the bill's lines are rebuilt: each link goes onto the line now
+    in its place."""
+    if not plan:
+        return
+    by_order = {(ln.line_order or 0): ln for ln in bill.lines}
+    for entry in plan:
+        line = by_order[entry["position"]]
+        for link in entry["links"]:
+            db.add(InvoiceLineCost(bill_line_id=line.id, **link))
+    db.flush()
+
+
+# ── readings for other pages ───────────────────────────────────────────────
+
+
+def journal_line_states(db: Session, lines) -> dict[int, dict]:
+    """For the job page: which ledger lines are billed, by the ledger
+    line's id: {"state": "billed" | "part", "invoices": "invoice 1042"}.
+    `lines` are (TransactionLine, Transaction) pairs. An expense's line is
+    its own cost. A bill's ledger line is matched to its bill line when the
+    bill's billable lines and its billable ledger lines pair off one to one
+    in order; otherwise it gets no reading."""
+    out: dict[int, dict] = {}
+    expense_lines = {
+        ln.id: ln
+        for ln, txn in lines
+        if txn.source_type == EXPENSE_SOURCE and ln.is_billable
+    }
+    by_cost: dict[int, list[InvoiceLineCost]] = defaultdict(list)
+    ids = list(expense_lines)
+    for start in range(0, len(ids), 500):
+        for link in db.query(InvoiceLineCost).filter(
+            InvoiceLineCost.transaction_line_id.in_(ids[start : start + 500])
+        ):
+            by_cost[link.transaction_line_id].append(link)
+    for line_id, links in by_cost.items():
+        out[line_id] = _state(db, _d(expense_lines[line_id].debit), links)
+
+    bill_ids = sorted(
+        {
+            txn.source_id
+            for ln, txn in lines
+            if txn.source_type == "bill" and ln.is_billable and txn.source_id
+        }
+    )
+    for bill_id in bill_ids:
+        bill = db.get(Bill, bill_id)
+        if bill is None:
+            continue
+        links = _bill_links(db, bill)
+        if not links:
+            continue
+        costs = sorted(
+            (ln for ln in bill.lines if ln.is_billable and _d(ln.amount) > 0),
+            key=lambda x: (x.line_order or 0, x.id),
+        )
+        ledger = (
+            db.query(TransactionLine)
+            .filter(
+                TransactionLine.transaction_id == bill.transaction_id,
+                TransactionLine.is_billable.is_(True),
+                TransactionLine.debit > 0,
+            )
+            .order_by(TransactionLine.id)
+            .all()
+        )
+        if len(costs) != len(ledger):
+            continue
+        for cost, journal_line in zip(costs, ledger):
+            if links.get(cost.id):
+                out[journal_line.id] = _state(db, _d(cost.amount), links[cost.id])
+    return out
+
+
+def _state(db: Session, amount: Decimal, links: list[InvoiceLineCost]) -> dict:
+    billed = _q(sum((_d(link.amount) for link in links), ZERO))
+    return {
+        "state": "billed" if billed >= _q(amount) else "part",
+        "invoices": _invoice_numbers(db, links),
+        "billed": billed,
+    }
+
+
+def line_is_billed(db: Session, line: TransactionLine, txn: Transaction) -> bool:
+    """Whether a ledger line's cost is billed to a customer: an expense's
+    line by its own links; a bill's ledger line when any line of its bill
+    is (the bill's lines, not its ledger lines, hold the record)."""
+    if (
+        db.query(InvoiceLineCost.id)
+        .filter(InvoiceLineCost.transaction_line_id == line.id)
+        .first()
+        is not None
+    ):
+        return True
+    if txn is not None and txn.source_type == "bill" and txn.source_id:
+        return (
+            db.query(InvoiceLineCost.id)
+            .join(BillLine, BillLine.id == InvoiceLineCost.bill_line_id)
+            .filter(BillLine.bill_id == txn.source_id)
+            .first()
+            is not None
+        )
+    return False

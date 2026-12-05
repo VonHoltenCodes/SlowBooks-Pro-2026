@@ -191,6 +191,10 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
     from app.services.field_tickets import release_invoice
 
     release_invoice(db, invoice)
+    # Job costs billed on this invoice are free to bill again (#1206).
+    from app.services import job_cost_billing
+
+    job_cost_billing.release_invoice(db, invoice)
 
     # ---- Phase 11: reverse inventory movements ----
     # Pass the ORIGINAL (invoice, id) so reverse_sale looks up the sale's

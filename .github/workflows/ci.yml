@@ -686,7 +686,10 @@ jobs:
           # which is bash and is run from a Linux box; one module on Windows.
           # 481 with the pickers on the sign-in and setup screens:
           # test_browser_auth_pickers.py, one module without playwright.
-          MAX_SKIPS: "481"
+          # 483 with Bill job costs (#1206): test_bill_job_costs_browser_1206.py,
+          # one module without playwright, and the Unbilled Job Costs report's
+          # real-PDF test in test_bill_job_costs_1206.py (no WeasyPrint stack).
+          MAX_SKIPS: "483"
         run: |
           total=0
           for f in shards/*/skips.txt; do

@@ -539,6 +539,40 @@ def _guard_customer_deposit_accounts(db: Session, cleaned: dict) -> None:
             )
 
 
+# Bill job costs (#1206): {setting: its label on the Settings page}
+JOB_COST_ITEM_SETTINGS = {
+    "job_cost_item_id": "Item for billed job costs",
+    "job_cost_markup_item_id": "Item for markup",
+}
+
+
+def _guard_job_cost_items(db: Session, cleaned: dict) -> None:
+    """Each Bill job costs item setting is "" or an active item that is not
+    a discount; anything else is refused with a 422 before any setting is
+    written."""
+    from app.models.items import Item
+
+    for key, label in JOB_COST_ITEM_SETTINGS.items():
+        value = (cleaned.get(key) or "").strip()
+        if key not in cleaned or not value:
+            if key in cleaned:
+                cleaned[key] = ""
+            continue
+        item = db.get(Item, int(value)) if value.isdigit() else None
+        if item is None or not item.is_active:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{label} must be an active item from the Items list, "
+                "or empty. Nothing was saved.",
+            )
+        if getattr(item, "allows_negative_price", False):
+            raise HTTPException(
+                status_code=422,
+                detail=f"{label} cannot be a discount item. Nothing was saved.",
+            )
+        cleaned[key] = str(item.id)
+
+
 def _guard_deposit_accounts(db: Session, cleaned: dict) -> None:
     """Make Deposits' default destination (#734) is "" or an active bank
     account from the chart, and so is every account on its destination
@@ -699,6 +733,7 @@ def update_settings(
     _guard_payroll_accounts(db, cleaned)
     _guard_deposit_accounts(db, cleaned)
     _guard_customer_deposit_accounts(db, cleaned)
+    _guard_job_cost_items(db, cleaned)
     # The "Taxed as" select is hidden for a non-LLC but the form still submits
     # its last value; drop a stale election so it never lingers (#488).
     if "llc_tax_election" in cleaned:

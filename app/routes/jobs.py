@@ -24,6 +24,7 @@ from app.models.cost_codes import CostCode
 from app.models.trade_packages import TradePackage
 from app.models.jobs import Job, SovLine
 from app.models.transactions import Transaction, TransactionLine
+from app.schemas.common import BIGINT_MAX, BIGINT_MIN
 from app.schemas.job_costing import (
     CostToCompleteSave,
     JobBudgetResponse,
@@ -222,6 +223,48 @@ _HIDE_ZERO_Q = Query(
     description="Leave out a cost code with no budget, no committed cost, no "
     "actual cost and no revenue (#1052); the totals are unchanged",
 )
+
+
+@router.get("/{job_id}/unbilled-costs", dependencies=[Depends(refuse_unknown_filters)])
+def get_job_unbilled_costs(
+    job_id: int,
+    db: Session = Depends(get_db),
+    invoice_id: Optional[int] = Query(
+        default=None,
+        ge=BIGINT_MIN,
+        le=BIGINT_MAX,
+        description="Count what this invoice bills as not yet billed: the "
+        "reading its own editor needs.",
+    ),
+    include_billed: bool = Query(
+        default=False,
+        description="Also list the costs billed in full (unbilled 0.00).",
+    ),
+):
+    """Bill job costs (#1206): the job's bill lines and expense lines marked
+    billable, oldest first, each with its cost (`amount`), what is `billed`
+    and what is left (`unbilled`); only those with something left unless
+    `include_billed`. An invoice line bills one by naming its `bill_line_id`
+    or `transaction_line_id` in the line's `billed_costs`, with the amount.
+    """
+    from app.services import job_cost_billing
+
+    job = _get(db, job_id)
+    costs = job_cost_billing.cost_rows(
+        db,
+        job_ids=[job.id],
+        exclude_invoice_id=invoice_id,
+        include_billed=include_billed,
+    )
+    zero = Decimal("0")
+    return {
+        "job_id": job.id,
+        "job_name": job.name,
+        "customer_id": job.customer_id,
+        "costs": costs,
+        "count": len(costs),
+        "total_unbilled": sum((c["unbilled"] for c in costs), zero),
+    }
 
 
 def _cost_tree(db: Session, job_id: int, start_date, end_date, hide_zero) -> dict:

@@ -1,0 +1,293 @@
+"""Bill job costs from the screen (#1206): the invoice form offers "Add job
+costs (N)" for a customer with billable costs waiting, the Job costs to bill
+panel puts the ticked costs on the invoice as lines (in part, by amount,
+with the markup in the rate or on a line of its own), and the save records
+what was billed.
+
+Reuses the contrast sweep's books and harness (tests/test_theme_contrast.py).
+Skipped, as one module, where playwright or its Chromium is not installed.
+"""
+
+import pytest
+
+pytest.importorskip("playwright.sync_api")
+
+from tests.test_dialog_contrast import OPEN  # noqa: E402
+from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
+    _open,
+    _visit,
+    browser_fixture,
+    company_fixture,
+    settle,
+)
+
+
+def _ok(r):
+    assert r.status_code in (200, 201), r.text
+    return r.json()
+
+
+@pytest.fixture
+def waiting(company, seed_accounts):
+    """A customer with one job and two billable costs on one bill (300.00
+    and 60.00), an item to bill them on and one for markup, and a default
+    markup of 10%."""
+    company.put(
+        "/api/settings",
+        json={"warn_edit_transaction": "false", "warn_date_past": "false"},
+    )
+    customer = _ok(company.post("/api/customers", json={"name": "Lakeside owner"}))
+    job = _ok(
+        company.post(
+            "/api/jobs", json={"customer_id": customer["id"], "name": "Lakeside"}
+        )
+    )
+    vendor = _ok(company.post("/api/vendors", json={"name": "Structural consultant"}))
+    account = seed_accounts["6000"].id
+
+    def line(description, rate):
+        return {
+            "description": description,
+            "account_id": account,
+            "quantity": 1,
+            "rate": rate,
+            "job_id": job["id"],
+            "is_billable": True,
+        }
+
+    bill = _ok(
+        company.post(
+            "/api/bills",
+            json={
+                "vendor_id": vendor["id"],
+                "date": "2026-11-03",
+                "bill_number": "SC-77",
+                "lines": [line("Framing review", 300), line("Site visit", 60)],
+            },
+        )
+    )
+    items = [
+        _ok(
+            company.post(
+                "/api/items", json={"name": name, "item_type": "service", "rate": 0}
+            )
+        )
+        for name in ("Billed job costs", "Markup on costs")
+    ]
+    _ok(
+        company.put(
+            "/api/settings",
+            json={
+                "job_cost_item_id": str(items[0]["id"]),
+                "job_cost_markup_item_id": str(items[1]["id"]),
+                "job_cost_markup_pct": "10",
+            },
+        )
+    )
+    return {
+        "customer": customer["id"],
+        "job": job["id"],
+        "bill_lines": [ln["id"] for ln in bill["lines"]],
+        "item": items[0]["id"],
+        "markup_item": items[1]["id"],
+    }
+
+
+def _form(page, handled, call):
+    page.evaluate(f"async () => {{ await {call}; }}")
+    page.wait_for_function(OPEN, timeout=5000)
+    settle(page, handled)
+
+
+def _tick(page, selector, on):
+    """Tick or untick a box as a click would (the start-up splash sits over
+    the page in this harness, so the dialog tests set and announce it)."""
+    page.evaluate(
+        """([sel, on]) => { const el = document.querySelector(sel);
+            el.checked = on; el.dispatchEvent(new Event('change', { bubbles: true })); }""",
+        [selector, on],
+    )
+
+
+BUTTON = """() => { const b = document.getElementById('inv-add-job-costs');
+    return { hidden: b.hidden, text: b.textContent, expanded: b.getAttribute('aria-expanded') }; }"""
+
+# every control of the panel and the name a screen reader says for it
+NAMES = """() => [...document.querySelectorAll('#inv-job-costs input, #inv-job-costs select, #inv-job-costs button')]
+    .map(el => (el.getAttribute('aria-label')
+        || (el.labels && el.labels[0] && el.labels[0].textContent.trim())
+        || el.textContent.trim()))"""
+
+ROWS = """() => [...document.querySelectorAll('#inv-lines tr')].map(r => ({
+    item: r.querySelector('.line-item').value,
+    desc: r.querySelector('.line-desc').value,
+    rate: r.querySelector('.line-rate').value,
+    job: r.dataset.jobId,
+    costs: JSON.parse(r.dataset.billedCosts || '[]'),
+    badge: !!r.querySelector('.line-job-cost'),
+}))"""
+
+
+def test_costs_are_picked_onto_a_new_invoice_in_part_with_markup_in_the_rate(
+    browser, company, waiting, client
+):
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/invoices")
+        _form(page, handled, f"InvoicesPage.showForm(null, {waiting['customer']})")
+        assert page.evaluate(BUTTON) == {
+            "hidden": False,
+            "text": "Add job costs (2)",
+            "expanded": "false",
+        }
+        page.evaluate("() => InvoicesPage.openJobCosts()")
+        assert page.evaluate(BUTTON)["expanded"] == "true"
+        # the panel takes the keyboard at its heading, and every control
+        # in it has a name
+        assert page.evaluate(
+            "() => document.activeElement.id === 'inv-job-costs-h'"
+            " && document.activeElement.textContent === 'Job costs to bill'"
+        )
+        names = page.evaluate(NAMES)
+        assert all(names), names
+        assert "Bill now for Bill SC-77 line 1" in names
+        assert "Bill Bill SC-77 line 2" in names
+        assert {"Markup %", "Bill on item", "Markup on its own line"} <= set(names)
+        assert page.evaluate("() => document.getElementById('jc-markup').value") == "10"
+        # more than is left is said in the panel, and nothing is added
+        page.fill("#jc-costs tr:nth-child(2) .jc-now", "300.01")
+        assert page.evaluate("() => InvoicesPage.addJobCosts()") is False
+        assert (
+            page.evaluate("() => document.getElementById('jc-problem').textContent")
+            == "Bill SC-77 line 1 has $300.00 left to bill."
+        )
+        # 120.00 of the first cost, the second left for later
+        page.fill("#jc-costs tr:nth-child(2) .jc-now", "120")
+        _tick(page, "#jc-costs tr:nth-child(3) .jc-pick", False)
+        assert page.evaluate("() => InvoicesPage.addJobCosts()") is True
+        rows = page.evaluate(ROWS)
+        assert rows == [
+            {
+                "item": str(waiting["item"]),
+                "desc": "Structural consultant, Bill SC-77: Framing review",
+                "rate": "132",
+                "job": str(waiting["job"]),
+                "costs": [
+                    {
+                        "bill_line_id": waiting["bill_lines"][0],
+                        "transaction_line_id": None,
+                        "amount": "120.00",
+                        "markup_pct": 10,
+                    }
+                ],
+                "badge": True,
+            }
+        ]
+        # both costs still have something left: 180.00 and 60.00
+        assert page.evaluate(BUTTON)["text"] == "Add job costs (2)"
+        page.evaluate("() => document.getElementById('invoice-form').requestSubmit()")
+        settle(page, handled)
+        page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
+        costs = client.get(f"/api/jobs/{waiting['job']}/unbilled-costs").json()["costs"]
+        assert [(c["billed"], c["unbilled"]) for c in costs] == [(120, 180), (0, 60)]
+        invoices = client.get(f"/api/invoices?customer_id={waiting['customer']}").json()
+        rows = invoices["items"] if isinstance(invoices, dict) else invoices
+        assert [inv["total"] for inv in rows] == ["132.00"]
+    finally:
+        page.close()
+
+
+def test_markup_on_its_own_line_and_an_edit_that_drops_a_cost(
+    browser, company, waiting, client
+):
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/invoices")
+        _form(page, handled, f"InvoicesPage.showForm(null, {waiting['customer']})")
+        page.evaluate("() => InvoicesPage.openJobCosts()")
+        _tick(page, "#jc-own-line", True)
+        assert page.evaluate(
+            "() => !document.getElementById('jc-markup-item-group').hidden"
+        )
+        assert page.evaluate("() => InvoicesPage.addJobCosts()") is True
+        rows = page.evaluate(ROWS)
+        # the costs at cost, then one markup line for the job, which bills none
+        assert [(r["rate"], len(r["costs"]), r["item"]) for r in rows] == [
+            ("300", 1, str(waiting["item"])),
+            ("60", 1, str(waiting["item"])),
+            ("36", 0, str(waiting["markup_item"])),
+        ]
+        assert rows[2]["desc"] == "Markup 10% on job costs"
+        # nothing waits now, so the button is gone
+        assert page.evaluate(BUTTON)["hidden"] is True
+        page.evaluate("() => document.getElementById('invoice-form').requestSubmit()")
+        settle(page, handled)
+        page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
+        assert (
+            client.get(f"/api/jobs/{waiting['job']}/unbilled-costs").json()["costs"]
+            == []
+        )
+        invoices = client.get(f"/api/invoices?customer_id={waiting['customer']}").json()
+        inv = (invoices["items"] if isinstance(invoices, dict) else invoices)[0]
+        assert inv["total"] == "396.00"
+
+        # the edit shows the costs on their rows; removing a row lets its
+        # cost go, and the button offers it again before the save
+        _form(page, handled, f"InvoicesPage.showForm({inv['id']})")
+        rows = page.evaluate(ROWS)
+        assert [r["badge"] for r in rows] == [True, True, False]
+        assert page.evaluate(BUTTON)["hidden"] is True
+        page.evaluate(
+            "() => InvoicesPage.removeLine(Number("
+            "document.querySelectorAll('#inv-lines tr')[1].dataset.line))"
+        )
+        settle(page, handled)
+        assert page.evaluate(BUTTON) == {
+            "hidden": False,
+            "text": "Add job costs (1)",
+            "expanded": "false",
+        }
+        page.evaluate("() => document.getElementById('invoice-form').requestSubmit()")
+        settle(page, handled)
+        page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
+        costs = client.get(f"/api/jobs/{waiting['job']}/unbilled-costs").json()["costs"]
+        assert [(c["description"], c["unbilled"]) for c in costs] == [
+            ("Site visit", 60)
+        ]
+    finally:
+        page.close()
+
+
+def test_the_job_page_offers_bill_job_costs_and_opens_the_invoice_ready(
+    browser, company, waiting
+):
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, f"#/jobs/{waiting['job']}")
+        button = page.locator("#page-content button:has-text('Bill job costs (2)')")
+        button.wait_for(state="attached", timeout=5000)
+        assert button.count() == 1
+        # what the button does: a new invoice for the job, the panel open
+        _form(
+            page,
+            handled,
+            f"InvoicesPage.showForm(null, {waiting['customer']}, "
+            f"{{ jobId: {waiting['job']}, openJobCosts: true }})",
+        )
+        page.wait_for_function(
+            "() => !document.getElementById('inv-job-costs').hidden", timeout=5000
+        )
+        got = page.evaluate("""() => ({
+            customer: document.getElementById('inv-customer-select').value,
+            job: document.querySelector('#invoice-form [name=job_id]').value,
+            costs: document.querySelectorAll('#jc-costs tr[data-cost]').length,
+            focus: document.activeElement.id,
+        })""")
+        assert got == {
+            "customer": str(waiting["customer"]),
+            "job": str(waiting["job"]),
+            "costs": 2,
+            "focus": "inv-job-costs-h",
+        }
+    finally:
+        page.close()

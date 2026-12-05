@@ -53,6 +53,7 @@ from decimal import Decimal
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.services import job_cost_billing
 from app.services.account_label import label_for
 from app.models.accounts import Account
 from app.models.bills import Bill, BillLine
@@ -594,7 +595,7 @@ def reclassify(
                     }
                 )
                 continue
-            if line.billed_invoice_line_id is not None:
+            if job_cost_billing.line_is_billed(db, line, txn):
                 skipped.append(
                     {
                         "line_id": line_id,
