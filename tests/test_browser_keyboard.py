@@ -2981,10 +2981,7 @@ def test_a_click_on_blank_content_then_tab_goes_on_from_there(browser, company, 
     first control and scrolled back to the top (2.22.0 review). The content
     is a place only while the skip link puts focus there: a click on a row's
     plain cell, then Tab, goes to the next control after that point, with
-    the page where it was, as before the skip link's change. Since #1317
-    the click selects the row, which takes the focus itself without
-    becoming a Tab stop, and Tab goes on through that row's own controls,
-    from its first."""
+    the page where it was, as before the skip link's change."""
     page, handled = _open_at(browser, company, "#/accounts")
     try:
         page.wait_for_selector("#page-content tbody tr[data-account-row]")
@@ -3002,20 +2999,7 @@ def test_a_click_on_blank_content_then_tab_goes_on_from_there(browser, company, 
         at = page.evaluate(CHART_ROW, i)
         assert at["scroll"] > 100, at  # mid-page
         page.mouse.click(at["x"], at["y"])
-        # the click selects the row (#1317: Enter then opens it): the row
-        # itself has the focus, never the content, and it is no Tab stop
-        assert page.evaluate(
-            """(i) => { const row = document.querySelectorAll('#page-content tbody tr[data-account-row]')[i];
-                return document.activeElement === row && row.tabIndex === -1; }""",
-            i,
-        )
-        assert (
-            abs(
-                page.evaluate("() => document.getElementById('content').scrollTop")
-                - at["scroll"]
-            )
-            < 2
-        )
+        assert page.evaluate("() => document.activeElement === document.body")
         page.keyboard.press("Tab")
         settle(page, handled)
         landed = page.evaluate(
@@ -3025,19 +3009,8 @@ def test_a_click_on_blank_content_then_tab_goes_on_from_there(browser, company, 
                          scroll: document.getElementById('content').scrollTop }; }""",
             i,
         )
-        # from the selected row Tab takes the row's own first control, the
-        # account's name (a link); before #1317 it took the next control
-        # after the point clicked, the row's Edit button. Never the page's
-        # first control, and the page stays where it was.
-        assert landed["inRow"] and landed["tag"] == "A", landed
+        assert landed["inRow"] and landed["tag"] == "BUTTON", landed
         assert abs(landed["scroll"] - at["scroll"]) < 2, (at, landed)
-        page.keyboard.press("Tab")
-        assert page.evaluate(
-            """(i) => { const row = document.querySelectorAll('#page-content tbody tr[data-account-row]')[i];
-                const a = document.activeElement;
-                return row.contains(a) && a.tagName === 'BUTTON' && a.textContent.trim() === 'Edit'; }""",
-            i,
-        )
     finally:
         page.close()
 

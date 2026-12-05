@@ -96,8 +96,10 @@ or Alt+D.*
   the only way in. Every row that opens has a View or Edit button (Vendor
   Credits' rows had neither, and have View now), which Tab reaches and Enter
   or Space presses, named as a button for a screen reader. A click selects a
-  row, the Up and Down arrows move the selection and Enter opens it; the
-  selected row is focused by the app and is never a Tab stop, so the Tab
+  row without moving the focus, so Tab after a click goes on from the point
+  clicked, as it always did. The Up and Down arrows move the selection and
+  Enter opens it; a row the arrows chose is focused by the app and is never
+  a Tab stop (Tab from it goes on to that row's own controls), so the Tab
   order of a list is what it was.
 
 - **Notifications** ("Invoice saved") announce through a polite live region.

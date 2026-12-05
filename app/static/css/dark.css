@@ -176,8 +176,8 @@
 [data-theme="dark"] tbody tr:nth-child(even) { background: #181a22; }
 [data-theme="dark"] tbody tr:hover { background: #222838; }
 /* the selected row of a list (#1317): as the row under the pointer */
-[data-theme="dark"] tbody tr.row-open:focus { background: #222838; }
-[data-theme="dark"] tbody tr.row-open:focus {
+[data-theme="dark"] tbody tr.row-selected { background: #222838; }
+[data-theme="dark"] tbody tr.row-selected {
     --danger:     #e46969;
     --qb-red:     #e46969;
     --qb-orange:  #e08050;

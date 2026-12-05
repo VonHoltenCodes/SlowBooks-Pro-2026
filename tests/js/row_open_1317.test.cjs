@@ -1,8 +1,9 @@
 // A list row opens on a double-click and on Enter (#1317). RowOpen
 // (row_open.js) is one delegated set of handlers: a double-click on a row,
 // off the row's own controls, clicks the row's View button, or its Edit
-// button where it has no View; a click selects the row, the arrows move
-// the selection and Enter opens it. Tried here against stand-in rows.
+// button where it has no View; a click selects the row (the focus stays
+// where it was), the arrows move the selection and Enter opens it. Tried
+// here against stand-in rows.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -36,10 +37,12 @@ class El {
         this.disabled = false;
         this.text = '';
         this.classList = {
-            set: new Set(),
+            set: new Set((attrs.class || '').split(' ').filter(Boolean)),
             add: (c) => this.classList.set.add(c),
+            remove: (c) => this.classList.set.delete(c),
             contains: (c) => this.classList.set.has(c),
         };
+        this.isConnected = true;
         for (const k of kids) this.append(k);
     }
     append(k) {
@@ -52,6 +55,11 @@ class El {
     hasAttribute(n) { return Object.hasOwn(this.attrs, n); }
     getAttribute(n) { return this.hasAttribute(n) ? this.attrs[n] : null; }
     setAttribute(n, v) { this.attrs[n] = String(v); }
+    removeAttribute(n) { delete this.attrs[n]; }
+    contains(other) {
+        for (let el = other; el; el = el.parentElement) if (el === this) return true;
+        return false;
+    }
     matches(sel) { return sel.split(',').some(s => one(this, s)); }
     closest(sel) {
         for (let el = this; el; el = el.parentElement) if (el.matches(sel)) return el;
@@ -75,8 +83,14 @@ class El {
 
 function load() {
     const listeners = {};
+    // the page: what holds every list, and takes a key when nothing has the focus
+    const body = new El('body');
+    const overlay = new El('div', { id: 'modal-overlay', class: 'hidden' });
     const document = {
         activeElement: null,
+        body,
+        overlay,
+        getElementById: (id) => (id === 'modal-overlay' ? overlay : null),
         addEventListener(type, fn) { listeners[type] = fn; },
     };
     const cleared = [];
@@ -97,7 +111,7 @@ const button = (label, attrs = {}) => new El('button', attrs, [label]);
 function table(document, rows) {
     const trs = rows.map(cells => new El('tr', cells.attrs || {}, cells.map(c => new El('td', {}, [].concat(c)))));
     const body = new El('tbody', {}, trs);
-    new El('table', {}, [body]);
+    (rows.within || document.body).append(new El('table', {}, [body]));
     const own = (el) => { el.ownerDocument = document; el.children.forEach(own); };
     own(body);
     return trs;
@@ -142,6 +156,44 @@ test('Details, Open and a longer View label open a row too; a marked control win
     assert.equal(RowOpen.opener(onb), checklist);
     assert.equal(RowOpen.opener(own), marked);
     assert.equal(RowOpen.opener(near), null);  // whole words only
+});
+
+test('a plain link is the row\'s data, whatever it says: only a button\'s word is read (#1317 review)', () => {
+    const { RowOpen, document } = load();
+    const link = (text, attrs = {}) => new El('a', { href: '#/accounts/9/register', ...attrs }, [text]);
+    const edit = button('Edit');
+    const drawn = link('View', { class: 'btn btn-sm btn-secondary' });
+    const [named, exact, bare, asButton, mixed] = table(document, [
+        [link('View Ridge Escrow'), [edit]],          // an account whose name starts with "View"
+        [link('Details'), [button('Edit')]],          // a record named as an opener is named
+        [link('View Street rent'), [button('Void')]], // a customer or a memo, on a row with no way in
+        ['A duplicate', [drawn]],                     // a link drawn as a button is an action
+        [link('Open'), [button('View')]],
+    ]);
+    assert.equal(RowOpen.opener(named), edit);
+    assert.equal(RowOpen.opener(exact).tagName, 'BUTTON');
+    assert.equal(RowOpen.opener(bare), null);
+    assert.equal(RowOpen.opens(bare), false);
+    assert.equal(RowOpen.opener(asButton), drawn);
+    assert.equal(RowOpen.opener(mixed).textContent, 'View');
+});
+
+test('a link the list marks is the opener, whatever its words, and before the row\'s Edit', () => {
+    const { RowOpen, document } = load();
+    const mark = (text) => new El('a', { href: '#/journal/4', 'data-row-open': '' }, [text]);
+    const memo = mark('Check 1042'), blank = mark('View entry'), typed = mark('Invoice');
+    const hidden = button('Edit');
+    hidden.hidden = true;  // a read-only sign-in: the line's link is still its way in
+    const [a, b, c, d] = table(document, [
+        [memo, [button('Void')]],
+        [blank, [button('Edit')]],
+        [typed, [button('Edit')]],
+        [mark('Bill'), [hidden]],
+    ]);
+    assert.equal(RowOpen.opener(a), memo);
+    assert.equal(RowOpen.opener(b), blank);
+    assert.equal(RowOpen.opener(c), typed);
+    assert.equal(RowOpen.opener(d).textContent, 'Bill');
 });
 
 test('a hidden or disabled button opens nothing: a read-only sign-in keeps its limits', () => {
@@ -214,6 +266,7 @@ test('a row that opens on one click is left to its own clicks', () => {
     listeners.click(event(row.children[0]));
     assert.equal(edit.clicks, 0);          // never the job's Edit form
     assert.equal(row.hasAttribute('tabindex'), false);
+    assert.equal(RowOpen.selected, null);
     assert.equal(document.activeElement, null);
 });
 
@@ -230,6 +283,7 @@ test('rows outside a table body, and rows with nothing to open, are left alone',
     listeners.dblclick(e);
     listeners.click(e);
     assert.equal(e.defaultPrevented, false);
+    assert.equal(RowOpen.selected, null);
     assert.equal(document.activeElement, null);
     // a right or middle button's, or one already answered, is not a double-click to open
     const [row] = table(document, [['INV-2', [view]]]);
@@ -240,55 +294,127 @@ test('rows outside a table body, and rows with nothing to open, are left alone',
 
 // --- the selected row -----------------------------------------------------
 
-test('a click selects the row without making it a Tab stop; Enter opens it', () => {
-    const { listeners, document } = load();
+// a press and its click, as the browser sends them
+function press(listeners, target) {
+    listeners.mousedown(event(target));
+    listeners.click(event(target));
+}
+
+test('a click selects the row and moves the focus nowhere; Enter opens it', () => {
+    const { RowOpen, listeners, document } = load();
     const view = button('View');
     const [row] = table(document, [['INV-3', [view]]]);
-    listeners.click(event(row.children[0]));
-    assert.equal(document.activeElement, row);
-    assert.equal(row.getAttribute('tabindex'), '-1');
-    assert.equal(row.classList.contains('row-open'), true);
+    press(listeners, row.children[0]);
+    assert.equal(RowOpen.selected, row);
+    assert.equal(row.classList.contains('row-selected'), true);
+    // Tab after the click goes on from the point clicked, as before: the
+    // row neither has the focus nor can take it
+    assert.equal(document.activeElement, null);
+    assert.equal(row.hasAttribute('tabindex'), false);
     assert.equal(view.clicks, 0);  // one click selects; it does not open
-    const enter = event(row, { key: 'Enter' });
+    const enter = event(document.body, { key: 'Enter' });  // nothing has the focus
     listeners.keydown(enter);
     assert.equal(view.clicks, 1);
     assert.equal(enter.defaultPrevented, true);
-    // a click on the row's button is the button's: no selection
-    document.activeElement = null;
-    listeners.click(event(view));
-    assert.equal(document.activeElement, null);
+    // a click on the row's button is the button's: the selection ends
+    press(listeners, view);
+    assert.equal(RowOpen.selected, null);
+    assert.equal(row.classList.contains('row-selected'), false);
+    const after = event(document.body, { key: 'Enter' });
+    listeners.keydown(after);
+    assert.equal(view.clicks, 1);
+    assert.equal(after.defaultPrevented, false);
+});
+
+test('the selection ends with a click elsewhere, a focus elsewhere and a redraw', () => {
+    const { RowOpen, listeners, document } = load();
+    const views = [button('View'), button('View')];
+    const search = new El('input', { type: 'search' });
+    document.body.append(search);
+    const [one, two] = table(document, [['one', [views[0]]], ['two', [views[1]]]]);
+    const enter = () => listeners.keydown(event(document.body, { key: 'Enter' }));
+    press(listeners, one.children[0]);
+    press(listeners, two.children[0]);            // another row: the selection moves
+    assert.equal(RowOpen.selected, two);
+    assert.equal(one.classList.contains('row-selected'), false);
+    press(listeners, document.body);              // the blank page
+    assert.equal(RowOpen.selected, null);
+    press(listeners, one.children[0]);
+    listeners.focusin(event(search));             // Tab, or a click, to a field
+    assert.equal(RowOpen.selected, null);
+    press(listeners, one.children[0]);
+    listeners.focusin(event(document.body));      // what holds the row: still selected
+    assert.equal(RowOpen.selected, one);
+    listeners.keydown(event(search, { key: 'Enter' }));  // Enter in a field is the field's
+    assert.deepEqual(views.map(v => v.clicks), [0, 0]);
+    one.isConnected = false;                      // the list was drawn again
+    enter();
+    assert.equal(RowOpen.selected, null);
+    assert.deepEqual(views.map(v => v.clicks), [0, 0]);
+});
+
+test('a dialog over the page keeps Enter from a row under it; a row in the dialog answers', () => {
+    const { listeners, document } = load();
+    const under = button('View'), inside = button('View');
+    const [row] = table(document, [['on the page', [under]]]);
+    press(listeners, row.children[0]);
+    document.overlay.classList.remove('hidden');
+    listeners.keydown(event(document.body, { key: 'Enter' }));
+    assert.equal(under.clicks, 0);
+    const rows = [['in the dialog', [inside]]];
+    rows.within = document.overlay;
+    const [listed] = table(document, rows);
+    press(listeners, listed.children[0]);
+    listeners.keydown(event(document.overlay, { key: 'Enter' }));  // the dialog has the focus
+    assert.equal(inside.clicks, 1);
+    assert.equal(under.clicks, 0);
 });
 
 test('Enter with a modifier, or on a control inside the row, is not the row\'s', () => {
     const { listeners, document } = load();
     const view = button('View'), other = button('Void');
     const [row] = table(document, [['INV-4', [view, other]]]);
-    listeners.click(event(row.children[0]));
+    press(listeners, row.children[0]);
     for (const mod of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) {
-        listeners.keydown(event(row, { key: 'Enter', [mod]: true }));
+        listeners.keydown(event(document.body, { key: 'Enter', [mod]: true }));
     }
     listeners.keydown(event(other, { key: 'Enter' }));  // the button's own Enter
-    listeners.keydown(event(row, { key: 'Enter', defaultPrevented: true }));
-    listeners.keydown(event(row, { key: ' ' }));
+    listeners.keydown(event(document.body, { key: 'Enter', defaultPrevented: true }));
+    listeners.keydown(event(document.body, { key: ' ' }));
     assert.equal(view.clicks, 0);
 });
 
-test('the arrows move the selection over rows that open, by the keyboard', () => {
-    const { listeners, document } = load();
+test('the arrows move the selection over rows that open, and that row takes the focus', () => {
+    const { RowOpen, listeners, document } = load();
     const views = [button('View'), button('View'), button('View')];
     const rows = table(document, [['one', [views[0]]], ['no way in', [button('Void')]], ['hidden', [button('View')]], ['two', [views[1]]]]);
     rows[2].hidden = true;  // filtered out of the list
-    listeners.click(event(rows[0].children[0]));
-    const down = event(rows[0], { key: 'ArrowDown' });
+    press(listeners, rows[0].children[0]);
+    const down = event(document.body, { key: 'ArrowDown' });
     listeners.keydown(down);
     assert.equal(document.activeElement, rows[3]);      // over the two it cannot open
+    assert.equal(RowOpen.selected, rows[3]);
+    assert.equal(rows[0].classList.contains('row-selected'), false);
     assert.equal(down.defaultPrevented, true);           // the page does not scroll under it
     assert.equal(rows[3].focusedWith.focusVisible, true);
-    assert.equal(rows[3].getAttribute('tabindex'), '-1');
+    assert.equal(rows[3].getAttribute('tabindex'), '-1');  // never a Tab stop
     listeners.keydown(event(rows[3], { key: 'ArrowDown' }));
     assert.equal(document.activeElement, rows[3]);      // the last row: it stays
     listeners.keydown(event(rows[3], { key: 'ArrowUp' }));
     assert.equal(document.activeElement, rows[0]);
+    // the row left is no longer focusable: a click on it leaves the focus alone
+    assert.equal(rows[3].hasAttribute('tabindex'), false);
     listeners.keydown(event(rows[0], { key: 'Enter' }));
     assert.deepEqual(views.map(v => v.clicks), [1, 0, 0]);
+    // a press on the focused row's plain cell: it stops being focusable
+    // before the browser places the focus, and stays selected
+    listeners.mousedown(event(rows[0].children[0]));
+    assert.equal(rows[0].hasAttribute('tabindex'), false);
+    assert.equal(RowOpen.selected, rows[0]);
+    // the focus leaving the row for one of its buttons ends the selection
+    listeners.keydown(event(document.body, { key: 'ArrowDown' }));
+    listeners.focusout(event(rows[3]));
+    listeners.focusin(event(views[1]));
+    assert.equal(rows[3].hasAttribute('tabindex'), false);
+    assert.equal(RowOpen.selected, null);
 });

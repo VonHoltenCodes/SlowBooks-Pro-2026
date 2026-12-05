@@ -51,9 +51,51 @@ def test_view_comes_before_edit_and_a_row_can_name_its_opener():
     assert labels.index("View") < labels.index("Details") < labels.index("Edit")
     assert labels.index("Open") < labels.index("Edit")
     assert "data-row-open" in row_open
-    # a selected row is focused by script, never a Tab stop of its own
+    # a row the arrows chose is focused by script, never a Tab stop of its
+    # own; a clicked row is not focused at all (if (!keyboard ...) return)
     assert "row.setAttribute('tabindex', '-1')" in row_open
     assert "'tabindex', '0'" not in row_open
+    select = row_open[row_open.index("    select(row, keyboard) {") :]
+    select = select[: select.index("\n    },")]
+    assert select.index("if (!keyboard || document.activeElement === row) return;") < (
+        select.index("row.focus(")
+    )
+    assert select.count("row.focus(") == 1 and row_open.count(".focus(") == 1
+
+
+def test_only_a_button_is_read_for_its_word_and_the_lists_name_their_links():
+    """A plain link's text is the record's own (an account's name, a memo):
+    matched for "View", it made a row's opener depend on its data (the
+    review of #1335). The lists whose way in is a link name it."""
+    row_open = _js("row_open.js")
+    assert "const buttons = own.filter(RowOpen._button);" in row_open
+    assert "buttons.find(el => label.test(said(el)))" in row_open
+    assert "own.find(el => label.test(" not in row_open
+    banking = _js("banking.js")
+    memo = banking[banking.index("    _memoCell(e) {") :]
+    memo = memo[: memo.index("\n    },")]
+    entry, posting = memo.split("return `", 2)[1:]
+    # the entry link, whatever its memo; never the bank entry's Posting link
+    assert entry.startswith('<a href="${href}" data-row-open onclick=')
+    assert "data-row-open" not in posting
+    # a completed reconciliation opens its report from Banking too, as in
+    # the Report Center (whose button is View)
+    assert (
+        'data-row-open onclick="BankingPage.showReconReport(${r.id})">Report</button>'
+        in banking
+    )
+    # a report line opens the document its own link opens, beside TxnEdit's Edit
+    reports = _js("reports.js")
+    lines = [line for line in reports.splitlines() if "TxnEdit.button(e)" in line]
+    assert len(lines) == 4
+    links = [
+        line
+        for line in reports.splitlines()
+        if '<a href="${escapeHtml(link)}"' in line and 'data-row-key="line:' in line
+    ]
+    assert len(links) == 4
+    for link in links:
+        assert " data-row-open data-row-key=" in link, link
 
 
 def test_a_vendor_credit_row_has_a_view_button():
@@ -86,12 +128,12 @@ def test_the_rows_that_open_on_one_click_keep_their_own_click():
 def test_the_selected_row_is_drawn_in_both_themes():
     light = (CSS / "style.css").read_text(encoding="utf-8")
     dark = (CSS / "dark.css").read_text(encoding="utf-8")
-    assert "tbody tr.row-open:focus { background: #e8f0f8; }" in light
-    assert (
-        '[data-theme="dark"] tbody tr.row-open:focus { background: #222838; }' in dark
-    )
+    # by its class, not by the focus: a clicked row is selected unfocused
+    assert "tbody tr.row-selected { background: #e8f0f8; }" in light
+    assert '[data-theme="dark"] tbody tr.row-selected { background: #222838; }' in dark
+    assert "row-open:focus" not in light + dark
     # as the row under the pointer: the same grounds, the same status colors
     assert "tbody tr:hover { background: #e8f0f8; }" in light
     assert '[data-theme="dark"] tbody tr:hover { background: #222838; }' in dark
-    band = light[light.index("tbody tr.row-open:focus > td") :]
+    band = light[light.index("tbody tr.row-selected > td") :]
     assert "var(--focus-ring)" in band[: band.index("}")]

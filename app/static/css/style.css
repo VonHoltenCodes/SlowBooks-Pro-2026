@@ -1295,18 +1295,19 @@ tbody tr:last-child td { border-bottom: none; }
    opens selects it, the arrows move the selection and Enter opens it. The
    row is drawn as the row under the pointer is, with its status text the
    same darker values, and a line of the focus ring's colour over and under
-   it, drawn on the cells (the row is focused by script alone, so it has no
-   outline: the [tabindex="-1"] rule at the end of the sheet). */
-tbody tr.row-open:focus { background: #e8f0f8; }
-tbody tr.row-open:focus {
+   it, drawn on the cells (a clicked row does not have the focus, and one
+   the arrows chose is focused by script alone, so it has no outline: the
+   [tabindex="-1"] rule at the end of the sheet). */
+tbody tr.row-selected { background: #e8f0f8; }
+tbody tr.row-selected {
     --danger:     #b52b2b;
     --qb-red:     #b52b2b;
     --qb-orange:  #9a4a22;
     --success:    #1f7a4d;
     --warning:    #7a5c00;
 }
-tbody tr.row-open:focus > td,
-tbody tr.row-open:focus > th {
+tbody tr.row-selected > td,
+tbody tr.row-selected > th {
     box-shadow: inset 0 2px 0 var(--focus-ring), inset 0 -2px 0 var(--focus-ring);
 }
 
