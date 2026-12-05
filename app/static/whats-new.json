@@ -1,4 +1,15 @@
 {
+  "2.33.0": {
+    "title": "A closed period that can warn, the discount on the printed invoice, invoices kept off online payment, and deposit slips with an office copy",
+    "items": [
+      "Release candidate 1 of 2.33.0, for trying the next version: work on a copy of your company file or on the sample company, since a file it has opened may not open in 2.32 again.",
+      "A closed period can warn instead of refusing: Settings → Closing Date → Without a password → Warn, then let it be saved asks \"Save the change anyway?\" and saves the change when you say yes. A closing-date password, when one is set, is still asked for, an API token or AI assistant can never confirm the warning, and the Closing Date Exceptions report says whether each change was made with the password or confirmed at the warning.",
+      "A discount has its own row on the printed invoice: Subtotal is the amount before the discount lines, a Discount row takes them off ahead of Tax and Total, an early-payment discount taken prints on its own row above Paid, and Total prints as the larger, bold figure.",
+      "An invoice can be kept off online payment: tick No online payment (no pay link) on the invoice form for an invoice paid by check or another way, and it has no pay page, no Pay Online link in its emails and no Copy Payment Link; a payment you enter still applies to it as usual.",
+      "Pre-printed deposit slips can print an office copy of every figure on the same sheet, at an offset you set, and the slip's layout can be saved to a file and loaded back, under Settings → Check Printing → Deposit slips.",
+      "Connect to AI assistant works with Muse, Meta's assistant, alongside Claude and Grok."
+    ]
+  },
   "2.32.0": {
     "title": "Connect to AI assistant for every company, the Fast Rack, Books Check, Activity on every document, tax-exempt jobs, and deposits that hold every line",
     "items": [
