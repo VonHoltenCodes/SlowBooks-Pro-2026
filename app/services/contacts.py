@@ -47,9 +47,10 @@ def contacts_of(db: Session, owner_column, owner_ids) -> dict[int, list[Contact]
     return out
 
 
-def contact_matches(db: Session, owner_column, like: str):
-    """The ids of the owners with a contact whose name, title or email
-    matches, for a list's search (``like`` is the %pattern%)."""
+def contact_matching(like: str, phones: bool = False):
+    """The condition a contact matches ``like`` (the %pattern%) on: its
+    name, the full name as it is shown included, its title or its email,
+    and with ``phones`` its phone or mobile too (the top search)."""
     from sqlalchemy import func, or_
 
     # the name as it is shown, so "Pat Buyer" finds the contact too
@@ -58,20 +59,46 @@ def contact_matches(db: Session, owner_column, like: str):
         + " "
         + func.coalesce(Contact.last_name, "")
     )
+    fields = [
+        full_name.ilike(like),
+        Contact.first_name.ilike(like),
+        Contact.last_name.ilike(like),
+        Contact.title.ilike(like),
+        Contact.email.ilike(like),
+    ]
+    if phones:
+        fields += [Contact.phone.ilike(like), Contact.mobile.ilike(like)]
+    return or_(*fields)
+
+
+def contact_matches(db: Session, owner_column, like: str):
+    """The ids of the owners with a contact whose name, title or email
+    matches, for a list's search (``like`` is the %pattern%)."""
     return (
         db.query(owner_column)
-        .filter(
-            owner_column.isnot(None),
-            or_(
-                full_name.ilike(like),
-                Contact.first_name.ilike(like),
-                Contact.last_name.ilike(like),
-                Contact.title.ilike(like),
-                Contact.email.ilike(like),
-            ),
-        )
+        .filter(owner_column.isnot(None), contact_matching(like))
         .scalar_subquery()
     )
+
+
+def matched_contact_names(db: Session, owner_column, owner_ids, like: str) -> dict:
+    """For the top search: each owner's first active contact (in list
+    order) whose name, title, email, phone or mobile matches, as the list
+    names it, in one query for the results."""
+    ids = list(owner_ids)
+    if not ids:
+        return {}
+    out: dict[int, str] = {}
+    rows = _listed(
+        db.query(Contact).filter(
+            owner_column.in_(ids), Contact.is_active, contact_matching(like, True)
+        )
+    )
+    for contact in rows:
+        owner = getattr(contact, owner_column.key)
+        if owner not in out:
+            out[owner] = contact.display_name or contact.email or contact.phone or ""
+    return out
 
 
 def contact_or_404(db: Session, owner_column, owner_id: int, contact_id: int):

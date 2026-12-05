@@ -328,6 +328,82 @@ def test_the_customer_and_vendor_lists_find_a_contact(client):
     assert client.get("/api/customers?search=lee@ridge").json() == []
 
 
+def test_the_top_search_finds_a_customer_or_vendor_by_a_contact(client):
+    cust = _customer(client)
+    _contact(
+        client,
+        cust,
+        first_name="Avery",
+        last_name="Quill",
+        title="Controller",
+        email="avery@harbor.test",
+        phone="555-0142",
+    )
+    vend = _vendor(client)
+    _contact(client, vend, "vendors", first_name="Lee", mobile="555-0199")
+    for term in ("Avery Quill", "controller", "avery@harbor", "555-0142"):
+        got = client.get("/api/search", params={"q": term}).json()
+        assert got["customers"] == [
+            {
+                "id": cust["id"],
+                "name": "Harbor Supply",
+                "company": None,
+                "email": "office@harbor.test",
+                "contact": "Avery Quill",
+            }
+        ], term
+        assert "vendors" not in got, term
+    got = client.get("/api/search", params={"q": "555-0199"}).json()
+    assert got["vendors"] == [
+        {"id": vend["id"], "name": "Ridge Lumber", "company": None, "contact": "Lee"}
+    ]
+    assert "customers" not in got
+    # a customer matched by its own name says no contact, and comes before
+    # one found only by a contact
+    other = _customer(client, "Quill Builders", None)
+    got = client.get("/api/search", params={"q": "quill"}).json()["customers"]
+    assert [(c["id"], c["contact"]) for c in got] == [
+        (other["id"], None),
+        (cust["id"], "Avery Quill"),
+    ]
+
+
+def test_the_top_search_skips_inactive_contacts_and_owners(client):
+    cust = _customer(client)
+    gone = _contact(client, cust, first_name="Morgan", last_name="Vale")
+    assert client.get("/api/search?q=morgan").json()["customers"][0]["contact"] == (
+        "Morgan Vale"
+    )
+    client.delete(f"/api/customers/{cust['id']}/contacts/{gone['id']}")
+    assert "customers" not in client.get("/api/search?q=morgan").json()
+    # the active contact of an inactive vendor is not found, as the vendor
+    # itself is not
+    vend = _vendor(client)
+    _contact(client, vend, "vendors", first_name="Robin")
+    assert client.get("/api/search?q=robin").json()["vendors"][0]["contact"] == (
+        "Robin"
+    )
+    r = client.put(f"/api/vendors/{vend['id']}", json={"is_active": False})
+    assert r.status_code == 200, r.text
+    assert "vendors" not in client.get("/api/search?q=robin").json()
+
+
+def test_a_read_only_token_finds_a_contact_in_the_top_search(client):
+    cust = _customer(client)
+    _contact(client, cust, first_name="Avery", title="Controller")
+    api = _token_client(client, "readonly")
+    got = api.get("/api/search?q=controller")
+    assert got.status_code == 200
+    assert got.json()["customers"][0]["contact"] == "Avery"
+
+
+def test_the_search_results_name_the_contact_that_matched():
+    src = (JS / "app.js").read_text(encoding="utf-8")
+    assert "`${owner.name} · Contact: ${owner.contact}`" in src
+    assert src.count("text: (c) => App.searchContactText(c)") == 1
+    assert src.count("text: (v) => App.searchContactText(v)") == 1
+
+
 # ---------------------------------------------------------------------------
 # roles and the audit log
 # ---------------------------------------------------------------------------
