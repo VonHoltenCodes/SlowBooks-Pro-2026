@@ -530,17 +530,23 @@ def _sidebar(page, handled, href):
     settle(page, handled)
 
 
-# Settings with its form drawn and its saved state taken (SettingsPage
-# _markClean runs just after the form is drawn): only then is an edit an
-# unsaved change, and only then has the page a text box to edit.
-SETTINGS_READY = """() => !!document.querySelector('#page-content input[type=text], #page-content input:not([type])')
-    && !!SettingsPage._snapshot"""
+# Settings with its form drawn and this visit's saved state taken: only
+# then is an edit an unsaved change, and only then has the page a text box
+# to edit. SettingsPage._markClean takes the saved state just after the
+# form is drawn, as a new object each time; a clean leave keeps the last
+# visit's, so the wait is for one that is not the state held before the
+# click.
+SETTINGS_READY = """(before) => !!document.querySelector('#page-content #settings-form')
+    && !!document.querySelector('#page-content input[type=text], #page-content input:not([type])')
+    && !!SettingsPage._snapshot && SettingsPage._snapshot !== before"""
 
 
 def _settings(page, handled):
     """Settings, from the sidebar, ready to be edited."""
+    before = page.evaluate_handle("() => SettingsPage._snapshot")
     _sidebar(page, handled, "#/settings")
-    page.wait_for_function(SETTINGS_READY)
+    page.wait_for_function(SETTINGS_READY, arg=before)
+    before.dispose()
 
 
 def test_back_goes_back_within_the_app_while_there_is_somewhere_to_go(
