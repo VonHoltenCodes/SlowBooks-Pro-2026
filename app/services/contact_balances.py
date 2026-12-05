@@ -38,6 +38,7 @@ from typing import Iterable, Optional
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.services import desktop_settlements
 from app.models.bills import Bill, BillPayment, BillPaymentAllocation, BillStatus
 from app.models.credit_memos import CreditMemo, CreditMemoStatus
 from app.models.invoices import Invoice, InvoiceStatus
@@ -124,12 +125,17 @@ def unapplied_payments(
         q = q.filter(Payment.date <= end)
     out = []
     wanted = None if customer_ids is None else {int(i) for i in customer_ids}
+    ledger = desktop_settlements.applied(db, "AR")
     for pid, cid, pdate, currency, rate, amount, applied_amt in q.order_by(
         Payment.date, Payment.id
     ):
         if wanted is not None and cid not in wanted:
             continue
-        left = _q(Decimal(str(amount or 0)) - Decimal(str(applied_amt or 0)))
+        left = _q(
+            Decimal(str(amount or 0))
+            - Decimal(str(applied_amt or 0))
+            - ledger.get(pid, ZERO)
+        )
         if left > 0:
             out.append(
                 UnappliedPayment(
@@ -216,6 +222,9 @@ def customer_balances(
     ).items():
         out[cid] += amount
 
+    for cid, _, balance in desktop_settlements.open_items(db, "AR"):
+        if ids is None or cid in ids:
+            out[cid] += balance
     return dict(out)
 
 
@@ -291,6 +300,7 @@ def vendor_balances(
     )
     bp = (
         db.query(
+            BillPayment.id,
             BillPayment.vendor_id,
             BillPayment.exchange_rate,
             BillPayment.amount,
@@ -301,8 +311,13 @@ def vendor_balances(
     )
     if ids is not None:
         bp = bp.filter(BillPayment.vendor_id.in_(ids))
-    for vid, rate, amount, applied_amt in bp:
-        left = _q(Decimal(str(amount or 0)) - Decimal(str(applied_amt or 0)))
+    ledger = desktop_settlements.applied(db, "AP")
+    for pid, vid, rate, amount, applied_amt in bp:
+        left = _q(
+            Decimal(str(amount or 0))
+            - Decimal(str(applied_amt or 0))
+            - ledger.get(pid, ZERO)
+        )
         if left > 0:
             out[vid] -= home_amount(left, rate)
 
@@ -310,6 +325,9 @@ def vendor_balances(
     for vid, amount in by_party(payable_lines(db, named_only=True), vendor_ids).items():
         out[vid] += amount
 
+    for cid, _, balance in desktop_settlements.open_items(db, "AP"):
+        if ids is None or cid in ids:
+            out[cid] += balance
     return dict(out)
 
 

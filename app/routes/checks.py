@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from app.services import desktop_settlements
 from app.database import get_db
 from app.models.payments import Payment
 from app.models.bills import BillPayment, Bill
@@ -209,6 +210,12 @@ def bill_payment_check_data(db: Session, bp: BillPayment) -> dict:
     # The stub adds up to the check: a part paid ahead of any bill is
     # listed as such rather than left out.
     applied = sum((a.amount for a in bp.allocations), Decimal("0"))
+    ledger_amount = desktop_settlements.amount(db, "AP", bp.id)
+    if ledger_amount:
+        check_data["details"].append(
+            {"description": "Applied to ledger entries", "amount": ledger_amount}
+        )
+        applied += ledger_amount
     if bp.amount - applied > 0:
         check_data["details"].append(
             {
