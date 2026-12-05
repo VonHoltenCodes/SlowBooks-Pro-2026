@@ -414,7 +414,9 @@ def _remove_company_files(path: Path) -> None:
         Path(str(path) + extra).unlink(missing_ok=True)
 
 
-def add_company_from_backup(src: Path | str, recovery_key: str = "") -> dict:
+def add_company_from_backup(
+    src: Path | str, recovery_key: str = "", on_progress=None
+) -> dict:
     """Open a backup file as a new company on the list (#1312).
 
     Returns {"success": True, "name", "file", "encrypted", "key",
@@ -426,7 +428,12 @@ def add_company_from_backup(src: Path | str, recovery_key: str = "") -> dict:
     stays encrypted under the same key, so the same recovery key opens it,
     and no decrypted copy is written anywhere. A keyring with no sign-ins in
     it goes beside it; each administrator's sign-in is added the first time
-    they sign in."""
+    they sign in. ``on_progress(text)`` is told when the migrations that
+    bring it up to this version start, for the first screen's status line.
+
+    The recovery key's date is not in the backup (it was in the keyring
+    beside the original), so the new keyring records none and says the key
+    came with the backup: dating it by this open would be a wrong date."""
     from app.services import company_keyring, company_service
 
     folder = company_service.companies_dir()
@@ -453,6 +460,11 @@ def add_company_from_backup(src: Path | str, recovery_key: str = "") -> dict:
         else:
             raise BackupFileRefused(UNREADABLE_MESSAGE, "unreadable")
         os.replace(staged, final)
+        if on_progress is not None:
+            try:
+                on_progress("Bringing the backup up to this version")
+            except Exception:
+                pass  # the status line is a courtesy
         try:
             _bring_up_to_date(final, key)
         except Exception as exc:
@@ -465,9 +477,10 @@ def add_company_from_backup(src: Path | str, recovery_key: str = "") -> dict:
             raise BackupFileRefused(message, "not_updated") from exc
         _new_identity(final, key)
         if with_recovery:
-            company_keyring.save(
-                final, company_keyring.new_ring(key, company_name=name)
-            )
+            ring = company_keyring.new_ring(key, company_name=name)
+            ring["recovery_made_at"] = None
+            ring["recovery_from_backup"] = True
+            company_keyring.save(final, ring)
         manifest = company_service._read_manifest()
         manifest["companies"].append({"name": name, "file": safe})
         company_service._write_manifest(manifest)
