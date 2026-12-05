@@ -30,7 +30,7 @@ MOVED = [
         "reports.js",
         "Click an amount for the transactions behind it; the Total column is the"
         " ${escapeHtml(T('Profit & Loss'))} for the whole period.",
-        "`${T('Profit & Loss')} by ${by === 'month' ? 'Month' : 'Quarter'}`",
+        "`${T('Profit & Loss')} by ${byName}`",
     ),
     (
         322,

@@ -1681,7 +1681,7 @@ const ReportsPage = {
         const plParams = { ...opts.params, ...ReportsPage._compareParams(prefill) };
         // One column per month or quarter (#478): a param like the others,
         // and the grid of P&L by Class in place of the statement's table.
-        const by = prefill && ['month', 'quarter'].includes(prefill.columns) ? prefill.columns : '';
+        const by = prefill && ['month', 'quarter', 'week'].includes(prefill.columns) ? prefill.columns : '';
         if (by) { plParams.columns = by; delete plParams.compare; delete plParams.hide_changes; }
         const columnsBox = `<div class="form-group">
                     <label for="report-columns-select">Columns</label>
@@ -1689,6 +1689,7 @@ const ReportsPage = {
                         <option value="" ${by ? '' : 'selected'}>Total only</option>
                         <option value="month" ${by === 'month' ? 'selected' : ''}>Month</option>
                         <option value="quarter" ${by === 'quarter' ? 'selected' : ''}>Quarter</option>
+                        <option value="week" ${by === 'week' ? 'selected' : ''}>Week (Sunday–Saturday)</option>
                     </select>
                 </div>`;
         await ReportsPage.openPeriodModal(T("Profit & Loss"), ReportsPage.defaultPeriod(), async (_period, range, params) => {
@@ -1765,7 +1766,7 @@ const ReportsPage = {
         delete params.hide_changes;
         ReportsPage._cmpSync(params);
         const box = $('#cmp-prior');
-        if (box) { box.checked = false; box.disabled = true; box.title = `Off while the ${T('P&L')} has a column per month or quarter`; }
+        if (box) { box.checked = false; box.disabled = true; box.title = `Off while the ${T('P&L')} has a column per month, quarter or week`; }
         const modal = $('#modal');
         if (modal) modal.classList.add('modal--wide');
         // _cmpSync measured the dialog narrow and raised the sidebar over
@@ -1776,16 +1777,17 @@ const ReportsPage = {
         ReportsPage._viewReturn['profit-loss'] = { ...ReportsPage._cmpKeep(params), start_date: range.start, end_date: range.end };
         const args = (...xs) => xs.map(x => JSON.stringify(x)).join(',');
         const scope = params.exclude_adjusting ? { exclude_adjusting: 'true' } : {};
-        const noun = by === 'month' ? 'month' : 'quarter';
+        const noun = { month: 'month', quarter: 'quarter', week: 'week' }[by] || 'quarter';
+        const byName = noun.charAt(0).toUpperCase() + noun.slice(1);
         const set = (section, c) => `ReportsPage.openSetDrillDown(${args({ section }, null, c.start_date, c.end_date, null, null, 'profit-loss', scope)})`;
         return `${ReportsPage._exportButtons('profit-loss', qs)}
             <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">
                 ${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}, a column per ${noun}${params.exclude_adjusting ? ', adjusting entries left out' : ''}${data.basis === 'cash' ? ', cash basis' : ''}${data.hide_zero ? ', zero balances hidden' : ''}.
-                ${hint(`Click an amount for the transactions behind it; the Total column is the ${escapeHtml(T('Profit & Loss'))} for the whole period.`, `${T('Profit & Loss')} by ${by === 'month' ? 'Month' : 'Quarter'}`)}
+                ${hint(`Click an amount for the transactions behind it; the Total column is the ${escapeHtml(T('Profit & Loss'))} for the whole period.`, `${T('Profit & Loss')} by ${byName}`)}
             </div>
             ${ReportsPage._basisNote(data)}
             ${ReportsPage._pivotGrid({
-                title: `${T('Profit & Loss')} by ${by === 'month' ? 'Month' : 'Quarter'}`,
+                title: `${T('Profit & Loss')} by ${byName}`,
                 noun,
                 kind: 'period',
                 columns: data.columns.map(c => ({ ...c, id: c.key })),

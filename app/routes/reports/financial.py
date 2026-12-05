@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Optional
 
@@ -285,8 +285,8 @@ def profit_loss(
     columns: Annotated[
         Optional[str],
         Query(
-            description="month or quarter: one column per month or quarter of "
-            "the period, and a Total column (#478)"
+            description="month, quarter or week: one column per month, quarter "
+            "or Sunday-to-Saturday week of the period, and a Total column (#478)"
         ),
     ] = None,
     basis: str = _BASIS_QUERY,
@@ -296,14 +296,14 @@ def profit_loss(
     basis = cash_basis.resolve_basis(db, basis if isinstance(basis, str) else None)
     hide_zero = _flag(hide_zero)
     columns = columns if isinstance(columns, str) and columns else None
-    if columns not in (None, "month", "quarter"):
+    if columns not in (None, *COLUMNS_BY):
         raise HTTPException(
-            status_code=422, detail="columns must be month, quarter or left out"
+            status_code=422, detail="columns must be month, quarter, week or left out"
         )
     if columns and compare:
         raise HTTPException(
             status_code=400,
-            detail="A P&L by month or quarter has no prior-year comparison",
+            detail="A P&L by month, quarter or week has no prior-year comparison",
         )
     exclude_adjusting = _flag(exclude_adjusting)
     sort = sort if isinstance(sort, str) else "number"
@@ -340,6 +340,8 @@ def profit_loss(
 # A P&L by month or quarter (#478) has at most this many columns: five
 # years of months. Past it the request is refused, not a grid nobody reads.
 MAX_PERIOD_COLUMNS = 60
+# what each columns= choice is called on the page, the PDF and the CSV
+COLUMNS_BY = {"month": "Month", "quarter": "Quarter", "week": "Week"}
 # the grid's column keys (P&L by Class's, _pl_pivot) and the P&L's own
 _COLUMN_KEYS = {
     "income": "total_income",
@@ -357,6 +359,41 @@ _COLUMN_KEYS = {
 }
 
 
+def _span_name(lo: date, hi: date) -> str:
+    """A column's own dates: "Mar 1–14, 2026", "Mar 29–Apr 4, 2026"."""
+    if lo == hi:
+        return f"{lo:%b} {lo.day}, {lo.year}"
+    if (lo.year, lo.month) == (hi.year, hi.month):
+        return f"{lo:%b} {lo.day}–{hi.day}, {hi.year}"
+    return f"{lo:%b} {lo.day}–{hi:%b} {hi.day}, {hi.year}"
+
+
+def _week_columns(start: date, end: date) -> list[dict]:
+    """The period cut into Sunday-to-Saturday weeks, the first and last
+    clipped to the dates asked, each named by its own dates."""
+    out = []
+    lo = start
+    while lo <= end:
+        # weekday(): Monday 0 .. Sunday 6, so Saturday is 5
+        hi = min(lo + timedelta(days=(5 - lo.weekday()) % 7), end)
+        out.append(
+            {
+                "key": f"{lo.isoformat()}_{hi.isoformat()}",
+                "name": _span_name(lo, hi),
+                "start_date": lo.isoformat(),
+                "end_date": hi.isoformat(),
+            }
+        )
+        if len(out) > MAX_PERIOD_COLUMNS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"At most {MAX_PERIOD_COLUMNS} columns: choose a shorter "
+                "period or months",
+            )
+        lo = hi + timedelta(days=1)
+    return out
+
+
 def _period_columns(db, start: date, end: date, columns: str) -> list[dict]:
     """The period cut into months, or quarters of the fiscal year (#444),
     the first and last clipped to the dates asked: [{key, name, start_date,
@@ -366,6 +403,8 @@ def _period_columns(db, start: date, end: date, columns: str) -> list[dict]:
 
     from app.services.fiscal_year import start_month
 
+    if columns == "week":
+        return _week_columns(start, end)
     step = 1 if columns == "month" else 3
     first_month = start_month(db) if columns == "quarter" else 1
     # the column the start date falls in: its month, or the fiscal quarter
@@ -2541,7 +2580,7 @@ def _grid_sections(data: dict, title: str, columns: list, t=None) -> list[dict]:
 
 def _pl_columns_title(data: dict, t) -> str:
     """ "Profit & Loss by Month", one class's with its name (#478)."""
-    by = "Month" if data.get("columns_by") == "month" else "Quarter"
+    by = COLUMNS_BY.get(data.get("columns_by"), "Quarter")
     cls = data.get("class_name")
     return f"{t('Profit & Loss')} by {by}" + (f" — {cls}" if cls else "")
 
@@ -3246,7 +3285,7 @@ def profit_loss_csv_route(
     if data.get("columns_by"):
         # by month or quarter (#478): the by-class grid's spreadsheet
         data["report_name"] = _pl_columns_title(data, t)
-        data["dimension"] = "Month" if data["columns_by"] == "month" else "Quarter"
+        data["dimension"] = COLUMNS_BY.get(data["columns_by"], "Quarter")
         return _csv_download(
             profit_loss_by_class_csv(
                 data, data["columns"], _company_name(db), t, layout=layout
