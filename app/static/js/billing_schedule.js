@@ -16,9 +16,16 @@
  * A job uses one billing tool: a job on a billing schedule has no schedule
  * of values or pay applications, and the other way round (the server says
  * so in a sentence).
+ *
+ * The schedule reads Complete once every milestone is on an invoice (the
+ * server's `status`). The job's approved change orders are listed below the
+ * milestones for reference: they are billed on their own invoices and are in
+ * none of the tiles. The customer's PO is attached to the schedule with the
+ * Attachments panel every saved document has.
  */
 const BillingSchedulePage = {
     STATUS: { pending: 'Pending', ready: 'Ready to invoice', invoiced: 'Invoiced', paid: 'Paid' },
+    CHANGE_ORDERS_NOTE: 'Approved change orders are billed on their own invoices. They are not part of this schedule: not in the PO value, invoiced, left to bill, paid or unpaid.',
     _job: null,
     _schedule: null,
 
@@ -32,9 +39,42 @@ const BillingSchedulePage = {
         const list = await API.get(`/billing-schedules?job_id=${job.id}`);
         const s = (list || [])[0] || null;
         BillingSchedulePage._schedule = s;
+        // the panel's list fills once the tab is on the page
+        if (s && typeof InvoicesPage !== 'undefined') setTimeout(() => InvoicesPage.loadAttachments('billing_schedule', s.id), 0);
         return (s ? BillingSchedulePage.scheduleHtml(s) : BillingSchedulePage.emptyHtml())
             + '<div id="bs-form-area" style="margin-top:16px"></div>'
+            + (s && typeof InvoicesPage !== 'undefined' ? `<div id="bs-files"><p style="font-size:11px;color:var(--text-muted);margin:16px 0 -8px 0">Attach the customer’s purchase order here.</p>${InvoicesPage.attachmentsPanelHtml('billing_schedule', s.id)}</div>` : '')
             + (s && typeof activityPanelHtml !== 'undefined' ? activityPanelHtml('billing_schedule', s.id) : '');
+    },
+
+    // The job's approved change orders, for reference: outside the
+    // schedule's figures, each opening on the Change orders tab.
+    changeOrdersHtml(s) {
+        const cos = s.change_orders || [];
+        if (!cos.length) return '';
+        const m = BillingSchedulePage.money;
+        const body = cos.map(co => `<tr>
+            <td>${escapeHtml(co.number)}</td>
+            <td>${escapeHtml(co.title || '')}${co.description ? `<div style="color:var(--text-muted);white-space:pre-wrap">${escapeHtml(co.description)}</div>` : ''}</td>
+            <td>${co.approved_on ? escapeHtml(formatDate(co.approved_on)) : ''}</td>
+            <td class="amount">${m(co.amount)}</td>
+            <td><button class="btn btn-sm btn-secondary" onclick="BillingSchedulePage.openChangeOrder(${co.id})" aria-label="Open change order ${escapeHtml(co.number)}">Open</button></td>
+        </tr>`).join('');
+        return `<h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:16px 0 4px 0">Approved change orders</h4>
+            <p id="bs-co-note" style="font-size:12px;margin:0 0 6px 0">${escapeHtml(BillingSchedulePage.say(BillingSchedulePage.CHANGE_ORDERS_NOTE))}</p>
+            <div class="table-container"><table class="data-table" id="bs-change-orders" style="font-size:12px">
+                <caption class="visually-hidden">Approved change orders, billed on their own invoices</caption>
+                <thead><tr><th scope="col">Number</th><th scope="col">Description</th><th scope="col">Approved</th><th scope="col" class="amount">Amount</th><th scope="col"></th></tr></thead>
+                <tbody>${body}</tbody>
+            </table></div>`;
+    },
+
+    // A change order opens on the job's Change orders tab.
+    async openChangeOrder(id) {
+        await JobsPage.setTab('changeorders');
+        await JobsPage.coEdit(id);
+        const form = $('#co-form');
+        if (form) form.scrollIntoView({ block: 'nearest' });
     },
 
     emptyHtml() {
@@ -91,7 +131,7 @@ const BillingSchedulePage = {
             <td>${r.invoice_number ? `${escapeHtml(r.invoice_number)}${r.invoice_date ? ` <span style="color:var(--text-muted)">${escapeHtml(formatDate(r.invoice_date))}</span>` : ''}` : ''}</td>
             <td style="white-space:nowrap">${BillingSchedulePage.rowActions(r)}</td>
         </tr>`).join('');
-        return `<h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 0 0">Billing schedule${s.po_number ? ` · PO ${escapeHtml(s.po_number)}` : ''}${s.po_date ? ` · ${escapeHtml(formatDate(s.po_date))}` : ''}</h4>
+        return `<h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 0 0">Billing schedule${s.po_number ? ` · PO ${escapeHtml(s.po_number)}` : ''}${s.po_date ? ` · ${escapeHtml(formatDate(s.po_date))}` : ''}${s.status === 'complete' ? ' <span class="badge" id="bs-status" title="Every milestone is on an invoice">Complete</span>' : ''}</h4>
             ${BillingSchedulePage.tilesHtml(s)}
             <div class="table-container"><table class="data-table" id="bs-milestones" style="font-size:12px">
                 <caption class="visually-hidden">Milestones</caption>
@@ -102,6 +142,7 @@ const BillingSchedulePage = {
                 <tbody>${body || '<tr><td colspan="10" style="color:var(--text-muted)">No milestones yet. Edit the schedule to add them.</td></tr>'}</tbody>
             </table></div>
             ${s.notes ? `<p style="font-size:12px;margin:8px 0 0 0;white-space:pre-wrap">${escapeHtml(s.notes)}</p>` : ''}
+            ${BillingSchedulePage.changeOrdersHtml(s)}
             <div class="form-actions" data-write style="justify-content:flex-start;margin-top:8px;gap:6px">
                 <button class="btn btn-secondary" onclick="BillingSchedulePage.edit()">Edit schedule</button>
                 <button data-destructive class="btn btn-danger" onclick="BillingSchedulePage.remove()">Delete schedule</button>
@@ -280,7 +321,7 @@ const BillingSchedulePage = {
     async remove() {
         const s = BillingSchedulePage._schedule;
         if (!s) return;
-        if (!confirm('Delete this billing schedule and its milestones?')) return;
+        if (!confirm('Delete this billing schedule, its milestones and its attachments?')) return;
         try {
             await API.del(`/billing-schedules/${s.id}`);
             toast('Billing schedule deleted', 'success');

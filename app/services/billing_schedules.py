@@ -23,7 +23,18 @@
 #   billed on pay applications. A job on a billing schedule keeps no
 #   schedule of values line, not even the ones a contingency or an approved
 #   change order writes; those come back when the billing schedule is
-#   deleted.
+#   deleted. A schedule made after a change order wrote its line takes that
+#   line away the same way.
+# - The job's approved owner change orders that move the contract are listed
+#   with the schedule, for reference: they are billed on their own invoices
+#   and stay outside its figures (PO value, invoiced, left to bill, paid and
+#   unpaid). The contract amount and the job's own figures move as on any
+#   job.
+# - A schedule is Complete once every milestone is on an invoice (read, never
+#   stored): voiding one of those invoices takes it out of Complete.
+# - A milestone is ready to invoice from the day its event was marked
+#   complete, or, with only a date, from that date. Milestones ready across
+#   every job are the dashboard's Ready to Invoice card.
 # ============================================================================
 
 from datetime import date
@@ -143,6 +154,26 @@ def milestone_status(m: BillingMilestone, today: Optional[date] = None) -> str:
         if m.due_date <= (today or date.today()):
             return "ready"
     return "pending"
+
+
+def ready_on(m: BillingMilestone, today: Optional[date] = None) -> Optional[date]:
+    """The day the milestone became ready to invoice: the day its event was
+    marked complete, or, with a date and no event, that date once it has
+    come. None while it waits."""
+    if m.completed_on is not None:
+        return m.completed_on
+    if not m.event and m.due_date is not None:
+        if m.due_date <= (today or date.today()):
+            return m.due_date
+    return None
+
+
+def schedule_status(milestones: list[dict]) -> str:
+    """complete once the schedule has milestones and every one is on an
+    invoice (invoiced or paid); open otherwise. Read, never stored."""
+    if milestones and all(m["status"] in ("invoiced", "paid") for m in milestones):
+        return "complete"
+    return "open"
 
 
 def _amount_for(total: Decimal, percent, amount) -> Decimal:
@@ -516,9 +547,90 @@ def refuse_invoice_edit(db: Session, invoice, data) -> None:
 # ── Output ─────────────────────────────────────────────────────────────────
 
 
+def approved_change_orders(db: Session, job: Optional[Job]) -> list[dict]:
+    """The job's approved owner change orders that move the contract, for
+    reference beside the schedule: number, title, description, the day it
+    was approved and its amount. They are billed on their own invoices, so
+    none of them is in the schedule's figures."""
+    if job is None:
+        return []
+    from app.models.change_orders import ChangeOrder
+    from app.services.change_orders import co_totals
+
+    cos = (
+        db.query(ChangeOrder)
+        .filter(
+            ChangeOrder.job_id == job.id,
+            ChangeOrder.kind == "owner",
+            ChangeOrder.status == "approved",
+            ChangeOrder.funding == "contract",
+        )
+        .all()
+    )
+    cos.sort(key=lambda c: (c.approved_on or c.date or date.min, c.id))
+    return [
+        {
+            "id": co.id,
+            "number": co.number,
+            "title": co.title,
+            "description": co.description,
+            "approved_on": co.approved_on,
+            "amount": float(co_totals(co, job)["sell_total"]),
+        }
+        for co in cos
+    ]
+
+
+def list_schedules(
+    db: Session, job_id: Optional[int] = None, status: Optional[str] = None
+) -> list[dict]:
+    """Billing schedules as the API lists them, newest first: one job's, or
+    every job's; `status` keeps the schedules with a milestone in that
+    status (ready is what can be invoiced now)."""
+    q = db.query(BillingSchedule)
+    if job_id is not None:
+        q = q.filter(BillingSchedule.job_id == job_id)
+    found = [schedule_out(db, s) for s in q.order_by(BillingSchedule.id.desc()).all()]
+    if status:
+        found = [
+            s for s in found if any(m["status"] == status for m in s["milestones"])
+        ]
+    return found
+
+
+def ready_to_invoice(db: Session) -> dict:
+    """Every milestone ready to invoice and not yet invoiced, on every job,
+    the longest waiting first: its customer, job, PO number, description,
+    amount and the day it became ready. Read through the list's own
+    status=ready filter."""
+    items = []
+    for s in list_schedules(db, status="ready"):
+        for m in s["milestones"]:
+            if m["status"] != "ready":
+                continue
+            items.append(
+                {
+                    "schedule_id": s["id"],
+                    "job_id": s["job_id"],
+                    "job": s["job_name"],
+                    "customer": s["customer_name"],
+                    "po_number": s["po_number"],
+                    "milestone_id": m["id"],
+                    "line_no": m["line_no"],
+                    "milestone": m["description"],
+                    "amount": m["amount"],
+                    "ready_on": m["ready_on"].isoformat() if m["ready_on"] else None,
+                }
+            )
+    items.sort(key=lambda r: (r["ready_on"] or "", r["schedule_id"], r["line_no"]))
+    total = sum((Decimal(str(r["amount"])) for r in items), _ZERO)
+    return {"count": len(items), "total": float(_q(total)), "items": items}
+
+
 def schedule_out(db: Session, s: BillingSchedule) -> dict:
     """The schedule as the API returns it: its milestones with their status
-    and invoice, and the running totals."""
+    and invoice, the running totals, whether it is complete, and the job's
+    approved change orders (outside the figures)."""
     today = date.today()
     total = _q(s.total_amount)
     scheduled = invoiced = ready = paid = unpaid = _ZERO
@@ -544,6 +656,7 @@ def schedule_out(db: Session, s: BillingSchedule) -> dict:
                 "event": m.event,
                 "due_date": m.due_date,
                 "completed_on": m.completed_on,
+                "ready_on": ready_on(m, today),
                 "is_taxable": bool(m.is_taxable),
                 "status": status,
                 "invoice_id": inv.id if inv is not None else None,
@@ -574,5 +687,7 @@ def schedule_out(db: Session, s: BillingSchedule) -> dict:
         "ready": float(ready),
         "paid": float(paid),
         "unpaid": float(unpaid),
+        "status": schedule_status(rows),
         "milestones": rows,
+        "change_orders": approved_change_orders(db, job),
     }

@@ -188,6 +188,8 @@ DOC_TYPES: dict[str, DocType] = {
         line_ids=True,
         field_words=(("total_amount", "PO value"), ("po_date", "PO date")),
         line_word="Milestone",
+        # the customer's PO, attached to the schedule
+        attachment_types=("billing_schedule",),
     ),
     "expense": DocType(
         "Expense",

@@ -186,6 +186,10 @@ const JobsPage = {
     // (replaced, as a change inside a view is).
     async renderDetail(id, query) {
         JobsPage._job = null;
+        // the address may name the tab (?tab=billing, the dashboard's Ready
+        // to Invoice card); otherwise the one this job was left on
+        const asked = query && query.tab;
+        if (asked && JobsPage.tabLabels()[asked]) JobsPage._tabByJob[String(id)] = asked;
         const remembered = JobsPage._tabByJob[String(id)];
         JobsPage._tab = remembered && JobsPage.tabLabels()[remembered] ? remembered : 'overview';
         JobsPage._tree = null;

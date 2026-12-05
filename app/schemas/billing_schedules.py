@@ -162,6 +162,9 @@ class MilestoneOut(BaseModel):
     event: Optional[str] = None
     due_date: Optional[dt_date] = None
     completed_on: Optional[dt_date] = None
+    # the day it became ready to invoice: the day its event was marked
+    # complete, or its date (no event) once that has come; None while waiting
+    ready_on: Optional[dt_date] = None
     # its invoice line is taxable (the amount is before tax)
     is_taxable: bool = False
     # pending | ready | invoiced | paid
@@ -171,6 +174,19 @@ class MilestoneOut(BaseModel):
     invoice_date: Optional[dt_date] = None
     invoice_total: Optional[float] = None
     invoice_balance_due: Optional[float] = None
+
+
+class ChangeOrderRef(BaseModel):
+    """An approved owner change order on the job, listed with the schedule
+    for reference. It is billed on its own invoices and is in none of the
+    schedule's figures."""
+
+    id: int
+    number: str
+    title: Optional[str] = None
+    description: Optional[str] = None
+    approved_on: Optional[dt_date] = None
+    amount: float
 
 
 class BillingScheduleOut(BaseModel):
@@ -195,4 +211,10 @@ class BillingScheduleOut(BaseModel):
     # On the milestones' invoices, sales tax included: received and still owed
     paid: float = 0
     unpaid: float = 0
+    # complete once every milestone is on an invoice (voiding one reopens
+    # it); open otherwise. Read, never stored.
+    status: str = "open"
     milestones: List[MilestoneOut] = []
+    # The job's approved owner change orders that move the contract: billed
+    # on their own invoices, outside every figure above
+    change_orders: List[ChangeOrderRef] = []

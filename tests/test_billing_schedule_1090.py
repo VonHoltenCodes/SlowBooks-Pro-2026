@@ -1307,7 +1307,8 @@ def test_the_script_is_loaded_and_its_writes_are_hidden_from_read_only():
     block = app[app.index("WRITE_ACTIONS:") : app.index("hideWriteControls(root)")]
     src = (JS / "billing_schedule.js").read_text(encoding="utf-8")
     called = set(re.findall(r'onclick="(BillingSchedulePage\.\w+)\(', src))
-    reads = {"BillingSchedulePage.refresh"}
+    # opening a change order is a read
+    reads = {"BillingSchedulePage.refresh", "BillingSchedulePage.openChangeOrder"}
     # every button that writes is named for the read-only pass, or sits
     # inside the form a read-only sign-in is never shown
     in_form = {"BillingSchedulePage.addRow", "BillingSchedulePage.recalc"}
@@ -1385,3 +1386,336 @@ def test_the_docs_state_the_api_tally_and_the_feature():
     ]
     assert section.rstrip().split("\n\n")[-1].startswith("**A billing schedule")
     assert "(#1090)" in section
+
+
+# ── approved change orders: listed, outside the figures (B2) ─────────
+
+
+BRACING = {
+    "description": "Added bracing",
+    "cost_type": "material",
+    "quantity": 1,
+    "unit_cost": 1000,
+    "markup_pct": 10,
+}
+
+
+def _contract_job(books, customer_id, name="Switchgear order"):
+    assert (
+        books.put("/api/settings", json={"company_type": "construction"}).status_code
+        == 200
+    )
+    job = _job(books, customer_id, name=name)
+    r = books.put(
+        f"/api/jobs/{job['id']}/contract",
+        json={"contract_type": "lump_sum", "contract_amount": 10000},
+    )
+    assert r.status_code == 200, r.text
+    return job
+
+
+def _approved_co(books, job_id, funding="contract", on="2026-03-01", **extra):
+    r = books.post(
+        "/api/change-orders",
+        json={
+            "job_id": job_id,
+            "kind": "owner",
+            "funding": funding,
+            "title": "Bracing",
+            "description": "Brace the north bay",
+            "lines": [BRACING],
+            **extra,
+        },
+    )
+    assert r.status_code == 201, r.text
+    co = r.json()
+    assert books.post(f"/api/change-orders/{co['id']}/submit").status_code == 200
+    r = books.post(f"/api/change-orders/{co['id']}/approve", json={"approved_on": on})
+    assert r.status_code == 200, r.text
+    return co
+
+
+FIGURES = ("total_amount", "scheduled", "invoiced", "unbilled", "ready", "paid")
+
+
+def test_an_approved_change_order_is_listed_and_outside_the_figures(
+    books, seed_customer
+):
+    job = _contract_job(books, seed_customer.id)
+    s = _schedule(books, job["id"])
+    made = _invoice(books, s, _by_no(s)[1])
+    before = books.get(f"/api/billing-schedules/{s['id']}").json()
+    assert before["change_orders"] == []
+    co = _approved_co(books, job["id"])
+    after = books.get(f"/api/billing-schedules/{s['id']}").json()
+    assert after["change_orders"] == [
+        {
+            "id": co["id"],
+            "number": co["number"],
+            "title": "Bracing",
+            "description": "Brace the north bay",
+            "approved_on": "2026-03-01",
+            "amount": 1100.0,
+        }
+    ]
+    # none of the schedule's figures moved, paid and unpaid included
+    for key in FIGURES + ("unpaid",):
+        assert after[key] == before[key], key
+    # the contract and the job's own figures move as on any job, and the
+    # schedule of values gets no line
+    contract = books.get(f"/api/jobs/{job['id']}/contract").json()
+    assert float(contract["contract"]["contract_amount"]) == 11100.0
+    assert contract["sov"] == []
+    # the milestone's invoice is untouched
+    inv = books.get(f"/api/invoices/{made['invoice_id']}").json()
+    assert float(inv["total"]) == made["total"]
+    # voided, it leaves the list
+    assert books.post(f"/api/change-orders/{co['id']}/void").status_code == 200
+    s = books.get(f"/api/billing-schedules/{s['id']}").json()
+    assert s["change_orders"] == []
+
+
+def test_a_contingency_draw_is_not_listed(books, seed_customer):
+    """A draw on the contingency moves no contract amount and is billed
+    nowhere of its own, so it is not one of the change orders listed."""
+    job = _contract_job(books, seed_customer.id)
+    r = books.put(
+        f"/api/jobs/{job['id']}/contract",
+        json={
+            "contract_type": "lump_sum",
+            "contract_amount": 10000,
+            "contingency_amount": 5000,
+        },
+    )
+    assert r.status_code == 200, r.text
+    s = _schedule(books, job["id"])
+    _approved_co(books, job["id"], funding="contingency")
+    s = books.get(f"/api/billing-schedules/{s['id']}").json()
+    assert s["change_orders"] == []
+
+
+def test_a_job_with_no_billing_schedule_still_gets_its_sov_line(books, seed_customer):
+    job = _contract_job(books, seed_customer.id)
+    co = _approved_co(books, job["id"])
+    lines = _sov(books, job["id"])
+    assert [(ln["kind"], float(ln["scheduled_value"])) for ln in lines] == [
+        ("change_order", 1100.0)
+    ]
+    assert lines[0]["description"].startswith(co["number"])
+
+
+def test_a_schedule_made_after_a_change_order_takes_its_line_and_lists_it(
+    books, seed_customer
+):
+    """The change order's schedule of values line is not the job having
+    chosen a schedule of values: the schedule is made, the line goes, and the
+    change order is listed with it like one approved after."""
+    job = _contract_job(books, seed_customer.id)
+    earlier = _approved_co(books, job["id"], on="2026-02-01")
+    assert len(_sov(books, job["id"])) == 1
+    s = _schedule(books, job["id"])
+    assert _sov(books, job["id"]) == []
+    later = _approved_co(books, job["id"], on="2026-03-01")
+    s = books.get(f"/api/billing-schedules/{s['id']}").json()
+    assert [c["number"] for c in s["change_orders"]] == [
+        earlier["number"],
+        later["number"],
+    ]
+    assert s["total_amount"] == 40000.0 and s["unbilled"] == 40000.0
+
+
+# ── the customer's PO, attached to the schedule (B5 i) ───────────────
+
+
+def _upload(client, schedule_id, name="PO-4410.pdf"):
+    import io
+
+    return client.post(
+        f"/api/attachments/billing_schedule/{schedule_id}",
+        files={"file": (name, io.BytesIO(b"%PDF-1.4\n"), "application/pdf")},
+    )
+
+
+def test_the_customers_po_is_attached_to_the_schedule(books, seed_customer, db_session):
+    from app.models.attachments import Attachment
+
+    job = _job(books, seed_customer.id)
+    s = _schedule(books, job["id"])
+    r = _upload(books, s["id"])
+    assert r.status_code == 201, r.text
+    att = r.json()
+    listed = books.get(f"/api/attachments/billing_schedule/{s['id']}").json()
+    assert [a["filename"] for a in listed] == ["PO-4410.pdf"]
+    got = books.get(f"/api/attachments/download/{att['id']}")
+    assert got.status_code == 200 and got.content == b"%PDF-1.4\n"
+    # a schedule that is not there takes no file
+    r = _upload(books, 987654)
+    assert r.status_code == 404 and r.json()["detail"] == "Billing schedule not found"
+    # the schedule's Activity has the file
+    events = books.get(f"/api/activity?type=billing_schedule&id={s['id']}").json()
+    assert any("PO-4410.pdf" in e["text"] for e in events["events"]), events
+    # deleted, the schedule takes its files with it
+    assert books.delete(f"/api/billing-schedules/{s['id']}").status_code == 200
+    assert (
+        db_session.query(Attachment)
+        .filter(Attachment.entity_type == "billing_schedule")
+        .count()
+        == 0
+    )
+
+
+def test_a_read_only_sign_in_reads_the_po_and_attaches_nothing(
+    books, seed_customer, db_session
+):
+    from app.models.users import User
+    from app.services import auth as auth_service
+
+    job = _job(books, seed_customer.id)
+    s = _schedule(books, job["id"])
+    att = _upload(books, s["id"]).json()
+    db_session.add(
+        User(
+            username="readonly-1090-po",
+            display_name="Read only",
+            password_hash=auth_service.hash_password(_PW0),
+            role="readonly",
+            is_active=True,
+        )
+    )
+    db_session.commit()
+    books.post("/api/auth/logout")
+    _sign_in(books, "readonly-1090-po", _PW0)
+    listed = books.get(f"/api/attachments/billing_schedule/{s['id']}")
+    assert listed.status_code == 200 and len(listed.json()) == 1
+    assert books.get(f"/api/attachments/download/{att['id']}").status_code == 200
+    assert _upload(books, s["id"]).status_code == 403
+    assert books.delete(f"/api/attachments/{att['id']}").status_code == 403
+
+
+# ── Ready to Invoice, across every job (B5 ii) ────────────────────────
+
+
+def _ready(client):
+    r = client.get("/api/dashboard/data?ids=ready_to_invoice")
+    assert r.status_code == 200, r.text
+    return r.json()["ready_to_invoice"]
+
+
+@pytest.mark.parametrize("company_type", ["business", "construction", "nonprofit"])
+def test_ready_to_invoice_is_a_card_on_every_company_type(
+    books, seed_customer, company_type
+):
+    from app.services.dashboard_widgets import DEFAULT_LAYOUT
+
+    r = books.put("/api/settings", json={"company_type": company_type})
+    assert r.status_code == 200, r.text
+    body = books.get("/api/dashboard/widgets").json()
+    assert "ready_to_invoice" in {w["id"] for w in body["widgets"]}
+    # offered, as every new card is; the standard overview is unchanged
+    assert "ready_to_invoice" not in body["default_order"]
+    assert "ready_to_invoice" not in DEFAULT_LAYOUT
+    assert _ready(books) == {"count": 0, "total": 0.0, "items": []}
+
+
+def test_ready_to_invoice_lists_every_ready_milestone_on_every_job(
+    books, seed_customer
+):
+    first = _job(books, seed_customer.id, name="Switchgear order")
+    second = _job(books, seed_customer.id, name="Pump skid")
+    a = _schedule(books, first["id"])
+    b = _schedule(
+        books,
+        second["id"],
+        milestones=[{"description": "Deposit", "amount": "500.00", "event": "Award"}],
+        po_number="PO-77",
+    )
+    b = _complete(books, b, _by_no(b)[1], on="2026-01-20")
+    a = _complete(books, a, _by_no(a)[2], on="2026-02-10")
+    ready = _ready(books)
+    customer = seed_customer.name
+    assert ready["count"] == 3 and ready["total"] == 20500.0
+    # the longest waiting first, with the day each became ready: a date
+    # milestone on its date, an event milestone on the day it was marked
+    assert [
+        (r["customer"], r["job"], r["po_number"], r["milestone"], r["amount"])
+        + (r["ready_on"],)
+        for r in ready["items"]
+    ] == [
+        (customer, "Switchgear order", "PO-4410", "25% upon order", 10000.0)
+        + ("2026-01-05",),
+        (customer, "Pump skid", "PO-77", "Deposit", 500.0, "2026-01-20"),
+        (customer, "Switchgear order", "PO-4410", "25% upon drawing approval")
+        + (10000.0, "2026-02-10"),
+    ]
+    assert {r["job_id"] for r in ready["items"]} == {first["id"], second["id"]}
+    # the API's own status=ready filter answers the same schedules
+    listed = books.get("/api/billing-schedules?status=ready").json()
+    assert {s["id"] for s in listed} == {a["id"], b["id"]}
+    # invoiced, a milestone leaves the list
+    _invoice(books, b, _by_no(b)[1])
+    ready = _ready(books)
+    assert [r["milestone"] for r in ready["items"]] == [
+        "25% upon order",
+        "25% upon drawing approval",
+    ]
+    m = _by_no(books.get(f"/api/billing-schedules/{a['id']}").json())
+    assert m[1]["ready_on"] == "2026-01-05" and m[3]["ready_on"] is None
+
+
+# ── Complete (B6) ──────────────────────────────────────────────────────
+
+
+def test_a_schedule_reads_complete_once_every_milestone_is_invoiced(
+    books, seed_customer
+):
+    job = _job(books, seed_customer.id)
+    s = _schedule(
+        books,
+        job["id"],
+        milestones=[ORDER, DRAWINGS],
+        total_amount="20000.00",
+    )
+    assert s["status"] == "open"
+    _invoice(books, s, _by_no(s)[1])
+    s = _complete(books, s, _by_no(s)[2])
+    assert s["status"] == "open"
+    last = _invoice(books, s, _by_no(s)[2])
+    s = last["schedule"]
+    assert s["status"] == "complete"
+    assert books.get(f"/api/billing-schedules/{s['id']}").json()["status"] == (
+        "complete"
+    )
+    # complete is not deletable while its invoices stand
+    assert books.delete(f"/api/billing-schedules/{s['id']}").status_code == 409
+    # a void takes it out of Complete
+    r = books.post(f"/api/invoices/{last['invoice_id']}/void")
+    assert r.status_code == 200, r.text
+    s = books.get(f"/api/billing-schedules/{s['id']}").json()
+    assert s["status"] == "open"
+    assert _by_no(s)[2]["status"] == "ready"
+
+
+def test_a_schedule_with_no_milestones_is_not_complete(books, seed_customer):
+    job = _job(books, seed_customer.id)
+    assert _schedule(books, job["id"], milestones=[])["status"] == "open"
+
+
+# ── the page's new parts ──────────────────────────────────────────────
+
+
+def test_the_page_lists_change_orders_attaches_the_po_and_says_complete():
+    src = (JS / "billing_schedule.js").read_text(encoding="utf-8")
+    assert (
+        "Approved change orders are billed on their own invoices. They are not "
+        "part of this schedule: not in the PO value, invoiced, left to bill, "
+        "paid or unpaid." in src
+    )
+    assert "InvoicesPage.attachmentsPanelHtml('billing_schedule', s.id)" in src
+    assert "InvoicesPage.loadAttachments('billing_schedule', s.id)" in src
+    assert "s.status === 'complete'" in src and ">Complete</span>" in src
+    assert "await JobsPage.coEdit(id);" in src
+    dash = (JS / "dashboard.js").read_text(encoding="utf-8")
+    assert "ready_to_invoice(d) {" in dash
+    assert 'href="#/jobs/${Number(r.job_id)}?tab=billing"' in dash
+    jobs = (JS / "jobs.js").read_text(encoding="utf-8")
+    assert "const asked = query && query.tab;" in jobs

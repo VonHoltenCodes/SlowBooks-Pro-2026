@@ -26,6 +26,7 @@ from app.schemas.billing_schedules import (
 )
 from app.schemas.common import choice_error
 from app.services import billing_schedules as svc
+from app.services import file_store
 
 router = APIRouter(prefix="/api/billing-schedules", tags=["billing-schedules"])
 
@@ -59,19 +60,19 @@ def list_billing_schedules(
     """Billing schedules, each with its milestones and running totals: one
     job's (`job_id`), or every job's. `status` keeps the schedules that have
     a milestone in that status (pending, ready, invoiced, paid): `ready` is
-    what can be invoiced now."""
+    what can be invoiced now. Each schedule's own `status` is `complete`
+    once every milestone is on an invoice, `open` otherwise, and
+    `change_orders` lists the job's approved owner change orders, billed on
+    their own invoices and outside the schedule's figures."""
     if status and status not in MILESTONE_STATUSES:
         raise HTTPException(
             status_code=422,
             detail=str(choice_error("Status", STATUS_LABELS, "status")),
         )
-    q = db.query(BillingSchedule)
-    if job_id is not None:
-        q = q.filter(BillingSchedule.job_id == job_id)
-    found = [_out(db, s) for s in q.order_by(BillingSchedule.id.desc()).all()]
-    if status:
-        found = [s for s in found if any(m.status == status for m in s.milestones)]
-    return found
+    return [
+        BillingScheduleOut.model_validate(s)
+        for s in svc.list_schedules(db, job_id, status)
+    ]
 
 
 @router.get("/{schedule_id}", response_model=BillingScheduleOut)
@@ -141,11 +142,14 @@ def update_billing_schedule(
 
 @router.delete("/{schedule_id}")
 def delete_billing_schedule(schedule_id: int, db: Session = Depends(get_db)):
-    """Delete the schedule and its milestones. Refused while a milestone is
-    on an invoice: void the invoice first."""
+    """Delete the schedule, its milestones and the files attached to it
+    (the customer's PO). Refused while a milestone is on an invoice: void
+    the invoice first."""
     s = _get(db, schedule_id)
     svc.refuse_delete(s)
     job = s.job
+    # its files go with it, so a reused id never shows another schedule's PO
+    file_store.delete_record_attachments(db, "billing_schedule", s.id)
     db.delete(s)
     db.flush()
     svc.hand_back_billing(db, job)
