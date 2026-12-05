@@ -9,6 +9,8 @@ No test reaches WeasyPrint or SMTP: the PDFs and send_email are replaced
 where each sender imports them.
 """
 
+import shutil
+import subprocess
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -182,6 +184,37 @@ def test_receiving_a_document_needs_an_email(client):
     assert r.status_code == 422
 
 
+def test_a_customers_contact_has_an_address_the_sender_keeps_whole(client, db_session):
+    """The sender splits a copy list at commas and drops what is not a
+    plain address, so a contact's email is one address it keeps as typed."""
+    cust = _customer(client)
+    url = f"/api/customers/{cust['id']}/contacts"
+    for bad in (
+        "pat,buyer@harbor.test",
+        "pat;buyer@harbor.test",
+        "<pat@harbor.test>",
+        "jos\u00e9@harbor.test",
+    ):
+        r = client.post(
+            url, json={"first_name": "Pat", "email": bad, "receives_statements": True}
+        )
+        assert r.status_code == 422, bad
+        assert "not an email address a document can be sent to" in r.text, bad
+        # with no box checked too: a box can be checked later
+        r = client.post(url, json={"first_name": "Pat", "email": bad})
+        assert r.status_code == 422, bad
+    assert client.get(url).json() == []
+    made = _contact(client, cust, email="pat.buyer+ap@harbor.test")
+    r = client.put(f"{url}/{made['id']}", json={"email": "pat,buyer@harbor.test"})
+    assert r.status_code == 422
+    r = client.put(f"{url}/{made['id']}", json={"receives_statements": True})
+    assert r.status_code == 200, r.text
+    assert send_addresses(db_session, _row(db_session, cust["id"]), "statement") == (
+        "office@harbor.test",
+        ["pat.buyer+ap@harbor.test"],
+    )
+
+
 def test_one_primary_contact_and_it_is_listed_first(client):
     cust = _customer(client)
     first = _contact(client, cust, first_name="Avery", is_primary=True)
@@ -280,11 +313,16 @@ def test_the_customer_and_vendor_lists_find_a_contact(client):
     vend = _vendor(client)
     _vendor(client, "Stone Yard")
     _contact(client, vend, "vendors", first_name="Lee", email="lee@ridge.test")
-    for term in ("quill", "Controller", "Avery"):
-        got = client.get(f"/api/customers?search={term}").json()
+    # the full name too, as the page shows it and its search box matches it
+    for term in ("quill", "Controller", "Avery", "Avery Quill", "ery qui"):
+        got = client.get("/api/customers", params={"search": term}).json()
         assert [c["name"] for c in got] == ["Harbor Supply"], term
+    assert client.get("/api/customers", params={"search": "Quill Avery"}).json() == []
     assert client.get("/api/customers?search=nobody-here").json() == []
     got = client.get("/api/vendors?search=lee@ridge").json()
+    assert [v["name"] for v in got] == ["Ridge Lumber"]
+    _contact(client, vend, "vendors", first_name="Sam", last_name="Mill")
+    got = client.get("/api/vendors", params={"search": "sam mill"}).json()
     assert [v["name"] for v in got] == ["Ridge Lumber"]
     # a vendor's contact never finds a customer
     assert client.get("/api/customers?search=lee@ridge").json() == []
@@ -813,6 +851,31 @@ def test_the_panel_is_loaded_before_the_pages_that_use_it():
     )
     for page in ("customers.js", "vendors.js"):
         assert "ContactsPanel.searchText(" in _src(page), page
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_saved_contact_goes_back_to_the_vendors_page_as_to_the_customers():
+    """vendors.js declares VendorsPage with a top-level const and sets no
+    window.VendorsPage, so the panel reached through window found no page:
+    a vendor's contact was saved and its form stayed up. Save, Make
+    inactive and Cancel each redraw the page the contact belongs to."""
+    out = subprocess.run(
+        ["node", str(ROOT / "tests" / "js" / "contacts_back_probe.js")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    assert (
+        "writes: POST /customers/4/contacts | PUT /customers/4/contacts/2 | "
+        "POST /vendors/7/contacts | PUT /vendors/7/contacts/2"
+    ) in out.stdout
+    assert (
+        "back to: customers 4 | customers 4 | customers 4 | "
+        "vendors 7 | vendors 7 | vendors 7"
+    ) in out.stdout
 
 
 def test_the_send_windows_start_from_the_contacts():

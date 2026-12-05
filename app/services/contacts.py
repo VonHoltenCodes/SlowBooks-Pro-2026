@@ -50,13 +50,20 @@ def contacts_of(db: Session, owner_column, owner_ids) -> dict[int, list[Contact]
 def contact_matches(db: Session, owner_column, like: str):
     """The ids of the owners with a contact whose name, title or email
     matches, for a list's search (``like`` is the %pattern%)."""
-    from sqlalchemy import or_
+    from sqlalchemy import func, or_
 
+    # the name as it is shown, so "Pat Buyer" finds the contact too
+    full_name = (
+        func.coalesce(Contact.first_name, "")
+        + " "
+        + func.coalesce(Contact.last_name, "")
+    )
     return (
         db.query(owner_column)
         .filter(
             owner_column.isnot(None),
             or_(
+                full_name.ilike(like),
                 Contact.first_name.ilike(like),
                 Contact.last_name.ilike(like),
                 Contact.title.ilike(like),
@@ -83,6 +90,23 @@ def _refuse(sentence: str):
     raise HTTPException(status_code=422, detail=sentence)
 
 
+def _check_sendable(address: str):
+    """A customer's contact is copied on emails, so its address is one the
+    sender keeps whole: a single plain address. The sender splits a list
+    at each comma or semicolon and drops what is not an address, so
+    "pat,buyer@harbor.test" would be copied as "buyer@harbor.test", an
+    address nobody entered."""
+    from app.services.email_service import MAX_ADDRESS_LENGTH, parse_addresses
+
+    kept, rejected = parse_addresses(address)
+    if kept != [address] or rejected or len(address) > MAX_ADDRESS_LENGTH:
+        _refuse(
+            "That is not an email address a document can be sent to. Enter "
+            "one address, such as name@example.com, with no commas, spaces "
+            "or accented letters."
+        )
+
+
 def apply_contact(db: Session, contact: Contact, values: dict) -> Contact:
     """Put ``values`` on the contact and check what it then is. The caller
     adds a new contact to the session and commits.
@@ -95,6 +119,8 @@ def apply_contact(db: Session, contact: Contact, values: dict) -> Contact:
         setattr(contact, key, value)
     if not (contact.first_name or contact.last_name or contact.title):
         _refuse("A contact needs a first name, a last name or a title.")
+    if contact.customer_id is not None and values.get("email"):
+        _check_sendable(contact.email)
     if contact.is_active is False:
         contact.is_primary = False
     if any(getattr(contact, flag) for flag in RECEIVES) and not contact.email:

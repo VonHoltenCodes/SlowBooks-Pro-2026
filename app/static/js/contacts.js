@@ -15,8 +15,10 @@ const ContactsPanel = {
         ['receives_reminders', 'Reminders and collection letters'],
     ],
 
+    // The pages by their own names, never through window: a page declared
+    // with a top-level const is no property of window (vendors.js sets none).
     _page(kind) {
-        return kind === 'vendors' ? window.VendorsPage : window.CustomersPage;
+        return kind === 'vendors' ? VendorsPage : CustomersPage;
     },
 
     // What a list's search box matches of a row's contacts: each one's
