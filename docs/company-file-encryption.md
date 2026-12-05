@@ -118,6 +118,12 @@ backups needs nothing more. Restoring a backup made under **another
 key** (another recovery key, or another install's secret) asks for the
 recovery key it was made under; the backup file itself is never changed.
 
+On another computer, **Open a backup…** on the first screen asks for the
+recovery key of an encrypted backup and adds the company still encrypted
+under that key, with no plain copy written anywhere. The first time each
+administrator signs in there, their sign-in is added to the new keyring,
+so the picker unlocks it with their password from then on.
+
 ## Turning it off
 
 **Turn off…** (an administrator, the company's name typed, and their own

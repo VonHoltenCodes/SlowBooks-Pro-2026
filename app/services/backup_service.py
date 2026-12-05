@@ -494,21 +494,57 @@ def backup_path(filename: str) -> Path | None:
     return Path(candidate)
 
 
-def read_backup_facts(filename: str) -> dict:
+def _key_in_hand(path: Path, recovery_key: str | None = None) -> bytes | None:
+    """A key that opens an encrypted backup: this company's, or the one the
+    recovery key given derives; None when neither does."""
+    key = company_file.resolve_key()
+    if key is not None:
+        try:
+            company_file.verify_key(path, key)
+            return key
+        except company_file.CompanyFileLocked:
+            key = None
+    if (recovery_key or "").strip():
+        from app.services import company_keyring
+
+        try:
+            return company_keyring.unlock_with_recovery(path, recovery_key)
+        except company_file.CompanyFileLocked:
+            return None
+    return None
+
+
+def read_backup_facts(filename: str, recovery_key: str | None = None) -> dict:
     """What a SQLite backup says about itself: {"company_name", "revision"}
     (either may be None). Opened read-only and immutable, so reading never
-    changes the file. Empty for a Postgres dump or anything unreadable."""
+    changes the file. Empty for a Postgres dump or anything unreadable. An
+    encrypted backup is read with this company's key, or with the recovery
+    key given (a backup made on another computer, #1312)."""
     path = backup_path(filename)
     if path is None or path.suffix != ".db" or not path.exists():
         return {}
     facts = {"company_name": None, "revision": None}
     key = None
     if company_file.is_encrypted_file(path):
-        key = company_file.resolve_key()
+        key = _key_in_hand(path, recovery_key)
         if key is None:
             return {}  # an encrypted backup with no key in hand: unreadable here
     try:
         with closing(company_file.connect_raw(path, key, readonly=True)) as conn:
+            try:
+                conn.execute("PRAGMA trusted_schema = OFF")
+            except company_file.errors():
+                pass  # an older SQLite: it has no such setting
+            # read only from tables: a view in a file that is not a company
+            # file could run for as long as it likes
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+            if not {"settings", "alembic_version"} <= tables:
+                return {}
             for fact, sql in (
                 (
                     "company_name",
@@ -614,14 +650,17 @@ def list_company_backups(db: Session) -> list[dict]:
     return listed
 
 
-def other_company(db: Session, filename: str) -> dict | None:
+def other_company(
+    db: Session, filename: str, recovery_key: str | None = None
+) -> dict | None:
     """None when the backup is this company's (or nothing says otherwise);
     else {"backup_company", "current_company"} naming both. A backup named
     for another company, or carrying another company name in its settings,
-    belongs to that company."""
+    belongs to that company. An encrypted backup made under another key is
+    read with the recovery key given, if any."""
     current = current_company_name(db)
     parsed = parse_backup_name(filename)
-    stored = read_backup_facts(filename).get("company_name")
+    stored = read_backup_facts(filename, recovery_key).get("company_name")
     if stored and not _same_name(stored, current):
         return {"backup_company": stored, "current_company": current}
     if parsed and parsed["slug"] not in (company_slug(), LEGACY_SLUG):
@@ -639,11 +678,19 @@ def _migration_script():
     return cfg, ScriptDirectory.from_config(cfg)
 
 
-def backup_revision_problem(filename: str) -> str | None:
+NEWER_BACKUP_MESSAGE = (
+    "This backup was made by a newer version of SlowBooks Pro than this "
+    "one, which cannot open it. Update SlowBooks Pro, then restore it."
+)
+
+
+def backup_revision_problem(
+    filename: str, recovery_key: str | None = None
+) -> str | None:
     """A sentence when this build cannot open the backup's books: a copy
     made by a newer SlowBooks Pro, whose schema this one does not know.
     Restoring it would leave a company file the app refuses to open."""
-    revision = read_backup_facts(filename).get("revision")
+    revision = read_backup_facts(filename, recovery_key).get("revision")
     if not revision:
         return None
     try:
@@ -654,10 +701,40 @@ def backup_revision_problem(filename: str) -> str | None:
         return None
     if revision in known:
         return None
-    return (
-        "This backup was made by a newer version of SlowBooks Pro than this "
-        "one, which cannot open it. Update SlowBooks Pro, then restore it."
-    )
+    return NEWER_BACKUP_MESSAGE
+
+
+def backup_file_problem(filename: str, recovery_key: str | None = None) -> dict | None:
+    """Every check a chosen file gets (#1312), on a SQLite backup about to be
+    restored: the tables a company file has, no triggers, a quick integrity
+    check, a migration revision this version opens when it has one. None
+    when it passes, for a Postgres dump, and for an encrypted backup no key
+    in hand opens (the key check answers that one, and this runs again once
+    the recovery key is given); else {"status", "code", "message"}. Read-only, as the
+    backup lies, before anything else reads it."""
+    from app.services import backup_files
+
+    path = backup_path(filename)
+    if path is None or path.suffix != ".db" or not path.exists():
+        return None
+    key = None
+    if company_file.is_encrypted_file(path):
+        key = _key_in_hand(path, recovery_key)
+        if key is None:
+            return None
+    try:
+        facts = backup_files.inspect(path, key, with_revision=False)
+        problem = (
+            backup_files.version_problem(facts["revisions"])
+            if facts["revisions"]
+            else None
+        )
+    except backup_files.BackupFileRefused as exc:
+        problem = exc
+    if problem is None:
+        return None
+    status = 409 if problem.code in ("newer_version", "before_floor") else 400
+    return {"status": status, "code": problem.code, "message": str(problem)}
 
 
 def _postgres_dump_revisions(path: Path) -> list[str] | None:

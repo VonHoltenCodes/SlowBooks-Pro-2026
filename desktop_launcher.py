@@ -873,6 +873,20 @@ PICKER_HTML = """<!DOCTYPE html>
                   border-radius: 6px; background: #2f6fed; color: #fff;
                   font-size: 14px; font-weight: 600; cursor: pointer; }
   .newco button:disabled { background: #a9bce0; cursor: default; }
+  .newco button.alt { background: #e8ecf1; color: #1a2b3c; }
+  .newco button.alt:disabled { background: #eef1f4; color: #99a; }
+  .newco .hint { font-size: 12px; color: #667; margin: 6px 0 0; line-height: 1.4; }
+  #backupkey { margin-top: 16px; background: #fff; border: 1px solid #d8dee4; border-radius: 8px; padding: 16px; }
+  #backupkey h2 { font-size: 15px; margin: 0 0 4px; color: #1a2b3c; }
+  #backupkey p { font-size: 12px; color: #556; margin: 0 0 10px; line-height: 1.5; }
+  #backupkey label { display: block; font-size: 12px; color: #334; margin: 8px 0 3px; }
+  #backupkey input { width: 100%; box-sizing: border-box; padding: 8px 10px;
+                     border: 1px solid #c6ccd4; border-radius: 6px; font-size: 14px; }
+  #backupkey .row { display: flex; gap: 8px; margin-top: 12px; }
+  #backupkey button { flex: 1; padding: 9px; border: 0; border-radius: 6px; background: #2f6fed;
+                      color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+  #backupkey button.alt { background: #e8ecf1; color: #1a2b3c; }
+  #backupkey button:disabled { background: #a9bce0; cursor: default; }
   #status { margin-top: 16px; font-size: 13px; color: #556; min-height: 18px; }
   #status.error { color: #c0392b; }
   .empty { color: #778; font-size: 13px; margin-bottom: 8px; }
@@ -896,11 +910,23 @@ PICKER_HTML = """<!DOCTYPE html>
 <body>
 <div class="wrap">
   <h1>SlowBooks Pro 2026</h1>
-  <div class="sub">Choose a company to open, or create a new one.</div>
+  <div class="sub">Choose a company to open, create a new one, or open a backup.</div>
   <div id="list"></div>
   <div class="newco">
     <input id="newname" placeholder="New company name (e.g. Acme Consulting)">
     <button id="createbtn" onclick="createCompany()">+ Create New Company</button>
+    <button id="backupbtn" class="alt" onclick="openBackup('')">Open a backup…</button>
+    <p class="hint">A backup made on another computer, or sent to you: it is added to the list as a company of its own.</p>
+  </div>
+  <div id="backupkey" hidden>
+    <h2>Open an encrypted backup</h2>
+    <p>An encrypted backup opens with the recovery key it was made under, and the company stays encrypted under that key.</p>
+    <label for="backupkey-key">Recovery key</label>
+    <input id="backupkey-key" autocomplete="off" placeholder="ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567" spellcheck="false">
+    <div class="row">
+      <button id="backupkey-btn" onclick="openBackup(document.getElementById('backupkey-key').value)">Open the backup</button>
+      <button class="alt" onclick="hideBackupKey()">Cancel</button>
+    </div>
   </div>
   <div id="unlock" hidden>
     <h2 id="unlock-title">Unlock the company file</h2>
@@ -1003,15 +1029,19 @@ function watchStartup() {
 }
 function setBusy(busy) {
   document.getElementById('createbtn').disabled = busy;
+  document.getElementById('backupbtn').disabled = busy;
+  document.getElementById('backupkey-btn').disabled = busy;
   document.querySelectorAll('.company').forEach(function (el) {
     el.style.pointerEvents = busy ? 'none' : 'auto';
     el.style.opacity = busy ? '0.6' : '1';
   });
 }
+// Text for the page, in an element or inside a quoted attribute: a company
+// name can come from a backup file, so quotes are escaped too.
 function esc(s) {
-  const d = document.createElement('div');
-  d.textContent = s == null ? '' : String(s);
-  return d.innerHTML;
+  return (s == null ? '' : String(s))
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 async function refresh() {
   const info = await window.pywebview.api.list_companies();
@@ -1097,6 +1127,47 @@ async function openCompany(file, name) {
     setBusy(false);
   }
 }
+// Open a backup (#1312): the system's Open dialog picks the file, the
+// launcher checks it and adds it to the list as a company of its own, then
+// opens it at its sign-in screen. An encrypted backup asks for its recovery
+// key here and is sent again with it; the file chosen is kept by the
+// launcher, so the dialog is not shown twice.
+function hideBackupKey() {
+  document.getElementById('backupkey').hidden = true;
+  document.getElementById('backupkey-key').value = '';
+}
+async function openBackup(recovery) {
+  recovery = (recovery || '').trim();
+  hideUnlock();
+  setBusy(true);
+  setStatus(recovery ? 'Opening the backup…' : 'Choose the backup file…');
+  const stopWatch = watchStartup();
+  let result;
+  try {
+    result = await window.pywebview.api.open_backup(recovery);
+  } catch (e) {
+    result = { success: false, error: 'Could not open the backup.' };
+  }
+  stopWatch();
+  if (result && result.success) {
+    window.location.href = result.url;
+    return;
+  }
+  setBusy(false);
+  if (result && result.cancelled) { setStatus(''); return; }
+  if (result && result.needs_key) {
+    document.getElementById('backupkey').hidden = false;
+    document.getElementById('backupkey-key').focus();
+    setStatus(result.error, Boolean(recovery));
+    return;
+  }
+  hideBackupKey();
+  setStatus((result && result.error) || 'Could not open the backup.', true);
+  if (result && result.added) await refresh();
+}
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && e.target && e.target.id === 'backupkey-key') openBackup(e.target.value);
+});
 async function createCompany() {
   const name = document.getElementById('newname').value.trim();
   if (!name) { setStatus('Enter a company name first.', true); return; }
@@ -1589,6 +1660,9 @@ class PickerApi:
         self._window_secret = secrets.token_urlsafe(32)
         # the recovery key the open company was unlocked with, if it was
         self._recovery_key = ""
+        # the backup file chosen on the first screen, kept while its
+        # recovery key is asked for (#1312); never a path the page sends
+        self._backup_choice: str | None = None
 
     def _prepare_server(self, recovery_key: str = "") -> None:
         """What the next server child is told about the window (#719)."""
@@ -2096,6 +2170,97 @@ class PickerApi:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
         return {"success": True, "url": f"http://127.0.0.1:{self._port}"}
+
+    def _choose_backup_file(self) -> str | None:
+        """The system's Open dialog, for a backup file; None when it is
+        dismissed."""
+        import webview
+
+        window = self._window
+        if window is None:
+            return None
+        start = Path.home() / "Downloads"
+        chosen = window.create_file_dialog(
+            webview.OPEN_DIALOG,
+            directory=str(start if start.is_dir() else Path.home()),
+            allow_multiple=False,
+            file_types=("SlowBooks Pro backup (*.db)", "All files (*.*)"),
+        )
+        if not chosen:
+            return None
+        return str(chosen[0] if isinstance(chosen, (list, tuple)) else chosen)
+
+    def open_backup(self, recovery_key: str = "") -> dict:
+        """Open a backup (#1312): the person picks a backup file, it is
+        added to the company list as a company of its own, and opened at its
+        sign-in screen.
+
+        Called with no recovery key, it shows the Open dialog. An encrypted
+        backup answers {"needs_key": True}; the page asks for the recovery
+        key and calls again with it, for the same file. Returns {"success":
+        True, "url"} to navigate to, {"cancelled": True}, or {"success":
+        False, "error"} with nothing added.
+
+        Only from the first screen: while a company is open (this bridge is
+        the app window's too) it is refused before anything is asked or
+        added, so the open company's server and key are never replaced."""
+        if self._server is not None and self._server.poll() is None:
+            self._backup_choice = None
+            return {
+                "success": False,
+                "error": (
+                    "Open a backup from the company list: go back to it "
+                    "first. Nothing was changed."
+                ),
+            }
+        if not (recovery_key or "").strip() or self._backup_choice is None:
+            try:
+                chosen = self._choose_backup_file()
+            except Exception as exc:
+                return {"success": False, "error": str(exc)}
+            if chosen is None:
+                self._backup_choice = None
+                return {"success": False, "cancelled": True}
+            self._backup_choice = chosen
+        return self._open_backup_path(self._backup_choice, recovery_key)
+
+    def _open_backup_path(self, path: str, recovery_key: str = "") -> dict:
+        from app.services import backup_files
+
+        out = backup_files.add_company_from_backup(path, recovery_key)
+        if not out.get("success"):
+            asks = out.get("code") in ("needs_key", "wrong_recovery_key")
+            if not asks:
+                self._backup_choice = None
+            return {
+                "success": False,
+                "error": out.get("error") or "Could not open the backup.",
+                "code": out.get("code"),
+                "needs_key": asks,
+            }
+        self._backup_choice = None
+        self._prepare_server(out.get("recovery_key") or "")
+        try:
+            self._server = launch_company(
+                out["file"],
+                self._port,
+                output=self._log_fh,
+                key=out.get("key"),
+                on_progress=self._set_startup_status,
+            )
+        except Exception as exc:
+            return {
+                "success": False,
+                "added": True,
+                "error": f"{out['name']} was added to the list, but could not be "
+                f"opened: {exc}",
+            }
+        return {
+            "success": True,
+            "url": f"http://127.0.0.1:{self._port}",
+            "name": out["name"],
+            "file": out["file"],
+        }
 
     def reset_admins(self) -> dict:
         """The administrators whose password the window may set (W-125),

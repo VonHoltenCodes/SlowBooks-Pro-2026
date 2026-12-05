@@ -544,8 +544,8 @@ def test_the_restore_route_asks_for_the_recovery_key(client, db_session, monkeyp
         lambda name, key=None: {"code": "other_key", "message": bs.OTHER_KEY_MESSAGE},
     )
     monkeypatch.setattr(bs, "backup_path", lambda name: Path(__file__))  # exists
-    monkeypatch.setattr(bs, "other_company", lambda db, name: None)
-    monkeypatch.setattr(bs, "backup_revision_problem", lambda name: None)
+    monkeypatch.setattr(bs, "other_company", lambda db, name, key=None: None)
+    monkeypatch.setattr(bs, "backup_revision_problem", lambda name, key=None: None)
     r = client.post("/api/backups/restore", json={"filename": "x.db"})
     assert r.status_code == 409 and r.json()["detail"]["code"] == "other_key"
 
