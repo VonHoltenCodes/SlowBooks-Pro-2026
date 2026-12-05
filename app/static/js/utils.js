@@ -882,11 +882,27 @@ const SaveKeys = {
         form.requestSubmit(button);
         return true;
     },
+    // A form that keeps its own keys (Quick Entry, sign-in) still walks its
+    // fields when the Enter preference is on, as it did before these keys:
+    // Enter moves on, and from the last field, a select, it sends the form
+    // (a select's Enter never sends one by itself).
+    ownKeys(e) {
+        if (!DataEntryPrefs.enter_moves) return;
+        const el = e.target;
+        const form = el && el.form;
+        if (!form || !form.matches || !form.matches(SaveKeys.EXEMPT)) return;
+        if (enterMovesOn(e, form)) return;
+        if (el.tagName === 'SELECT' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+            && form.querySelector('button[type="submit"], input[type="submit"], button:not([type])')) {
+            e.preventDefault();
+            form.requestSubmit();
+        }
+    },
     handle(e) {
         if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing) return;
         const el = e.target;
         const form = SaveKeys.formOf(el);
-        if (!form) return;
+        if (!form) { SaveKeys.ownKeys(e); return; }
         if (SaveKeys.isSaveKey(e)) {
             e.preventDefault();
             // a key held down is one save, not one for every repeat
