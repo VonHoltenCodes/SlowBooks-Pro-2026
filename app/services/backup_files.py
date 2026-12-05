@@ -376,6 +376,13 @@ def _free_name(stored: str, manifest: dict, folder: Path) -> tuple[str, str]:
         n += 1
 
 
+def _needs_migrating(revisions: list[str]) -> bool:
+    """Whether a file at these revisions has migrations still to run here."""
+    from app.services.backup_service import _migration_script
+
+    return set(revisions) != set(_migration_script()[1].get_heads())
+
+
 def _bring_up_to_date(path: Path, key: bytes | None) -> None:
     """Migrate a company file to this version, as opening it does."""
     from alembic import command
@@ -429,7 +436,8 @@ def add_company_from_backup(
     and no decrypted copy is written anywhere. A keyring with no sign-ins in
     it goes beside it; each administrator's sign-in is added the first time
     they sign in. ``on_progress(text)`` is told when the migrations that
-    bring it up to this version start, for the first screen's status line.
+    bring it up to this version start, for the first screen's status line;
+    a backup already at this version runs none and is told nothing.
 
     The recovery key's date is not in the backup (it was in the keyring
     beside the original), so the new keyring records none and says the key
@@ -460,7 +468,7 @@ def add_company_from_backup(
         else:
             raise BackupFileRefused(UNREADABLE_MESSAGE, "unreadable")
         os.replace(staged, final)
-        if on_progress is not None:
+        if on_progress is not None and _needs_migrating(facts["revisions"]):
             try:
                 on_progress("Bringing the backup up to this version")
             except Exception:

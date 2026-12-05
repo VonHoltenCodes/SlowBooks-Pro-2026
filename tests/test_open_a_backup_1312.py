@@ -329,6 +329,7 @@ def test_an_encrypted_backup_asks_for_its_recovery_key(data):
 
 def test_a_cancelled_dialog_changes_nothing(data):
     api = _picker(None)
+    api._startup_status = "a line left from an earlier open"
     out = api.open_backup("")
     assert out == {"success": False, "cancelled": True}
     assert _listed() == []
@@ -399,9 +400,28 @@ def test_the_status_line_follows_the_open_once_the_file_is_chosen(data):
     assert "!stopped" in watch and "stopped = true" in watch
 
 
+def test_a_backup_at_this_version_skips_the_migration_line(data):
+    """A backup that needs no migrations never says it is being brought up
+    to this version."""
+    src = _company_file(data.outside / "good.db", "Harbor Light Bakery")
+    api = _picker(src)
+    seen = []
+    set_status = api._set_startup_status
+
+    def _record(text):
+        seen.append(text)
+        set_status(text)
+
+    api._set_startup_status = _record
+    out = api.open_backup("")
+    assert out["success"] is True, out
+    assert seen == ["", "Opening the backup", "Starting Harbor Light Bakery"]
+
+
 def test_a_refused_backup_leaves_no_start_up_line(data):
     api = _picker(data.outside / "missing.db")
     (data.outside / "missing.db").write_bytes(b"not a company file at all")
+    api._startup_status = "a line left from an earlier open"
     out = api.open_backup("")
     assert out["success"] is False
     assert api.startup_status() == {"text": ""}
