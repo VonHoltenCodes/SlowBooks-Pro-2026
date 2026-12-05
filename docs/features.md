@@ -1076,7 +1076,10 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
   date, or on an event with its expected date. Each milestone has a
   Taxable box, off unless ticked: its amount is before tax, so its invoice
   line is taxed only when the box is ticked, and a taxable milestone's
-  invoice then adds sales tax on top of the amount. A milestone that is ready is
+  invoice then adds sales tax on top of the amount (none for a tax-exempt
+  customer or job, whose line is left untaxed with the box still ticked on
+  the schedule; the Invoice button's question says "plus any sales tax").
+  A milestone that is ready is
   invoiced on its own with one button, and only once; voiding its invoice
   makes it ready again. Its invoice keeps its lines, customer and job, the
   line's taxable state following the milestone. The

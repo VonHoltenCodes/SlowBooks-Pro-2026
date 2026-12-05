@@ -1010,6 +1010,53 @@ def test_a_milestone_is_not_taxable_unless_its_box_is_ticked(books, seed_custome
     assert s["unpaid"] == 2500.0 + 2700.0
 
 
+_EXEMPT_JOB = {
+    "is_taxable": False,
+    "exempt_certificate_number": "EX-4410",
+    "exempt_certificate_state": "IL",
+    "exempt_certificate_kind": "public_entity",
+}
+
+
+@pytest.mark.parametrize("exempt", ["customer", "job"])
+def test_a_ticked_milestone_adds_no_tax_for_an_exempt_customer_or_job(
+    books, seed_customer, exempt
+):
+    _taxed_books(books)
+    if exempt == "customer":
+        r = books.post(
+            "/api/customers", json={"name": "Exempt Buyer", "is_taxable": False}
+        )
+        assert r.status_code == 201, r.text
+        job = _job(books, r.json()["id"])
+    else:
+        job = _job(books, seed_customer.id, **_EXEMPT_JOB)
+    s = _schedule(
+        books,
+        job["id"],
+        milestones=[{**QUARTER, "is_taxable": True}],
+        total_amount="10000.00",
+    )
+    made = _invoice(books, s, _by_no(s)[1])
+    inv = books.get(f"/api/invoices/{made['invoice_id']}").json()
+    # the box stays ticked on the schedule; the exempt sale is charged no tax
+    assert made["schedule"]["milestones"][0]["is_taxable"] is True
+    assert inv["lines"][0]["is_taxable"] is False
+    assert float(inv["tax_amount"]) == 0 and float(inv["total"]) == 2500.0
+    # the form sends the lines as stored: that is no change to the invoice
+    line = {
+        k: inv["lines"][0][k]
+        for k in ("item_id", "description", "quantity", "rate", "job_id")
+    }
+    for body in ({**line, "is_taxable": False}, line):
+        r = books.put(
+            f"/api/invoices/{inv['id']}", json={"lines": [body], "notes": "Thanks"}
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["lines"][0]["is_taxable"] is False
+        assert float(r.json()["tax_amount"]) == 0
+
+
 def test_the_box_is_kept_when_left_out_and_locked_once_invoiced(books, seed_customer):
     _taxed_books(books)
     job = _job(books, seed_customer.id)
@@ -1269,6 +1316,8 @@ def test_the_script_is_loaded_and_its_writes_are_hidden_from_read_only():
     assert '<form id="bs-form" data-write' in src
     # our own words, on the tab and in its dialogs
     assert "Billing schedule" in src and "milestone" in src
+    # a taxable milestone's question allows for an exempt customer or job
+    assert "m.is_taxable ? ' plus any sales tax' : ''" in src
 
 
 @requires_node

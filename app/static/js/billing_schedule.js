@@ -326,7 +326,8 @@ const BillingSchedulePage = {
         const s = BillingSchedulePage._schedule;
         const m = (s.milestones || []).find(r => r.id === id);
         if (!m) return;
-        const tax = m.is_taxable ? ' plus sales tax' : '';
+        // "any": a tax-exempt customer or job is charged none
+        const tax = m.is_taxable ? ' plus any sales tax' : '';
         const date = BillingSchedulePage._askDate(`${T('Invoice')} this milestone for ${formatCurrency(m.amount)}${tax}? ${T('Invoice')} date (YYYY-MM-DD):`);
         if (date === null) return;
         try {

@@ -486,9 +486,9 @@ def refuse_invoice_edit(db: Session, invoice, data) -> None:
     ) or ("job_id" in sent and data.job_id != invoice.job_id)
     if not changed and data.lines is not None:
         stored = list(invoice.lines)
-        for sent, kept in zip(data.lines, stored):
-            if sent.is_taxable is None:
-                sent.is_taxable = bool(kept.is_taxable)
+        for line, kept in zip(data.lines, stored):
+            if line.is_taxable is None:
+                line.is_taxable = bool(kept.is_taxable)
 
         def billed(ln):
             return (
