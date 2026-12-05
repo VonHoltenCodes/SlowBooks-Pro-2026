@@ -14,7 +14,9 @@ import json
 import os
 import secrets
 import sqlite3
+import sys
 import time
+import types
 from contextlib import closing
 from pathlib import Path
 
@@ -78,6 +80,10 @@ def data(tmp_path, monkeypatch):
     folder = tmp_path / "data"
     folder.mkdir()
     monkeypatch.setenv("SLOWBOOKS_DATA_DIR", str(folder))
+    # The dialog helper imports the window library for its OPEN_DIALOG
+    # constant; a test machine without it gets a stand-in, and _Window plays
+    # the window either way.
+    monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(OPEN_DIALOG=10))
     monkeypatch.delenv(company_file.KEY_ENV, raising=False)
     monkeypatch.delenv(company_file.SECRET_ENV, raising=False)
     monkeypatch.setattr(company_file, "_runtime_key", None)
