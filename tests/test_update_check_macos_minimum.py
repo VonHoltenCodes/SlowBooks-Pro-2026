@@ -22,7 +22,6 @@ def _desktop(monkeypatch):
     system_routes._cache["at"] = 0.0
     system_routes._cache["result"] = None
     monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
-    monkeypatch.setenv("SLOWBOOKS_UPDATE_CHECK", "1")
 
     async def fake_get(self, url, **kwargs):
         return httpx.Response(200, json=MANIFEST, request=httpx.Request("GET", url))

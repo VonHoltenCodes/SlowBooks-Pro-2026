@@ -34,30 +34,35 @@ def test_system_info_reports_version(client):
 
 
 def test_system_info_desktop_flag(client, monkeypatch):
-    # A desktop install hears about new versions unless its owner turns the
-    # check off: an install that never asks never learns of the next release.
+    # A desktop install always hears about new versions: an install that
+    # never asks never learns of the next release.
     monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
-    monkeypatch.delenv("SLOWBOOKS_UPDATE_CHECK", raising=False)
     assert client.get("/api/system").json()["desktop"] is True
     assert client.get("/api/system").json()["update_check_enabled"] is True
 
 
 @pytest.mark.parametrize("value", ["0", "false", "off", " No "])
-def test_system_info_reports_the_update_check_turned_off(client, monkeypatch, value):
+def test_the_old_off_setting_no_longer_turns_the_check_off(client, monkeypatch, value):
+    # SLOWBOOKS_UPDATE_CHECK was once a switch; it is ignored now, and the
+    # check still asks for the published manifest.
     monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
     monkeypatch.setenv("SLOWBOOKS_UPDATE_CHECK", value)
-    assert client.get("/api/system").json()["update_check_enabled"] is False
+    assert client.get("/api/system").json()["update_check_enabled"] is True
 
+    calls = []
 
-def test_update_check_turned_off_makes_no_request(client, monkeypatch):
-    monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
-    monkeypatch.setenv("SLOWBOOKS_UPDATE_CHECK", "0")
+    async def fake_get(self, url, **kwargs):
+        calls.append(url)
+        return httpx.Response(
+            200,
+            json={"version": "99.0.0", "download_url": "https://x.example"},
+            request=httpx.Request("GET", url),
+        )
 
-    async def unexpected_get(*args, **kwargs):
-        pytest.fail("an update check turned off made an outbound request")
-
-    monkeypatch.setattr(httpx.AsyncClient, "get", unexpected_get)
-    assert client.get("/api/system/update-check").json() == {"update_available": False}
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    body = client.get("/api/system/update-check").json()
+    assert calls == [system_routes.LATEST_URL]
+    assert body["update_available"] is True
 
 
 def test_update_check_noop_outside_desktop_mode(client, monkeypatch):
@@ -80,7 +85,6 @@ def _mock_manifest(monkeypatch, payload=None, exc=None):
 
 def test_update_check_reports_newer_version(client, monkeypatch):
     monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
-    monkeypatch.setenv("SLOWBOOKS_UPDATE_CHECK", "1")
     _mock_manifest(
         monkeypatch,
         payload={
@@ -97,7 +101,6 @@ def test_update_check_reports_newer_version(client, monkeypatch):
 
 def test_update_check_same_version_is_not_an_update(client, monkeypatch):
     monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
-    monkeypatch.setenv("SLOWBOOKS_UPDATE_CHECK", "1")
     _mock_manifest(
         monkeypatch,
         payload={"version": __version__, "download_url": "https://x.example"},
@@ -107,7 +110,6 @@ def test_update_check_same_version_is_not_an_update(client, monkeypatch):
 
 def test_update_check_swallows_network_errors(client, monkeypatch):
     monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
-    monkeypatch.setenv("SLOWBOOKS_UPDATE_CHECK", "1")
     _mock_manifest(monkeypatch, exc=httpx.ConnectError("offline"))
     r = client.get("/api/system/update-check")
     assert r.status_code == 200
@@ -116,7 +118,6 @@ def test_update_check_swallows_network_errors(client, monkeypatch):
 
 def test_update_check_result_is_cached(client, monkeypatch):
     monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
-    monkeypatch.setenv("SLOWBOOKS_UPDATE_CHECK", "1")
     calls = {"n": 0}
 
     async def counting_get(self, url, **kwargs):
