@@ -24,6 +24,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.services import backup_service
+from tests.test_sign_in_per_company import FIXTURE_PW
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -167,6 +168,10 @@ def test_restore_takes_a_safety_backup_first(books, client):
     assert _value(books.live) == "original"
     # the books as they were are one restore away, and listed as such
     assert _value(books.backups / safety) == "changed since"
+    # a restore signs everyone out, the administrator who ran it too
+    assert client.get("/api/backups").status_code == 401
+    r = client.post("/api/auth/login", json={"password": FIXTURE_PW})
+    assert r.status_code == 200, r.text
     assert _listed(client)[safety]["backup_type"] == "pre-restore"
 
 

@@ -347,6 +347,11 @@ demand only. Copy them off the machine together with
 `C:\ProgramData\SlowBooksPro\.env`, which holds the keys the restored company
 needs, and with the recovery key of any encrypted company.
 
+Put a company back with **Settings → Backups → Backup / Restore → Restore**
+rather than by copying a file over it: a restore there signs everyone out of
+that company, so people sign in again against the users the backup holds. A
+file copied back by hand keeps the sign-ins made before.
+
 ## Several companies on one server
 
 One host serves every company in its list. A bookkeeper who keeps a small

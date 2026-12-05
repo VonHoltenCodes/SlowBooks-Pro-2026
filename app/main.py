@@ -155,6 +155,8 @@ from app.services.auth import (
     IDLE_EXPIRED_MESSAGE as _IDLE_EXPIRED_MESSAGE,
     RESTARTED_MESSAGE as _RESTARTED_MESSAGE,
     SESSION_ENDED_MESSAGE as _SESSION_ENDED_MESSAGE,
+    RESTORED_MESSAGE as _RESTORED_MESSAGE,
+    RESTORING_MESSAGE as _RESTORING_MESSAGE,
 )
 
 from app import __version__
@@ -1646,6 +1648,20 @@ async def _require_session(request: Request, call_next):
             return JSONResponse(
                 status_code=401,
                 content={"detail": _SESSION_ENDED_MESSAGE},
+            )
+        if state == "restored":
+            # A backup was restored since this sign-in: its user row is
+            # gone with the books it was made in.
+            request.session.clear()
+            return JSONResponse(
+                status_code=401,
+                content={"detail": _RESTORED_MESSAGE},
+            )
+        if state == "restoring":
+            # This company's books are being replaced: wait, signed in.
+            return JSONResponse(
+                status_code=503,
+                content={"detail": _RESTORING_MESSAGE},
             )
         if state == "ok":
             role = db_role
