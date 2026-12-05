@@ -71,7 +71,8 @@ def get_inventory_asset_account_id(db: Session, item: Item) -> Optional[int]:
 
 
 def get_cogs_account_id(db: Session, item: Optional[Item] = None) -> Optional[int]:
-    """Resolve the COGS account for an item's sale.
+    """Resolve the COGS account for an item's sale, and for an inventory
+    adjustment in a chart with no 5900 Inventory Adjustments account.
 
     Priority: the item's own Expense or COGS Account when it is COGS-typed
     (#622: it used to be ignored, so every sale landed on the first COGS

@@ -405,8 +405,10 @@ def adjust_inventory(
 ):
     """Manual inventory adjustment (count correction, shrinkage, spoilage).
 
-    Posts a one-sided JE to #5900 "Inventory Adjustments" (if seeded) or COGS
-    as fallback. Quantity delta can be positive or negative.
+    Posts the offsetting entry to #5900 Inventory Adjustments when the chart
+    has it, else to the item's own cost of goods account (the chart's first
+    COGS account when the item names none). Quantity delta can be positive
+    or negative.
     """
     item = get_or_404(db, Item, item_id)
     if not item.track_inventory:
