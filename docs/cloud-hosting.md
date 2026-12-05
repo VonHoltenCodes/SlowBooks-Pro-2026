@@ -329,7 +329,7 @@ are in [operations.md](operations.md). Remember the encryption secret.
 ```bash
 cd ~/slowbooks
 git fetch --tags
-git checkout v2.32.0          # the new tag
+git checkout v2.32.1          # the new tag
 SLOWBOOKS_COMMIT=$(git rev-parse HEAD) \
   docker compose -f docker-compose.prod.yml -f docker-compose.proxy.yml up -d --build
 ```
