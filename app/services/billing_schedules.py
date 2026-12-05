@@ -35,6 +35,8 @@ from app.models.invoices import InvoiceStatus
 from app.models.jobs import Job, SovLine
 from app.models.pay_applications import PayApplication
 from app.services.accounting import _q
+from app.services.donor_documents import document_label
+from app.services.terminology import terms_from_db
 
 _ZERO = Decimal("0")
 _HUNDRED = Decimal("100")
@@ -419,11 +421,12 @@ def invoice_milestone(
         void_invoice_unchecked(resp.id, db)
         m = db.get(BillingMilestone, milestone_id)
         other = _live_invoice(m) if m is not None else None
+        made = f"{document_label(resp, terms_from_db(db))} {resp.invoice_number}"
         raise HTTPException(
             status_code=409,
             detail=f"{label} was invoiced by someone else just now"
             + (f", on invoice {other.invoice_number}" if other is not None else "")
-            + f". Invoice {resp.invoice_number}, made here for it, was voided. "
+            + f". {made}, made here for it, was voided. "
             "A milestone is invoiced once.",
         )
     return db.get(BillingSchedule, schedule_id), m, resp

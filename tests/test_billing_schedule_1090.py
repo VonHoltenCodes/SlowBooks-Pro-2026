@@ -50,6 +50,14 @@ DELIVERY = {
 # ── Helpers ─────────────────────────────────────────────────────────────
 
 
+def _sign_in(client, username, password):
+    """Sign the client in as someone else."""
+    r = client.post(
+        "/api/auth/login", json={"username": username, "password": password}
+    )
+    assert r.status_code == 200, r.text
+
+
 def _job(client, customer_id, name="Switchgear order", **extra):
     r = client.post(
         "/api/jobs", json={"customer_id": customer_id, "name": name, **extra}
@@ -906,10 +914,7 @@ def test_a_read_only_sign_in_reads_and_never_writes(books, seed_customer, db_ses
     )
     db_session.commit()
     books.post("/api/auth/logout")
-    r = books.post(
-        "/api/auth/login", json={"username": "readonly-1090", "password": _PW0}
-    )
-    assert r.status_code == 200, r.text
+    _sign_in(books, "readonly-1090", _PW0)
     assert books.get(f"/api/billing-schedules?job_id={job['id']}").json() == [s]
     assert books.get(f"/api/billing-schedules/{s['id']}").status_code == 200
     one = _by_no(s)[1]["id"]
