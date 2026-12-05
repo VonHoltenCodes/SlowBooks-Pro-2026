@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.config import DATABASE_URL
 from app.models.backups import Backup
 from app.services import company_file, storage
+from app.services.backup_files import ARRIVED_TAG
 
 logger = logging.getLogger(__name__)
 
@@ -576,6 +577,24 @@ def current_company_name(db: Session) -> str:
     ]
 
 
+def _clock_time_in_name(parsed: dict | None) -> str | None:
+    """The time stamp in the name of a backup with no record in the books,
+    as written ("2026-12-04T22:38:52", no time zone), else None: not known
+    (NEW-283). It is the clock time of the computer that made the backup
+    (_new_backup_filename), and nothing says which time zone that clock
+    kept, so it is never turned into a moment here: read as this computer's
+    time it could name a time later than the backup was made. The file's
+    own time says when it arrived (a file brought in to restore from), so
+    it is never the answer either, nor is a stamp marked as an arrival."""
+    if not parsed or (parsed["tag"] or "").startswith(ARRIVED_TAG):
+        return None
+    try:
+        written = datetime.strptime(parsed["stamp"], "%Y%m%d_%H%M%S")
+    except (ValueError, TypeError):
+        return None
+    return written.isoformat()
+
+
 def list_company_backups(db: Session) -> list[dict]:
     """The open company's backups, newest first.
 
@@ -610,13 +629,16 @@ def list_company_backups(db: Session) -> list[dict]:
         row = rows.get(filename)
         stat = path.stat()
         pre_restore = bool(parsed and (parsed["tag"] or "").startswith(PRE_RESTORE_TAG))
+        # when it was made: the moment its record in these books gives;
+        # with no record, only the clock time its name carries (NEW-283)
+        created = name_clock = None
         if row is not None and row.created_at is not None:
             stamped = row.created_at
             if stamped.tzinfo is None:  # SQLite's CURRENT_TIMESTAMP is UTC
                 stamped = stamped.replace(tzinfo=timezone.utc)
             created = stamped.isoformat()
         else:
-            created = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
+            name_clock = _clock_time_in_name(parsed)
         listed.append(
             {
                 "id": row.id if row is not None else None,
@@ -640,6 +662,7 @@ def list_company_backups(db: Session) -> list[dict]:
                     )
                 ),
                 "created_at": created,
+                "name_clock_time": name_clock,
                 "_sort": (parsed["stamp"] if parsed else "")
                 or datetime.fromtimestamp(stat.st_mtime).strftime("%Y%m%d_%H%M%S"),
             }

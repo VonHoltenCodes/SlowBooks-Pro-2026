@@ -373,12 +373,9 @@ def _keep_upload(staged, filename: str) -> tuple[str, bool]:
 def _sign_out_here(request: Request) -> None:
     """Clear this request's sign-in, keeping the company a server serving
     several shows its sign-in screen for."""
-    from app.services import served_companies
+    from app.services.auth import end_sign_in_keeping_company
 
-    here = request.session.get(served_companies.SESSION_FILE_KEY)
-    request.session.clear()
-    if here and served_companies.enabled():
-        request.session[served_companies.SESSION_FILE_KEY] = here
+    end_sign_in_keeping_company(request.session)
 
 
 def _put_back(db: Session, safety_name: str, company_id: str | None) -> None:
