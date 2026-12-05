@@ -350,7 +350,11 @@ needs, and with the recovery key of any encrypted company.
 Put a company back with **Settings → Backups → Backup / Restore → Restore**
 rather than by copying a file over it: a restore there signs everyone out of
 that company, so people sign in again against the users the backup holds. A
-file copied back by hand keeps the sign-ins made before.
+file copied back by hand keeps the sign-ins made before. A backup from
+somewhere else (another computer, a download) goes in with **Restore from a
+file…** in the same place: an administrator's browser sends the file, up to
+1 GB, it is checked and added to the company's list of backups, and the
+restore then runs as for any listed backup.
 
 ## Several companies on one server
 

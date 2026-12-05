@@ -155,6 +155,28 @@ encrypt payroll bank numbers and saved credentials, which a restored company
 needs. An encrypted company also has a `.db.keyring` beside it and a recovery
 key you were shown once; keep that too.
 
+#### Moving your books to another computer
+
+1. On the old computer, **Settings → Backups → Backup / Restore → Create
+   Backup**, then **Download** (it lands in `Downloads`). Copy that file to
+   the new computer, with the old computer's `.env` if the company keeps
+   payroll bank numbers or saved connections.
+2. On the new computer, install SlowBooks Pro and, on the first screen,
+   choose **Open a backup…** and pick the file. The company is added to the
+   list under the name stored in the backup (with "(2)" after it if a
+   company there already has that name) and opens at its sign-in screen;
+   sign in with the same usernames and passwords as before. An encrypted
+   backup asks for its recovery key and stays encrypted under it.
+3. If the old computer's `.env` came along and the new computer has no
+   other company yet, close SlowBooks Pro and copy `PAYROLL_ENCRYPTION_SECRET`
+   and `SETTINGS_ENCRYPTION_KEY` from the old `.env` into the new one, in the same folder as above. Payroll bank numbers and saved
+   connections read with those keys.
+
+To replace the books of a company that is already on the new computer
+instead, open it and use **Settings → Backups → Backup / Restore → Restore
+from a file…**: the file joins that company's list of backups and restores
+like any other, with a safety copy taken first.
+
 ### Tradeoffs versus Option 1 (Docker + PostgreSQL)
 
 Out of the box this path is single-user on one machine, with nothing to

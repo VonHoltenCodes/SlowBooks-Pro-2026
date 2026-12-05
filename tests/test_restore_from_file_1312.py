@@ -75,9 +75,7 @@ def books(tmp_path, monkeypatch, client):
 
 def _upload(client, path_or_bytes, filename):
     body = (
-        path_or_bytes.read_bytes()
-        if isinstance(path_or_bytes, Path)
-        else path_or_bytes
+        path_or_bytes.read_bytes() if isinstance(path_or_bytes, Path) else path_or_bytes
     )
     return client.post(
         "/api/backups/restore/upload",
@@ -124,9 +122,7 @@ def test_a_name_with_no_stamp_takes_the_time_now_and_never_overwrites(client, bo
 
 def test_another_companys_backup_still_asks_a_second_time(client, books):
     made = _company_file(books.elsewhere / "x.db", "Riverbend Farm", "theirs")
-    name = _upload(client, made, "riverbend-farm_20261201_101500.db").json()[
-        "filename"
-    ]
+    name = _upload(client, made, "riverbend-farm_20261201_101500.db").json()["filename"]
     assert name.startswith("harbor-light-bakery_")
     r = client.post("/api/backups/restore", json={"filename": name})
     assert r.status_code == 409
@@ -201,7 +197,9 @@ def test_only_an_administrator(client, books, db_session):
     db_session.commit()
     made = _company_file(books.elsewhere / "b.db", "Harbor Light Bakery", "x")
     client.post("/api/auth/logout")
-    r = client.post("/api/auth/login", json={"username": "keeper", "password": password})
+    r = client.post(
+        "/api/auth/login", json={"username": "keeper", "password": password}
+    )
     assert r.status_code == 200, r.text
     r = _upload(client, made, made.name)
     assert r.status_code == 403

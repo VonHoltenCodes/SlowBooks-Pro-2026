@@ -102,7 +102,9 @@ def _picker(path):
 
 
 def _listed():
-    return [(c["name"], c["file"]) for c in company_service._read_manifest()["companies"]]
+    return [
+        (c["name"], c["file"]) for c in company_service._read_manifest()["companies"]
+    ]
 
 
 def _company_dir_files():
@@ -301,9 +303,7 @@ def test_an_encrypted_backup_asks_for_its_recovery_key(data):
     assert data.launched[0]["key"] == key
     assert api._recovery_key == recovery.strip()
     # the bridge never hands the key to the page
-    assert "key" not in out and all(
-        not isinstance(v, bytes) for v in out.values()
-    )
+    assert "key" not in out and all(not isinstance(v, bytes) for v in out.values())
 
 
 def test_a_cancelled_dialog_changes_nothing(data):
@@ -378,3 +378,18 @@ def test_a_real_company_file_opens(data, tmp_path):
     out = _picker(backup).open_backup("")
     assert out["success"] is True, out
     assert _listed() == [("Harbor Light", "harbor-light.db")]
+
+
+def test_a_copy_half_brought_in_is_removed_at_the_next_start(data):
+    folder = company_service.companies_dir()
+    folder.mkdir(parents=True)
+    company = _company_file(folder / "harbor-light-bakery.db", "Harbor Light Bakery")
+    half = folder / ".incoming-0123456789abcdef.db"
+    half.write_bytes(b"SQLite format 3\x00")
+    backups = data.folder / "backups"
+    backups.mkdir()
+    sent = backups / ".incoming-fedcba9876543210.part"
+    sent.write_bytes(b"SQLite format 3\x00")
+    removed = company_file.sweep_stale_conversions(company)
+    assert half.name in removed and sent.name in removed
+    assert not half.exists() and not sent.exists() and company.exists()

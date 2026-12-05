@@ -582,8 +582,9 @@ def rekey(path: Path, old_key: bytes, new_key: bytes) -> None:
 def sweep_stale_conversions(path: Path | str | None) -> list[str]:
     """Remove what an interrupted rewrite could leave on disk: a
     ``.converting`` file beside the company file (a plain copy of
-    encrypted books, or the other way round) and a ``.restoring`` staged
-    copy in the backups folder. Returns the names removed. Run at every
+    encrypted books, or the other way round), a ``.restoring`` staged
+    copy in the backups folder, and a chosen backup file half brought in
+    (``.incoming-*``, #1312). Returns the names removed. Run at every
     start, before anything opens the file."""
     removed: list[str] = []
     if path is not None:
@@ -595,6 +596,11 @@ def sweep_stale_conversions(path: Path | str | None) -> list[str]:
             if stale.exists():
                 stale.unlink(missing_ok=True)
                 removed.append(stale.name)
+        # a backup being opened as a new company when the app stopped (#1312)
+        if path.parent.is_dir():
+            for stale in path.parent.glob(".incoming-*"):
+                stale.unlink(missing_ok=True)
+                removed.append(stale.name)
     try:
         from app.services import storage
 
@@ -602,7 +608,11 @@ def sweep_stale_conversions(path: Path | str | None) -> list[str]:
     except Exception:  # pragma: no cover - no backups root in this context
         folder = None
     if folder is not None and Path(folder).is_dir():
-        for stale in Path(folder).glob("*.restoring"):
+        # a staged copy, or a file being sent to restore from (#1312)
+        for stale in [
+            *Path(folder).glob("*.restoring"),
+            *Path(folder).glob(".incoming-*"),
+        ]:
             stale.unlink(missing_ok=True)
             removed.append(stale.name)
     if removed:

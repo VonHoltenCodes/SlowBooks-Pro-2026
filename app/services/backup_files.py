@@ -60,8 +60,7 @@ TOO_LARGE_MESSAGE = (
 )
 UNREADABLE_MESSAGE = "This file could not be read. Nothing was changed."
 NEEDS_KEY_MESSAGE = (
-    "This backup is encrypted. Enter the recovery key it was made under to "
-    "open it."
+    "This backup is encrypted. Enter the recovery key it was made under to " "open it."
 )
 NOT_UPDATED_MESSAGE = (
     "This backup could not be brought up to this version of SlowBooks Pro. "
@@ -84,7 +83,7 @@ class BackupFileRefused(Exception):
 
 
 def header_kind(head: bytes, size: int) -> str | None:
-    """"plain" for a SQLite file, "encrypted" for a file that could be an
+    """ "plain" for a SQLite file, "encrypted" for a file that could be an
     encrypted company file, None for anything else. Read from the first
     bytes and the size only: nothing opens the file as a database."""
     if size < len(company_file.SQLITE_HEADER):
