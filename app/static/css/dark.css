@@ -175,6 +175,15 @@
 
 [data-theme="dark"] tbody tr:nth-child(even) { background: #181a22; }
 [data-theme="dark"] tbody tr:hover { background: #222838; }
+/* the selected row of a list (#1317): as the row under the pointer */
+[data-theme="dark"] tbody tr.row-open:focus { background: #222838; }
+[data-theme="dark"] tbody tr.row-open:focus {
+    --danger:     #e46969;
+    --qb-red:     #e46969;
+    --qb-orange:  #e08050;
+    --success:    #4caf7a;
+    --warning:    #e0a840;
+}
 /* the hovered row's status text (W-227): the dark theme's own values back
    (style.css darkens them for the light hover blue), and its light grey,
    4.12:1 on #222838, a step lighter */

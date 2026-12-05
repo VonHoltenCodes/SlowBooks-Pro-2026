@@ -91,6 +91,15 @@ or Alt+D.*
   opens its report, and Back returns to the Report Center with focus on
   the card.
 
+- **A list row opens from its own buttons** (v2.33.0, #1317): a
+  double-click on a row opens it, and that is a shortcut for the mouse, not
+  the only way in. Every row that opens has a View or Edit button (Vendor
+  Credits' rows had neither, and have View now), which Tab reaches and Enter
+  or Space presses, named as a button for a screen reader. A click selects a
+  row, the Up and Down arrows move the selection and Enter opens it; the
+  selected row is focused by the app and is never a Tab stop, so the Tab
+  order of a list is what it was.
+
 - **Notifications** ("Invoice saved") announce through a polite live region.
 - **Sortable lists say how they are sorted** (v2.31.1): a column heading that
   sorts a list (the Invoices list, among others) is a button, and the sort is
@@ -179,6 +188,8 @@ Tab.*
 | Ctrl+K (⌘K on a Mac), or `/` outside a field | Search |
 | Ctrl+F (⌘F on a Mac), in the desktop app (in a browser Ctrl+F stays the browser's find in page) | Find on this screen (#1092) |
 | Enter / Shift+Enter, Ctrl+G (⌘G) or F3 / Shift+F3, with Find open | Next / previous match |
+| Enter, on a selected list row (v2.33.0) | Open the row, as its View or Edit button does |
+| ↑ / ↓, on a selected list row (v2.33.0) | Select the row above / below |
 | Ctrl+S | Save the open form |
 | Ctrl+Enter | Submit Quick Entry |
 | Escape | Close the dialog (in a date field: leave the field first) |

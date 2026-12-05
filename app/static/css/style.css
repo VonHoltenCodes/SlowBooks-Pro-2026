@@ -1291,6 +1291,25 @@ tbody tr:hover {
 }
 tbody tr:last-child td { border-bottom: none; }
 
+/* The selected row of a list (#1317, row_open.js): a click on a row that
+   opens selects it, the arrows move the selection and Enter opens it. The
+   row is drawn as the row under the pointer is, with its status text the
+   same darker values, and a line of the focus ring's colour over and under
+   it, drawn on the cells (the row is focused by script alone, so it has no
+   outline: the [tabindex="-1"] rule at the end of the sheet). */
+tbody tr.row-open:focus { background: #e8f0f8; }
+tbody tr.row-open:focus {
+    --danger:     #b52b2b;
+    --qb-red:     #b52b2b;
+    --qb-orange:  #9a4a22;
+    --success:    #1f7a4d;
+    --warning:    #7a5c00;
+}
+tbody tr.row-open:focus > td,
+tbody tr.row-open:focus > th {
+    box-shadow: inset 0 2px 0 var(--focus-ring), inset 0 -2px 0 var(--focus-ring);
+}
+
 td.actions {
     text-align: right;
     white-space: nowrap;
