@@ -31,6 +31,7 @@ from app.models.auth import LoginAttempt
 from app.services import served_companies
 from app.services.auth import (
     IDLE_EXPIRED_MESSAGE,
+    RESTORING_MESSAGE,
     SESSION_USER_ID_KEY,
     SESSION_ENDED_MESSAGE,
     SESSION_VERSION_KEY,
@@ -324,7 +325,11 @@ def _auth_status(request: Request, db: Session) -> dict:
         # be told it is signed in while every request answers 401.
         request.session.clear()
         authenticated = False
-    if authenticated and sign_in_refusal(request.session) is not None:
+    refusal = sign_in_refusal(request.session) if authenticated else None
+    if refusal == RESTORING_MESSAGE:
+        # the books are being replaced: wait, still signed in
+        _wait_for_the_restore()
+    if refusal is not None:
         # a sign-in that has ended (its user deactivated, demoted, past its
         # end date, or its password changed or reset since) is told it is
         # signed out, as the gate tells it on every other page, rather than
@@ -723,6 +728,8 @@ def set_own_password(
     # one-time-password flag above all, which waives the current password).
     # A sign-in that has ended is signed out and nothing is changed.
     refusal = sign_in_refusal(request.session)
+    if refusal == RESTORING_MESSAGE:
+        _wait_for_the_restore()
     if refusal is not None:
         _sign_out_ended(request.session)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=refusal)
@@ -1208,6 +1215,14 @@ def _still_good(session) -> bool:
     return refusal is None or refusal == IDLE_EXPIRED_MESSAGE
 
 
+def _wait_for_the_restore() -> None:
+    """A restore of this company is under way: the request is asked to wait
+    and the sign-in is kept, as at the gate."""
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=RESTORING_MESSAGE
+    )
+
+
 def _sign_out_ended(session) -> None:
     """Sign out a session that has ended, keeping the company a server
     serving several shows its sign-in screen for (#358)."""
@@ -1285,7 +1300,10 @@ def choose_company(request: Request, payload: CompanyChoice):
     # (its file missing or locked) cannot be verified, and counts as signed
     # out the same way: the switch is how the sign-in screen offers the
     # companies that do open.
-    if sign_in_refusal(session) is not None:
+    refusal = sign_in_refusal(session)
+    if refusal == RESTORING_MESSAGE:
+        _wait_for_the_restore()
+    if refusal is not None:
         _sign_out_ended(session)
     username = session.get("username") or ""
     opens = session.get(served_companies.SESSION_OPENS_KEY) or []

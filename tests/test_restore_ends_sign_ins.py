@@ -220,3 +220,117 @@ def test_the_restore_mark_is_not_in_the_settings(served):
     assert key not in admin.get("/api/settings").json()
     assert admin.put("/api/settings", json={key: "chosen"}).status_code == 200
     assert admin.get("/api/customers").status_code == 200
+
+
+_HOLD_A_RESTORE = """
+import sys
+from app.services import auth
+with auth.restoring_company(sys.argv[1]):
+    print("held", flush=True)
+    sys.stdin.readline()
+"""
+
+
+def test_requests_wait_while_another_process_restores_the_books(served):
+    # The Docker image runs several worker processes: a restore in one is
+    # seen by the others through the restore record next to the books.
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    keeper = _signed_in("lee", A_PW)
+    root = Path(__file__).resolve().parents[1]
+    env = {
+        **os.environ,
+        "DATABASE_URL": "sqlite:///" + _alpha(served).as_posix(),
+        "SLOWBOOKS_DATA_DIR": str(served),
+    }
+    other = subprocess.Popen(
+        [sys.executable, "-c", _HOLD_A_RESTORE, auth_service.new_restore_mark()],
+        cwd=root,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert other.stdout.readline().strip() == "held"
+        r = keeper.get("/api/customers")
+        assert r.status_code == 503
+        assert "being restored" in r.json()["detail"]
+    finally:
+        other.communicate("\n")
+    assert other.returncode == 0
+    assert keeper.get("/api/customers").status_code == 200
+
+
+def test_the_sign_in_routes_keep_a_sign_in_while_the_books_are_replaced(served):
+    keeper = _signed_in("lee", A_PW)
+    with auth_service.restoring_company():
+        status = keeper.get("/api/auth/status")
+        assert status.status_code == 503
+        assert "being restored" in status.json()["detail"]
+        new_pw = secrets.token_urlsafe(16)
+        changed = keeper.post(
+            "/api/auth/password",
+            json={"current_password": A_PW, "new_password": new_pw},
+        )
+        assert changed.status_code == 503
+    # nothing was restored, so the sign-in goes on
+    assert keeper.get("/api/customers").status_code == 200
+    assert keeper.get("/api/auth/status").json()["authenticated"] is True
+
+
+def test_a_restore_that_stopped_part_way_signs_everyone_out(served):
+    keeper = _signed_in("lee", A_PW)
+    keeper_cookie = dict(keeper.cookies)
+    mark = auth_service.new_restore_mark()
+    path = auth_service.restore_record_path()
+    path.write_text(f'{{"until": 0, "mark": "{mark}"}}', encoding="utf-8")
+
+    r = _replay(keeper_cookie).get("/api/customers")
+    assert r.status_code == 401
+    assert "restored from a backup" in r.json()["detail"]
+    assert not path.exists()
+    with closing(sqlite3.connect(_alpha(served))) as conn:
+        stored = conn.execute(
+            "SELECT value FROM settings WHERE key = ?",
+            (auth_service.RESTORE_MARK_SETTING,),
+        ).fetchone()
+    assert stored == (mark,)
+    assert _signed_in("lee", A_PW).get("/api/customers").status_code == 200
+
+
+def test_a_restore_that_cannot_keep_its_record_changes_nothing(served, monkeypatch):
+    admin = _signed_in("pat", A_PW)
+    keeper = _signed_in("lee", A_PW)
+    backup = _backup(admin)
+
+    def cannot_write(*_args):
+        raise OSError("read-only folder")
+
+    monkeypatch.setattr(auth_service, "_write_restore_record", cannot_write)
+    r = _restore(admin, backup)
+    assert r.status_code == 500
+    assert "Nothing was changed" in r.json()["detail"]
+    assert keeper.get("/api/customers").status_code == 200
+    assert admin.get("/api/settings").status_code == 200
+
+
+def test_ending_the_sign_ins_after_books_put_back_by_hand(served):
+    # A dump loaded with psql, or a file copied back, while the app was
+    # stopped: the script ends the sign-ins made before.
+    import importlib.util
+    from pathlib import Path
+
+    keeper = _signed_in("lee", A_PW)
+    script = Path(__file__).resolve().parents[1] / "scripts" / "end_sign_ins.py"
+    spec = importlib.util.spec_from_file_location("end_sign_ins", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.main() == 0
+    r = keeper.get("/api/customers")
+    assert r.status_code == 401
+    assert "restored from a backup" in r.json()["detail"]
+    assert _signed_in("lee", A_PW).get("/api/customers").status_code == 200

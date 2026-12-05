@@ -185,24 +185,32 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
     # A restore signs everyone out, the administrator running it too: the
     # restored users table is not the one any live session was checked
     # against. Until the restored books carry their new restore mark, this
-    # company's signed-in requests are asked to wait.
+    # company's signed-in requests are asked to wait, in every worker.
     from app.services import auth as auth_service
 
     company_id = auth_service._company_id()
-    with auth_service.restoring_company():
-        result = _replace_books(db, filepath.name, data.recovery_key, safety)
-        try:
-            auth_service.end_sign_ins_after_restore(company_id)
-        except Exception:
-            logger.exception("Could not end the sign-ins after a restore")
-            _put_back(db, safety["filename"])
-            raise HTTPException(
-                status_code=500,
-                detail=(
-                    "The restore could not be finished. Your books are as they "
-                    f"were before the restore (safety backup {safety['filename']})."
-                ),
-            )
+    mark = auth_service.new_restore_mark()
+    try:
+        with auth_service.restoring_company(mark, company_id):
+            result = _replace_books(db, filepath.name, data.recovery_key, safety)
+            try:
+                auth_service.end_sign_ins_after_restore(company_id, mark)
+            except Exception:
+                logger.exception("Could not end the sign-ins after a restore")
+                _put_back(db, safety["filename"])
+                raise HTTPException(
+                    status_code=500,
+                    detail=(
+                        "The restore could not be finished. Your books are as "
+                        "they were before the restore (safety backup "
+                        f"{safety['filename']})."
+                    ),
+                )
+    except auth_service.RestoreNotStarted:
+        raise HTTPException(
+            status_code=500,
+            detail="The restore could not be started. Nothing was changed.",
+        )
     # The restoring administrator is signed out here, so the page's reload
     # lands on the sign-in screen.
     _sign_out_here(request)
