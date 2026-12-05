@@ -313,6 +313,7 @@ class ComboBox {
         Combobox._open = this;
         const pop = Combobox.popup();
         pop.hidden = false;
+        this._layer();
         this.box.setAttribute('aria-expanded', 'true');
         const list = pop.querySelector('#cbx-listbox');
         const name = this.box.labels && this.box.labels.length ? _cbxText(this.box.labels[0]).replace(/\s*\*$/, '')
@@ -332,6 +333,7 @@ class ComboBox {
             Combobox._open = null;
             const pop = Combobox.popup();
             pop.hidden = true;
+            pop.style.zIndex = '';
             pop.querySelector('#cbx-listbox').innerHTML = '';
         }
         this.box.setAttribute('aria-expanded', 'false');
@@ -402,6 +404,24 @@ class ComboBox {
         clearTimeout(this._sayLater);
         const status = Combobox.popup().querySelector('#cbx-status');
         this._sayLater = setTimeout(() => { status.textContent = text; }, 300);
+    }
+
+    // The list's layer follows its box. The stylesheet's (over a dialog,
+    // under the splash) holds for a box on a page or in a dialog; a box in
+    // something layered higher (the setup and sign-in screen, the splash)
+    // has its list one above that while it shows, or the list opened
+    // behind the very screen its box is on.
+    _layer() {
+        const pop = Combobox.popup();
+        pop.style.zIndex = '';
+        const own = parseInt(getComputedStyle(pop).zIndex, 10) || 0;
+        let top = -Infinity;
+        for (let el = this.box.parentElement; el && el !== document.body; el = el.parentElement) {
+            const cs = getComputedStyle(el);
+            const z = parseInt(cs.zIndex, 10);
+            if (cs.position !== 'static' && !Number.isNaN(z) && z > top) top = z;
+        }
+        if (top >= own) pop.style.zIndex = String(Math.min(top + 1, 2147483647));
     }
 
     // Under the box (or over it, near the bottom of the window), fixed to
