@@ -51,16 +51,36 @@ def test_view_comes_before_edit_and_a_row_can_name_its_opener():
     assert labels.index("View") < labels.index("Details") < labels.index("Edit")
     assert labels.index("Open") < labels.index("Edit")
     assert "data-row-open" in row_open
-    # a row the arrows chose is focused by script, never a Tab stop of its
-    # own; a clicked row is not focused at all (if (!keyboard ...) return)
-    assert "row.setAttribute('tabindex', '-1')" in row_open
-    assert "'tabindex', '0'" not in row_open
-    select = row_open[row_open.index("    select(row, keyboard) {") :]
-    select = select[: select.index("\n    },")]
-    assert select.index("if (!keyboard || document.activeElement === row) return;") < (
-        select.index("row.focus(")
+    # a list's one Tab stop among its rows (a roving tabindex): its selected
+    # row, else its first that opens; set again before every Tab, in the
+    # capture, ahead of the dialog's own Tab
+    rove = row_open[row_open.index("    rove(body) {") :]
+    rove = rove[: rove.index("\n    },")]
+    assert (
+        "const stop = chosen && RowOpen.opens(chosen) ? chosen"
+        " : RowOpen._from(body.firstElementChild, 'nextElementSibling');" in rove
     )
-    assert select.count("row.focus(") == 1 and row_open.count(".focus(") == 1
+    assert "RowOpen._tab(r, '-1')" in rove and "RowOpen._tab(stop, '0')" in rove
+    assert "document.addEventListener('keydown', RowOpen.onTabKey, true);" in row_open
+    assert (
+        "if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) RowOpen.roveAll();"
+        in (row_open)
+    )
+    # the keys are the row's only while the row itself has the focus
+    keys = row_open[row_open.index("    onKeydown(e) {") :]
+    keys = keys[: keys.index("\n    },")]
+    assert (
+        "e.target && e.target.tagName === 'TR' ? RowOpen.row(e.target) : null" in keys
+    )
+    for key in (
+        "ArrowDown: () => RowOpen._from(row.nextElementSibling, 'nextElementSibling')",
+        "ArrowUp: () => RowOpen._from(row.previousElementSibling, 'previousElementSibling')",
+        "Home: () => RowOpen._from(body.firstElementChild, 'nextElementSibling')",
+        "End: () => RowOpen._from(body.lastElementChild, 'previousElementSibling')",
+    ):
+        assert key in keys, key
+    # the keyboard's choice draws the ring; a click's does not
+    assert "row.focus({ focusVisible: !!keyboard })" in row_open
 
 
 def test_only_a_button_is_read_for_its_word_and_the_lists_name_their_links():
@@ -125,15 +145,47 @@ def test_the_rows_that_open_on_one_click_keep_their_own_click():
     assert "!row.hasAttribute('onclick')" in _js("row_open.js")
 
 
+def test_a_card_charge_row_has_a_view_button_and_a_collections_row_names_its_link():
+    """Credit Card Charges had Files and Void only, Vendor Credits' gap; a
+    Collections row opens its invoice by the invoice number's link (#1317)."""
+    js = _js("cc_charges.js")
+    row = js[js.index("for (const c of charges)") : js.index("async showForm(")]
+    view = 'onclick="CCChargesPage.view(${c.id})">View</button>'
+    assert row.count(view) == 1
+    assert row.index(view) < row.index("CCChargesPage.showFiles(")
+    assert row.index(view) < row.index("${voided ? ''")  # a void charge has it too
+    opened = js[js.index("    async view(id) {") :]
+    opened = opened[: opened.index("\n    },")]
+    assert "await JournalPage.view(id);" in opened
+    assert "App.documentAddress(`#/cc-charges/${Number(id)}`)" in opened
+    app = _js("app.js")
+    writes = app[app.index("WRITE_ACTIONS") : app.index("hideWriteControls(root)")]
+    assert "'CCChargesPage.view'" not in writes
+    assert (
+        '<td><a href="#/invoices/${r.invoice_id}" data-row-open>${escapeHtml(num)}</a></td>'
+        in _js("collections.js")
+    )
+
+
 def test_the_selected_row_is_drawn_in_both_themes():
     light = (CSS / "style.css").read_text(encoding="utf-8")
     dark = (CSS / "dark.css").read_text(encoding="utf-8")
-    # by its class, not by the focus: a clicked row is selected unfocused
+    # by its class, not by the focus: a list keeps its selected row unfocused
     assert "tbody tr.row-selected { background: #e8f0f8; }" in light
     assert '[data-theme="dark"] tbody tr.row-selected { background: #222838; }' in dark
     assert "row-open:focus" not in light + dark
     # as the row under the pointer: the same grounds, the same status colors
     assert "tbody tr:hover { background: #e8f0f8; }" in light
     assert '[data-theme="dark"] tbody tr:hover { background: #222838; }' in dark
-    band = light[light.index("tbody tr.row-selected > td") :]
-    assert "var(--focus-ring)" in band[: band.index("}")]
+    # the keyboard's focus draws the keyboard's ring and halo, inside the
+    # cells, on :focus-visible only (a click draws none)
+    ring = light[light.index("tbody tr[data-row-tab]:focus-visible > td,") :]
+    ring = ring[: ring.index("}")]
+    assert "inset 0 4px 0 var(--focus-ring)" in ring
+    assert (
+        "inset 0 2px 0 var(--focus-halo)" in ring
+        and "inset 0 6px 0 var(--focus-halo)" in ring
+    )
+    own = light[light.index("tbody tr[data-row-tab]:focus-visible {") :]
+    own = own[: own.index("}")]
+    assert "outline: none;" in own and "box-shadow: none;" in own

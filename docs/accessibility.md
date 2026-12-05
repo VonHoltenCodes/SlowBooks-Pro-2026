@@ -91,16 +91,22 @@ or Alt+D.*
   opens its report, and Back returns to the Report Center with focus on
   the card.
 
-- **A list row opens from its own buttons** (v2.33.0, #1317): a
-  double-click on a row opens it, and that is a shortcut for the mouse, not
-  the only way in. Every row that opens has a View or Edit button (Vendor
-  Credits' rows had neither, and have View now), which Tab reaches and Enter
-  or Space presses, named as a button for a screen reader. A click selects a
-  row without moving the focus, so Tab after a click goes on from the point
-  clicked, as it always did. The Up and Down arrows move the selection and
-  Enter opens it; a row the arrows chose is focused by the app and is never
-  a Tab stop (Tab from it goes on to that row's own controls), so the Tab
-  order of a list is what it was.
+- **A list row is selected and opened from the keyboard** (v2.33.0,
+  #1317): a double-click on a row opens it, and the keyboard has its own
+  way to the same place. Each list that selects rows has one Tab stop among
+  them (a roving tabindex): its selected row, or its first row while none
+  is. Tab reaches it, and it draws the keyboard's gold ring; the Up and Down
+  arrows move the selection and the stop to the row above or below, Home
+  and End to the first and the last, and Enter opens the row, as its View
+  or Edit button does. Tab from the row goes on into that row's own buttons
+  and then on through the list as before, so the rows add one stop to a
+  list, not one a row. A screen reader names the row by its cells. Every
+  row that opens also has a View or Edit button (Vendor Credits' and Credit
+  Card Charges' rows had neither, and have View now; a Collections row opens
+  by its invoice number's link), which Enter or Space presses. A click on a
+  row selects it and gives it the focus, with no ring, as a click on any
+  control. Lists whose rows open on one click (Customers, Vendors, Jobs,
+  Job Costs, In-Kind gifts, Classes) are as they were.
 
 - **Notifications** ("Invoice saved") announce through a polite live region.
 - **Sortable lists say how they are sorted** (v2.31.1): a column heading that
@@ -192,6 +198,7 @@ Tab.*
 | Enter / Shift+Enter, Ctrl+G (⌘G) or F3 / Shift+F3, with Find open | Next / previous match |
 | Enter, on a selected list row (v2.33.0) | Open the row, as its View or Edit button does |
 | ↑ / ↓, on a selected list row (v2.33.0) | Select the row above / below |
+| Home / End, on a selected list row (v2.33.0) | Select the list's first / last row |
 | Ctrl+S | Save the open form |
 | Ctrl+Enter | Submit Quick Entry |
 | Escape | Close the dialog (in a date field: leave the field first) |

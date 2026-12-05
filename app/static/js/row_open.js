@@ -12,14 +12,20 @@
  * A row with no such button in sight, or one hidden from a read-only
  * sign-in, opens nothing.
  *
- * A click on such a row selects it, and moves the focus nowhere: Tab after
- * the click goes on from the point clicked, as it did before there was a
- * selection. Enter opens the selected row, and the Up and Down arrows move
- * the selection to the row above or below; that row, chosen by the
- * keyboard, takes the focus (it is no Tab stop, and Tab from it goes on to
- * its own controls). A click or a focus anywhere else ends the selection.
- * A row that opens on a single click keeps doing so; its two clicks are
- * the double-click.
+ * Such a row can be selected, by the mouse or the keyboard alone. Each
+ * list has one Tab stop among its rows (a roving tabindex): its selected
+ * row, or its first row that opens while none is (tabindex 0, the list's
+ * other rows -1 or none). Tab reaches it and selects it; Up and Down move
+ * the selection and the stop to the row above or below, Home and End to
+ * the first and the last; Enter opens the row as a double-click does. Tab
+ * from the row goes on into the row's own buttons and on through the list
+ * as before. A click on the row, off its controls, selects it and gives it
+ * the focus. A list keeps its selected row while the focus is elsewhere,
+ * until another of its rows is selected or the list is drawn again; the
+ * keys are the row's only while the row itself has the focus. The stop is
+ * set again before every Tab, so a list drawn, filtered or hidden since
+ * needs nothing of its own. A row that opens on a single click keeps doing
+ * so, is no stop, and its two clicks are the double-click.
  *
  * One delegated set of handlers on the document, so a list drawn later,
  * on the page or in a dialog, needs no wiring of its own.
@@ -100,75 +106,94 @@ const RowOpen = {
         return true;
     },
 
-    // The row selected, or null; never one a redraw has taken away.
-    selected: null,
-
-    current() {
-        const row = RowOpen.selected;
-        if (row && row.isConnected === false) RowOpen.clear();
-        return RowOpen.selected;
+    // The row selected in `row`'s list: a list keeps its own, until
+    // another of its rows is selected or the list is drawn again.
+    selectedIn(body) {
+        if (!body || !body.children) return null;
+        return [...body.children].find(r => r.classList && r.classList.contains('row-selected')) || null;
     },
 
-    clear() {
-        const row = RowOpen.selected;
-        RowOpen.selected = null;
-        if (!row) return;
-        row.classList.remove('row-selected');
-        RowOpen._unfocus(row);
+    // From `row` on, by `step` (nextElementSibling or previousElementSibling),
+    // the first row that opens, `row` itself included; one row at a time, so
+    // a list of thousands is not read whole for a key.
+    _from(row, step) {
+        let r = row;
+        while (r && !(r.tagName === 'TR' && RowOpen.opens(r))) r = r[step];
+        return r || null;
     },
 
-    // The row is focusable only while the keyboard has it there: left
-    // focusable, a later click on it would put the focus on the row and
-    // start Tab from the row's first control, not from the point clicked.
-    _unfocus(row) {
-        if (row.getAttribute('data-row-focus') === null) return;
-        row.removeAttribute('data-row-focus');
-        row.removeAttribute('tabindex');
+    // The list's one Tab stop among its rows: its selected row, or its
+    // first row that opens where none is selected (tabindex 0); a row that
+    // was the stop is -1 (data-row-tab marks a tabindex this file set, so
+    // no other is touched). Done before every Tab, so the stop is there
+    // for the browser's Tab and the dialog's alike, whatever was drawn,
+    // filtered or hidden since.
+    rove(body) {
+        if (!body || !body.children) return null;
+        const chosen = RowOpen.selectedIn(body);
+        const stop = chosen && RowOpen.opens(chosen) ? chosen : RowOpen._from(body.firstElementChild, 'nextElementSibling');
+        for (const r of body.children) {
+            if (r !== stop && r.getAttribute && r.getAttribute('data-row-tab') !== null) RowOpen._tab(r, '-1');
+        }
+        if (stop) RowOpen._tab(stop, '0');
+        return stop;
     },
 
-    // A press anywhere but on the selected row's plain cells ends the
-    // selection (the click that follows may select another row). Before
-    // the browser places the focus: the row stops being focusable, so the
-    // press leaves the focus, and where Tab goes on from, as on any row.
+    _tab(row, value) {
+        if (row.getAttribute('data-row-tab') === value && row.getAttribute('tabindex') === value) return;
+        row.setAttribute('data-row-tab', value);
+        row.setAttribute('tabindex', value);
+    },
+
+    // Every list drawn on the page and in a dialog.
+    roveAll() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) return;
+        for (const body of document.querySelectorAll('tbody')) {
+            // a list with no button or link has no row that opens
+            if (body.querySelector && !body.querySelector('button, a')) continue;
+            if (typeof _drawn === 'function' && !_drawn(body)) continue;
+            RowOpen.rove(body);
+        }
+    },
+
+    // A row selected: drawn as selected, its list's Tab stop, and (by a
+    // click or a key) the focus. `keyboard` says the keyboard chose it, so
+    // the row draws the keyboard's ring.
+    select(row, focus, keyboard) {
+        const body = row.parentElement;
+        const before = RowOpen.selectedIn(body);
+        if (before && before !== row) before.classList.remove('row-selected');
+        row.classList.add('row-selected');
+        RowOpen.rove(body);
+        if (!focus || document.activeElement === row) return;
+        try { row.focus({ focusVisible: !!keyboard }); } catch (err) { /* not drawn */ }
+    },
+
+    // A press on the row, off its controls, selects it before the browser
+    // places the focus: the row is a stop by then, so the browser gives it
+    // the focus as a click's (no ring), whatever engine draws it.
     onMouseDown(e) {
+        if (e.defaultPrevented || e.button) return;
         const row = RowOpen.row(e.target);
-        if (row && row === RowOpen.selected && !RowOpen.onControl(e.target, row)) RowOpen._unfocus(row);
-        else RowOpen.clear();
+        if (!row || RowOpen.onControl(e.target, row) || !RowOpen.opens(row)) return;
+        RowOpen.select(row, false, false);
     },
 
-    // A click on the row, off its controls, selects it.
+    // A click on the row, off its controls, selects it and gives it the
+    // focus (the press gave it already, as a rule).
     onClick(e) {
         if (e.defaultPrevented || e.button) return;
         const row = RowOpen.row(e.target);
         if (!row || RowOpen.onControl(e.target, row) || !RowOpen.opens(row)) return;
-        RowOpen.select(row, false);
+        RowOpen.select(row, true, false);
     },
 
-    // By the pointer the row is marked and the focus stays where the click
-    // left it; by the keyboard (an arrow) the row takes the focus too.
-    select(row, keyboard) {
-        if (RowOpen.selected !== row) RowOpen.clear();
-        RowOpen.selected = row;
-        row.classList.add('row-selected');
-        if (!keyboard || document.activeElement === row) return;
-        if (!row.hasAttribute('tabindex')) {
-            row.setAttribute('tabindex', '-1');
-            row.setAttribute('data-row-focus', '');
-        }
-        try { row.focus({ focusVisible: true }); } catch (err) { /* not drawn */ }
-    },
-
-    // The focus on anything but the selected row, or what holds it (the
-    // page, a dialog), ends the selection: Enter is that control's then.
+    // The focus on a row that opens (Tab to its list's stop, a press on
+    // it) selects it. The focus anywhere else leaves every list's
+    // selection as it is: the row stays its list's Tab stop.
     onFocusIn(e) {
-        const row = RowOpen.selected;
-        if (!row || e.target === row) return;
-        if (e.target && e.target.contains && e.target.contains(row)) return;
-        RowOpen.clear();
-    },
-
-    onFocusOut(e) {
-        if (e.target && e.target === RowOpen.selected) RowOpen._unfocus(e.target);
+        const row = e.target && e.target.tagName === 'TR' ? RowOpen.row(e.target) : null;
+        if (row && RowOpen.opens(row)) RowOpen.select(row, false, false);
     },
 
     onDblClick(e) {
@@ -182,41 +207,42 @@ const RowOpen = {
         RowOpen.open(row);
     },
 
-    // Whether a key pressed on `target` is the selected row's: the row has
-    // the focus, or nothing does (the key lands on the page, or on the
-    // dialog the row is in), and no dialog lies over the row.
-    _keyIsFor(row, target) {
-        if (!target || !(target === row || (target.contains && target.contains(row)))) return false;
-        const over = document.getElementById ? document.getElementById('modal-overlay') : null;
-        return !over || over.classList.contains('hidden') || over.contains(row);
+    // Before Tab moves the focus, every list has its stop: in the capture,
+    // ahead of the dialog's own Tab (modalKeydown) and the browser's.
+    onTabKey(e) {
+        if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) RowOpen.roveAll();
     },
 
-    // Enter on the selected row opens it; Up and Down select its neighbor.
+    // On the row itself: Enter opens it, Up and Down select the row above
+    // or below, Home and End the first or the last; the keys of a control
+    // inside the row are that control's.
     onKeydown(e) {
         if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-        if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-        const row = RowOpen.current();
-        if (!row || !RowOpen._keyIsFor(row, e.target)) return;
+        const row = e.target && e.target.tagName === 'TR' ? RowOpen.row(e.target) : null;
+        if (!row || !RowOpen.opens(row)) return;
         if (e.key === 'Enter') {
-            if (!RowOpen.opens(row)) return;
             e.preventDefault();
             RowOpen.open(row);
             return;
         }
-        const step = e.key === 'ArrowDown' ? 'nextElementSibling' : 'previousElementSibling';
-        let next = row[step];
-        while (next && !(RowOpen._usable(next) && RowOpen.opens(next))) next = next[step];
-        e.preventDefault();  // the arrows move the selection, not the page
-        RowOpen.select(next || row, true);
+        const body = row.parentElement;
+        const to = {
+            ArrowDown: () => RowOpen._from(row.nextElementSibling, 'nextElementSibling'),
+            ArrowUp: () => RowOpen._from(row.previousElementSibling, 'previousElementSibling'),
+            Home: () => RowOpen._from(body.firstElementChild, 'nextElementSibling'),
+            End: () => RowOpen._from(body.lastElementChild, 'previousElementSibling'),
+        }[e.key];
+        if (!to) return;
+        e.preventDefault();  // the keys move the selection, not the page
+        RowOpen.select(to() || row, true, true);  // at an end, the row stays
     },
 
     init() {
         if (typeof document === 'undefined' || !document.addEventListener) return;
+        document.addEventListener('keydown', RowOpen.onTabKey, true);
         document.addEventListener('mousedown', RowOpen.onMouseDown, true);
         document.addEventListener('click', RowOpen.onClick);
         document.addEventListener('focusin', RowOpen.onFocusIn);
-        document.addEventListener('focusout', RowOpen.onFocusOut);
-        if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('hashchange', RowOpen.clear);
         document.addEventListener('dblclick', RowOpen.onDblClick);
         document.addEventListener('keydown', RowOpen.onKeydown);
     },

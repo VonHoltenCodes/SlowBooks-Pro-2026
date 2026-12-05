@@ -1,9 +1,10 @@
 // A list row opens on a double-click and on Enter (#1317). RowOpen
 // (row_open.js) is one delegated set of handlers: a double-click on a row,
 // off the row's own controls, clicks the row's View button, or its Edit
-// button where it has no View; a click selects the row (the focus stays
-// where it was), the arrows move the selection and Enter opens it. Tried
-// here against stand-in rows.
+// button where it has no View; a click selects the row (and focuses
+// it), each list has one Tab stop among its rows (its selected row, or its
+// first), the arrows, Home and End move the selection and the stop, and
+// Enter opens it. Tried here against stand-in rows.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -71,6 +72,8 @@ class El {
         walk(this);
         return out;
     }
+    get firstElementChild() { return this.children[0] || null; }
+    get lastElementChild() { return this.children[this.children.length - 1] || null; }
     get nextElementSibling() { return this._beside(1); }
     get previousElementSibling() { return this._beside(-1); }
     _beside(step) {
@@ -91,7 +94,9 @@ function load() {
         body,
         overlay,
         getElementById: (id) => (id === 'modal-overlay' ? overlay : null),
-        addEventListener(type, fn) { listeners[type] = fn; },
+        querySelectorAll: (sel) => body.querySelectorAll(sel),
+        // the Tab handler goes in the capture, the other keys' after it
+        addEventListener(type, fn, capture) { listeners[capture ? `${type}:capture` : type] = fn; },
     };
     const cleared = [];
     const context = {
@@ -266,7 +271,7 @@ test('a row that opens on one click is left to its own clicks', () => {
     listeners.click(event(row.children[0]));
     assert.equal(edit.clicks, 0);          // never the job's Edit form
     assert.equal(row.hasAttribute('tabindex'), false);
-    assert.equal(RowOpen.selected, null);
+    assert.equal(RowOpen.selectedIn(row.parentElement), null);
     assert.equal(document.activeElement, null);
 });
 
@@ -283,7 +288,7 @@ test('rows outside a table body, and rows with nothing to open, are left alone',
     listeners.dblclick(e);
     listeners.click(e);
     assert.equal(e.defaultPrevented, false);
-    assert.equal(RowOpen.selected, null);
+    assert.equal(RowOpen.selectedIn(line.parentElement), null);
     assert.equal(document.activeElement, null);
     // a right or middle button's, or one already answered, is not a double-click to open
     const [row] = table(document, [['INV-2', [view]]]);
@@ -292,129 +297,144 @@ test('rows outside a table body, and rows with nothing to open, are left alone',
     assert.equal(view.clicks, 0);
 });
 
-// --- the selected row -----------------------------------------------------
+// --- the selected row and the list's one Tab stop ----------------------
 
-// a press and its click, as the browser sends them
-function press(listeners, target) {
-    listeners.mousedown(event(target));
+// a press and its click, as the browser sends them: the press gives the
+// focus to the row where the row can take it (it has a tabindex)
+function press(listeners, document, target) {
+    const row = target.closest ? target.closest('tr') : null;
+    if (row && row.hasAttribute('tabindex') && target === row.children[0]) row.focus();
+    if (document.activeElement === row && row) listeners.focusin(event(row));
     listeners.click(event(target));
 }
 
-test('a click selects the row and moves the focus nowhere; Enter opens it', () => {
-    const { RowOpen, listeners, document } = load();
-    const view = button('View');
-    const [row] = table(document, [['INV-3', [view]]]);
-    press(listeners, row.children[0]);
-    assert.equal(RowOpen.selected, row);
-    assert.equal(row.classList.contains('row-selected'), true);
-    // Tab after the click goes on from the point clicked, as before: the
-    // row neither has the focus nor can take it
-    assert.equal(document.activeElement, null);
-    assert.equal(row.hasAttribute('tabindex'), false);
-    assert.equal(view.clicks, 0);  // one click selects; it does not open
-    const enter = event(document.body, { key: 'Enter' });  // nothing has the focus
-    listeners.keydown(enter);
-    assert.equal(view.clicks, 1);
-    assert.equal(enter.defaultPrevented, true);
-    // a click on the row's button is the button's: the selection ends
-    press(listeners, view);
-    assert.equal(RowOpen.selected, null);
-    assert.equal(row.classList.contains('row-selected'), false);
-    const after = event(document.body, { key: 'Enter' });
-    listeners.keydown(after);
-    assert.equal(view.clicks, 1);
-    assert.equal(after.defaultPrevented, false);
+const tab = (listeners) => listeners['keydown:capture'](event(null, { key: 'Tab' }));
+const stops = (rows) => rows.map(r => r.getAttribute('tabindex'));
+
+test('before Tab, a list\'s first row that opens is its one Tab stop', () => {
+    const { listeners, document } = load();
+    const rows = table(document, [['no way in', [button('Void')]], ['one', [button('View')]], ['two', [button('View')]]]);
+    const lines = table(document, [[new El('input', { type: 'text' }), [button('Remove')]]]);
+    assert.deepEqual(stops(rows), [null, null, null]);  // nothing until Tab
+    tab(listeners);
+    assert.deepEqual(stops(rows), [null, '0', null]);
+    assert.equal(lines[0].hasAttribute('tabindex'), false);  // a line table: no row opens
+    // the stop moves when the first row is filtered out of the list
+    rows[1].hidden = true;
+    rows[1].children.forEach(td => td.children.forEach(b => { b.hidden = true; }));
+    tab(listeners);
+    assert.deepEqual(stops(rows), [null, '-1', '0']);
+    // a list that is not drawn is left as it is
+    rows[0].parentElement.hidden = true;
+    rows[1].hidden = false;
+    rows[1].children.forEach(td => td.children.forEach(b => { b.hidden = false; }));
+    tab(listeners);
+    assert.deepEqual(stops(rows), [null, '-1', '0']);
 });
 
-test('the selection ends with a click elsewhere, a focus elsewhere and a redraw', () => {
+test('a row that opens on one click, or a row of no list, is never a stop', () => {
+    const { RowOpen, listeners, document } = load();
+    const rows = [['A job', [button('Edit')]]];
+    rows[0].attrs = { class: 'clickable', onclick: "App.navigate('#/jobs/3')" };
+    const [own] = table(document, rows);
+    tab(listeners);
+    assert.equal(own.hasAttribute('tabindex'), false);
+    listeners.focusin(event(own));
+    assert.equal(RowOpen.selectedIn(own.parentElement), null);
+});
+
+test('Tab to the stop selects it; the arrows, Home and End move the selection and the stop', () => {
+    const { RowOpen, listeners, document } = load();
+    const views = [button('View'), button('View'), button('View'), button('View')];
+    const rows = table(document, [['one', [views[0]]], ['no way in', [button('Void')]], ['two', [views[1]]],
+        ['hidden', [views[2]]], ['three', [views[3]]]]);
+    rows[3].hidden = true;
+    views[2].hidden = true;  // filtered out of the list
+    tab(listeners);
+    rows[0].focus();
+    listeners.focusin(event(rows[0]));  // Tab landed on the stop
+    assert.equal(RowOpen.selectedIn(rows[0].parentElement), rows[0]);
+    const down = event(rows[0], { key: 'ArrowDown' });
+    listeners.keydown(down);
+    assert.equal(down.defaultPrevented, true);  // the page does not scroll under it
+    assert.equal(document.activeElement, rows[2]);  // over the row it cannot open
+    assert.equal(rows[2].focusedWith.focusVisible, true);  // the keyboard's: the ring
+    assert.equal(RowOpen.selectedIn(rows[0].parentElement), rows[2]);
+    assert.equal(rows[0].classList.contains('row-selected'), false);
+    assert.deepEqual(stops(rows), ['-1', null, '0', null, null]);
+    listeners.keydown(event(rows[2], { key: 'End' }));
+    assert.equal(document.activeElement, rows[4]);  // over the hidden one
+    listeners.keydown(event(rows[4], { key: 'ArrowDown' }));
+    assert.equal(document.activeElement, rows[4]);  // the last row: it stays
+    listeners.keydown(event(rows[4], { key: 'Home' }));
+    assert.equal(document.activeElement, rows[0]);
+    listeners.keydown(event(rows[0], { key: 'ArrowUp' }));
+    assert.equal(document.activeElement, rows[0]);  // the first: it stays
+    assert.deepEqual(stops(rows), ['0', null, '-1', null, '-1']);
+    // Enter opens the row with the focus
+    const enter = event(rows[0], { key: 'Enter' });
+    listeners.keydown(enter);
+    assert.equal(enter.defaultPrevented, true);
+    assert.deepEqual(views.map(v => v.clicks), [1, 0, 0, 0]);
+});
+
+test('a list keeps its selected row as its stop while the focus is elsewhere', () => {
     const { RowOpen, listeners, document } = load();
     const views = [button('View'), button('View')];
     const search = new El('input', { type: 'search' });
     document.body.append(search);
     const [one, two] = table(document, [['one', [views[0]]], ['two', [views[1]]]]);
-    const enter = () => listeners.keydown(event(document.body, { key: 'Enter' }));
-    press(listeners, one.children[0]);
-    press(listeners, two.children[0]);            // another row: the selection moves
-    assert.equal(RowOpen.selected, two);
-    assert.equal(one.classList.contains('row-selected'), false);
-    press(listeners, document.body);              // the blank page
-    assert.equal(RowOpen.selected, null);
-    press(listeners, one.children[0]);
-    listeners.focusin(event(search));             // Tab, or a click, to a field
-    assert.equal(RowOpen.selected, null);
-    press(listeners, one.children[0]);
-    listeners.focusin(event(document.body));      // what holds the row: still selected
-    assert.equal(RowOpen.selected, one);
-    listeners.keydown(event(search, { key: 'Enter' }));  // Enter in a field is the field's
-    assert.deepEqual(views.map(v => v.clicks), [0, 0]);
-    one.isConnected = false;                      // the list was drawn again
-    enter();
-    assert.equal(RowOpen.selected, null);
-    assert.deepEqual(views.map(v => v.clicks), [0, 0]);
+    const [other] = table(document, [['another list', [button('Edit')]]]);
+    press(listeners, document, two.children[0]);  // a click selects and focuses
+    assert.equal(document.activeElement, two);
+    assert.equal(two.focusedWith.focusVisible, false);  // the mouse's: no ring
+    assert.deepEqual(stops([one, two]), [null, '0']);
+    listeners.focusin(event(search));  // Tab, or a click, to a field
+    listeners.focusin(event(views[0]));  // or to a button of another row
+    assert.equal(RowOpen.selectedIn(two.parentElement), two);
+    tab(listeners);
+    assert.deepEqual(stops([one, two, other]), [null, '0', '0']);  // each list its own
+    // a click on another row of the list moves it
+    press(listeners, document, one.children[0]);
+    assert.equal(RowOpen.selectedIn(one.parentElement), one);
+    assert.deepEqual(stops([one, two]), ['0', '-1']);
+    assert.equal(two.classList.contains('row-selected'), false);
+    // a click on the row's button is the button's, not a selection
+    press(listeners, document, views[1]);
+    assert.equal(RowOpen.selectedIn(one.parentElement), one);
 });
 
-test('a dialog over the page keeps Enter from a row under it; a row in the dialog answers', () => {
-    const { listeners, document } = load();
-    const under = button('View'), inside = button('View');
-    const [row] = table(document, [['on the page', [under]]]);
-    press(listeners, row.children[0]);
-    document.overlay.classList.remove('hidden');
-    listeners.keydown(event(document.body, { key: 'Enter' }));
-    assert.equal(under.clicks, 0);
-    const rows = [['in the dialog', [inside]]];
-    rows.within = document.overlay;
-    const [listed] = table(document, rows);
-    press(listeners, listed.children[0]);
-    listeners.keydown(event(document.overlay, { key: 'Enter' }));  // the dialog has the focus
-    assert.equal(inside.clicks, 1);
-    assert.equal(under.clicks, 0);
-});
-
-test('Enter with a modifier, or on a control inside the row, is not the row\'s', () => {
+test('the keys are the row\'s only while the row has the focus', () => {
     const { listeners, document } = load();
     const view = button('View'), other = button('Void');
     const [row] = table(document, [['INV-4', [view, other]]]);
-    press(listeners, row.children[0]);
-    for (const mod of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) {
-        listeners.keydown(event(document.body, { key: 'Enter', [mod]: true }));
+    press(listeners, document, row.children[0]);
+    for (const target of [document.body, document.overlay, other]) {
+        for (const key of ['Enter', 'ArrowDown', 'Home']) {
+            const e = event(target, { key });
+            listeners.keydown(e);
+            assert.equal(e.defaultPrevented, false, `${key} on ${target.tagName}`);
+        }
     }
-    listeners.keydown(event(other, { key: 'Enter' }));  // the button's own Enter
-    listeners.keydown(event(document.body, { key: 'Enter', defaultPrevented: true }));
-    listeners.keydown(event(document.body, { key: ' ' }));
+    for (const mod of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) {
+        listeners.keydown(event(row, { key: 'Enter', [mod]: true }));
+    }
+    listeners.keydown(event(row, { key: 'Enter', defaultPrevented: true }));
+    listeners.keydown(event(row, { key: ' ' }));
     assert.equal(view.clicks, 0);
+    listeners.keydown(event(row, { key: 'Enter' }));
+    assert.equal(view.clicks, 1);
 });
 
-test('the arrows move the selection over rows that open, and that row takes the focus', () => {
-    const { RowOpen, listeners, document } = load();
-    const views = [button('View'), button('View'), button('View')];
-    const rows = table(document, [['one', [views[0]]], ['no way in', [button('Void')]], ['hidden', [button('View')]], ['two', [views[1]]]]);
-    rows[2].hidden = true;  // filtered out of the list
-    press(listeners, rows[0].children[0]);
-    const down = event(document.body, { key: 'ArrowDown' });
-    listeners.keydown(down);
-    assert.equal(document.activeElement, rows[3]);      // over the two it cannot open
-    assert.equal(RowOpen.selected, rows[3]);
-    assert.equal(rows[0].classList.contains('row-selected'), false);
-    assert.equal(down.defaultPrevented, true);           // the page does not scroll under it
-    assert.equal(rows[3].focusedWith.focusVisible, true);
-    assert.equal(rows[3].getAttribute('tabindex'), '-1');  // never a Tab stop
-    listeners.keydown(event(rows[3], { key: 'ArrowDown' }));
-    assert.equal(document.activeElement, rows[3]);      // the last row: it stays
-    listeners.keydown(event(rows[3], { key: 'ArrowUp' }));
-    assert.equal(document.activeElement, rows[0]);
-    // the row left is no longer focusable: a click on it leaves the focus alone
-    assert.equal(rows[3].hasAttribute('tabindex'), false);
-    listeners.keydown(event(rows[0], { key: 'Enter' }));
-    assert.deepEqual(views.map(v => v.clicks), [1, 0, 0]);
-    // a press on the focused row's plain cell: it stops being focusable
-    // before the browser places the focus, and stays selected
-    listeners.mousedown(event(rows[0].children[0]));
-    assert.equal(rows[0].hasAttribute('tabindex'), false);
-    assert.equal(RowOpen.selected, rows[0]);
-    // the focus leaving the row for one of its buttons ends the selection
-    listeners.keydown(event(document.body, { key: 'ArrowDown' }));
-    listeners.focusout(event(rows[3]));
-    listeners.focusin(event(views[1]));
-    assert.equal(rows[3].hasAttribute('tabindex'), false);
-    assert.equal(RowOpen.selected, null);
+test('a row whose opener is a link opens by the link: a Collections row\'s invoice number', () => {
+    const { listeners, document } = load();
+    const number = new El('a', { href: '#/invoices/7', 'data-row-open': '' }, ['1007']);
+    const [row] = table(document, [[new El('a', { href: '#/customers/2' }, ['A customer']), number,
+        [button('Remind now')]]]);
+    tab(listeners);
+    assert.equal(row.getAttribute('tabindex'), '0');
+    row.focus();
+    listeners.focusin(event(row));
+    listeners.keydown(event(row, { key: 'Enter' }));
+    assert.equal(number.clicks, 1);
 });

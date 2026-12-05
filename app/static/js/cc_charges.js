@@ -26,13 +26,23 @@ const CCChargesPage = {
                     <td>${escapeHtml(c.card_account_name || '')}</td>
                     <td>${escapeHtml(c.reference || '')}</td>
                     <td class="amount">${formatCurrency(c.amount)}</td>
-                    <td style="text-decoration:none;"><button class="btn btn-sm btn-secondary" onclick="CCChargesPage.showFiles(${c.id})">Files</button>
+                    <td style="text-decoration:none;"><button class="btn btn-sm btn-secondary" onclick="CCChargesPage.view(${c.id})">View</button>
+                        <button class="btn btn-sm btn-secondary" onclick="CCChargesPage.showFiles(${c.id})">Files</button>
                         ${voided ? '' : `<button data-destructive class="btn btn-sm btn-secondary" onclick="CCChargesPage.voidCharge(${c.id})">Void</button>`}</td>
                 </tr>`;
             }
             html += '</tbody></table></div>';
         }
         return html;
+    },
+
+    // A charge opened (#1317): its journal entry, at the charge's own
+    // address (#/cc-charges/12), as a link to it opens it, so Back returns
+    // to the list.
+    async view(id) {
+        await JournalPage.view(id);
+        if (App.documentAddress) App.documentAddress(`#/cc-charges/${Number(id)}`);
+        return '';
     },
 
     // `keepIds`: the accounts a replaced charge already posts to, kept in the
