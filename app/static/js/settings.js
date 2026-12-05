@@ -1790,7 +1790,7 @@ const SettingsPage = {
             else if (ring) {
                 const who = ring.admins.length ? ring.admins.map(escapeHtml).join(', ') : 'nobody yet';
                 keyWords = `An administrator's sign-in unlocks it (${who}${ring.stale.length ? `; ${ring.stale.map(escapeHtml).join(', ')} at their next sign-in` : ''}), `
-                    + `and so does the recovery key${ring.recovery_made_at ? ` made ${SettingsPage._when(ring.recovery_made_at)}` : ''}. `
+                    + `and so does the recovery key${ring.recovery_made_at ? ` made ${SettingsPage._when(ring.recovery_made_at)}` : (ring.recovery_from_backup ? ' the backup was opened with' : '')}. `
                     + 'Keep the recovery key where the backups are not: it opens the file, and every backup of it, if every administrator\'s password is lost.';
             } else keyWords = 'The key comes from the launcher.';
             // backups made before Turn on stay plain SQLite in the same list
@@ -3539,7 +3539,9 @@ const SettingsPage = {
                         ? ' <span style="font-size:10px; color:var(--text-muted);">(taken before a restore)</span>' : ''}${b.encrypted === false && SettingsPage._companyFile && SettingsPage._companyFile.encrypted
                         ? ' <span style="font-size:10px; color:var(--danger);">(plain SQLite, made before encryption: readable with no key)</span>' : ''}</td>
                     <td>${(b.file_size / 1024).toFixed(1)} KB</td>
-                    <td>${escapeHtml(SettingsPage._when(b.created_at))}</td>
+                    <td>${b.created_at ? escapeHtml(SettingsPage._when(b.created_at))
+                        : b.name_clock_time ? `${escapeHtml(SettingsPage._clockTime(b.name_clock_time))} <span style="font-size:10px; color:var(--text-muted);">(${SettingsPage.NAME_CLOCK_NOTE})</span>`
+                        : 'Not known'}</td>
                     <td class="actions">
                         ${SettingsPage._isAdmin() ? `<a href="/api/backups/download/${encodeURIComponent(b.filename)}" class="btn btn-sm btn-secondary" data-admin download>Download</a>` : ''}
                         <button type="button" class="btn btn-sm btn-secondary" data-admin data-write data-filename="${escapeHtml(b.filename)}"
@@ -3612,6 +3614,19 @@ const SettingsPage = {
         await SettingsPage.loadLegacyFiles();
     },
 
+    // A backup with no record in these books is known only by the clock
+    // time in its name, written by the computer that made it in a time
+    // zone nothing records: shown as written, never as a moment (NEW-283).
+    NAME_CLOCK_NOTE: 'by the clock of the computer that made it',
+    _clockTime(written) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(written || ''));
+        if (!m) return String(written || '');
+        const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
+        return d.toLocaleString('en-US', {
+            timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+        });
+    },
+
     // Date and time: a company often has several backups on one day.
     _when(iso) {
         if (!iso) return '';
@@ -3664,7 +3679,13 @@ const SettingsPage = {
     // It replaces the whole company, so it asks plainly and needs a tick.
     async confirmRestore(filename) {
         const b = (SettingsPage._backups || []).find(x => x.filename === filename) || { filename };
-        const when = b.created_at ? SettingsPage._when(b.created_at) : 'when it was made';
+        // when the backup was made, from its record in these books. With no
+        // record, only the clock time its name carries is known, in a time
+        // zone nothing records: it is shown as written, and the tick names
+        // no time. Never the time the file arrived (NEW-283).
+        const when = b.created_at ? SettingsPage._when(b.created_at) : '';
+        const written = !when && b.name_clock_time
+            ? `its name says ${SettingsPage._clockTime(b.name_clock_time)}, ${SettingsPage.NAME_CLOCK_NOTE}` : '';
         // The company as it is now. The shell's copy of the settings is read
         // when the window opens, so after a rename this named the company by
         // its old name (2.18.0 gate, skytech N4).
@@ -3678,14 +3699,16 @@ const SettingsPage = {
             <form id="restore-form" onsubmit="SettingsPage.restoreBackup(event)">
                 <input type="hidden" name="filename" value="${escapeHtml(filename)}">
                 <p style="margin:0 0 8px;"><strong>This replaces everything in ${escapeHtml(company)} with the books
-                    as they were in ${escapeHtml(filename)} (${escapeHtml(when)}).</strong></p>
-                <p style="margin:0 0 8px;">Anything entered or changed since then (${T('invoices')}, payments, bills,
+                    as they were in ${escapeHtml(filename)} (${when ? escapeHtml(when) : written ? escapeHtml(written) : 'when it was made is not known'}).</strong></p>
+                <p style="margin:0 0 8px;">Anything entered or changed since ${when ? 'then' : 'the backup was made'} (${T('invoices')}, payments, bills,
                     settings, users) is replaced. A safety backup of the books as they are now is taken first;
                     restore that one to undo this.</p>
                 <label style="display:flex; gap:6px; align-items:flex-start; font-weight:normal;">
                     <input type="checkbox" name="understood" required
                         onchange="this.form.querySelector('button[type=submit]').disabled = !this.checked">
-                    <span>I understand that everything since ${escapeHtml(when)} will be replaced.</span></label>
+                    <span>${when
+                        ? `I understand that everything since ${escapeHtml(when)} will be replaced.`
+                        : 'I understand that everything since this backup was made will be replaced.'}</span></label>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-danger" disabled>Replace my books with this backup</button>

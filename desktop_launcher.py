@@ -1019,13 +1019,16 @@ function setStatus(msg, isError) {
 // A big company file catches up once at its first start on a new version
 // (#693); say what it is doing while the open waits.
 function watchStartup() {
+  var stopped = false;
   var timer = setInterval(async function () {
     try {
       var s = await window.pywebview.api.startup_status();
-      if (s && s.text) setStatus(s.text + '…');
+      // an answer that arrives after the open returned never covers the
+      // sentence the page set then (a wrong recovery key's, say)
+      if (!stopped && s && s.text) setStatus(s.text + '…');
     } catch (e) {}
   }, 1000);
-  return function () { clearInterval(timer); };
+  return function () { stopped = true; clearInterval(timer); };
 }
 function setBusy(busy) {
   document.getElementById('createbtn').disabled = busy;
@@ -1135,6 +1138,9 @@ async function openCompany(file, name) {
 function hideBackupKey() {
   document.getElementById('backupkey').hidden = true;
   document.getElementById('backupkey-key').value = '';
+  // Cancel takes the box's sentence with it (a wrong key's included), as
+  // Cancel in the Open dialog does
+  setStatus('');
 }
 async function openBackup(recovery) {
   recovery = (recovery || '').trim();
@@ -2213,6 +2219,9 @@ class PickerApi:
                     "first. Nothing was changed."
                 ),
             }
+        # the page's status line follows this from the moment the file is
+        # chosen: no line from an earlier open while the dialog is up
+        self._set_startup_status("")
         if not (recovery_key or "").strip() or self._backup_choice is None:
             try:
                 chosen = self._choose_backup_file()
@@ -2227,8 +2236,13 @@ class PickerApi:
     def _open_backup_path(self, path: str, recovery_key: str = "") -> dict:
         from app.services import backup_files
 
-        out = backup_files.add_company_from_backup(path, recovery_key)
+        # the dialog has returned: the page's start-up watch shows these
+        self._set_startup_status("Opening the backup")
+        out = backup_files.add_company_from_backup(
+            path, recovery_key, on_progress=self._set_startup_status
+        )
         if not out.get("success"):
+            self._set_startup_status("")
             asks = out.get("code") in ("needs_key", "wrong_recovery_key")
             if not asks:
                 self._backup_choice = None
@@ -2239,6 +2253,7 @@ class PickerApi:
                 "needs_key": asks,
             }
         self._backup_choice = None
+        self._set_startup_status(f"Starting {out['name']}")
         self._prepare_server(out.get("recovery_key") or "")
         try:
             self._server = launch_company(
@@ -2246,9 +2261,12 @@ class PickerApi:
                 self._port,
                 output=self._log_fh,
                 key=out.get("key"),
-                on_progress=self._set_startup_status,
+                # the server's own start-up lines; its "" (nothing to say
+                # yet) keeps the line above on screen
+                on_progress=lambda text: text and self._set_startup_status(text),
             )
         except Exception as exc:
+            self._set_startup_status("")
             return {
                 "success": False,
                 "added": True,
