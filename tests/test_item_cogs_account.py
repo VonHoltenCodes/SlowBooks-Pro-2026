@@ -573,3 +573,94 @@ def test_an_edit_that_lowers_quantity_reverses_onto_the_sales_account(
     assert net.get(seed_accounts["5000"].id) == Decimal("20.00")
     assert net.get(seed_accounts["1300"].id) == Decimal("-20.00")
     assert sub.id not in net
+
+
+def _adjustment_lines(db, source_type):
+    from app.models.transactions import Transaction
+
+    txn = (
+        db.query(Transaction)
+        .filter_by(source_type=source_type)
+        .order_by(Transaction.id.desc())
+        .first()
+    )
+    assert txn is not None
+    return db.query(TransactionLine).filter_by(transaction_id=txn.id).all()
+
+
+def _stocked(client, db, accounts, cogs_id):
+    vendor = _seed_vendor(db)
+    item = _item(db, accounts, cogs_id)
+    _create_bill_for_inventory(client, vendor.id, item.id, qty=10, unit_cost="10.00")
+    return item
+
+
+def test_a_one_item_adjustment_offsets_the_items_cogs_account(
+    client, db_session, seed_accounts
+):
+    """Without 5900 in the chart, shrinkage and a count up both post against
+    the account the item names, not the chart's first COGS account."""
+    sub = _sub_cogs(db_session, seed_accounts)
+    item = _stocked(client, db_session, seed_accounts, sub.id)
+
+    r = client.post(f"/api/items/{item.id}/adjust", json={"quantity_delta": "-2"})
+    assert r.status_code == 200, r.text
+    lines = _adjustment_lines(db_session, "adjustment")
+    assert {l.account_id: l.debit for l in lines if l.debit} == {
+        sub.id: Decimal("20.00")
+    }
+
+    r = client.post(f"/api/items/{item.id}/adjust", json={"quantity_delta": "1"})
+    assert r.status_code == 200, r.text
+    lines = _adjustment_lines(db_session, "adjustment")
+    assert {l.account_id: l.credit for l in lines if l.credit} == {
+        sub.id: Decimal("10.00")
+    }
+    assert seed_accounts["5000"].id not in {l.account_id for l in lines}
+
+
+def test_a_several_item_adjustment_offsets_each_items_cogs_account(
+    client, db_session, seed_accounts
+):
+    first = _sub_cogs(db_session, seed_accounts, number="5110", name="Cost of Widgets")
+    second = _sub_cogs(db_session, seed_accounts, number="5120", name="Cost of Gadgets")
+    a = _stocked(client, db_session, seed_accounts, first.id)
+    b = _stocked(client, db_session, seed_accounts, second.id)
+
+    r = client.post(
+        "/api/inventory/adjustments",
+        json={
+            "lines": [
+                {"item_id": a.id, "quantity_delta": "-1"},
+                {"item_id": b.id, "quantity_delta": "-3"},
+            ]
+        },
+    )
+    assert r.status_code in (200, 201), r.text
+    lines = _adjustment_lines(db_session, "inventory_adjustment")
+    assert {l.account_id: l.debit for l in lines if l.debit} == {
+        first.id: Decimal("10.00"),
+        second.id: Decimal("30.00"),
+    }
+
+
+def test_an_adjustment_still_posts_to_5900_when_the_chart_has_it(
+    client, db_session, seed_accounts
+):
+    adjustments = Account(
+        account_number="5900",
+        name="Inventory Adjustments",
+        account_type=AccountType.EXPENSE,
+        balance=Decimal("0"),
+    )
+    db_session.add(adjustments)
+    db_session.commit()
+    sub = _sub_cogs(db_session, seed_accounts)
+    item = _stocked(client, db_session, seed_accounts, sub.id)
+
+    r = client.post(f"/api/items/{item.id}/adjust", json={"quantity_delta": "-2"})
+    assert r.status_code == 200, r.text
+    lines = _adjustment_lines(db_session, "adjustment")
+    assert {l.account_id: l.debit for l in lines if l.debit} == {
+        adjustments.id: Decimal("20.00")
+    }
