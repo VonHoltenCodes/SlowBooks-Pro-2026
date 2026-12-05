@@ -298,24 +298,32 @@ def check(path: Path, recovery_key: str = "") -> tuple[dict, bytes | None, bool]
 # Settings > Backups: a name the list recognizes for this company
 # ---------------------------------------------------------------------------
 
-_STAMP_RE = re.compile(r"(?<!\d)(\d{8}_\d{6})(?!\d)")
+_STAMP_RE = re.compile(r"(?<!\d)(\d{8}_\d{6})(?!\d)(-arrived)?")
+# The mark after the time stamp of a file whose own name had none: the
+# stamp is then when it arrived, not when the backup was made, and the list
+# says the time it was made is not known (NEW-283).
+ARRIVED_TAG = "arrived"
 
 
 def restore_name(original: str, slug: str, folder: Path) -> str:
     """The name a chosen file takes in the backups folder: this company's
     part, the time stamp from the file's own name when it has one (a name a
-    download gave " (1)" keeps it too), else now; "-2" and up when that name
-    is taken."""
+    download gave " (1)" keeps it too), else now marked "-arrived"; "-2"
+    and up when that name is taken."""
     stamp = None
+    arrived = False
     found = _STAMP_RE.search(os.path.basename(str(original or "")))
     if found:
         try:
             datetime.strptime(found.group(1), "%Y%m%d_%H%M%S")
             stamp = found.group(1)
+            arrived = bool(found.group(2))  # brought in before, still undated
         except ValueError:
             stamp = None
-    stamp = stamp or datetime.now().strftime("%Y%m%d_%H%M%S")
-    base = f"{slug}_{stamp}"
+    if stamp is None:
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        arrived = True
+    base = f"{slug}_{stamp}" + (f"-{ARRIVED_TAG}" if arrived else "")
     name = f"{base}.db"
     n = 2
     while (folder / name).exists():

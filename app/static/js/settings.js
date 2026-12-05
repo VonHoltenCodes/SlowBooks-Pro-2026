@@ -3539,7 +3539,7 @@ const SettingsPage = {
                         ? ' <span style="font-size:10px; color:var(--text-muted);">(taken before a restore)</span>' : ''}${b.encrypted === false && SettingsPage._companyFile && SettingsPage._companyFile.encrypted
                         ? ' <span style="font-size:10px; color:var(--danger);">(plain SQLite, made before encryption: readable with no key)</span>' : ''}</td>
                     <td>${(b.file_size / 1024).toFixed(1)} KB</td>
-                    <td>${escapeHtml(SettingsPage._when(b.created_at))}</td>
+                    <td>${b.created_at ? escapeHtml(SettingsPage._when(b.created_at)) : 'Not known'}</td>
                     <td class="actions">
                         ${SettingsPage._isAdmin() ? `<a href="/api/backups/download/${encodeURIComponent(b.filename)}" class="btn btn-sm btn-secondary" data-admin download>Download</a>` : ''}
                         <button type="button" class="btn btn-sm btn-secondary" data-admin data-write data-filename="${escapeHtml(b.filename)}"
@@ -3664,7 +3664,9 @@ const SettingsPage = {
     // It replaces the whole company, so it asks plainly and needs a tick.
     async confirmRestore(filename) {
         const b = (SettingsPage._backups || []).find(x => x.filename === filename) || { filename };
-        const when = b.created_at ? SettingsPage._when(b.created_at) : 'when it was made';
+        // when the backup was made; a file brought in with no time stamp in
+        // its name has none known, and never the time it arrived (NEW-283)
+        const when = b.created_at ? SettingsPage._when(b.created_at) : '';
         // The company as it is now. The shell's copy of the settings is read
         // when the window opens, so after a rename this named the company by
         // its old name (2.18.0 gate, skytech N4).
@@ -3678,14 +3680,16 @@ const SettingsPage = {
             <form id="restore-form" onsubmit="SettingsPage.restoreBackup(event)">
                 <input type="hidden" name="filename" value="${escapeHtml(filename)}">
                 <p style="margin:0 0 8px;"><strong>This replaces everything in ${escapeHtml(company)} with the books
-                    as they were in ${escapeHtml(filename)} (${escapeHtml(when)}).</strong></p>
-                <p style="margin:0 0 8px;">Anything entered or changed since then (${T('invoices')}, payments, bills,
+                    as they were in ${escapeHtml(filename)} (${when ? escapeHtml(when) : 'when it was made is not known'}).</strong></p>
+                <p style="margin:0 0 8px;">Anything entered or changed since ${when ? 'then' : 'the backup was made'} (${T('invoices')}, payments, bills,
                     settings, users) is replaced. A safety backup of the books as they are now is taken first;
                     restore that one to undo this.</p>
                 <label style="display:flex; gap:6px; align-items:flex-start; font-weight:normal;">
                     <input type="checkbox" name="understood" required
                         onchange="this.form.querySelector('button[type=submit]').disabled = !this.checked">
-                    <span>I understand that everything since ${escapeHtml(when)} will be replaced.</span></label>
+                    <span>${when
+                        ? `I understand that everything since ${escapeHtml(when)} will be replaced.`
+                        : 'I understand that everything since this backup was made will be replaced.'}</span></label>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-danger" disabled>Replace my books with this backup</button>

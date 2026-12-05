@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.config import DATABASE_URL
 from app.models.backups import Backup
 from app.services import company_file, storage
+from app.services.backup_files import ARRIVED_TAG
 
 logger = logging.getLogger(__name__)
 
@@ -576,6 +577,26 @@ def current_company_name(db: Session) -> str:
     ]
 
 
+def _made_at_from_name(parsed: dict | None, mtime: float) -> str | None:
+    """When a backup with no record in the books was made (NEW-283), from
+    the time stamp in its name, else None: not known. The file's own time
+    says when it arrived here (a file brought in to restore from), not when
+    the backup was made, so it is never the answer. Nothing inside a backup
+    records when it was taken: the record is written to the books after the
+    copy. The stamp is the clock time of the computer that made the backup
+    (_new_backup_filename), read here as this computer's; a stamp later
+    than the file arrived cannot be when it was made, so it is not shown."""
+    if not parsed or (parsed["tag"] or "").startswith(ARRIVED_TAG):
+        return None
+    try:
+        made = datetime.strptime(parsed["stamp"], "%Y%m%d_%H%M%S").astimezone()
+    except (ValueError, OverflowError, OSError):
+        return None
+    if made.timestamp() > mtime:
+        return None
+    return made.astimezone(timezone.utc).isoformat()
+
+
 def list_company_backups(db: Session) -> list[dict]:
     """The open company's backups, newest first.
 
@@ -616,7 +637,7 @@ def list_company_backups(db: Session) -> list[dict]:
                 stamped = stamped.replace(tzinfo=timezone.utc)
             created = stamped.isoformat()
         else:
-            created = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
+            created = _made_at_from_name(parsed, stat.st_mtime)
         listed.append(
             {
                 "id": row.id if row is not None else None,

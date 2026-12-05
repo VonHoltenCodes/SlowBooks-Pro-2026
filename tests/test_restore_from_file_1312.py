@@ -6,9 +6,12 @@ and kept in the backups folder under a name the list shows for this company
 The restore is then the one every listed backup has.
 """
 
+import json
 import secrets
 import sqlite3
+import subprocess
 from contextlib import closing
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -120,6 +123,106 @@ def test_a_name_with_no_stamp_takes_the_time_now_and_never_overwrites(client, bo
     second = again.json()["filename"]
     assert second != first and second.startswith(first[: -len(".db")])
     assert {first, second} <= {b["filename"] for b in client.get("/api/backups").json()}
+
+
+def _listed(client, name):
+    return {b["filename"]: b for b in client.get("/api/backups").json()}[name]
+
+
+def test_the_list_dates_a_file_by_the_stamp_in_its_name_not_its_arrival(client, books):
+    """NEW-283: a backup made at 10:38 PM and brought in later is listed,
+    and confirmed, as made at 10:38 PM: the stamp its name carries, written
+    in the clock time of the computer that made it."""
+    made = _company_file(
+        books.elsewhere / "my-company_20261204_223852 (1).db",
+        "Harbor Light Bakery",
+        "made on the other computer",
+    )
+    r = _upload(client, made, made.name)
+    assert r.status_code == 200, r.text
+    created = _listed(client, r.json()["filename"])["created_at"]
+    expected = datetime(2026, 12, 4, 22, 38, 52).astimezone()
+    assert datetime.fromisoformat(created) == expected
+
+
+def test_a_file_with_no_stamp_in_its_name_is_not_dated_by_its_arrival(client, books):
+    made = _company_file(books.elsewhere / "books.db", "Harbor Light Bakery", "one")
+    name = _upload(client, made, "My books.db").json()["filename"]
+    assert backup_service.parse_backup_name(name)["tag"] == backup_files.ARRIVED_TAG
+    assert _listed(client, name)["created_at"] is None
+    # downloaded and brought in again, it is still not dated
+    again = _upload(client, made, name).json()["filename"]
+    assert again != name
+    assert _listed(client, again)["created_at"] is None
+
+
+def test_a_stamp_later_than_the_file_arrived_is_not_shown(client, books):
+    """A stamp written in a clock ahead of this one (another time zone)
+    would be a time later than the backup was made: not known instead."""
+    ahead = datetime.now() + timedelta(days=1)
+    made = _company_file(
+        books.elsewhere / f"x_{ahead:%Y%m%d_%H%M%S}.db", "Harbor Light Bakery", "x"
+    )
+    name = _upload(client, made, made.name).json()["filename"]
+    assert _listed(client, name)["created_at"] is None
+
+
+_CONFIRM_PROBE = r"""
+const fs = require('fs'), vm = require('vm');
+let modal = '';
+const ctx = {
+  console, JSON, Promise, setTimeout, clearTimeout,
+  location: { hash: '#/settings' },
+  history: { pushState() {}, replaceState() {} },
+  document: { title: '', addEventListener() {}, getElementById: () => null,
+              querySelectorAll: () => [] },
+  $: () => null, $$: () => [],
+  escapeHtml: (s) => String(s ?? ''),
+  toast: () => {}, openModal: (_t, html) => { modal = html; }, closeModal: () => {},
+  T: (s) => s,
+  Terms: { init() {}, text: (s) => s, isNonprofit: () => false,
+           isConstruction: () => false },
+  formatDate: (d) => d,
+  API: { get: async () => ({ company_name: 'Harbor Light Bakery' }) },
+};
+ctx.window = {};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync('app/static/js/app.js', 'utf8') + '\nthis.App = App;', ctx);
+vm.runInContext(fs.readFileSync('app/static/js/hint.js', 'utf8'), ctx);
+vm.runInContext(fs.readFileSync('app/static/js/settings.js', 'utf8')
+  + '\nthis.SettingsPage = SettingsPage;', ctx);
+const S = ctx.SettingsPage;
+S._backups = [
+  { filename: 'dated.db', created_at: '2026-12-05T04:38:52+00:00' },
+  { filename: 'undated.db', created_at: null },
+];
+(async () => {
+  const out = {};
+  for (const f of ['dated.db', 'undated.db']) {
+    await S.confirmRestore(f);
+    out[f] = modal.replace(/\s+/g, ' ');
+  }
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+def test_the_confirmation_never_names_a_time_it_does_not_know():
+    root = Path(__file__).resolve().parents[1]
+    out = subprocess.run(
+        ["node", "-e", _CONFIRM_PROBE],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    seen = json.loads(out.stdout.strip().splitlines()[-1])
+    assert "I understand that everything since Dec" in seen["dated.db"]
+    undated = seen["undated.db"]
+    assert "(when it was made is not known)" in undated
+    assert "I understand that everything since this backup was made" in undated
+    assert "2026" not in undated
 
 
 def test_another_companys_backup_still_asks_a_second_time(client, books):
