@@ -1018,7 +1018,7 @@ const SettingsPage = {
                         work this company's books through the SlowBooks relay, with nothing else to install. SlowBooks Pro
                         makes a <strong>bookkeeper API token</strong> for the connection and dials out to the relay itself:
                         no port is opened, and there is no account, email or password. Add the address below as a connector
-                        in Claude or Grok, and type a sign-in code from here when it asks, so only someone at the books can
+                        in Claude, Grok or Muse, and type a sign-in code from here when it asks, so only someone at the books can
                         approve a connection. The assistant can do only what the token's role allows, and every change it
                         makes is in the audit log as <code>token:&lt;label&gt;</code>. Before it creates a ${T('customer')}, vendor, item,
                         employee, account or document with little on it, the assistant is told to ask you for what is missing
@@ -2829,7 +2829,7 @@ const SettingsPage = {
         const when = until && !isNaN(until.getTime())
             ? ` (until ${until.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})`
             : '';
-        return `It works once, for ten minutes${when}. Type it on the relay's sign-in page when Claude or Grok asks.`;
+        return `It works once, for ten minutes${when}. Type it on the relay's sign-in page when Claude, Grok or Muse asks.`;
     },
 
     // The panel: words for everyone, an administrator's buttons (data-admin,
@@ -3270,7 +3270,7 @@ const SettingsPage = {
             try {
                 c.status = await API.post('/switchboard/connect');
                 c.code = null;
-                toast('The AI assistant is connected. Add the address in Claude or Grok, then show a sign-in code.');
+                toast('The AI assistant is connected. Add the address in Claude, Grok or Muse, then show a sign-in code.');
                 return false;
             } catch (err) {
                 // nothing was made: the sentence stays, with Connect offered
