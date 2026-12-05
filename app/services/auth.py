@@ -17,6 +17,7 @@ import string
 import threading
 import time
 import weakref
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -333,19 +334,33 @@ def check_session_user(session: dict):
                               from before the users table, or a desktop
                               password-only session with no row): nothing to
                               re-check, left as it was
+      ("restored", None, None) a backup was restored since the session
+                              signed in — the caller signs it out
+      ("restoring", None, None) a restore of this company is under way in
+                              this process: the gate refuses the request and
+                              leaves the session as it is (the /api/auth/
+                              routes count it as ended)
 
-    A read-only point lookup (one row by primary key) on the company this
-    request works in — cheap enough to run on every request.
+    Two read-only point lookups (the restore mark's setting, the user row by
+    primary key) on the company this request works in — cheap enough to run
+    on every request.
     """
-    user_id = session.get(SESSION_USER_ID_KEY)
-    if not user_id:
-        return ("skip", None, None)
+    if restore_under_way():
+        return ("restoring", None, None)
     import app.database as database
 
     from app.models.users import User
 
     db = database.SessionLocal()
     try:
+        # A restore since this session signed in (checked first, and for a
+        # session that names no user row too): the users it was checked
+        # against are gone, whatever the ids and versions now say.
+        if signed_in_before_restore(db, session):
+            return ("restored", None, None)
+        user_id = session.get(SESSION_USER_ID_KEY)
+        if not user_id:
+            return ("skip", None, None)
         user = db.get(User, user_id)
         if user is None or not user.is_active:
             return ("revoked", None, None)
@@ -378,6 +393,8 @@ ANOTHER_COMPANY_MESSAGE = (
     "continue."
 )
 IDLE_EXPIRED_MESSAGE = "Session expired (idle timeout)"
+RESTORED_MESSAGE = "The books were restored from a backup. Sign in again to continue."
+RESTORING_MESSAGE = "A backup is being restored. Try again in a moment."
 
 
 def idle_too_long(session: dict) -> bool:
@@ -417,6 +434,10 @@ def sign_in_refusal(session: dict) -> str | None:
         return SESSION_ENDED_MESSAGE
     if state == "revoked":
         return SESSION_ENDED_MESSAGE
+    if state == "restored":
+        return RESTORED_MESSAGE
+    if state == "restoring":
+        return RESTORING_MESSAGE
     if idle_too_long(session):
         return IDLE_EXPIRED_MESSAGE
     if state == "ok":
@@ -531,6 +552,17 @@ _company_ids: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
 _company_ids_lock = threading.Lock()
 
 
+def _company_key():
+    """What this process knows the company this request works in by: its
+    engine on a server serving several, else the session factory's bind."""
+    import app.database as database
+
+    if database.served_company() is not None:
+        return database.current_engine()
+    factory = database.SessionLocal
+    return getattr(factory, "kw", {}).get("bind") or factory
+
+
 def _company_id() -> str | None:
     """This company's id, made the first time it is asked for. The id is
     kept for the process, per database (the test harness and the launcher
@@ -539,10 +571,7 @@ def _company_id() -> str | None:
     import app.database as database
 
     factory = database.SessionLocal
-    if database.served_company() is not None:
-        key = database.current_engine()
-    else:
-        key = getattr(factory, "kw", {}).get("bind") or factory
+    key = _company_key()
     company = _company_ids.get(key)
     if company:
         return company
@@ -573,10 +602,12 @@ def forget_company_ids() -> None:
 
 
 def remember_this_company(session: dict) -> None:
-    """Called where a session is signed in."""
+    """Called where a session is signed in: records the company, and the
+    restore its users are from (below)."""
     company = _company_id()
     if company:
         session[SESSION_COMPANY_KEY] = company
+    remember_this_restore(session)
 
 
 def signed_in_to_another_company(session: dict) -> bool:
@@ -590,3 +621,92 @@ def signed_in_to_another_company(session: dict) -> bool:
         session[SESSION_COMPANY_KEY] = company
         return False
     return signed_in_to != company
+
+
+# ---------------------------------------------------------------------------
+# A restore signs everyone out. Restoring a backup replaces the whole company
+# file, its users table included, while a session names its user by row id
+# and session version, which a restored row can share with someone else's.
+# Each company file keeps a restore mark, a random value in its settings: a
+# sign-in records it, every restore writes a new one, and a session whose
+# mark is not the company's is signed out, the restoring administrator's
+# included. A company never restored has no mark, and every session passes.
+# The mark lives in the company file, so it holds for every worker, across
+# restarts, on SQLite and PostgreSQL, and for one company of several served.
+# While a restore is under way this process answers that company's signed-in
+# requests with a wait, so none is checked against the restored file before
+# its new mark is written.
+# ---------------------------------------------------------------------------
+
+RESTORE_MARK_SETTING = "sign_in_restore_mark"
+SESSION_RESTORE_KEY = "restore_mark"
+_restores: dict = {}
+_restores_lock = threading.Lock()
+
+
+def remember_this_restore(session: dict) -> None:
+    """Record the company's restore mark in a session being signed in. When
+    it cannot be read the session carries none, and a company that has a
+    mark signs it out at its next request."""
+    import app.database as database
+
+    mark = None
+    try:
+        db = database.SessionLocal()
+        try:
+            mark = get_setting_raw(db, RESTORE_MARK_SETTING)
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("could not read %s", RESTORE_MARK_SETTING)
+    if mark:
+        session[SESSION_RESTORE_KEY] = mark
+    else:
+        session.pop(SESSION_RESTORE_KEY, None)
+
+
+def signed_in_before_restore(db: Session, session: dict) -> bool:
+    """True when the books were restored since this session signed in."""
+    mark = get_setting_raw(db, RESTORE_MARK_SETTING)
+    return bool(mark) and session.get(SESSION_RESTORE_KEY) != mark
+
+
+def restore_under_way() -> bool:
+    """True while this process restores the company this request works in."""
+    with _restores_lock:
+        return _restores.get(_company_key(), 0) > 0
+
+
+@contextmanager
+def restoring_company():
+    """Held by a restore from before the books are replaced until they carry
+    their new restore mark (or are put back)."""
+    key = _company_key()
+    with _restores_lock:
+        _restores[key] = _restores.get(key, 0) + 1
+    try:
+        yield
+    finally:
+        with _restores_lock:
+            left = _restores.get(key, 0) - 1
+            if left > 0:
+                _restores[key] = left
+            else:
+                _restores.pop(key, None)
+
+
+def end_sign_ins_after_restore(company_id: str | None) -> None:
+    """Write a new restore mark into the restored books, which signs out
+    every session signed in before the restore. The books keep this
+    company's id (company_id, read before the restore), whichever computer
+    the backup came from. Raises when the mark cannot be written."""
+    import app.database as database
+
+    db = database.SessionLocal()
+    try:
+        set_setting(db, RESTORE_MARK_SETTING, secrets.token_hex(16))
+        if company_id:
+            set_setting(db, COMPANY_SESSION_SETTING, company_id)
+        db.commit()
+    finally:
+        db.close()

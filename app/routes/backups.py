@@ -100,7 +100,7 @@ def download_backup(filename: str, request: Request, db: Session = Depends(get_d
 
 
 @router.post("/restore")
-def restore(data: RestoreRequest, db: Session = Depends(get_db)):
+def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db)):
     """Replace this company's books with a backup.
 
     Refused, with nothing changed: a name that is not a backup file (400),
@@ -182,39 +182,30 @@ def restore(data: RestoreRequest, db: Session = Depends(get_db)):
             ).strip(),
         )
 
-    result = restore_backup(db, filepath.name, data.recovery_key)
-    if not result.get("success"):
-        # Map the service's error string to the right HTTP code so a missing
-        # backup file is a 404 (operator can fix it) and a bad name is a 400,
-        # rather than every failure looking like an unhelpful 500.
-        err = result.get("error", "Restore failed")
-        if "Invalid filename" in err:
-            status_code = 400
-        elif "not found" in err.lower():
-            status_code = 404
-        else:
-            status_code = 500
-            # A copy that failed part-way must not be left in place: put the
-            # books back from the safety copy, and say where it is either way.
-            restore_backup(db, safety["filename"])
-            err = (
-                f"{err} Your books as they were are in the safety backup "
-                f"{safety['filename']}."
-            )
-        raise HTTPException(status_code=status_code, detail=err)
+    # A restore signs everyone out, the administrator running it too: the
+    # restored users table is not the one any live session was checked
+    # against. Until the restored books carry their new restore mark, this
+    # company's signed-in requests are asked to wait.
+    from app.services import auth as auth_service
 
-    upgraded = backup_service.bring_restored_books_up_to_date()
-    if not upgraded.get("success"):
-        # Put the books back as they were rather than leave a file this
-        # version cannot use.
-        restore_backup(db, safety["filename"])
-        raise HTTPException(
-            status_code=500,
-            detail=(
-                f"{upgraded.get('error')} Your books are as they were before the "
-                f"restore (safety backup {safety['filename']})."
-            ),
-        )
+    company_id = auth_service._company_id()
+    with auth_service.restoring_company():
+        result = _replace_books(db, filepath.name, data.recovery_key, safety)
+        try:
+            auth_service.end_sign_ins_after_restore(company_id)
+        except Exception:
+            logger.exception("Could not end the sign-ins after a restore")
+            _put_back(db, safety["filename"])
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    "The restore could not be finished. Your books are as they "
+                    f"were before the restore (safety backup {safety['filename']})."
+                ),
+            )
+    # The restoring administrator is signed out here, so the page's reload
+    # lands on the sign-in screen.
+    _sign_out_here(request)
     # #778: the start-up's cash-basis catch-up for the restored file (the
     # backfill, then the retainage pass a backup from before 2.31.14 has not
     # had), so it reads right without a restart. It never fails the restore.
@@ -235,3 +226,70 @@ def restore(data: RestoreRequest, db: Session = Depends(get_db)):
             # the books are restored; the list catches up at the next start
             logger.exception("Could not rename the company list entry")
     return {**result, "safety_backup": safety["filename"]}
+
+
+def _sign_out_here(request: Request) -> None:
+    """Clear this request's sign-in, keeping the company a server serving
+    several shows its sign-in screen for."""
+    from app.services import served_companies
+
+    here = request.session.get(served_companies.SESSION_FILE_KEY)
+    request.session.clear()
+    if here and served_companies.enabled():
+        request.session[served_companies.SESSION_FILE_KEY] = here
+
+
+def _put_back(db: Session, safety_name: str) -> None:
+    """Put the books back from the safety copy after a restore that failed.
+    The safety copy carries the restore mark the live sessions were signed in
+    under, so they go on as before. When the books cannot be put back, what
+    is there now is not known, and every sign-in is ended."""
+    back = restore_backup(db, safety_name)
+    if back.get("success"):
+        return
+    logger.error("Could not put the books back from %s", safety_name)
+    from app.services import auth as auth_service
+
+    try:
+        auth_service.end_sign_ins_after_restore(None)
+    except Exception:
+        logger.exception("Could not end the sign-ins after a failed restore")
+
+
+def _replace_books(db: Session, filename: str, recovery_key, safety: dict) -> dict:
+    """Copy the backup over the books and bring them up to this version;
+    on a failure put the books back and raise the HTTP answer."""
+    result = restore_backup(db, filename, recovery_key)
+    if not result.get("success"):
+        # Map the service's error string to the right HTTP code so a missing
+        # backup file is a 404 (operator can fix it) and a bad name is a 400,
+        # rather than every failure looking like an unhelpful 500.
+        err = result.get("error", "Restore failed")
+        if "Invalid filename" in err:
+            status_code = 400
+        elif "not found" in err.lower():
+            status_code = 404
+        else:
+            status_code = 500
+            # A copy that failed part-way must not be left in place: put the
+            # books back from the safety copy, and say where it is either way.
+            _put_back(db, safety["filename"])
+            err = (
+                f"{err} Your books as they were are in the safety backup "
+                f"{safety['filename']}."
+            )
+        raise HTTPException(status_code=status_code, detail=err)
+
+    upgraded = backup_service.bring_restored_books_up_to_date()
+    if not upgraded.get("success"):
+        # Put the books back as they were rather than leave a file this
+        # version cannot use.
+        _put_back(db, safety["filename"])
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                f"{upgraded.get('error')} Your books are as they were before the "
+                f"restore (safety backup {safety['filename']})."
+            ),
+        )
+    return result

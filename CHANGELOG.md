@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**A restore signs everyone out.** Sign-ins made before a backup was restored kept working against the users the backup brought back. Restoring a backup now ends every sign-in to that company, the administrator's who ran it included, so everyone signs in again; another company on the same server keeps its sign-ins, and a restore that fails and puts the books back leaves them as they were.
+
 **API tokens say they belong to one company (#1296).** On a server that keeps more than one company, a token sent without the `X-SlowBooks-Company` header, or with another company's file in it, was answered "Not authenticated", the words a mistyped token gets, so a correct token looked like a bad one. Settings → Users and security → API Tokens now says a token works in this company only and on a server that keeps several companies shows the exact header to send for the company in use (`X-SlowBooks-Company: <file>.db`), and the refusal says that a token works only in the company it was made in and to name the company with that header. The answer is the same for a mistyped token and for another company's token, so it never says whether a token exists elsewhere or which companies there are. A server with one company still answers "Not authenticated".
 
 **The email send log opens when an old failure row holds unusual text.** A failed send recorded by a release before 2.32 is read back from the text that was stored. Text shaped like `{{}}` made that reading fail, so the log could not show the row. It is now read like any other row whose stored text cannot be understood.

@@ -3688,7 +3688,7 @@ const SettingsPage = {
             }
             closeModal();
             SettingsPage._leaving = true;  // the books were replaced; nothing here to keep
-            toast(`Restored from ${filename}. The books as they were are kept in ${result.safety_backup}. Reloading…`);
+            toast(`Restored from ${filename}. The books as they were are kept in ${result.safety_backup}. A restore signs everyone out: sign in again. Reloading…`);
             setTimeout(() => location.reload(), 1500);
         } catch (err) {
             toast(err.message, 'error');
