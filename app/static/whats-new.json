@@ -10,6 +10,19 @@
       "Connect to AI assistant works with Muse, Meta's assistant, alongside Claude and Grok."
     ]
   },
+  "2.32.1": {
+    "title": "A backup opens on another computer, a restore signs everyone out, and API tokens say which company they belong to",
+    "items": [
+      "Open a backup… on the first screen adds a backup file made on another computer to the company list as a company of its own and opens it at its sign-in screen; nothing already on the list is replaced.",
+      "Settings → Backups → Backup / Restore has Restore from a file… for an administrator: a backup file chosen from anywhere is checked and joins this company's list of backups, then restores as any listed backup does.",
+      "Restoring a backup signs everyone out of that company, so everyone signs in again against the users the backup holds.",
+      "Settings → Users and security → API Tokens says a token works in this company only, and on a server that keeps several companies shows the header to send; a token sent for the wrong company is answered with a sentence saying so.",
+      "An inventory adjustment in a chart without 5900 Inventory Adjustments posts to the item's own cost of goods account, as a sale does.",
+      "The email send log opens even when an older failure row holds unusual text.",
+      "The update check is always on in the desktop app and Server Edition; the SLOWBOOKS_UPDATE_CHECK setting no longer turns it off.",
+      "Legal entity on the first-run setup screen shows its list again, and the sign-in screen's long pickers open their list on top of the screen."
+    ]
+  },
   "2.32.0": {
     "title": "Connect to AI assistant for every company, the Fast Rack, Books Check, Activity on every document, tax-exempt jobs, and deposits that hold every line",
     "items": [

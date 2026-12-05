@@ -32,6 +32,9 @@
         try {
             const res = await fetch(AUTH_STATUS_URL, {
                 credentials: "same-origin",
+                // the sign-in screen's own check: only it is told why a
+                // sign-in ended, once (W-255)
+                headers: { "X-SlowBooks-Sign-In-Screen": "1" },
             });
             if (!res.ok) return { authenticated: false, setup_needed: false };
             return await res.json();
@@ -849,13 +852,16 @@
         ["c_corp", "C corporation"],
     ];
 
+    // A short fixed list of kinds, not names: it stays the system's own
+    // dropdown. Type-ahead took it for a payee picker ("entity"), and its
+    // list opened behind this screen.
     function entityField() {
         var options = ENTITY_CHOICES.map(function (pair) {
             return '<option value="' + pair[0] + '">' + pair[1] + "</option>";
         }).join("");
         return (
             '<label for="entity_choice" style="' + labelStyle() + '">Legal entity</label>' +
-            '<select id="entity_choice" name="entity_choice" aria-describedby="entity_choice-hint" style="' + inputStyle() + '">' +
+            '<select id="entity_choice" name="entity_choice" data-no-search aria-describedby="entity_choice-hint" style="' + inputStyle() + '">' +
             options +
             "</select>"
         );
@@ -1087,6 +1093,11 @@
                     // the sentence, with the other companies still offered
                     const box = document.querySelector("#" + OVERLAY_ID + " #auth-error");
                     if (box) box.textContent = status.company_unavailable;
+                } else if (typeof status.signed_out === "string" && status.signed_out) {
+                    // why this sign-in ended: its company was restored from
+                    // a backup (W-255); the server tells it once
+                    const box = document.querySelector("#" + OVERLAY_ID + " #auth-error");
+                    if (box) box.textContent = status.signed_out;
                 }
                 return true;
             } finally {

@@ -155,6 +155,9 @@ from app.services.auth import (
     IDLE_EXPIRED_MESSAGE as _IDLE_EXPIRED_MESSAGE,
     RESTARTED_MESSAGE as _RESTARTED_MESSAGE,
     SESSION_ENDED_MESSAGE as _SESSION_ENDED_MESSAGE,
+    RESTORED_MESSAGE as _RESTORED_MESSAGE,
+    RESTORING_MESSAGE as _RESTORING_MESSAGE,
+    end_sign_in_keeping_company as _end_sign_in_keeping_company,
 )
 
 from app import __version__
@@ -1642,10 +1645,26 @@ async def _require_session(request: Request, call_next):
             _check_session_user, request.session
         )
         if state == "revoked":
-            request.session.clear()
+            # the sign-in screen stays in this person's company (W-255)
+            _end_sign_in_keeping_company(request.session)
             return JSONResponse(
                 status_code=401,
                 content={"detail": _SESSION_ENDED_MESSAGE},
+            )
+        if state == "restored":
+            # A backup was restored since this sign-in: its user row is
+            # gone with the books it was made in. The sign-in screen stays
+            # in this company and says why, once (W-255).
+            _end_sign_in_keeping_company(request.session, _RESTORED_MESSAGE)
+            return JSONResponse(
+                status_code=401,
+                content={"detail": _RESTORED_MESSAGE},
+            )
+        if state == "restoring":
+            # This company's books are being replaced: wait, signed in.
+            return JSONResponse(
+                status_code=503,
+                content={"detail": _RESTORING_MESSAGE},
             )
         if state == "ok":
             role = db_role

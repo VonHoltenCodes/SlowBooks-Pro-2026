@@ -261,6 +261,8 @@ docker compose -f docker-compose.prod.yml exec -T postgres createdb -U bookkeepe
 gunzip -c /home/books/backups/the-file.sql.gz | \
   docker compose -f docker-compose.prod.yml exec -T postgres \
   psql --single-transaction -v ON_ERROR_STOP=1 -U bookkeeper bookkeeper
+docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint python \
+  slowbooks scripts/end_sign_ins.py
 docker compose -f docker-compose.prod.yml start slowbooks
 ```
 
@@ -270,6 +272,10 @@ docker compose -f docker-compose.prod.yml start slowbooks
 - `--single-transaction` makes the restore all or nothing, and
   `ON_ERROR_STOP` makes psql stop at the first error with a non-zero exit
   instead of reporting the error and exiting 0.
+- `scripts/end_sign_ins.py` ends every sign-in made before the restore, so
+  people sign in again against the users the dump holds. Run it before the
+  app starts: the session key stays the same across the restart, so a
+  sign-in from before keeps working until it runs.
 - **If psql stops with an error**, nothing from the file was kept: the
   database is left empty. Do not start the app on it, because its first
   start would set up a new, empty company there. Fix what the error names
@@ -323,7 +329,7 @@ are in [operations.md](operations.md). Remember the encryption secret.
 ```bash
 cd ~/slowbooks
 git fetch --tags
-git checkout v2.32.0          # the new tag
+git checkout v2.32.1          # the new tag
 SLOWBOOKS_COMMIT=$(git rev-parse HEAD) \
   docker compose -f docker-compose.prod.yml -f docker-compose.proxy.yml up -d --build
 ```

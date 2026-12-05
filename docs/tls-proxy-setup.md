@@ -84,6 +84,8 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         # Uploads: attachments go to 50 MB; receipt scans can be larger.
+        # Restore from a file sends the whole backup: raise this to the
+        # size of your largest backup (the app takes up to 1G) to use it.
         client_max_body_size 50M;
         proxy_read_timeout 300s;
     }

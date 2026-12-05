@@ -1390,10 +1390,16 @@ const SettingsPage = {
                     <div class="settings-h-row"><h3 id="settings-h-backup-restore">Backup / Restore</h3>${hintList('Backup / Restore', [
                         { id: 'settings-backups-help', text: `Backups of this company only, named for it. Restore replaces everything in this
                         company with the backup; a safety backup of the books as they are is taken first,
-                        so a restore can be undone by restoring that one.` },
+                        so a restore can be undone by restoring that one. Restore from a file takes a backup made on another
+                        computer, or downloaded earlier: it joins this list, then restores the same way. It is offered
+                        for a company kept in a SlowBooks Pro company file, not for one on PostgreSQL.` },
                     ])}</div>
                     <div style="display:flex; gap:8px; margin-bottom:12px;" data-admin data-write>
                         <button type="button" class="btn btn-primary" onclick="SettingsPage.createBackup()">Create Backup</button>
+                        <button type="button" class="btn btn-secondary" id="restore-file-btn"
+                            onclick="document.getElementById('restore-file-input').click()">Restore from a file…</button>
+                        <input type="file" id="restore-file-input" name="restore_file" accept=".db" hidden
+                            aria-label="Backup file to restore from" onchange="SettingsPage.restoreFromFile(this)">
                     </div>
                     <div class="hidden" data-admin-note style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Backups are made, downloaded and restored by an administrator.</div>
                     <div id="backup-list"></div>
@@ -1775,6 +1781,10 @@ const SettingsPage = {
             return; // non-admin or pre-upgrade server: section stays hidden
         }
         SettingsPage._companyFile = st;
+        // Restore from a file takes a SlowBooks Pro company file (#1312): a
+        // company on PostgreSQL is restored with the database's own tools
+        const fromFile = document.getElementById('restore-file-btn');
+        if (fromFile && st.engine === 'postgresql') fromFile.style.display = 'none';
         const status = $('#company-file-status');
         const actions = $('#company-file-actions');
         actions.innerHTML = '';
@@ -1790,7 +1800,7 @@ const SettingsPage = {
             else if (ring) {
                 const who = ring.admins.length ? ring.admins.map(escapeHtml).join(', ') : 'nobody yet';
                 keyWords = `An administrator's sign-in unlocks it (${who}${ring.stale.length ? `; ${ring.stale.map(escapeHtml).join(', ')} at their next sign-in` : ''}), `
-                    + `and so does the recovery key${ring.recovery_made_at ? ` made ${SettingsPage._when(ring.recovery_made_at)}` : ''}. `
+                    + `and so does the recovery key${ring.recovery_made_at ? ` made ${SettingsPage._when(ring.recovery_made_at)}` : (ring.recovery_from_backup ? ' the backup was opened with' : '')}. `
                     + 'Keep the recovery key where the backups are not: it opens the file, and every backup of it, if every administrator\'s password is lost.';
             } else keyWords = 'The key comes from the launcher.';
             // backups made before Turn on stay plain SQLite in the same list
@@ -3539,7 +3549,9 @@ const SettingsPage = {
                         ? ' <span style="font-size:10px; color:var(--text-muted);">(taken before a restore)</span>' : ''}${b.encrypted === false && SettingsPage._companyFile && SettingsPage._companyFile.encrypted
                         ? ' <span style="font-size:10px; color:var(--danger);">(plain SQLite, made before encryption: readable with no key)</span>' : ''}</td>
                     <td>${(b.file_size / 1024).toFixed(1)} KB</td>
-                    <td>${escapeHtml(SettingsPage._when(b.created_at))}</td>
+                    <td>${b.created_at ? escapeHtml(SettingsPage._when(b.created_at))
+                        : b.name_clock_time ? `${escapeHtml(SettingsPage._clockTime(b.name_clock_time))} <span style="font-size:10px; color:var(--text-muted);">(${SettingsPage.NAME_CLOCK_NOTE})</span>`
+                        : 'Not known'}</td>
                     <td class="actions">
                         ${SettingsPage._isAdmin() ? `<a href="/api/backups/download/${encodeURIComponent(b.filename)}" class="btn btn-sm btn-secondary" data-admin download>Download</a>` : ''}
                         <button type="button" class="btn btn-sm btn-secondary" data-admin data-write data-filename="${escapeHtml(b.filename)}"
@@ -3612,6 +3624,19 @@ const SettingsPage = {
         await SettingsPage.loadLegacyFiles();
     },
 
+    // A backup with no record in these books is known only by the clock
+    // time in its name, written by the computer that made it in a time
+    // zone nothing records: shown as written, never as a moment (NEW-283).
+    NAME_CLOCK_NOTE: 'by the clock of the computer that made it',
+    _clockTime(written) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(written || ''));
+        if (!m) return String(written || '');
+        const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
+        return d.toLocaleString('en-US', {
+            timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+        });
+    },
+
     // Date and time: a company often has several backups on one day.
     _when(iso) {
         if (!iso) return '';
@@ -3621,11 +3646,56 @@ const SettingsPage = {
         });
     },
 
+    // Restore from a file (#1312): a backup made on another computer, or
+    // downloaded earlier, is sent to the server, which checks it and keeps
+    // it in this company's list under a name of its own; the restore is then
+    // the same one as for any backup in the list. The file input is the
+    // system's own Open dialog in the desktop window too.
+    RESTORE_FILE_MAX: 1024 * 1024 * 1024,
+
+    async restoreFromFile(input) {
+        const file = input && input.files && input.files[0];
+        if (input) input.value = '';
+        if (!file) return;
+        if (file.size > SettingsPage.RESTORE_FILE_MAX) {
+            toast('This file is larger than 1 GB, more than any company backup. Nothing was changed.', 'error');
+            return;
+        }
+        const btn = document.getElementById('restore-file-btn');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch(`/api/backups/restore/upload?filename=${encodeURIComponent(file.name)}`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/octet-stream' },
+                body: file,
+            });
+            if (!res.ok) throw new Error(await API.responseError(res, 'The file could not be used'));
+            const result = await res.json();
+            await SettingsPage.loadBackups();
+            if (result.checked === false) {
+                // an encrypted file needs its recovery key before it can be read
+                toast(`${result.filename} could be a backup encrypted under another key, or not a backup at all. The restore asks for its recovery key and checks it then.`);
+            }
+            SettingsPage.confirmRestore(result.filename);
+        } catch (err) {
+            toast(err.message, 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    },
+
     // Restore had an endpoint and no button (explore 2.17.3, macbase1 F25).
     // It replaces the whole company, so it asks plainly and needs a tick.
     async confirmRestore(filename) {
         const b = (SettingsPage._backups || []).find(x => x.filename === filename) || { filename };
-        const when = b.created_at ? SettingsPage._when(b.created_at) : 'when it was made';
+        // when the backup was made, from its record in these books. With no
+        // record, only the clock time its name carries is known, in a time
+        // zone nothing records: it is shown as written, and the tick names
+        // no time. Never the time the file arrived (NEW-283).
+        const when = b.created_at ? SettingsPage._when(b.created_at) : '';
+        const written = !when && b.name_clock_time
+            ? `its name says ${SettingsPage._clockTime(b.name_clock_time)}, ${SettingsPage.NAME_CLOCK_NOTE}` : '';
         // The company as it is now. The shell's copy of the settings is read
         // when the window opens, so after a rename this named the company by
         // its old name (2.18.0 gate, skytech N4).
@@ -3639,14 +3709,16 @@ const SettingsPage = {
             <form id="restore-form" onsubmit="SettingsPage.restoreBackup(event)">
                 <input type="hidden" name="filename" value="${escapeHtml(filename)}">
                 <p style="margin:0 0 8px;"><strong>This replaces everything in ${escapeHtml(company)} with the books
-                    as they were in ${escapeHtml(filename)} (${escapeHtml(when)}).</strong></p>
-                <p style="margin:0 0 8px;">Anything entered or changed since then (${T('invoices')}, payments, bills,
+                    as they were in ${escapeHtml(filename)} (${when ? escapeHtml(when) : written ? escapeHtml(written) : 'when it was made is not known'}).</strong></p>
+                <p style="margin:0 0 8px;">Anything entered or changed since ${when ? 'then' : 'the backup was made'} (${T('invoices')}, payments, bills,
                     settings, users) is replaced. A safety backup of the books as they are now is taken first;
                     restore that one to undo this.</p>
                 <label style="display:flex; gap:6px; align-items:flex-start; font-weight:normal;">
                     <input type="checkbox" name="understood" required
                         onchange="this.form.querySelector('button[type=submit]').disabled = !this.checked">
-                    <span>I understand that everything since ${escapeHtml(when)} will be replaced.</span></label>
+                    <span>${when
+                        ? `I understand that everything since ${escapeHtml(when)} will be replaced.`
+                        : 'I understand that everything since this backup was made will be replaced.'}</span></label>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-danger" disabled>Replace my books with this backup</button>
@@ -3698,7 +3770,7 @@ const SettingsPage = {
             }
             closeModal();
             SettingsPage._leaving = true;  // the books were replaced; nothing here to keep
-            toast(`Restored from ${filename}. The books as they were are kept in ${result.safety_backup}. Reloading…`);
+            toast(`Restored from ${filename}. The books as they were are kept in ${result.safety_backup}. A restore signs everyone out: sign in again. Reloading…`);
             setTimeout(() => location.reload(), 1500);
         } catch (err) {
             toast(err.message, 'error');

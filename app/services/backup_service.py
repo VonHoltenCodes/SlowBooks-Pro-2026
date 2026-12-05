@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.config import DATABASE_URL
 from app.models.backups import Backup
 from app.services import company_file, storage
+from app.services.backup_files import ARRIVED_TAG
 
 logger = logging.getLogger(__name__)
 
@@ -455,6 +456,92 @@ def restore_backup(db: Session, filename: str, recovery_key: str | None = None) 
         return {"success": False, "error": "pg_restore not found"}
 
 
+# ---------------------------------------------------------------------------
+# A restore keeps the backups' records (2.32.1 gate, NEW-287)
+# ---------------------------------------------------------------------------
+
+_RECORD_FIELDS = ("filename", "file_size", "backup_type", "notes", "created_at")
+
+
+def backup_records() -> list[dict] | None:
+    """The backups' records as the books hold them now, read just before a
+    restore replaces the books; None when they cannot be read.
+
+    A record describes a file in the backups folder, not the books: a
+    backup's record is written after its copy is taken, so no backup holds
+    its own record, nor those of the backups made after it. A restore would
+    lose them, and this company's own backups would be listed as if they
+    had come from another computer. Read in a session of its own, closed
+    before the file is replaced: a connection left open across the copy
+    would see the old file."""
+    import app.database as database
+
+    db = database.SessionLocal()
+    try:
+        return [
+            {field: getattr(row, field) for field in _RECORD_FIELDS}
+            for row in db.query(Backup).order_by(Backup.id).all()
+        ]
+    except Exception:
+        logger.exception("Could not read the backups' records before a restore")
+        return None
+    finally:
+        db.close()
+
+
+# The audit source of a record a restore puts back: the audit log says the
+# restore wrote it, not that a backup was made then.
+RESTORE_AUDIT_SOURCE = "restore"
+
+
+def put_back_backup_records(
+    records: list[dict] | None, actor: str | None = None
+) -> int:
+    """After a restore: add to the restored books the records they lack, by
+    file name, for backups whose files are still in the folder, as they
+    were (made at the same moment). A record the restored books hold is
+    kept as it is: records are never changed once written, so it is the
+    same backup's own. A file that had no record has none afterwards. Never
+    raises: when this fails, those backups are listed by the time in their
+    names, and the restore stands. The number of records put back.
+
+    Each record put back is in the audit log, as written by the restore
+    (source "restore") and by actor, the administrator who ran it; its
+    values carry the moment the backup was made."""
+    if not records:
+        return 0
+    import app.database as database
+
+    db = database.SessionLocal()
+    db.info["audit_source"] = RESTORE_AUDIT_SOURCE
+    if actor:
+        db.info["acting_username"] = actor
+    try:
+        have = {name for (name,) in db.query(Backup.filename).all()}
+        added = 0
+        for record in records:
+            name = record.get("filename")
+            if not name or name in have:
+                continue
+            path = backup_path(name)
+            if path is None or not path.is_file():
+                continue  # its file is gone: nothing to describe
+            db.add(Backup(**{field: record.get(field) for field in _RECORD_FIELDS}))
+            have.add(name)
+            added += 1
+        db.commit()
+        return added
+    except Exception:
+        logger.exception("Could not put the backups' records back after a restore")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return 0
+    finally:
+        db.close()
+
+
 def list_backup_files() -> list[dict]:
     """List every backup file in the (shared) backup directory, any company."""
     files = []
@@ -494,21 +581,57 @@ def backup_path(filename: str) -> Path | None:
     return Path(candidate)
 
 
-def read_backup_facts(filename: str) -> dict:
+def _key_in_hand(path: Path, recovery_key: str | None = None) -> bytes | None:
+    """A key that opens an encrypted backup: this company's, or the one the
+    recovery key given derives; None when neither does."""
+    key = company_file.resolve_key()
+    if key is not None:
+        try:
+            company_file.verify_key(path, key)
+            return key
+        except company_file.CompanyFileLocked:
+            key = None
+    if (recovery_key or "").strip():
+        from app.services import company_keyring
+
+        try:
+            return company_keyring.unlock_with_recovery(path, recovery_key)
+        except company_file.CompanyFileLocked:
+            return None
+    return None
+
+
+def read_backup_facts(filename: str, recovery_key: str | None = None) -> dict:
     """What a SQLite backup says about itself: {"company_name", "revision"}
     (either may be None). Opened read-only and immutable, so reading never
-    changes the file. Empty for a Postgres dump or anything unreadable."""
+    changes the file. Empty for a Postgres dump or anything unreadable. An
+    encrypted backup is read with this company's key, or with the recovery
+    key given (a backup made on another computer, #1312)."""
     path = backup_path(filename)
     if path is None or path.suffix != ".db" or not path.exists():
         return {}
     facts = {"company_name": None, "revision": None}
     key = None
     if company_file.is_encrypted_file(path):
-        key = company_file.resolve_key()
+        key = _key_in_hand(path, recovery_key)
         if key is None:
             return {}  # an encrypted backup with no key in hand: unreadable here
     try:
         with closing(company_file.connect_raw(path, key, readonly=True)) as conn:
+            try:
+                conn.execute("PRAGMA trusted_schema = OFF")
+            except company_file.errors():
+                pass  # an older SQLite: it has no such setting
+            # read only from tables: a view in a file that is not a company
+            # file could run for as long as it likes
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+            if not {"settings", "alembic_version"} <= tables:
+                return {}
             for fact, sql in (
                 (
                     "company_name",
@@ -538,6 +661,24 @@ def current_company_name(db: Session) -> str:
     return (get_setting_raw(db, "company_name") or "").strip() or DEFAULT_SETTINGS[
         "company_name"
     ]
+
+
+def _clock_time_in_name(parsed: dict | None) -> str | None:
+    """The time stamp in the name of a backup with no record in the books,
+    as written ("2026-12-04T22:38:52", no time zone), else None: not known
+    (NEW-283). It is the clock time of the computer that made the backup
+    (_new_backup_filename), and nothing says which time zone that clock
+    kept, so it is never turned into a moment here: read as this computer's
+    time it could name a time later than the backup was made. The file's
+    own time says when it arrived (a file brought in to restore from), so
+    it is never the answer either, nor is a stamp marked as an arrival."""
+    if not parsed or (parsed["tag"] or "").startswith(ARRIVED_TAG):
+        return None
+    try:
+        written = datetime.strptime(parsed["stamp"], "%Y%m%d_%H%M%S")
+    except (ValueError, TypeError):
+        return None
+    return written.isoformat()
 
 
 def list_company_backups(db: Session) -> list[dict]:
@@ -574,13 +715,16 @@ def list_company_backups(db: Session) -> list[dict]:
         row = rows.get(filename)
         stat = path.stat()
         pre_restore = bool(parsed and (parsed["tag"] or "").startswith(PRE_RESTORE_TAG))
+        # when it was made: the moment its record in these books gives;
+        # with no record, only the clock time its name carries (NEW-283)
+        created = name_clock = None
         if row is not None and row.created_at is not None:
             stamped = row.created_at
             if stamped.tzinfo is None:  # SQLite's CURRENT_TIMESTAMP is UTC
                 stamped = stamped.replace(tzinfo=timezone.utc)
             created = stamped.isoformat()
         else:
-            created = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
+            name_clock = _clock_time_in_name(parsed)
         listed.append(
             {
                 "id": row.id if row is not None else None,
@@ -604,6 +748,7 @@ def list_company_backups(db: Session) -> list[dict]:
                     )
                 ),
                 "created_at": created,
+                "name_clock_time": name_clock,
                 "_sort": (parsed["stamp"] if parsed else "")
                 or datetime.fromtimestamp(stat.st_mtime).strftime("%Y%m%d_%H%M%S"),
             }
@@ -614,14 +759,17 @@ def list_company_backups(db: Session) -> list[dict]:
     return listed
 
 
-def other_company(db: Session, filename: str) -> dict | None:
+def other_company(
+    db: Session, filename: str, recovery_key: str | None = None
+) -> dict | None:
     """None when the backup is this company's (or nothing says otherwise);
     else {"backup_company", "current_company"} naming both. A backup named
     for another company, or carrying another company name in its settings,
-    belongs to that company."""
+    belongs to that company. An encrypted backup made under another key is
+    read with the recovery key given, if any."""
     current = current_company_name(db)
     parsed = parse_backup_name(filename)
-    stored = read_backup_facts(filename).get("company_name")
+    stored = read_backup_facts(filename, recovery_key).get("company_name")
     if stored and not _same_name(stored, current):
         return {"backup_company": stored, "current_company": current}
     if parsed and parsed["slug"] not in (company_slug(), LEGACY_SLUG):
@@ -639,11 +787,19 @@ def _migration_script():
     return cfg, ScriptDirectory.from_config(cfg)
 
 
-def backup_revision_problem(filename: str) -> str | None:
+NEWER_BACKUP_MESSAGE = (
+    "This backup was made by a newer version of SlowBooks Pro than this "
+    "one, which cannot open it. Update SlowBooks Pro, then restore it."
+)
+
+
+def backup_revision_problem(
+    filename: str, recovery_key: str | None = None
+) -> str | None:
     """A sentence when this build cannot open the backup's books: a copy
     made by a newer SlowBooks Pro, whose schema this one does not know.
     Restoring it would leave a company file the app refuses to open."""
-    revision = read_backup_facts(filename).get("revision")
+    revision = read_backup_facts(filename, recovery_key).get("revision")
     if not revision:
         return None
     try:
@@ -654,10 +810,40 @@ def backup_revision_problem(filename: str) -> str | None:
         return None
     if revision in known:
         return None
-    return (
-        "This backup was made by a newer version of SlowBooks Pro than this "
-        "one, which cannot open it. Update SlowBooks Pro, then restore it."
-    )
+    return NEWER_BACKUP_MESSAGE
+
+
+def backup_file_problem(filename: str, recovery_key: str | None = None) -> dict | None:
+    """Every check a chosen file gets (#1312), on a SQLite backup about to be
+    restored: the tables a company file has, no triggers, a quick integrity
+    check, a migration revision this version opens when it has one. None
+    when it passes, for a Postgres dump, and for an encrypted backup no key
+    in hand opens (the key check answers that one, and this runs again once
+    the recovery key is given); else {"status", "code", "message"}. Read-only, as the
+    backup lies, before anything else reads it."""
+    from app.services import backup_files
+
+    path = backup_path(filename)
+    if path is None or path.suffix != ".db" or not path.exists():
+        return None
+    key = None
+    if company_file.is_encrypted_file(path):
+        key = _key_in_hand(path, recovery_key)
+        if key is None:
+            return None
+    try:
+        facts = backup_files.inspect(path, key, with_revision=False)
+        problem = (
+            backup_files.version_problem(facts["revisions"])
+            if facts["revisions"]
+            else None
+        )
+    except backup_files.BackupFileRefused as exc:
+        problem = exc
+    if problem is None:
+        return None
+    status = 409 if problem.code in ("newer_version", "before_floor") else 400
+    return {"status": status, "code": problem.code, "message": str(problem)}
 
 
 def _postgres_dump_revisions(path: Path) -> list[str] | None:

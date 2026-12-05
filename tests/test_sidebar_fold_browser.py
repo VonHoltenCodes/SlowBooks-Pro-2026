@@ -250,6 +250,11 @@ def test_the_brand_is_the_logo_in_the_sidebar(browser, company, books, theme, si
     try:
         page.evaluate(NO_SPLASH)
         settle(page, handled)
+        # the version line is filled in when /api/system answers, which a
+        # quiet moment on a cold page can come before
+        page.wait_for_function(
+            "(document.getElementById('app-version') || {}).textContent !== '…'"
+        )
         got = page.evaluate(BRAND)
         on = page.evaluate("document.documentElement.getAttribute('data-text-size')")
         assert (on or "100") == size, on

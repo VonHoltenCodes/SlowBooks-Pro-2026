@@ -484,6 +484,9 @@ def test_a_subtotal_cell_opens_the_class_and_back_from_its_drill_down_returns_to
             f"#report-content tbody tr:has-text('Net Income') td[data-col='{framing}'] a"
         ).click()
         page.wait_for_function(f"({TITLE})() === 'Profit & Loss — Framing'")
+        # the title is set before the class P&L's second fetch; its body,
+        # with the exports, is drawn after it
+        page.wait_for_selector("#class-pl-body table")
         class_pl = _hash(page)
         assert _query(class_pl)["class_id"] == str(divisions["Framing"])
         assert _history(page) == length + 1
