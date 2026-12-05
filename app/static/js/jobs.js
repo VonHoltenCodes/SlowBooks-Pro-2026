@@ -1449,7 +1449,7 @@ const JobsPage = {
             <div class="form-group"><label>Commitment</label><select id="co-sub-commitment" required>${commitOpts}</select></div>
             <div class="form-group"><label>Lines to carry (unchecked = subcontract lines only)</label>${lineRows || '<div style="color:var(--text-muted)">No lines.</div>'}</div>
             <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                <button type="submit" class="btn btn-primary">Save Sub Order</button></div>
+                <button type="submit" class="btn btn-primary">Create sub order</button></div>
         </form>`;
         openModal('Make sub order', html);
     },
@@ -1901,7 +1901,7 @@ const JobsPage = {
                 <div class="form-group"><label>Memo</label><input name="memo" maxlength="200"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Deposit</button>
+                    <button type="submit" class="btn btn-primary">Record</button>
                 </div>
             </form>`);
     },

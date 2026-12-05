@@ -89,7 +89,7 @@ def test_connect_map_sync_review_and_disconnect_in_browser(
             registration = page.get_by_label("Mercury registration JSON").input_value()
             assert '"checkingAccount.balance.updated"' in registration
             page.get_by_label("Webhook signing secret").fill(SECRET)
-            page.get_by_role("button", name="Save webhook secret", exact=True).click()
+            page.get_by_role("button", name="Save Webhook Secret", exact=True).click()
             page.get_by_text("Waiting for the first webhook.", exact=False).wait_for()
             page.get_by_label("Import transactions posted since").fill("2026-07-01")
             assert deliver(client, event()).json()["status"] == "updated"

@@ -188,7 +188,7 @@ const BankingPage = {
                 <div class="form-group"><label for="mercury-webhook-secret">Webhook signing secret</label>
                     <input type="password" id="mercury-webhook-secret" required autocomplete="off" maxlength="4096"
                         placeholder="${webhook.configured ? 'Secret saved — enter a new one to replace it' : 'Paste the signing secret returned by Mercury'}"></div>
-                <div class="form-actions"><button type="submit" class="btn btn-primary">Save webhook secret</button>
+                <div class="form-actions"><button type="submit" class="btn btn-primary">Save Webhook Secret</button>
                     ${webhook.configured ? '<button type="button" class="btn btn-secondary" onclick="BankingPage.disableMercuryWebhook(this)">Disable webhooks</button>' : ''}</div>
             </form></details>`;
     },
@@ -2186,7 +2186,7 @@ const BankingPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Payout</button>
+                    <button type="submit" class="btn btn-primary">Record payout</button>
                 </div>
             </form>`);
     },

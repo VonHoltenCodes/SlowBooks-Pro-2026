@@ -164,7 +164,7 @@ test('a form saves a record when its main button reads "Save <Thing>", or it is 
     // an edit opened from a report line: its Save reads Void and Replace
     assert.equal(SaveKeys.savesRecord(form({ text: 'Void and Replace', dataset: { replaceOf: '7' } }).f), true);
     // a prompt whose button reads Save (Set your password) says so
-    assert.equal(SaveKeys.savesRecord(form({ text: 'Save password', prompt: true }).f), false);
+    assert.equal(SaveKeys.savesRecord(form({ text: 'Save Password', prompt: true }).f), false);
     // no button to send it: nothing is a save
     const bare = form();
     bare.f.querySelectorAll = () => [];
@@ -175,7 +175,7 @@ test('plain Enter is the browser\'s in a form that saves no record; Ctrl+Enter s
     for (const enterMoves of [false, true]) {
         const { SaveKeys } = load({ enterMoves });
         for (const opts of [{ text: 'Pay Selected Bills' }, { text: 'Generate PDF' },
-            { text: 'Save password', prompt: true, type: 'password' }]) {
+            { text: 'Save Password', prompt: true, type: 'password' }]) {
             const { f, field } = form(opts);
             const plain = key({ target: field });
             SaveKeys.handle(plain);
@@ -288,18 +288,24 @@ function submits(file) {
     return out;
 }
 
+// Buttons that do something other than save a record keep their verb, and
+// these five were named so: a payout recorded, a construction deposit
+// recorded, a new company, an invitation and a sub order created.
+const KEEP_VERB = ['Record payout', 'Record', 'Create Company', 'Create the invitation', 'Create sub order'];
+
 test('no form\'s main button has a Create/Update pair, or a bare Save', () => {
     for (const file of PAGES) {
         for (const text of submits(file)) {
             // words that change with new or edit: ${id ? 'Update' : 'Create'}
             assert.doesNotMatch(text, /\$\{\s*(id|bill|entry|[a-z]+\.id)\s*\?/, `${file}: ${text}`);
             assert.notEqual(text, 'Save', file);
-            assert.doesNotMatch(text, /^(Update|Create|Record|Add|Register|Post)\b/, `${file}: ${text}`);
-            // the construction screens read in title case, as the record
-            // forms do (Save Change Order, not Save change order)
-            if (['jobs.js', 'field_tickets.js', 'job_costs.js'].includes(file)) {
-                assert.doesNotMatch(text, /^Save [a-z]/, `${file}: ${text}`);
+            // the verbs that keep their word, by decision (#1316)
+            if (!KEEP_VERB.includes(text)) {
+                assert.doesNotMatch(text, /^(Update|Create|Record|Add|Register|Post)\b/, `${file}: ${text}`);
             }
+            // a Save reads in title case on every form (Save Change Order,
+            // not Save change order)
+            assert.doesNotMatch(text, /^Save [a-z]/, `${file}: ${text}`);
         }
         const src = read(file);
         assert.doesNotMatch(src, /submit\.textContent = 'Save'/, file);
@@ -325,10 +331,10 @@ test('each record form reads Save and its thing', () => {
         'purchase_orders.js': ['Save Purchase Order'],
         'journal.js': ['Save Journal Entry'],
         'app.js': ['Save Account'],
-        'banking.js': ['Save Bank Account', 'Save Entry', 'Save Statement', 'Save Payout', 'Save Token', 'Save Transfer'],
-        'companies.js': ['Save Company'],
+        'banking.js': ['Save Bank Account', 'Save Entry', 'Save Statement', 'Save Token', 'Save Transfer'],
+        'companies.js': ['Create Company'],
         'bank_rules.js': ['Save Bank Rule'],
-        'jobs.js': ["Save ${T('Job')}", 'Save Change Order', 'Save Pay Application', 'Save Sub Order', 'Save Deposit',
+        'jobs.js': ["Save ${T('Job')}", 'Save Change Order', 'Save Pay Application',
             'Save Contract Terms'],
         'field_tickets.js': ['Save Ticket'],
         'job_costs.js': ["Save ${T('Job')} Cost", 'Save Date'],
@@ -344,12 +350,27 @@ test('each record form reads Save and its thing', () => {
         'memorized.js': ['Save Memorized Bill', 'Save Memorized Journal Entry'],
         'recurring.js': ["Save ${T('Recurring Invoices').replace(/s$/, '')}"],
         'reseller_permits.js': ['Save Reseller Permit'],
-        'settings.js': ['Save Settings', 'Save Template', 'Save Message', 'Save Term', 'Save Fund', 'Save Payout', 'Save Invitation'],
+        'settings.js': ['Save Settings', 'Save Template', 'Save Message', 'Save Term', 'Save Fund'],
     };
     for (const [file, words] of Object.entries(want)) {
         const have = submits(file);
         for (const w of words) assert.ok(have.includes(w), `${file}: ${w} not among ${JSON.stringify(have)}`);
     }
+});
+
+test('the five that keep their verb still read as they did', () => {
+    const kept = {
+        'banking.js': ['Record payout'],
+        'settings.js': ['Record payout', 'Create the invitation'],
+        'companies.js': ['Create Company'],
+        'jobs.js': ['Create sub order', 'Record'],
+    };
+    for (const [file, words] of Object.entries(kept)) {
+        const have = submits(file);
+        for (const w of words) assert.ok(have.includes(w), `${file}: ${w} not among ${JSON.stringify(have)}`);
+    }
+    // New Company's button reads the same again after a refusal
+    assert.match(read('companies.js'), /btn\.textContent = 'Create Company'/);
 });
 
 test('Save & New is on the seven forms entered in runs, after the main button, for a new record only', () => {

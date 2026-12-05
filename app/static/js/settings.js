@@ -2236,7 +2236,7 @@ const SettingsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Invitation</button>
+                    <button type="submit" class="btn btn-primary">Create the invitation</button>
                 </div>
             </form>`);
     },
@@ -2396,7 +2396,7 @@ const SettingsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Payout</button>
+                    <button type="submit" class="btn btn-primary">Record payout</button>
                 </div>
             </form>`);
     },

@@ -1027,9 +1027,11 @@ const PaymentsPage = {
         const key = typeof SaveKeys === 'undefined'
             ? (e.ctrlKey && e.key === 'Enter' && !e.altKey && !e.metaKey && !e.shiftKey)
             : SaveKeys.isSaveKey(e);
-        // a picker that held the key back (typed words that match no name)
+        // a picker that held the key back (typed words that match no name,
+        // or a name it took, saved once its work is done)
         if (!key || e.defaultPrevented) return;
         const form = e.currentTarget;
+        if (form && form.dataset && form.dataset.savePending) { e.preventDefault(); return; }
         const more = form && form.querySelector ? form.querySelector('[data-save-new]') : null;
         // An edit has no Save & New: the key is the main button's, as on
         // every other form (SaveKeys.handle, on the document, takes it).

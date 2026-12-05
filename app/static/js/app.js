@@ -1002,7 +1002,7 @@ const App = {
                     <input name="new_password" type="password" required minlength="8" autocomplete="new-password" autofocus></div>
                 <div class="form-group"><label>Again</label>
                     <input name="again" type="password" required minlength="8" autocomplete="new-password"></div>
-                <div class="form-actions"><button type="submit" class="btn btn-primary">Save password</button></div>
+                <div class="form-actions"><button type="submit" class="btn btn-primary">Save Password</button></div>
             </form>`;
     },
 

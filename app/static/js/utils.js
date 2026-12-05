@@ -899,6 +899,31 @@ const SaveKeys = {
         form.requestSubmit(button);
         return true;
     },
+    // Ctrl+Enter that took a picker's highlighted name (combobox.js): the
+    // form is sent once the name's own change work is done, as if the key
+    // had come a moment later. That work runs after a tick (an invoice's
+    // totals and tax) or over the network (its terms' due date, a payment's
+    // open invoices), and a save sent at once carried the old values with
+    // the new name. A form whose Save & New has the key (Record Payment,
+    // the card charge) is sent through that, as its own key does it.
+    async saveWhenSettled(form) {
+        if (!form || !form.dataset || form.dataset.savePending) return;
+        form.dataset.savePending = '1';
+        try {
+            for (;;) {
+                await new Promise(resolve => setTimeout(resolve, 0));
+                if (typeof API === 'undefined' || typeof API.busy !== 'function' || !API.busy()) break;
+                await API.idle();
+            }
+        } finally {
+            delete form.dataset.savePending;
+        }
+        if (!form.isConnected) return;
+        const more = form.querySelector('[data-save-new][aria-keyshortcuts]');
+        if (!more) { SaveKeys.save(form); return; }
+        if (more.disabled || (more.closest && more.closest('.hidden, [hidden]'))) return;
+        form.requestSubmit(more);
+    },
     // A form that keeps its own keys (Quick Entry, sign-in) still walks its
     // fields when the Enter preference is on, as it did before these keys:
     // Enter moves on, and from the last field, a select, it sends the form
@@ -922,16 +947,25 @@ const SaveKeys = {
         if (!form) { SaveKeys.ownKeys(e); return; }
         if (SaveKeys.isSaveKey(e)) {
             e.preventDefault();
-            // a key held down is one save, not one for every repeat
-            if (!e.repeat) SaveKeys.save(form);
+            // a key held down is one save, not one for every repeat, and
+            // none while a picker's save waits (saveWhenSettled)
+            if (!e.repeat && !(form.dataset && form.dataset.savePending)) SaveKeys.save(form);
             return;
         }
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         if (_ownsEnter(el)) return;  // a notes box's new line, a button's press, an open list's pick
         if (enterMovesOn(e, form)) return;
         // a form that saves no record (Pay Bills, Generate PDF, a
-        // passphrase) is sent by Enter, as the browser does it
-        if (!SaveKeys.savesRecord(form)) return;
+        // passphrase) is sent by Enter, as the browser does it; from its
+        // last field, a select, with the Enter preference on, it is sent
+        // here (a select's Enter never sends a form by itself)
+        if (!SaveKeys.savesRecord(form)) {
+            if (DataEntryPrefs.enter_moves && el.tagName === 'SELECT') {
+                e.preventDefault();
+                SaveKeys.save(form);
+            }
+            return;
+        }
         e.preventDefault();  // plain Enter never saves a record
     },
     // The main button of each form under `root` (or of `root`, a form) says

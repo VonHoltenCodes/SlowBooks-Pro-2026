@@ -5,8 +5,8 @@
   same kind; a form opened to change a record has no Save & New.
 - Ctrl+Enter (Cmd+Enter on a Mac) saves from any field, a notes box
   included, and from a type-ahead picker: a closed one, or an open one with
-  a highlighted name (taken first); typed words that match no name save
-  nothing. Plain Enter never saves a record: in a notes box it breaks the
+  a highlighted name (taken first, and the save waits for what it fills
+  in); typed words that match no name save nothing. Plain Enter never saves a record: in a notes box it breaks the
   line, in any other field it stays where it is.
 - A form whose main button is not "Save <Thing>" (Pay Bills, a statement's
   Generate PDF) is sent by plain Enter, as the browser does it.
@@ -15,14 +15,18 @@ The page is the real one; the API is stubbed (tests/test_browser_ui.py).
 """
 
 import secrets
+from datetime import date, timedelta
 
 import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
+from tests.test_browser_grid import _open_at  # noqa: E402
 from tests.test_browser_ui import ORIGIN, _open_raw  # noqa: E402
-from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixture)
+from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     browser_fixture,
+    company_fixture,
+    settle,
 )
 
 MODAL_SHOWN = (
@@ -520,5 +524,95 @@ def test_plain_enter_generates_a_customer_statement(browser):
         page.focus("#modal-body [name=as_of_date]")
         page.keyboard.press("Enter")
         page.wait_for_function("() => window.__opened === 1")
+    finally:
+        page.close()
+
+
+def test_ctrl_enter_from_an_open_list_saves_what_the_name_fills_in(
+    browser, company, books
+):
+    """On the real New Invoice, on the bakery's books: the customer taken
+    from an open list brings its own terms, and the due date the server
+    works out from them. The save waits for both, so it never goes out with
+    the customer's terms and the default terms' due date."""
+    made = company.post(
+        "/api/customers", json={"name": "Quillfeather Studio", "terms": "Net 15"}
+    )
+    assert made.status_code in (200, 201), made.text
+    customer_id = made.json()["id"]
+    page, handled = _open_at(browser, company, "#/invoices", width=1280, height=900)
+    try:
+        page.evaluate("async () => { await InvoicesPage.showForm(); }")
+        settle(page, handled)
+        before = page.input_value("#invoice-form [name=due_date]")
+        assert before, "a new invoice starts with the default terms' due date"
+        # what the form's own save would read, taken as it is sent
+        page.evaluate("""() => { window.__sent = [];
+            window.addEventListener('submit', (e) => {
+                const f = e.target;
+                if (f.id !== 'invoice-form') return;
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                window.__sent.push({ customer: f.customer_id.value, date: f.date.value,
+                                     terms: f.terms.value, due: f.due_date.value });
+            }, true); }""")
+        box = "#inv-customer-select-box"
+        page.fill(box, "quillf")
+        page.wait_for_function(
+            f"() => document.querySelector('{box}').getAttribute('aria-expanded') === 'true'"
+        )
+        page.keyboard.press("Control+Enter")
+        page.wait_for_function("() => window.__sent.length === 1")
+        sent = page.evaluate("window.__sent[0]")
+        assert sent["customer"] == str(customer_id)
+        assert sent["terms"] == "Net 15"
+        dated = date.fromisoformat(sent["date"])
+        assert sent["due"] == (dated + timedelta(days=15)).isoformat()
+        assert sent["due"] != before
+    finally:
+        page.close()
+
+
+def test_enter_in_a_last_select_sends_a_form_that_saves_no_record(browser):
+    """With "Enter key moves between fields" on, Enter walks a form that
+    saves no record and, from its last field, a select, sends it (a
+    select's Enter never sends a form by itself). On a form that saves a
+    record the same key stays put."""
+    page = _page(browser, [])
+    try:
+        form = """(button) => {
+            DataEntryPrefs.enter_moves = true;
+            window.__saves = [];
+            openModal('Statement', `<form id="period-form" onsubmit="event.preventDefault();
+                    window.__saves.push(this.period.value)">
+                <div class="form-group"><label for="period-from">From</label>
+                    <input id="period-from" name="from"></div>
+                <div class="form-group"><label for="period-pick">Period</label>
+                    <select id="period-pick" name="period">
+                        <option value="month">This month</option>
+                        <option value="year">This year</option>
+                    </select></div>
+                <div class="form-actions"><button type="submit" class="btn btn-primary">${button}</button></div>
+            </form>`);
+        }"""
+        page.evaluate(form, "Generate PDF")
+        page.wait_for_selector("#period-pick")
+        page.focus("#period-from")
+        page.keyboard.press("Enter")
+        assert page.evaluate("() => document.activeElement.id") == "period-pick"
+        page.select_option("#period-pick", "year")
+        page.focus("#period-pick")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => window.__saves.length === 1")
+        assert page.evaluate("window.__saves") == ["year"]
+        page.evaluate("() => closeModal()")
+        page.wait_for_function(MODAL_GONE)
+        page.evaluate(form, "Save Period")
+        page.wait_for_selector("#period-pick")
+        page.focus("#period-pick")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(150)
+        assert page.evaluate("window.__saves") == []
+        assert page.evaluate(MODAL_SHOWN)
     finally:
         page.close()

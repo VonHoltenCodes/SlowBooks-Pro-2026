@@ -170,4 +170,4 @@ def test_the_new_company_dialog_shows_it_is_working():
     assert "btn.textContent = 'Creating…'" in before_post
     assert "this takes a few seconds" in before_post
     after = body[body.index("} catch (err) {") :]
-    assert "btn.disabled = false" in after and "'Save Company'" in after
+    assert "btn.disabled = false" in after and "'Create Company'" in after

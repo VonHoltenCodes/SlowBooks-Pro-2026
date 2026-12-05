@@ -673,7 +673,7 @@ const EmployeesPage = {
                 <div id="emp-opening-error-${id}" role="alert" style="color:var(--danger);font-size:12px;margin-top:6px"></div>
                 <div class="form-actions">
                     ${data.opening ? `<button type="button" data-destructive class="btn btn-danger" onclick="EmployeesPage.deleteOpening(${id}, ${year})">Delete</button>` : ''}
-                    <button type="submit" class="btn btn-primary">Save opening balance</button>
+                    <button type="submit" class="btn btn-primary">Save Opening Balance</button>
                 </div>
             </form>`;
     },

@@ -283,7 +283,7 @@ const CompaniesPage = {
                     style="font-size:11px; color:var(--text-muted); min-height:14px; margin-top:6px;"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Company</button>
+                    <button type="submit" class="btn btn-primary">Create Company</button>
                 </div>
             </form>`);
     },
@@ -315,7 +315,7 @@ const CompaniesPage = {
             App.navigate('#/companies');
         } catch (err) {
             toast(err.message, 'error');
-            if (btn) { btn.disabled = false; btn.textContent = 'Save Company'; }
+            if (btn) { btn.disabled = false; btn.textContent = 'Create Company'; }
             if (status) status.textContent = '';
         }
     },

@@ -495,7 +495,9 @@ class ComboBox {
             // Ctrl+Enter (⌘Return on a Mac), the save key (utils.js
             // SaveKeys, #1316), saves from a picker as from any field. A
             // closed box leaves the key to the form. An open list takes its
-            // highlighted name first, and the form saves with it. Words
+            // highlighted name first, and the form saves once that name's
+            // own work is done (SaveKeys.saveWhenSettled: an invoice's
+            // terms and due date, a payment's open invoices). Words
             // typed that match no name (the list says "No match", or offers
             // only "+ New Vendor") save nothing: the box stays open with
             // them, so the form is never sent with the old choice under
@@ -504,7 +506,13 @@ class ComboBox {
             if (this._saveKey(e)) {
                 if (!open && !this.editing) return;
                 const it = open && this.active >= 0 ? this.shown[this.active] : null;
-                if (it && !it.action) { this._accept(it); return; }
+                if (it && !it.action) {
+                    e.preventDefault();
+                    const form = SaveKeys.formOf(this.box);
+                    this._accept(it);
+                    if (!e.repeat) SaveKeys.saveWhenSettled(form);
+                    return;
+                }
                 e.preventDefault();
                 return;
             }
