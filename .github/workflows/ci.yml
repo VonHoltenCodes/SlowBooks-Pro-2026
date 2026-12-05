@@ -684,7 +684,9 @@ jobs:
           # 480 with the update endpoint's release-tags-only rule:
           # test_publish_latest_release_tags_only.py runs scripts/publish-latest.sh,
           # which is bash and is run from a Linux box; one module on Windows.
-          MAX_SKIPS: "480"
+          # 481 with the pickers on the sign-in and setup screens:
+          # test_browser_auth_pickers.py, one module without playwright.
+          MAX_SKIPS: "481"
         run: |
           total=0
           for f in shards/*/skips.txt; do
