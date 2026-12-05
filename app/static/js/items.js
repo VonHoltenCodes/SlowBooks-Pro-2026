@@ -509,7 +509,7 @@ const ItemsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Adjustment</button>
+                    <button type="submit" class="btn btn-primary">Save Adjustment</button>
                 </div>
             </form>`);
 
@@ -639,7 +639,7 @@ const ItemsPage = {
                 <div id="adjust-many-problems" role="alert" style="font-size:12px; color:var(--text-danger);"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Adjustment</button>
+                    <button type="submit" class="btn btn-primary">Save Adjustment</button>
                 </div>
             </form>`);
     },

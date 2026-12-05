@@ -61,7 +61,7 @@ const InKindPage = {
                 <div style="margin-top:8px;text-align:right;font-weight:700" id="ik-total">Total: $0.00</div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Gift</button>
+                    <button type="submit" class="btn btn-primary">Save Gift</button>
                 </div>
             </form>`);
         InKindPage._lineCount = 1;

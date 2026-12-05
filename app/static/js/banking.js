@@ -184,7 +184,7 @@ const BankingPage = {
                 <input id="mercury-webhook-url" readonly value="${escapeHtml(url)}" aria-describedby="mercury-webhook-url-help"></div>
             <div class="form-group"><label for="mercury-webhook-registration">Mercury registration JSON</label>
                 <textarea id="mercury-webhook-registration" rows="7" readonly>${escapeHtml(registration)}</textarea></div>
-            <form onsubmit="BankingPage.saveMercuryWebhook(event)" data-admin>
+            <form onsubmit="BankingPage.saveMercuryWebhook(event)" data-admin data-enter-submits>
                 <div class="form-group"><label for="mercury-webhook-secret">Webhook signing secret</label>
                     <input type="password" id="mercury-webhook-secret" required autocomplete="off" maxlength="4096"
                         placeholder="${webhook.configured ? 'Secret saved — enter a new one to replace it' : 'Paste the signing secret returned by Mercury'}"></div>
@@ -705,7 +705,7 @@ const BankingPage = {
     // here; the mappings, Reverse signs choices and sync dates stay.
     showSimpleFINUpdateToken() {
         openModal('Update SimpleFIN token', `
-            <form onsubmit="BankingPage.updateSimpleFINToken(event)">
+            <form onsubmit="BankingPage.updateSimpleFINToken(event)" data-enter-submits>
                 <div class="form-group"><label for="simplefin-new-token">New setup token ${hint(`Paste a new setup token from your SimpleFIN provider. Every mapping and Reverse signs choice
                     is kept; a mapped account the new connection does not report is shown as
                     <em>Gone from SimpleFIN</em>, to move to its new account or set to not imported.`, 'New setup token')}</label>
@@ -3612,7 +3612,7 @@ const BankingPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Transfer</button>
+                    <button type="submit" class="btn btn-primary">Save Transfer</button>
                 </div>
             </form>`);
     },

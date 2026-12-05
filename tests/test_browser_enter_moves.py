@@ -120,7 +120,7 @@ def test_off_enter_leaves_the_dialog_unsaved_and_posts_the_quick_row(browser):
         _probe(page)
         page.focus("#p-name")
         page.keyboard.press("Enter")
-        # plain Enter never saves a form (#1316): Ctrl+Enter does
+        # plain Enter never saves a record (#1316): Ctrl+Enter does
         assert page.evaluate("() => window._probeSubmits") == 0
         assert page.evaluate(ACTIVE) == "p-name"
         page.keyboard.press("Control+Enter")

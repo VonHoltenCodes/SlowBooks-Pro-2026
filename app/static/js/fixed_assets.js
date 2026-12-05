@@ -226,7 +226,7 @@ const FixedAssetsPage = {
                 <div class="form-grid">${acquisition}</div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Purchase</button>
+                    <button type="submit" class="btn btn-primary">Save Purchase</button>
                 </div>
             </form>`);
     },

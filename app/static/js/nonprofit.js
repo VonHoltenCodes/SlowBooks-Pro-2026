@@ -62,7 +62,7 @@ const ReleasesPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Release</button>
+                    <button type="submit" class="btn btn-primary">Save Release</button>
                 </div>
             </form>`);
         ReleasesPage.suggest();
@@ -318,7 +318,7 @@ const AllocationsPage = {
                 <div id="alloc-preview" style="margin-top:10px;font-size:12px;color:var(--gray-500)">Pick a rule to preview what would move.</div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Allocation</button>
+                    <button type="submit" class="btn btn-primary">Save Allocation</button>
                 </div>
             </form>`);
         if (ruleId) AllocationsPage.preview();

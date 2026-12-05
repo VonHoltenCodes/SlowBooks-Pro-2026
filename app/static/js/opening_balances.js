@@ -55,7 +55,7 @@ const OpeningBalancesPage = {
                     <select id="ob-equity-account" aria-label="Account to auto-balance to" data-write>${equityOpts}</select>
                 </div>
                 <div class="form-actions" style="margin-top:12px;" data-write>
-                    <button class="btn btn-primary" onclick="OpeningBalancesPage.save()">Post Opening Balances</button>
+                    <button class="btn btn-primary" onclick="OpeningBalancesPage.save()">Save Opening Balances</button>
                 </div>
             </div>`;
     },

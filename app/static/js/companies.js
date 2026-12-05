@@ -157,7 +157,7 @@ const CompaniesPage = {
 
     showOpenCopy() {
         openModal("Open accountant's copy", `
-            <form onsubmit="CompaniesPage.openCopy(event)" data-enter-submits>
+            <form onsubmit="CompaniesPage.openCopy(event)">
                 <div class="form-grid">
                     <div class="form-group full-width"><label>Copy file * ${hint('The .sbacopy file your client sent, and the passphrase they sent separately. It becomes a company file of its own here, opened with a password you choose.', 'Copy file')}</label><input name="file" type="file" accept=".sbacopy,.zip" required data-accountant-ok></div>
                     <div class="form-group full-width"><label>Passphrase *</label><input name="passphrase" type="password" required autocomplete="off"></div>

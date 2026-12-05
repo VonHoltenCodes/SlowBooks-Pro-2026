@@ -180,9 +180,9 @@ Tab.*
 | Ctrl+F (⌘F on a Mac), in the desktop app (in a browser Ctrl+F stays the browser's find in page) | Find on this screen (#1092) |
 | Enter / Shift+Enter, Ctrl+G (⌘G) or F3 / Shift+F3, with Find open | Next / previous match |
 | Ctrl+S | Save the open form |
-| Ctrl+Enter (⌘Return on a Mac) | Save the form you are in, from any field (v2.33.0, #1316); Save & New on a new Record Payment or Enter Credit Card Charge |
+| Ctrl+Enter (⌘Return on a Mac) | Save the form you are in, from any field (v2.33.0, #1316); Save & New on a new Record Payment or Enter Credit Card Charge. In a type-ahead picker with its list open it takes the highlighted name first; words that match no name save nothing |
 | Ctrl+Enter, on a Quick Entry screen | Save & Next |
-| Enter, in a form field | Never saves: stays in the field, or moves to the next one with *Enter key moves between fields* on. A notes box takes a new line; a focused button is pressed; a prompt for a password or passphrase is answered |
+| Enter, in a form field | Never saves a record: on a form whose main button reads Save and its thing it stays in the field, or moves to the next one with *Enter key moves between fields* on. A notes box takes a new line; a focused button is pressed. A form whose main button says something else (Pay Selected Bills, Generate PDF, Begin Reconciliation, a password or passphrase prompt) is sent by Enter |
 | Escape | Close the dialog (in a date field: leave the field first) |
 
 On a Mac the Alt key is Option; the letter shortcuts go by the key, not

@@ -382,7 +382,7 @@ const SettingsPage = {
                 typeof FastRack !== 'undefined' ? { name: 'Fast Rack', id: 'fr-hint', text: FastRack.hintText() } : null,
             ]) + '</div>'
             + box('pref-enter-moves', 'enter_moves', 'Enter key moves between fields',
-                'Enter goes to the next field. On or off, Enter never saves a form: Ctrl+Enter (&#8984;Return on a Mac) does, or the Save button. '
+                'Enter goes to the next field. On or off, Enter never saves a record: Ctrl+Enter (&#8984;Return on a Mac) does, or the Save button. '
                 + 'In the register&rsquo;s new entry row, Enter posts the entry: from any box when this is off, from the last amount when it is on.')
             + box('pref-auto-decimal', 'auto_decimal', 'Automatically place the decimal point',
                 'Type 12345 in an amount for $123.45. A decimal point you type yourself is kept.')
@@ -1908,7 +1908,7 @@ const SettingsPage = {
             // browser's download; never a synced Documents folder unasked
         }
         openModal(enable ? 'Turn on company file encryption' : 'Turn off company file encryption', `
-            <form id="encryption-form" data-enter-submits onsubmit="SettingsPage.changeEncryption(event, ${enable})">
+            <form id="encryption-form" onsubmit="SettingsPage.changeEncryption(event, ${enable})">
                 ${what}
                 <p style="margin:0 0 8px;">Nobody else should be using the company while this runs. Type the company's name to confirm.</p>
                 ${SettingsPage._nameConfirmField(company)}
@@ -2003,7 +2003,7 @@ const SettingsPage = {
         const company = await SettingsPage._companyNameNow();
         SettingsPage._encryptionName = company.trim().toLowerCase();
         openModal('Make a new recovery key', `
-            <form id="encryption-form" data-enter-submits onsubmit="SettingsPage.newRecoveryKey(event)">
+            <form id="encryption-form" onsubmit="SettingsPage.newRecoveryKey(event)">
                 <p style="margin:0 0 8px;"><strong>This retires the recovery key you have.</strong> The company file is re-keyed under the
                     new one and shown once; your sign-in unlocks it at once, every other administrator's after their next sign-in.
                     Backups made before today open with the old recovery key only.</p>

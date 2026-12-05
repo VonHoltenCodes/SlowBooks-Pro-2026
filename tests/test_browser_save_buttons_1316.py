@@ -4,11 +4,17 @@
 - Save & New, on a new record's form, saves and opens a fresh form of the
   same kind; a form opened to change a record has no Save & New.
 - Ctrl+Enter (Cmd+Enter on a Mac) saves from any field, a notes box
-  included. Plain Enter never saves: in a notes box it breaks the line, in
-  any other field it stays where it is.
+  included, and from a type-ahead picker: a closed one, or an open one with
+  a highlighted name (taken first); typed words that match no name save
+  nothing. Plain Enter never saves a record: in a notes box it breaks the
+  line, in any other field it stays where it is.
+- A form whose main button is not "Save <Thing>" (Pay Bills, a statement's
+  Generate PDF) is sent by plain Enter, as the browser does it.
 
 The page is the real one; the API is stubbed (tests/test_browser_ui.py).
 """
+
+import secrets
 
 import pytest
 
@@ -333,7 +339,7 @@ def test_enter_answers_a_prompt_that_saves_no_record(browser):
                 App.savePassword = (e) => { e.preventDefault(); window.__saved += 1; };
                 document.getElementById('page-content').innerHTML = App._passwordChangeHtml(); }"""
         )
-        phrase = "correct horse battery"
+        phrase = secrets.token_urlsafe(12)  # made at run time, never a literal
         page.fill("#page-content [name=new_password]", phrase)
         page.fill("#page-content [name=again]", phrase)
         page.keyboard.press("Enter")
@@ -354,5 +360,165 @@ def test_enter_answers_a_prompt_that_saves_no_record(browser):
         page.keyboard.press("Enter")
         page.wait_for_timeout(100)
         assert page.evaluate(MODAL_SHOWN)
+    finally:
+        page.close()
+
+
+# A dialog with a vendor picker (the real type-ahead box, utils.js SaveKeys
+# and openModal), a memo and a main button; each save records the vendor
+# the form was sent with.
+PICKER_FORM = """(button) => {
+    window.__saves = [];
+    openModal('Pick a vendor', `<form id="pick-form" onsubmit="event.preventDefault();
+            window.__saves.push(this.vendor_id.value)">
+        <div class="form-group"><label for="pick-vendor">Vendor *</label>
+            <select id="pick-vendor" name="vendor_id" required>
+                <option value="">Select...</option>
+                <option value="1">Ace Hardware</option>
+                <option value="2">Birch Lumber</option>
+                <option value="3">Cedar Paint</option>
+            </select></div>
+        <div class="form-group"><label for="pick-memo">Memo</label>
+            <input id="pick-memo" name="memo"></div>
+        <div class="form-actions"><button type="submit" class="btn btn-primary">${button}</button></div>
+    </form>`);
+}"""
+BOX = "#pick-vendor-box"
+LIST_OPEN = (
+    f"() => document.querySelector('{BOX}').getAttribute('aria-expanded') === 'true'"
+)
+
+
+def _picker(page, button="Save Vendor Pick"):
+    page.evaluate(PICKER_FORM, button)
+    page.wait_for_selector(BOX)
+    page.wait_for_function(MODAL_SHOWN)
+
+
+def test_ctrl_enter_saves_from_a_closed_picker(browser):
+    page = _page(browser, [])
+    try:
+        _picker(page)
+        page.select_option("#pick-vendor", "2")
+        page.focus(BOX)
+        assert not page.evaluate(LIST_OPEN)
+        page.keyboard.press("Control+Enter")
+        page.wait_for_function("() => window.__saves.length === 1")
+        assert page.evaluate("window.__saves") == ["2"]
+    finally:
+        page.close()
+
+
+def test_ctrl_enter_in_an_open_list_takes_the_highlighted_name_then_saves(browser):
+    page = _page(browser, [])
+    try:
+        _picker(page)
+        page.fill(BOX, "ced")
+        page.wait_for_function(LIST_OPEN)
+        page.keyboard.press("Control+Enter")
+        page.wait_for_function("() => window.__saves.length === 1")
+        assert page.evaluate("window.__saves") == ["3"]
+        assert page.input_value(BOX) == "Cedar Paint"
+        assert not page.evaluate(LIST_OPEN)
+        # Cmd+Enter on a Mac does the same
+        page.evaluate("() => { App.isMac = () => true; }")
+        page.fill(BOX, "bir")
+        page.wait_for_function(LIST_OPEN)
+        page.keyboard.press("Meta+Enter")
+        page.wait_for_function("() => window.__saves.length === 2")
+        assert page.evaluate("window.__saves") == ["3", "2"]
+    finally:
+        page.close()
+
+
+def test_ctrl_enter_with_words_that_match_nothing_saves_nothing(browser):
+    page = _page(browser, [])
+    try:
+        _picker(page)
+        page.select_option("#pick-vendor", "1")
+        page.fill(BOX, "zzq")
+        page.wait_for_function(LIST_OPEN)
+        page.keyboard.press("Control+Enter")
+        page.wait_for_timeout(150)
+        assert page.evaluate("window.__saves") == []
+        # the picker is left as it was: the words, the list, the old choice
+        assert page.input_value(BOX) == "zzq"
+        assert page.evaluate(LIST_OPEN)
+        assert page.input_value("#pick-vendor") == "1"
+        assert page.evaluate("() => document.activeElement.id") == "pick-vendor-box"
+        # plain Enter in a picker still only picks: it never saves
+        page.keyboard.press("Escape")
+        page.fill(BOX, "ace")
+        page.wait_for_function(LIST_OPEN)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(150)
+        assert page.input_value(BOX) == "Ace Hardware"
+        assert page.evaluate("window.__saves") == []
+        assert page.evaluate(MODAL_SHOWN)
+    finally:
+        page.close()
+
+
+def test_an_unmatched_name_in_record_payment_does_not_set_off_save_and_new(browser):
+    """Record Payment's own Ctrl+Enter (Save & New) honours the picker too."""
+    page = _page(browser, [])
+    try:
+        page.evaluate("() => PaymentsPage.showForm()")
+        page.wait_for_selector("#payment-form [name=amount]")
+        box = "#payment-form [role=combobox]"
+        page.wait_for_selector(box)
+        page.evaluate(SPY)
+        page.fill(box, "zzq")
+        page.keyboard.press("Control+Enter")
+        page.wait_for_timeout(150)
+        assert page.evaluate("window.__sent") == []
+        assert page.evaluate(MODAL_SHOWN)
+    finally:
+        page.close()
+
+
+def test_plain_enter_sends_a_form_that_saves_no_record(browser):
+    """The split is read off the main button: "Save <Thing>" holds plain
+    Enter back, any other words (Pay Selected Bills) leave it to the
+    browser, which sends the form."""
+    page = _page(browser, [])
+    try:
+        _picker(page, "Pay Selected Bills")
+        page.select_option("#pick-vendor", "2")
+        page.fill("#pick-memo", "net 30")
+        page.focus("#pick-memo")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => window.__saves.length === 1")
+        page.evaluate("() => closeModal()")
+        page.wait_for_function(MODAL_GONE)
+        # the same form whose button saves a record: Enter is held back
+        _picker(page, "Save Transfer")
+        page.select_option("#pick-vendor", "2")
+        page.fill("#pick-memo", "net 30")
+        page.focus("#pick-memo")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(150)
+        assert page.evaluate("window.__saves") == []
+        assert page.evaluate(MODAL_SHOWN)
+    finally:
+        page.close()
+
+
+def test_plain_enter_generates_a_customer_statement(browser):
+    """A real one: the statement picker's Generate PDF answers Enter."""
+    page = _page(browser, [])
+    try:
+        page.route(
+            "**/api/customers?*",
+            lambda route: route.fulfill(json=[dict(STORED)]),
+        )
+        page.evaluate("""() => { window.__opened = 0;
+                ReportsPage.openStatement = (e) => { e.preventDefault(); window.__opened += 1; };
+                ReportsPage.customerStatementPicker(); }""")
+        page.wait_for_selector("#modal-body [name=as_of_date]")
+        page.select_option("#modal-body select[name=customer_id]", "5")
+        page.focus("#modal-body [name=as_of_date]")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => window.__opened === 1")
     finally:
         page.close()

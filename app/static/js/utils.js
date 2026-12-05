@@ -835,17 +835,21 @@ function enterMovesOn(e, root) {
 // The save keys (#1316), one rule for every form (a dialog's, Settings, a
 // page's own): Ctrl+Enter (⌘Return on a Mac) saves through the form's main
 // button, from any of its fields, a notes box included. Plain Enter never
-// saves: in a form with lines it belongs to the line, in a notes box it
-// breaks the line, and a save there would post a half-finished document.
-// It moves on when the Enter preference is on, and otherwise stays where
-// it is. Enter on a button still presses that button. The Quick Entry
-// screens and the register's quick row keep their own keys, and sign-in
-// is not a save; neither is a prompt for a password or a passphrase
-// (data-enter-submits on its form), which Enter still answers.
+// saves a record: in a form with lines it belongs to the line, in a notes
+// box it breaks the line, and a save there would post a half-finished
+// document. It moves on when the Enter preference is on, and otherwise
+// stays where it is. Enter on a button still presses that button. Which
+// forms save a record is read off the form itself (SaveKeys.savesRecord):
+// a main button that reads "Save <Thing>". Every other form (Pay Bills, a
+// statement's Generate PDF, Begin Reconciliation, a passphrase) keeps plain
+// Enter as the browser has it. The Quick Entry screens and the register's
+// quick row keep their own keys, and sign-in is not a save.
 const SaveKeys = {
     EXEMPT: '#qe-form, #bqe-form, #auth-form',
-    // On a form that is a prompt, not a record (the closing-date password,
-    // Set your password, a passphrase): plain Enter answers it
+    // A form whose main button reads "Save …" but which asks one thing
+    // rather than saving a record (Set your password, a bank connection's
+    // new token or webhook secret) says so with this mark, and plain Enter
+    // answers it
     PROMPT: 'data-enter-submits',
     // Ctrl+Enter, or ⌘Return on a Mac (where Ctrl+Return saves too, as it
     // did on Receive Payment); never with Alt or Shift
@@ -873,6 +877,19 @@ const SaveKeys = {
         const own = [...form.querySelectorAll('button[type="submit"], input[type="submit"], button:not([type])')];
         const out = form.id ? [...document.querySelectorAll(`button[type="submit"][form="${form.id}"]`)] : [];
         return own.concat(out).find(b => !b.hasAttribute('data-save-new')) || null;
+    },
+    // Whether the form saves a record, the one thing that decides what
+    // plain Enter does in it: its main button reads "Save <Thing>" (Save
+    // Customer, Save Transfer), or it is an edit opened from a report line,
+    // whose Save reads Void and Replace (Replace.mark). A form whose main
+    // button says something else (Pay Selected Bills, Generate PDF, Begin
+    // Reconciliation, Make this change) does not, and neither does a form
+    // with no button to send it, or one marked a prompt (PROMPT).
+    savesRecord(form) {
+        if (!form || (form.hasAttribute && form.hasAttribute(SaveKeys.PROMPT))) return false;
+        if (form.dataset && form.dataset.replaceOf) return true;
+        const button = SaveKeys.mainButton(form);
+        return !!button && /^Save\b/.test(String(button.textContent || '').trim());
     },
     // Sends the form through its main button; a button that is disabled or
     // hidden (a read-only sign-in, a save under way) sends nothing.
@@ -910,12 +927,12 @@ const SaveKeys = {
             return;
         }
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-        // a prompt that asks one thing (a password, a passphrase) is
-        // answered with Enter: it saves no record
-        if (form.hasAttribute && form.hasAttribute(SaveKeys.PROMPT)) return;
         if (_ownsEnter(el)) return;  // a notes box's new line, a button's press, an open list's pick
         if (enterMovesOn(e, form)) return;
-        e.preventDefault();  // plain Enter never saves a form
+        // a form that saves no record (Pay Bills, Generate PDF, a
+        // passphrase) is sent by Enter, as the browser does it
+        if (!SaveKeys.savesRecord(form)) return;
+        e.preventDefault();  // plain Enter never saves a record
     },
     // The main button of each form under `root` (or of `root`, a form) says
     // its key: openModal, and Replace.mark after it changes the button's
