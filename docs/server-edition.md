@@ -226,7 +226,7 @@ Connections → AI assistants, and this server links itself to the SlowBooks rel
 port is opened, and there is no account, email or password: linking keeps a
 random credential, with the token, in one file in the data folder readable
 by the server's user only. The panel shows the address to add as a
-connector in Claude or Grok, `https://relay.sbplive.com/mcp`, and a
+connector in Claude, Grok or Muse, `https://relay.sbplive.com/mcp`, and a
 one-time sign-in code (ten minutes, once) to type on the relay's sign-in
 page. Disconnect closes the connection, unlinks and revokes every company's token. A
 non-administrator sees the state and nothing to press; no API token can
