@@ -406,6 +406,10 @@ RESTORING_MESSAGE = "A backup is being restored. Try again in a moment."
 # The sentence the sign-in screen shows once, after a sign-in ended because
 # its company's books were restored (W-255).
 SESSION_NOTICE_KEY = "sign_in_notice"
+# The header the sign-in screen's own status request carries: only that
+# request is handed the sentence, so another page's status check cannot use
+# it up before the sign-in screen is shown (W-255).
+SIGN_IN_SCREEN_HEADER = "X-SlowBooks-Sign-In-Screen"
 
 
 def end_sign_in_keeping_company(session: dict, notice: str | None = None) -> None:

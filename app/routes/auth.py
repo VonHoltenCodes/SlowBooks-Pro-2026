@@ -35,8 +35,10 @@ from app.services.auth import (
     RESTORING_MESSAGE,
     SESSION_NOTICE_KEY,
     SESSION_USER_ID_KEY,
+    SIGN_IN_SCREEN_HEADER,
     SESSION_ENDED_MESSAGE,
     SESSION_VERSION_KEY,
+    end_sign_in_keeping_company,
     authenticate,
     bump_session_version,
     ensure_admin_user,
@@ -337,14 +339,22 @@ def _auth_status(request: Request, db: Session) -> dict:
         # a sign-in that has ended (its user deactivated, demoted, past its
         # end date, or its password changed or reset since) is told it is
         # signed out, as the gate tells it on every other page, rather than
-        # signed in with a name and a role the cookie alone carried
-        _sign_out_ended(request.session)
+        # signed in with a name and a role the cookie alone carried. When
+        # its company was restored, the sentence that says so is kept for
+        # the sign-in screen (W-255).
+        end_sign_in_keeping_company(
+            request.session,
+            RESTORED_MESSAGE if refusal == RESTORED_MESSAGE else None,
+        )
         authenticated = False
     # the sentence the gate ended a sign-in with when its company was
-    # restored, shown once on the sign-in screen (W-255)
-    notice = request.session.pop(SESSION_NOTICE_KEY, None)
-    if refusal == RESTORED_MESSAGE:
-        notice = RESTORED_MESSAGE
+    # restored, handed once to the sign-in screen's own request and to no
+    # other page's status check (W-255); a sign-in made since drops it
+    notice = None
+    if authenticated:
+        request.session.pop(SESSION_NOTICE_KEY, None)
+    elif request.headers.get(SIGN_IN_SCREEN_HEADER) == "1":
+        notice = request.session.pop(SESSION_NOTICE_KEY, None)
     setup_needed = not password_is_set(db)
     out = {
         "setup_needed": setup_needed,
@@ -1257,10 +1267,7 @@ def _wait_for_the_restore() -> None:
 def _sign_out_ended(session) -> None:
     """Sign out a session that has ended, keeping the company a server
     serving several shows its sign-in screen for (#358)."""
-    here = session.get(served_companies.SESSION_FILE_KEY)
-    session.clear()
-    if here and served_companies.enabled():
-        session[served_companies.SESSION_FILE_KEY] = here
+    end_sign_in_keeping_company(session)
 
 
 def _end_sessions_of(user_id) -> None:

@@ -563,6 +563,13 @@ def _current(status):
     return [c["file"] for c in status["companies"] if c["current"]]
 
 
+def _sign_in_screen(client):
+    """The sign-in screen's own status request (auth.js checkStatus)."""
+    return client.get(
+        "/api/auth/status", headers={auth_service.SIGN_IN_SCREEN_HEADER: "1"}
+    ).json()
+
+
 def test_a_sign_in_ended_by_a_restore_keeps_its_company_and_says_why_once(served):
     """W-255: the server was started for alpha. bravo's administrator
     restores bravo; bravo's other people land on bravo's sign-in screen,
@@ -575,19 +582,19 @@ def test_a_sign_in_ended_by_a_restore_keeps_its_company_and_says_why_once(served
     ended = reader.get("/api/customers")
     assert ended.status_code == 401
     assert ended.json()["detail"] == auth_service.RESTORED_MESSAGE
-    first = reader.get("/api/auth/status").json()
+    first = _sign_in_screen(reader)
     assert first["authenticated"] is False
     assert first["company_name"] == "Bravo Food Pantry"
     assert _current(first) == ["bravo.db"]
     assert first["signed_out"] == auth_service.RESTORED_MESSAGE
-    again = reader.get("/api/auth/status").json()
+    again = _sign_in_screen(reader)
     assert "signed_out" not in again  # once
     assert again["company_name"] == "Bravo Food Pantry"
     # and the sign-in there opens bravo
     r = reader.post("/api/auth/login", json={"username": "sam", "password": B_PW})
     assert r.status_code == 200, r.text
     assert served_tests._company_name(reader) == "Bravo Food Pantry"
-    assert "signed_out" not in reader.get("/api/auth/status").json()
+    assert "signed_out" not in _sign_in_screen(reader)
 
 
 def test_a_status_check_that_finds_the_restore_says_why_once(served):
@@ -595,11 +602,32 @@ def test_a_status_check_that_finds_the_restore_says_why_once(served):
     bravo_admin = _signed_in("lee", B_PW, company="bravo.db")
     reader = _signed_in("sam", B_PW, company="bravo.db")
     assert _restore(bravo_admin, _backup(bravo_admin)).status_code == 200
-    first = reader.get("/api/auth/status").json()
+    first = _sign_in_screen(reader)
     assert first["authenticated"] is False
     assert _current(first) == ["bravo.db"]
     assert first["signed_out"] == auth_service.RESTORED_MESSAGE
-    assert "signed_out" not in reader.get("/api/auth/status").json()
+    assert "signed_out" not in _sign_in_screen(reader)
+
+
+def test_another_pages_status_check_does_not_use_up_the_sentence(served):
+    """W-255: Settings and the company switcher ask /api/auth/status too.
+    Whether that check is the first to see the restore, or comes after the
+    gate's 401, the sentence is left for the sign-in screen's own request."""
+    bravo_admin = _signed_in("lee", B_PW, company="bravo.db")
+    first_seen = _signed_in("sam", B_PW, company="bravo.db")
+    after_401 = _signed_in("sam", B_PW, company="bravo.db")
+    assert _restore(bravo_admin, _backup(bravo_admin)).status_code == 200
+
+    assert after_401.get("/api/customers").status_code == 401
+    for reader in (first_seen, after_401):
+        plain = reader.get("/api/auth/status").json()
+        assert plain["authenticated"] is False
+        assert _current(plain) == ["bravo.db"]
+        assert "signed_out" not in plain
+        assert "signed_out" not in reader.get("/api/auth/status").json()
+        screen = _sign_in_screen(reader)
+        assert screen["signed_out"] == auth_service.RESTORED_MESSAGE
+        assert "signed_out" not in _sign_in_screen(reader)  # once
 
 
 def test_a_deactivated_sign_in_keeps_its_company_with_no_restore_sentence(served):
@@ -613,7 +641,7 @@ def test_a_deactivated_sign_in_keeps_its_company_with_no_restore_sentence(served
     ended = reader.get("/api/customers")
     assert ended.status_code == 401
     assert ended.json()["detail"] == auth_service.SESSION_ENDED_MESSAGE
-    status = reader.get("/api/auth/status").json()
+    status = _sign_in_screen(reader)
     assert status["company_name"] == "Bravo Food Pantry"
     assert _current(status) == ["bravo.db"]
     assert "signed_out" not in status
@@ -629,3 +657,5 @@ def test_the_sign_in_screen_shows_the_restore_sentence():
     )
     assert "status.signed_out" in js
     assert "box.textContent = status.signed_out" in js
+    # its own status request says it is the sign-in screen's
+    assert f'"{auth_service.SIGN_IN_SCREEN_HEADER}": "1"' in js

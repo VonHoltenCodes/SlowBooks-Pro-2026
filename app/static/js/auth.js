@@ -32,6 +32,9 @@
         try {
             const res = await fetch(AUTH_STATUS_URL, {
                 credentials: "same-origin",
+                // the sign-in screen's own check: only it is told why a
+                // sign-in ended, once (W-255)
+                headers: { "X-SlowBooks-Sign-In-Screen": "1" },
             });
             if (!res.ok) return { authenticated: false, setup_needed: false };
             return await res.json();
