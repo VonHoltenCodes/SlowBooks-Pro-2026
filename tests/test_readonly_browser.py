@@ -826,9 +826,12 @@ def test_a_bookkeeper_on_a_first_page_of_settings(browser, company, books, db_se
                 SettingsPage.openGroup(g);
                 got.save = got.save || shown(document.getElementById('settings-save-btn'));
                 got.picker = got.picker || shown(document.getElementById('logo-upload'));
+                // a sentence an earlier group showed is not counted again;
+                // one a group shows twice (each bank feed's card) is
+                const before = [...got.notes];
                 for (const n of [...panel.querySelectorAll('[data-admin-note]')].filter(shown)) {
                     const t = n.textContent.trim();
-                    if (!got.notes.includes(t)) got.notes.push(t);
+                    if (!before.includes(t)) got.notes.push(t);
                 }
                 got.add_class = got.add_class || (shown(add) && !add.disabled);
             }
