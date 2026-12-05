@@ -97,7 +97,11 @@ test('a z-index on an unpositioned element is not a layer', () => {
     assert.equal(layerFor([{ position: 'static', zIndex: '99999' }]), '');
 });
 
-test('the highest layer around the box counts, capped at the top', () => {
-    assert.equal(layerFor([{ position: 'fixed', zIndex: '500' }, { position: 'relative', zIndex: '2000' }]), '2001');
+test('the outermost layer around the box counts, capped at the top', () => {
+    // a layer inside another is ordered only within it: the outer one sits
+    // beside the list on <body>, so it alone sets the list's layer
+    assert.equal(layerFor([{ position: 'fixed', zIndex: '500' }, { position: 'relative', zIndex: '2000' }]), '501');
+    assert.equal(layerFor([{ position: 'fixed', zIndex: '200' }, { position: 'relative', zIndex: '2000' }]), '');
+    assert.equal(layerFor([{ position: 'fixed', zIndex: '99999' }, { position: 'relative', zIndex: 'auto' }, {}]), '100000');
     assert.equal(layerFor([{ position: 'fixed', zIndex: '2147483647' }]), '2147483647');
 });

@@ -7,7 +7,8 @@ screen, so a picker there showed its arrow and took typing but a click
 showed no list. The setup screen's Legal entity, a short list of kinds,
 was taken for a payee picker by its id ("entity") and had that fault on
 every install; the sign-in screen's Who is signing in? and Company had it
-once they listed 15 or more. Now Legal entity stays the system's own
+once they listed 15 or more, and so did the administrator picker under
+Forgot your password?. Now Legal entity stays the system's own
 dropdown, and a type-ahead list opens one layer above the screen its box
 is on. The page is the real one (tests/test_browser_ui.py's fixtures).
 """
@@ -38,8 +39,10 @@ OPEN_LIST = (
 )
 
 
-def _auth_page(browser, status):  # noqa: F811
+def _auth_page(browser, status, init_script=None):  # noqa: F811
     page = _open_raw(browser, 1280, 800)
+    if init_script:
+        page.add_init_script(init_script)
     page.route(
         "**/api/auth/status",
         lambda r: r.fulfill(content_type="application/json", body=json.dumps(status)),
@@ -146,5 +149,56 @@ def test_setup_legal_entity_is_the_systems_own_dropdown(browser):  # noqa: F811
         page.keyboard.press("Escape")
         page.select_option("#entity_choice", "s_corp")
         assert page.input_value("#entity_choice") == "s_corp"
+    finally:
+        page.close()
+
+
+ADMINS = [f"admin{n:02d}" for n in range(1, 21)]
+
+# The launcher's bridge, as tests/test_browser_forgot_password.py stubs it:
+# it names the administrators whose password can be set.
+BRIDGE = """(admins) => {
+    window.pywebview = { api: {
+        reset_admins: () => Promise.resolve({ success: true, admins: admins,
+                                              multi_user: true }),
+        reset_admin_password: (user) => Promise.resolve({ success: true,
+                                              username: user, multi_user: true }),
+    } };
+}"""
+
+
+def test_a_long_administrator_list_opens_on_top_of_the_reset_screen(
+    browser,  # noqa: F811
+):
+    page = _auth_page(
+        browser,
+        {
+            "authenticated": False,
+            "setup_needed": False,
+            "multi_user": True,
+            "usernames": ADMINS,
+            "company_name": "Company 01",
+            "desktop": True,
+            "forgot": {
+                "kind": "recovery_reset",
+                "message": "Set a new password.",
+                "elsewhere": "Open the company in the app.",
+            },
+        },
+        init_script=f"({BRIDGE})({json.dumps(ADMINS)})",
+    )
+    try:
+        page.wait_for_selector("#auth-reset-open")
+        page.click("#auth-reset-open")
+        page.wait_for_selector("#auth-overlay #auth-reset-user-box")
+        page.click("#auth-reset-user-box")
+        page.wait_for_function(OPEN_LIST)
+        assert page.evaluate(ON_TOP, "cbx-opt-0"), "the list is drawn behind the screen"
+        page.click("#cbx-opt-5")
+        assert (
+            page.evaluate("() => document.getElementById('auth-reset-user').value")
+            == ADMINS[5]
+        )
+        assert not page.evaluate(OPEN_LIST)
     finally:
         page.close()

@@ -313,7 +313,7 @@ class ComboBox {
         Combobox._open = this;
         const pop = Combobox.popup();
         pop.hidden = false;
-        this._layer();
+        if (was !== this) this._layer();
         this.box.setAttribute('aria-expanded', 'true');
         const list = pop.querySelector('#cbx-listbox');
         const name = this.box.labels && this.box.labels.length ? _cbxText(this.box.labels[0]).replace(/\s*\*$/, '')
@@ -410,18 +410,22 @@ class ComboBox {
     // under the splash) holds for a box on a page or in a dialog; a box in
     // something layered higher (the setup and sign-in screen, the splash)
     // has its list one above that while it shows, or the list opened
-    // behind the very screen its box is on.
+    // behind the very screen its box is on. Only the outermost layered
+    // ancestor counts: the list sits on <body>, beside that ancestor, and
+    // a layer inside it is ordered only within it. Layers made without
+    // `position` (a z-index on a flex or grid item) are not looked for, so
+    // such a box keeps the stylesheet's layer.
     _layer() {
         const pop = Combobox.popup();
         pop.style.zIndex = '';
         const own = parseInt(getComputedStyle(pop).zIndex, 10) || 0;
-        let top = -Infinity;
+        let outer = NaN;
         for (let el = this.box.parentElement; el && el !== document.body; el = el.parentElement) {
             const cs = getComputedStyle(el);
             const z = parseInt(cs.zIndex, 10);
-            if (cs.position !== 'static' && !Number.isNaN(z) && z > top) top = z;
+            if (cs.position !== 'static' && !Number.isNaN(z)) outer = z;
         }
-        if (top >= own) pop.style.zIndex = String(Math.min(top + 1, 2147483647));
+        if (outer >= own) pop.style.zIndex = String(Math.min(outer + 1, 2147483647));
     }
 
     // Under the box (or over it, near the bottom of the window), fixed to
