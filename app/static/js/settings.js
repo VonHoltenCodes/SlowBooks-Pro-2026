@@ -1380,10 +1380,15 @@ const SettingsPage = {
                     <div class="settings-h-row"><h3 id="settings-h-backup-restore">Backup / Restore</h3>${hintList('Backup / Restore', [
                         { id: 'settings-backups-help', text: `Backups of this company only, named for it. Restore replaces everything in this
                         company with the backup; a safety backup of the books as they are is taken first,
-                        so a restore can be undone by restoring that one.` },
+                        so a restore can be undone by restoring that one. Restore from a file takes a backup made on another
+                        computer, or downloaded earlier: it joins this list, then restores the same way.` },
                     ])}</div>
                     <div style="display:flex; gap:8px; margin-bottom:12px;" data-admin data-write>
                         <button type="button" class="btn btn-primary" onclick="SettingsPage.createBackup()">Create Backup</button>
+                        <button type="button" class="btn btn-secondary" id="restore-file-btn"
+                            onclick="document.getElementById('restore-file-input').click()">Restore from a file…</button>
+                        <input type="file" id="restore-file-input" name="restore_file" accept=".db" hidden
+                            aria-label="Backup file to restore from" onchange="SettingsPage.restoreFromFile(this)">
                     </div>
                     <div class="hidden" data-admin-note style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Backups are made, downloaded and restored by an administrator.</div>
                     <div id="backup-list"></div>
@@ -3609,6 +3614,41 @@ const SettingsPage = {
         return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString('en-US', {
             month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
         });
+    },
+
+    // Restore from a file (#1312): a backup made on another computer, or
+    // downloaded earlier, is sent to the server, which checks it and keeps
+    // it in this company's list under a name of its own; the restore is then
+    // the same one as for any backup in the list. The file input is the
+    // system's own Open dialog in the desktop window too.
+    RESTORE_FILE_MAX: 1024 * 1024 * 1024,
+
+    async restoreFromFile(input) {
+        const file = input && input.files && input.files[0];
+        if (input) input.value = '';
+        if (!file) return;
+        if (file.size > SettingsPage.RESTORE_FILE_MAX) {
+            toast('This file is larger than 1 GB, more than any company backup. Nothing was changed.', 'error');
+            return;
+        }
+        const btn = document.getElementById('restore-file-btn');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch(`/api/backups/restore/upload?filename=${encodeURIComponent(file.name)}`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/octet-stream' },
+                body: file,
+            });
+            if (!res.ok) throw new Error(await API.responseError(res, 'The file could not be used'));
+            const result = await res.json();
+            await SettingsPage.loadBackups();
+            SettingsPage.confirmRestore(result.filename);
+        } catch (err) {
+            toast(err.message, 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     },
 
     // Restore had an endpoint and no button (explore 2.17.3, macbase1 F25).

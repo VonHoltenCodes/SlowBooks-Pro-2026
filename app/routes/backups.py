@@ -5,6 +5,7 @@
 
 
 import logging
+import os
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -134,7 +135,7 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
                 **other,
             },
         )
-    newer = backup_service.backup_revision_problem(filepath.name)
+    newer = backup_service.backup_revision_problem(filepath.name, data.recovery_key)
     if newer:
         raise HTTPException(
             status_code=409, detail={"code": "newer_version", "message": newer}
@@ -148,6 +149,12 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
     locked = backup_service.backup_key_problem(filepath.name, data.recovery_key)
     if locked:
         raise HTTPException(status_code=409, detail=locked)
+    # #1312: a file that is not a company file is not copied over the books
+    not_books = backup_service.backup_shape_problem(filepath.name, data.recovery_key)
+    if not_books:
+        raise HTTPException(
+            status_code=400, detail={"code": "not_a_backup", "message": not_books}
+        )
 
     # Restore overwrites the entire database — leave a breadcrumb BEFORE the
     # operation. The audit_log itself may be replaced by the restore, so this
@@ -234,6 +241,91 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
             # the books are restored; the list catches up at the next start
             logger.exception("Could not rename the company list entry")
     return {**result, "safety_backup": safety["filename"]}
+
+
+@router.post("/restore/upload")
+async def upload_for_restore(
+    request: Request, filename: str = "", db: Session = Depends(get_db)
+):
+    """Restore from a file (#1312): a backup file chosen on this computer,
+    sent as the request body, is checked and brought into the backups
+    folder under a name the list shows for this company. The restore itself
+    is the one above, asked for with the name this answers.
+
+    An administrator's, never an API token's: the middleware refuses every
+    token under /api/backups/restore. Refused, with nothing kept: a body
+    over the size cap (413), a file that is not a SlowBooks Pro company
+    backup (400), a backup from a newer version or from before the oldest
+    this version migrates (409). An encrypted backup made under another key
+    is kept: the restore asks for its recovery key and checks it then."""
+    from app.routes._roles import require_admin
+    from app.services import backup_files
+
+    if getattr(request.state, "token_principal", None):
+        raise HTTPException(
+            status_code=403, detail="API tokens cannot restore a backup"
+        )
+    require_admin(request)
+    if not backup_service._is_sqlite():
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Restore from a file takes a SlowBooks Pro company file. This "
+                "company runs on PostgreSQL: restore it with the database's "
+                "own tools."
+            ),
+        )
+    cap = backup_files.BACKUP_FILE_MAX_BYTES
+    try:
+        declared = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        declared = 0
+    if declared > cap:
+        raise HTTPException(status_code=413, detail=backup_files.TOO_LARGE_MESSAGE)
+
+    folder = backup_service.BACKUP_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    staged = backup_files.staging_path(folder)
+    try:
+        size = 0
+        with open(staged, "xb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > cap:
+                    raise HTTPException(
+                        status_code=413, detail=backup_files.TOO_LARGE_MESSAGE
+                    )
+                out.write(chunk)
+        try:
+            os.chmod(staged, 0o600)
+        except OSError:
+            pass
+        try:
+            kind = backup_files.staged_kind(staged)
+            key = None
+            if kind == "encrypted":
+                key = backup_service._key_in_hand(staged)
+            if kind == "plain" or key is not None:
+                facts = backup_files.inspect(staged, key)
+                problem = backup_files.version_problem(facts["revisions"])
+                if problem is not None:
+                    raise problem
+        except backup_files.BackupFileRefused as exc:
+            status = 409 if exc.code in ("newer_version", "before_floor") else 400
+            raise HTTPException(
+                status_code=status, detail={"code": exc.code, "message": str(exc)}
+            )
+        name = backup_files.restore_name(
+            filename, backup_service.company_slug(), folder
+        )
+        target = backup_service.backup_path(name)
+        if target is None or os.path.lexists(target):
+            raise HTTPException(status_code=409, detail="Try again in a moment.")
+        os.replace(staged, target)
+    finally:
+        staged.unlink(missing_ok=True)
+    logger.info("a backup file was brought in to restore from as %s", name)
+    return {"filename": name, "file_size": size}
 
 
 def _sign_out_here(request: Request) -> None:
