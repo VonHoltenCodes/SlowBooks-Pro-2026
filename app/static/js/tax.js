@@ -151,7 +151,7 @@ const TaxPage = {
         const taxBalance = taxLiability ? Math.abs(taxLiability.amount) : 0;
 
         const bankOpts = accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`).join('');
-        const noBank = accounts.length ? '' : '<small style="color:var(--danger);">No bank or credit card account yet. Add one under Banking first.</small>';
+        const noBank = accounts.length ? '' : '<small style="color:var(--danger);">No bank or credit card account yet. Add one on Bank Accounts first.</small>';
 
         openModal('Pay Sales Tax', `
             <form onsubmit="TaxPage.submitPaySalesTax(event)">

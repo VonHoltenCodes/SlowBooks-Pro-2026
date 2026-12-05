@@ -11,10 +11,11 @@ lines; a card is paid with a transfer. (Issue #114, from discussion #112.)
 **Chart of Accounts → New Account (or Edit) → Type: Bank**, or **Type: Credit
 Card**. Checking (1000), Savings (1010) and Credit Card (2100) come flagged.
 Only flagged accounts appear in "Paid From", "Deposit To", "Pay From
-Account", the transfer form and the Banking page (the sidebar link reads
-**Bank Accounts**, under Banking). `GET /api/accounts?bank=1`.
+Account", the transfer form and the **Bank Accounts** page (its heading and
+the sidebar link both read Bank Accounts; the link sits in the sidebar's
+Banking section). `GET /api/accounts?bank=1`.
 
-A **bank feed** (Banking → + New Bank Account) is the account's statement
+A **bank feed** (Bank Accounts → + New Bank Account) is the account's statement
 identity: bank name, last four, and where SimpleFIN or a file import lands.
 It links to exactly one ledger account. An **opening balance** entered there
 (the form calls it **Statement balance**, as of the **As of** date) posts
@@ -27,7 +28,7 @@ hold (`GET /api/banking/ledger-balance?account_id=&as_of=`); the API
 answers 409 `ledger_has_balance` until the request carries
 `post_difference: true`.
 
-**The overview** (since 2.33.0). The Banking page lists every bank and
+**The overview** (since 2.33.0). The Bank Accounts page lists every bank and
 credit-card account in a row of its own: the account, its **Balance** (the
 ledger's; a card's is the amount owed), when it was **Last reconciled** (the
 statement date of its last finished reconciliation, or Never) and how many
@@ -38,9 +39,9 @@ account's register: click it, or Tab to it and press Enter or Space.
 **Bank feeds.** Connecting a SimpleFIN or Mercury feed, choosing the account
 each of its accounts imports into and the rest of a feed's setup are in
 **Settings → Connections → Bank Feeds** (since 2.33.0; they were on the
-Banking page). The Banking page keeps what is done with a connected feed day
-to day (Sync Now, Fetch older history…, Sync Mercury) and a **Bank feed
-setup** link that opens that section. See
+page itself before). The Bank Accounts page keeps what is done with a
+connected feed day to day (Sync Now, Fetch older history…, Sync Mercury) and
+a **Bank feed setup** link that opens that section. See
 [setup-bank-feeds.md](setup-bank-feeds.md) and [setup-mercury.md](setup-mercury.md).
 
 ## One sign rule
@@ -58,7 +59,7 @@ nothing is flipped on import.
 
 ## The register
 
-Banking → an account (its own address, `#/banking/<account id>`, so a
+Bank Accounts → an account (its own address, `#/banking/<account id>`, so a
 refresh stays on it). Every posting on the account — expenses, deposits,
 bill payments, customer payments, payroll, card charges, transfers, register
 entries, journal entries — with payee, reference (a bill payment's check
@@ -623,7 +624,7 @@ settings are.
 
 ## Transfers
 
-**Transfer** on the Banking page or a register: date, amount, from, to, and
+**Transfer** on the Bank Accounts page or a register: date, amount, from, to, and
 a class (v2.31.4), carried on both lines and shown in the Transfers list.
 DR to / CR from. Paying a card is a transfer from the bank to the card.
 `POST /api/transfers` (`class_id`), `GET /api/transfers`,
@@ -713,7 +714,7 @@ the queue.
 
 ## Reconciliation
 
-Banking → an account → **Reconcile**: statement date and ending balance (for
+Bank Accounts → an account → **Reconcile**: statement date and ending balance (for
 a card, the amount owed). The session lists the ledger lines on the account
 up to that date that no completed reconciliation holds; matched statement
 lines arrive ticked; **Mark all**, **Clear all** and **Mark through that
@@ -754,8 +755,8 @@ screen (register → **Reconciliations…**) and as a PDF: `GET /{id}/report`,
 ## Upgrading from 2.9 and earlier
 
 - The old register kept its own balance. It is **not posted for you**; the
-  Banking page shows it once per feed with **Post as opening balance** (as of
-  a date you pick, against 3900) or **Dismiss** (if the ledger already
+  Bank Accounts page shows it once per feed with **Post as opening balance**
+  (as of a date you pick, against 3900) or **Dismiss** (if the ledger already
   carries it through Opening Balances or journal entries).
 - A feed that was never linked to a ledger account gets a bank account
   created and linked (named after the feed, next free 10x0 number).

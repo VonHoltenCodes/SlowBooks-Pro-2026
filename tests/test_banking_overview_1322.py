@@ -81,6 +81,37 @@ def test_the_names_and_the_register_are_as_they_were():
     assert "label: 'Bank Accounts', kind: 'nav', target: '#/banking'" in fast_rack
 
 
+def test_the_page_is_named_bank_accounts_wherever_the_app_names_it():
+    """The page's heading, its route label (Recent, the status line, the
+    document title) and the sentences that send someone to it say Bank
+    Accounts, as the sidebar and Fast Rack do; the sidebar's section is
+    still Banking and the address is still #/banking."""
+    render = _method(BANKING, "    async render() {")
+    assert "<h2>Bank Accounts</h2>" in render
+    assert "<h2>Banking</h2>" not in BANKING
+    assert "while Bank Accounts is open" in BANKING
+    assert "while Banking is open" not in BANKING
+    app = (JS / "app.js").read_text(encoding="utf-8")
+    for path in ("'/banking':       ", "'/check-register': "):
+        line = next(x for x in app.splitlines() if x.strip().startswith(path.strip()))
+        assert "label: 'Bank Accounts'," in line, line
+        assert "label: 'Banking'" not in line, line
+    assert '<li class="nav-section">Banking</li>' in SHELL
+    iif = (JS / "iif.js").read_text(encoding="utf-8")
+    assert '<a href="#/banking">Bank Accounts</a>' in iif
+    assert "Bank Accounts → the account → Reconcile" in (JS / "reports.js").read_text(
+        encoding="utf-8"
+    )
+    assert "Add one on Bank Accounts first." in (JS / "tax.js").read_text(
+        encoding="utf-8"
+    )
+    deposits = (ROOT / "app" / "services" / "deposit_other_lines.py").read_text(
+        encoding="utf-8"
+    )
+    assert deposits.count("(Bank Accounts, Transfer)") == 2
+    assert "(Banking, Transfer Funds)" not in deposits
+
+
 # ---- the overview ----------------------------------------------------------
 
 

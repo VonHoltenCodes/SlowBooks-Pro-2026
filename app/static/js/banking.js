@@ -40,7 +40,7 @@ const BankingPage = {
         ]);
         let html = `
             <div class="page-header">
-                <h2>Banking</h2>
+                <h2>Bank Accounts</h2>
                 <div class="btn-group">
                     <button class="btn btn-secondary" onclick="BankingPage.showTransfers()">Transfers…</button>
                     <button class="btn btn-secondary" onclick="BankingPage.showTransferForm()">Transfer</button>
@@ -171,7 +171,7 @@ const BankingPage = {
             Syncing does not mark invoices paid.` },
             { name: 'Import transactions posted since', id: 'mercury-since-help', text: `Each sync checks this date range again and skips transactions already imported.
                     Choose an earlier date to bring in more history. Use one feed source per bank account to avoid duplicates from other imports.` },
-            { name: 'Balances', text: `The balances above refresh every 15 seconds while Banking is open. These updates do not post ledger entries.` },
+            { name: 'Balances', text: `The balances above refresh every 15 seconds while Bank Accounts is open. These updates do not post ledger entries.` },
         ])}</div>
             <p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
             <p>${feed.last_sync ? 'Last successful sync: ' + escapeHtml(feed.last_sync.replace('T', ' ')) : 'Not synced yet.'}</p>

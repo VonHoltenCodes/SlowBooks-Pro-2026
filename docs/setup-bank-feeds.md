@@ -21,8 +21,8 @@ to your SimpleFIN bridge over HTTPS.
    Connect**. Connecting, mapping, refreshing the account list, moving a
    mapping, updating the token and disconnecting are an administrator's,
    and all of them are in that section (since 2.33.0; they were on the
-   Banking page, which now has a **Bank feed setup** link that opens it).
-   A bookkeeper runs the syncs, on Banking.
+   Bank Accounts page, which now has a **Bank feed setup** link that opens
+   it). A bookkeeper runs the syncs, on Bank Accounts.
 4. SlowBooks exchanges the token once for a permanent read-only access
    credential, stored encrypted-at-rest in your company file and never
    shown again, anywhere.
@@ -43,8 +43,8 @@ to your SimpleFIN bridge over HTTPS.
    "Map each SimpleFIN account to a separate bank account" and the list
    goes back to what is saved (since 2.32.0). Tick **Reverse signs** on a
    feed whose bridge reports money out as positive.
-6. Open **Bank Accounts** (the Banking page). The connected feed has a card
-   there with its accounts, their balances and where each imports, and the
+6. Open **Bank Accounts** (in the sidebar's Banking section). The connected
+   feed has a card there with its accounts, their balances and where each imports, and the
    two things done with a feed day to day: click **Sync Now** whenever you
    want fresh transactions, and **Fetch older history…** to reach further
    back. **Bank feed setup** on the card goes back to the section in

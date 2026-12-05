@@ -60,12 +60,12 @@ def _account_problem(acct: Account, uf_id, ar_id, ap_id) -> Optional[str]:
     if acct.bank_kind == "bank":
         return (
             f"{acct.name} is a bank account. Money moved between bank "
-            "accounts is a transfer (Banking, Transfer Funds), not a deposit line."
+            "accounts is a transfer (Bank Accounts, Transfer), not a deposit line."
         )
     if acct.bank_kind == "credit_card":
         return (
             f"{acct.name} is a credit card account. A payment to the card is "
-            "a transfer (Banking, Transfer Funds), not a deposit line."
+            "a transfer (Bank Accounts, Transfer), not a deposit line."
         )
     if uf_id and acct.id == uf_id:
         return (
