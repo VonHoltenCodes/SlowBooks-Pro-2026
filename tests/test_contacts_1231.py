@@ -869,8 +869,8 @@ def test_a_saved_contact_goes_back_to_the_vendors_page_as_to_the_customers():
     )
     assert out.returncode == 0, out.stderr
     assert (
-        "writes: POST /customers/4/contacts | PUT /customers/4/contacts/2 | "
-        "POST /vendors/7/contacts | PUT /vendors/7/contacts/2"
+        "writes: POST /customers/4/contacts | DELETE /customers/4/contacts/2 | "
+        "POST /vendors/7/contacts | DELETE /vendors/7/contacts/2"
     ) in out.stdout
     assert (
         "back to: customers 4 | customers 4 | customers 4 | "

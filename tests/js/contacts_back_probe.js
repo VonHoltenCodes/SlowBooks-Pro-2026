@@ -7,12 +7,13 @@ const calls = [], writes = [];
 const ctx = {
   console, setTimeout: (f) => f(),
   document: { addEventListener: () => {}, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] },
-  toast: () => {}, openModal: () => {}, closeModal: () => {}, escapeHtml: (s) => s, T: (s) => s, $: () => null,
+  toast: () => {}, openModal: () => {}, closeModal: () => {}, escapeHtml: (s) => s, T: (s) => s, Terms: { text: (s) => s }, $: () => null,
   App: {},
   API: {
     get: async () => [],
     post: async (url) => { writes.push('POST ' + url); return {}; },
     put: async (url) => { writes.push('PUT ' + url); return {}; },
+    del: async (url) => { writes.push('DELETE ' + url); return {}; },
   },
 };
 vm.createContext(ctx);

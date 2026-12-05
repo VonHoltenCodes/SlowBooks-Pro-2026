@@ -39,7 +39,7 @@ const VendorsPage = {
                 const inactive = v.is_active === false;
                 // a row opens the vendor's page, as a customer's does (#223);
                 // the buttons on it keep to themselves
-                const haystack = escapeHtml(`${v.name} ${v.company || ''} ${v.phone || ''} ${v.email || ''} ${ContactsPanel.searchText(v.contacts)}`.toLowerCase());
+                const haystack = escapeHtml((`${v.name} ${v.company || ''} ${v.phone || ''} ${v.email || ''}` + ' ' + ContactsPanel.searchText(v.contacts)).toLowerCase());
                 html += `<tr class="clickable vendor-row${inactive ? ' row--dim' : ''}" data-vendor-row="${haystack}" onclick="VendorsPage.showDetails(${v.id})">
                     <td><strong>${escapeHtml(v.name)}</strong>${inactive ? ' <span class="badge badge-draft">inactive</span>' : ''}</td>
                     <td>${escapeHtml(v.company) || ''}</td>

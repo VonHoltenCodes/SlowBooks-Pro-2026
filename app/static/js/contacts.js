@@ -9,11 +9,17 @@
  * has no such boxes.
  */
 const ContactsPanel = {
-    RECEIVES: [
-        ['receives_invoices', 'Invoices and estimates'],
-        ['receives_statements', 'Statements'],
-        ['receives_reminders', 'Reminders and collection letters'],
-    ],
+    RECEIVES: ['receives_invoices', 'receives_statements', 'receives_reminders'],
+
+    // What each box is called, in the company's own words (a nonprofit's
+    // invoices are not called invoices).
+    receivesLabel(flag) {
+        return {
+            receives_invoices: Terms.text('Invoices and estimates'),
+            receives_statements: Terms.text('Statements'),
+            receives_reminders: Terms.text('Reminders and collection letters'),
+        }[flag];
+    },
 
     // The pages by their own names, never through window: a page declared
     // with a top-level const is no property of window (vendors.js sets none).
@@ -28,7 +34,7 @@ const ContactsPanel = {
     },
 
     _receives(p) {
-        return ContactsPanel.RECEIVES.filter(([flag]) => p[flag]).map(([, label]) => label);
+        return ContactsPanel.RECEIVES.filter(flag => p[flag]).map(flag => ContactsPanel.receivesLabel(flag));
     },
 
     // The section on the customer's or vendor's page.
@@ -90,7 +96,7 @@ const ContactsPanel = {
         const receivesHtml = !customer ? '' : `
                 <fieldset style="margin-top:12px;border:1px solid var(--border);border-radius:4px;padding:8px 12px">
                     <legend style="font-size:13px;font-weight:600">Receives</legend>
-                    ${ContactsPanel.RECEIVES.map(([flag, label]) => box(flag, label, p[flag])).join('')}
+                    ${ContactsPanel.RECEIVES.map(flag => box(flag, escapeHtml(ContactsPanel.receivesLabel(flag)), p[flag])).join('')}
                     <div class="form-hint" id="contact-receives-note">A copy (CC) goes to this contact each time one is emailed. The customer's own email stays the address it is sent to; when the customer has none, the first contact that receives the document is.</div>
                 </fieldset>`;
         openModal(contactId ? 'Edit Contact' : 'New Contact', `
@@ -129,7 +135,7 @@ const ContactsPanel = {
         data.is_primary = form.is_primary.checked;
         if (form.is_active) data.is_active = form.is_active.checked;
         if (kind === 'customers') {
-            for (const [flag] of ContactsPanel.RECEIVES) data[flag] = form[flag].checked;
+            for (const flag of ContactsPanel.RECEIVES) data[flag] = form[flag].checked;
         }
         try {
             if (contactId) {
@@ -145,7 +151,10 @@ const ContactsPanel = {
 
     async setActive(kind, ownerId, contactId, active) {
         try {
-            await API.put(`/${kind}/${ownerId}/contacts/${contactId}`, { is_active: active });
+            // Making a contact inactive is the API's DELETE: the contact is
+            // kept, and nothing is emailed to it.
+            if (active) await API.put(`/${kind}/${ownerId}/contacts/${contactId}`, { is_active: true });
+            else await API.del(`/${kind}/${ownerId}/contacts/${contactId}`);
             toast(active ? 'Contact made active' : 'Contact made inactive');
             ContactsPanel._back(kind, ownerId);
         } catch (err) { toast(err.message, 'error'); }
