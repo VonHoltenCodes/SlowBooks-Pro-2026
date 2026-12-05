@@ -8,7 +8,8 @@
       "Settings → Users and security → API Tokens says a token works in this company only, and on a server that keeps several companies shows the header to send; a token sent for the wrong company is answered with a sentence saying so.",
       "An inventory adjustment in a chart without 5900 Inventory Adjustments posts to the item's own cost of goods account, as a sale does.",
       "The email send log opens even when an older failure row holds unusual text.",
-      "The update check is always on in the desktop app and Server Edition; the SLOWBOOKS_UPDATE_CHECK setting no longer turns it off."
+      "The update check is always on in the desktop app and Server Edition; the SLOWBOOKS_UPDATE_CHECK setting no longer turns it off.",
+      "Legal entity on the first-run setup screen shows its list again, and the sign-in screen's long pickers open their list on top of the screen."
     ]
   },
   "2.32.0": {

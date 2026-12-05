@@ -849,13 +849,16 @@
         ["c_corp", "C corporation"],
     ];
 
+    // A short fixed list of kinds, not names: it stays the system's own
+    // dropdown. Type-ahead took it for a payee picker ("entity"), and its
+    // list opened behind this screen.
     function entityField() {
         var options = ENTITY_CHOICES.map(function (pair) {
             return '<option value="' + pair[0] + '">' + pair[1] + "</option>";
         }).join("");
         return (
             '<label for="entity_choice" style="' + labelStyle() + '">Legal entity</label>' +
-            '<select id="entity_choice" name="entity_choice" aria-describedby="entity_choice-hint" style="' + inputStyle() + '">' +
+            '<select id="entity_choice" name="entity_choice" data-no-search aria-describedby="entity_choice-hint" style="' + inputStyle() + '">' +
             options +
             "</select>"
         );
