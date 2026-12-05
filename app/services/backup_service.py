@@ -489,19 +489,33 @@ def backup_records() -> list[dict] | None:
         db.close()
 
 
-def put_back_backup_records(records: list[dict] | None) -> int:
+# The audit source of a record a restore puts back: the audit log says the
+# restore wrote it, not that a backup was made then.
+RESTORE_AUDIT_SOURCE = "restore"
+
+
+def put_back_backup_records(
+    records: list[dict] | None, actor: str | None = None
+) -> int:
     """After a restore: add to the restored books the records they lack, by
     file name, for backups whose files are still in the folder, as they
     were (made at the same moment). A record the restored books hold is
     kept as it is: records are never changed once written, so it is the
     same backup's own. A file that had no record has none afterwards. Never
     raises: when this fails, those backups are listed by the time in their
-    names, and the restore stands. The number of records put back."""
+    names, and the restore stands. The number of records put back.
+
+    Each record put back is in the audit log, as written by the restore
+    (source "restore") and by actor, the administrator who ran it; its
+    values carry the moment the backup was made."""
     if not records:
         return 0
     import app.database as database
 
     db = database.SessionLocal()
+    db.info["audit_source"] = RESTORE_AUDIT_SOURCE
+    if actor:
+        db.info["acting_username"] = actor
     try:
         have = {name for (name,) in db.query(Backup.filename).all()}
         added = 0

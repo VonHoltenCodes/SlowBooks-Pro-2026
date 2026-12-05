@@ -196,10 +196,6 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
             ).strip(),
         )
 
-    # The backups' records as they are now, the safety backup's included:
-    # the restored books lack those made after the backup (NEW-287).
-    records = backup_service.backup_records()
-
     # A restore signs everyone out, the administrator running it too: the
     # restored users table is not the one any live session was checked
     # against. Until the restored books carry their new restore mark, this
@@ -210,6 +206,11 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
     mark = auth_service.new_restore_mark()
     try:
         with auth_service.restoring_company(mark, company_id):
+            # The backups' records as they are now, the safety backup's
+            # included: the restored books lack those made after the backup
+            # (NEW-287). Read once this company's requests wait, so a backup
+            # asked for from now on is made after the restore, not lost by it.
+            records = backup_service.backup_records()
             result = _replace_books(
                 db, filepath.name, data.recovery_key, safety, company_id, records
             )
@@ -228,7 +229,7 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
                 )
             # before requests go on, so the first list shows them; never
             # fails the restore
-            backup_service.put_back_backup_records(records)
+            backup_service.put_back_backup_records(records, _actor(db))
     except auth_service.RestoreNotStarted:
         raise HTTPException(
             status_code=500,
@@ -385,6 +386,12 @@ def _sign_out_here(request: Request) -> None:
     end_sign_in_keeping_company(request.session)
 
 
+def _actor(db: Session) -> str | None:
+    """Who is running the restore, as the request's session names them."""
+    info = getattr(db, "info", None)
+    return info.get("acting_username") if isinstance(info, dict) else None
+
+
 def _put_back(
     db: Session, safety_name: str, company_id: str | None, records=None
 ) -> None:
@@ -396,7 +403,7 @@ def _put_back(
     ended; the books keep this company's id (company_id)."""
     back = restore_backup(db, safety_name)
     if back.get("success"):
-        backup_service.put_back_backup_records(records)
+        backup_service.put_back_backup_records(records, _actor(db))
         return
     logger.error("Could not put the books back from %s", safety_name)
     from app.services import auth as auth_service

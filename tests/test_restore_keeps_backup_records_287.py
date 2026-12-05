@@ -286,3 +286,61 @@ def test_records_that_cannot_be_put_back_leave_the_restore_standing(
             listed[name]["name_clock_time"]
             == datetime.strptime(stamp, "%Y%m%d_%H%M%S").isoformat()
         )
+
+
+def test_the_records_are_read_while_the_restore_holds_requests(served, monkeypatch):
+    """Read once this company's requests wait: a backup asked for after that
+    is made after the restore, so none falls between the read and the copy."""
+    from app.services import auth as auth_service
+
+    admin = _admin()
+    older, _newer = _two_backups(admin)
+    read = backup_service.backup_records
+    held = []
+
+    def reading():
+        held.append(auth_service.restore_under_way())
+        return read()
+
+    monkeypatch.setattr(backup_service, "backup_records", reading)
+    _restore(admin, older)
+    assert held == [True]
+
+
+def _audit_rows(path, after_id):
+    with closing(sqlite3.connect(path)) as conn:
+        return conn.execute(
+            "SELECT action, source, username, new_values FROM audit_log "
+            "WHERE table_name = 'backups' AND id > ? ORDER BY id",
+            (after_id,),
+        ).fetchall()
+
+
+def test_a_record_put_back_is_logged_as_the_restores(served):
+    """The audit log reads as a restore putting the records back, by the
+    administrator who ran it, never as backups made at the restore."""
+    import json
+
+    import app.database as db_module
+
+    admin = _admin()
+    older, newer = _two_backups(admin)
+    created = {name: row["created_at"] for name, row in _listed(admin).items()}
+    live = served / "companies" / "alpha.db"
+    db_module.engine.dispose()
+    with closing(sqlite3.connect(backup_service.BACKUP_DIR / older)) as conn:
+        (last,) = conn.execute("SELECT COALESCE(MAX(id), 0) FROM audit_log").fetchone()
+
+    restored = _restore(admin, older)
+    db_module.engine.dispose()
+    rows = _audit_rows(live, last)
+    put_back = {
+        json.loads(values)["filename"]: (action, source, username)
+        for action, source, username, values in rows
+    }
+    for name in (older, newer, restored["safety_backup"]):
+        assert put_back[name] == ("INSERT", "restore", "pat")
+    for _action, _source, _username, values in rows:
+        values = json.loads(values)
+        if values["filename"] in created:
+            assert values["created_at"].startswith(created[values["filename"]][:19])
