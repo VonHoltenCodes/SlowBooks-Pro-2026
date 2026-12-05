@@ -198,7 +198,8 @@ const BankingPage = {
     // ------------------------------------------------------------------
     // Bank feed setup (#1322): the connection and where each feed imports,
     // drawn in Settings, Connections, Bank Feeds. A choice of account (or
-    // of Reverse signs) is saved as it is made (feedMapChanged): Sync, on
+    // of Reverse signs) is saved as it is made (feedMapChanged; one made
+    // with the arrow keys, once the keyboard settles: feedMapKey): Sync, on
     // Banking, imports through the mapping saved here.
     // ------------------------------------------------------------------
     // Whether the setup is the page in view (Settings), and what follows a
@@ -215,18 +216,71 @@ const BankingPage = {
     // is drawn again from what the server kept, and focus goes back to the
     // control that changed. A refusal (two feeds into one account, #819) is
     // said, and the redraw shows the mapping as it still is.
-    async feedMapChanged(el) {
+    // `left`: the save was made as the keyboard left the box (feedMapLeft),
+    // so focus stays where the keyboard went, on the same control of the
+    // setup drawn again.
+    async feedMapChanged(el, left = false) {
         const cls = ['mercury-map', 'simplefin-map', 'simplefin-reverse'].find(c => el.classList.contains(c));
         const key = el.dataset.mercuryId || el.dataset.sfid;
+        el._unsaved = false;
         try {
             if (cls === 'mercury-map') await API.post('/mercury/map', BankingPage._feedMapping('mercury'));
             else await BankingPage.saveSimpleFINMap();
             toast('Mapping saved');
         } catch (err) { toast(err.message, 'error'); }
+        // the page was left while the mapping saved: it stays where it went
+        const box = document.getElementById('bank-feed-setup');
+        if (!box) return;
+        const held = left ? document.activeElement : null;
+        const heldKey = held && box.contains(held) ? BankingPage._feedControlKey(held) : null;
         await BankingPage._feedsChanged();
+        if (left) {
+            const there = heldKey && [...box.querySelectorAll('a[href], button, input, select, textarea')]
+                .find(x => BankingPage._feedControlKey(x) === heldKey);
+            if (there) there.focus();
+            return;
+        }
         const again = [...document.querySelectorAll('.' + cls)]
             .find(x => (x.dataset.mercuryId || x.dataset.sfid) === key);
         if (again) again.focus();
+    },
+
+    // Which control of the setup one is, across a redraw: its row, what it
+    // is, and for a button or a link its words.
+    _feedControlKey(x) {
+        const row = x.closest('tr');
+        const worded = x.tagName === 'BUTTON' || x.tagName === 'A';
+        return [row ? row.dataset.sfid || row.dataset.mercuryAccount || '' : '', x.tagName, x.className, x.id,
+            worded ? x.textContent.trim() : ''].join('|');
+    },
+
+    // An "Imports into" box and the keyboard. On a closed list every Up or
+    // Down arrow, and every letter typed to find an account, changes the
+    // choice (Windows and Linux), and saving each one saved every account
+    // the keyboard passed over: a bank feed record made for each, a feed
+    // unmapped on the way past "— not imported —", and the list stopped
+    // dead at an account another feed imports into, whose refusal put the
+    // box back. So a choice made with the keys is held, and saved once: on
+    // Enter, or as the keyboard leaves the box. A choice made with the
+    // pointer, or picked from the open list, is saved as it is made.
+    feedMapKey(e) {
+        const el = e.currentTarget;
+        if (e.key === 'Enter') {
+            el._keyed = false;
+            if (el._unsaved) { e.preventDefault(); BankingPage.feedMapChanged(el); }
+            return;
+        }
+        if (!['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape'].includes(e.key)) el._keyed = true;
+    },
+    feedMapChosen(el) {
+        if (!el._keyed) { BankingPage.feedMapChanged(el); return; }
+        // back on the choice the setup was drawn with: nothing to save
+        const saved = [...el.options].find(o => o.defaultSelected) || el.options[0];
+        el._unsaved = el.value !== saved.value;
+    },
+    feedMapLeft(el) {
+        el._keyed = false;
+        if (el._unsaved) BankingPage.feedMapChanged(el, true);
     },
 
     _renderMercurySection(feed, feeds, rows = []) {
@@ -516,7 +570,8 @@ const BankingPage = {
                     ${useOwn}
                 </div>`;
         }
-        return `<select ${attrs} data-admin aria-label="Import ${escapeHtml(rowName)} into" onchange="BankingPage.feedMapChanged(this)">${opts}</select>
+        return `<select ${attrs} data-admin aria-label="Import ${escapeHtml(rowName)} into" onchange="BankingPage.feedMapChosen(this)"
+                onkeydown="BankingPage.feedMapKey(event)" onpointerdown="this._keyed = false" onblur="BankingPage.feedMapLeft(this)">${opts}</select>
             <div style="margin-top:4px;">${useOwn}</div>`;
     },
 

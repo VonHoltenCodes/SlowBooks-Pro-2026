@@ -293,7 +293,8 @@ FOUND_ON_PAGES = {
     "#/quick-entry": {"Save & Next (Ctrl+Enter)"},
     "#/bill-entry": {"Save & Next (Ctrl+Enter)"},
     "#/csv": {"Import"},
-    "#/banking": {"Connect"},
+    # ("#/banking": Connect went to #/settings with bank feed setup, #1322:
+    # with no feed connected Banking draws only the link to the setup)
 }
 FOUND_IN_DIALOGS = {
     "InvoicesPage.view({sent})": {"file"},
@@ -806,6 +807,9 @@ def test_a_bookkeeper_on_a_first_page_of_settings(browser, company, books, db_se
         got = page.evaluate("""() => {
             const shown = el => !!el && el.getClientRects().length > 0;
             const form = document.getElementById('settings-form');
+            // the sentences are read from the whole panel, as the page sweep
+            // reads them: Bank Feeds is beside the form, not in it (#1322)
+            const panel = document.getElementById('settings-panel');
             const named = [...form.querySelectorAll('[name]')];
             const add = document.getElementById('new-class-name');
             const got = {
@@ -819,7 +823,7 @@ def test_a_bookkeeper_on_a_first_page_of_settings(browser, company, books, db_se
                 SettingsPage.openGroup(g);
                 got.save = got.save || shown(document.getElementById('settings-save-btn'));
                 got.picker = got.picker || shown(document.getElementById('logo-upload'));
-                for (const n of [...form.querySelectorAll('[data-admin-note]')].filter(shown)) {
+                for (const n of [...panel.querySelectorAll('[data-admin-note]')].filter(shown)) {
                     const t = n.textContent.trim();
                     if (!got.notes.includes(t)) got.notes.push(t);
                 }

@@ -5170,7 +5170,9 @@ SettingsPage._clearSaveBar = function (e) {
 // of its own (the connect forms) and saves itself, so Save Settings and the
 // unsaved-changes guard do not count it. It is drawn ahead of the form, so
 // it is the first section of Connections: Banking's link lands on it, and
-// nothing above it grows as the other sections load and moves it away. What it shows is drawn by
+// nothing above it grows as the other sections load and moves it away. It
+// is itself filled late, and grows over every other section of the group:
+// what is below it is held where it was (loadBankFeeds). What it shows is drawn by
 // BankingPage (banking.js: _renderFeedSection, _renderMercurySection), whose
 // handlers draw it again here after each change (BankingPage._feedsChanged).
 // Every sign-in sees the section; all but an administrator read it, with
@@ -5196,8 +5198,27 @@ SettingsPage.loadBankFeeds = async function () {
         ]);
         // the page moved on, or was drawn again, while this loaded
         if (document.getElementById('bank-feed-setup') !== box) return;
+        // The box is drawn one line high and fills to several hundred
+        // pixels, above the group's other sections. With the section
+        // scrolled off the top (a landing on a section below it: Analytics'
+        // gear, on AI Insights), what is in view is held where it was: the
+        // page scrolls by what the section grew. Measured, as an engine
+        // that anchors its scrolling (Chromium) has by then held it itself,
+        // and the section's bottom has not moved; WebKit does not.
+        const section = box.closest('.settings-section');
+        const content = document.getElementById('content');
+        const edge = () => section.getBoundingClientRect().bottom;
+        const above = section && content
+            && edge() <= content.getBoundingClientRect().top + (parseFloat(getComputedStyle(content).paddingTop) || 0) + 1;
+        const before = above ? edge() : 0;
         box.innerHTML = BankingPage._renderFeedSection(feed, feeds, rows)
             + BankingPage._renderMercurySection(mercury, feeds, rows);
+        if (above) {
+            const grew = edge() - before;
+            if (grew) content.scrollTop += grew;
+        }
+        // a section drawn into late (#725): WebKit's tree under the panel
+        if (section) SettingsPage._refreshGroups({ filled: section });
     } catch (err) {
         if (document.getElementById('bank-feed-setup') === box) {
             box.textContent = 'The bank feeds could not be read: ' + err.message;

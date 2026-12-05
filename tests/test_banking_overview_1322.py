@@ -41,6 +41,13 @@ SETTINGS = (JS / "settings.js").read_text(encoding="utf-8")
 CSS = (ROOT / "app" / "static" / "css" / "style.css").read_text(encoding="utf-8")
 SHELL = (ROOT / "index.html").read_text(encoding="utf-8")
 
+# what an "Imports into" box does with a choice, the pointer and the keys
+MAP_BOX = (
+    'onchange="BankingPage.feedMapChosen(this)"\n'
+    '                onkeydown="BankingPage.feedMapKey(event)" onpointerdown="this._keyed = false"'
+    ' onblur="BankingPage.feedMapLeft(this)"'
+)
+
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 
 
@@ -235,12 +242,17 @@ def test_sync_imports_through_the_saved_mapping_and_never_posts_one():
         assert "/map'" not in body and "saveSimpleFINMap" not in body, head
         assert "_feedMapping" not in body, head
     # the mapping is saved where it is chosen
-    changed = _method(BANKING, "    async feedMapChanged(el) {")
+    changed = _method(BANKING, "    async feedMapChanged(el, left = false) {")
     assert "API.post('/mercury/map', BankingPage._feedMapping('mercury'))" in changed
     assert "await BankingPage.saveSimpleFINMap();" in changed
     assert "await BankingPage._feedsChanged();" in changed
+    # a box's choice goes through the keyboard's rule (feedMapChosen: one
+    # made with the arrow keys is saved once, on Enter or on leaving the box)
     cell = _method(BANKING, "    _importCell(")
-    assert 'onchange="BankingPage.feedMapChanged(this)"' in cell
+    assert MAP_BOX in cell
+    assert "BankingPage.feedMapChanged(el)" in _method(
+        BANKING, "    feedMapChosen(el) {"
+    )
     assert 'onchange="BankingPage.feedMapChanged(this)"' in _method(
         BANKING, "    _renderFeedSection(feed, feeds, rows = []) {"
     )
@@ -408,13 +420,11 @@ def test_the_setup_has_the_mapping_and_the_connection_and_no_sync(drawn):
     setup = drawn["setup"]
     assert (
         '<select class="simplefin-map" data-sfid="ACT-1" data-admin'
-        ' aria-label="Import Demo Checking into" onchange="BankingPage.feedMapChanged(this)">'
-        in setup
+        ' aria-label="Import Demo Checking into" ' + MAP_BOX + ">" in setup
     )
     assert (
         '<select class="mercury-map" data-mercury-id="m1" data-admin'
-        ' aria-label="Import Mercury Checking into" onchange="BankingPage.feedMapChanged(this)">'
-        in setup
+        ' aria-label="Import Mercury Checking into" ' + MAP_BOX + ">" in setup
     )
     assert setup.count('class="simplefin-reverse" data-admin') == 2
     for kept in (
@@ -612,3 +622,152 @@ def test_a_mapping_is_saved_as_it_is_chosen_and_sync_posts_none(client, db_sessi
     assert json.loads(get_setting_raw(db_session, "simplefin_reversed") or "[]") == [
         "ACT-1"
     ]
+
+
+def test_the_arrow_keys_pass_over_accounts_without_saving_them(client, db_session):
+    """On a closed list each arrow key changes the choice. Saving each one
+    made a bank feed record for every account passed over, and stopped the
+    list at an account another feed imports into (its refusal put the box
+    back). A choice made with the keys is saved once: as the keyboard leaves
+    the box, or on Enter."""
+    from tests.test_browser_bank_feed_no_bank_account import (
+        _browse,
+        _connected,
+        _feed_for,
+        _map,
+    )
+
+    checking, savings, feed = _books(db_session)
+    payroll = Account(
+        name="Payroll",
+        account_number="1020",
+        account_type=AccountType.ASSET,
+        bank_kind="bank",
+    )
+    db_session.add(payroll)
+    db_session.commit()
+    _connected(db_session, {"ACT-1": feed.id})
+    on_box = """(want) => { const a = document.activeElement;
+        return !!a && a.matches('select.simplefin-map') && a.dataset.sfid === 'ACT-2'
+            && a.selectedOptions[0].text.trim() === want; }"""
+
+    def test(page, dialogs):
+        posts = []
+        page.on(
+            "request",
+            lambda r: (
+                posts.append(r.url)
+                if r.method == "POST" and r.url.endswith("/api/simplefin/map")
+                else None
+            ),
+        )
+        box = page.get_by_role("combobox", name="Import Demo Savings into")
+        box.wait_for()
+        assert [o.strip() for o in box.locator("option").all_inner_texts()] == [
+            "— not imported —",
+            "1000 - Operating",
+            "1010 - Reserve",
+            "1020 - Payroll",
+        ]
+        box.focus()
+        # past Operating, which Demo Checking imports into, and past Reserve
+        for _ in range(3):
+            page.keyboard.press("ArrowDown")
+        assert page.evaluate(on_box, "1020 - Payroll")
+        assert posts == []
+        assert page.get_by_text("Map each SimpleFIN account").count() == 0
+        # leaving the box saves the choice, once; the keyboard stays where
+        # it went, on the setup drawn again
+        page.keyboard.press("Tab")
+        page.get_by_text("Mapping saved", exact=True).wait_for()
+        page.wait_for_function(
+            """() => { const a = document.activeElement, row = a && a.closest('tr');
+                return !!row && row.dataset.sfid === 'ACT-2' && a.tagName === 'BUTTON'
+                    && a.textContent.trim() === 'Use an account I already have…'
+                    && row.querySelector('select').selectedOptions[0].text.trim() === '1020 - Payroll'; }"""
+        )
+        assert len(posts) == 1
+        # Enter saves a choice too, the keyboard still on the box
+        box = page.get_by_role("combobox", name="Import Demo Savings into")
+        box.focus()
+        page.keyboard.press("ArrowUp")
+        assert page.evaluate(on_box, "1010 - Reserve")
+        assert len(posts) == 1
+        page.evaluate("() => { document.activeElement.dataset.before = '1'; }")
+        with page.expect_response(lambda r: r.url.endswith("/api/simplefin/map")):
+            page.keyboard.press("Enter")
+        # drawn again from what was saved
+        page.wait_for_function(
+            "() => !!document.activeElement && !document.activeElement.dataset.before"
+            " && document.activeElement.matches('select.simplefin-map')"
+        )
+        assert page.evaluate(on_box, "1010 - Reserve")
+        assert len(posts) == 2
+        # over the account in use and back to the one saved: nothing to save
+        page.keyboard.press("ArrowUp")
+        assert page.evaluate(on_box, "1000 - Operating")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Tab")
+        page.wait_for_function(
+            "() => !document.activeElement.matches('select.simplefin-map')"
+        )
+        assert len(posts) == 2
+        assert dialogs == []
+
+    _browse(client, test)
+    db_session.expire_all()
+    assert _map(db_session) == {
+        "ACT-1": feed.id,
+        "ACT-2": _feed_for(db_session, savings.id).id,
+    }
+    # Payroll was chosen and saved on the way; Operating was only passed over
+    assert db_session.query(BankAccount).count() == 3
+    assert _feed_for(db_session, payroll.id)
+
+
+@pytest.mark.parametrize("anchoring", ["none", "auto"])
+def test_a_landing_below_bank_feeds_stays_put_when_the_section_fills(
+    client, db_session, anchoring
+):
+    """Bank Feeds is drawn one line high and fills to several hundred pixels
+    above the other Connections sections. A landing on one of them (the gear
+    on Analytics, on AI Insights) was pushed down by that in an engine that
+    does not anchor its scrolling (WebKit: `none` here); one that does
+    (`auto`) is not moved twice."""
+    from tests.test_browser_bank_feed_no_bank_account import _browse, _connected
+
+    _checking, _savings, feed = _books(db_session)
+    _connected(db_session, {"ACT-1": feed.id})
+    top = """() => Math.round(document.getElementById('settings-ai')
+        .closest('.settings-section').getBoundingClientRect().top)"""
+
+    def test(page, dialogs):
+        page.add_style_tag(content=f"* {{ overflow-anchor: {anchoring} !important; }}")
+        # the fill is held until the landing is made, then made by hand
+        page.evaluate(
+            """() => { SettingsPage._fillBankFeeds = SettingsPage.loadBankFeeds;
+                SettingsPage.loadBankFeeds = async () => {};
+                sessionStorage.setItem('settings_focus', 'settings-ai');
+                location.hash = '#/settings'; }"""
+        )
+        page.wait_for_function(
+            "() => !!document.activeElement && !!document.activeElement.closest('#settings-ai')"
+        )
+        page.wait_for_load_state("networkidle")
+        section = page.locator("#settings-bank-feeds")
+        small = section.bounding_box()["height"]
+        landed = page.evaluate(top)
+        page.evaluate("() => SettingsPage._fillBankFeeds()")
+        page.locator("#bank-feed-setup select.simplefin-map").first.wait_for()
+        assert section.bounding_box()["height"] > small + 200
+        assert page.evaluate(top) == landed
+        # in view (the fill of a section in view moves nothing)
+        page.evaluate("() => { document.getElementById('content').scrollTop = 0; }")
+        at_top = page.evaluate("() => document.getElementById('content').scrollTop")
+        page.evaluate("() => SettingsPage._fillBankFeeds()")
+        assert (
+            page.evaluate("() => document.getElementById('content').scrollTop")
+            == at_top
+        )
+
+    _browse(client, test, setup=False)
