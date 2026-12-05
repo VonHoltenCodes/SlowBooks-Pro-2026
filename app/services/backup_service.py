@@ -531,6 +531,20 @@ def read_backup_facts(filename: str, recovery_key: str | None = None) -> dict:
             return {}  # an encrypted backup with no key in hand: unreadable here
     try:
         with closing(company_file.connect_raw(path, key, readonly=True)) as conn:
+            try:
+                conn.execute("PRAGMA trusted_schema = OFF")
+            except company_file.errors():
+                pass  # an older SQLite: it has no such setting
+            # read only from tables: a view in a file that is not a company
+            # file could run for as long as it likes
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+            if not {"settings", "alembic_version"} <= tables:
+                return {}
             for fact, sql in (
                 (
                     "company_name",
@@ -690,11 +704,16 @@ def backup_revision_problem(
     return NEWER_BACKUP_MESSAGE
 
 
-def backup_shape_problem(filename: str, recovery_key: str | None = None) -> str | None:
-    """The sentence when a SQLite backup is not a company file: it has no
-    settings table, or it holds a trigger, which SlowBooks Pro never makes
-    (#1312). Read-only, as the backup lies; None for a Postgres dump and for
-    a file that cannot be read here."""
+def backup_file_problem(filename: str, recovery_key: str | None = None) -> dict | None:
+    """Every check a chosen file gets (#1312), on a SQLite backup about to be
+    restored: the tables a company file has, no triggers, a quick integrity
+    check, a migration revision this version opens when it has one. None
+    when it passes, for a Postgres dump, and for an encrypted backup no key
+    in hand opens (the key check answers that one, and this runs again once
+    the recovery key is given); else {"status", "code", "message"}. Read-only, as the
+    backup lies, before anything else reads it."""
+    from app.services import backup_files
+
     path = backup_path(filename)
     if path is None or path.suffix != ".db" or not path.exists():
         return None
@@ -703,18 +722,19 @@ def backup_shape_problem(filename: str, recovery_key: str | None = None) -> str 
         key = _key_in_hand(path, recovery_key)
         if key is None:
             return None
-    from app.services.backup_files import NOT_A_BACKUP_MESSAGE
-
     try:
-        with closing(company_file.connect_raw(path, key, readonly=True)) as conn:
-            objects = conn.execute("SELECT type, name FROM sqlite_master").fetchall()
-    except company_file.errors():
-        return NOT_A_BACKUP_MESSAGE
-    if any(kind == "trigger" for kind, _ in objects) or (
-        ("table", "settings") not in {(k, n) for k, n in objects}
-    ):
-        return NOT_A_BACKUP_MESSAGE
-    return None
+        facts = backup_files.inspect(path, key, with_revision=False)
+        problem = (
+            backup_files.version_problem(facts["revisions"])
+            if facts["revisions"]
+            else None
+        )
+    except backup_files.BackupFileRefused as exc:
+        problem = exc
+    if problem is None:
+        return None
+    status = 409 if problem.code in ("newer_version", "before_floor") else 400
+    return {"status": status, "code": problem.code, "message": str(problem)}
 
 
 def _postgres_dump_revisions(path: Path) -> list[str] | None:

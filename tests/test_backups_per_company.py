@@ -35,9 +35,14 @@ def _make_books(path, company, value, revision=None):
         conn.execute("INSERT INTO settings VALUES ('company_name', ?)", (company,))
         conn.execute("CREATE TABLE t (v TEXT)")
         conn.execute("INSERT INTO t VALUES (?)", (value,))
-        if revision:
-            conn.execute("CREATE TABLE alembic_version (version_num TEXT)")
-            conn.execute("INSERT INTO alembic_version VALUES (?)", (revision,))
+        # the tables every company file has: a restore checks for them (#1312)
+        conn.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT)")
+        conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)")
+        conn.execute("CREATE TABLE alembic_version (version_num TEXT)")
+        conn.execute(
+            "INSERT INTO alembic_version VALUES (?)",
+            (revision or backup_service._migration_script()[1].get_current_head(),),
+        )
         conn.commit()
 
 

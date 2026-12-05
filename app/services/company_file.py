@@ -392,6 +392,17 @@ def sqlite_module():
     return _sqlcipher() or sqlite3
 
 
+def readonly_uri(resolved) -> str:
+    """The SQLite URI that opens a file read-only, as it lies. A Windows
+    network path (\\\\server\\share\\...) is written with an empty
+    authority, ``file:////server/share/...``: SQLite refuses a URI that
+    names a host."""
+    uri = resolved.as_uri()
+    if uri.startswith("file://") and not uri.startswith("file:///"):
+        uri = "file:////" + uri[len("file://") :]
+    return uri + "?mode=ro&immutable=1"
+
+
 def connect_raw(path: Path, key: bytes | None = None, *, readonly: bool = False):
     """A DB-API connection to a company file, keyed when ``key`` is given.
 
@@ -414,7 +425,7 @@ def connect_raw(path: Path, key: bytes | None = None, *, readonly: bool = False)
     else:
         mod = sqlite_module()
     if readonly:
-        target = path.resolve().as_uri() + "?mode=ro&immutable=1"
+        target = readonly_uri(path.resolve())
         conn = mod.connect(target, uri=True)
     else:
         conn = mod.connect(str(path))

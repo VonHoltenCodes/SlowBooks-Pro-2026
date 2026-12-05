@@ -70,6 +70,9 @@ def _stamped(path: Path, revision: str, company: str = "Harbor Light Bakery"):
         conn.execute("INSERT INTO settings VALUES ('company_name', ?)", (company,))
         conn.execute("CREATE TABLE t (v TEXT)")
         conn.execute("INSERT INTO t VALUES ('original')")
+        # the tables every company file has: a restore checks for them (#1312)
+        conn.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT)")
+        conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)")
         conn.commit()
     return path
 

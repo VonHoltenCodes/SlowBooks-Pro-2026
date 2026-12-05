@@ -122,6 +122,18 @@ def _new_file(dest: Path):
     return os.fdopen(os.open(dest, flags, 0o600), "wb")
 
 
+def claim(target: Path) -> bool:
+    """Take ``target`` as a new, empty file, so a file moved there next
+    never replaces one that something else made meanwhile; False when the
+    name is taken. ``os.replace`` over the claimed file then puts the
+    staged copy in its place."""
+    try:
+        _new_file(target).close()
+    except FileExistsError:
+        return False
+    return True
+
+
 def copy_in(src: Path | str, dest: Path, max_bytes: int | None = None) -> str:
     """Copy a chosen file to ``dest`` (a new file in the data folder) and
     return its header_kind. Refused, with nothing left at ``dest``: a link,
@@ -205,10 +217,18 @@ def key_for(path: Path, recovery_key: str = "") -> tuple[bytes | None, bool]:
     raise BackupFileRefused(NEEDS_KEY_MESSAGE, "needs_key")
 
 
-def inspect(path: Path, key: bytes | None = None) -> dict:
+def inspect(
+    path: Path, key: bytes | None = None, *, with_revision: bool = True
+) -> dict:
     """What a staged copy says about itself: {"company_name", "revisions"}.
     Opened read-only and immutable with the schema untrusted; refused when it
-    is not a SlowBooks Pro company file."""
+    is not a SlowBooks Pro company file. ``with_revision=False`` (a restore of
+    a file in the backups folder, which a restore before #1312 took with no
+    migration revision) lets alembic_version be missing or empty; every
+    other check stays."""
+    required = (
+        _COMPANY_TABLES if with_revision else _COMPANY_TABLES - {"alembic_version"}
+    )
     try:
         with closing(company_file.connect_raw(path, key, readonly=True)) as conn:
             try:
@@ -219,7 +239,7 @@ def inspect(path: Path, key: bytes | None = None) -> dict:
             tables = {name for kind, name in objects if kind == "table"}
             # SlowBooks Pro makes no triggers: a file with one is not its own
             if any(kind == "trigger" for kind, _ in objects) or not (
-                _COMPANY_TABLES <= tables
+                required <= tables
             ):
                 raise BackupFileRefused(NOT_A_BACKUP_MESSAGE)
             checked = conn.execute("PRAGMA quick_check").fetchone()
@@ -228,18 +248,22 @@ def inspect(path: Path, key: bytes | None = None) -> dict:
             row = conn.execute(
                 "SELECT value FROM settings WHERE key = 'company_name'"
             ).fetchone()
-            revisions = [
-                r[0]
-                for r in conn.execute("SELECT version_num FROM alembic_version")
-                if r[0]
-            ]
+            revisions = (
+                [
+                    r[0]
+                    for r in conn.execute("SELECT version_num FROM alembic_version")
+                    if r[0]
+                ]
+                if "alembic_version" in tables
+                else []
+            )
     except BackupFileRefused:
         raise
     except company_file.CompanyFileLocked as exc:
         raise BackupFileRefused(NEEDS_KEY_MESSAGE, "needs_key") from exc
     except company_file.errors() + (OSError,) as exc:
         raise BackupFileRefused(NOT_A_BACKUP_MESSAGE) from exc
-    if not revisions:
+    if with_revision and not revisions:
         raise BackupFileRefused(NOT_A_BACKUP_MESSAGE)
     name = row[0] if row and isinstance(row[0], str) else ""
     return {"company_name": name.strip(), "revisions": revisions}
@@ -412,18 +436,22 @@ def add_company_from_backup(src: Path | str, recovery_key: str = "") -> dict:
     try:
         copy_in(src, staged)
         facts, key, with_recovery = check(staged, recovery_key)
-        manifest = company_service._read_manifest()
-        name, filename = _free_name(facts["company_name"], manifest, folder)
-        safe = company_service.safe_company_filename(filename)
-        if safe is None:
-            raise BackupFileRefused(NOT_A_BACKUP_MESSAGE)
         root = os.path.normpath(str(folder))
-        candidate = os.path.normpath(os.path.join(root, safe))
-        if not candidate.startswith(root + os.sep):
-            raise BackupFileRefused(NOT_A_BACKUP_MESSAGE)
-        if os.path.lexists(candidate):  # never over a file already there
+        for _attempt in range(20):
+            manifest = company_service._read_manifest()
+            name, filename = _free_name(facts["company_name"], manifest, folder)
+            safe = company_service.safe_company_filename(filename)
+            if safe is None:
+                raise BackupFileRefused(NOT_A_BACKUP_MESSAGE)
+            candidate = os.path.normpath(os.path.join(root, safe))
+            if not candidate.startswith(root + os.sep):
+                raise BackupFileRefused(NOT_A_BACKUP_MESSAGE)
+            # never over a file already there, one made a moment ago included
+            if claim(Path(candidate)):
+                final = Path(candidate)
+                break
+        else:
             raise BackupFileRefused(UNREADABLE_MESSAGE, "unreadable")
-        final = Path(candidate)
         os.replace(staged, final)
         try:
             _bring_up_to_date(final, key)

@@ -1381,7 +1381,8 @@ const SettingsPage = {
                         { id: 'settings-backups-help', text: `Backups of this company only, named for it. Restore replaces everything in this
                         company with the backup; a safety backup of the books as they are is taken first,
                         so a restore can be undone by restoring that one. Restore from a file takes a backup made on another
-                        computer, or downloaded earlier: it joins this list, then restores the same way.` },
+                        computer, or downloaded earlier: it joins this list, then restores the same way. It is offered
+                        for a company kept in a SlowBooks Pro company file, not for one on PostgreSQL.` },
                     ])}</div>
                     <div style="display:flex; gap:8px; margin-bottom:12px;" data-admin data-write>
                         <button type="button" class="btn btn-primary" onclick="SettingsPage.createBackup()">Create Backup</button>
@@ -1770,6 +1771,10 @@ const SettingsPage = {
             return; // non-admin or pre-upgrade server: section stays hidden
         }
         SettingsPage._companyFile = st;
+        // Restore from a file takes a SlowBooks Pro company file (#1312): a
+        // company on PostgreSQL is restored with the database's own tools
+        const fromFile = document.getElementById('restore-file-btn');
+        if (fromFile && st.engine === 'postgresql') fromFile.style.display = 'none';
         const status = $('#company-file-status');
         const actions = $('#company-file-actions');
         actions.innerHTML = '';

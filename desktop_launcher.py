@@ -2199,7 +2199,20 @@ class PickerApi:
         backup answers {"needs_key": True}; the page asks for the recovery
         key and calls again with it, for the same file. Returns {"success":
         True, "url"} to navigate to, {"cancelled": True}, or {"success":
-        False, "error"} with nothing added."""
+        False, "error"} with nothing added.
+
+        Only from the first screen: while a company is open (this bridge is
+        the app window's too) it is refused before anything is asked or
+        added, so the open company's server and key are never replaced."""
+        if self._server is not None and self._server.poll() is None:
+            self._backup_choice = None
+            return {
+                "success": False,
+                "error": (
+                    "Open a backup from the company list: go back to it "
+                    "first. Nothing was changed."
+                ),
+            }
         if not (recovery_key or "").strip() or self._backup_choice is None:
             try:
                 chosen = self._choose_backup_file()

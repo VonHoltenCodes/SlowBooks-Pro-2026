@@ -306,3 +306,147 @@ def test_a_file_that_only_looks_encrypted_is_kept_unchecked_and_never_restored(
     assert r.status_code == 409
     assert r.json()["detail"]["code"] == "wrong_recovery_key"
     assert _value(books.live) == "here"
+
+
+def _encrypted(path, recovery, *sql):
+    """A file encrypted under the key the recovery key derives, holding only
+    what ``sql`` makes."""
+    with closing(sqlite3.connect(path)) as conn:
+        for statement in sql:
+            conn.execute(statement)
+        conn.commit()
+    company_file.convert(
+        path, company_keyring.key_from_recovery(recovery), encrypt=True
+    )
+    return Path(path)
+
+
+@pytest.mark.skipif(not company_file.available(), reason="no SQLCipher here")
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # only a settings table, which is all the restore used to look for
+        (
+            "CREATE TABLE settings (key TEXT, value TEXT)",
+            "INSERT INTO settings VALUES ('company_name', 'Harbor Light Bakery')",
+        ),
+        # every table a company file has but users and accounts
+        (
+            "CREATE TABLE settings (key TEXT, value TEXT)",
+            "CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY)",
+            "INSERT INTO alembic_version VALUES ('{head}')",
+        ),
+    ],
+)
+def test_an_encrypted_upload_gets_every_check_once_its_key_is_in(client, books, sql):
+    """An encrypted file kept unchecked is checked as fully as any other
+    chosen file once the recovery key is given, and never copied over the
+    books when it is not a company file."""
+    recovery = company_keyring.new_recovery_key()
+    made = _encrypted(
+        books.elsewhere / "x.db", recovery, *(s.format(head=_head()) for s in sql)
+    )
+    r = _upload(client, made, "harbor-light-bakery_20261201_101500.db")
+    assert r.status_code == 200, r.text
+    assert r.json()["checked"] is False
+    body = {"filename": r.json()["filename"], "recovery_key": recovery}
+    r = client.post("/api/backups/restore", json=body)
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"]["code"] == "not_a_backup"
+    r = client.post("/api/backups/restore", json={**body, "allow_other_company": True})
+    assert r.status_code == 400
+    assert _value(books.live) == "here"
+
+
+@pytest.mark.skipif(not company_file.available(), reason="no SQLCipher here")
+def test_an_encrypted_upload_from_a_newer_version_is_refused_once_its_key_is_in(
+    client, books
+):
+    recovery = company_keyring.new_recovery_key()
+    made = _company_file(
+        books.elsewhere / "x.db", "Harbor Light Bakery", "x", revision="ffffffffffff"
+    )
+    company_file.convert(
+        made, company_keyring.key_from_recovery(recovery), encrypt=True
+    )
+    name = _upload(client, made, made.name).json()["filename"]
+    body = {"filename": name, "recovery_key": recovery}
+    r = client.post("/api/backups/restore", json=body)
+    assert r.status_code == 409
+    assert r.json()["detail"]["code"] == "newer_version"
+    assert _value(books.live) == "here"
+
+
+def test_a_settings_view_is_never_read(books):
+    """What a backup says about itself is read from tables only: a view
+    could run for as long as it likes."""
+    odd = books.backups / "harbor-light-bakery_20261201_101500.db"
+    with closing(sqlite3.connect(odd)) as conn:
+        conn.execute("CREATE TABLE alembic_version (version_num TEXT)")
+        conn.execute(
+            "CREATE VIEW settings AS SELECT 'company_name' AS key, 'x' AS value"
+        )
+        conn.commit()
+    assert backup_service.read_backup_facts(odd.name) == {}
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "getuid"), reason="POSIX modes")
+def test_the_file_being_sent_is_readable_by_this_account_only(
+    client, books, monkeypatch
+):
+    import os
+    import stat
+
+    from app.routes import backups as route
+
+    seen = []
+    real = route._keep_upload
+
+    def _spy(staged, filename):
+        seen.append(stat.S_IMODE(os.stat(staged).st_mode))
+        return real(staged, filename)
+
+    monkeypatch.setattr(route, "_keep_upload", _spy)
+    old = os.umask(0)
+    try:
+        made = _company_file(books.elsewhere / "b.db", "Harbor Light Bakery", "x")
+        assert _upload(client, made, made.name).status_code == 200
+    finally:
+        os.umask(old)
+    assert seen == [0o600]
+
+
+def test_an_upload_never_replaces_a_backup_made_a_moment_before(
+    client, books, monkeypatch
+):
+    """The name is checked free and then taken: a backup that appears in
+    between keeps its place, and the upload takes the next name."""
+    taken = books.backups / "harbor-light-bakery_20261201_101500.db"
+    _company_file(taken, "Harbor Light Bakery", "made a moment before")
+    real = backup_files.restore_name
+    calls = []
+
+    def _racing(original, slug, folder):
+        calls.append(original)
+        if len(calls) == 1:
+            return taken.name  # was free when looked at
+        return real(original, slug, folder)
+
+    monkeypatch.setattr(backup_files, "restore_name", _racing)
+    made = _company_file(books.elsewhere / "b.db", "Harbor Light Bakery", "sent")
+    r = _upload(client, made, taken.name)
+    assert r.status_code == 200, r.text
+    assert r.json()["filename"] != taken.name
+    assert _value(taken) == "made a moment before"
+    assert _value(books.backups / r.json()["filename"]) == "sent"
+
+
+def test_a_windows_network_path_opens_read_only():
+    """SQLite refuses a URI that names a host: a backups folder on a
+    network share is written with an empty authority."""
+    from pathlib import PureWindowsPath
+
+    uri = company_file.readonly_uri(PureWindowsPath(r"\\server\share\b.db"))
+    assert uri == "file:////server/share/b.db?mode=ro&immutable=1"
+    local = company_file.readonly_uri(PureWindowsPath(r"C:\Books\b.db"))
+    assert local == "file:///C:/Books/b.db?mode=ro&immutable=1"

@@ -580,3 +580,46 @@ def test_a_backup_that_fails_after_it_is_copied_leaves_nothing(data, monkeypatch
     assert out["code"] in ("not_updated", "unreadable")
     assert _listed() == [] and _company_dir_files() == []
     assert data.launched == []
+
+
+class _Running:
+    def poll(self):
+        return None
+
+
+def test_a_backup_is_not_opened_while_a_company_is_open(data):
+    """The bridge is the app window's too: with a company open, nothing is
+    asked, added or started."""
+    made = _company_file(data.outside / "b.db", "Riverbend Farm")
+    api = _picker(made)
+    api._server = _Running()
+    out = api.open_backup("")
+    assert out["success"] is False
+    assert api._window.asked == 0
+    assert _listed() == [] and data.launched == []
+
+
+def test_an_opened_backup_never_replaces_a_file_made_a_moment_before(data, monkeypatch):
+    """The file name is checked free and then taken: a file that appears in
+    between keeps its place, and the opened backup takes the next name."""
+    folder = company_service.companies_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    there = _company_file(folder / "riverbend-farm.db", "Someone else's")
+    real = backup_files._free_name
+    calls = []
+
+    def _racing(stored, manifest, where):
+        calls.append(stored)
+        if len(calls) == 1:
+            return "Riverbend Farm", there.name  # was free when looked at
+        return real(stored, manifest, where)
+
+    monkeypatch.setattr(backup_files, "_free_name", _racing)
+    made = _company_file(data.outside / "b.db", "Riverbend Farm")
+    out = _picker(made).open_backup("")
+    assert out.get("success"), out
+    with closing(sqlite3.connect(there)) as conn:
+        assert conn.execute("SELECT value FROM settings").fetchone()[0] == (
+            "Someone else's"
+        )
+    assert [f for _, f in _listed()] != [there.name]

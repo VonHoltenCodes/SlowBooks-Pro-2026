@@ -121,8 +121,18 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
             status_code=404, detail=said("Backup file not found: {}", filepath.name)
         )
 
+    # #1312: a file that is not a company file is not copied over the books.
+    # Every check a chosen file gets, before anything else reads it; an
+    # encrypted backup no key in hand opens is checked once its recovery
+    # key is given.
+    refused = backup_service.backup_file_problem(filepath.name, data.recovery_key)
+    if refused:
+        raise HTTPException(
+            status_code=refused["status"],
+            detail={"code": refused["code"], "message": refused["message"]},
+        )
     # An encrypted backup made under another key names its company only
-    # once its recovery key is given: then this asks, before anything else.
+    # once its recovery key is given: then this asks.
     other = backup_service.other_company(db, filepath.name, data.recovery_key)
     if other and not data.allow_other_company:
         raise HTTPException(
@@ -152,12 +162,6 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
     locked = backup_service.backup_key_problem(filepath.name, data.recovery_key)
     if locked:
         raise HTTPException(status_code=409, detail=locked)
-    # #1312: a file that is not a company file is not copied over the books
-    not_books = backup_service.backup_shape_problem(filepath.name, data.recovery_key)
-    if not_books:
-        raise HTTPException(
-            status_code=400, detail={"code": "not_a_backup", "message": not_books}
-        )
 
     # Restore overwrites the entire database — leave a breadcrumb BEFORE the
     # operation. The audit_log itself may be replaced by the restore, so this
@@ -250,6 +254,10 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
     return {**result, "safety_backup": safety["filename"]}
 
 
+# How much of a file sent to restore from is held before it is written.
+_UPLOAD_WRITE_BYTES = 4 * 1024 * 1024
+
+
 @router.post("/restore/upload")
 async def upload_for_restore(request: Request, filename: str = ""):
     """Restore from a file (#1312): a backup file chosen on this computer,
@@ -295,18 +303,24 @@ async def upload_for_restore(request: Request, filename: str = ""):
     staged = backup_files.staging_path(folder)
     try:
         size = 0
-        with open(staged, "xb") as out:
+        # readable by this account only from the first byte, as a backup is
+        with backup_files._new_file(staged) as out:
+            pending: list[bytes] = []
+            held = 0
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > cap:
                     raise HTTPException(
                         status_code=413, detail=backup_files.TOO_LARGE_MESSAGE
                     )
-                out.write(chunk)
-        try:
-            os.chmod(staged, 0o600)
-        except OSError:
-            pass
+                pending.append(chunk)
+                held += len(chunk)
+                if held >= _UPLOAD_WRITE_BYTES:
+                    # disk writes off the event loop, a few MB at a time
+                    await run_in_threadpool(out.write, b"".join(pending))
+                    pending, held = [], 0
+            if pending:
+                await run_in_threadpool(out.write, b"".join(pending))
         # reading a file of up to 1 GB takes a while: off the event loop
         name, checked = await run_in_threadpool(_keep_upload, staged, filename)
     finally:
@@ -338,12 +352,22 @@ def _keep_upload(staged, filename: str) -> tuple[str, bool]:
             status_code=status, detail={"code": exc.code, "message": str(exc)}
         )
     folder = staged.parent
-    name = backup_files.restore_name(filename, backup_service.company_slug(), folder)
-    target = backup_service.backup_path(name)
-    if target is None or os.path.lexists(target):
-        raise HTTPException(status_code=409, detail="Try again in a moment.")
-    os.replace(staged, target)
-    return name, checked
+    for _attempt in range(20):
+        name = backup_files.restore_name(
+            filename, backup_service.company_slug(), folder
+        )
+        target = backup_service.backup_path(name)
+        if target is None:
+            break
+        # never over a backup already there, one made a moment ago included
+        if backup_files.claim(target):
+            try:
+                os.replace(staged, target)
+            except OSError:
+                target.unlink(missing_ok=True)  # the empty file it claimed
+                raise
+            return name, checked
+    raise HTTPException(status_code=409, detail="Try again in a moment.")
 
 
 def _sign_out_here(request: Request) -> None:
