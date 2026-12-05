@@ -71,7 +71,8 @@ def get_inventory_asset_account_id(db: Session, item: Item) -> Optional[int]:
 
 
 def get_cogs_account_id(db: Session, item: Optional[Item] = None) -> Optional[int]:
-    """Resolve the COGS account for an item's sale.
+    """Resolve the COGS account for an item's sale, and for an inventory
+    adjustment in a chart with no 5900 Inventory Adjustments account.
 
     Priority: the item's own Expense or COGS Account when it is COGS-typed
     (#622: it used to be ignored, so every sale landed on the first COGS
@@ -523,7 +524,8 @@ def record_adjustment(
 
     quantity_delta can be positive (increase stock) or negative (decrease).
     If post_journal=True, books a one-sided JE to an "Inventory Adjustment"
-    expense account if #5900 exists, otherwise to COGS, and what the pool
+    expense account if #5900 exists, otherwise to the item's own cost of
+    goods account (the first COGS account when it names none), and what the pool
     cannot carry of a unit_cost of its own (a count up into a count below
     zero fills the hole first, W-60; a count down at a cost of its own that
     empties the shelf, #647) goes to the item's cost of goods account under
@@ -547,9 +549,9 @@ def record_adjustment(
     if post_journal and amount > 0:
         asset_id = get_inventory_asset_account_id(db, item)
         adj_acc = db.query(Account).filter(Account.account_number == "5900").first()
-        # An adjustment is not a sale; its offset stays 5900, else the chart's
-        # first COGS account, as before (#622 changes sales and their reversals).
-        offset_id = adj_acc.id if adj_acc else get_cogs_account_id(db)
+        # 5900 when the chart has it, else the item's own cost of goods
+        # account (the first COGS account when the item names none).
+        offset_id = adj_acc.id if adj_acc else get_cogs_account_id(db, item)
         if asset_id and offset_id:
             from datetime import date as _date
 
@@ -628,11 +630,14 @@ def record_adjustment(
 MULTI_ADJUSTMENT_SOURCE = "inventory_adjustment"
 
 
-def adjustment_offset_account_id(db: Session) -> Optional[int]:
+def adjustment_offset_account_id(
+    db: Session, item: Optional[Item] = None
+) -> Optional[int]:
     """Where an adjustment's other side posts: #5900 Inventory Adjustments,
-    else the chart's first COGS account (record_adjustment's rule)."""
+    else the item's own cost of goods account, else the chart's first COGS
+    account (record_adjustment's rule)."""
     adj_acc = db.query(Account).filter(Account.account_number == "5900").first()
-    return adj_acc.id if adj_acc else get_cogs_account_id(db)
+    return adj_acc.id if adj_acc else get_cogs_account_id(db, item)
 
 
 def record_inventory_adjustment(
@@ -648,7 +653,7 @@ def record_inventory_adjustment(
     by the caller: every item tracked, on one line only, every delta
     non-zero. Each line is record_adjustment's posting: quantity x cost
     (the average when no cost is given) on the item's inventory account
-    against the adjustment account (#5900, else COGS), and what the pool
+    against the adjustment account (#5900, else the item's COGS), and what the pool
     cannot carry of a cost of its own (_pool_after's residue: a count up
     into a count below zero, a count down that empties the shelf) on the
     item's cost of goods account. All of it is lines of the one entry, so
@@ -657,7 +662,6 @@ def record_inventory_adjustment(
     cost posts no entry, as a one-item adjustment at no cost posts none.
     The caller commits; a refusal from create_journal_entry (a closed
     period) leaves nothing posted. Returns the movements, in line order."""
-    offset_id = adjustment_offset_account_id(db)
     entry_lines = []
     resolved = []
     for item, quantity_delta, unit_cost, memo in lines:
@@ -669,6 +673,7 @@ def record_inventory_adjustment(
         resolved.append((item, quantity_delta, unit_cost, memo))
         amount = _q(abs(quantity_delta) * unit_cost)
         asset_id = get_inventory_asset_account_id(db, item)
+        offset_id = adjustment_offset_account_id(db, item)
         if amount > 0 and asset_id and offset_id:
             inventory_side = {
                 "account_id": asset_id,

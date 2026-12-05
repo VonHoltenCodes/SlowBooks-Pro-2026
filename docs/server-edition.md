@@ -138,8 +138,8 @@ schtasks /End /TN SlowBooksProServer
 schtasks /Run /TN SlowBooksProServer
 ```
 
-A setting for the server (`SLOWBOOKS_UPDATE_CHECK=0`,
-`COMPANY_FILE_ENCRYPTION_SECRET`) goes in `C:\ProgramData\SlowBooksPro\.env`,
+A setting for the server (`COMPANY_FILE_ENCRYPTION_SECRET`,
+`SLOWBOOKS_DB_POOL_SIZE`) goes in `C:\ProgramData\SlowBooksPro\.env`,
 then stop and start the task; a per-user environment variable never reaches
 the SYSTEM task.
 
@@ -453,10 +453,8 @@ whoever reaches it, and the session cookie travels unencrypted.
   the other settings, then stop and start the task. It never goes below 40.
 - The update badge appears in-app as usual: opening the app asks
   dl.slowbookspro.com for the latest version, which tells that host the
-  install's IP address and version. Set `SLOWBOOKS_UPDATE_CHECK=0` in
-  `C:\ProgramData\SlowBooksPro\.env` (the quick trial's is
-  `%LOCALAPPDATA%\SlowBooksPro\.env`) and stop and start the task to turn it
-  off.
+  install's IP address and version. The check is always on; no setting
+  turns it off.
 - `--bind <IP>` serves one interface only; `--bind 127.0.0.1` serves the host
   alone and turns Server Edition mode off (the sidebar no longer says so and
   the sign-in screen lists no companies). Keep the LAN bind and let the
