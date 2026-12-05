@@ -1116,7 +1116,7 @@ const InvoicesPage = {
         // never a stock item: a cost line at quantity 1 would sell one from stock
         const items = (InvoicesPage._items || []).filter(i => !i.is_discount && !i.track_inventory);
         const itemOpts = (picked) => '<option value="">Select...</option>'
-            + items.map(i => `<option value="${i.id}" ${String(i.id) === String(picked || '') ? 'selected' : ''}>${escapeHtml(i.name)}</option>`).join('');
+            + items.map(i => `<option value="${i.id}" ${String(i.id) === String(picked || '') ? 'selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
         const jobs = [...new Set(costs.map(c => c.job_id))];
         const rows = jobs.map(jobId => {
             const mine = costs.filter(c => c.job_id === jobId);
