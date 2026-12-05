@@ -2778,12 +2778,56 @@ const App = {
         'section:Interop': ['iif', 'csv'],
     },
 
+    // The sections that are still there but hold other pages than they did
+    // (#1319), and what hiding one whole meant before the move. One that
+    // took pages in reads as the pages it held then, so the newcomers stay
+    // shown (Employees and Payroll for a company that hid the HR pages);
+    // Banking only gave pages up, so it stays hidden whole and the three
+    // that left it stay hidden where they went. Settings itself is left out
+    // of System's: Settings → Sidebar has no box that would bring it back.
+    MOVED_SECTIONS: {
+        'section:Payroll & HR': ['hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-deductions', 'hr-tax-forms', 'reseller-permits'],
+        'section:Banking': ['section:Banking', 'fixed-assets', 'opening-balances', 'migrate'],
+        'section:Accounting': ['accounts', 'journal', 'classes', 'releases', 'functional-allocations', 'budgets', 'reports', 'analytics', 'tax'],
+        'section:System': ['audit', 'companies'],
+    },
+
+    // A stored list carries this once it was written against the sections
+    // as they are now. It names no page, so it hides nothing, here or in a
+    // version that does not know it. A list without it that holds one of
+    // the keys above was written before the move and is read as it was meant.
+    HIDDEN_MENU_LAYOUT: 'sidebar-layout:1319',
+
+    // The stored list as the sidebar is to read it: the pages and sections
+    // to hide today, without the mark.
     hiddenMenuKeys(hidden) {
+        const stored = (Array.isArray(hidden) ? hidden : []).map(String);
+        const current = stored.includes(App.HIDDEN_MENU_LAYOUT);
+        // Recurring Invoices is reached from Memorized Transactions now. A
+        // company that hid Memorized Transactions and kept Recurring
+        // Invoices shown keeps a way to it: the entry shows again. One that
+        // hid both keeps the entry hidden.
+        const keepsRecurring = !current && !stored.includes('recurring');
+        const has = Object.prototype.hasOwnProperty;
         const out = [];
-        (Array.isArray(hidden) ? hidden : []).map(String).forEach(k => {
-            const pages = Object.prototype.hasOwnProperty.call(App.RETIRED_SECTIONS, k) ? App.RETIRED_SECTIONS[k] : [k];
-            pages.forEach(p => { if (!out.includes(p)) out.push(p); });
+        stored.forEach(k => {
+            // Recurring Invoices has no entry of its own left to hide
+            if (k === App.HIDDEN_MENU_LAYOUT || k === 'recurring') return;
+            if (k === 'memorized' && keepsRecurring) return;
+            let keys = [k];
+            if (has.call(App.RETIRED_SECTIONS, k)) keys = App.RETIRED_SECTIONS[k];
+            else if (!current && has.call(App.MOVED_SECTIONS, k)) keys = App.MOVED_SECTIONS[k];
+            keys.forEach(p => { if (!out.includes(p)) out.push(p); });
         });
+        return out;
+    },
+
+    // The list Settings → Sidebar stores: the keys, and the mark wherever
+    // one of them would read differently without it.
+    hiddenMenuToStore(keys) {
+        const out = [...new Set((Array.isArray(keys) ? keys : []).map(String))].filter(k => k !== App.HIDDEN_MENU_LAYOUT);
+        const has = Object.prototype.hasOwnProperty;
+        if (out.some(k => k === 'memorized' || has.call(App.MOVED_SECTIONS, k))) out.push(App.HIDDEN_MENU_LAYOUT);
         return out;
     },
 

@@ -12,6 +12,10 @@ books of tests/test_theme_contrast.py:
 - a company that hid the whole Manage or Interop section keeps those pages
   hidden, and Settings → Sidebar offers them unticked and saves them as
   pages;
+- a section that is still there, hidden whole before the move, hides the
+  pages it held then and not the ones that moved in; hidden since, it is the
+  whole section; Memorized Transactions hidden before the move, with
+  Recurring Invoices shown, shows again as the way to it;
 - a read-only and a bookkeeper's sign-in are offered what they were, in the
   new places; a nonprofit's pages are under Accounting as before.
 
@@ -201,6 +205,107 @@ def test_a_hidden_retired_section_keeps_its_pages_hidden(browser, company, books
         stored = json.loads(company.get("/api/settings").json()["hidden_menu"])
         assert sorted(stored) == sorted(set(gone) - {"items"})
         assert "items" in _sidebar(page)["Accounting"]
+    finally:
+        page.close()
+        company.put("/api/settings", json={"hidden_menu": "[]"})
+
+
+LAYOUT_MARK = "() => App.HIDDEN_MENU_LAYOUT"
+
+
+def test_a_section_hidden_before_the_move_hides_what_it_held_then(
+    browser, company, books
+):
+    """Payroll & HR and Banking hidden whole by an earlier version: the HR
+    pages and Banking stay hidden, with the three pages that left Banking;
+    Employees and Payroll, then under Manage, stay shown."""
+    company.put(
+        "/api/settings",
+        json={"hidden_menu": json.dumps(["section:Payroll & HR", "section:Banking"])},
+    )
+    left_banking = ["fixed-assets", "opening-balances", "migrate"]
+    page, handled = _open_at(browser, company, "#/settings")
+    try:
+        shown = _sidebar(page)
+        assert shown["Payroll & HR"] == ["employees", "payroll"]
+        assert "Banking" not in shown
+        everywhere = {p for pages in shown.values() for p in pages}
+        assert not everywhere & set(left_banking)
+        assert "items" in shown["Accounting"]
+        assert {"iif", "csv"} <= set(shown["System"])
+        # Settings says the same: the section ticked, its old pages unticked
+        page.click("#settings-tab-preferences")
+        page.wait_for_selector("#hidden-menu-choices input[data-show-menu]")
+        boxes = page.evaluate(BOXES)
+        assert boxes["section:Payroll & HR"] is True
+        assert boxes["employees"] is True and boxes["payroll"] is True
+        assert boxes["hr-time-entries"] is False and boxes["hr-pto"] is False
+        assert boxes["section:Banking"] is False
+        assert {k: boxes[k] for k in left_banking} == {k: False for k in left_banking}
+        # now the whole Payroll & HR section, as it is today
+        page.uncheck(
+            '#hidden-menu-choices input[data-show-menu="section:Payroll & HR"]'
+        )
+        page.click("#settings-save-btn")
+        page.wait_for_function(
+            "() => !document.getElementById('settings-save-btn').disabled"
+        )
+        settle(page, handled)
+        stored = json.loads(company.get("/api/settings").json()["hidden_menu"])
+        assert page.evaluate(LAYOUT_MARK) in stored
+        assert {"section:Payroll & HR", "section:Banking", *left_banking} <= set(stored)
+        shown = _sidebar(page)
+        assert "Payroll & HR" not in shown and "Banking" not in shown
+    finally:
+        page.close()
+    # and it is still the whole section at the next start
+    page, handled = _open_at(browser, company, "#/customers")
+    try:
+        shown = _sidebar(page)
+        assert "Payroll & HR" not in shown and "Banking" not in shown
+        everywhere = {p for pages in shown.values() for p in pages}
+        assert not everywhere & {"employees", "payroll", *left_banking}
+    finally:
+        page.close()
+        company.put("/api/settings", json={"hidden_menu": "[]"})
+
+
+def test_memorized_hidden_before_the_move_still_leads_to_recurring(
+    browser, company, books
+):
+    company.put("/api/settings", json={"hidden_menu": json.dumps(["memorized"])})
+    page, handled = _open_at(browser, company, "#/settings")
+    try:
+        # Recurring Invoices was shown: the entry that leads to it shows
+        assert "memorized" in _sidebar(page)["Customers & Sales"]
+        page.click("#settings-tab-preferences")
+        page.wait_for_selector("#hidden-menu-choices input[data-show-menu]")
+        boxes = page.evaluate(BOXES)
+        assert boxes["memorized"] is True and "recurring" not in boxes
+        # hidden from here on, it stays hidden
+        page.uncheck('#hidden-menu-choices input[data-show-menu="memorized"]')
+        page.click("#settings-save-btn")
+        page.wait_for_function(
+            "() => !document.getElementById('settings-save-btn').disabled"
+        )
+        settle(page, handled)
+        stored = json.loads(company.get("/api/settings").json()["hidden_menu"])
+        assert sorted(stored) == sorted(["memorized", page.evaluate(LAYOUT_MARK)])
+        assert "memorized" not in _sidebar(page)["Customers & Sales"]
+    finally:
+        page.close()
+    page, handled = _open_at(browser, company, "#/customers")
+    try:
+        assert "memorized" not in _sidebar(page)["Customers & Sales"]
+    finally:
+        page.close()
+    # both hidden before the move: the entry stays hidden
+    company.put(
+        "/api/settings", json={"hidden_menu": json.dumps(["recurring", "memorized"])}
+    )
+    page, handled = _open_at(browser, company, "#/customers")
+    try:
+        assert "memorized" not in _sidebar(page)["Customers & Sales"]
     finally:
         page.close()
         company.put("/api/settings", json={"hidden_menu": "[]"})
