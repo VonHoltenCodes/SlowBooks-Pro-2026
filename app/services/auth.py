@@ -403,6 +403,23 @@ ANOTHER_COMPANY_MESSAGE = (
 IDLE_EXPIRED_MESSAGE = "Session expired (idle timeout)"
 RESTORED_MESSAGE = "The books were restored from a backup. Sign in again to continue."
 RESTORING_MESSAGE = "A backup is being restored. Try again in a moment."
+# The sentence the sign-in screen shows once, after a sign-in ended because
+# its company's books were restored (W-255).
+SESSION_NOTICE_KEY = "sign_in_notice"
+
+
+def end_sign_in_keeping_company(session: dict, notice: str | None = None) -> None:
+    """Sign out a session that has ended, keeping the company a server
+    serving several shows its sign-in screen for (#358, W-255), and the
+    sentence that screen shows once, if any."""
+    from app.services import served_companies
+
+    here = session.get(served_companies.SESSION_FILE_KEY)
+    session.clear()
+    if here and served_companies.enabled():
+        session[served_companies.SESSION_FILE_KEY] = here
+    if notice:
+        session[SESSION_NOTICE_KEY] = notice
 
 
 def idle_too_long(session: dict) -> bool:

@@ -1087,6 +1087,11 @@
                     // the sentence, with the other companies still offered
                     const box = document.querySelector("#" + OVERLAY_ID + " #auth-error");
                     if (box) box.textContent = status.company_unavailable;
+                } else if (typeof status.signed_out === "string" && status.signed_out) {
+                    // why this sign-in ended: its company was restored from
+                    // a backup (W-255); the server tells it once
+                    const box = document.querySelector("#" + OVERLAY_ID + " #auth-error");
+                    if (box) box.textContent = status.signed_out;
                 }
                 return true;
             } finally {

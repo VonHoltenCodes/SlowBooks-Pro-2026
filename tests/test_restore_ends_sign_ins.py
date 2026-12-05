@@ -557,3 +557,75 @@ def test_a_restore_that_starts_during_the_check_makes_the_request_wait(
         path.unlink(missing_ok=True)
     monkeypatch.setattr(auth_service, "_check_against_the_books", real_check)
     assert keeper.get("/api/customers").status_code == 200
+
+
+def _current(status):
+    return [c["file"] for c in status["companies"] if c["current"]]
+
+
+def test_a_sign_in_ended_by_a_restore_keeps_its_company_and_says_why_once(served):
+    """W-255: the server was started for alpha. bravo's administrator
+    restores bravo; bravo's other people land on bravo's sign-in screen,
+    not alpha's, and that screen says once why they were signed out."""
+    bravo_admin = _signed_in("lee", B_PW, company="bravo.db")
+    reader = _signed_in("sam", B_PW, company="bravo.db")
+    assert reader.get("/api/customers").status_code == 200
+    assert _restore(bravo_admin, _backup(bravo_admin)).status_code == 200
+
+    ended = reader.get("/api/customers")
+    assert ended.status_code == 401
+    assert ended.json()["detail"] == auth_service.RESTORED_MESSAGE
+    first = reader.get("/api/auth/status").json()
+    assert first["authenticated"] is False
+    assert first["company_name"] == "Bravo Food Pantry"
+    assert _current(first) == ["bravo.db"]
+    assert first["signed_out"] == auth_service.RESTORED_MESSAGE
+    again = reader.get("/api/auth/status").json()
+    assert "signed_out" not in again  # once
+    assert again["company_name"] == "Bravo Food Pantry"
+    # and the sign-in there opens bravo
+    r = reader.post("/api/auth/login", json={"username": "sam", "password": B_PW})
+    assert r.status_code == 200, r.text
+    assert served_tests._company_name(reader) == "Bravo Food Pantry"
+    assert "signed_out" not in reader.get("/api/auth/status").json()
+
+
+def test_a_status_check_that_finds_the_restore_says_why_once(served):
+    """The sign-in screen can be the first to see the restore (a reload)."""
+    bravo_admin = _signed_in("lee", B_PW, company="bravo.db")
+    reader = _signed_in("sam", B_PW, company="bravo.db")
+    assert _restore(bravo_admin, _backup(bravo_admin)).status_code == 200
+    first = reader.get("/api/auth/status").json()
+    assert first["authenticated"] is False
+    assert _current(first) == ["bravo.db"]
+    assert first["signed_out"] == auth_service.RESTORED_MESSAGE
+    assert "signed_out" not in reader.get("/api/auth/status").json()
+
+
+def test_a_deactivated_sign_in_keeps_its_company_with_no_restore_sentence(served):
+    """The older way in (KNOWN-ISSUES 89): a sign-in ended because its user
+    was deactivated lands on its own company's sign-in screen too."""
+    reader = _signed_in("sam", B_PW, company="bravo.db")
+    assert reader.get("/api/customers").status_code == 200
+    with closing(sqlite3.connect(served / "companies" / "bravo.db")) as conn:
+        conn.execute("UPDATE users SET is_active = 0 WHERE username = 'sam'")
+        conn.commit()
+    ended = reader.get("/api/customers")
+    assert ended.status_code == 401
+    assert ended.json()["detail"] == auth_service.SESSION_ENDED_MESSAGE
+    status = reader.get("/api/auth/status").json()
+    assert status["company_name"] == "Bravo Food Pantry"
+    assert _current(status) == ["bravo.db"]
+    assert "signed_out" not in status
+
+
+def test_the_sign_in_screen_shows_the_restore_sentence():
+    """auth.js puts the status's sentence where the sign-in screen's
+    messages go."""
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "app/static/js/auth.js").read_text(
+        encoding="utf-8"
+    )
+    assert "status.signed_out" in js
+    assert "box.textContent = status.signed_out" in js

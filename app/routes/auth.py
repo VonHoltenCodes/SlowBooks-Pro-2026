@@ -31,7 +31,9 @@ from app.models.auth import LoginAttempt
 from app.services import served_companies
 from app.services.auth import (
     IDLE_EXPIRED_MESSAGE,
+    RESTORED_MESSAGE,
     RESTORING_MESSAGE,
+    SESSION_NOTICE_KEY,
     SESSION_USER_ID_KEY,
     SESSION_ENDED_MESSAGE,
     SESSION_VERSION_KEY,
@@ -338,6 +340,11 @@ def _auth_status(request: Request, db: Session) -> dict:
         # signed in with a name and a role the cookie alone carried
         _sign_out_ended(request.session)
         authenticated = False
+    # the sentence the gate ended a sign-in with when its company was
+    # restored, shown once on the sign-in screen (W-255)
+    notice = request.session.pop(SESSION_NOTICE_KEY, None)
+    if refusal == RESTORED_MESSAGE:
+        notice = RESTORED_MESSAGE
     setup_needed = not password_is_set(db)
     out = {
         "setup_needed": setup_needed,
@@ -345,6 +352,8 @@ def _auth_status(request: Request, db: Session) -> dict:
         # Login UI shows a username field only when this is true.
         "multi_user": is_multi_user(db),
     }
+    if notice == RESTORED_MESSAGE and not authenticated:
+        out["signed_out"] = notice
     # A program's request (it carries an API token, not a sign-in) is told
     # of its own company alone: no usernames, and no other company's name.
     program = not authenticated and _a_program(request)
