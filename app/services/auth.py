@@ -342,10 +342,19 @@ def check_session_user(session: dict):
 
     Two read-only point lookups (the restore mark's setting, the user row by
     primary key) on the company this request works in — cheap enough to run
-    on every request.
+    on every request. A restore that began while they were read may have
+    answered them from the backup's users, so the restore is looked for
+    again after them.
     """
     if restore_under_way():
         return ("restoring", None, None)
+    checked = _check_against_the_books(session)
+    if restore_under_way():
+        return ("restoring", None, None)
+    return checked
+
+
+def _check_against_the_books(session: dict):
     import app.database as database
 
     from app.models.users import User
@@ -641,7 +650,9 @@ def signed_in_to_another_company(session: dict) -> bool:
 # or in the data folder for PostgreSQL) for as long as it runs. The record
 # names the mark the restore will write: a restore that never finished (the
 # process stopped part-way) is finished by the next request after the
-# record's time is up, which writes that mark and signs everyone out.
+# record's time is up, which writes that mark and signs everyone out. The
+# desktop app runs one server process, so there a record left by an earlier
+# start is finished at once.
 # ---------------------------------------------------------------------------
 
 RESTORE_MARK_SETTING = "sign_in_restore_mark"
@@ -681,9 +692,14 @@ def remember_this_restore(session: dict) -> None:
         session.pop(SESSION_RESTORE_KEY, None)
 
 
+def restore_mark(db: Session) -> str | None:
+    """The company's restore mark, None for a company never restored."""
+    return get_setting_raw(db, RESTORE_MARK_SETTING) or None
+
+
 def signed_in_before_restore(db: Session, session: dict) -> bool:
     """True when the books were restored since this session signed in."""
-    mark = get_setting_raw(db, RESTORE_MARK_SETTING)
+    mark = restore_mark(db)
     return bool(mark) and session.get(SESSION_RESTORE_KEY) != mark
 
 
@@ -732,14 +748,25 @@ def _read_restore_record(path: Path) -> dict | None:
     except FileNotFoundError:
         return None
     except (OSError, ValueError, KeyError, TypeError):
-        return {"until": written + RESTORE_RECORD_SECONDS}
+        # Every worker that reads this record finishes it with the same
+        # mark, taken from the file itself.
+        import hashlib
+
+        try:
+            seen = path.stat()
+            mark = hashlib.sha256(
+                f"{path}:{seen.st_mtime_ns}:{seen.st_size}".encode()
+            ).hexdigest()[:32]
+        except OSError:
+            mark = None
+        return {"until": written + RESTORE_RECORD_SECONDS, "mark": mark}
 
 
 def _write_restore_record(path: Path, mark: str | None, company_id) -> None:
     import json
     import tempfile
 
-    record = {"until": time.time() + RESTORE_RECORD_SECONDS}
+    record = {"until": time.time() + RESTORE_RECORD_SECONDS, "pid": os.getpid()}
     if mark:
         record["mark"] = mark
     if company_id:
@@ -765,7 +792,20 @@ def _finish_abandoned_restore(path: Path, record: dict) -> None:
         # tried again at the next request
         logger.exception("could not finish a restore that stopped part-way")
         return
-    path.unlink(missing_ok=True)
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        # finished already: the next request writes the same mark again
+        logger.exception("could not remove the restore record %s", path)
+
+
+def _left_by_an_earlier_start(record: dict) -> bool:
+    """The desktop app (Server Edition too) runs one server process, so a
+    record another process wrote was left by an earlier start that stopped
+    part-way through a restore: nothing is restoring now."""
+    if os.environ.get("SLOWBOOKS_DESKTOP") != "1":
+        return False
+    return record.get("pid") != os.getpid()
 
 
 def restore_under_way() -> bool:
@@ -780,7 +820,7 @@ def restore_under_way() -> bool:
     record = _read_restore_record(path)
     if record is None:
         return False
-    if time.time() < record["until"]:
+    if time.time() < record["until"] and not _left_by_an_earlier_start(record):
         return True
     _finish_abandoned_restore(path, record)
     return False
@@ -806,17 +846,19 @@ def restoring_company(mark: str | None = None, company_id: str | None = None):
                 raise RestoreNotStarted() from exc
         yield
     finally:
+        # The record goes first: while the count is up, this process's
+        # requests do not open the file, so nothing here holds it open.
+        if path is not None:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                logger.exception("could not remove the restore record %s", path)
         with _restores_lock:
             left = _restores.get(key, 0) - 1
             if left > 0:
                 _restores[key] = left
             else:
                 _restores.pop(key, None)
-        if path is not None:
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                logger.exception("could not remove the restore record %s", path)
 
 
 def end_sign_ins_after_restore(company_id: str | None, mark: str | None = None) -> None:

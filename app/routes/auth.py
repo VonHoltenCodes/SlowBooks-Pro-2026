@@ -43,6 +43,8 @@ from app.services.auth import (
     remember_this_start,
     set_password,
     remember_this_company,
+    restore_mark,
+    restore_under_way,
     sign_in_refusal,
     signed_in_before_this_start,
     signed_in_to_another_company,
@@ -825,7 +827,9 @@ def setup(
 ):
     """First-run setup: store company/operator info and the operator password
     in one transaction, then issue a session. Returns 409 if a password is
-    already set."""
+    already set, and 503 while a backup of this company is being restored."""
+    if restore_under_way():
+        _wait_for_the_restore()
     if password_is_set(db):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -925,7 +929,11 @@ def setup(
         # a company set up from another one's sign-in (#358): the way back
         # is a click when the password is the same there
         _remember_opened(
-            request.session, admin, payload.password, served_companies.current_file()
+            request.session,
+            admin,
+            payload.password,
+            served_companies.current_file(),
+            db,
         )
     out = {"status": "ok", "authenticated": True}
     if payload.encrypt:
@@ -1066,7 +1074,10 @@ def login(
     ~100ms-per-verify cost is the second line. Every attempt — success or
     failure — is recorded in `login_attempts` so a slow patient attacker
     pacing requests under the rate limit still shows up in the audit log.
+    Refused with 503 while a backup of this company is being restored.
     """
+    if restore_under_way():
+        _wait_for_the_restore()
     if not password_is_set(db):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -1110,7 +1121,11 @@ def login(
     _keep_keyring_current(user, payload.password)
     if served_companies.enabled():
         _remember_opened(
-            request.session, user, payload.password, served_companies.current_file()
+            request.session,
+            user,
+            payload.password,
+            served_companies.current_file(),
+            db,
         )
     return {"status": "ok", "authenticated": True}
 
@@ -1132,18 +1147,23 @@ def _user_who_may_open(db: Session, username: str):
     return user
 
 
-def _fingerprint(password_hash: str) -> str:
+def _fingerprint(password_hash: str, mark: str | None = None) -> str:
     """What a session remembers of another company's sign-in: enough to tell
-    at a switch that the password was changed or reset there since, and
-    nothing of the hash itself (the session cookie is signed, not hidden)."""
-    return hashlib.sha256((password_hash or "").encode("utf-8")).hexdigest()[:16]
+    at a switch that the password was changed or reset there since, or that
+    a backup was restored there since (mark, that company's restore mark),
+    and nothing of the hash itself (the session cookie is signed, not
+    hidden)."""
+    seen = password_hash or ""
+    if mark:
+        seen = f"{seen}\0{mark}"
+    return hashlib.sha256(seen.encode("utf-8")).hexdigest()[:16]
 
 
-def _remember_opened(session, user, password: str, here: str) -> None:
+def _remember_opened(session, user, password: str, here: str, db: Session) -> None:
     """The companies this sign-in's password opens, this one included, with
     each one's fingerprint (#358), so a switch to any of them, and back,
     can tell the password is still the one that was given."""
-    opened = {here: _fingerprint(user.password_hash)}
+    opened = {here: _fingerprint(user.password_hash, restore_mark(db))}
     opened.update(_other_companies_opened_by(user.username, password, here))
     session[served_companies.SESSION_FILE_KEY] = here
     session[served_companies.SESSION_OPENS_KEY] = list(opened)
@@ -1171,7 +1191,9 @@ def _other_companies_opened_by(username: str, password: str, here: str) -> dict:
                     if user is not None and verify_password(
                         password, user.password_hash
                     ):
-                        found[company["file"]] = _fingerprint(user.password_hash)
+                        found[company["file"]] = _fingerprint(
+                            user.password_hash, restore_mark(other)
+                        )
                 finally:
                     other.close()
         except Exception:
@@ -1314,6 +1336,8 @@ def choose_company(request: Request, payload: CompanyChoice):
         import app.database as db_module
 
         with use_company(target):
+            if restore_under_way():
+                _wait_for_the_restore()
             db = db_module.SessionLocal()
             try:
                 new_company = not password_is_set(db)
@@ -1333,6 +1357,8 @@ def choose_company(request: Request, payload: CompanyChoice):
         with use_company(target):
             import app.database as db_module
 
+            if restore_under_way():
+                _wait_for_the_restore()
             db = db_module.SessionLocal()
             try:
                 user = _user_who_may_open(db, username)
@@ -1342,7 +1368,8 @@ def choose_company(request: Request, payload: CompanyChoice):
                 if (
                     user is not None
                     and not getattr(user, "must_change_password", False)
-                    and _fingerprint(user.password_hash) == fingerprints.get(target)
+                    and _fingerprint(user.password_hash, restore_mark(db))
+                    == fingerprints.get(target)
                 ):
                     from datetime import datetime, timezone
 
