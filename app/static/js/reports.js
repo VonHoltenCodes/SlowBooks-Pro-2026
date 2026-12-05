@@ -4041,22 +4041,25 @@ ReportsPage.jobProfitability = async function (prefill) {
             <td class="amount">${formatCurrency(j.total_costs)}</td>
             <td class="amount" style="font-weight:700;">${formatCurrency(j.net_income)}</td>
             <td class="amount">${pct(j.margin_pct)}</td>
+            <td class="amount">${j.unbilled === null || j.unbilled === undefined ? '' : formatCurrency(j.unbilled)}</td>
         </tr>`).join('');
         const exportQs = `start_date=${data.start_date}&end_date=${data.end_date}${filter}`;
         return `${ReportsPage._exportButtons('job-profitability', exportQs)}${filtered}
             <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">
                 ${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}${ReportsPage._basisWords(data)}${params.customer_id ? '' : ` · ${Terms.text('"No job" holds untagged activity')} <em>and</em> ${Terms.text('the applied-cost credits behind Job Cost Entries (labor, equipment, overhead applied to jobs), so its costs can be negative and the totals still match the P&L')}`}
             </div>${ReportsPage._basisNote(data)}
+            <div class="hint" id="jp-unbilled-help" style="margin-bottom:8px;">${escapeHtml(Terms.text(`Unbilled: the costs marked billable to a job and not yet billed as of ${data.end_date}, the same figures as Unbilled Job Costs on that date. It counts a cost dated before ${data.start_date} that is still waiting, so a job can show here for that alone.`))}</div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col" class="amount">Contract</th><th scope="col" class="amount">${T('Income')}</th>
-                <th scope="col" class="amount">Costs</th><th scope="col" class="amount">Net</th><th scope="col" class="amount">Margin</th></tr></thead>
-                <tbody>${rows.length ? rows : '<tr><td colspan="7">No activity in this period</td></tr>'}</tbody>
+                <th scope="col" class="amount">Costs</th><th scope="col" class="amount">Net</th><th scope="col" class="amount">Margin</th><th scope="col" class="amount" aria-describedby="jp-unbilled-help">Unbilled</th></tr></thead>
+                <tbody>${rows.length ? rows : '<tr><td colspan="8">No activity in this period</td></tr>'}</tbody>
                 <tfoot><tr style="font-weight:700; background:var(--gray-50);">
                     <td colspan="3">${params.customer_id ? `Total — ${escapeHtml(who)}` : 'Total'}</td>
                     <td class="amount">${formatCurrency(data.total_income)}</td>
                     <td class="amount">${formatCurrency(data.total_costs)}</td>
                     <td class="amount">${formatCurrency(data.total_net_income)}</td>
                     <td></td>
+                    <td class="amount">${formatCurrency(data.total_unbilled || 0)}</td>
                 </tr></tfoot>
             </table></div>`;
     // No row is spotlighted: with customer_id the server already filters

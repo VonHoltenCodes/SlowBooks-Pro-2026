@@ -400,6 +400,24 @@ def unbilled_report(
     }
 
 
+def unbilled_by_job(
+    db: Session,
+    *,
+    customer_id: Optional[int] = None,
+    as_of: Optional[date] = None,
+) -> dict:
+    """Each job's unbilled cost as of a date, read from the Unbilled Job
+    Costs report itself, so a report that shows it beside other figures
+    (Job Profitability) can never disagree with that report. ``jobs`` maps
+    a job id to its group (names and the unbilled figure); ``total`` is the
+    report's own total."""
+    report = unbilled_report(db, customer_id=customer_id, as_of=as_of)
+    return {
+        "jobs": {g["job_id"]: g for g in report["jobs"]},
+        "total": report["total_unbilled"],
+    }
+
+
 # ── an invoice bills costs ─────────────────────────────────────────────────
 
 

@@ -1080,7 +1080,8 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
     %** (the default from Settings, 0 allowed) goes into each line's rate;
     **Markup on its own line** puts the costs on at cost and adds one markup
     line per job on the markup item, a line that is the user's to change if
-    a cost is taken off later. **Add to invoice** makes one line per cost,
+    a cost is taken off later. **Add selected costs** (the same words in
+    every company type) makes one line per cost,
     on the cost's job, with its cost code and type, on the bill line's own
     item or the one picked under **Bill on item**; its Tax box follows that
     item, as when the item is picked by hand. A line that bills a cost
@@ -1113,6 +1114,16 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
     company type) lists what waits per customer and job as of a date, with
     job totals and a grand total, as Print, PDF and CSV. An invoice's
     Activity says which costs it billed and which it let go.
+  - **Unbilled on Job Profitability.** Job Profitability has an
+    **Unbilled** column, with a total, on screen and in its Print, PDF and
+    CSV: per job, Unbilled Job Costs run as of the report's **end date**,
+    read through the same code, so the two always agree. It is a balance on
+    that date, not a figure for the period: the costs dated on or before
+    the end date that invoices dated on or before it have not billed. A
+    cost dated before the start date that is still waiting counts, so a job
+    with no activity in the period shows a row for its unbilled cost alone.
+    The start date and the cash or accrual basis do not change it. The "No
+    job" row has none.
   - **Settings → Sales documents → Bill job costs**: *Item for billed job
     costs*, *Item for markup* and *Default markup (%)*, empty until set
     (`job_cost_item_id`, `job_cost_markup_item_id`, `job_cost_markup_pct`).

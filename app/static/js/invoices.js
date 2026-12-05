@@ -1160,7 +1160,7 @@ const InvoicesPage = {
             </table>
             <p id="jc-problem" role="alert" style="color:var(--text-danger); margin:6px 0 0 0;"></p>
             <div style="display:flex; gap:6px; margin-top:8px;">
-                <button type="button" class="btn btn-sm btn-primary" onclick="InvoicesPage.addJobCosts()">${escapeHtml(Terms.text('Add to invoice'))}</button>
+                <button type="button" class="btn btn-sm btn-primary" id="jc-add" onclick="InvoicesPage.addJobCosts()">Add selected costs</button>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="InvoicesPage.closeJobCosts(true)">Cancel</button>
             </div>`;
         panel.hidden = false;

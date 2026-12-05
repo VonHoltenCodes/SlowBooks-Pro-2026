@@ -782,6 +782,101 @@ def test_the_report_saves_as_a_pdf(client, books):
     assert "unbilled-job-costs_all.pdf" in r.headers["content-disposition"]
 
 
+# ── Unbilled on Job Profitability ──────────────────────────────────────────
+
+
+def _profitability(client, start, end, **params):
+    r = client.get(
+        "/api/reports/job-profitability",
+        params={"start_date": start, "end_date": end, **params},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_job_profitability_shows_each_jobs_unbilled_as_of_its_end_date(client, books):
+    """The Unbilled column is Unbilled Job Costs as of the report's end
+    date, job by job and in total. A cost dated before the start date that
+    is still waiting counts, and its job gets a row for that alone."""
+    other = _post(client, "/api/customers", {"name": "Another client"})
+    other_job = _job(client, other["id"], "Annex")
+    _bill(
+        client,
+        books["vendor"],
+        [
+            {
+                "description": "Survey",
+                "account_id": books["account"],
+                "quantity": 1,
+                "rate": 60,
+                "job_id": other_job["id"],
+                "is_billable": True,
+            }
+        ],
+        bill_number="SC-79",
+        date="2026-10-01",
+    )
+    # untagged activity: the "No job" row, which has no unbilled figure
+    _expense(
+        client,
+        books,
+        [{"account_id": books["account"], "amount": 12, "description": "Coffee"}],
+    )
+    _invoice(client, books["customer"], [_cost_line(books, 100)])
+
+    data = _profitability(client, "2026-11-01", "2026-11-30")
+    rows = {r["job_name"]: r for r in data["jobs"]}
+    assert rows["Lakeside remodel"]["unbilled"] == 245.5
+    annex = rows["Annex"]
+    assert annex["unbilled"] == 60
+    assert (annex["income"], annex["total_costs"], annex["net_income"]) == (0, 0, 0)
+    assert annex["customer_name"] == "Another client"
+    no_job = next(r for r in data["jobs"] if r["job_id"] is None)
+    assert no_job["unbilled"] is None
+    # the same figures as Unbilled Job Costs on the end date
+    report = client.get("/api/reports/unbilled-job-costs?as_of=2026-11-30").json()
+    assert data["total_unbilled"] == report["total_unbilled"] == 305.5
+    for job in report["jobs"]:
+        assert rows[job["job_name"]]["unbilled"] == job["unbilled"]
+    # the income, cost and net totals are the period's, untouched
+    assert data["total_costs"] == sum(r["total_costs"] for r in data["jobs"])
+
+    # before the invoice's date the cost is still waiting in full
+    early = _profitability(client, "2026-11-01", "2026-11-05")
+    assert {r["job_name"]: r["unbilled"] for r in early["jobs"]}[
+        "Lakeside remodel"
+    ] == 345.5
+    assert early["total_unbilled"] == 405.5
+    # one customer's jobs: that customer's unbilled only
+    mine = _profitability(
+        client, "2026-11-01", "2026-11-30", customer_id=books["customer"]
+    )
+    assert [r["job_name"] for r in mine["jobs"]] == ["Lakeside remodel"]
+    assert mine["total_unbilled"] == 245.5
+    # a later period with no activity still carries what waits
+    later = _profitability(client, "2026-12-01", "2026-12-31")
+    assert later["total_unbilled"] == 305.5
+
+
+def test_job_profitability_csv_and_print_carry_the_unbilled_column(client, books):
+    _invoice(client, books["customer"], [_cost_line(books, 100)])
+    qs = "start_date=2026-11-01&end_date=2026-11-30"
+    csv = client.get(f"/api/reports/job-profitability/csv?{qs}")
+    assert csv.status_code == 200, csv.text
+    lines = csv.text.splitlines()
+    assert "Unbilled as of 2026-11-30" in csv.text
+    header = next(ln for ln in lines if ln.startswith("Customer,Job,"))
+    assert header.endswith(",Margin,Unbilled")
+    lakeside = next(ln for ln in lines if ",Lakeside remodel," in ln)
+    assert lakeside.endswith(",245.50")
+    total = next(ln for ln in lines if ln.startswith("Total,"))
+    assert total.endswith(",,245.50")
+    page = client.get(f"/api/reports/job-profitability/print?{qs}")
+    assert page.status_code == 200, page.text
+    assert "Unbilled" in page.text and "Unbilled as of 2026-11-30" in page.text
+    assert "$245.50" in page.text
+
+
 # ── settings ───────────────────────────────────────────────────────────────
 
 

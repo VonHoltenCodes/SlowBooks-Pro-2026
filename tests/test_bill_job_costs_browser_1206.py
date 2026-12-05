@@ -154,6 +154,10 @@ def test_costs_are_picked_onto_a_new_invoice_in_part_with_markup_in_the_rate(
         assert "Bill Bill SC-77 line 2" in names
         assert {"Markup %", "Bill on item", "Markup on its own line"} <= set(names)
         assert page.evaluate("() => document.getElementById('jc-markup').value") == "10"
+        assert (
+            page.evaluate("() => document.getElementById('jc-add').textContent")
+            == "Add selected costs"
+        )
         # more than is left is said in the panel, and nothing is added
         page.fill("#jc-costs tr:nth-child(2) .jc-now", "300.01")
         assert page.evaluate("() => InvoicesPage.addJobCosts()") is False
@@ -258,13 +262,38 @@ def test_markup_on_its_own_line_and_an_edit_that_drops_a_cost(
         page.close()
 
 
+def test_a_nonprofit_adds_selected_costs_too(browser, company, waiting):
+    """The panel's add button reads "Add selected costs" in every company
+    type; it never takes the company's word for an invoice. The panel's
+    heading and the form's button still do."""
+    _ok(company.put("/api/settings", json={"company_type": "nonprofit"}))
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/invoices")
+        _form(page, handled, f"InvoicesPage.showForm(null, {waiting['customer']})")
+        assert page.evaluate("() => Terms.isNonprofit()") is True
+        words = page.evaluate(
+            "() => [Terms.text('Add job costs (2)'), Terms.text('Job costs to bill')]"
+        )
+        assert words != ["Add job costs (2)", "Job costs to bill"], words
+        assert page.evaluate(BUTTON)["text"] == words[0]
+        page.evaluate("() => InvoicesPage.openJobCosts()")
+        got = page.evaluate("""() => ({
+            add: document.getElementById('jc-add').textContent,
+            heading: document.getElementById('inv-job-costs-h').textContent,
+        })""")
+        assert got == {"add": "Add selected costs", "heading": words[1]}
+    finally:
+        page.close()
+
+
 TAX = """() => [...document.querySelectorAll('#inv-lines tr')]
     .map(r => r.querySelector('.line-taxable').checked)"""
 
 
 def test_a_cost_lines_tax_box_follows_its_item(browser, company, waiting, client):
     """The item for billed job costs is not taxable, the markup item is: the
-    lines Add to invoice makes are ticked as picking each item by hand would
+    lines Add selected costs makes are ticked as picking each item by hand would
     tick them, not by the company's "new lines are taxable" default."""
     _ok(company.put(f"/api/items/{waiting['item']}", json={"is_taxable": False}))
     page, handled = _open(browser, company)
