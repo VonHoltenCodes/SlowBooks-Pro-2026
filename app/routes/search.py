@@ -27,7 +27,8 @@
 #
 # Contacts (#1231): a contact's name, title, email, phone or mobile finds
 # its customer or vendor, listed after the ones matched by their own name,
-# and the result names the contact that matched.
+# and the result names the contact that matched. Phones match on their
+# digits, and only for text written as a phone number (phone_digits).
 # ============================================================================
 
 import re
@@ -54,7 +55,11 @@ from app.services.bank_register import (
     source_link,
     voided_transaction_ids,
 )
-from app.services.contacts import contact_matching, matched_contact_names
+from app.services.contacts import (
+    contact_matching,
+    matched_contact_names,
+    phone_digits,
+)
 
 router = APIRouter(prefix="/api/search", tags=["search"])
 
@@ -105,14 +110,15 @@ def _named_customers(pattern):
     )
 
 
-def _by_contact(owner_column, pattern):
-    """The customers (or vendors) with an active contact whose name, title,
-    email, phone or mobile holds the text (#1231), as a subquery the way
-    the name matches are."""
+def _by_contact(owner_column, pattern, digits):
+    """The customers (or vendors) with an active contact whose name, title
+    or email holds the text, or whose phone or mobile holds the digits of a
+    number typed as a phone number (#1231), as a subquery the way the name
+    matches are."""
     return select(owner_column).where(
         owner_column.isnot(None),
         Contact.is_active,
-        contact_matching(pattern, phones=True),
+        contact_matching(pattern, digits),
     )
 
 
@@ -123,6 +129,7 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
     results = {}
     vendors_named = _named_vendors(pattern)
     customers_named = _named_customers(pattern)
+    digits = phone_digits(q)
 
     # Customers, and (#1231) a customer found by one of its active
     # contacts: the contact's name, title, email, phone or mobile. A
@@ -138,7 +145,7 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
         db.query(Customer, case((direct, True), else_=False))
         .filter(
             Customer.is_active,
-            direct | Customer.id.in_(_by_contact(Contact.customer_id, pattern)),
+            direct | Customer.id.in_(_by_contact(Contact.customer_id, pattern, digits)),
         )
         .order_by(_direct_first(direct), Customer.id)
         .limit(LIMIT_PER)
@@ -146,7 +153,11 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
     )
     if customers:
         named = matched_contact_names(
-            db, Contact.customer_id, [c.id for c, own in customers if not own], pattern
+            db,
+            Contact.customer_id,
+            [c.id for c, own in customers if not own],
+            pattern,
+            digits,
         )
         results["customers"] = [
             {
@@ -165,7 +176,7 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
         db.query(Vendor, case((direct, True), else_=False))
         .filter(
             Vendor.is_active,
-            direct | Vendor.id.in_(_by_contact(Contact.vendor_id, pattern)),
+            direct | Vendor.id.in_(_by_contact(Contact.vendor_id, pattern, digits)),
         )
         .order_by(_direct_first(direct), Vendor.id)
         .limit(LIMIT_PER)
@@ -173,7 +184,11 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
     )
     if vendors:
         named = matched_contact_names(
-            db, Contact.vendor_id, [v.id for v, own in vendors if not own], pattern
+            db,
+            Contact.vendor_id,
+            [v.id for v, own in vendors if not own],
+            pattern,
+            digits,
         )
         results["vendors"] = [
             {

@@ -10,6 +10,8 @@ first such contact, and the others are copied.
 "First" is the order the lists show: the primary contact, then the order
 the contacts were added in."""
 
+import re
+
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -47,10 +49,40 @@ def contacts_of(db: Session, owner_column, owner_ids) -> dict[int, list[Contact]
     return out
 
 
-def contact_matching(like: str, phones: bool = False):
+# What a phone number is written with besides its digits. The top search
+# compares phones on their digits alone, so "5550142" finds "555-0142".
+_PHONE_MARKS = (" ", "-", ".", "(", ")", "+")
+_PHONE_QUERY = re.compile(r"^[\d\s().+-]+$")
+# Fewer digits than this read as part of a number, a year or an amount, not
+# as a phone number, and would fill the results with every contact's phone.
+PHONE_MIN_DIGITS = 4
+
+
+def phone_digits(q: str) -> str | None:
+    """The digits to look for in a contact's phone or mobile: only when the
+    text typed is written as a phone number (digits and the marks above)
+    with at least PHONE_MIN_DIGITS digits."""
+    text = q.strip()
+    if not _PHONE_QUERY.match(text):
+        return None
+    digits = re.sub(r"\D", "", text)
+    return digits if len(digits) >= PHONE_MIN_DIGITS else None
+
+
+def _digits_of(column):
+    """The column with the phone marks taken out, in SQL."""
+    from sqlalchemy import func
+
+    for mark in _PHONE_MARKS:
+        column = func.replace(column, mark, "")
+    return column
+
+
+def contact_matching(like: str, digits: str | None = None):
     """The condition a contact matches ``like`` (the %pattern%) on: its
     name, the full name as it is shown included, its title or its email,
-    and with ``phones`` its phone or mobile too (the top search)."""
+    and with ``digits`` (see phone_digits) its phone or mobile holding
+    those digits, the marks ignored (the top search)."""
     from sqlalchemy import func, or_
 
     # the name as it is shown, so "Pat Buyer" finds the contact too
@@ -66,8 +98,12 @@ def contact_matching(like: str, phones: bool = False):
         Contact.title.ilike(like),
         Contact.email.ilike(like),
     ]
-    if phones:
-        fields += [Contact.phone.ilike(like), Contact.mobile.ilike(like)]
+    if digits:
+        held = f"%{digits}%"
+        fields += [
+            _digits_of(Contact.phone).like(held),
+            _digits_of(Contact.mobile).like(held),
+        ]
     return or_(*fields)
 
 
@@ -81,7 +117,9 @@ def contact_matches(db: Session, owner_column, like: str):
     )
 
 
-def matched_contact_names(db: Session, owner_column, owner_ids, like: str) -> dict:
+def matched_contact_names(
+    db: Session, owner_column, owner_ids, like: str, digits: str | None = None
+) -> dict:
     """For the top search: each owner's first active contact (in list
     order) whose name, title, email, phone or mobile matches, as the list
     names it, in one query for the results."""
@@ -91,7 +129,7 @@ def matched_contact_names(db: Session, owner_column, owner_ids, like: str) -> di
     out: dict[int, str] = {}
     rows = _listed(
         db.query(Contact).filter(
-            owner_column.in_(ids), Contact.is_active, contact_matching(like, True)
+            owner_column.in_(ids), Contact.is_active, contact_matching(like, digits)
         )
     )
     for contact in rows:

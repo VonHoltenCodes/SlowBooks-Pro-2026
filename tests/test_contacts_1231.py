@@ -368,6 +368,20 @@ def test_the_top_search_finds_a_customer_or_vendor_by_a_contact(client):
     ]
 
 
+def test_the_top_search_matches_a_contact_phone_on_its_digits(client):
+    cust = _customer(client)
+    _contact(client, cust, first_name="Avery", phone="(555) 014-2777")
+    # typed with other marks, or none, the number still finds the customer
+    for term in ("5550142777", "555-014-2777", "555.014.2777", "014-2777", "2777"):
+        got = client.get("/api/search", params={"q": term}).json()
+        assert [c["contact"] for c in got.get("customers", [])] == ["Avery"], term
+    # a short number, or text that is not written as a phone number (a
+    # document number), does not list contacts by their phones
+    for term in ("55", "277", "INV-2777", "2777.5x"):
+        got = client.get("/api/search", params={"q": term}).json()
+        assert "customers" not in got, term
+
+
 def test_the_top_search_skips_inactive_contacts_and_owners(client):
     cust = _customer(client)
     gone = _contact(client, cust, first_name="Morgan", last_name="Vale")
