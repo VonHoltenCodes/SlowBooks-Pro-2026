@@ -2090,15 +2090,20 @@ const ZeroTotal = {
     noun(kind) {
         return String(typeof T === 'function' ? T(kind) : kind).toLowerCase();
     },
-    question(kind) { return `This ${ZeroTotal.noun(kind)} adds up to $0.00. Save it anyway?`; },
+    // `asSaid`: the kind is already the document's word (a nonprofit's
+    // invoice form names it by its pledge box), so it is not reworded
+    question(kind, asSaid = false) {
+        const noun = asSaid ? String(kind).toLowerCase() : ZeroTotal.noun(kind);
+        return `This ${noun} adds up to $0.00. Save it anyway?`;
+    },
     isZero(total) { return Math.round((Number(total) || 0) * 100) === 0; },
     // Before a save: null for No, else the flags to send with it: {} when
     // there is something to save, {allow_zero_total: true} when the person
     // said yes, which the invoice's and credit memo's server check takes as
     // its answer, so it is asked once.
-    ask(kind, total) {
+    ask(kind, total, asSaid = false) {
         if (!ZeroTotal.isZero(total)) return {};
-        return confirm(ZeroTotal.question(kind)) ? { allow_zero_total: true } : null;
+        return confirm(ZeroTotal.question(kind, asSaid)) ? { allow_zero_total: true } : null;
     },
 };
 window.ZeroTotal = ZeroTotal;

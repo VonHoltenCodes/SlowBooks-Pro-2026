@@ -222,7 +222,7 @@ const InvoicesPage = {
     },
     // Whether a nonprofit's form starts with "This is a pledge" ticked: an
     // edit shows the saved flag; a new document is a pledge, except one
-    // opened from a grant's Bill grant costs, which asks the funder to repay
+    // opened from a grant's Bill grant costs, which asks the donor to repay
     // costs and so is an invoice.
     pledgeStarts(id, inv, opts) {
         if (id) return !!(inv && inv.is_pledge);
@@ -234,6 +234,23 @@ const InvoicesPage = {
     saveLabel(id, pledge) {
         return `Save ${InvoicesPage.saveNoun(pledge)}`;
     },
+    // The document's word inside the form's sentences (the create note,
+    // Save & New, the $0.00 and credit-limit questions), lower case: a
+    // nonprofit's follows the pledge box, every other company keeps the
+    // dictionary's word.
+    noun(pledge) {
+        return Terms.isNonprofit() ? InvoicesPage.docLabel({ is_pledge: pledge }).toLowerCase() : T('invoice');
+    },
+    // Whether the form's pledge box is ticked (a nonprofit's form only)
+    formPledge(form) {
+        return !!(form && form.is_pledge && form.is_pledge.checked);
+    },
+    // The view window's word for the document: a nonprofit's names its
+    // printed face (a milestone or program-fee invoice is an Invoice);
+    // every other company keeps the dictionary's word.
+    viewNoun(inv) {
+        return Terms.isNonprofit() ? InvoicesPage.docLabel(inv) : T('Invoice');
+    },
     savedToast(updated, form) {
         if (!Terms.isNonprofit()) return Terms.text(updated ? 'Invoice updated' : 'Invoice created');
         const pledge = !!(form && form.is_pledge && form.is_pledge.checked);
@@ -244,6 +261,11 @@ const InvoicesPage = {
         if (title) title.textContent = InvoicesPage.formTitle(id, pledge);
         const btn = $('#invoice-form .form-actions button[type="submit"]:not([data-save-new])');
         if (btn) btn.textContent = InvoicesPage.saveLabel(id, pledge);
+        const noun = InvoicesPage.noun(pledge);
+        const said = $('#inv-create-note [data-doc-noun]');
+        if (said) said.textContent = noun;
+        const andNew = $('#invoice-form [data-save-new]');
+        if (andNew) andNew.title = `Save this ${noun} and start the next one`;
     },
 
     showAll() {
@@ -384,7 +406,7 @@ const InvoicesPage = {
         const zeroTotal = lineless && !Number(inv.total) && !Number(inv.tax_amount);
         const held = Number(inv.retainage_held);
 
-        openModal(`${T('Invoice')} #${inv.invoice_number}`, `
+        openModal(`${InvoicesPage.viewNoun(inv)} #${inv.invoice_number}`, `
             ${InvoicesPage.logoOptionHtml(settings)}
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(inv.customer_name || '')}<br>
@@ -420,12 +442,12 @@ const InvoicesPage = {
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="window.open('/api/invoices/${inv.id}/pdf','_blank')">Save PDF</button>
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="window.open('/api/invoices/${inv.id}/print-preview','_blank')">Print</button>
                 <button class="btn btn-secondary" onclick="InvoicesPage.duplicate(${inv.id})">Duplicate</button>
-                <button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${T('Invoice')}</button>
+                <button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${InvoicesPage.viewNoun(inv)}</button>
                 ${inv.no_online_payment ? '' : `<button class="btn btn-secondary" onclick="InvoicesPage.copyPaymentLink(${inv.id})">Copy Payment Link</button>`}
                 ${inv.checkout_provider && inv.status !== 'paid' && inv.status !== 'void' ? `<button class="btn btn-secondary" onclick="InvoicesPage.checkPaymentStatus(${inv.id}, '${inv.checkout_provider}')">Check Payment Status</button>` : ''}
                 ${inv.status === 'draft' ? `<button class="btn btn-primary" onclick="InvoicesPage.markSent(${inv.id})">Mark Sent</button>` : ''}
                 ${inv.status !== 'void' && parseFloat(inv.balance_due) > 0 ? `<button class="btn btn-secondary" onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)})">Write Off</button>` : ''}
-                ${inv.status !== 'void' ? `<button data-destructive class="btn btn-danger" onclick="InvoicesPage.void(${inv.id})">Void ${T('Invoice')}</button>` : ''}
+                ${inv.status !== 'void' ? `<button data-destructive class="btn btn-danger" onclick="InvoicesPage.void(${inv.id})">Void ${InvoicesPage.viewNoun(inv)}</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
         // the document's own address, so Back returns to the list and the Open group lists it (NEW-164)
@@ -932,11 +954,11 @@ const InvoicesPage = {
                 <div class="form-group" style="margin-top:12px;"><label>Notes</label>
                     <textarea name="notes">${escapeHtml(inv.notes || '')}</textarea></div>
                 ${id ? '' : PendingFiles.stripHtml()}
-                ${id ? '' : `<div class="hint" id="inv-create-note">Creating this ${T('invoice')} posts it to the books now; Draft means not yet marked sent. Items tracked in inventory come out of stock when it is created.</div>`}
+                ${id ? '' : `<div class="hint" id="inv-create-note">Creating this <span data-doc-noun>${InvoicesPage.noun(pledgeOn)}</span> posts it to the books now; Draft means not yet marked sent. Items tracked in inventory come out of stock when it is created.</div>`}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary" data-invoice-logo-action${id ? '' : ' aria-describedby="inv-create-note"'}>Save ${InvoicesPage.saveNoun(pledgeOn)}</button>
-                    ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(T('invoice'))}
+                    ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(InvoicesPage.noun(pledgeOn))}
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
         if (!id && inv.customer_id) InvoicesPage.customerSelected(inv.customer_id);
@@ -1450,7 +1472,10 @@ const InvoicesPage = {
         };
 
         // no lines, or lines that add up to $0.00: asked first (ZeroTotal)
-        const zero = ZeroTotal.ask(T('Invoice'), InvoicesPage.recalc().total);
+        // a nonprofit's question names the document by its pledge box
+        const zero = Terms.isNonprofit()
+            ? ZeroTotal.ask(InvoicesPage.docLabel({ is_pledge: InvoicesPage.formPledge(form) }), InvoicesPage.recalc().total, true)
+            : ZeroTotal.ask(T('Invoice'), InvoicesPage.recalc().total);
         if (!zero) return;
         if (!(await TxnWarn.ok(form, { editing: !!id }))) return;
         if (!(await ClassWarn.ok(form, { rows: '#inv-lines tr', cls: 'line-class' }))) return;
@@ -1460,7 +1485,7 @@ const InvoicesPage = {
         if (!before || total > before.total) {
             const customer = InvoicesPage._customers.find(c => c.id == data.customer_id);
             const owed = (total - (before ? before.paid : 0)) * (data.exchange_rate || 1);
-            if (!(await InvoicesPage.creditLimitOk(customer, owed, id))) return;
+            if (!(await InvoicesPage.creditLimitOk(customer, owed, id, InvoicesPage.noun(InvoicesPage.formPledge(form))))) return;
         }
 
         try {
@@ -1492,7 +1517,9 @@ const InvoicesPage = {
     // What they owe is their open invoices' balances in home dollars, the
     // invoice being edited left out (its new amount is `owed`). Returns true
     // to go ahead; a failure to look is not a reason to stop.
-    async creditLimitOk(customer, owed, editingId = null) {
+    // `noun` is the document's word in the question (the invoice form's
+    // follows its pledge box); left out, the dictionary's.
+    async creditLimitOk(customer, owed, editingId = null, noun = null) {
         // set when the user said "save anyway", so the save carries
         // allow_over_credit_limit and the server (which asks too, #256)
         // doesn't ask twice
@@ -1510,7 +1537,7 @@ const InvoicesPage = {
         const after = SalesLines.cents(open + (Number(owed) || 0));
         if (after <= limit) return true;
         InvoicesPage._overLimitOk = confirm(`${customer.name}'s credit limit is ${formatCurrency(limit)}. `
-            + `With this ${T('invoice')} they would owe ${formatCurrency(after)}. Save it anyway?`);
+            + `With this ${noun || T('invoice')} they would owe ${formatCurrency(after)}. Save it anyway?`);
         return InvoicesPage._overLimitOk;
     },
 

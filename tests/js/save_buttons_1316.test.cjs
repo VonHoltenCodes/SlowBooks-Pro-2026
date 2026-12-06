@@ -434,7 +434,7 @@ test('Save & New is on the seven forms entered in runs, after the main button, f
         'customers.js': "${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(T('customer'))}",
         'vendors.js': "${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('vendor')}",
         'items.js': "${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('item')}",
-        'invoices.js': "${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(T('invoice'))}",
+        'invoices.js': "${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(InvoicesPage.noun(pledgeOn))}",
         'bills.js': "${bill || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('bill')}",
     };
     for (const [file, call] of Object.entries(helper)) {

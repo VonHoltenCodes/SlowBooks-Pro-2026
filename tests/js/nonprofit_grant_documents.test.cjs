@@ -171,3 +171,115 @@ test('the job picker blank reads "— No grant —" on a nonprofit', async () =>
     const biz = pageContext('business');
     assert.match(await biz.realJobGroup(undefined, 'inv-customer-select'), /<option value="">— No job —<\/option>/);
 });
+
+test('nonprofit: the form\'s sentences name the document by the box', async () => {
+    const f = pageContext('nonprofit');
+    await f.page.showForm(null, 7, { jobId: 3, openJobCosts: true });
+    let d = f.dialogs.at(-1);
+    // Bill grant costs opens unticked: an invoice in every sentence
+    assert.equal(d.title, 'New Invoice');
+    assert.match(d.html, /Creating this <span data-doc-noun>invoice<\/span> posts it/);
+    assert.match(d.html, /title="Save this invoice and start the next one"/);
+    assert.doesNotMatch(d.html, /this pledge/);
+
+    await f.page.showForm();
+    d = f.dialogs.at(-1);
+    assert.match(d.html, /Creating this <span data-doc-noun>pledge<\/span> posts it/);
+    assert.match(d.html, /title="Save this pledge and start the next one"/);
+
+    assert.equal(f.page.noun(false), 'invoice');
+    assert.equal(f.page.noun(true), 'pledge');
+    assert.equal(f.page.formPledge({ is_pledge: { checked: true } }), true);
+    assert.equal(f.page.formPledge({ is_pledge: { checked: false } }), false);
+});
+
+test('nonprofit: toggling the box renames the create note and Save & New', () => {
+    const f = pageContext('nonprofit');
+    const said = { textContent: 'pledge' };
+    const andNew = { title: 'Save this pledge and start the next one' };
+    f.elements['#inv-create-note [data-doc-noun]'] = said;
+    f.elements['#invoice-form [data-save-new]'] = andNew;
+    f.page.pledgeToggled(false, null);
+    assert.equal(said.textContent, 'invoice');
+    assert.equal(andNew.title, 'Save this invoice and start the next one');
+    f.page.pledgeToggled(true, null);
+    assert.equal(said.textContent, 'pledge');
+    assert.equal(andNew.title, 'Save this pledge and start the next one');
+});
+
+test('the $0.00 question names a nonprofit document as said; a business as before', () => {
+    const zt = (mode) => vm.runInContext('ZeroTotal', pageContext(mode).context);
+    const np = zt('nonprofit');
+    assert.equal(np.question('Invoice', true), 'This invoice adds up to $0.00. Save it anyway?');
+    assert.equal(np.question('Pledge', true), 'This pledge adds up to $0.00. Save it anyway?');
+    // without asSaid the dictionary still rewords, as every other form relies on
+    assert.equal(np.question('Invoice'), 'This pledge adds up to $0.00. Save it anyway?');
+    assert.equal(zt('business').question('Invoice'), 'This invoice adds up to $0.00. Save it anyway?');
+});
+
+test('the credit-limit question takes the form\'s word; left out, the dictionary\'s', async () => {
+    for (const [mode, noun, expected] of [
+        ['nonprofit', 'invoice', 'With this invoice'],
+        ['nonprofit', null, 'With this pledge'],
+        ['business', null, 'With this invoice'],
+    ]) {
+        const f = pageContext(mode);
+        const asked = [];
+        f.context.fetchAllPages = async () => [];
+        f.context.confirm = (q) => { asked.push(q); return false; };
+        const ok = await f.page.creditLimitOk({ id: 7, name: 'Hall renter', credit_limit: '10' }, 50, null, noun);
+        assert.equal(ok, false, mode);
+        assert.match(asked[0], new RegExp(expected), `${mode} ${noun}`);
+    }
+});
+
+test('the Tax exempt switch follows the job only on a nonprofit form opened from a grant', async () => {
+    for (const [mode, opts, calls] of [
+        ['nonprofit', { jobId: 3 }, 1],
+        ['nonprofit', undefined, 0],
+        ['business', { jobId: 3 }, 0],
+        ['construction', { jobId: 3 }, 0],
+    ]) {
+        const f = pageContext(mode);
+        let followed = 0;
+        // utils.js's own TaxExempt (its const is what invoices.js reaches)
+        vm.runInContext('TaxExempt', f.context).followJob = () => { followed += 1; };
+        await f.page.showForm(null, 7, opts);
+        assert.equal(followed, calls, `${mode} ${JSON.stringify(opts)}`);
+    }
+});
+
+// The view window as InvoicesPage.view draws it for invoice 42 (is_pledge as given)
+async function viewWindow(mode, isPledge) {
+    const f = pageContext(mode);
+    f.context.API.get = async (url) => (url === '/settings' ? {} : {
+        id: 42, invoice_number: '1042', customer_id: 7, customer_name: 'Hall renter', is_pledge: isPledge,
+        status: 'sent', po_number: 'A-77', tax_rate: '0', tax_amount: '0', subtotal: '0', total: '0',
+        amount_paid: '0', balance_due: '10', lines: [],
+    });
+    f.context.App.documentAddress = () => {};
+    Object.assign(f.page, {
+        logoOptionHtml: () => '', linkedPOsPanelHtml: () => '', attachmentsPanelHtml: () => '',
+        loadCreditNote: () => {}, loadLinkedPOs: () => {},
+    });
+    await f.page.view(42);
+    return f.dialogs.at(-1);
+}
+
+test('nonprofit: the view window names the document by its printed face', async () => {
+    let d = await viewWindow('nonprofit', false);
+    assert.equal(d.title, 'Invoice #1042');
+    assert.match(d.html, />Email Invoice</);
+    assert.match(d.html, />Void Invoice</);
+    d = await viewWindow('nonprofit', true);
+    assert.equal(d.title, 'Pledge #1042');
+    assert.match(d.html, />Email Pledge</);
+    assert.match(d.html, />Void Pledge</);
+});
+
+test('business: the view window keeps its words', async () => {
+    const d = await viewWindow('business', false);
+    assert.equal(d.title, 'Invoice #1042');
+    assert.match(d.html, />Email Invoice</);
+    assert.match(d.html, />Void Invoice</);
+});
