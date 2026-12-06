@@ -624,8 +624,9 @@ settings are.
 
 ## Transfers
 
-**Transfer** on the Bank Accounts page or a register: date, amount, from, to, and
-a class (v2.31.4), carried on both lines and shown in the Transfers list.
+**New Transfer** on the Bank Accounts page or a register: date, amount, from,
+to, and a class (v2.31.4), carried on both lines and shown in the list that
+**Transfer History…** on the Bank Accounts page opens.
 DR to / CR from. Paying a card is a transfer from the bank to the card.
 `POST /api/transfers` (`class_id`), `GET /api/transfers`,
 `POST /api/transfers/{id}/void`. A register entry whose category is a bank

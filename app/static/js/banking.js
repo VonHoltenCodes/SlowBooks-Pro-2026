@@ -42,8 +42,8 @@ const BankingPage = {
             <div class="page-header">
                 <h2>Bank Accounts</h2>
                 <div class="btn-group">
-                    <button class="btn btn-secondary" onclick="BankingPage.showTransfers()">Transfers…</button>
-                    <button class="btn btn-secondary" onclick="BankingPage.showTransferForm()">Transfer</button>
+                    <button class="btn btn-secondary" onclick="BankingPage.showTransfers()">Transfer History…</button>
+                    <button class="btn btn-secondary" onclick="BankingPage.showTransferForm()">New Transfer</button>
                     <button class="btn btn-primary" onclick="BankingPage.showAccountForm()">+ New Bank Account</button>
                 </div>
             </div>`;
@@ -1625,7 +1625,7 @@ const BankingPage = {
                 <div class="btn-group">
                     <button class="btn btn-secondary" onclick="BankingPage.go('#/banking')">Back</button>
                     <button class="btn btn-primary" onclick="BankingPage.showEntryForm(${id})">+ Entry</button>
-                    <button class="btn btn-secondary" onclick="BankingPage.showTransferForm(${id})">Transfer</button>
+                    <button class="btn btn-secondary" onclick="BankingPage.showTransferForm(${id})">New Transfer</button>
                     <button class="btn btn-secondary" onclick="BankingPage.showOFXImport(${id})">Import file</button>
                     ${feed ? `<button class="btn btn-secondary" onclick="BankingPage.findMatches(${feed.bank_account_id}, ${id})">Find matches</button>` : ''}
                     <button class="btn btn-secondary" onclick="BankingPage.startReconcile(${id})">Reconcile</button>
