@@ -1,5 +1,5 @@
 from app.models.accounts import Account
-from app.models.contacts import Customer, Vendor
+from app.models.contacts import Contact, Customer, Vendor
 from app.models.items import Item
 from app.models.transactions import Transaction, TransactionLine
 from app.models.invoices import Invoice, InvoiceLine
@@ -135,6 +135,7 @@ __all__ = [
     "Account",
     "Customer",
     "Vendor",
+    "Contact",
     "Item",
     "Transaction",
     "TransactionLine",

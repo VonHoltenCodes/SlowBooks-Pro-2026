@@ -262,6 +262,8 @@ DOC_TYPES: dict[str, DocType] = {
     "customer": DocType(
         "Customer",
         "customers",
+        # the people at the customer (#1231): added, changed, made inactive
+        related=(Related("contacts", "customer_id", "contact"),),
         attachment_types=("customer",),
         email_types=("statement", "collection", "giving_statement"),
         number_fields=("name",),
@@ -269,6 +271,7 @@ DOC_TYPES: dict[str, DocType] = {
     "vendor": DocType(
         "Vendor",
         "vendors",
+        related=(Related("contacts", "vendor_id", "contact"),),
         attachment_types=("vendor",),
         number_fields=("name",),
     ),
@@ -1140,12 +1143,37 @@ def _po_link_sentence(words: _Words, row: AuditLog, doc_id: int) -> str | None:
     return f"{po} linked" if _same(new.get("invoice_id"), doc_id) else f"{po} unlinked"
 
 
+def _contact_sentence(words: _Words, row: AuditLog) -> str | None:
+    """A contact's row as its customer's or vendor's event (#1231): added,
+    made inactive, made active again, or changed. The person is named as
+    the lists name them: by name, or by title when there is no name."""
+    old, new = row.old_values or {}, row.new_values or {}
+    # an edit's snapshot may carry only what moved: the rest from the row
+    values = {**_row(words.db, "contacts", row.record_id), **old, **new}
+    name = " ".join(
+        str(values[f]) for f in ("first_name", "last_name") if values.get(f)
+    ) or (values.get("title") or "")
+    who = f"Contact {words.data(name)}" if name else "A contact"
+    if row.action == "INSERT":
+        return f"{who} added"
+    if row.action == "DELETE":
+        return f"{who} deleted"
+    changed = set(row.changed_fields or []) - _QUIET_FIELDS
+    if not changed:
+        return None
+    if "is_active" in changed:
+        return f"{who} made {'active again' if new.get('is_active') else 'inactive'}"
+    return f"{who} changed"
+
+
 def _related_sentence(
     words: _Words, kind: str, row: AuditLog, doc_id: int | None = None
 ) -> str | None:
     """A related record's row as this document's event."""
     if kind == "po_linked":
         return _po_link_sentence(words, row, doc_id)
+    if kind == "contact":
+        return _contact_sentence(words, row)
     values = (row.new_values if row.action != "DELETE" else row.old_values) or {}
     amount = money_text(values.get("amount"))
     adding = row.action == "INSERT"

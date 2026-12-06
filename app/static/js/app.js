@@ -40,7 +40,7 @@ const App = {
         '/collections':   { page: 'collections',    label: 'Collections',        render: () => CollectionsPage.render() },
         '/payments':      { page: 'payments',        label: 'Receive Payments',   render: () => PaymentsPage.render() },
         '/payments/:id':      { page: 'payments',   label: 'Payment',       document: true, render: (id) => App.withDocument(() => PaymentsPage.render(), () => PaymentsPage.view(id)) },
-        '/banking':       { page: 'banking',         label: 'Banking',            render: () => BankingPage.render() },
+        '/banking':       { page: 'banking',         label: 'Bank Accounts',      render: () => BankingPage.render() },
         '/banking/:id':   { page: 'banking',         label: 'Register',           render: (id, query) => BankingPage.renderRegister(id, query), mount: () => BankingPage.mountRegister() },
         '/banking/transfers/:id': { page: 'banking', label: 'Transfer',     document: true, render: (id) => App.withDocument(() => BankingPage.render(), () => JournalPage.view(id)) },
         '/accounts':      { page: 'accounts',        label: 'Chart of Accounts',  render: () => App.renderAccounts() },
@@ -72,8 +72,12 @@ const App = {
         '/vendor-credits':{ page: 'vendor-credits',  label: 'Vendor Credits',     render: () => VendorCreditsPage.render() },
         '/vendor-credits/:id': { page: 'vendor-credits', label: 'Vendor Credit',  document: true, render: (id) => App.withDocument(() => VendorCreditsPage.render(), () => VendorCreditsPage.view(id)) },
         // Phase 3: Productivity
-        '/recurring':     { page: 'recurring',       label: 'Recurring Invoices', render: () => RecurringPage.render() },
         '/memorized':     { page: 'memorized',       label: 'Memorized Transactions', render: () => MemorizedPage.render() },
+        // Recurring Invoices is folded into Memorized Transactions (#1319):
+        // the sidebar has the one entry, and this page, at the address it
+        // always had, lights it and is reached from that page. Listed after
+        // '/memorized', which stays the page's own address (App.pageUnder).
+        '/recurring':     { page: 'memorized',       label: 'Recurring Invoices', render: () => RecurringPage.render() },
         '/batch-payments': { page: 'batch-payments', label: 'Batch Payments',     render: () => BatchPaymentsPage.render() },
         // Phase 4: CSV Import/Export
         '/csv':           { page: 'csv',             label: 'CSV Import/Export',  render: () => App.renderCSV() },
@@ -102,7 +106,7 @@ const App = {
         // The Check Register page is the Banking register now (2.10); old bookmarks land there.
         // (replaceState: Back from Banking must not land on the alias, which would send it forward again;
         // the entry keeps its state, so Back still knows what is behind it)
-        '/check-register': { page: 'banking',         label: 'Banking',            render: () => { history.replaceState(history.state, '', '#/banking'); App.navigate('#/banking'); return ''; } },
+        '/check-register': { page: 'banking',         label: 'Bank Accounts',      render: () => { history.replaceState(history.state, '', '#/banking'); App.navigate('#/banking'); return ''; } },
         '/cc-charges':    { page: 'cc-charges',      label: 'CC Charges',         render: () => CCChargesPage.render() },
         '/cc-charges/:id':    { page: 'cc-charges', label: 'CC Charge',     document: true, render: (id) => App.withDocument(() => CCChargesPage.render(), () => JournalPage.view(id)) },
         '/expenses':      { page: 'expenses',        label: 'Enter Expenses',     render: () => ExpensesPage.render() },
@@ -2087,6 +2091,11 @@ const App = {
         else if (e.key === 'ArrowUp') { e.preventDefault(); focusFor(i > 0 ? items[i - 1] : $('#global-search'), true); }
         else if (e.key === 'Escape') { e.preventDefault(); closeSearchDropdown(); $('#global-search')?.focus(); }
     },
+    // A customer or vendor found by one of its contacts (#1231):
+    // "Harbor Supply · Contact: Avery Quill".
+    searchContactText(owner) {
+        return owner.contact ? `${owner.name} · Contact: ${owner.contact}` : owner.name;
+    },
     // A Transactions hit (#695): "Check #1042 · 09/02/2026 · City Water ·
     // August water · $125.00", and "(void)" on one that was voided.
     _searchTransactions: [],
@@ -2122,9 +2131,12 @@ const App = {
                 const doc = (num, who, amt) => [num, who, formatCurrency(amt)].filter(Boolean).join(' · ');
                 const sections = [
                     // a customer or vendor opens its own page (its documents and
-                    // payments), not the whole list
-                    { key: 'customers', label: T('Customers'), onClick: (item) => `App.navigate('#/customers/${Number(item.id)}');closeSearchDropdown();` },
-                    { key: 'vendors', label: 'Vendors', onClick: (item) => `App.navigate('#/vendors/${Number(item.id)}');closeSearchDropdown();` },
+                    // payments), not the whole list; one found by a contact
+                    // (#1231) names the contact that matched
+                    { key: 'customers', label: T('Customers'), onClick: (item) => `App.navigate('#/customers/${Number(item.id)}');closeSearchDropdown();`,
+                      text: (c) => App.searchContactText(c) },
+                    { key: 'vendors', label: 'Vendors', onClick: (item) => `App.navigate('#/vendors/${Number(item.id)}');closeSearchDropdown();`,
+                      text: (v) => App.searchContactText(v) },
                     { key: 'items', label: 'Items', onClick: (item) => `App.navigate('#/items');closeSearchDropdown();` },
                     // an account opens its register (#240): the bank register for a
                     // bank or card account, the drill-down for the rest
@@ -2766,6 +2778,68 @@ const App = {
     // shell shows it. Settings calls this after a save, so a rename shows at
     // once; it used to wait for the next start, and the Restore dialog
     // named the company by its old name meanwhile (2.18.0 gate, skytech N4).
+    // The sections the sidebar no longer has (#1319), and the pages each
+    // held. A company that hid one whole keeps those pages hidden where they
+    // sit now: the stored key reads as its pages, here and in Settings →
+    // Sidebar, which writes the pages in its place at the next save.
+    RETIRED_SECTIONS: {
+        'section:Manage': ['items', 'employees', 'payroll'],
+        'section:Interop': ['iif', 'csv'],
+    },
+
+    // The sections that are still there but hold other pages than they did
+    // (#1319), and what hiding one whole meant before the move. One that
+    // took pages in reads as the pages it held then, so the newcomers stay
+    // shown (Employees and Payroll for a company that hid the HR pages);
+    // Banking only gave pages up, so it stays hidden whole and the three
+    // that left it stay hidden where they went. Settings itself is left out
+    // of System's: Settings → Sidebar has no box that would bring it back.
+    MOVED_SECTIONS: {
+        'section:Payroll & HR': ['hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-deductions', 'hr-tax-forms', 'reseller-permits'],
+        'section:Banking': ['section:Banking', 'fixed-assets', 'opening-balances', 'migrate'],
+        'section:Accounting': ['accounts', 'journal', 'classes', 'releases', 'functional-allocations', 'budgets', 'reports', 'analytics', 'tax'],
+        'section:System': ['audit', 'companies'],
+    },
+
+    // A stored list carries this once it was written against the sections
+    // as they are now. It names no page, so it hides nothing, here or in a
+    // version that does not know it. A list without it that holds one of
+    // the keys above was written before the move and is read as it was meant.
+    HIDDEN_MENU_LAYOUT: 'sidebar-layout:1319',
+
+    // The stored list as the sidebar is to read it: the pages and sections
+    // to hide today, without the mark.
+    hiddenMenuKeys(hidden) {
+        const stored = (Array.isArray(hidden) ? hidden : []).map(String);
+        const current = stored.includes(App.HIDDEN_MENU_LAYOUT);
+        // Recurring Invoices is reached from Memorized Transactions now. A
+        // company that hid Memorized Transactions and kept Recurring
+        // Invoices shown keeps a way to it: the entry shows again. One that
+        // hid both keeps the entry hidden.
+        const keepsRecurring = !current && !stored.includes('recurring');
+        const has = Object.prototype.hasOwnProperty;
+        const out = [];
+        stored.forEach(k => {
+            // Recurring Invoices has no entry of its own left to hide
+            if (k === App.HIDDEN_MENU_LAYOUT || k === 'recurring') return;
+            if (k === 'memorized' && keepsRecurring) return;
+            let keys = [k];
+            if (has.call(App.RETIRED_SECTIONS, k)) keys = App.RETIRED_SECTIONS[k];
+            else if (!current && has.call(App.MOVED_SECTIONS, k)) keys = App.MOVED_SECTIONS[k];
+            keys.forEach(p => { if (!out.includes(p)) out.push(p); });
+        });
+        return out;
+    },
+
+    // The list Settings → Sidebar stores: the keys, and the mark wherever
+    // one of them would read differently without it.
+    hiddenMenuToStore(keys) {
+        const out = [...new Set((Array.isArray(keys) ? keys : []).map(String))].filter(k => k !== App.HIDDEN_MENU_LAYOUT);
+        const has = Object.prototype.hasOwnProperty;
+        if (out.some(k => k === 'memorized' || has.call(App.MOVED_SECTIONS, k))) out.push(App.HIDDEN_MENU_LAYOUT);
+        return out;
+    },
+
     // The sidebar without the items the company hid (#334): a nav-link's
     // page, or a whole section ("section:Payroll & HR"), as the setting
     // lists them. Hidden pages still open by address; a section whose
@@ -2774,7 +2848,7 @@ const App = {
         let hidden = [];
         try { hidden = JSON.parse((s && s.hidden_menu) || '[]'); } catch (e) { hidden = []; }
         if (!Array.isArray(hidden)) hidden = [];
-        const set = new Set(hidden.map(String));
+        const set = new Set(App.hiddenMenuKeys(hidden));
         let sectionHidden = false;
         $$('#sidebar li').forEach(li => {
             if (li.classList.contains('nav-section')) {

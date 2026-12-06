@@ -613,9 +613,10 @@ def test_the_unclassified_card_is_the_uncategorized_column_of_the_grid(
             f"#/reports/profit-loss-unclassified?start_date={SEPT[0]}&end_date={SEPT[1]}",
         )
         page.wait_for_function(f"({TITLE})() === 'Profit & Loss — Uncategorized'")
-        assert _hash(page) == (
-            f"#/reports/profit-loss-class?class_id={divisions['Uncategorized']}&start_date={SEPT[0]}&end_date={SEPT[1]}"
-        )
+        # the title is set before the address is replaced, so wait for the address itself
+        wanted = f"#/reports/profit-loss-class?class_id={divisions['Uncategorized']}&start_date={SEPT[0]}&end_date={SEPT[1]}"
+        page.wait_for_function("(h) => location.hash === h", arg=wanted)
+        assert _hash(page) == wanted
     finally:
         page.close()
 

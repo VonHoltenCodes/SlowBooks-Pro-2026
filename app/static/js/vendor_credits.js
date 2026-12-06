@@ -27,6 +27,7 @@ const VendorCreditsPage = {
                     <td class="amount">${formatCurrency(c.total)}</td>
                     <td class="amount">${formatCurrency(c.balance_remaining)}</td>
                     <td class="actions">
+                        <button class="btn btn-sm btn-secondary" onclick="VendorCreditsPage.view(${c.id})">View</button>
                         ${c.status === 'issued' ? `<button class="btn btn-sm btn-primary" onclick="VendorCreditsPage.showApply(${c.id})">Apply</button>` : ''}
                         ${c.status !== 'void' ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="VendorCreditsPage.void(${c.id})">Void</button>` : ''}
                     </td>

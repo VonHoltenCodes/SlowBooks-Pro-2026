@@ -18,7 +18,7 @@ upgrade as a no-op; a milestones table made before it had its taxable
 column gets the column. downgrade drops both.
 
 Revision ID: c1090b5d7f9a
-Revises: c1295b4d6e8a
+Revises: c1231a7b9d2e
 Create Date: 2026-12-05
 """
 
@@ -28,7 +28,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "c1090b5d7f9a"
-down_revision: Union[str, None] = "c1295b4d6e8a"
+down_revision: Union[str, None] = "c1231a7b9d2e"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

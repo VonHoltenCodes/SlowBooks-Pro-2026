@@ -686,10 +686,17 @@ jobs:
           # which is bash and is run from a Linux box; one module on Windows.
           # 481 with the pickers on the sign-in and setup screens:
           # test_browser_auth_pickers.py, one module without playwright.
-          # 482 with the billing schedule's change orders (#1090): one WeasyPrint test in
+          # 482 with the sidebar simplification (#1319):
+          # test_browser_sidebar_simplification_1319.py, one module without playwright.
+          # 483 with the double-click that opens a row (#1317):
+          # test_browser_row_open_1317.py, one module without playwright.
+          # 484 with the Banking overview and bank feed setup in Settings (#1322):
+          # the browser half of test_banking_overview_1322.py, one module-level
+          # skip without playwright.
+          # 485 with the billing schedule's change orders (#1090): one WeasyPrint test in
           # test_billing_schedule_1090.py, where a read-only sign-in opens a listed change
           # order as its PDF.
-          MAX_SKIPS: "482"
+          MAX_SKIPS: "485"
         run: |
           total=0
           for f in shards/*/skips.txt; do

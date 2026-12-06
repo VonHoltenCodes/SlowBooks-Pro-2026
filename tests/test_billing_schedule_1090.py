@@ -1185,8 +1185,8 @@ def test_the_migration_adds_and_drops_the_two_tables(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_heads() == ["c1090b5d7f9a"]
-    assert script.get_revision("c1090b5d7f9a").down_revision == "c1295b4d6e8a"
-    command.upgrade(cfg, "c1295b4d6e8a")
+    assert script.get_revision("c1090b5d7f9a").down_revision == "c1231a7b9d2e"
+    command.upgrade(cfg, "c1231a7b9d2e")
 
     def tables():
         with sqlite3.connect(db) as conn:
@@ -1218,7 +1218,7 @@ def test_the_migration_adds_and_drops_the_two_tables(tmp_path):
                 "INSERT INTO billing_schedules (job_id, total_amount) VALUES (1, 20)"
             )
     command.upgrade(cfg, "c1090b5d7f9a")  # again: a no-op
-    command.downgrade(cfg, "c1295b4d6e8a")
+    command.downgrade(cfg, "c1231a7b9d2e")
     assert not {"billing_schedules", "billing_milestones"} & tables()
 
 
@@ -1232,7 +1232,7 @@ def test_the_migration_gives_an_earlier_milestones_table_its_taxable_column(
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
-    command.upgrade(cfg, "c1295b4d6e8a")
+    command.upgrade(cfg, "c1231a7b9d2e")
     with sqlite3.connect(db) as conn:
         # the tables as this migration first made them, before the column
         conn.execute(
