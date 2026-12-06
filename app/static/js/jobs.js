@@ -214,7 +214,9 @@ const JobsPage = {
         const job = JobsPage._job;
         // a date the address carried that was refused is not kept on the
         // bar (NEW-35 review): the address reads the period in use
-        if ((q.start_date || '') !== (dates.start_date || '') || (q.end_date || '') !== (dates.end_date || '')) JobsPage._syncAddress();
+        // (?tab= is used once and taken off, so a reload or Back after
+        // moving to another tab is not sent back to that one)
+        if (asked || (q.start_date || '') !== (dates.start_date || '') || (q.end_date || '') !== (dates.end_date || '')) JobsPage._syncAddress();
         const back = JobsPage._from
             ? ReportsPage._backButton(JobsPage._from, { start_date: JobsPage._period.start, end_date: JobsPage._period.end }, '', 'btn btn-sm btn-secondary')
             : '';

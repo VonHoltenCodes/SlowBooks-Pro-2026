@@ -1494,6 +1494,36 @@ def test_a_contingency_draw_is_not_listed(books, seed_customer):
     assert s["change_orders"] == []
 
 
+def test_a_read_only_sign_in_opens_a_listed_change_order_as_its_pdf(
+    books, seed_customer, db_session
+):
+    """A locked sign-in is never shown the Change orders tab's form, so the
+    Open button opens the change order's PDF, which it may read."""
+    from app.models.users import User
+    from app.services import auth as auth_service
+
+    job = _contract_job(books, seed_customer.id)
+    s = _schedule(books, job["id"])
+    co = _approved_co(books, job["id"])
+    db_session.add(
+        User(
+            username="readonly-1090-co",
+            display_name="Read only",
+            password_hash=auth_service.hash_password(_PW0),
+            role="readonly",
+            is_active=True,
+        )
+    )
+    db_session.commit()
+    books.post("/api/auth/logout")
+    _sign_in(books, "readonly-1090-co", _PW0)
+    listed = books.get(f"/api/billing-schedules/{s['id']}").json()["change_orders"]
+    assert [c["id"] for c in listed] == [co["id"]]
+    r = books.get(f"/api/change-orders/{co['id']}/pdf")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/pdf"
+
+
 def test_a_job_with_no_billing_schedule_still_gets_its_sov_line(books, seed_customer):
     job = _contract_job(books, seed_customer.id)
     co = _approved_co(books, job["id"])
@@ -1713,9 +1743,21 @@ def test_the_page_lists_change_orders_attaches_the_po_and_says_complete():
     assert "InvoicesPage.attachmentsPanelHtml('billing_schedule', s.id)" in src
     assert "InvoicesPage.loadAttachments('billing_schedule', s.id)" in src
     assert "s.status === 'complete'" in src and ">Complete</span>" in src
+    # Complete says every milestone is invoiced, and names any PO value left
+    # on no milestone
+    assert "of the PO value is on no milestone" in src
     assert "await JobsPage.coEdit(id);" in src
+    # a locked sign-in, or a company with no Change orders tab, opens the PDF
+    opener = src[src.index("async openChangeOrder(id) {") :]
+    opener = opener[: opener.index("\n    },")]
+    assert "if (locked || !JobsPage.tabLabels().changeorders) {" in opener
+    assert "window.open(`/api/change-orders/${Number(id)}/pdf`, '_blank');" in opener
+    assert opener.index("window.open(") < opener.index("JobsPage.setTab(")
     dash = (JS / "dashboard.js").read_text(encoding="utf-8")
     assert "ready_to_invoice(d) {" in dash
     assert 'href="#/jobs/${Number(r.job_id)}?tab=billing"' in dash
     jobs = (JS / "jobs.js").read_text(encoding="utf-8")
     assert "const asked = query && query.tab;" in jobs
+    # ?tab= is used once and taken off the address
+    assert "if (asked || (q.start_date || '') !== (dates.start_date || '')" in jobs
+    assert "qs.set('tab'" not in jobs

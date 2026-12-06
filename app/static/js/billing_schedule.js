@@ -69,8 +69,15 @@ const BillingSchedulePage = {
             </table></div>`;
     },
 
-    // A change order opens on the job's Change orders tab.
+    // A change order opens on the job's Change orders tab. A read-only or
+    // accountant sign-in is never shown that tab's form, and a company out
+    // of construction mode has no such tab: there it opens as its PDF.
     async openChangeOrder(id) {
+        const locked = typeof App !== 'undefined' && App.isLocked && App.isLocked();
+        if (locked || !JobsPage.tabLabels().changeorders) {
+            window.open(`/api/change-orders/${Number(id)}/pdf`, '_blank');
+            return;
+        }
         await JobsPage.setTab('changeorders');
         await JobsPage.coEdit(id);
         const form = $('#co-form');
@@ -131,7 +138,7 @@ const BillingSchedulePage = {
             <td>${r.invoice_number ? `${escapeHtml(r.invoice_number)}${r.invoice_date ? ` <span style="color:var(--text-muted)">${escapeHtml(formatDate(r.invoice_date))}</span>` : ''}` : ''}</td>
             <td style="white-space:nowrap">${BillingSchedulePage.rowActions(r)}</td>
         </tr>`).join('');
-        return `<h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 0 0">Billing schedule${s.po_number ? ` · PO ${escapeHtml(s.po_number)}` : ''}${s.po_date ? ` · ${escapeHtml(formatDate(s.po_date))}` : ''}${s.status === 'complete' ? ' <span class="badge" id="bs-status" title="Every milestone is on an invoice">Complete</span>' : ''}</h4>
+        return `<h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 0 0">Billing schedule${s.po_number ? ` · PO ${escapeHtml(s.po_number)}` : ''}${s.po_date ? ` · ${escapeHtml(formatDate(s.po_date))}` : ''}${s.status === 'complete' ? ` <span class="badge" id="bs-status" title="Every milestone is on an invoice${s.unscheduled ? `; ${escapeHtml(BillingSchedulePage.money(s.unscheduled))} of the PO value is on no milestone` : ''}">Complete</span>` : ''}</h4>
             ${BillingSchedulePage.tilesHtml(s)}
             <div class="table-container"><table class="data-table" id="bs-milestones" style="font-size:12px">
                 <caption class="visually-hidden">Milestones</caption>
