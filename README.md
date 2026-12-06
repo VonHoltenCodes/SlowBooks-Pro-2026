@@ -55,28 +55,34 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
-**v2.33.0 release candidate 1 — a closed period that can warn, the discount
-on the printed invoice, invoices kept off online payment, and deposit slips
-with an office copy.** A pre-release for trying the next version, published
-from the `release-candidate` branch as `v2.33.0-rc.1`; SlowBooks Pro's
-update check does not offer it, and a company file it has opened may not
-open in 2.32 again, so try it on a copy or on the sample company. Settings →
-Closing Date can now warn instead of refusing a change in a closed period:
-**Warn, then let it be saved** asks "Save the change anyway?" and saves it
-when a signed-in person says yes, a closing-date password is still asked for
-when one is set, an API token or AI assistant can never confirm the warning,
-and the Closing Date Exceptions report says how each change was made
-(#1277). A printed invoice shows its discount on a row of its own: Subtotal
-before the discount lines, a **Discount** row ahead of Tax and Total, an
-early-payment discount taken on its own row above Paid, and Total as the
-larger, bold figure (#1009). An invoice paid by check or some other way can
-be kept off online payment with **No online payment (no pay link)**: it has
-no pay page, no Pay Online link in its emails and no Copy Payment Link,
-while a payment entered for it applies as usual (#1295). Pre-printed deposit
-slips can print an office copy of every figure on the same sheet, at an
-offset you set, and the slip's layout saves to a file and loads back
-(#1010). Connect to AI assistant works with Muse, Meta's assistant,
-alongside Claude and Grok.
+**v2.33.0 release candidate 1 — contacts on customers and vendors, billing
+schedules, bill job costs, a Bank Accounts overview, and lists and forms that
+work from the keyboard.** A pre-release for trying the next version,
+published from the `release-candidate` branch as `v2.33.0-rc.1`; SlowBooks
+Pro's update check does not offer it, and a company file it has opened may
+not open in 2.32 again, so try it on a copy or on the sample company. It
+carries everything in 2.32.1. A customer or vendor holds any number of
+contacts, and a customer's contacts are copied on the invoices, statements
+or reminders they receive (#1231). A job's Billing schedule tab invoices a
+customer's purchase order in milestones, one invoice a milestone, with a
+Ready to Invoice dashboard card (#1090). Billable bill and expense lines go
+on the customer's invoice in full or in part, with a markup, and the
+Unbilled Job Costs report lists what is waiting (#1206). Bank Accounts lists
+every account with its balance, last reconciliation and lines to review,
+and bank feed setup is in Settings → Connections → Bank Feeds (#1322). The
+sidebar has six sections where it had eight (#1319); a double-click or
+Enter opens a row, and a list's rows can be selected from the keyboard
+(#1317); and every form's main button reads Save and what it saves, with
+Save & New on the forms entered in runs, Ctrl+Enter (⌘Return on a Mac)
+saving any form and plain Enter no longer saving a record (#1316). Settings →
+Closing Date can warn instead of refusing a change in a closed period, and
+only a signed-in person can confirm it (#1277). A printed invoice shows its
+discount on a row of its own (#1009). An invoice paid by check or some other
+way can be kept off online payment with **No online payment (no pay link)**
+(#1295). Pre-printed deposit slips can print an office copy, and the slip's
+layout saves to a file and loads back (#1010). Connect to AI assistant works
+with Muse, Meta's assistant, alongside Claude and Grok, and a report window
+scrolls to its last row on a short screen.
 
 Patch releases and everything before 2.33 are in [CHANGELOG.md](CHANGELOG.md).
 
