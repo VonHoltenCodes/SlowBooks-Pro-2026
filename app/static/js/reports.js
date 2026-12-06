@@ -2887,7 +2887,7 @@ const ReportsPage = {
                 <p style="margin-bottom:12px; color:var(--gray-500);">${formatDate(data.start_date)} &mdash; ${formatDate(data.end_date)} · ${data.count} ${data.count === 1 ? 'override' : 'overrides'}, ${data.changes} ${data.changes === 1 ? 'change' : 'changes'}${data.closing_date ? ` · closing date now ${formatDate(data.closing_date)}` : ' · no closing date set'}${data.timezone ? ` · times in ${escapeHtml(data.timezone)}` : ''}</p>
                 <div class="table-container"><table>
                     <thead><tr><th scope="col">Change</th><th scope="col">Field</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
-                    <tbody>${events || '<tr><td colspan="4" style="text-align:center; color:var(--gray-400);">Nothing was changed inside a closed period with the password in this period</td></tr>'}</tbody>
+                    <tbody>${events || '<tr><td colspan="4" style="text-align:center; color:var(--gray-400);">Nothing was changed inside a closed period, with the password or past the warning, in this period</td></tr>'}</tbody>
                 </table></div>`;
         }, "Dates", false, { reportType: 'closing_date_exceptions', view: 'closing-date-exceptions', prefill });
     },
