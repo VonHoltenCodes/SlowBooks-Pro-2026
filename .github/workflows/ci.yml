@@ -703,7 +703,9 @@ jobs:
           # one module without playwright.
           # 489 with P&L by week (#1342): test_pl_columns_by_week.py::
           # test_the_pdf_names_the_weeks renders the PDF, WeasyPrint again.
-          MAX_SKIPS: "489"
+          # 490 with install as an app: test_install_as_app_browser.py, one
+          # module without playwright.
+          MAX_SKIPS: "490"
         run: |
           total=0
           for f in shards/*/skips.txt; do

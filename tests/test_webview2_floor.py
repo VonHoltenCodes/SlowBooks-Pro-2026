@@ -24,6 +24,13 @@ CSS_DIR = ROOT / "app" / "static" / "css"
 # Shipped as published, with browser support of its own (Chart.js 4).
 VENDORED = {"chart.umd.js"}
 
+# A use that is not a floor, because it can only run where the feature exists:
+# (file, feature). pwa.css is the installed app on an iPhone or iPad, which is
+# Safari's engine, never WebView2, and its one 100lvh sits after a plain
+# `height: 100%` that a browser without lvh keeps
+# (test_the_one_exempt_use_follows_a_plain_fallback).
+INSTALLED_APP_ONLY = {("pwa.css", "dynamic viewport units")}
+
 # (feature, pattern, the first Chromium that has it)
 JS_FEATURES = [
     ("Object.hasOwn", r"\bObject\.hasOwn\s*\(", 93),
@@ -93,6 +100,8 @@ def _uses():
     for path in sheets:
         for n, line in _css_lines(path.read_text(encoding="utf-8")):
             for name, pattern, chromium in CSS_FEATURES:
+                if (path.name, name) in INSTALLED_APP_ONLY:
+                    continue
                 if re.search(pattern, line):
                     found.append((f"{path.name}:{n}", name, chromium))
     return found
@@ -112,6 +121,31 @@ def test_the_minimum_runs_every_browser_feature_the_app_uses():
         "desktop_launcher.py and MinWebView2 in packaging/windows/SlowBooksPro.iss "
         f"to at least {needed}.0.0.0, or do without the feature."
     )
+
+
+def test_the_one_exempt_use_follows_a_plain_fallback():
+    """The exemption holds only while every use of the feature in that file
+    is a declaration a browser without it drops, with the plain one before it
+    in the same rule and the rule for the installed app alone."""
+    for name, feature in sorted(INSTALLED_APP_ONLY):
+        text = re.sub(
+            r"/\*.*?\*/", "", (CSS_DIR / name).read_text(encoding="utf-8"), flags=re.S
+        )
+        pattern = next(p for f, p, _ in CSS_FEATURES if f == feature)
+        for rule in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
+            if not re.search(pattern, rule.group(2)):
+                continue
+            assert rule.group(1).strip().startswith("html.pwa-standalone"), rule.group(
+                1
+            )
+            decls = [d.strip() for d in rule.group(2).split(";") if d.strip()]
+            for i, d in enumerate(decls):
+                if re.search(pattern, d):
+                    prop = d.split(":")[0]
+                    assert any(
+                        e.split(":")[0] == prop and not re.search(pattern, e)
+                        for e in decls[:i]
+                    ), f"{d} has no plain {prop} before it"
 
 
 def test_the_scan_reads_the_app_and_skips_only_what_is_vendored():
