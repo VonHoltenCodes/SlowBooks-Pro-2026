@@ -2,9 +2,20 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Optional
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    StringConstraints,
+)
 
-from app.schemas.common import BlankableEmail, NonBlankName, StrictModel
+from app.schemas.common import (
+    BlankableEmail,
+    NonBlankName,
+    StrictModel,
+    _blank_to_none,
+)
 
 
 def _check_credit_limit(value):
@@ -18,6 +29,107 @@ def _check_credit_limit(value):
 
 
 CreditLimit = Annotated[Optional[Decimal], AfterValidator(_check_credit_limit)]
+
+
+# ---------------------------------------------------------------------------
+# Contacts (#1231): the people at a customer or a vendor
+# ---------------------------------------------------------------------------
+
+
+def _blankable(limit: int):
+    """A short text field a form posts as "" when it is left empty: blank
+    is absent, anything else is kept trimmed, within the column's width."""
+    return Annotated[
+        Optional[
+            Annotated[str, StringConstraints(strip_whitespace=True, max_length=limit)]
+        ],
+        BeforeValidator(_blank_to_none),
+    ]
+
+
+_ContactName = _blankable(100)
+_ContactPhone = _blankable(50)
+
+
+class VendorContactCreate(StrictModel):
+    """A person at a vendor. One of first name, last name and title is
+    needed: a contact may be a desk ("Accounts Payable") and not a person."""
+
+    first_name: _ContactName = None
+    last_name: _ContactName = None
+    title: _ContactName = None
+    email: BlankableEmail = None
+    phone: _ContactPhone = None
+    mobile: _ContactPhone = None
+    notes: Optional[str] = None
+    # the one contact marked first among the others; marking one clears
+    # the mark on the rest
+    is_primary: bool = False
+
+
+class CustomerContactCreate(VendorContactCreate):
+    """A person at a customer, with which emailed documents the person is
+    copied on: invoices and estimates, statements, and payment reminders
+    and collection letters. A contact needs an email to receive any."""
+
+    receives_invoices: bool = False
+    receives_statements: bool = False
+    receives_reminders: bool = False
+
+
+class VendorContactUpdate(StrictModel):
+    first_name: _ContactName = None
+    last_name: _ContactName = None
+    title: _ContactName = None
+    email: BlankableEmail = None
+    phone: _ContactPhone = None
+    mobile: _ContactPhone = None
+    notes: Optional[str] = None
+    is_primary: Optional[bool] = None
+    # false keeps the contact, shown as inactive, and stops every email to it
+    is_active: Optional[bool] = None
+
+
+class CustomerContactUpdate(VendorContactUpdate):
+    receives_invoices: Optional[bool] = None
+    receives_statements: Optional[bool] = None
+    receives_reminders: Optional[bool] = None
+
+
+class ContactResponse(BaseModel):
+    """A contact as the contact routes and the customer and vendor
+    responses answer it. ``display_name`` is the person's name, or the
+    title of a contact with no name. The ``receives_`` flags are always
+    false on a vendor's contact."""
+
+    id: int
+    customer_id: Optional[int] = None
+    vendor_id: Optional[int] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    title: Optional[str] = None
+    display_name: str = ""
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    mobile: Optional[str] = None
+    notes: Optional[str] = None
+    is_primary: bool = False
+    receives_invoices: bool = False
+    receives_statements: bool = False
+    receives_reminders: bool = False
+    is_active: bool = True
+
+    model_config = {"from_attributes": True}
+
+
+class SendToResponse(BaseModel):
+    """Who an emailed document goes to by default: ``to`` is the
+    customer's own email, or the first contact that receives the document
+    when the customer has none (null when nobody does); ``cc`` is the
+    other contacts that receive it."""
+
+    to: Optional[str] = None
+    cc: list[str] = []
 
 
 # Field lengths below mirror the VARCHAR(n) widths on the Customer model.
@@ -165,6 +277,9 @@ class CustomerResponse(BaseModel):
     sub_count: int = 0
     billed_balance: Decimal = Decimal("0")
     rollup_balance: Optional[Decimal] = None
+    # the people at the customer (#1231), inactive ones too, the primary
+    # contact first
+    contacts: list[ContactResponse] = []
 
     model_config = {"from_attributes": True}
 
@@ -275,5 +390,8 @@ class VendorResponse(BaseModel):
     # the vendor's active bank rule, if it has one (#493)
     bank_feed_rule: bool = False
     bank_rule_id: Optional[int] = None
+    # the people at the vendor (#1231), inactive ones too, the primary
+    # contact first
+    contacts: list[ContactResponse] = []
 
     model_config = {"from_attributes": True}

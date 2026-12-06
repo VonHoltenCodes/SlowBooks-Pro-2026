@@ -2086,6 +2086,11 @@ const App = {
         else if (e.key === 'ArrowUp') { e.preventDefault(); focusFor(i > 0 ? items[i - 1] : $('#global-search'), true); }
         else if (e.key === 'Escape') { e.preventDefault(); closeSearchDropdown(); $('#global-search')?.focus(); }
     },
+    // A customer or vendor found by one of its contacts (#1231):
+    // "Harbor Supply · Contact: Avery Quill".
+    searchContactText(owner) {
+        return owner.contact ? `${owner.name} · Contact: ${owner.contact}` : owner.name;
+    },
     // A Transactions hit (#695): "Check #1042 · 09/02/2026 · City Water ·
     // August water · $125.00", and "(void)" on one that was voided.
     _searchTransactions: [],
@@ -2121,9 +2126,12 @@ const App = {
                 const doc = (num, who, amt) => [num, who, formatCurrency(amt)].filter(Boolean).join(' · ');
                 const sections = [
                     // a customer or vendor opens its own page (its documents and
-                    // payments), not the whole list
-                    { key: 'customers', label: T('Customers'), onClick: (item) => `App.navigate('#/customers/${Number(item.id)}');closeSearchDropdown();` },
-                    { key: 'vendors', label: 'Vendors', onClick: (item) => `App.navigate('#/vendors/${Number(item.id)}');closeSearchDropdown();` },
+                    // payments), not the whole list; one found by a contact
+                    // (#1231) names the contact that matched
+                    { key: 'customers', label: T('Customers'), onClick: (item) => `App.navigate('#/customers/${Number(item.id)}');closeSearchDropdown();`,
+                      text: (c) => App.searchContactText(c) },
+                    { key: 'vendors', label: 'Vendors', onClick: (item) => `App.navigate('#/vendors/${Number(item.id)}');closeSearchDropdown();`,
+                      text: (v) => App.searchContactText(v) },
                     { key: 'items', label: 'Items', onClick: (item) => `App.navigate('#/items');closeSearchDropdown();` },
                     // an account opens its register (#240): the bank register for a
                     // bank or card account, the drill-down for the rest
