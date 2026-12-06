@@ -23,6 +23,7 @@ from tests.test_browser_report_views import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.test_theme_contrast import ORIGIN, SERVED, _served_by, new_page  # noqa: E402
 
 YEAR = ("2026-01-01", "2026-09-30")
 URL = f"#/reports/profit-loss?start_date={YEAR[0]}&end_date={YEAR[1]}"
@@ -127,3 +128,49 @@ def test_switching_to_columns_leaves_the_sidebar_clear_of_the_wide_dialog(
     assert after["left"] < after["sidebar"], after  # the wide dialog reaches under it
     assert after["raised"] is False and after["reached"] is True, after
     assert clicked == {"hash": hash_before, "focus": "report-period-select"}, clicked
+
+
+# The Net Income row's bottom against the dialog's, and the dialog's scroll.
+NET_IN_VIEW = """() => { const m = document.getElementById('modal');
+    const net = [...document.querySelectorAll('#report-content tbody tr')]
+        .find(tr => tr.querySelector('th') && tr.querySelector('th').textContent.trim() === 'Net Income');
+    const g = document.getElementById('grid-scroll');
+    return { net: net.getBoundingClientRect().bottom, grid: g.getBoundingClientRect().bottom,
+        dialog: m.getBoundingClientRect().bottom, scrolled: m.scrollTop,
+        room: m.scrollHeight - m.clientHeight }; }"""
+
+
+@pytest.mark.parametrize("by", ["month", "quarter"])
+def test_a_wheel_over_the_grid_reaches_net_income_on_a_short_window(
+    browser, company, books, by
+):
+    """On a short window the report's filters, the grid's toolbar and the
+    grid are taller than the dialog, so the dialog scrolls as well as the
+    grid. A wheel over the grid scrolled it to its last row and stopped
+    there (its overscroll-behavior: contain): the dialog never moved, and
+    Net Income stayed below its edge. In a dialog the grid now passes the
+    scroll on, and the same wheel brings Net Income into view."""
+    handled = []
+    page = new_page(browser, viewport={"width": 1280, "height": 640})
+    page.route("**/*", _served_by(company, handled, SERVED))
+    try:
+        page.goto(f"{ORIGIN}/{URL}&columns={by}")
+        page.wait_for_function("window.App && document.readyState === 'complete'")
+        page.evaluate(
+            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
+        )
+        page.wait_for_selector("#report-content table.pivot-grid")
+        settle(page, handled)
+        before = page.evaluate(NET_IN_VIEW)
+        box = page.locator("#grid-scroll").bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        for _ in range(30):
+            page.mouse.wheel(0, 400)
+        page.wait_for_timeout(300)
+        after = page.evaluate(NET_IN_VIEW)
+    finally:
+        page.close()
+
+    assert before["room"] > 0, before  # the dialog has to scroll on this window
+    assert after["scrolled"] > 0, after
+    assert after["net"] <= after["dialog"], after
