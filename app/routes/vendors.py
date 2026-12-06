@@ -6,10 +6,23 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.bills import Bill, BillPayment, BillStatus
-from app.models.contacts import Vendor
-from app.schemas.contacts import VendorCreate, VendorUpdate, VendorResponse
+from app.models.contacts import Contact, Vendor
+from app.schemas.contacts import (
+    ContactResponse,
+    VendorContactCreate,
+    VendorContactUpdate,
+    VendorCreate,
+    VendorResponse,
+    VendorUpdate,
+)
 from app.routes._helpers import get_or_404, reject_null_updates
 from app.services.contact_balances import ZERO, vendor_balances
+from app.services.contacts import (
+    apply_contact,
+    contact_matches,
+    contact_or_404,
+    contacts_of,
+)
 from app.services.duplicate_detection import find_duplicates
 from app.services.form_1099 import clear_type_unless_1099
 from app.services.vendor_bank_rule import set_vendor_rule, vendor_rules
@@ -42,8 +55,10 @@ def nec_for_sub(vendor: Vendor) -> None:
 
 def _responses(db: Session, vendors: list[Vendor]) -> list[VendorResponse]:
     """The vendors with what is owed to each, summed from the open bills,
-    credits and unapplied payments (Vendor.balance is never written)."""
+    credits and unapplied payments (Vendor.balance is never written), and
+    each one's contacts (#1231), read in one query for the page."""
     balances = vendor_balances(db, [v.id for v in vendors])
+    contacts = contacts_of(db, Contact.vendor_id, [v.id for v in vendors])
     rules = vendor_rules(db, [v.id for v in vendors])
     out = []
     for v in vendors:
@@ -52,6 +67,9 @@ def _responses(db: Session, vendors: list[Vendor]) -> list[VendorResponse]:
         if v.id in rules:
             resp.bank_feed_rule = True
             resp.bank_rule_id = rules[v.id].id
+        resp.contacts = [
+            ContactResponse.model_validate(p) for p in contacts.get(v.id, ())
+        ]
         out.append(resp)
     return out
 
@@ -72,7 +90,9 @@ def list_vendors(
         q = q.filter(Vendor.is_active)
     if inactive_only:  # the list page's Inactive view (#210)
         q = q.filter(Vendor.is_active.is_(False))
-    if search:  # name, company, email or phone, as the list's box filters (#569)
+    # name, company, email or phone, as the list's box filters (#569), and
+    # the name, title or email of one of the vendor's contacts (#1231)
+    if search:
         like = f"%{search}%"
         q = q.filter(
             or_(
@@ -80,6 +100,7 @@ def list_vendors(
                 Vendor.company.ilike(like),
                 Vendor.email.ilike(like),
                 Vendor.phone.ilike(like),
+                Vendor.id.in_(contact_matches(db, Contact.vendor_id, like)),
             )
         )
     return _responses(db, q.order_by(Vendor.name).all())
@@ -162,6 +183,59 @@ def delete_vendor(vendor_id: int, db: Session = Depends(get_db)):
     vendor.is_active = False
     db.commit()
     return {"message": "Vendor deactivated"}
+
+
+@router.get("/{vendor_id}/contacts", response_model=list[ContactResponse])
+def list_vendor_contacts(vendor_id: int, db: Session = Depends(get_db)):
+    """The people at the vendor (#1231): the sales rep, the billing desk,
+    support. Active ones first, the primary contact first among them, then
+    in the order they were added; inactive contacts are listed too."""
+    vendor = get_or_404(db, Vendor, vendor_id)
+    return contacts_of(db, Contact.vendor_id, [vendor.id]).get(vendor.id, [])
+
+
+@router.post("/{vendor_id}/contacts", response_model=ContactResponse, status_code=201)
+def create_vendor_contact(
+    vendor_id: int, data: VendorContactCreate, db: Session = Depends(get_db)
+):
+    """Add a person to the vendor."""
+    vendor = get_or_404(db, Vendor, vendor_id)
+    contact = apply_contact(db, Contact(vendor_id=vendor.id), data.model_dump())
+    db.add(contact)
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
+@router.put("/{vendor_id}/contacts/{contact_id}", response_model=ContactResponse)
+def update_vendor_contact(
+    vendor_id: int,
+    contact_id: int,
+    data: VendorContactUpdate,
+    db: Session = Depends(get_db),
+):
+    """Change a contact; only the fields sent change. ``is_active`` false
+    keeps the contact, shown as inactive, and true brings it back."""
+    get_or_404(db, Vendor, vendor_id)
+    contact = contact_or_404(db, Contact.vendor_id, vendor_id, contact_id)
+    values = reject_null_updates(Contact, data.model_dump(exclude_unset=True))
+    apply_contact(db, contact, values)
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
+@router.delete("/{vendor_id}/contacts/{contact_id}")
+def deactivate_vendor_contact(
+    vendor_id: int, contact_id: int, db: Session = Depends(get_db)
+):
+    """Make a contact inactive. It is kept, for the record of who the
+    person was; nothing is deleted."""
+    get_or_404(db, Vendor, vendor_id)
+    contact = contact_or_404(db, Contact.vendor_id, vendor_id, contact_id)
+    apply_contact(db, contact, {"is_active": False})
+    db.commit()
+    return {"message": "Contact made inactive"}
 
 
 @router.get("/{vendor_id}/bank-entries")

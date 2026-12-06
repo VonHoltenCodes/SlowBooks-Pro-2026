@@ -52,7 +52,7 @@ from jinja2 import StrictUndefined, TemplateError, UndefinedError
 from jinja2.sandbox import SandboxedEnvironment
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, object_session
 
 from app.models.collections import (
     CustomerStatement,
@@ -65,6 +65,7 @@ from app.models.email_log import EmailLog
 from app.models.invoices import Invoice, InvoiceStatus
 from app.models.payments import Payment
 from app.models.settings import Settings
+from app.services.contacts import send_addresses, send_to
 from app.services.donor_documents import document_label, invoice_doc_kind
 from app.services.email_service import send_email
 from app.services.local_templates import LocalTemplateError
@@ -438,9 +439,29 @@ def _block_reason(customer) -> str | None:
         return "customer is inactive"
     if not customer.invoice_reminders_enabled:
         return "reminders are turned off for this customer"
-    if not (customer.email or "").strip():
+    if not _reminder_to(customer):
         return "no email address on file"
     return None
+
+
+def _reminder_to(customer) -> str:
+    """Where a reminder to this customer is addressed: its own email, or,
+    with none, its first contact that receives reminders (#1231)."""
+    return send_to(object_session(customer), customer, "reminder")
+
+
+def _reminder_mail(people) -> tuple[str, list[str]]:
+    """(To, CC) of one reminder written to these customers: the first
+    one's address, then each of the others' and every contact of theirs
+    that receives reminders (#1231), each address once."""
+    addresses, seen = [], set()
+    for person in people:
+        to, copies = send_addresses(object_session(person), person, "reminder")
+        for address in [to, *copies]:
+            if address and address.lower() not in seen:
+                seen.add(address.lower())
+                addresses.append(address)
+    return (addresses[0] if addresses else ""), addresses[1:]
 
 
 def recipients_for(customer, settings: dict):
@@ -464,7 +485,7 @@ def recipients_for(customer, settings: dict):
 
 
 def _emails(people) -> str:
-    return ", ".join(p.email.strip() for p in people)
+    return ", ".join(_reminder_to(p) for p in people)
 
 
 def plan_reminders(db: Session, today: date, invoice_ids=None, settings=None):
@@ -698,10 +719,11 @@ def _send_one(db, plan, settings, words, home, trigger, admin=False):
         ctx = _context(inv, to, days, settings, words, home)
         subject, body = render_reminder(rule, ctx, days)
         pdf = generate_invoice_pdf(inv, settings)
+        to_email, copies = _reminder_mail(to)
         ok = send_email(
             db=db,
-            to_email=to[0].email.strip(),
-            cc=[p.email.strip() for p in to[1:]] or None,
+            to_email=to_email,
+            cc=copies or None,
             subject=subject,
             html_body=_html_body(body),
             attachment_bytes=pdf,
@@ -1049,7 +1071,8 @@ def statement_candidates(db: Session, today: date) -> list[dict]:
         balance = float(owed.get(c.id, 0))
         if balance == 0 and c.id not in recent:
             continue
-        email = (c.email or "").strip()
+        # its own email, or its first contact that receives statements
+        email = send_to(db, c, "statement")
         row = month.get(c.id)
         sent_on = _local_date(row.sent_at) if row and row.status == "sent" else None
         if not email:
@@ -1186,6 +1209,8 @@ def run_statements(db: Session, force: bool = False, admin: bool = False) -> dic
             ok = send_email(
                 db=db,
                 to_email=c["email"],
+                # the contacts that receive statements (#1231)
+                cc=send_addresses(db, customer, "statement")[1] or None,
                 subject=f"Account Statement — {company_name or 'Our Company'}",
                 html_body=(
                     f"<p>Dear {html.escape(customer.name)},</p>"
