@@ -250,6 +250,16 @@ const DashboardPage = {
                 <div style="font-size:9px;color:var(--gray-500);margin-top:2px">${m.month}</div></div>`).join('')}</div>${d.note ? `
                 <div class="dash-card__note" style="font-size:11px;color:var(--gray-500);margin-top:4px">${escapeHtml(d.note)}</div>` : ''}`;
         },
+        // one bar per Sunday-Saturday week of this month, drawn as
+        // monthly_revenue draws its months
+        weekly_revenue(d) {
+            const max = Math.max(...d.weeks.map(w => w.amount), 1);
+            return `<div style="display:flex;align-items:flex-end;gap:4px;height:132px">${d.weeks.map(w => `<div style="flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:flex-end" title="${w.label}${w.current ? ' (week to date)' : ''}: ${formatCurrency(w.amount)}">
+                <div style="font-size:9px;color:var(--gray-500);line-height:12px">${w.amount ? compactMoney(w.amount) : ''}</div>
+                <div style="width:80%;margin:0 auto;background:var(--qb-blue);height:${Math.max(2, w.amount / max * 80)}%;border-radius:2px 2px 0 0"></div>
+                <div style="font-size:9px;color:var(--gray-500);margin-top:2px">${w.label}</div></div>`).join('')}</div>
+                <div class="dash-card__note" style="font-size:11px;color:var(--gray-500);margin-top:4px">${escapeHtml(d.month_name)} ${d.year}, Sunday–Saturday weeks; the current week is to date</div>`;
+        },
         recent_invoices(d) {
             if (!d.items.length) return '<div style="color:var(--gray-500);font-size:12px">No invoices yet.</div>';
             return `<table class="data-table" style="font-size:12px"><thead><tr><th scope="col">#</th><th scope="col">${T('Customer')}</th><th scope="col">Date</th><th scope="col">Status</th><th scope="col" class="amount">Total</th></tr></thead>

@@ -37,6 +37,8 @@ Release candidate 1 (`v2.33.0-rc.1`) is a pre-release for trying the next versio
 
 **Profit & Loss by week (#1341, PR #1342).** The P&L's Columns choice has **Week (Sunday–Saturday)** beside Month and Quarter (`columns=week`): a column per week, the first and last clipped to the dates asked and each named by its own dates ("Mar 29–Apr 4, 2026"; a week across New Year names both years, "Dec 28, 2025–Jan 3, 2026"), with the Total column, drill-down, saved reports, the PDF and the CSV as for months.
 
+**Weekly Revenue on the dashboard.** A new card beside Monthly Revenue shows this month's income by Sunday-to-Saturday week, the first and last weeks clipped to the month and the current week to date. It reads income exactly as Monthly Revenue does, so a month's weeks add up to its month. It is in the default layouts; a saved layout finds it under Customize. `GET /api/dashboard/weekly-revenue?month=YYYY-MM` gives any month's weeks.
+
 ### Unreleased
 
 **A report window scrolls to its last row.** Profit & Loss by month or by quarter, P&L by Class and P&L by Job show a grid in the report window, under the report's filters. On a short screen (a laptop, a tablet, a phone) the filters and the grid are taller than the window, so the window scrolls as well as the grid. A mouse wheel or a swipe over the grid scrolled the grid to its end and stopped there: the window never moved, and Net Income, the last row, stayed below its bottom edge. In a report window the grid now hands the scroll on to the window at its last row, so the same wheel or swipe brings Net Income into view. Sideways the grid keeps its scroll, as before.
