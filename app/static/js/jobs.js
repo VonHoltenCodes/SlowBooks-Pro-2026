@@ -363,8 +363,15 @@ const JobsPage = {
         const billedPct = contract ? (t.act_revenue / contract * 100) : null;
         const margin = t.act_revenue ? ((t.act_revenue - t.actual) / t.act_revenue * 100) : null;
         // a nonprofit's grant: the award less what has been spent, in place
-        // of a margin (a restricted grant nets to zero; it has no profit)
-        const remaining = contract !== null ? contract - (Number(t.actual) || 0) : null;
+        // of a margin (a restricted grant nets to zero; it has no profit).
+        // It is the whole award's: with a Period chosen, the cost is the
+        // grant's to date, read without the period, not the period's.
+        let spent = Number(t.actual) || 0;
+        if (Terms.isNonprofit() && contract !== null && JobsPage._periodQs()) {
+            const whole = await API.get(`/jobs/${job.id}/cost-tree`).catch(() => null);
+            spent = whole && whole.totals ? Number(whole.totals.actual) || 0 : null;
+        }
+        const remaining = contract !== null && spent !== null ? contract - spent : null;
         const uncommittedRow = construction && t.uncommitted_budget ? `<tr title="Budget no cost or commitment has taken up yet, code by code: trades not yet bought">
             <td><em>Budget not yet committed</em></td><td></td><td></td><td></td>
             <td class="amount">${JobsPage.money(t.uncommitted_budget)}</td>
@@ -398,7 +405,7 @@ const JobsPage = {
                 ${construction ? stat('Budget not yet committed', JobsPage.money(t.uncommitted_budget), null, 'Budget, code by code, that no cost or commitment has taken up: trades not yet bought. Counted in Projected.') : ''}
                 ${stat('Variance', JobsPage.money(t.variance), t.revised ? (t.variance < 0 ? 'var(--text-danger)' : 'var(--text-success)') : null, 'Budget − projected')}
                 ${stat(construction ? 'Revenue billed (gross of retainage)' : 'Revenue', JobsPage.money(t.act_revenue), null, construction ? 'Posted revenue: everything billed, including the retainage the owner holds back' : '')}
-                ${Terms.isNonprofit() ? stat('Award remaining', remaining !== null ? formatCurrency(remaining) : '—', remaining !== null && remaining < 0 ? 'var(--text-danger)' : null, 'Award amount less actual cost') : stat(construction ? 'Billed margin' : 'Margin', JobsPage.pct(margin), margin !== null && margin < 0 ? 'var(--text-danger)' : null, construction ? '(revenue billed − cost) / revenue billed: not the job margin, which is on the WIP schedule' : '(revenue − cost) / revenue')}
+                ${Terms.isNonprofit() ? stat('Award remaining', remaining !== null ? formatCurrency(remaining) : '—', remaining !== null && remaining < 0 ? 'var(--text-danger)' : null, 'Award amount less actual cost to date, whatever the period') : stat(construction ? 'Billed margin' : 'Margin', JobsPage.pct(margin), margin !== null && margin < 0 ? 'var(--text-danger)' : null, construction ? '(revenue billed − cost) / revenue billed: not the job margin, which is on the WIP schedule' : '(revenue − cost) / revenue')}
                 ${stat(Terms.isNonprofit() ? 'Billed vs award' : 'Billed vs contract', JobsPage.pct(billedPct))}
                 ${construction ? stat('Committed total', JobsPage.money(t.committed_total), null, 'Every subcontract and PO issued on this job (not period-scoped)') : ''}
                 ${construction ? stat('Billed to date (subs)', JobsPage.money(t.billed_to_date), null, 'Billed against commitments so far — the sub/supplier side, not the owner billing on the Contract tab') : ''}

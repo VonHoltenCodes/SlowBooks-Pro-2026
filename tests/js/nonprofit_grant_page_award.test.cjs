@@ -152,9 +152,15 @@ test('the invoice form and view label the PO field "PO / Award #" on a nonprofit
 });
 
 // The Overview's tiles, label -> {value, title}, for a job of `contract`.
-async function overview(mode, contract, totals = {}) {
-    const { context } = pageContext(mode, { '/reports/retainage?as_of=2026-12-06&job_id=1': { jobs: [] } });
+async function overview(mode, contract, totals = {}, period = null, wholeTotals = null) {
+    const api = { '/reports/retainage?as_of=2026-12-06&job_id=1': { jobs: [] } };
+    const asked = [];
+    if (wholeTotals) api['/jobs/1/cost-tree'] = { totals: wholeTotals, types: [] };
+    const { context } = pageContext(mode, api);
+    const get = context.API.get;
+    context.API.get = async (url) => { asked.push(url); return get(url); };
     const J = context.JobsPage;
+    if (period) J._period = period;
     J._job = { id: 1, customer_id: 7, contract_amount: contract };
     J._tree = { totals: { revised: 0, committed: 0, actual: 600, projected: 600, variance: 0, act_revenue: 500, ...totals }, types: [] };
     const html = await J.overviewHtml();
@@ -162,6 +168,7 @@ async function overview(mode, contract, totals = {}) {
     for (const m of html.matchAll(/<div style="min-width:130px;" title="([^"]*)">\s*<div[^>]*>([^<]*)<\/div>\s*<div style="font-size:18px;font-weight:700;([^"]*)">([^<]*)<\/div>/g)) {
         tiles[m[2]] = { title: m[1], value: m[4], color: m[3] };
     }
+    Object.defineProperty(tiles, 'asked', { value: asked });
     return tiles;
 }
 
@@ -169,7 +176,7 @@ test('nonprofit Overview: Award, Billed vs award and Award remaining in place of
     const t = await overview('nonprofit', '1000');
     assert.equal(t['Award'].value, '$1,000.00');
     assert.equal(t['Billed vs award'].value, '50.0%');
-    assert.deepEqual(t['Award remaining'], { title: 'Award amount less actual cost', value: '$400.00', color: '' });
+    assert.deepEqual(t['Award remaining'], { title: 'Award amount less actual cost to date, whatever the period', value: '$400.00', color: '' });
     for (const gone of ['Contract', 'Margin', 'Billed vs contract', 'Billed margin']) assert.ok(!(gone in t), gone);
 
     // spent past the award: the remainder is negative and shown in red
@@ -181,6 +188,20 @@ test('nonprofit Overview: Award, Billed vs award and Award remaining in place of
     const none = await overview('nonprofit', null);
     assert.equal(none['Award'].value, '—');
     assert.equal(none['Award remaining'].value, '—');
+});
+
+test('nonprofit Award remaining is the whole award\'s, whatever the period', async () => {
+    // the period's cost is 600; the grant has spent 900 to date
+    const t = await overview('nonprofit', '1000', {}, { start: '2026-07-01', end: '' }, { actual: 900 });
+    assert.equal(t['Award remaining'].value, '$100.00');
+    assert.ok(t.asked.includes('/jobs/1/cost-tree'));
+    // no period: the tree already holds the grant to date, asked for nothing more
+    const all = await overview('nonprofit', '1000');
+    assert.equal(all['Award remaining'].value, '$400.00');
+    assert.ok(!all.asked.includes('/jobs/1/cost-tree'));
+    // a business with a period reads no whole-job tree
+    const b = await overview('business', '1000', {}, { start: '2026-07-01', end: '' }, { actual: 900 });
+    assert.ok(!b.asked.includes('/jobs/1/cost-tree'));
 });
 
 test('business and construction Overview keep Contract and their Margin', async () => {
