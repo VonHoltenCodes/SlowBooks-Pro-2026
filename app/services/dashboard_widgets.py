@@ -729,6 +729,14 @@ def books_check(db: Session) -> dict:
     }
 
 
+def ready_to_invoice(db: Session) -> dict:
+    """Billing schedule milestones ready to invoice and not yet invoiced, on
+    every job (#1090), the longest waiting first."""
+    from app.services.billing_schedules import ready_to_invoice as ready
+
+    return ready(db)
+
+
 # ── registry ─────────────────────────────────────────────────────────────
 
 # id → (title, size, description, builder). Size is a layout hint the page
@@ -855,6 +863,13 @@ WIDGETS: dict[str, tuple[str, str, str, Callable[[Session], dict]]] = {
         "stat",
         "What open subcontracts and purchase orders still have to bill",
         committed_unbilled,
+    ),
+    "ready_to_invoice": (
+        "Ready to Invoice",
+        "half",
+        "Billing schedule milestones ready to invoice on every job, with the "
+        "day each became ready",
+        ready_to_invoice,
     ),
     "books_check": (
         "Books Check",

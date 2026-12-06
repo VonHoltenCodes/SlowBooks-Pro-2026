@@ -111,7 +111,9 @@ MARKED = {
         r'data-write onclick="App\.setAccountActive\(\$\{a\.id\}, true\)">Reactivate',
         r'data-write onclick="App\.deleteAccount\(\$\{a\.id\}\)">Delete',
         r'<div class="settings-section" data-write>\s*<div class="settings-h-row"><h3>Import</h3>',
-        r"data-write>Save & Next \(Ctrl\+Enter\)",
+        # the key named in the label follows the computer (Ctrl+Enter, or
+        # Cmd+Enter on a Mac), so the mark is pinned on the label's template
+        r"data-write>Save & Next \(\$\{saveKey\}\)",
     ],
     "settings.js": [
         r'id="settings-savebar" data-write',

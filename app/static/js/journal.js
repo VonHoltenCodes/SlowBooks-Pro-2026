@@ -487,7 +487,7 @@ const JournalPage = {
                     </div>
                     <div class="form-actions" style="margin:0;">
                         <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                        <button type="submit" class="btn btn-primary" id="je-submit">Create Entry</button>
+                        <button type="submit" class="btn btn-primary" id="je-submit">Save Journal Entry</button>
                     </div>
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
@@ -506,8 +506,6 @@ const JournalPage = {
         form.description.value = entry.description || '';
         if (form.is_adjusting) form.is_adjusting.checked = !!entry.is_adjusting;
         if (form.basis) form.basis.value = entry.basis || 'both';
-        const submit = $('#je-submit');
-        if (submit) submit.textContent = 'Save';
         const body = $('#je-lines');
         if (body) body.innerHTML = '';
         JournalPage._lineCount = 0;

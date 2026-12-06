@@ -184,11 +184,16 @@ def test_a_business_sees_all_reports_in_sections_alphabetical_within_each(
         # the tax reports under Payroll and tax (#941)
         assert set(by["payroll"]) == {"1099-summary", "sales-tax"}
         assert "ap-aging" not in by["vendors"] or True
-        assert set(by["jobs"]) == {"job-budget-vs-actual", "job-profitability"}
+        assert set(by["jobs"]) == {
+            "job-budget-vs-actual",
+            "job-profitability",
+            "unbilled-job-costs",
+        }
         _tab_walk(page, got)
         # a star moved to the top leaves its section; one emptied leaves no
         # heading behind
-        for view in ("job-budget-vs-actual", "job-profitability"):
+        job_views = ("job-budget-vs-actual", "job-profitability", "unbilled-job-costs")
+        for view in job_views:
             page.click(f'#all-reports .card-pin[data-pin="{view}"]')
             page.wait_for_function(
                 "(v) => !!document.querySelector(`#starred-reports a[data-row-key='report:${v}']`)",
@@ -196,8 +201,8 @@ def test_a_business_sees_all_reports_in_sections_alphabetical_within_each(
             )
         got = page.evaluate(LAYOUT)
         assert "jobs" not in [s["key"] for s in got["sections"]]
-        assert got["starred"][-2:] == ["job-budget-vs-actual", "job-profitability"]
-        for view in ("job-budget-vs-actual", "job-profitability"):
+        assert got["starred"][-3:] == list(job_views)
+        for view in job_views:
             page.click(f'#starred-reports .card-pin[data-pin="{view}"]')
             page.wait_for_function(
                 "(v) => !!document.querySelector(`#all-reports a[data-row-key='report:${v}']`)",
@@ -269,9 +274,10 @@ def test_a_construction_company_has_a_jobs_section_with_its_job_reports(
             "job-cost-by-vendor",
             "retainage",
             "compliance",
+            "unbilled-job-costs",
             "wip-schedule",
         }
-        assert len(got["cards"]) == 41
+        assert len(got["cards"]) == 42
         _tab_walk(page, got)
     finally:
         page.close()

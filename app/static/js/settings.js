@@ -382,7 +382,9 @@ const SettingsPage = {
                 typeof FastRack !== 'undefined' ? { name: 'Fast Rack', id: 'fr-hint', text: FastRack.hintText() } : null,
             ]) + '</div>'
             + box('pref-enter-moves', 'enter_moves', 'Enter key moves between fields',
-                'Enter goes to the next field; Enter in the last field (or Save) saves. Off: Enter saves the form, and posts the register&rsquo;s new entry.')
+                'Enter goes to the next field, and from a form&rsquo;s last field to its Save button, where Enter presses it; a notes box keeps Enter for a new line, so from a notes box Tab goes on to Save. '
+                + 'On or off, Enter in a field never saves a record: ' + escapeHtml(typeof SaveKeys === 'undefined' ? 'Ctrl+Enter' : SaveKeys.shown().text) + ' does, from any field, or the Save button. '
+                + 'In the register&rsquo;s new entry row, Enter posts the entry: from any box when this is off, from the last amount when it is on.')
             + box('pref-auto-decimal', 'auto_decimal', 'Automatically place the decimal point',
                 'Type 12345 in an amount for $123.45. A decimal point you type yourself is kept.')
             + box('pref-report-refresh', null, 'Refresh reports automatically',
@@ -502,6 +504,14 @@ const SettingsPage = {
         // The clearing-account pickers (#583) list the chart; a failed load
         // leaves them empty rather than breaking the whole settings page.
         const accounts = await API.get('/accounts').catch(() => []);
+        // the Bill job costs item pickers (#1206); a failed load, or an
+        // answer that is not a list, leaves them empty rather than breaking
+        // the page
+        const loadedItems = await API.get('/items?active_only=true').catch(() => []);
+        const jobCostItems = (Array.isArray(loadedItems) ? loadedItems : [])
+            .filter(i => !i.is_discount && !i.track_inventory);
+        const jobCostItemOptions = (picked) => '<option value="">None (the panel asks)</option>'
+            + jobCostItems.map(i => `<option value="${i.id}" ${String(i.id) === String(picked || '') ? 'selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
         // the payroll posting pickers (#620); a failed load says so in place
         const payrollAccounts = await API.get('/settings/payroll-accounts').catch(() => null);
         // what the books hold; the closing date's state line describes this
@@ -1110,6 +1120,25 @@ const SettingsPage = {
                             <input name="late_fee_rate" type="number" min="0" max="100" step="0.01" value="${escapeHtml(s.late_fee_rate || '1.5')}"></div>
                         <div class="form-group"><label>Grace Days</label>
                             <input name="late_fee_grace_days" type="number" min="0" step="1" value="${escapeHtml(s.late_fee_grace_days || '15')}"></div>
+                    </div>
+                </div>
+
+                <div class="settings-section" data-group="sales" id="settings-bill-job-costs" role="group" aria-labelledby="settings-h-bill-job-costs">
+                    <div class="settings-h-row"><h3 id="settings-h-bill-job-costs">${Terms.text('Bill job costs')}</h3>${hintList(Terms.text('Bill job costs'), [
+                        { id: 'settings-bill-job-costs-help', text: Terms.text("A bill line or an expense line marked Billable on a job can be put on that customer's invoice with Add job costs. These are what the Job costs to bill panel starts with; each can be changed there.") },
+                        { name: Terms.text('Item for billed job costs'), id: 'job-cost-item-help', text: "The item a billed cost goes on when its bill line has no item of its own. The item's account is where the amount billed is posted." },
+                        { name: 'Item for markup', id: 'job-cost-markup-item-help', text: 'Used only when markup is shown on its own line.' },
+                        { name: 'Default markup (%)', id: 'job-cost-markup-help', text: 'Added to each cost billed: 10 bills a 100.00 cost at 110.00. Empty is no markup.' },
+                    ])}</div>
+                    <!-- data-admin on each picker: its type-ahead box takes the
+                         mark (combobox.js _takeName), so a bookkeeper sees it locked -->
+                    <div class="form-grid">
+                        <div class="form-group"><label for="job-cost-item">${Terms.text('Item for billed job costs')}</label>
+                            <select id="job-cost-item" name="job_cost_item_id" aria-describedby="job-cost-item-help" data-admin>${jobCostItemOptions(s.job_cost_item_id)}</select></div>
+                        <div class="form-group"><label for="job-cost-markup-item">Item for markup</label>
+                            <select id="job-cost-markup-item" name="job_cost_markup_item_id" aria-describedby="job-cost-markup-item-help" data-admin>${jobCostItemOptions(s.job_cost_markup_item_id)}</select></div>
+                        <div class="form-group"><label for="job-cost-markup">Default markup (%)</label>
+                            <input id="job-cost-markup" name="job_cost_markup_pct" aria-describedby="job-cost-markup-help" type="number" step="0.0001" min="0" max="999.9999" value="${escapeHtml(s.job_cost_markup_pct || '')}"></div>
                     </div>
                 </div>
 
@@ -5802,7 +5831,7 @@ SettingsPage.editFund = function (id) {
             </div>
             <div class="form-actions">
                 <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                <button type="submit" class="btn btn-primary">Save</button>
+                <button type="submit" class="btn btn-primary">Save Fund</button>
             </div>
         </form>`);
 };

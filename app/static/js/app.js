@@ -237,6 +237,13 @@ const App = {
         App.addressShown();
         App.screenShown(null);  // the dialog's own screen, with its title (#336)
     },
+    // A dialog is open over the page, whatever it holds; or `el` is in a
+    // prompt drawn over everything (the closing-date password)
+    dialogOpen(el) {
+        const overlay = $('#modal-overlay');
+        if (overlay && !overlay.classList.contains('hidden')) return true;
+        return !!(el && el.closest && el.closest('[aria-modal="true"]'));
+    },
     editingDialog() {
         const overlay = $('#modal-overlay'), m = $('#modal');
         if (!overlay || !m || overlay.classList.contains('hidden')) return false;
@@ -994,12 +1001,12 @@ const App = {
     _passwordChangeHtml() {
         return `<div class="page-header"><h2>Set your password</h2></div>
             <p style="max-width:520px; margin-bottom:12px;">The password you signed in with was for one use. Choose your own to continue; nothing else opens until you do.</p>
-            <form onsubmit="App.savePassword(event)" style="max-width:420px;" data-readonly-ok>
+            <form onsubmit="App.savePassword(event)" style="max-width:420px;" data-readonly-ok data-enter-submits>
                 <div class="form-group"><label>New password <span style="font-weight:normal; color:var(--gray-500);">(at least 8 characters)</span></label>
                     <input name="new_password" type="password" required minlength="8" autocomplete="new-password" autofocus></div>
                 <div class="form-group"><label>Again</label>
                     <input name="again" type="password" required minlength="8" autocomplete="new-password"></div>
-                <div class="form-actions"><button type="submit" class="btn btn-primary">Save password</button></div>
+                <div class="form-actions"><button type="submit" class="btn btn-primary">Save Password</button></div>
             </form>`;
     },
 
@@ -1166,6 +1173,7 @@ const App = {
         'InvoicesPage.emailInvoice', 'InvoicesPage.copyPaymentLink', 'InvoicesPage.checkPaymentStatus',
         'EstimatesPage.convert', 'EstimatesPage.accept', 'EstimatesPage.markLost', 'EstimatesPage.void', 'EstimatesPage.confirmVoid', 'EstimatesPage.emailEstimate',
         'FieldTickets.del', 'FieldTickets.voidTicket', 'FieldTickets.deleteAttachment', 'FieldTickets.upload',
+        'BillingSchedulePage.edit', 'BillingSchedulePage.remove', 'BillingSchedulePage.complete', 'BillingSchedulePage.reopen', 'BillingSchedulePage.invoice',
         'SalesReceiptsPage.void', 'CreditMemosPage.void', 'CreditMemosPage.showApply',
         'CreditMemosPage.doApply', 'PaymentsPage.void', 'PaymentsPage.doVoid', 'PaymentsPage.showApplyCredit', 'DepositsPage.voidDeposit',
         'DepositsPage.makeDeposit', 'DepositsPage.editDeposit', 'DepositsPage.saveEdit', 'DepositsPage.addOtherLine', 'DepositsPage.removeOtherLine', 'JournalPage.editEntry',
@@ -1753,7 +1761,7 @@ const App = {
                 <div id="account-form-error" role="alert" style="color:var(--danger); font-size:12px; margin-top:8px;"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'} Account</button>
+                    <button type="submit" class="btn btn-primary">Save Account</button>
                 </div>
             </form>`);
     },
@@ -2399,6 +2407,8 @@ const App = {
         // files attached before the save (#881): this page's form holds
         // them, and leaving the page discards what is left (the route's mount)
         PendingFiles.reset();
+        // the save key as this system spells it (⌘Return on a Mac, #1316)
+        const saveKey = (typeof SaveKeys === 'undefined' ? 'Ctrl+Enter' : SaveKeys.shown().text);
         const custOpts = customers.map(c => `<option value="${c.id}">${escapeHtml(customerLabel(c))}</option>`).join('');
         // "+ New Customer", as on the New Invoice form (#484): the customer
         // is added in place and picked, and nothing else typed is lost. A
@@ -2410,7 +2420,7 @@ const App = {
                 <h2>Quick Entry Mode</h2>
                 <div style="font-size:10px; color:var(--text-muted);">
                     Batch invoice entry — for entering paper invoices quickly
-                    ${hint('Enter invoice details and press <strong>Save &amp; Next</strong> (or Ctrl+Enter) to save and immediately start a new invoice.', 'Quick Entry Mode')}
+                    ${hint(`Enter invoice details and press <strong>Save &amp; Next</strong> (or ${saveKey}) to save and immediately start a new invoice.`, 'Quick Entry Mode')}
                 </div>
             </div>
             <form id="qe-form" onsubmit="App.saveQuickEntry(event)">
@@ -2452,7 +2462,7 @@ const App = {
                         <div id="qe-total" style="font-size:16px; font-weight:700; color:var(--qb-navy);">Total: $0.00</div>
                     </div>
                     <div class="form-actions" style="margin:0;">
-                        <button type="submit" class="btn btn-primary" data-write>Save & Next (Ctrl+Enter)</button>
+                        <button type="submit" class="btn btn-primary" data-write>Save & Next (${saveKey})</button>
                     </div>
                 </div>
             </form>
@@ -3302,13 +3312,17 @@ const App = {
             // behind and no form is open over the page (the Mac app's
             // window has no Back of its own, NEW-30)
             if (App.isBackKey(e) && App.backAllowed()) { e.preventDefault(); App.goBack(); return; }
-            // Ctrl+Enter: submit a quick entry form (invoices, or bills #487)
-            if (e.ctrlKey && e.key === 'Enter') {
+            // Ctrl+Enter (⌘Return on a Mac, #1316): submit a quick entry
+            // form (invoices, or bills #487). Every other form's Ctrl+Enter
+            // is utils.js SaveKeys (#1316): with a dialog open over the page
+            // (a form, the closing-date prompt) the key is that dialog's, and
+            // the rows under it are not sent along with it.
+            if (SaveKeys.isSaveKey(e) && !App.dialogOpen(e.target)) {
                 const qeForm = $('#qe-form') || $('#bqe-form');
                 if (qeForm) { qeForm.requestSubmit(); e.preventDefault(); }
             }
-            // Ctrl+S: save current modal form (Feature 13)
-            if (e.ctrlKey && e.key === 's') {
+            // Ctrl+S (⌘S on a Mac, #1316): save current modal form (Feature 13)
+            if (SaveKeys.isSaveS(e)) {
                 const modalForm = document.querySelector('#modal-body form');
                 if (modalForm) { modalForm.requestSubmit(); e.preventDefault(); }
             }

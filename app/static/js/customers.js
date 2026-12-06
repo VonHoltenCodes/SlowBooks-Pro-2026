@@ -536,7 +536,8 @@ const CustomersPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'} ${T('Customer')}</button>
+                    <button type="submit" class="btn btn-primary">Save ${T('Customer')}</button>
+                    ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(T('customer'))}
                 </div>
             </form>`);
     },
@@ -552,6 +553,9 @@ const CustomersPage = {
 
     async save(e, id, force, withSubs) {
         e.preventDefault();
+        // Save & New (#1316): a new customer only; kept across the
+        // duplicate question (_forceCreate sends the form again)
+        const andNew = !id && typeof SaveAndNew !== 'undefined' && (SaveAndNew.asked(e) || e.andNew === true);
         const form = new FormData(e.target);
         const data = Object.fromEntries(form.entries());
         if (data.credit_limit) data.credit_limit = parseFloat(data.credit_limit);
@@ -587,12 +591,14 @@ const CustomersPage = {
                 await API.post('/customers', data, force ? { query: { force: true } } : undefined);
                 toast(`${T('Customer')} created`);
             }
-            App.refresh();
+            if (andNew) await SaveAndNew.next(() => CustomersPage.showForm());
+            else App.refresh();
         } catch (err) {
             // Phase 11: backend returns 409 with {duplicates:[...]} when a
             // similarly-named active customer already exists.
             if (err.status === 409 && err.detail && err.detail.duplicates) {
                 CustomersPage._confirmDuplicate(e.target, id, data, err.detail.duplicates);
+                CustomersPage._pendingNew = andNew;
                 return;
             }
             // Making a parent inactive asks about its active sub-customers
@@ -631,10 +637,11 @@ const CustomersPage = {
     async _forceCreate(id) {
         const formEl = CustomersPage._pendingForm;
         if (!formEl) { closeModal(); return; }
-        const fakeEvt = { preventDefault: () => {}, target: formEl };
+        const fakeEvt = { preventDefault: () => {}, target: formEl, andNew: CustomersPage._pendingNew === true };
         closeModal();
         await CustomersPage.save(fakeEvt, id, true);
         CustomersPage._pendingForm = null;
+        CustomersPage._pendingNew = false;
     },
 };
 

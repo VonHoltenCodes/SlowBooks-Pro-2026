@@ -1,6 +1,6 @@
 // Receive Payments' Save & New (#1006): the payment is posted as Record
-// Payment posts it, then a blank Record Payment opens with the date kept;
-// Ctrl+Enter presses Save & New, and does nothing where it is hidden.
+// Payment posts it, then a blank Record Payment opens with the date kept.
+// Ctrl+Enter pressed Save & New until #1316; it is Save Payment's now.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -102,28 +102,9 @@ test('a failed save keeps the form: no new form opens', async () => {
     assert.ok(!ctx.calls.includes('showForm'));
 });
 
-function key(over) {
-    const ev = { ctrlKey: true, key: 'Enter', altKey: false, metaKey: false, shiftKey: false, prevented: false, stopped: false, ...over };
-    ev.preventDefault = () => { ev.prevented = true; };
-    ev.stopPropagation = () => { ev.stopped = true; };
-    return ev;
-}
-
-test('Ctrl+Enter presses Save & New; a hidden one (read-only) is not pressed', () => {
+test('Ctrl+Enter is not Save & New\'s since #1316: the page has no key handler of its own', () => {
+    // the one document handler (utils.js SaveKeys) presses Save Payment, as on
+    // every other form; Save & New is a button with no key
     const ctx = page();
-    const more = { disabled: false, classList: { contains: () => false } };
-    const pressed = [];
-    const f = { querySelector: () => more, requestSubmit: b => pressed.push(b) };
-    const ev = key({ currentTarget: f });
-    ctx.page._keys(ev);
-    assert.deepEqual(pressed, [more]);
-    assert.ok(ev.prevented && ev.stopped);
-
-    more.classList = { contains: c => c === 'hidden' };
-    ctx.page._keys(key({ currentTarget: f }));
-    assert.equal(pressed.length, 1);
-
-    ctx.page._keys(key({ currentTarget: f, ctrlKey: false }));
-    ctx.page._keys(key({ currentTarget: { querySelector: () => null, requestSubmit: b => pressed.push(b) } }));
-    assert.equal(pressed.length, 1);
+    assert.equal(ctx.page._keys, undefined);
 });

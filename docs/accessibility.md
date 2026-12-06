@@ -205,8 +205,10 @@ Tab.*
 | Enter, on a selected list row (v2.33.0) | Open the row, as its View or Edit button does |
 | ↑ / ↓, on a selected list row (v2.33.0) | Select the row above / below |
 | Home / End, on a selected list row (v2.33.0) | Select the list's first / last row |
-| Ctrl+S | Save the open form |
-| Ctrl+Enter | Submit Quick Entry |
+| Ctrl+S (⌘S on a Mac) | Save the open form |
+| Ctrl+Enter (⌘Return on a Mac) | Save the form you are in, from any field, through its main button (v2.33.0, #1316), on Record Payment and Enter Credit Card Charge too (it was their Save & New until v2.33.0). In a type-ahead picker with its list open it takes the highlighted name first; words that match no name save nothing |
+| Ctrl+Enter (⌘Return on a Mac), on a Quick Entry screen | Save & Next |
+| Enter, in a form field | Never saves a record: on a form whose main button reads Save and its thing it stays in the field, or moves to the next one with *Enter key moves between fields* on, and from the last field to the Save button, where Enter presses it. A notes box takes a new line, so on a form that ends in one (New Invoice, Enter Bill, Enter Credit Card Charge, New Customer) Tab goes on to Save; a focused button is pressed. A form whose main button says something else (Pay Selected Bills, Generate PDF, Begin Reconciliation, a password or passphrase prompt) is sent by Enter |
 | Escape | Close the dialog (in a date field: leave the field first) |
 
 On a Mac the Alt key is Option; the letter shortcuts go by the key, not

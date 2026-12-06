@@ -3,7 +3,27 @@
  * fetch() layer.
  */
 const API = {
+    // Requests under way, and what waits for there to be none (idle):
+    // Ctrl+Enter in an open picker (combobox.js, #1316) saves once the
+    // chosen name's own lookups (an invoice's terms and due date, a
+    // payment's open invoices) have come back.
+    _busy: 0,
+    _idleWaiters: [],
+    busy() { return API._busy > 0; },
+    idle() {
+        if (!API.busy()) return Promise.resolve();
+        return new Promise(resolve => API._idleWaiters.push(resolve));
+    },
     async request(method, path, body = null, headers = null) {
+        API._busy += 1;
+        try {
+            return await API._send(method, path, body, headers);
+        } finally {
+            API._busy -= 1;
+            if (!API._busy) API._idleWaiters.splice(0).forEach(resolve => resolve());
+        }
+    },
+    async _send(method, path, body = null, headers = null) {
         // Set when a change refused for the closing date is sent again with
         // the override password the person typed. Used for that one change
         // only: never kept, never logged.

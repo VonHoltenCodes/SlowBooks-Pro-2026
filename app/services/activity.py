@@ -78,6 +78,9 @@ class DocType:
     # these is an entry whose form has one Payee and one Memo, kept in the
     # ledger's own shapes: it is read as its form holds it (`_entry_form`)
     line_words: tuple[tuple[str, str], ...] = ()
+    # the word its sentences call one of its lines by ("Line: …", "Line
+    # added: …"); a billing schedule's lines are its milestones
+    line_word: str = "Line"
 
 
 _TXN_LINES = (("transaction_lines", "transaction_id"),)
@@ -96,6 +99,8 @@ DOC_TYPES: dict[str, DocType] = {
             Related("credit_applications", "invoice_id", "credit_applied"),
             # a purchase order linked to it or unlinked (#986)
             Related("purchase_orders", "invoice_id", "po_linked"),
+            # a job cost billed on it, or taken off it (#1206)
+            Related("invoice_line_costs", "invoice_id", "job_cost_billed"),
         ),
         ("invoice",),
         ("invoice", "reminder"),
@@ -175,6 +180,18 @@ DOC_TYPES: dict[str, DocType] = {
         "change_orders",
         (("change_order_lines", "change_order_id"),),
         number_fields=("number",),
+    ),
+    # a customer's PO billed in milestones (#1090)
+    "billing_schedule": DocType(
+        "Billing Schedule",
+        "billing_schedules",
+        (("billing_milestones", "billing_schedule_id"),),
+        number_fields=("po_number",),
+        line_ids=True,
+        field_words=(("total_amount", "PO value"), ("po_date", "PO date")),
+        line_word="Milestone",
+        # the customer's PO, attached to the schedule
+        attachment_types=("billing_schedule",),
     ),
     "expense": DocType(
         "Expense",
@@ -417,6 +434,9 @@ _FIELD_WORDS = {
     "zip": "ZIP",
     "sales_tax_treatment": "Sales tax",
     "closed_on": "Closed on",
+    # a billing schedule's milestone (#1090)
+    "completed_on": "Completed on",
+    "event": "Waits on",
 }
 # The vocabulary keys among those words (terms.text swaps them in prose too)
 _VOCAB_FIELDS = {
@@ -607,6 +627,7 @@ class _Words:
         # the document kind's own words (DocType.field_words, .line_words)
         self.kind_words: dict[str, str] = {}
         self.kind_line_words: dict[str, str] = {}
+        self.line_word = "Line"  # DocType.line_word
 
     def t(self, key: str) -> str:
         return self.terms(key)
@@ -971,12 +992,13 @@ def _line_name(words: _Words, values: dict, place: int, alone: bool = False) -> 
     description, else its item's name, else its account's name, each with
     its amount ("Patch, $55.00"); a line with none of those by its place
     among the document's lines ("2 ($200.00)" after the word Line, "Line 2
-    ($200.00)" when it stands `alone`). Never an id."""
+    ($200.00)" when it stands `alone`; the kind's own word for a line in
+    place of Line). Never an id."""
     label, money = _line_title(words, values), _line_money(values)
     if label:
         return f"{label}, {money}" if money else label
     text = f"{place} ({money})" if money else str(place)
-    return f"Line {text}" if alone else text
+    return f"{words.line_word} {text}" if alone else text
 
 
 def _action_sentence(
@@ -1121,6 +1143,72 @@ def _po_link_sentence(words: _Words, row: AuditLog, doc_id: int) -> str | None:
     if "invoice_id" not in (row.changed_fields or []):
         return None
     return f"{po} linked" if _same(new.get("invoice_id"), doc_id) else f"{po} unlinked"
+
+
+def _job_cost_words(words: _Words, values: dict) -> str:
+    """The cost a billed-cost row names, with the amount billed: "Bill
+    4471 line 2, $120.00" (#1206). A bill's edit rebuilds its lines, so a
+    row from before one names a line that is gone: read from the line's
+    last audit snapshot then, and "a bill line" when there is none."""
+    amount = money_text(values.get("amount"))
+    line_id = values.get("bill_line_id")
+    if line_id is not None:
+        line = _row(words.db, "bill_lines", line_id)
+        if not line:
+            last = (
+                words.db.query(AuditLog)
+                .filter(
+                    AuditLog.table_name == "bill_lines",
+                    AuditLog.record_id == line_id,
+                )
+                .order_by(AuditLog.id.desc())
+                .first()
+            )
+            line = (last.old_values or last.new_values or {}) if last else {}
+        bill = _row(words.db, "bills", line.get("bill_id")) if line else {}
+        if not bill.get("bill_number"):
+            return f"a bill line, {amount}"
+        place = int(line.get("line_order") or 0) + 1
+        return f"Bill {words.data(bill['bill_number'])} line {place}, {amount}"
+    line = _row(words.db, "transaction_lines", values.get("transaction_line_id"))
+    txn = _row(words.db, "transactions", line.get("transaction_id")) if line else {}
+    if not txn:
+        return f"an expense line, {amount}"
+    ref = f" {words.data(txn['reference'])}" if txn.get("reference") else ""
+    return f"Expense{ref} of {txn.get('date')}, {amount}"
+
+
+def _job_cost_details(words: _Words, group: list[AuditLog], kinds: dict) -> list[str]:
+    """What one save did to the job costs an invoice bills (#1206), as
+    details of that save. An edit of the invoice rebuilds its lines, and an
+    edit of a bill rebuilds the bill's, so a link that only moved to the
+    rebuilt line (the same cost or the same invoice line, the same amount)
+    is no change and is not said."""
+    rows = [r for r in group if kinds.get(r.id) == "job_cost_billed"]
+    gone = [r for r in rows if r.action == "DELETE"]
+    came = [r for r in rows if r.action == "INSERT"]
+    for d in list(gone):
+        old = d.old_values or {}
+        for i in came:
+            new = i.new_values or {}
+            same_cost = old.get("bill_line_id") == new.get("bill_line_id") and old.get(
+                "transaction_line_id"
+            ) == new.get("transaction_line_id")
+            same_line = old.get("invoice_line_id") == new.get("invoice_line_id")
+            if (same_cost or same_line) and _same_value(
+                old.get("amount"), new.get("amount")
+            ):
+                gone.remove(d)
+                came.remove(i)
+                break
+    out = [
+        f"Job cost no longer billed: {_job_cost_words(words, r.old_values or {})}"
+        for r in gone
+    ]
+    out += [
+        f"Job cost billed: {_job_cost_words(words, r.new_values or {})}" for r in came
+    ]
+    return out
 
 
 def _contact_sentence(words: _Words, row: AuditLog) -> str | None:
@@ -1709,13 +1797,15 @@ def _line_changes(
         moved = _field_changes(words, table, b, a, fields, line=True)
         if moved:
             name = _line_name(words, a, place_after[id(a)])
-            said.append(f"Line {name}: " + "; ".join(moved))
+            said.append(f"{words.line_word} {name}: " + "; ".join(moved))
     said.extend(
-        f"Line added: {_line_name(words, a, place_after[id(a)], alone=True)}"
+        f"{words.line_word} added: "
+        f"{_line_name(words, a, place_after[id(a)], alone=True)}"
         for a in added
     )
     said.extend(
-        f"Line removed: {_line_name(words, b, place_before[id(b)], alone=True)}"
+        f"{words.line_word} removed: "
+        f"{_line_name(words, b, place_before[id(b)], alone=True)}"
         for b in removed
     )
     return said
@@ -2074,7 +2164,7 @@ def _line_details(
                 # it by its place ("Line 2 ($60.00)")
                 said.extend(
                     (
-                        f"Line: {_line_name(words, v, i)}"
+                        f"{words.line_word}: {_line_name(words, v, i)}"
                         if _line_title(words, v)
                         else _line_name(words, v, i, alone=True)
                     )
@@ -2407,6 +2497,9 @@ def _audit_events(
                     heads.append(("attachment", f"{name} attached by {who}"))
                 elif r.action == "DELETE":
                     heads.append(("attachment", f"Attachment {name} removed by {who}"))
+            elif kinds.get(r.id) == "job_cost_billed":
+                # said below, once for the save, as details of it (#1206)
+                continue
             elif r.id in kinds:
                 sentence = _related_sentence(words, kinds[r.id], r, doc_id)
                 if sentence:
@@ -2414,6 +2507,7 @@ def _audit_events(
         # the document's own fields first, then its lines, the same in
         # every save, whichever the save happened to write first
         details.extend(of_lines)
+        details.extend(_job_cost_details(words, group, kinds))
         if not any(kind == "created" for kind, _ in heads):
             # the save that made the document lists its lines; its totals
             # filling in from $0.00 are no change anyone made
@@ -2733,6 +2827,7 @@ def document_activity(
     words = _Words(db)
     words.kind_words = dict(dt.field_words)
     words.kind_line_words = dict(dt.line_words)
+    words.line_word = dt.line_word
     own = _own_rows(db, dt.table, doc_id)
     lines: list[AuditLog] = []
     for table, fk in dt.lines:

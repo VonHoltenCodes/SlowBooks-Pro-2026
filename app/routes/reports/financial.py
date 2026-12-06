@@ -2271,6 +2271,13 @@ def job_profitability_report(
     activity is the "No job" row, so the totals equal the plain Profit &
     Loss for the same period (the same reconciliation promise as P&L by
     Class). `basis` (#483): accrual or cash, else the company's default.
+
+    Each job row also carries `unbilled` (#1206): that job's figure from
+    Unbilled Job Costs as of end_date (None on the "No job" row), and
+    `total_unbilled` is that report's total. It is not a period figure and
+    does not tie to Profit & Loss: a job can appear with no posted activity
+    in the period (income, costs and net all zero) for its unbilled cost
+    alone. Voids are read as they stand today.
     """
     from app.services.jobs_service import job_profitability
 
@@ -2282,6 +2289,7 @@ def job_profitability_report(
     rows = job_profitability(
         db, start_date, end_date, customer_id=customer_id, basis=basis
     )
+    total_unbilled = _unbilled_onto(db, rows, customer_id, end_date)
     _contracts_as_of(db, rows, end_date)
     return {
         "start_date": start_date.isoformat(),
@@ -2292,7 +2300,69 @@ def job_profitability_report(
         "total_income": sum(r["income"] for r in rows),
         "total_costs": sum(r["total_costs"] for r in rows),
         "total_net_income": sum(r["net_income"] for r in rows),
+        "total_unbilled": total_unbilled,
     }
+
+
+def _unbilled_onto(db: Session, rows: list[dict], customer_id, end_date: date):
+    """Job Profitability's Unbilled column (#1206): each job's billable
+    costs not yet billed, as of the report's end date, read from Unbilled
+    Job Costs run as of that date (so the two always agree). That is a
+    balance, not a period figure: a cost dated before the start date that
+    is still unbilled counts, and a job whose only figure is unbilled cost
+    gets a row of its own. The "No job" row has none (a cost with no job is
+    never billable). Returns the total, Unbilled Job Costs' own."""
+    from app.models.jobs import Job
+    from app.services import job_cost_billing
+
+    waiting = job_cost_billing.unbilled_by_job(
+        db, customer_id=customer_id, as_of=end_date
+    )
+    by_job = waiting["jobs"]
+    shown = set()
+    for r in rows:
+        if r["job_id"] is None:
+            r["unbilled"] = None
+            continue
+        shown.add(r["job_id"])
+        group = by_job.get(r["job_id"])
+        r["unbilled"] = float(group["unbilled"]) if group else 0.0
+    added = False
+    for job_id, group in by_job.items():
+        if job_id in shown:
+            continue
+        job = db.get(Job, job_id)
+        rows.append(
+            {
+                "job_id": job_id,
+                "job_name": group["job_name"],
+                "customer_id": group["customer_id"],
+                "customer_name": group["customer_name"],
+                "status": job.status if job else None,
+                "contract_amount": (
+                    float(job.contract_amount) if job and job.contract_amount else None
+                ),
+                "contract_type": job.contract_type if job else None,
+                "income": 0.0,
+                "cogs": 0.0,
+                "expenses": 0.0,
+                "total_costs": 0.0,
+                "gross_profit": 0.0,
+                "net_income": 0.0,
+                "margin_pct": None,
+                "unbilled": float(group["unbilled"]),
+            }
+        )
+        added = True
+    if added:
+        rows.sort(
+            key=lambda x: (
+                x["job_id"] is not None,
+                x["customer_name"].lower(),
+                x["job_name"].lower(),
+            )
+        )
+    return float(waiting["total"])
 
 
 # ── Financial-report PDFs ────────────────────────────────────────────────

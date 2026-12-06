@@ -162,7 +162,7 @@ const EmployeesPage = {
 
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Add'} Employee</button>
+                    <button type="submit" class="btn btn-primary">Save Employee</button>
                 </div>
             </form>`);
     },
@@ -366,7 +366,7 @@ const EmployeesPage = {
                     <textarea name="notes" rows="3" placeholder="Internal note (e.g. photo match received, TNC contested)">${escapeHtml(data.notes || '')}</textarea></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save</button>
+                    <button type="submit" class="btn btn-primary">Save E-Verify Case</button>
                 </div>
             </form>`);
     },
@@ -673,7 +673,7 @@ const EmployeesPage = {
                 <div id="emp-opening-error-${id}" role="alert" style="color:var(--danger);font-size:12px;margin-top:6px"></div>
                 <div class="form-actions">
                     ${data.opening ? `<button type="button" data-destructive class="btn btn-danger" onclick="EmployeesPage.deleteOpening(${id}, ${year})">Delete</button>` : ''}
-                    <button type="submit" class="btn btn-primary">Save opening balance</button>
+                    <button type="submit" class="btn btn-primary">Save Opening Balance</button>
                 </div>
             </form>`;
     },

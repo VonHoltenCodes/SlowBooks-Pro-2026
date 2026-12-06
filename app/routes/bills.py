@@ -807,9 +807,24 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
             effective_lines.append(BillLineCreate.model_construct(**fields))
     amount_paid = bill.amount_paid or Decimal("0")
     retally: dict[int, Decimal] = {}
+    # Bill job costs (#1206): a line billed to the customer comes back
+    # still billable, on its job and for no less than is billed, and the
+    # bill stays in the company's currency; checked here, before anything
+    # is torn down.
+    from app.services import job_cost_billing
+
+    billed_cost_plan: list[dict] = []
     if needs_repost:
         tax_rate = data.tax_rate if data.tax_rate is not None else bill.tax_rate
         subtotal, tax_amount, total = compute_line_totals(effective_lines, tax_rate)
+        billed_cost_plan = job_cost_billing.plan_bill_edit(
+            db,
+            bill,
+            effective_lines,
+            update_data.get("job_id", bill.job_id),
+            tax_amount=tax_amount,
+            currency=update_data.get("currency", bill.currency),
+        )
         # the same refusal create gives, before anything is torn down: a
         # figure past the money column would otherwise be stored as it came
         refuse_total_past_column(subtotal, tax_amount, total)
@@ -980,6 +995,9 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
                         "without an id.)",
                     )
 
+        # the links to the customer's invoices come off the old lines and
+        # go onto the rebuilt ones below (#1206)
+        job_cost_billing.detach_bill_edit(db, billed_cost_plan)
         # each old line leaves a DELETE event with its amounts (#289)
         audited_bulk_delete(db, db.query(BillLine).filter(BillLine.bill_id == bill.id))
         db.flush()
@@ -1024,6 +1042,7 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
         )
         db.flush()
         db.refresh(bill)
+        job_cost_billing.carry_bill_edit(db, bill, billed_cost_plan)
 
         # Its payments recognized the expense as the lines stood; rewrite that
         # from the lines as they now stand (#483).
@@ -1081,6 +1100,12 @@ def void_bill(bill_id: int, db: Session = Depends(get_db)):
                 "bill payment(s) first, then void the bill."
             ),
         )
+    # A cost billed to a customer stays while it is billed (#1206).
+    from app.services import job_cost_billing
+
+    billed = job_cost_billing.bill_void_blocker(db, bill)
+    if billed is not None:
+        raise HTTPException(status_code=409, detail=billed)
     # Voids post a reversing entry dated to the bill — must respect the
     # closing date like invoice/payment/journal voids already do, or a bill
     # can be reversed into a locked period.

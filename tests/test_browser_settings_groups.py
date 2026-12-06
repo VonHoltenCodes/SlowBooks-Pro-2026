@@ -506,7 +506,7 @@ def test_the_form_is_a_box_and_save_is_still_its_own_button(browser, company, bo
     accessibility client on the Mac found the panel empty after a switch of
     group. The form is an ordinary box now, with the Save bar after it in
     the panel; the button is the form's submit by its form attribute, so
-    Enter in a field saves as before."""
+    Ctrl+Enter in a field saves through it (#1316; Enter did before)."""
     page, handled = _open_at(browser, company, "#/settings")
     try:
         page.click("#settings-tab-email")
@@ -529,12 +529,15 @@ def test_the_form_is_a_box_and_save_is_still_its_own_button(browser, company, bo
         assert got["height"] > 0 and got["fields"] > 0, got
         assert got["barInForm"] is False and got["barLast"] is True, got
         assert got["owner"] == "settings-form", got
-        # Enter in a field of the form still saves through the one button
+        # Ctrl+Enter in a field of the form saves through the one button;
+        # plain Enter saves nothing (#1316)
         page.click("#settings-tab-company")
         box = page.locator("#settings-form [name=company_phone]")
         box.fill("555-0199")
         assert page.inner_text("#settings-dirty-note") == "Unsaved changes"
         box.press("Enter")
+        assert page.inner_text("#settings-dirty-note") == "Unsaved changes"
+        box.press("Control+Enter")
         page.wait_for_function(
             "() => !document.getElementById('settings-dirty-note').textContent"
         )

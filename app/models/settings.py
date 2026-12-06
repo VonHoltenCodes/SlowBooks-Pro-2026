@@ -90,6 +90,14 @@ DEFAULT_SETTINGS = {
     # (0 to 1000, blank is 0) prefills a new line in the markup per line form.
     "estimate_style": "commercial_bid",
     "estimate_default_markup_pct": "",
+    # Bill job costs (#1206): the item a billed job cost goes on when its
+    # bill line has none, the item a markup shown on its own line goes on,
+    # and the markup percent the Job costs to bill panel starts with (0 to
+    # 999.9999, blank is 0). All empty until the company sets them; the
+    # panel asks for an item when none is set.
+    "job_cost_item_id": "",
+    "job_cost_markup_item_id": "",
+    "job_cost_markup_pct": "",
     "operator_name": "",
     "operator_email": "",
     # Desktop: "true" signs the company out whenever the app is quit, so the

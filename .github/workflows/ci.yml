@@ -693,9 +693,17 @@ jobs:
           # 484 with the Banking overview and bank feed setup in Settings (#1322):
           # the browser half of test_banking_overview_1322.py, one module-level
           # skip without playwright.
-          # 485 with P&L by week (#1342): test_pl_columns_by_week.py::
+          # 485 with the billing schedule's change orders (#1090): one WeasyPrint test in
+          # test_billing_schedule_1090.py, where a read-only sign-in opens a listed change
+          # order as its PDF.
+          # 487 with Bill job costs (#1206): test_bill_job_costs_browser_1206.py,
+          # one module without playwright, and the Unbilled Job Costs report's
+          # real-PDF test in test_bill_job_costs_1206.py (no WeasyPrint stack).
+          # 488 with the save buttons (#1316): test_browser_save_buttons_1316.py,
+          # one module without playwright.
+          # 489 with P&L by week (#1342): test_pl_columns_by_week.py::
           # test_the_pdf_names_the_weeks renders the PDF, WeasyPrint again.
-          MAX_SKIPS: "485"
+          MAX_SKIPS: "489"
         run: |
           total=0
           for f in shards/*/skips.txt; do

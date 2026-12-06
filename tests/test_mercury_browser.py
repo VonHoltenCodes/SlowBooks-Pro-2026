@@ -99,7 +99,7 @@ def test_connect_map_sync_review_and_disconnect_in_browser(
             registration = page.get_by_label("Mercury registration JSON").input_value()
             assert '"checkingAccount.balance.updated"' in registration
             page.get_by_label("Webhook signing secret").fill(SECRET)
-            page.get_by_role("button", name="Save webhook secret", exact=True).click()
+            page.get_by_role("button", name="Save Webhook Secret", exact=True).click()
             page.get_by_text("Webhook secret saved.", exact=False).wait_for()
             assert TOKEN not in page.content()
             assert SECRET not in page.content()

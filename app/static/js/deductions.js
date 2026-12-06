@@ -118,7 +118,7 @@ const DeductionsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Add Garnishment</button>
+                    <button type="submit" class="btn btn-primary">Save Garnishment</button>
                 </div>
             </form>`);
     },

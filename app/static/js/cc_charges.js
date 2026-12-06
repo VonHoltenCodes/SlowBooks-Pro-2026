@@ -66,7 +66,7 @@ const CCChargesPage = {
         PendingFiles.reset();  // files attached before the first save (#796)
 
         openModal('Enter Credit Card Charge', `
-            <form onsubmit="CCChargesPage.save(event)" onkeydown="CCChargesPage._keys(event)">
+            <form onsubmit="CCChargesPage.save(event)">
                 <div class="form-grid">
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
@@ -89,7 +89,7 @@ const CCChargesPage = {
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary">Save Charge</button>
                     <button type="submit" class="btn btn-primary" data-write data-save-new
-                        title="Save this charge and start the next one on the same card (Ctrl+Enter)" aria-keyshortcuts="Control+Enter">Save &amp; New</button>
+                        title="Save this charge and start the next one on the same card">Save &amp; New</button>
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
     },
@@ -103,18 +103,6 @@ const CCChargesPage = {
         if (last != null && list.some(a => String(a.id) === String(last))) return String(last);
         const usual = list.find(a => a.account_number === '2100');
         return usual ? String(usual.id) : (list.length ? String(list[0].id) : '');
-    },
-
-    // Ctrl+Enter is Save & New (#1011), as on Quick Entry; a sign-in that
-    // can't save has the button hidden (data-write) and the keys do nothing.
-    _keys(e) {
-        if (!(e.ctrlKey && e.key === 'Enter') || e.altKey || e.metaKey || e.shiftKey) return;
-        const form = e.currentTarget;
-        const more = form && form.querySelector ? form.querySelector('[data-save-new]') : null;
-        e.preventDefault();
-        e.stopPropagation();
-        if (!more || more.disabled || more.classList.contains('hidden')) return;
-        form.requestSubmit(more);
     },
 
     // Edit from a report line (#689): the form filled in with the charge
@@ -138,9 +126,9 @@ const CCChargesPage = {
         Replace.set(form, 'class_id', entry.class_id || '');
         Replace.set(form, 'job_id', entry.job_id || '');
         if (spent.function) Replace.set(form, 'function', spent.function);
-        Replace.mark(form, 'cc_charge', id);
         // an edit keeps its own card and is one charge: no Save & New (#1011)
         form.querySelector('[data-save-new]')?.remove();
+        Replace.mark(form, 'cc_charge', id);
     },
 
     async save(e) {
@@ -149,7 +137,7 @@ const CCChargesPage = {
         const replacing = typeof Replace !== 'undefined' && Replace.replacing(form);
         // Save & New (#1011): the same charge, then a blank form for the next
         const andNew = !replacing && !!(e.submitter && e.submitter.hasAttribute && e.submitter.hasAttribute('data-save-new'));
-        // one save at a time: Ctrl+Enter pressed twice posts one charge
+        // one save at a time: Save pressed twice posts one charge
         if (CCChargesPage._saving) return;
         CCChargesPage._saving = true;
         try {
