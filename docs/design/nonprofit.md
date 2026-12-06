@@ -12,6 +12,20 @@ Status: **SHIPPED** in v2.9.0 (2026-09-06, `feat/nonprofit`). User guide:
   nonprofit still quotes hall rentals and class fees.
 - **Printed faces are literal, not vocabulary**: DONATION RECEIPT / PLEDGE /
   INVOICE by the document's flags, so a program fee never prints as a pledge.
+- **A grant's award, not a contract or a purchase order** (2.33.0): on a
+  nonprofit the grant's Overview reads Award, Award remaining (award amount
+  less actual cost, in place of a margin) and Billed vs award, and its
+  Billing schedule holds a grant agreement with an Award number, Award date
+  and Award amount. The words follow 2 CFR 200.1 ("grant agreement",
+  "Federal award date") and the foundations' "grant amount". The data keeps
+  its names (`po_number`, `po_date`, `total_amount`, `contract_amount`).
+  "PO number" and "purchase order" are not dictionary keys, because a
+  nonprofit still issues vendor purchase orders; the page swaps them itself.
+  A milestone prints as INVOICE with the award number under **Award #**; a
+  program fee keeps **PO #**. "Bill grant costs" makes an invoice (a request
+  to repay costs is not a promise to give), and the grant page's **New
+  Pledge or Invoice** form is titled by its pledge box. A milestone's typed
+  description and event are quoted as typed in the server's sentences.
 - **In-kind income is 4400**, not 4300 — the seed chart already had 4300
   Labor Income.
 - **No year-end close** was built; the Statement of Financial Position
