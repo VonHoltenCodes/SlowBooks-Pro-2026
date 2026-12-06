@@ -14,7 +14,7 @@ Status: **SHIPPED** in v2.9.0 (2026-09-06, `feat/nonprofit`). User guide:
   INVOICE by the document's flags, so a program fee never prints as a pledge.
 - **A grant's award, not a contract or a purchase order** (2.33.0): on a
   nonprofit the grant's Overview reads Award, Award remaining (award amount
-  less actual cost, in place of a margin) and Billed vs award, and its
+  less actual cost to date, in place of a margin) and Billed vs award, and its
   Billing schedule holds a grant agreement with an Award number, Award date
   and Award amount. The words follow 2 CFR 200.1 ("grant agreement",
   "Federal award date") and the foundations' "grant amount". The data keeps

@@ -1132,7 +1132,7 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
   **PO / Award #**. The schedule's Activity reads Award number and Award
   date, and a milestone's typed description and event are quoted as typed.
   The grant's Overview reads **Award**, **Award remaining** (the award
-  amount less actual cost, in place of Margin) and **Billed vs award**, and
+  amount less actual cost to date, in place of Margin) and **Billed vs award**, and
   its edit window **Award amount**. The grant page's **New Pledge or
   Invoice** opens the form on the grant, titled by its **This is a pledge**
   box, and **Bill grant costs (N)** opens it with the box clear, so billed

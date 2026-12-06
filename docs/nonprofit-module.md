@@ -74,17 +74,20 @@ actual and variance for the grant while the fund reports show restriction.
 
 **On a nonprofit, a grant's page speaks of its award.** The Overview shows
 **Award** (the award amount set on the grant), **Award remaining** (the award
-amount less the actual cost, red once the cost passes it) in place of a
-margin, since a restricted grant has no profit, and **Billed vs award**. The
-grant's edit window asks for the **Award amount**.
+amount less the grant's actual cost to date, whatever Period is chosen, red
+once the cost passes it) in place of a margin, since a restricted grant has
+no profit, and **Billed vs award**. The grant's edit window asks for the
+**Award amount**.
 
 - **New Pledge or Invoice**, at the top of the grant's page, opens the form
   with this grant chosen. The form makes either: tick **This is a pledge**
   for a promise to give, leave it clear for an invoice. The window's title,
-  its Save button and the message after saving name what the box says, and
-  change as soon as it is ticked or cleared.
+  its Save button, its notes and questions and the message after saving name
+  what the box says, and change as soon as it is ticked or cleared. Opened
+  again later, the document's window is titled by what it prints (Invoice
+  or Pledge).
 - **Bill grant costs (N)** opens the form with the box clear, so the
-  document that asks the funder to repay those costs saves and prints as an
+  document that asks the donor to repay those costs saves and prints as an
   INVOICE.
 - On the Cost Detail and Transactions tabs each document is listed by its
   own name (Pledge or Invoice; a sales receipt reads Donation), and a cost
