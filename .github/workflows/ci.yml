@@ -701,7 +701,9 @@ jobs:
           # real-PDF test in test_bill_job_costs_1206.py (no WeasyPrint stack).
           # 488 with the save buttons (#1316): test_browser_save_buttons_1316.py,
           # one module without playwright.
-          MAX_SKIPS: "488"
+          # 489 with P&L by week (#1342): test_pl_columns_by_week.py::
+          # test_the_pdf_names_the_weeks renders the PDF, WeasyPrint again.
+          MAX_SKIPS: "489"
         run: |
           total=0
           for f in shards/*/skips.txt; do
