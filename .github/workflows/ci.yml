@@ -686,7 +686,9 @@ jobs:
           # which is bash and is run from a Linux box; one module on Windows.
           # 481 with the pickers on the sign-in and setup screens:
           # test_browser_auth_pickers.py, one module without playwright.
-          MAX_SKIPS: "481"
+          # 482 with the top bar on a phone: test_topbar_phone_fit.py, one module
+          # without playwright.
+          MAX_SKIPS: "482"
         run: |
           total=0
           for f in shards/*/skips.txt; do

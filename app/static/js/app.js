@@ -3005,9 +3005,8 @@ const App = {
     // The section holding the page shown is open whenever the page changes,
     // the first page included; that opens it for the moment and keeps the
     // stored choice. Hide sidebar, in the top bar and on `[`, puts the
-    // whole menu away and the page takes the width; kept per computer. On
-    // a phone-width window (700px and under) the sidebar is as it was:
-    // the control is not shown there and the stored choice does not apply.
+    // whole menu away and the page takes the width; kept per computer, at
+    // any window width, a phone's included.
     SECTIONS_KEY: 'slowbooks-sidebar-folded',
     SIDEBAR_HIDDEN_KEY: 'slowbooks-sidebar-hidden',
     _sectionPage: null,
@@ -3077,10 +3076,6 @@ const App = {
         if (head) App._foldSection(head, false);
     },
 
-    _phoneWidth() {
-        return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 700px)').matches;
-    },
-
     sidebarHidden() { return !!document.body && document.body.classList.contains('sidebar-hidden'); },
 
     setSidebarHidden(hide, keep = true) {
@@ -3101,7 +3096,6 @@ const App = {
     },
 
     toggleSidebar() {
-        if (App._phoneWidth()) return;
         App.setSidebarHidden(!App.sidebarHidden());
     },
 
@@ -3264,7 +3258,8 @@ const App = {
             // over a form being filled in; ⌘[ is the Mac's Back, so only
             // the bare key
             if (e.key === '[' && !e.altKey && !e.ctrlKey && !e.metaKey && !editing && !App.editingDialog()) {
-                if (!App._phoneWidth()) { App.toggleSidebar(); e.preventDefault(); }
+                App.toggleSidebar();
+                e.preventDefault();
             }
             // Escape: close modal (not the Escape that closes a date
             // field's calendar: utils.js escapeLeavesPicker, NEW-33)

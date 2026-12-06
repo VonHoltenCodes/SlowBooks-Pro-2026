@@ -10,8 +10,9 @@ playwright's Chromium on the bakery's books of tests/test_theme_contrast.py:
   `aria-keyshortcuts="["`; hidden, the content takes the width; kept across
   a reload (slowbooks-sidebar-hidden); `[` outside a field does the same,
   and inside a field it is typed;
-- on a phone-width window the sidebar is as it was: shown, the control not
-  offered, the stored choice and `[` without effect.
+- on a phone-width window the sidebar is shown to begin with, and the
+  control and `[` hide and show it there as on any window, the choice kept
+  across a reload.
 
 Skipped, as one module, where playwright or its Chromium is not installed.
 """
@@ -186,18 +187,39 @@ def test_hide_sidebar_is_named_pressed_kept_and_on_the_bracket_key(
         page.close()
 
 
-def test_a_phone_width_window_keeps_its_sidebar(browser, company, books):
+def test_a_phone_width_window_can_hide_its_sidebar(browser, company, books):
     handled = []
-    page = new_page(browser, viewport={"width": 600, "height": 900})
+    page = new_page(browser, viewport={"width": 393, "height": 800})
     page.route("**/*", _served_by(company, handled, SERVED))
     page.goto(f"{ORIGIN}/")
     page.wait_for_function("window.App && document.readyState === 'complete'")
     try:
-        page.evaluate("() => localStorage.setItem('slowbooks-sidebar-hidden', '1')")
+        # shown to begin with, as it always was, with the control offered
         _reload(page, handled, "#/journal")
+        toggle = page.get_by_role("button", name="Hide sidebar", exact=True)
         assert page.locator("#sidebar").is_visible()
-        assert not page.locator("#sidebar-toggle").is_visible()
+        assert toggle.is_visible()
+        assert toggle.get_attribute("aria-pressed") == "false"
+        width = page.evaluate("document.getElementById('content').offsetWidth")
+
+        toggle.click()
+        assert toggle.get_attribute("aria-pressed") == "true"
+        assert not page.locator("#sidebar").is_visible()
+        assert page.evaluate("document.getElementById('content').offsetWidth") > width
+        assert page.evaluate("localStorage.getItem('slowbooks-sidebar-hidden')") == "1"
+
+        # kept across a reload, and the control is still there to bring it back
+        _reload(page, handled, "#/journal")
+        assert not page.locator("#sidebar").is_visible()
+        assert toggle.is_visible()
+        toggle.click()
+        assert page.locator("#sidebar").is_visible()
+        assert page.evaluate("localStorage.getItem('slowbooks-sidebar-hidden')") is None
+
+        # [ outside a field does the same
         page.locator("#page-content h2").click()
+        page.keyboard.press("[")
+        assert not page.locator("#sidebar").is_visible()
         page.keyboard.press("[")
         assert page.locator("#sidebar").is_visible()
     finally:

@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**A phone-width window can hide the sidebar, and its top bar fits.** On a window 700px wide or less the Hide sidebar button was not offered and `[` did nothing, so the 200px sidebar took half a phone's screen for good; the button and `[` now work at every width, the choice kept per computer as before, and the sidebar is still shown until someone hides it. And at about 393px the top bar was some 30px wider than the window, because the company's name and the search box would not shrink below 110px and 84px: Sign Out sat partly off the right edge and a phone's browser zoomed the page out. At 700px and under the name shrinks to 40px and the search box to 64px, and the bar fits down to 360px.
+
 **A report window scrolls to its last row.** Profit & Loss by month or by quarter, P&L by Class and P&L by Job show a grid in the report window, under the report's filters. On a short screen (a laptop, a tablet, a phone) the filters and the grid are taller than the window, so the window scrolls as well as the grid. A mouse wheel or a swipe over the grid scrolled the grid to its end and stopped there: the window never moved, and Net Income, the last row, stayed below its bottom edge. In a report window the grid now hands the scroll on to the window at its last row, so the same wheel or swipe brings Net Income into view. Sideways the grid keeps its scroll, as before.
 
 ### v2.32.1 — A backup opens on another computer, a restore signs everyone out, and API tokens say which company they belong to
