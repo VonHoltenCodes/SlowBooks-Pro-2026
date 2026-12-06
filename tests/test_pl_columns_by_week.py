@@ -55,11 +55,14 @@ def test_too_many_weeks_is_refused(client, books):
     assert "At most" in r.json()["detail"]
 
 
-def test_the_pdf_and_the_spreadsheet_name_the_weeks(client, books):
-    pdf = client.get(f"/api/reports/profit-loss/pdf?{APRIL}&columns=week")
-    assert pdf.status_code == 200, pdf.text[:300]
-    assert "by-week" in pdf.headers["content-disposition"]
+def test_the_spreadsheet_names_the_weeks(client, books):
     csv = client.get(f"/api/reports/profit-loss/csv?{APRIL}&columns=week")
     assert csv.status_code == 200, csv.text[:300]
     assert "by-week" in csv.headers["content-disposition"]
     assert "Apr 5–11, 2026" in csv.text
+
+
+def test_the_pdf_names_the_weeks(client, books):
+    pdf = client.get(f"/api/reports/profit-loss/pdf?{APRIL}&columns=week")
+    assert pdf.status_code == 200, pdf.text[:300]
+    assert "by-week" in pdf.headers["content-disposition"]
