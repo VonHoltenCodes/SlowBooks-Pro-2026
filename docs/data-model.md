@@ -174,8 +174,16 @@ estimate_lines, purchase_order_lines, vendor_credit_lines, time_entries. A
 nullable `cost_type` (String(20)) rides every costable line —
 transaction_lines, bill_lines, estimate_lines, purchase_order_lines,
 vendor_credit_lines — chosen per line, falling back to the code's default when
-blank. `is_billable` + `billed_invoice_line_id` (FK invoice_lines) on
-transaction_lines and bill_lines. `purchase_orders.job_id` /
+blank. `is_billable` on transaction_lines and bill_lines marks a cost
+billable to the job's customer. What has been billed is in
+`invoice_line_costs` (#1206, migration `c1206a3f5d7b`): `invoice_id`,
+`invoice_line_id` (both ON DELETE CASCADE), exactly one of `bill_line_id`
+and `transaction_line_id` (an expense's debit line), `amount` (the part of
+the cost billed, at cost, above zero) and `markup_pct`. A cost's unbilled
+amount is its amount (a bill line's with its share of the bill's tax, as
+the bill posted it) less its rows; a row is a record, never a posting, and
+voiding the invoice deletes its rows. The `billed_invoice_line_id` columns
+reserved on both tables in `f0a1b2c3d4e5` were never written and are unused. `purchase_orders.job_id` /
 `purchase_order_lines.job_id` feed committed cost. Migrations
 `f0a1b2c3d4e5_add_cost_codes`, `c8e4a2f1b3d5_division_section_cost_codes`
 (#550: `level`, the four line `cost_type` columns, trade packages).

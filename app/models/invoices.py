@@ -11,6 +11,7 @@ import uuid
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     Integer,
     String,
@@ -311,3 +312,66 @@ class InvoiceLine(Base):
 
     invoice = relationship("Invoice", back_populates="lines")
     item = relationship("Item")
+    # Bill job costs (#1206): the costs this line bills to the customer.
+    billed_costs = relationship(
+        "InvoiceLineCost",
+        back_populates="invoice_line",
+        cascade="all, delete-orphan",
+        order_by="InvoiceLineCost.id",
+        # read with the lines, in one query for all of them: an invoice
+        # list answers every line's costs without a query per line
+        lazy="selectin",
+    )
+
+
+class InvoiceLineCost(Base):
+    """Bill job costs (#1206): one cost, or part of one, billed to the
+    job's customer on an invoice line.
+
+    The cost is a bill line or an expense's debit line marked billable. A
+    row says how much of it, at cost, the invoice line bills; what a cost
+    has left to bill is its amount less the rows that name it. A cost can
+    be billed in parts on several invoices, and one invoice line can carry
+    several costs. A row is a record, never a posting: the invoice line
+    posts as any line does. Voiding the invoice, or saving it without the
+    line, deletes the row, so every row there is belongs to a live
+    invoice."""
+
+    __tablename__ = "invoice_line_costs"
+    __table_args__ = (
+        CheckConstraint(
+            "(bill_line_id IS NOT NULL AND transaction_line_id IS NULL) OR "
+            "(bill_line_id IS NULL AND transaction_line_id IS NOT NULL)",
+            name="ck_invoice_line_costs_one_source",
+        ),
+        CheckConstraint("amount > 0", name="ck_invoice_line_costs_amount"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    invoice_id = Column(
+        Integer,
+        ForeignKey("invoices.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    invoice_line_id = Column(
+        Integer,
+        ForeignKey("invoice_lines.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # exactly one of the two: the cost on a bill, or on an expense
+    bill_line_id = Column(
+        Integer, ForeignKey("bill_lines.id"), nullable=True, index=True
+    )
+    transaction_line_id = Column(
+        Integer, ForeignKey("transaction_lines.id"), nullable=True, index=True
+    )
+    # the part of the cost billed, at cost (before markup)
+    amount = Column(Numeric(15, 2), nullable=False)
+    # the markup it was billed at, a percent; kept for the record (the
+    # invoice line's own rate is what posts)
+    markup_pct = Column(Numeric(7, 4), nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    invoice_line = relationship("InvoiceLine", back_populates="billed_costs")

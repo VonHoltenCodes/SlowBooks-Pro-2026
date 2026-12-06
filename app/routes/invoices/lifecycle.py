@@ -191,6 +191,10 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
     from app.services.field_tickets import release_invoice
 
     release_invoice(db, invoice)
+    # Job costs billed on this invoice are free to bill again (#1206).
+    from app.services import job_cost_billing
+
+    job_cost_billing.release_invoice(db, invoice)
 
     # A billing schedule milestone billed on this invoice is ready to
     # invoice again (#1090).

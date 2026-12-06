@@ -201,18 +201,27 @@ _PERCENT_SETTINGS = {
     "late_fee_rate": "Late fee rate",
     "use_tax_rate": "Use tax rate",
     "estimate_default_markup_pct": "Default markup",
+    "job_cost_markup_pct": "Default markup on job costs",
 }
 # A percent setting whose top is not 100: a markup on cost may be more.
-_PERCENT_MAX = {"estimate_default_markup_pct": Decimal("1000")}
+_PERCENT_MAX = {
+    "estimate_default_markup_pct": Decimal("1000"),
+    "job_cost_markup_pct": Decimal("999.9999"),
+}
 # A document keeps its tax rate to four places of a percent (New York
 # City's 8.875%, 7.0625%), so the default that fills it in can have no more.
 _FOUR_PLACE_PERCENTS = {
     "default_tax_rate",
     "use_tax_rate",
     "estimate_default_markup_pct",
+    "job_cost_markup_pct",
 }
 # Percents whose empty value means "follow another setting", kept empty.
-_BLANK_IS_DEFAULT = {"use_tax_rate", "estimate_default_markup_pct"}
+_BLANK_IS_DEFAULT = {
+    "use_tax_rate",
+    "estimate_default_markup_pct",
+    "job_cost_markup_pct",
+}
 # key -> (label, smallest allowed, largest allowed or None)
 _WHOLE_NUMBER_SETTINGS = {
     "invoice_next_number": ("Next invoice number", 1, None),

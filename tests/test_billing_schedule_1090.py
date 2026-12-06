@@ -1184,7 +1184,7 @@ def test_the_migration_adds_and_drops_the_two_tables(tmp_path):
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["c1090b5d7f9a"]
+    assert script.get_heads() == ["c1206a3f5d7b"]
     assert script.get_revision("c1090b5d7f9a").down_revision == "c1231a7b9d2e"
     command.upgrade(cfg, "c1231a7b9d2e")
 
@@ -1384,8 +1384,12 @@ def test_the_docs_state_the_api_tally_and_the_feature():
     section = changelog[
         changelog.index("### v2.33.0") : changelog.index("\n### Unreleased")
     ]
-    assert section.rstrip().split("\n\n")[-1].startswith("**A billing schedule")
-    assert "(#1090)" in section
+    # wherever the paragraph sits among the release's entries
+    ours = [
+        p for p in section.strip().split("\n\n") if p.startswith("**A billing schedule")
+    ]
+    assert len(ours) == 1
+    assert "(#1090)" in ours[0]
 
 
 # ── approved change orders: listed, outside the figures (B2) ─────────

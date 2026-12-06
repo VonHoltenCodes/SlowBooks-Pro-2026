@@ -1670,6 +1670,10 @@ def job_cost_tree(
         out.append((("code", code_id, weights[-1][0]), rest))
         return out
 
+    # which of the billable lines are billed to the customer (#1206)
+    from app.services.job_cost_billing import journal_line_states
+
+    billed_states = journal_line_states(db, [(ln, txn) for ln, txn, _ in lines])
     for ln, txn, acct in lines:
         code_id, line_ct = void_dims.get(ln.id, (ln.cost_code_id, ln.cost_type))
         k = key_for(code_id, line_ct)
@@ -1709,6 +1713,9 @@ def job_cost_tree(
                     "kind": kind,
                     "amount": float(part),
                     "is_billable": bool(ln.is_billable),
+                    # "billed" | "part" | None, and the invoices it is on
+                    "billed": billed_states.get(ln.id, {}).get("state"),
+                    "billed_on": billed_states.get(ln.id, {}).get("invoices"),
                 }
             )
     for code_id, line_ct, amt in committed_rows:

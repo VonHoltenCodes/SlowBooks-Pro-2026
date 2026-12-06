@@ -3683,8 +3683,8 @@ def test_every_report_center_card_is_reached_and_opened_by_the_keyboard(
         page.click('#all-reports-toggle[aria-expanded="false"]')
         cards = page.evaluate(CARD_LIST)
         assert (
-            len(cards) == 31
-        ), cards  # 2.24.0: four accountant's cards (#341–#343, #337); #395: one; #414: one; #435: two; #436: one; #477: one; #795: one; #893: one
+            len(cards) == 32
+        ), cards  # 2.24.0: four accountant's cards (#341–#343, #337); #395: one; #414: one; #435: two; #436: one; #477: one; #795: one; #893: one; #1206: one
         for c in cards:
             view = c["key"].split(":", 1)[1]
             assert c["href"] == f"#/reports/{view}", c
