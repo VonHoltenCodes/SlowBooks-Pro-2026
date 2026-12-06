@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Path, Query, Request
 from fastapi.responses import Response
 from app.schemas.common import BIGINT_MAX, BIGINT_MIN, StrictModel
+from app.services import desktop_settlements
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -220,6 +221,9 @@ def ar_aging_report(db: Session, as_of_date: date) -> dict:
                 row["unapplied_credits"] += aged.credit
                 row["current"] -= aged.credit
                 row["total"] -= aged.credit
+    for cid, due, balance in desktop_settlements.open_items(db, "AR", as_of_date):
+        for row in rows_for(cid):
+            desktop_settlements.age(row, due, as_of_date, balance)
 
     _COLS = _AGING_COLS
     items = sorted(aging.values(), key=lambda i: (i["customer_name"] or "").lower())
@@ -842,6 +846,7 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         own = p.customer_id in ours
         here = listed(p, p.allocations)
         applied = sum((Decimal(str(a.amount)) for a in p.allocations), Decimal(0))
+        applied += desktop_settlements.amount(db, "AR", p.id)
         left = Decimal(str(p.amount)) - applied if own else Decimal(0)
         if not here and left <= 0:
             # relieved nothing on this statement

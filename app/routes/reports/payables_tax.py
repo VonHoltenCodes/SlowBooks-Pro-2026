@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Query, Request
+from app.services import desktop_settlements
 from app.schemas.common import StrictModel
 from sqlalchemy.orm import Session
 from sqlalchemy import func as sqlfunc
@@ -923,6 +924,8 @@ def ap_aging_report(db: Session, as_of_date: date) -> dict:
             r["total"] += left
         if aged.credit:
             credit(vid, aged.credit)
+    for vid, due, balance in desktop_settlements.open_items(db, "AP", as_of_date):
+        desktop_settlements.age(row(vid), due, as_of_date, balance)
 
     _COLS = ("current", "over_30", "over_60", "over_90", "total", "unapplied_credits")
     items = sorted(aging.values(), key=lambda i: (i["vendor_name"] or "").lower())
