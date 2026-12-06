@@ -34,6 +34,11 @@ const BillingSchedulePage = {
 
     money(v) { return (v === null || v === undefined) ? '' : formatCurrency(v); },
 
+    // What the schedule's number is called: a nonprofit's schedule holds a
+    // grant agreement, so its number is the award's ("Award number",
+    // "Award 123"). Not a dictionary key: a vendor's PO keeps its name.
+    poWord() { return Terms.isNonprofit() ? 'Award' : 'PO'; },
+
     // Prose in the company's own words, with one exception: a milestone is
     // billed on an invoice, never a pledge, on a nonprofit too (it prints as
     // an Invoice), so the invoice words are kept and only the rest is
@@ -116,13 +121,13 @@ const BillingSchedulePage = {
             <div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em">${label}</div>
             <div style="font-size:16px;font-weight:700">${value}</div></div>`;
         return `<div id="bs-tiles" style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 18px 0">
-            ${tile('PO value', m(s.total_amount))}
+            ${tile(T('PO value'), m(s.total_amount))}
             ${tile('Invoiced', m(s.invoiced), 'Milestone amounts on an invoice, before tax')}
             ${tile('Paid', m(s.paid), 'Received on the milestones’ invoices, sales tax included')}
             ${tile('Unpaid', m(s.unpaid), 'Still owed on the milestones’ invoices, sales tax included')}
             ${tile(escapeHtml(BillingSchedulePage.say('Ready to invoice')), m(s.ready))}
-            ${tile('Left to bill', m(s.unbilled), 'PO value less the milestone amounts invoiced, before tax')}
-            ${s.unscheduled ? tile('Not on a milestone', m(s.unscheduled), 'PO value no milestone covers yet') : ''}
+            ${tile('Left to bill', m(s.unbilled), escapeHtml(BillingSchedulePage.say('PO value less the milestone amounts invoiced, before tax')))}
+            ${s.unscheduled ? tile('Not on a milestone', m(s.unscheduled), escapeHtml(Terms.text('PO value no milestone covers yet'))) : ''}
         </div>`;
     },
 
@@ -149,7 +154,7 @@ const BillingSchedulePage = {
             <td>${r.invoice_number ? `${escapeHtml(r.invoice_number)}${r.invoice_date ? ` <span style="color:var(--text-muted)">${escapeHtml(formatDate(r.invoice_date))}</span>` : ''}` : ''}</td>
             <td style="white-space:nowrap">${BillingSchedulePage.rowActions(r)}</td>
         </tr>`).join('');
-        return `<h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 0 0">Billing schedule${s.po_number ? ` · PO ${escapeHtml(s.po_number)}` : ''}${s.po_date ? ` · ${escapeHtml(formatDate(s.po_date))}` : ''}${s.status === 'complete' ? ` <span class="badge" id="bs-status" title="Every milestone is on an invoice${s.unscheduled ? `; ${escapeHtml(BillingSchedulePage.money(s.unscheduled))} of the PO value is on no milestone` : ''}">Complete</span>` : ''}</h4>
+        return `<h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 0 0">Billing schedule${s.po_number ? ` · ${BillingSchedulePage.poWord()} ${escapeHtml(s.po_number)}` : ''}${s.po_date ? ` · ${escapeHtml(formatDate(s.po_date))}` : ''}${s.status === 'complete' ? ` <span class="badge" id="bs-status" title="${escapeHtml(BillingSchedulePage.say(`Every milestone is on an invoice${s.unscheduled ? `; ${BillingSchedulePage.money(s.unscheduled)} of the PO value is on no milestone` : ''}`))}">Complete</span>` : ''}</h4>
             ${BillingSchedulePage.tilesHtml(s)}
             <div class="table-container"><table class="data-table" id="bs-milestones" style="font-size:12px">
                 <caption class="visually-hidden">Milestones</caption>
@@ -185,12 +190,12 @@ const BillingSchedulePage = {
         const d = r.invoice_id ? 'disabled' : '';
         const n = (v) => (v === null || v === undefined) ? '' : v;
         return `<tr class="bs-line" data-id="${r.id || ''}" data-locked="${r.invoice_id ? '1' : ''}" data-cents="${r.invoice_id ? Math.round(Number(r.amount) * 100) : ''}">
-            <td><input class="bs-desc" ${d} required maxlength="200" aria-label="Milestone description" value="${escapeHtml(r.description || '')}" placeholder="25% upon order"></td>
-            <td class="amount"><input class="bs-pct" ${d} type="number" step="0.0001" min="0" max="100" aria-label="Percent of the PO value" value="${n(r.percent)}" oninput="BillingSchedulePage.recalc(this)" style="width:80px"></td>
+            <td><input class="bs-desc" ${d} required maxlength="200" aria-label="Milestone description" value="${escapeHtml(r.description || '')}" placeholder="${Terms.isNonprofit() ? 'Year 1 payment' : '25% upon order'}"></td>
+            <td class="amount"><input class="bs-pct" ${d} type="number" step="0.0001" min="0" max="100" aria-label="${Terms.text('Percent of the PO value')}" value="${n(r.percent)}" oninput="BillingSchedulePage.recalc(this)" style="width:80px"></td>
             <td class="amount"><input class="bs-amt" ${d} type="number" step="0.01" min="0" aria-label="Amount" value="${r.percent === null || r.percent === undefined ? n(r.amount) : ''}" oninput="BillingSchedulePage.recalc(this)" style="width:110px"></td>
             <td class="amount bs-line-amt"></td>
             <td style="text-align:center"><input class="bs-tax" ${d} type="checkbox" aria-label="Taxable: its invoice adds sales tax on top of the amount" ${r.is_taxable ? 'checked' : ''}></td>
-            <td><input class="bs-event" ${d} maxlength="200" aria-label="Event the milestone waits on" value="${escapeHtml(r.event || '')}" placeholder="Drawing approval"></td>
+            <td><input class="bs-event" ${d} maxlength="200" aria-label="Event the milestone waits on" value="${escapeHtml(r.event || '')}" placeholder="${Terms.isNonprofit() ? 'Interim report accepted' : 'Drawing approval'}"></td>
             <td><input class="bs-due" ${d} type="date" aria-label="Date due or expected" value="${r.due_date || ''}"></td>
             <td>${d ? `<span style="color:var(--text-muted)">On invoice ${escapeHtml(r.invoice_number || '')}</span>` : '<button type="button" class="btn btn-sm btn-secondary" aria-label="Remove milestone" onclick="this.closest(\'tr\').remove(); BillingSchedulePage.recalc()">✕</button>'}</td>
         </tr>`;
@@ -201,13 +206,13 @@ const BillingSchedulePage = {
         return `<form id="bs-form" data-write onsubmit="BillingSchedulePage.save(event)">
             <h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 6px 0">${s.id ? 'Edit billing schedule' : 'New billing schedule'}</h4>
             <div class="form-grid">
-                <div class="form-group"><label for="bs-po">PO number</label><input id="bs-po" maxlength="100" value="${escapeHtml(s.po_number || '')}"></div>
-                <div class="form-group"><label for="bs-po-date">PO date</label><input id="bs-po-date" type="date" value="${s.po_date || ''}"></div>
-                <div class="form-group"><label for="bs-total">PO value</label><input id="bs-total" type="number" step="0.01" min="0.01" required value="${s.total_amount ?? ''}" oninput="BillingSchedulePage.recalc()"></div>
+                <div class="form-group"><label for="bs-po">${BillingSchedulePage.poWord()} number</label><input id="bs-po" maxlength="100" value="${escapeHtml(s.po_number || '')}"></div>
+                <div class="form-group"><label for="bs-po-date">${T('PO date')}</label><input id="bs-po-date" type="date" value="${s.po_date || ''}"></div>
+                <div class="form-group"><label for="bs-total">${T('PO value')}</label><input id="bs-total" type="number" step="0.01" min="0.01" required value="${s.total_amount ?? ''}" oninput="BillingSchedulePage.recalc()"></div>
                 <div class="form-group full-width"><label for="bs-notes">Notes</label><textarea id="bs-notes" rows="2">${escapeHtml(s.notes || '')}</textarea></div>
             </div>
             <div class="table-container"><table class="data-table" id="bs-lines" style="font-size:12px">
-                <caption class="visually-hidden">Milestones: give each a percent of the PO value or a fixed amount</caption>
+                <caption class="visually-hidden">${Terms.text('Milestones: give each a percent of the PO value or a fixed amount')}</caption>
                 <thead><tr>
                     <th scope="col">Milestone</th><th scope="col" class="amount">Percent</th><th scope="col" class="amount">or amount</th><th scope="col" class="amount">Comes to</th><th scope="col">Taxable</th>
                     <th scope="col">Waits on (event)</th><th scope="col">Date due or expected</th><th scope="col"></th>
@@ -292,8 +297,8 @@ const BillingSchedulePage = {
         if (foot) {
             foot.innerHTML = `<tr><td colspan="3" class="amount"><strong>Milestones</strong></td><td class="amount"><strong>${formatCurrency(scheduled / 100)}</strong></td>
                 <td colspan="4" role="status" style="${left < 0 ? 'color:var(--text-danger)' : 'color:var(--text-muted)'}">${left < 0
-                    ? `${formatCurrency(-left / 100)} more than the PO value`
-                    : left > 0 ? `${formatCurrency(left / 100)} of the PO value is not on a milestone` : 'The milestones add up to the PO value'}</td></tr>`;
+                    ? Terms.text(`${formatCurrency(-left / 100)} more than the PO value`)
+                    : left > 0 ? Terms.text(`${formatCurrency(left / 100)} of the PO value is not on a milestone`) : Terms.text('The milestones add up to the PO value')}</td></tr>`;
         }
         return { scheduled, left };
     },

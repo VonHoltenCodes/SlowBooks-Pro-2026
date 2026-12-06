@@ -78,6 +78,14 @@ NONPROFIT: dict[str, str] = {
     "Job Budget vs Actual": "Grant Budget vs Actual",
     "Jobs: Budget vs Actual": "Grants: Budget vs Actual",
     "Job Profitability": "Grant Income & Costs",
+    # a grant's billing schedule holds its grant agreement, not a purchase
+    # order: the award's number, date and amount (the tab's own "PO number"
+    # is chosen where it is drawn, since a vendor PO keeps that name)
+    "PO value": "Award amount",
+    "The PO value": "The award amount",
+    "PO date": "Award date",
+    "Customer's purchase order": "Grant agreement",
+    "Customer’s purchase order": "Grant agreement",
     # receivables
     "Total Receivables": "Pledges & Invoices Receivable",
     "A/R Aging": "Pledge Aging",
