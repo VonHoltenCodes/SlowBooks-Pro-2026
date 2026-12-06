@@ -63,4 +63,7 @@ def test_the_dialog_fills_in_the_customers_address():
     dialog = src[src.index("async emailInvoice(id) {") :]
     dialog = dialog[: dialog.index("openModal(")]
     assert "inv.customer_email" not in dialog
-    assert "(await API.get(`/customers/${inv.customer_id}`)).email" in dialog
+    # the customer's own email, or its first contact that receives invoices
+    # (#1231): the server's one answer, read by the dialog
+    assert "ContactsPanel.sendTo(inv.customer_id, 'invoice')" in dialog
+    assert "const email = sendTo.to;" in dialog
