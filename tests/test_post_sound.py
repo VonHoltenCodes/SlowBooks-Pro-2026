@@ -61,7 +61,7 @@ def test_the_chime_rings_only_where_a_transaction_posts():
 
 
 _POSTINGS = {
-    "invoices.js": "toastPosted(Terms.text(id ? 'Invoice updated' : 'Invoice created'))",
+    "invoices.js": "toastPosted(InvoicesPage.savedToast(!!id, form))",
     "bills.js": "toastPosted('Bill saved')",
     "payments.js": "toastPosted('Payment recorded')",
     "sales_receipts.js": "toastPosted(`${T('Sales Receipt')} #",
