@@ -320,9 +320,9 @@ const SettingsPage = {
         paypal_client_secret: 'the PayPal client secret, under Online Payments',
         square_access_token: 'the Square access token, under Online Payments',
         square_webhook_signature_key: 'the Square webhook signature key, under Online Payments',
-        simplefin_access_url: 'the SimpleFIN bank feed: connect again on Banking',
-        mercury_api_token: 'the Mercury bank feed: connect again on Banking',
-        mercury_webhook_secret: 'the Mercury webhook signing secret, on Banking',
+        simplefin_access_url: 'the SimpleFIN bank feed: connect again under Connections, Bank Feeds',
+        mercury_api_token: 'the Mercury bank feed: connect again under Connections, Bank Feeds',
+        mercury_webhook_secret: 'the Mercury webhook signing secret, under Connections, Bank Feeds',
         closing_date_password: 'the closing-date password, under Closing Date',
         ai_api_key: 'the AI Insights API key, under AI Insights',
     },
@@ -535,6 +535,7 @@ const SettingsPage = {
             SettingsPage.loadSignInPref();
             SettingsPage.loadOcrStatus();
             SettingsPage.loadSwitchboard();
+            SettingsPage.loadBankFeeds();
             SettingsPage.loadOcrEnginePref();
             SettingsPage.loadPostSoundPref();
             SettingsPage.loadMyPreferences();
@@ -1548,6 +1549,7 @@ const SettingsPage = {
                 ${SettingsPage._groupNavHtml()}
                 <div class="settings-panel" id="settings-panel" role="tabpanel">
                     ${SettingsPage._myPreferencesHtml()}
+                    ${SettingsPage._bankFeedsHtml()}
                     ${form}
                     ${savebar}
                 </div>
@@ -2359,6 +2361,8 @@ const SettingsPage = {
         let hidden = [];
         try { hidden = JSON.parse(raw || '[]'); } catch (err) { hidden = []; }
         hidden = (Array.isArray(hidden) ? hidden : []).map(String);
+        // a list from before the sections changed reads as it was meant (#1319)
+        if (typeof App !== 'undefined' && typeof App.hiddenMenuKeys === 'function') hidden = App.hiddenMenuKeys(hidden);
         SettingsPage._hiddenMenuStored = hidden;
         const set = new Set(hidden);
         const box = (key, label, indent) => `<label style="display:block; font-weight:normal; ${indent ? 'margin-left:18px;' : 'margin-top:6px;'}">
@@ -2397,7 +2401,9 @@ const SettingsPage = {
         const offered = new Set(boxes.map(b => b.dataset.showMenu));
         const keep = (SettingsPage._hiddenMenuStored || []).filter(k => !offered.has(k));
         const hide = boxes.filter(b => !b.checked).map(b => b.dataset.showMenu);
-        return [...new Set([...keep, ...hide])];
+        const keys = [...new Set([...keep, ...hide])];
+        // marked as written against today's sections where that matters (#1319)
+        return (typeof App !== 'undefined' && typeof App.hiddenMenuToStore === 'function') ? App.hiddenMenuToStore(keys) : keys;
     },
 
     // Record a provider payout that arrived without a bank feed (#584):
@@ -5184,6 +5190,71 @@ SettingsPage._clearSaveBar = function (e) {
     if (!b.height || !content) return;
     const over = a.getBoundingClientRect().bottom + 8 - b.top;
     if (over > 0) content.scrollTop += Math.ceil(over);
+};
+
+// --- Bank Feeds (#1322) ---------------------------------------------------
+// Bank feed setup: connecting SimpleFIN or Mercury, where each feed's
+// accounts import, Reverse signs, the token and the webhook secret. It was
+// on Banking, under the accounts; Banking keeps what is done with a feed day
+// to day (Sync, older history, Mercury's balances) and links here. The
+// section is beside the form, not in it, as My Preferences is: it has forms
+// of its own (the connect forms) and saves itself, so Save Settings and the
+// unsaved-changes guard do not count it. It is drawn ahead of the form, so
+// it is the first section of Connections: Banking's link lands on it, and
+// nothing above it grows as the other sections load and moves it away. It
+// is itself filled late, and grows over every other section of the group:
+// what is below it is held where it was (loadBankFeeds). What it shows is drawn by
+// BankingPage (banking.js: _renderFeedSection, _renderMercurySection), whose
+// handlers draw it again here after each change (BankingPage._feedsChanged).
+// Every sign-in sees the section; all but an administrator read it, with
+// the sentence saying whose it is (App.adminPass).
+SettingsPage._bankFeedsHtml = function () {
+    return '<div class="settings-section" data-group="connections" id="settings-bank-feeds" role="group" aria-labelledby="settings-h-bank-feeds">'
+        + '<h3 id="settings-h-bank-feeds">Bank Feeds</h3>'
+        + '<p style="font-size:12px; margin:0 0 4px;">Connect a bank feed and choose the bank account each of its accounts imports into. '
+        + 'Syncing, and the lines waiting for review, are on <a href="#/banking">Bank Accounts</a>.</p>'
+        + '<div id="bank-feed-setup" role="group" aria-label="SimpleFIN and Mercury bank feeds" style="font-size:12px;">Checking…</div>'
+        + '</div>';
+};
+
+SettingsPage.loadBankFeeds = async function () {
+    const box = document.getElementById('bank-feed-setup');
+    if (!box || typeof BankingPage === 'undefined') return;
+    try {
+        const [rows, feed, feeds, mercury] = await Promise.all([
+            API.get('/banking/overview'),
+            API.get('/simplefin/status'),
+            API.get('/banking/accounts'),
+            API.get('/mercury/status'),
+        ]);
+        // the page moved on, or was drawn again, while this loaded
+        if (document.getElementById('bank-feed-setup') !== box) return;
+        // The box is drawn one line high and fills to several hundred
+        // pixels, above the group's other sections. With the section
+        // scrolled off the top (a landing on a section below it: Analytics'
+        // gear, on AI Insights), what is in view is held where it was: the
+        // page scrolls by what the section grew. Measured, as an engine
+        // that anchors its scrolling (Chromium) has by then held it itself,
+        // and the section's bottom has not moved; WebKit does not.
+        const section = box.closest('.settings-section');
+        const content = document.getElementById('content');
+        const edge = () => section.getBoundingClientRect().bottom;
+        const above = section && content
+            && edge() <= content.getBoundingClientRect().top + (parseFloat(getComputedStyle(content).paddingTop) || 0) + 1;
+        const before = above ? edge() : 0;
+        box.innerHTML = BankingPage._renderFeedSection(feed, feeds, rows)
+            + BankingPage._renderMercurySection(mercury, feeds, rows);
+        if (above) {
+            const grew = edge() - before;
+            if (grew) content.scrollTop += grew;
+        }
+        // a section drawn into late (#725): WebKit's tree under the panel
+        if (section) SettingsPage._refreshGroups({ filled: section });
+    } catch (err) {
+        if (document.getElementById('bank-feed-setup') === box) {
+            box.textContent = 'The bank feeds could not be read: ' + err.message;
+        }
+    }
 };
 
 // --- The groups (#720) ----------------------------------------------------

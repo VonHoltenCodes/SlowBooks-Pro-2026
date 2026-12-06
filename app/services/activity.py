@@ -78,6 +78,9 @@ class DocType:
     # these is an entry whose form has one Payee and one Memo, kept in the
     # ledger's own shapes: it is read as its form holds it (`_entry_form`)
     line_words: tuple[tuple[str, str], ...] = ()
+    # the word its sentences call one of its lines by ("Line: …", "Line
+    # added: …"); a billing schedule's lines are its milestones
+    line_word: str = "Line"
 
 
 _TXN_LINES = (("transaction_lines", "transaction_id"),)
@@ -178,6 +181,18 @@ DOC_TYPES: dict[str, DocType] = {
         (("change_order_lines", "change_order_id"),),
         number_fields=("number",),
     ),
+    # a customer's PO billed in milestones (#1090)
+    "billing_schedule": DocType(
+        "Billing Schedule",
+        "billing_schedules",
+        (("billing_milestones", "billing_schedule_id"),),
+        number_fields=("po_number",),
+        line_ids=True,
+        field_words=(("total_amount", "PO value"), ("po_date", "PO date")),
+        line_word="Milestone",
+        # the customer's PO, attached to the schedule
+        attachment_types=("billing_schedule",),
+    ),
     "expense": DocType(
         "Expense",
         "transactions",
@@ -249,6 +264,8 @@ DOC_TYPES: dict[str, DocType] = {
     "customer": DocType(
         "Customer",
         "customers",
+        # the people at the customer (#1231): added, changed, made inactive
+        related=(Related("contacts", "customer_id", "contact"),),
         attachment_types=("customer",),
         email_types=("statement", "collection", "giving_statement"),
         number_fields=("name",),
@@ -256,6 +273,7 @@ DOC_TYPES: dict[str, DocType] = {
     "vendor": DocType(
         "Vendor",
         "vendors",
+        related=(Related("contacts", "vendor_id", "contact"),),
         attachment_types=("vendor",),
         number_fields=("name",),
     ),
@@ -416,6 +434,9 @@ _FIELD_WORDS = {
     "zip": "ZIP",
     "sales_tax_treatment": "Sales tax",
     "closed_on": "Closed on",
+    # a billing schedule's milestone (#1090)
+    "completed_on": "Completed on",
+    "event": "Waits on",
 }
 # The vocabulary keys among those words (terms.text swaps them in prose too)
 _VOCAB_FIELDS = {
@@ -606,6 +627,7 @@ class _Words:
         # the document kind's own words (DocType.field_words, .line_words)
         self.kind_words: dict[str, str] = {}
         self.kind_line_words: dict[str, str] = {}
+        self.line_word = "Line"  # DocType.line_word
 
     def t(self, key: str) -> str:
         return self.terms(key)
@@ -970,12 +992,13 @@ def _line_name(words: _Words, values: dict, place: int, alone: bool = False) -> 
     description, else its item's name, else its account's name, each with
     its amount ("Patch, $55.00"); a line with none of those by its place
     among the document's lines ("2 ($200.00)" after the word Line, "Line 2
-    ($200.00)" when it stands `alone`). Never an id."""
+    ($200.00)" when it stands `alone`; the kind's own word for a line in
+    place of Line). Never an id."""
     label, money = _line_title(words, values), _line_money(values)
     if label:
         return f"{label}, {money}" if money else label
     text = f"{place} ({money})" if money else str(place)
-    return f"Line {text}" if alone else text
+    return f"{words.line_word} {text}" if alone else text
 
 
 def _action_sentence(
@@ -1188,12 +1211,37 @@ def _job_cost_details(words: _Words, group: list[AuditLog], kinds: dict) -> list
     return out
 
 
+def _contact_sentence(words: _Words, row: AuditLog) -> str | None:
+    """A contact's row as its customer's or vendor's event (#1231): added,
+    made inactive, made active again, or changed. The person is named as
+    the lists name them: by name, or by title when there is no name."""
+    old, new = row.old_values or {}, row.new_values or {}
+    # an edit's snapshot may carry only what moved: the rest from the row
+    values = {**_row(words.db, "contacts", row.record_id), **old, **new}
+    name = " ".join(
+        str(values[f]) for f in ("first_name", "last_name") if values.get(f)
+    ) or (values.get("title") or "")
+    who = f"Contact {words.data(name)}" if name else "A contact"
+    if row.action == "INSERT":
+        return f"{who} added"
+    if row.action == "DELETE":
+        return f"{who} deleted"
+    changed = set(row.changed_fields or []) - _QUIET_FIELDS
+    if not changed:
+        return None
+    if "is_active" in changed:
+        return f"{who} made {'active again' if new.get('is_active') else 'inactive'}"
+    return f"{who} changed"
+
+
 def _related_sentence(
     words: _Words, kind: str, row: AuditLog, doc_id: int | None = None
 ) -> str | None:
     """A related record's row as this document's event."""
     if kind == "po_linked":
         return _po_link_sentence(words, row, doc_id)
+    if kind == "contact":
+        return _contact_sentence(words, row)
     values = (row.new_values if row.action != "DELETE" else row.old_values) or {}
     amount = money_text(values.get("amount"))
     adding = row.action == "INSERT"
@@ -1749,13 +1797,15 @@ def _line_changes(
         moved = _field_changes(words, table, b, a, fields, line=True)
         if moved:
             name = _line_name(words, a, place_after[id(a)])
-            said.append(f"Line {name}: " + "; ".join(moved))
+            said.append(f"{words.line_word} {name}: " + "; ".join(moved))
     said.extend(
-        f"Line added: {_line_name(words, a, place_after[id(a)], alone=True)}"
+        f"{words.line_word} added: "
+        f"{_line_name(words, a, place_after[id(a)], alone=True)}"
         for a in added
     )
     said.extend(
-        f"Line removed: {_line_name(words, b, place_before[id(b)], alone=True)}"
+        f"{words.line_word} removed: "
+        f"{_line_name(words, b, place_before[id(b)], alone=True)}"
         for b in removed
     )
     return said
@@ -2114,7 +2164,7 @@ def _line_details(
                 # it by its place ("Line 2 ($60.00)")
                 said.extend(
                     (
-                        f"Line: {_line_name(words, v, i)}"
+                        f"{words.line_word}: {_line_name(words, v, i)}"
                         if _line_title(words, v)
                         else _line_name(words, v, i, alone=True)
                     )
@@ -2777,6 +2827,7 @@ def document_activity(
     words = _Words(db)
     words.kind_words = dict(dt.field_words)
     words.kind_line_words = dict(dt.line_words)
+    words.line_word = dt.line_word
     own = _own_rows(db, dt.table, doc_id)
     lines: list[AuditLog] = []
     for table, fk in dt.lines:

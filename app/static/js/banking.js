@@ -40,7 +40,7 @@ const BankingPage = {
         ]);
         let html = `
             <div class="page-header">
-                <h2>Banking</h2>
+                <h2>Bank Accounts</h2>
                 <div class="btn-group">
                     <button class="btn btn-secondary" onclick="BankingPage.showTransfers()">Transfers…</button>
                     <button class="btn btn-secondary" onclick="BankingPage.showTransferForm()">Transfer</button>
@@ -51,32 +51,236 @@ const BankingPage = {
         if (rows.length === 0) {
             html += `<div class="empty-state"><p>No bank or credit-card accounts yet. Add one, or flag an existing chart account as a bank account.</p></div>`;
         } else {
-            // Each account's card is a link to its register (the cards were
+            // The overview (#1322): every bank and card account in a row of
+            // its own, with its balance, when it was last reconciled and how
+            // many statement lines wait for review, each fact always there
+            // ("Never", "0") so a row reads the same for every account.
+            // Each row is a link to the account's register (the cards were
             // a click alone: neither the keyboard nor a screen reader could
-            // open one), named by the account, the rest of the card its
+            // open one), named by the account, the rest of the row its
             // description; Enter or Space opens it, and Back comes back to
             // it (its key, noted on its click: ReportsPage._leaveFrom).
-            html += `<div class="card-grid">`;
+            html += `<div class="bank-overview" id="bank-overview">`;
             for (const a of rows) {
                 const owed = a.bank_kind === 'credit_card';
                 const id = `bank-card-${a.account_id}`;
                 html += `<a class="card card-link" href="#/banking/${a.account_id}" data-row-key="bank:${a.account_id}"
-                    aria-label="${escapeHtml(a.name)}" aria-describedby="${id}-kind ${id}-value ${id}-feed"
+                    aria-label="${escapeHtml(a.name)}" aria-describedby="${id}-kind ${id}-value ${id}-reconciled ${id}-review ${id}-feed"
                     onclick="ReportsPage._leaveFrom(this)" onkeydown="ReportsPage._cardKey(event)">
-                    <div class="card-header">${escapeHtml(a.name)} <span id="${id}-kind" style="font-size:10px; color:var(--gray-400);">${accountLabel(a, '', '') ? accountLabel(a, '', '') + ' · ' : ''}${BankingPage._kindLabel(a.bank_kind)}</span></div>
-                    <div class="card-value" id="${id}-value">${formatCurrency(a.balance)}${owed ? ' <span style="font-size:11px; color:var(--gray-500);">owed</span>' : ''}</div>
-                    <div id="${id}-feed" style="font-size:12px; color:var(--gray-400); margin-top:4px;">
-                        ${a.feed ? `${escapeHtml(a.feed.bank_name || a.feed.name)} ${a.feed.last_four ? '****' + a.feed.last_four : ''}` : 'No bank feed'}
-                        ${a.to_review ? `<span style="color:var(--text-warning); font-weight:700;"> · ${a.to_review} to review</span>` : ''}
-                        ${a.last_reconciled ? ` · reconciled ${formatDate(a.last_reconciled)}` : ''}
+                    <div class="bank-overview-account">
+                        <div class="card-header">${escapeHtml(a.name)} <span id="${id}-kind" style="font-size:10px; color:var(--gray-400);">${accountLabel(a, '', '') ? accountLabel(a, '', '') + ' · ' : ''}${BankingPage._kindLabel(a.bank_kind)}</span></div>
+                        <div id="${id}-feed" style="font-size:12px; color:var(--gray-400);">
+                            ${a.feed ? `${escapeHtml(a.feed.bank_name || a.feed.name)} ${a.feed.last_four ? '****' + a.feed.last_four : ''}` : 'No bank feed'}
+                        </div>
+                    </div>
+                    <div class="bank-overview-fact">
+                        <div class="bank-overview-label">Balance</div>
+                        <div class="card-value" id="${id}-value">${formatCurrency(a.balance)}${owed ? ' <span style="font-size:11px; color:var(--gray-500);">owed</span>' : ''}</div>
+                    </div>
+                    <div class="bank-overview-fact" id="${id}-reconciled">
+                        <div class="bank-overview-label">Last reconciled</div>
+                        <div class="bank-overview-value">${a.last_reconciled ? formatDate(a.last_reconciled) : 'Never'}</div>
+                    </div>
+                    <div class="bank-overview-fact" id="${id}-review">
+                        <div class="bank-overview-label">To review</div>
+                        <div class="bank-overview-value"${a.to_review ? ' style="color:var(--text-warning); font-weight:700;"' : ''}>${Number(a.to_review) || 0}</div>
                     </div>
                 </a>`;
             }
             html += `</div>`;
         }
-        html += BankingPage._renderFeedSection(feed, feeds, rows);
-        html += BankingPage._renderMercurySection(mercury, feeds, rows);
+        html += BankingPage._feedCards(feed, mercury, feeds, rows);
         return html;
+    },
+
+    // ------------------------------------------------------------------
+    // The bank feeds on Banking (#1322): what is done with a connected feed
+    // day to day (sync, older history, the balances Mercury sends). The
+    // connection itself, and where each feed imports, are set up in
+    // Settings, Connections, Bank Feeds (_renderFeedSection and
+    // _renderMercurySection, drawn there by SettingsPage.loadBankFeeds);
+    // each card here links to it.
+    // ------------------------------------------------------------------
+    // The link to the setup: Settings opens on its Bank Feeds section (the
+    // settings_focus hand-off, SettingsPage.scrollToFocus).
+    _feedSetupLink() {
+        return `<a href="#/settings" class="btn btn-secondary" data-feed-setup-link
+            onclick="try { sessionStorage.setItem('settings_focus', 'settings-h-bank-feeds'); } catch (e) {}">Bank feed setup</a>`;
+    },
+
+    _feedCards(feed, mercury, feeds, rows) {
+        clearTimeout(BankingPage._mercuryBalanceTimer);
+        if (!feed.connected && !mercury.connected) {
+            return `<div class="card" id="bank-feeds-none" style="margin-top:16px;">
+                <div class="card-header">Bank Feeds</div>
+                <p style="font-size:12px; margin-bottom:8px;">No bank feed is connected. A feed brings your bank's transactions
+                    into each account's <em>To review</em> list. An administrator connects one in Settings, under Connections.</p>
+                <div class="form-actions">${BankingPage._feedSetupLink()}</div>
+            </div>`;
+        }
+        return (feed.connected ? BankingPage._simplefinCard(feed, feeds, rows) : '')
+            + (mercury.connected ? BankingPage._mercuryCard(mercury, feeds, rows) : '');
+    },
+
+    // A sentence for a connected feed none of whose accounts imports yet.
+    _nothingMapped(accountMap) {
+        return Object.keys(accountMap || {}).length ? ''
+            : `<p class="feed-unmapped" style="font-size:12px; margin:8px 0;">No account of this feed imports yet, so a sync has nothing to bring in. Choose where each one lands in Bank feed setup.</p>`;
+    },
+
+    _simplefinCard(feed, feeds, rows) {
+        const marks = BankingPage._FEED_MARKS;
+        const tableRows = feed.accounts.map(a => `<tr class="simplefin-row" data-sfid="${escapeHtml(a.id)}" data-state="${escapeHtml(a.state || '')}">
+                <td>${escapeHtml(a.name)}<div style="font-size:10px; color:var(--gray-400);">${escapeHtml(a.org || '')}</div>${marks[a.state] ? `<div>${marks[a.state]}</div>` : ''}</td>
+                <td class="amount">${a.gone ? '—' : `${escapeHtml(a.balance)} ${escapeHtml(a.currency)}`}</td>
+                <td>${BankingPage._importCell('simplefin', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank', 'credit_card'], true)}</td>
+            </tr>`).join('');
+        return `<div class="card" id="bank-feed-simplefin" style="margin-top:16px;">
+            <div class="card-header">Bank Feeds (SimpleFIN) ${hint(`<em>Sync Now</em> brings in what your bank has posted since the last sync:
+                duplicates are skipped, bank rules suggest categories, and matches to postings you already made are found.
+                Everything else waits in the account's <em>To review</em> list.
+                The first sync brings in about the last three months; <em>Fetch older history</em> reaches
+                back as far as your SimpleFIN provider keeps.`, 'Bank Feeds (SimpleFIN)')}</div>
+            <p style="font-size:12px; margin-bottom:8px;">${feed.last_sync ? `Last sync: ${escapeHtml(feed.last_sync.replace('T', ' '))}` : 'Not synced yet.'}</p>
+            <p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
+            <div class="table-container"><table>
+                <thead><tr><th scope="col">Bank feed</th><th scope="col" class="amount">Balance</th><th scope="col">Imports into</th></tr></thead>
+                <tbody>${tableRows}</tbody>
+            </table></div>
+            ${BankingPage._nothingMapped(feed.account_map)}
+            <div class="form-actions" style="margin-top:12px;">
+                <button class="btn btn-primary" onclick="BankingPage.syncSimpleFIN()">Sync Now</button>
+                <button class="btn btn-secondary" onclick="BankingPage.showSimpleFINHistory()">Fetch older history…</button>
+                ${BankingPage._feedSetupLink()}
+            </div>
+        </div>`;
+    },
+
+    _mercuryCard(feed, feeds, rows) {
+        const tableRows = feed.accounts.map(a => `<tr data-mercury-account="${escapeHtml(a.id)}">
+            <td>${escapeHtml(a.name)} ${a.last_four ? '••••' + escapeHtml(a.last_four) : ''}</td>
+            <td class="amount mercury-current">${escapeHtml(a.balance)} USD</td>
+            <td class="amount mercury-available">${escapeHtml(a.available_balance)} USD</td>
+            <td class="amount mercury-inflight">${a.in_flight_balance === undefined ? '—' : escapeHtml(a.in_flight_balance) + ' USD'}</td>
+            <td>${BankingPage._importCell('mercury', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'], true)}</td></tr>`).join('');
+        BankingPage._mercuryBalanceTimer = setTimeout(() => BankingPage.pollMercuryBalances(), 15000);
+        // #977: the card's teaching behind one tortoise on its heading, a list
+        return `<div class="card" id="bank-feed-mercury" style="margin-top:16px;"><div class="card-header">Bank Feed (Mercury) ${hintList('Bank Feed (Mercury)', [
+            { text: `Sync posted deposits and withdrawals into <em>To review</em>.
+            Match them to payments already recorded, or review and add them to your books.
+            Syncing does not mark invoices paid.` },
+            { name: 'Import transactions posted since', id: 'mercury-since-help', text: `Each sync checks this date range again and skips transactions already imported.
+                    Choose an earlier date to bring in more history. Use one feed source per bank account to avoid duplicates from other imports.` },
+            { name: 'Balances', text: `The balances above refresh every 15 seconds while Bank Accounts is open. These updates do not post ledger entries.` },
+        ])}</div>
+            <p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
+            <p>${feed.last_sync ? 'Last successful sync: ' + escapeHtml(feed.last_sync.replace('T', ' ')) : 'Not synced yet.'}</p>
+            <div class="table-container"><table id="mercury-balances">
+                <thead><tr><th scope="col">Mercury account</th><th scope="col" class="amount">Current balance</th><th scope="col" class="amount">Available</th><th scope="col" class="amount">Incoming transfers</th><th scope="col">Imports into</th></tr></thead>
+                <tbody>${tableRows}</tbody>
+            </table></div>
+            <p id="mercury-balance-status" aria-live="polite">${escapeHtml(BankingPage._mercuryBalanceStatus(feed))}</p>
+            ${BankingPage._nothingMapped(feed.account_map)}
+            <form onsubmit="BankingPage.syncMercury(event)" data-write>
+                <div class="form-group" style="margin-top:12px;">
+                    <label for="mercury-since">Import transactions posted since</label>
+                    <input type="date" id="mercury-since" value="${escapeHtml(feed.since)}" max="${todayISO()}" required aria-describedby="mercury-since-help">
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">Sync Mercury</button>
+                    <button type="button" class="btn btn-secondary" onclick="BankingPage.refreshMercury(this)">Refresh accounts</button>
+                </div>
+            </form>
+            <div class="form-actions" style="margin-top:12px;">${BankingPage._feedSetupLink()}</div>
+        </div>`;
+    },
+
+    // ------------------------------------------------------------------
+    // Bank feed setup (#1322): the connection and where each feed imports,
+    // drawn in Settings, Connections, Bank Feeds. A choice of account (or
+    // of Reverse signs) is saved as it is made (feedMapChanged; one made
+    // with the arrow keys, once the keyboard settles: feedMapKey): Sync, on
+    // Banking, imports through the mapping saved here.
+    // ------------------------------------------------------------------
+    // Whether the setup is the page in view (Settings), and what follows a
+    // change to a connection or a mapping: the setup drawn again where it
+    // is, or Banking for a change made from there.
+    _inFeedSetup() { return !!document.getElementById('bank-feed-setup'); },
+    _feedsChanged() {
+        if (BankingPage._inFeedSetup() && typeof SettingsPage !== 'undefined') return SettingsPage.loadBankFeeds();
+        return BankingPage.go('#/banking');
+    },
+
+    // A mapping box or a Reverse signs tick changed: the whole mapping is
+    // saved as the page now has it (the map routes replace it), the setup
+    // is drawn again from what the server kept, and focus goes back to the
+    // control that changed. A refusal (two feeds into one account, #819) is
+    // said, and the redraw shows the mapping as it still is.
+    // `left`: the save was made as the keyboard left the box (feedMapLeft),
+    // so focus stays where the keyboard went, on the same control of the
+    // setup drawn again.
+    async feedMapChanged(el, left = false) {
+        const cls = ['mercury-map', 'simplefin-map', 'simplefin-reverse'].find(c => el.classList.contains(c));
+        const key = el.dataset.mercuryId || el.dataset.sfid;
+        el._unsaved = false;
+        try {
+            if (cls === 'mercury-map') await API.post('/mercury/map', BankingPage._feedMapping('mercury'));
+            else await BankingPage.saveSimpleFINMap();
+            toast('Mapping saved');
+        } catch (err) { toast(err.message, 'error'); }
+        // the page was left while the mapping saved: it stays where it went
+        const box = document.getElementById('bank-feed-setup');
+        if (!box) return;
+        const held = left ? document.activeElement : null;
+        const heldKey = held && box.contains(held) ? BankingPage._feedControlKey(held) : null;
+        await BankingPage._feedsChanged();
+        if (left) {
+            const there = heldKey && [...box.querySelectorAll('a[href], button, input, select, textarea')]
+                .find(x => BankingPage._feedControlKey(x) === heldKey);
+            if (there) there.focus();
+            return;
+        }
+        const again = [...document.querySelectorAll('.' + cls)]
+            .find(x => (x.dataset.mercuryId || x.dataset.sfid) === key);
+        if (again) again.focus();
+    },
+
+    // Which control of the setup one is, across a redraw: its row, what it
+    // is, and for a button or a link its words.
+    _feedControlKey(x) {
+        const row = x.closest('tr');
+        const worded = x.tagName === 'BUTTON' || x.tagName === 'A';
+        return [row ? row.dataset.sfid || row.dataset.mercuryAccount || '' : '', x.tagName, x.className, x.id,
+            worded ? x.textContent.trim() : ''].join('|');
+    },
+
+    // An "Imports into" box and the keyboard. On a closed list every Up or
+    // Down arrow, and every letter typed to find an account, changes the
+    // choice (Windows and Linux), and saving each one saved every account
+    // the keyboard passed over: a bank feed record made for each, a feed
+    // unmapped on the way past "— not imported —", and the list stopped
+    // dead at an account another feed imports into, whose refusal put the
+    // box back. So a choice made with the keys is held, and saved once: on
+    // Enter, or as the keyboard leaves the box. A choice made with the
+    // pointer, or picked from the open list, is saved as it is made.
+    feedMapKey(e) {
+        const el = e.currentTarget;
+        if (e.key === 'Enter') {
+            el._keyed = false;
+            if (el._unsaved) { e.preventDefault(); BankingPage.feedMapChanged(el); }
+            return;
+        }
+        if (!['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape'].includes(e.key)) el._keyed = true;
+    },
+    feedMapChosen(el) {
+        if (!el._keyed) { BankingPage.feedMapChanged(el); return; }
+        // back on the choice the setup was drawn with: nothing to save
+        const saved = [...el.options].find(o => o.defaultSelected) || el.options[0];
+        el._unsaved = el.value !== saved.value;
+    },
+    feedMapLeft(el) {
+        el._keyed = false;
+        if (el._unsaved) BankingPage.feedMapChanged(el, true);
     },
 
     _renderMercurySection(feed, feeds, rows = []) {
@@ -93,42 +297,27 @@ const BankingPage = {
         } else {
             const tableRows = feed.accounts.map(a => `<tr data-mercury-account="${escapeHtml(a.id)}">
                 <td>${escapeHtml(a.name)} ${a.last_four ? '••••' + escapeHtml(a.last_four) : ''}</td>
-                <td class="amount mercury-current">${escapeHtml(a.balance)} USD</td>
-                <td class="amount mercury-available">${escapeHtml(a.available_balance)} USD</td>
-                <td class="amount mercury-inflight">${a.in_flight_balance === undefined ? '—' : escapeHtml(a.in_flight_balance) + ' USD'}</td>
                 <td>${BankingPage._importCell('mercury', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'])}</td></tr>`).join('');
             body = `<p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
-                <p>${feed.last_sync ? 'Last successful sync: ' + escapeHtml(feed.last_sync.replace('T', ' ')) : 'Not synced yet.'}</p>
-                <div class="table-container"><table id="mercury-balances">
-                    <thead><tr><th scope="col">Mercury account</th><th scope="col" class="amount">Current balance</th><th scope="col" class="amount">Available</th><th scope="col" class="amount">Incoming transfers</th><th scope="col">Imports into</th></tr></thead>
+                <p style="font-size:12px; margin-bottom:8px;">Connected. Choose which bank account each Mercury account imports into;
+                    a choice is saved as you make it. Sync from <a href="#/banking">Bank Accounts</a>.</p>
+                <div class="table-container"><table id="mercury-accounts">
+                    <thead><tr><th scope="col">Mercury account</th><th scope="col">Imports into</th></tr></thead>
                     <tbody>${tableRows}</tbody>
                 </table></div>
-                <p id="mercury-balance-status" aria-live="polite">${escapeHtml(BankingPage._mercuryBalanceStatus(feed))}</p>
-                <form onsubmit="BankingPage.syncMercury(event)" data-write>
-                    <div class="form-group" style="margin-top:12px;">
-                        <label for="mercury-since">Import transactions posted since</label>
-                        <input type="date" id="mercury-since" value="${escapeHtml(feed.since)}" max="${todayISO()}" required aria-describedby="mercury-since-help">
-                    </div>
-                    <div class="form-actions">
-                        <button type="submit" class="btn btn-primary">Sync Mercury</button>
-                        <button type="button" class="btn btn-secondary" onclick="BankingPage.refreshMercury(this)">Refresh accounts</button>
-                        <button type="button" class="btn btn-secondary" data-admin onclick="BankingPage.disconnectMercury(this)">Disconnect</button>
-                    </div>
-                </form>
+                <div class="form-actions" style="margin-top:12px;">
+                    <button type="button" class="btn btn-secondary" data-write onclick="BankingPage.refreshMercury(this)">Refresh accounts</button>
+                    <button type="button" class="btn btn-secondary" data-admin onclick="BankingPage.disconnectMercury(this)">Disconnect</button>
+                </div>
                 ${BankingPage._renderMercuryWebhook(feed.webhook)}`;
         }
-        clearTimeout(BankingPage._mercuryBalanceTimer);
-        if (feed.connected) BankingPage._mercuryBalanceTimer = setTimeout(() => BankingPage.pollMercuryBalances(), 15000);
         // #977: the card's teaching behind one tortoise on its heading, a
-        // list (connected, the card has four lines of it)
+        // list (connected, the card has three lines of it)
         return `<div class="card" style="margin-top:16px;"><div class="card-header">Bank Feed (Mercury) ${hintList('Bank Feed (Mercury)', feed.connected ? [
-            { text: `Sync posted deposits and withdrawals into <em>To review</em>.
-            Match them to payments already recorded, or review and add them to your books.
-            Syncing does not mark invoices paid.` },
-            { name: 'Import transactions posted since', id: 'mercury-since-help', text: `Each sync checks this date range again and skips transactions already imported.
-                    Choose an earlier date to bring in more history. Use one feed source per bank account to avoid duplicates from other imports.` },
+            { text: `Each Mercury account imports into the bank account chosen for it. Use one feed source per bank account
+            to avoid duplicates from other imports. Disconnecting keeps the transactions already imported.` },
             { name: 'Balance webhooks', text: `Receive current, available, and incoming-transfer balance updates automatically.
-            The balances above refresh every 15 seconds while Banking is open. These updates do not post ledger entries.` },
+            The balances on Bank Accounts refresh every 15 seconds while it is open. These updates do not post ledger entries.` },
             { name: 'Webhook URL', id: 'mercury-webhook-url-help', text: `Register the HTTPS URL below with Mercury for checking and savings balance events.
             <a href="https://docs.mercury.com/reference/createwebhook" target="_blank" rel="noopener">Mercury webhook registration</a>
             returns a signing secret; save it here. Registering requires Mercury permission to manage webhooks.` },
@@ -201,7 +390,7 @@ const BankingPage = {
             await API.post('/mercury/webhook-settings', { signing_secret: $('#mercury-webhook-secret').value.trim() });
             $('#mercury-webhook-secret').value = '';
             toast('Webhook secret saved. Use Mercury’s Verify endpoint to send a test event.');
-            BankingPage.go('#/banking');
+            BankingPage._feedsChanged();
         } catch (err) { toast(err.message, 'error'); }
         finally { button.disabled = false; }
     },
@@ -211,7 +400,7 @@ const BankingPage = {
         button.disabled = true;
         try {
             await API.del('/mercury/webhook-settings');
-            BankingPage.go('#/banking');
+            BankingPage._feedsChanged();
         } catch (err) { toast(err.message, 'error'); }
         finally { button.disabled = false; }
     },
@@ -225,8 +414,8 @@ const BankingPage = {
         try {
             await API.post('/mercury/connect', { api_token: input.value.trim() });
             input.value = '';
-            toast('Mercury connected. Choose which bank account to import into.');
-            BankingPage.go('#/banking');
+            toast('Mercury connected. Choose which bank account each account imports into.');
+            BankingPage._feedsChanged();
         } catch (err) { toast(err.message, 'error'); }
         finally { button.disabled = false; button.textContent = 'Connect Mercury'; }
     },
@@ -235,13 +424,11 @@ const BankingPage = {
         e.preventDefault();
         const button = e.target.querySelector('button[type=submit]');
         const since = $('#mercury-since').value;
-        const { mapping, ledger_mapping } = BankingPage._feedMapping('mercury');
         button.disabled = true;
         button.textContent = 'Syncing…';
         try {
-            // the mapping is an administrator's to change (#384's rule); a
-            // bookkeeper syncs with the one saved
-            if (App.isAdmin()) await API.post('/mercury/map', { mapping, ledger_mapping });
+            // through the mapping saved in Bank feed setup (#1322): Banking
+            // holds no mapping boxes, and never posts /map
             const r = await API.post('/mercury/sync', { since });
             toast(`Mercury: ${r.imported} new, ${r.skipped} already imported, ${r.matched} matched`);
             BankingPage.go('#/banking');
@@ -255,7 +442,7 @@ const BankingPage = {
         button.disabled = true;
         try {
             await API.post('/mercury/refresh');
-            BankingPage.go('#/banking');
+            BankingPage._feedsChanged();
         } catch (err) { toast(err.message, 'error'); }
         finally { button.disabled = false; }
     },
@@ -266,7 +453,7 @@ const BankingPage = {
         try {
             await API.post('/mercury/disconnect');
             toast('Mercury disconnected');
-            BankingPage.go('#/banking');
+            BankingPage._feedsChanged();
         } catch (err) { toast(err.message, 'error'); }
         finally { button.disabled = false; }
     },
@@ -358,9 +545,10 @@ const BankingPage = {
     // both ways out (+ New bank account, or making an account already in the
     // chart a bank account); with a list, the second sits under it for an
     // account that is not in it. A sign-in that may not change the mapping
-    // reads it as text, never a greyed dropdown.
-    _importCell(source, rowId, rowName, rows, feeds, mapped, kinds) {
-        if (!BankingPage._mayMap()) {
+    // reads it as text, never a greyed dropdown; so does everyone on Banking
+    // (`asText`, #1322), where the mapping is read and the setup changes it.
+    _importCell(source, rowId, rowName, rows, feeds, mapped, kinds, asText = false) {
+        if (asText || !BankingPage._mayMap()) {
             const acct = mapped && rows.find(r => r.feed && r.feed.bank_account_id === mapped);
             const rec = !acct && mapped && feeds.find(b => b.id === mapped);
             const shown = acct ? accountLabel(acct) : rec ? escapeHtml(rec.account_name || rec.name) : 'Not imported';
@@ -382,7 +570,8 @@ const BankingPage = {
                     ${useOwn}
                 </div>`;
         }
-        return `<select ${attrs} data-admin aria-label="Import ${escapeHtml(rowName)} into">${opts}</select>
+        return `<select ${attrs} data-admin aria-label="Import ${escapeHtml(rowName)} into" onchange="BankingPage.feedMapChosen(this)"
+                onkeydown="BankingPage.feedMapKey(event)" onpointerdown="this._keyed = false" onblur="BankingPage.feedMapLeft(this)">${opts}</select>
             <div style="margin-top:4px;">${useOwn}</div>`;
     },
 
@@ -481,11 +670,18 @@ const BankingPage = {
             await BankingPage._mapFeedRow(source, row, acct.id);
             closeModal();
             toast(`${accountWords(acct)} is now ${what}. ${rowName} imports into it.`);
-            BankingPage.go('#/banking');
+            BankingPage._feedsChanged();
         } catch (err) {
             button.disabled = false;
             toast(err.message, 'error');
         }
+    },
+
+    // #905: a row the bridge no longer reports, and one it reports that
+    // imports nowhere yet, say so under the account's name
+    _FEED_MARKS: {
+        gone: '<span class="badge badge-void">Gone from SimpleFIN</span>',
+        new: '<span class="badge badge-sent">New — not mapped</span>',
     },
 
     _renderFeedSection(feed, feeds, rows = []) {
@@ -504,7 +700,7 @@ const BankingPage = {
                 <p class="form-hint hidden" data-admin-note>An administrator connects the bank feed.</p>
                 <form onsubmit="BankingPage.connectSimpleFIN(event)" data-admin>
                     <div class="form-group">
-                        <label>SimpleFIN setup token</label>
+                        <label for="simplefin-token">SimpleFIN setup token</label>
                         <input type="password" id="simplefin-token" required autocomplete="off"
                                placeholder="Paste the one-time setup token">
                     </div>
@@ -517,14 +713,9 @@ const BankingPage = {
             const mayMap = BankingPage._mayMap();
             const signs = (sfId) => mayMap
                 ? `<label style="font-size:11px; white-space:nowrap;"><input type="checkbox" data-sfid="${escapeHtml(sfId)}" class="simplefin-reverse" data-admin
-                        ${reversed.has(sfId) ? 'checked' : ''}> Reverse signs</label>`
+                        onchange="BankingPage.feedMapChanged(this)" ${reversed.has(sfId) ? 'checked' : ''}> Reverse signs</label>`
                 : `<span style="font-size:11px;">${reversed.has(sfId) ? 'Signs reversed' : 'As the bank sends them'}</span>`;
-            // #905: a row the bridge no longer reports, and one it reports
-            // that imports nowhere yet, say so under the account's name
-            const marks = {
-                gone: '<span class="badge badge-void">Gone from SimpleFIN</span>',
-                new: '<span class="badge badge-sent">New — not mapped</span>',
-            };
+            const marks = BankingPage._FEED_MARKS;
             BankingPage._sfFeed = feed;
             const moveTo = (a) => feed.account_map[a.id] && mayMap
                 ? `<div style="margin-top:4px;"><button type="button" class="btn btn-secondary btn-sm" data-admin
@@ -539,12 +730,8 @@ const BankingPage = {
                 </tr>`).join('');
             body = `
                 <p style="font-size:12px; margin-bottom:8px;">
-                    Connected. Choose which SlowBooks bank account each feed lands in, then sync —
-                    duplicates are skipped, bank rules suggest categories, and matches to postings you
-                    already made are found. Everything else waits in the account's <em>To review</em> list.
-                    ${feed.last_sync ? `Last sync: ${escapeHtml(feed.last_sync.replace('T', ' '))}` : 'Not synced yet.'}
-                    The first sync brings in about the last three months; <em>Fetch older history</em> reaches
-                    back as far as your SimpleFIN provider keeps.
+                    Connected. Choose which SlowBooks bank account each feed lands in; a choice is saved as you make it.
+                    Sync from <a href="#/banking">Bank Accounts</a>.
                     If a feed shows a bank account's balance as negative and its deposits as withdrawals,
                     tick <em>Reverse signs</em> for it before syncing.
                     <em>Refresh accounts</em> reads the account list again (an account added at your SimpleFIN
@@ -558,8 +745,6 @@ const BankingPage = {
                     <tbody>${tableRows}</tbody>
                 </table></div>
                 <div class="form-actions" style="margin-top:12px;">
-                    <button class="btn btn-primary" onclick="BankingPage.syncSimpleFIN()">Sync Now</button>
-                    <button class="btn btn-secondary" onclick="BankingPage.showSimpleFINHistory()">Fetch older history…</button>
                     <button class="btn btn-secondary" data-admin onclick="BankingPage.refreshSimpleFIN()">Refresh accounts</button>
                     <button class="btn btn-secondary" data-admin onclick="BankingPage.showSimpleFINUpdateToken()">Update token…</button>
                     <button class="btn btn-secondary" data-admin onclick="BankingPage.disconnectSimpleFIN()">Disconnect</button>
@@ -575,8 +760,8 @@ const BankingPage = {
         if (!token) return;
         try {
             const data = await API.post('/simplefin/claim', { setup_token: token });
-            toast(`Connected — found ${data.accounts.length} account(s). Now map them below.`);
-            BankingPage.go('#/banking');
+            toast(`Connected — found ${data.accounts.length} account(s). Now choose where each one imports.`);
+            BankingPage._feedsChanged();
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -589,9 +774,8 @@ const BankingPage = {
 
     async syncSimpleFIN() {
         try {
-            // the mapping is an administrator's to change (#384's rule); a
-            // bookkeeper syncs with the one saved
-            if (App.isAdmin()) await BankingPage.saveSimpleFINMap();
+            // through the mapping saved in Bank feed setup (#1322): Banking
+            // holds no mapping boxes, and never posts /map
             const r = await API.post('/simplefin/sync');
             toast(`Synced: ${r.imported} new, ${r.skipped} duplicates skipped`);
             if (r.warnings && r.warnings.length) toast(r.warnings[0], 'error');
@@ -629,7 +813,6 @@ const BankingPage = {
         const btn = e.target.querySelector('button[type=submit]');
         if (btn) { btn.disabled = true; btn.textContent = 'Fetching…'; }
         try {
-            if (App.isAdmin()) await BankingPage.saveSimpleFINMap();
             const r = await API.post('/simplefin/sync', { history_months: months });
             closeModal();
             toast(`Fetched back to ${formatDate(r.since)}: ${r.imported} new, ${r.skipped} duplicates skipped`);
@@ -650,7 +833,7 @@ const BankingPage = {
             if (r.gone.length) parts.push(`${r.gone.length} gone from SimpleFIN`);
             toast(`Account list refreshed: ${parts.join(', ')}`);
             if (r.warnings && r.warnings.length) toast(r.warnings[0], 'error');
-            BankingPage.go('#/banking');
+            BankingPage._feedsChanged();
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -694,7 +877,7 @@ const BankingPage = {
             await API.post('/simplefin/move', { from_id: form.dataset.sfid, to_id: form.to_id.value });
             closeModal();
             toast('Mapping moved');
-            BankingPage.go('#/banking');
+            BankingPage._feedsChanged();
         } catch (err) {
             button.disabled = false;
             toast(err.message, 'error');
@@ -733,7 +916,7 @@ const BankingPage = {
                 toast(`Not in the new connection: ${r.missing.map(m => m.name).join(', ')}. ` +
                     'Move each mapping to its new account, or set it to not imported.', 'error');
             }
-            BankingPage.go('#/banking');
+            BankingPage._feedsChanged();
         } catch (err) {
             button.disabled = false;
             toast(err.message, 'error');
@@ -745,7 +928,7 @@ const BankingPage = {
         try {
             await API.post('/simplefin/disconnect');
             toast('Bank feed disconnected');
-            BankingPage.go('#/banking');
+            BankingPage._feedsChanged();
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -894,7 +1077,9 @@ const BankingPage = {
                 await BankingPage.showOFXImport(importFor);
                 return;
             }
-            BankingPage.go('#/banking');
+            // from a feed row, the setup is where it was asked (#1322)
+            if (feedRow) BankingPage._feedsChanged();
+            else BankingPage.go('#/banking');
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -1645,10 +1830,14 @@ const BankingPage = {
         return `<td style="font-size:11px;" title="${escapeHtml(each.join('\n'))}">${lines.length} accounts<span class="visually-hidden">: ${escapeHtml(each.join('; '))}</span></td>`;
     },
 
+    // The link to the entry is what a double-click on the row opens
+    // (data-row-open, #1317), whatever its memo says and whether or not
+    // the row has an Edit button beside it; a bank entry made here has no
+    // such link (Posting is its journal posting), and opens its Edit form.
     _memoCell(e) {
         const href = escapeHtml(BankingPage._entryHref(e));
         if (e.source_type !== 'bank_entry' || !e.editable) {
-            return `<a href="${href}" onclick="return App.openOver(event, this.getAttribute('href'))">${escapeHtml(e.description || 'View entry')}</a>`;
+            return `<a href="${href}" data-row-open onclick="return App.openOver(event, this.getAttribute('href'))">${escapeHtml(e.description || 'View entry')}</a>`;
         }
         return `${e.description ? `${escapeHtml(e.description)} ` : ''}<a href="${href}" onclick="return App.openOver(event, this.getAttribute('href'))" style="font-size:10px;" title="The journal posting behind this bank entry; use Edit to change it">Posting</a>`;
     },
@@ -4028,7 +4217,7 @@ const BankingPage = {
                     <td class="amount">${formatCurrency(r.statement_balance)}</td>
                     <td>${r.status === 'completed' ? `Completed ${r.completed_at ? formatDate(r.completed_at) : ''}` : 'In progress'}</td>
                     <td style="white-space:nowrap;">${r.status === 'completed'
-                        ? `<button class="btn btn-sm btn-secondary" onclick="BankingPage.showReconReport(${r.id})">Report</button>
+                        ? `<button class="btn btn-sm btn-secondary" data-row-open onclick="BankingPage.showReconReport(${r.id})">Report</button>
                            <button class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/print', '_blank')">Print</button>
                            <button class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/pdf', '_blank')">Save PDF</button>`
                         : `<button class="btn btn-sm btn-primary" onclick="closeModal(); BankingPage.showReconcileView(${r.id})">Continue</button>`}</td>

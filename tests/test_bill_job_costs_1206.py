@@ -958,8 +958,8 @@ def test_the_migration_makes_the_table_and_takes_it_away(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_heads() == ["c1206a3f5d7b"]
-    assert script.get_revision("c1206a3f5d7b").down_revision == "c1295b4d6e8a"
-    command.upgrade(cfg, "c1295b4d6e8a")
+    assert script.get_revision("c1206a3f5d7b").down_revision == "c1090b5d7f9a"
+    command.upgrade(cfg, "c1090b5d7f9a")
     command.upgrade(cfg, "c1206a3f5d7b")  # its own step (#770)
     with sqlite3.connect(db) as conn:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(invoice_line_costs)")}
@@ -989,7 +989,7 @@ def test_the_migration_makes_the_table_and_takes_it_away(tmp_path):
             names = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
             assert "billed_invoice_line_id" in names
     command.upgrade(cfg, "c1206a3f5d7b")  # a second run changes nothing
-    command.downgrade(cfg, "c1295b4d6e8a")
+    command.downgrade(cfg, "c1090b5d7f9a")
     with sqlite3.connect(db) as conn:
         tables = {
             r[0]

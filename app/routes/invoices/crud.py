@@ -415,6 +415,11 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
                     "can be edited here."
                 ),
             )
+    # A billing schedule milestone's invoice keeps its lines, customer and
+    # job (#1090), so the schedule's invoiced and left to bill stay true.
+    from app.services.billing_schedules import refuse_invoice_edit
+
+    refuse_invoice_edit(db, invoice, data)
     # Turning No online payment on ends the pay token; a checkout opened
     # from it that could still take the money holds the switch back (#1295).
     if data.no_online_payment and not invoice.no_online_payment:

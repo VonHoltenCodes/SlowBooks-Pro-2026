@@ -196,6 +196,12 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
 
     job_cost_billing.release_invoice(db, invoice)
 
+    # A billing schedule milestone billed on this invoice is ready to
+    # invoice again (#1090).
+    from app.services.billing_schedules import release_invoice as release_milestone
+
+    release_milestone(db, invoice)
+
     # ---- Phase 11: reverse inventory movements ----
     # Pass the ORIGINAL (invoice, id) so reverse_sale looks up the sale's
     # historical unit_cost — this keeps the reversal balanced even if

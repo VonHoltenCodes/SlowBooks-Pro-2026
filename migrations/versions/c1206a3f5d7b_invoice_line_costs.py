@@ -13,7 +13,7 @@ transaction_lines (f0a1b2c3d4e5) were never written and stay as they are.
 Idempotent (a database built by create_all already has the table).
 
 Revision ID: c1206a3f5d7b
-Revises: c1295b4d6e8a
+Revises: c1090b5d7f9a
 Create Date: 2026-12-05
 """
 
@@ -23,7 +23,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "c1206a3f5d7b"
-down_revision: Union[str, None] = "c1295b4d6e8a"
+down_revision: Union[str, None] = "c1090b5d7f9a"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
