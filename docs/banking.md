@@ -660,7 +660,13 @@ uncategorised and is categorised in the review queue.
 2. **Bank rules suggest a category** for lines whose payee matches a rule,
    and a rule can carry a vendor, a class and a job (v2.31.4), which the
    line comes in with unless the row names its own.
-   Rules never post.
+   Rules never post. A rule can also ask for an amount, with a tag anywhere
+   in its name: `[amount=25.00]`, a range `[amount=25.00..30.00]`, or
+   `[amount>300]` (`>=`, `<`, `<=` too), with ` out` or ` in` inside the tag
+   for the direction (`[amount=25.00 out]`). The amount is compared as an
+   absolute value, to the cent, and the rule matches only when its pattern
+   and its amount both do. A tag that does not read matches nothing. Give a
+   tagged rule a priority at or above the same merchant's untagged rule.
 3. **Auto-match**: the line looks for the one ledger line on the account with
    its amount on its side within ±5 days; a check number narrows to entries
    carrying it as reference. Exactly one nearest candidate → linked and the
