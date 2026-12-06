@@ -382,7 +382,7 @@ const SettingsPage = {
                 typeof FastRack !== 'undefined' ? { name: 'Fast Rack', id: 'fr-hint', text: FastRack.hintText() } : null,
             ]) + '</div>'
             + box('pref-enter-moves', 'enter_moves', 'Enter key moves between fields',
-                'Enter goes to the next field, and from a form&rsquo;s last field to its Save button, where Enter presses it. '
+                'Enter goes to the next field, and from a form&rsquo;s last field to its Save button, where Enter presses it; a notes box keeps Enter for a new line, so from a notes box Tab goes on to Save. '
                 + 'On or off, Enter in a field never saves a record: ' + escapeHtml(typeof SaveKeys === 'undefined' ? 'Ctrl+Enter' : SaveKeys.shown().text) + ' does, from any field, or the Save button. '
                 + 'In the register&rsquo;s new entry row, Enter posts the entry: from any box when this is off, from the last amount when it is on.')
             + box('pref-auto-decimal', 'auto_decimal', 'Automatically place the decimal point',

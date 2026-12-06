@@ -739,6 +739,17 @@ def _save_and_new_keeps_the_date(page, handled, form, when):
     settle(page, handled)
 
 
+def _due_from(company, when, terms, kind):
+    """The due date `terms` give a new `kind` dated `when`, by the server's
+    one terms parser (the one the form asks)."""
+    r = company.get(
+        "/api/payment-terms/dates",
+        params={"date": when, "terms": terms, "document": kind},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()["due_date"]
+
+
 def test_save_and_new_on_an_invoice_keeps_the_date(browser, company, books):
     customer = company.get("/api/customers").json()[0]["id"]
     when = (date.today() - timedelta(days=2)).isoformat()
@@ -757,9 +768,12 @@ def test_save_and_new_on_an_invoice_keeps_the_date(browser, company, books):
         page.dispatch_event("#invoice-form .line-rate", "input")
         _save_and_new_keeps_the_date(page, handled, "#invoice-form", when)
         assert page.input_value("#invoice-form [name=customer_id]") == ""
-        # the due date follows the kept date, not today
+        # the due date follows the kept date, not today: exactly what the
+        # form's terms give from the kept date
+        terms = page.input_value("#invoice-form [name=terms]")
         due = page.input_value("#invoice-form [name=due_date]")
-        assert due and due >= when
+        assert due == _due_from(company, when, terms, "invoice")
+        assert due != _due_from(company, date.today().isoformat(), terms, "invoice")
         # a form opened afresh starts on today
         page.evaluate("() => closeModal()")
         page.evaluate("async () => { await InvoicesPage.showForm(); }")
@@ -792,6 +806,16 @@ def test_save_and_new_on_a_bill_keeps_the_date(browser, company, books):
         page.dispatch_event("#bill-form .line-amt", "input")
         _save_and_new_keeps_the_date(page, handled, "#bill-form", when)
         assert page.input_value("#bill-vendor") == ""
+        # the terms hint's due date follows the kept date, not today
+        terms = page.input_value("#bill-form [name=terms]")
+        due = _due_from(company, when, terms, "bill")
+        shown = page.evaluate("(d) => formatDate(d)", due)
+        page.wait_for_function(
+            "(s) => (document.getElementById('bill-terms-hint').textContent || '').includes(s)",
+            arg=f"Due {shown}",
+        )
+        today_due = _due_from(company, date.today().isoformat(), terms, "bill")
+        assert due != today_due
         page.evaluate("() => closeModal()")
         page.evaluate("async () => { await BillsPage.showForm(); }")
         settle(page, handled)
