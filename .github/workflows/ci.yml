@@ -688,7 +688,9 @@ jobs:
           # test_browser_auth_pickers.py, one module without playwright.
           # 482 with the sidebar simplification (#1319):
           # test_browser_sidebar_simplification_1319.py, one module without playwright.
-          MAX_SKIPS: "482"
+          # 483 with the double-click that opens a row (#1317):
+          # test_browser_row_open_1317.py, one module without playwright.
+          MAX_SKIPS: "483"
         run: |
           total=0
           for f in shards/*/skips.txt; do
