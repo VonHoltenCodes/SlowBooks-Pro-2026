@@ -25,14 +25,25 @@
  */
 const BillingSchedulePage = {
     STATUS: { pending: 'Pending', ready: 'Ready to invoice', invoiced: 'Invoiced', paid: 'Paid' },
+    // A milestone is billed on an invoice, never a pledge, on a nonprofit
+    // too: it prints as one (NEW-289).
+    DOC: 'Invoice', // literal face
     CHANGE_ORDERS_NOTE: 'Approved change orders are billed on their own invoices. They are not part of this schedule: not in the PO value, invoiced, left to bill, paid or unpaid.',
     _job: null,
     _schedule: null,
 
     money(v) { return (v === null || v === undefined) ? '' : formatCurrency(v); },
 
-    // Prose in the company's own words (a nonprofit's invoice is a pledge).
-    say(text) { return (typeof Terms !== 'undefined' && Terms.text) ? Terms.text(text) : text; },
+    // Prose in the company's own words, with one exception: a milestone is
+    // billed on an invoice, never a pledge, on a nonprofit too (it prints as
+    // an Invoice), so the invoice words are kept and only the rest is
+    // reworded ("job" -> "grant", "customer" -> "donor"). Each piece between
+    // the invoice words is reworded on its own.
+    say(text) {
+        if (typeof Terms === 'undefined' || !Terms.text) return text;
+        return String(text).split(/(\binvoic\w*)/i)
+            .map((piece, i) => (i % 2 ? piece : Terms.text(piece))).join('');
+    },
 
     async html(job) {
         BillingSchedulePage._job = job;
@@ -43,7 +54,7 @@ const BillingSchedulePage = {
         if (s && typeof InvoicesPage !== 'undefined') setTimeout(() => InvoicesPage.loadAttachments('billing_schedule', s.id), 0);
         return (s ? BillingSchedulePage.scheduleHtml(s) : BillingSchedulePage.emptyHtml())
             + '<div id="bs-form-area" style="margin-top:16px"></div>'
-            + (s && typeof InvoicesPage !== 'undefined' ? `<div id="bs-files"><p style="font-size:11px;color:var(--text-muted);margin:16px 0 -8px 0">Attach the customer’s purchase order here.</p>${InvoicesPage.attachmentsPanelHtml('billing_schedule', s.id)}</div>` : '')
+            + (s && typeof InvoicesPage !== 'undefined' ? `<div id="bs-files"><p style="font-size:11px;color:var(--text-muted);margin:16px 0 -8px 0">${escapeHtml(BillingSchedulePage.say('Attach the customer’s purchase order here.'))}</p>${InvoicesPage.attachmentsPanelHtml('billing_schedule', s.id)}</div>` : '')
             + (s && typeof activityPanelHtml !== 'undefined' ? activityPanelHtml('billing_schedule', s.id) : '');
     },
 
@@ -118,9 +129,9 @@ const BillingSchedulePage = {
     rowActions(m) {
         const parts = [];
         if (m.status === 'pending' || (m.status === 'ready' && !m.completed_on)) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="BillingSchedulePage.complete(${m.id})" title="Record the day this milestone was reached">Mark complete</button>`);
-        if (m.status === 'ready') parts.push(`<button class="btn btn-sm btn-primary" data-write onclick="BillingSchedulePage.invoice(${m.id})">${escapeHtml(T('Invoice'))}</button>`);
+        if (m.status === 'ready') parts.push(`<button class="btn btn-sm btn-primary" data-write onclick="BillingSchedulePage.invoice(${m.id})">${BillingSchedulePage.DOC}</button>`);
         if (m.status === 'ready' && m.completed_on) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="BillingSchedulePage.reopen(${m.id})" title="Take back the completion">Reopen</button>`);
-        if (m.invoice_id) parts.push(`<button class="btn btn-sm btn-secondary" onclick="InvoicesPage.view(${m.invoice_id})">View ${escapeHtml(T('Invoice').toLowerCase())}</button>`);
+        if (m.invoice_id) parts.push(`<button class="btn btn-sm btn-secondary" onclick="InvoicesPage.view(${m.invoice_id})">View invoice</button>`);
         return parts.join(' ');
     },
 
@@ -144,7 +155,7 @@ const BillingSchedulePage = {
                 <caption class="visually-hidden">Milestones</caption>
                 <thead><tr>
                     <th scope="col">#</th><th scope="col">Milestone</th><th scope="col" class="amount">Percent</th><th scope="col" class="amount">Amount</th><th scope="col">Taxable</th>
-                    <th scope="col">Waits on</th><th scope="col">Completed</th><th scope="col">Status</th><th scope="col">${escapeHtml(T('Invoice'))}</th><th scope="col"></th>
+                    <th scope="col">Waits on</th><th scope="col">Completed</th><th scope="col">Status</th><th scope="col">${BillingSchedulePage.DOC}</th><th scope="col"></th>
                 </tr></thead>
                 <tbody>${body || '<tr><td colspan="10" style="color:var(--text-muted)">No milestones yet. Edit the schedule to add them.</td></tr>'}</tbody>
             </table></div>
@@ -181,7 +192,7 @@ const BillingSchedulePage = {
             <td style="text-align:center"><input class="bs-tax" ${d} type="checkbox" aria-label="Taxable: its invoice adds sales tax on top of the amount" ${r.is_taxable ? 'checked' : ''}></td>
             <td><input class="bs-event" ${d} maxlength="200" aria-label="Event the milestone waits on" value="${escapeHtml(r.event || '')}" placeholder="Drawing approval"></td>
             <td><input class="bs-due" ${d} type="date" aria-label="Date due or expected" value="${r.due_date || ''}"></td>
-            <td>${d ? `<span style="color:var(--text-muted)">On ${escapeHtml(T('Invoice').toLowerCase())} ${escapeHtml(r.invoice_number || '')}</span>` : '<button type="button" class="btn btn-sm btn-secondary" aria-label="Remove milestone" onclick="this.closest(\'tr\').remove(); BillingSchedulePage.recalc()">✕</button>'}</td>
+            <td>${d ? `<span style="color:var(--text-muted)">On invoice ${escapeHtml(r.invoice_number || '')}</span>` : '<button type="button" class="btn btn-sm btn-secondary" aria-label="Remove milestone" onclick="this.closest(\'tr\').remove(); BillingSchedulePage.recalc()">✕</button>'}</td>
         </tr>`;
     },
 
@@ -376,13 +387,13 @@ const BillingSchedulePage = {
         if (!m) return;
         // "any": a tax-exempt customer or job is charged none
         const tax = m.is_taxable ? ' plus any sales tax' : '';
-        const date = BillingSchedulePage._askDate(`${T('Invoice')} this milestone for ${formatCurrency(m.amount)}${tax}? ${T('Invoice')} date (YYYY-MM-DD):`);
+        const date = BillingSchedulePage._askDate(`Invoice this milestone for ${formatCurrency(m.amount)}${tax}? Invoice date (YYYY-MM-DD):`);
         if (date === null) return;
         try {
             const made = await SalesLines.sendAllowingZero(
                 (flags) => API.post(`/billing-schedules/${s.id}/milestones/${id}/invoice`, { date, ...flags }));
             if (!made) return;
-            toast(`${T('Invoice')} ${made.invoice_number} made for ${formatCurrency(made.total)}`, 'success');
+            toast(`${BillingSchedulePage.DOC} ${made.invoice_number} made for ${formatCurrency(made.total)}`, 'success');
             await BillingSchedulePage.refresh();
         } catch (err) { toast(err.message, 'error'); }
     },
