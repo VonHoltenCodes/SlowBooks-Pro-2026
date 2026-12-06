@@ -223,7 +223,7 @@ const JobsPage = {
                     </h2>
                 </div>
                 <div>
-                    <button class="btn btn-secondary" data-write onclick="InvoicesPage.showForm(null,${job.customer_id})">${T('New Invoice')}</button>
+                    <button class="btn btn-secondary" data-write onclick="InvoicesPage.showForm(null, ${job.customer_id}${Terms.isNonprofit() ? `, {jobId: ${job.id}}` : ''})">${Terms.isNonprofit() ? 'New Pledge or Invoice' : T('New Invoice')}</button>
                     <button class="btn btn-secondary" data-write onclick="JobCostsPage.showForm(null, ${job.id})">${T('Job')} Cost Entry</button>
                     <button class="btn btn-secondary" onclick="JobsPage.showForm(${job.id})">Edit</button>
                 </div>
@@ -564,7 +564,7 @@ const JobsPage = {
     linesHtml(lines, depth) {
         if (!lines.length) return `<tr><td colspan="11" style="padding-left:${16 + depth * 18}px;color:var(--text-muted);font-size:11px">No posted lines.</td></tr>`;
         return lines.map(l => `<tr class="clickable" onclick="JobsPage.openSource('${escapeHtml(l.source_type || '')}', ${l.source_id === null ? 'null' : l.source_id}, ${l.transaction_id})" style="font-size:11px;color:var(--gray-600)">
-            <td style="padding-left:${16 + depth * 18}px">${escapeHtml(l.date)} · <strong>${escapeHtml(JobsPage.sourceLabel(l.source_type))}</strong>${l.reference ? ` ${escapeHtml(l.reference)}` : ''} · ${escapeHtml(l.description || '')} <span style="color:var(--text-muted)">(${escapeHtml(l.account_name)})</span>${l.is_billable ? ' <span class="badge" style="font-size:9px">billable</span>' : ''}</td>
+            <td style="padding-left:${16 + depth * 18}px">${escapeHtml(l.date)} · <strong>${escapeHtml(JobsPage.sourceLabel(l.source_type, l.doc_label))}</strong>${l.reference ? ` ${escapeHtml(l.reference)}` : ''} · ${escapeHtml(l.description || '')} <span style="color:var(--text-muted)">(${escapeHtml(l.account_name)})</span>${l.is_billable ? ' <span class="badge" style="font-size:9px">billable</span>' : ''}</td>
             <td colspan="4"></td>
             <td class="amount">${l.kind === 'cost' ? formatCurrency(l.amount) : ''}</td>
             <td colspan="3"></td>
@@ -572,10 +572,13 @@ const JobsPage = {
         </tr>`).join('');
     },
 
-    sourceLabel(t) {
+    // An invoice row is named by its own document on a nonprofit (doc_label:
+    // a program-fee invoice is an Invoice, a flagged pledge a Pledge)
+    sourceLabel(t, docLabel) {
+        if (t === 'invoice' && docLabel && Terms.isNonprofit()) return docLabel;
         return { invoice: T('Invoice'), bill: 'Bill', expense: 'Expense', cc_charge: 'Card charge', manual: 'Journal',
             credit_memo: 'Credit memo', vendor_credit: 'Vendor credit', vendor_credit_void: 'Void vendor credit',
-            sales_receipt: 'Sales receipt', deposit: 'Deposit', check: 'Check',
+            sales_receipt: Terms.text('Sales receipt'), deposit: 'Deposit', check: 'Check',
             job_cost: `${T('Job')} cost`, job_cost_void: `Void ${T('Job').toLowerCase()} cost`, expense_void: 'Void expense', bill_void: 'Void bill', payroll: 'Payroll', payroll_void: 'Void payroll' }[t] || (t || 'Entry');
     },
 
@@ -1937,7 +1940,7 @@ const JobsPage = {
         if (!lines.length) return '<div class="empty-state"><p>Nothing posted to this job in the period.</p></div>';
         const rows = lines.map(l => `<tr class="clickable" onclick="JobsPage.openSource('${escapeHtml(l.source_type || '')}', ${l.source_id === null ? 'null' : l.source_id}, ${l.transaction_id})">
             <td>${escapeHtml(l.date)}</td>
-            <td>${escapeHtml(JobsPage.sourceLabel(l.source_type))}${l.reference ? ` ${escapeHtml(l.reference)}` : ''}</td>
+            <td>${escapeHtml(JobsPage.sourceLabel(l.source_type, l.doc_label))}${l.reference ? ` ${escapeHtml(l.reference)}` : ''}</td>
             <td>${escapeHtml(l.account_name)}</td>
             <td>${escapeHtml(l.description || '')}</td>
             <td class="amount">${l.kind === 'income' ? formatCurrency(l.amount) : ''}</td>
