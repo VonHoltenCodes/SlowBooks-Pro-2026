@@ -35,6 +35,7 @@ from app.models.job_costing import JobCost
 from app.models.transactions import Transaction
 from app.services import control_accounts
 from app.services.accounting import _q
+from app.services.terminology import terms_from_db
 
 logger = logging.getLogger(__name__)
 
@@ -126,14 +127,16 @@ def settle_reverses_on(
         jc.reverses_on = first_of_next_month(jc.date)
 
 
-def _reversal_lines(jc: JobCost, acct_id: int) -> list[dict]:
+def _reversal_lines(
+    jc: JobCost, acct_id: int, job_cost: str = "Job cost"
+) -> list[dict]:
     lines = []
     for ln in jc.lines:
         amt = _q(Decimal(str(ln.amount or 0)))
         if amt == ZERO or ln.credit_account_id != acct_id:
             continue
         desc = (
-            ln.description or (ln.cost_code.label if ln.cost_code else "") or "Job cost"
+            ln.description or (ln.cost_code.label if ln.cost_code else "") or job_cost
         )
         lines.append(
             {
@@ -165,14 +168,16 @@ def post_reversal(db: Session, jc: JobCost, acct_id: int) -> Optional[Transactio
     from app.services.accounting import create_journal_entry
     from app.services.audit import log_event
 
-    lines = _reversal_lines(jc, acct_id)
+    # in the company's own words: "Grant cost" for a nonprofit
+    words = terms_from_db(db)
+    lines = _reversal_lines(jc, acct_id, words.text("Job cost"))
     if not lines:
         return None
     label = jc.job.full_name if jc.job else "allocation"
     txn = create_journal_entry(
         db,
         jc.reverses_on,
-        f"Reversal of accrued job cost {jc.number} - {label}",
+        f"{words.text('Reversal of accrued job cost')} {jc.number} - {label}",
         lines,
         source_type=REVERSAL_SOURCE,
         source_id=jc.id,

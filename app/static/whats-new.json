@@ -27,6 +27,7 @@
       "On a nonprofit, the invoice form follows its This is a pledge box: the title, the Save button, its questions and its saved message say Invoice when the box is clear and Pledge when it is ticked.",
       "On a nonprofit, the window that opens a saved document names it as its printed page does, Invoice or Pledge, in its title and its Email and Void buttons.",
       "A grant's Cost Detail and Transactions tabs show each document under its own name (Invoice, Pledge or Donation Receipt), and a sales receipt entry reads Donation.",
+      "On a nonprofit, Banking → To review's grant picker, the grant page's empty tabs, an empty Grant Cost Entries list, a donor with no grants and the grant reports say grant where they said job, and a Grant Cost Entry posts to the register as \"Grant cost\".",
       "Profit & Loss by month or by quarter, P&L by Class and P&L by Job scroll to Net Income in a short window: at the grid's last row, the wheel or a swipe moves the report window."
     ]
   },

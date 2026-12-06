@@ -4096,7 +4096,7 @@ ReportsPage.jobBudgetVsActual = async function (prefill) {
             <div class="table-container"><table>
                 <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col" class="amount">Budget</th><th scope="col" class="amount">Committed</th>
                 <th scope="col" class="amount">Actual</th><th scope="col" class="amount">Projected</th><th scope="col" class="amount">Variance</th><th scope="col" class="amount">% Used</th><th scope="col" class="amount">Revenue</th></tr></thead>
-                <tbody>${rows.length ? rows : '<tr><td colspan="9">No jobs</td></tr>'}</tbody>
+                <tbody>${rows.length ? rows : `<tr><td colspan="9">${Terms.text('No jobs')}</td></tr>`}</tbody>
                 <tfoot><tr style="font-weight:700; background:var(--gray-50);">
                     <td colspan="2">Total</td>
                     <td class="amount">${formatCurrency(t.revised)}</td><td class="amount">${formatCurrency(t.committed)}</td>
@@ -4333,7 +4333,7 @@ ReportsPage.jobCostByVendor = async function (prefill) {
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Vendor</th><th scope="col" class="amount">Cost</th><th scope="col" class="amount">Bills</th>
                 <th scope="col" class="amount">Paid</th><th scope="col" class="amount">Retainage held</th><th scope="col" class="amount">Open A/P</th></tr></thead>
-                <tbody>${body || '<tr><td colspan="6">No jobs</td></tr>'}</tbody>
+                <tbody>${body || `<tr><td colspan="6">${Terms.text('No jobs')}</td></tr>`}</tbody>
                 <tfoot><tr style="font-weight:700; background:var(--gray-50);"><td>Grand total</td><td class="amount">${m(t.cost)}</td><td></td>
                 <td class="amount">${m(t.paid_to_date)}</td><td class="amount">${m(t.retainage_outstanding)}</td><td class="amount">${m(t.open_ap)}</td></tr></tfoot>
             </table></div>`;

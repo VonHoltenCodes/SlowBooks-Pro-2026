@@ -389,7 +389,7 @@ const DashboardPage = {
 
     // "Job: amount" per line, for a tile's hover text
     _byJob(jobs, indent) {
-        if (!jobs || !jobs.length) return indent ? '' : 'No jobs';
+        if (!jobs || !jobs.length) return indent ? '' : Terms.text('No jobs');
         return jobs.map(j => `${indent ? '\n  ' : ''}${j.job}: ${formatCurrency(j.amount)}`).join(indent ? '' : '\n');
     },
 
