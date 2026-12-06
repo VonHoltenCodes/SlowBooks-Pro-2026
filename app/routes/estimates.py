@@ -1010,9 +1010,11 @@ def email_estimate(
     if not est:
         raise HTTPException(status_code=404, detail="Estimate not found")
     _refuse_void(est, "emailed")
-    recipient = (data.recipient or "").strip() or (
-        (est.customer.email or "").strip() if est.customer else ""
-    )
+    # the typed address, else the customer's own, else its first contact
+    # that receives invoices and estimates (#1231)
+    from app.services.contacts import copies_for, send_to
+
+    recipient = (data.recipient or "").strip() or send_to(db, est.customer, "estimate")
     if not recipient:
         raise HTTPException(
             status_code=400,
@@ -1021,7 +1023,9 @@ def email_estimate(
                 "customer or type one here."
             ),
         )
-    rejected = bad_addresses(data.cc) + bad_addresses(data.bcc)
+    # the copies the request names, or the contacts that receive estimates
+    cc = copies_for(db, est.customer, "estimate", data, recipient)
+    rejected = bad_addresses(cc) + bad_addresses(data.bcc)
     if rejected:
         raise HTTPException(
             status_code=400,
@@ -1029,7 +1033,7 @@ def email_estimate(
             detail=AsWritten("Not an email address: " + ", ".join(rejected[:5]) + "."),
         )
     try:
-        copy_lists(_get_smtp_settings(db), data.cc, data.bcc)
+        copy_lists(_get_smtp_settings(db), cc, data.bcc)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -1047,7 +1051,7 @@ def email_estimate(
         attachment_name=f"Estimate_{est.estimate_number}.pdf",
         entity_type="estimate",
         entity_id=est.id,
-        cc=data.cc,
+        cc=cc,
         bcc=data.bcc,
     )
     # send_email() returns False (and logs why) when SMTP is not set up or the

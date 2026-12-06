@@ -284,6 +284,8 @@ FOUND_ON_PAGES = {
         "Import CSV",
         "Save AI settings",
         "Test",
+        # bank feed setup's, on Banking until #1322
+        "Connect",
     },
     "#/batch-payments": {"Select All", "Apply Batch Payment"},
     # the other deposits' rows on the slip (#792)
@@ -291,7 +293,8 @@ FOUND_ON_PAGES = {
     "#/quick-entry": {"Save & Next (Ctrl+Enter)"},
     "#/bill-entry": {"Save & Next (Ctrl+Enter)"},
     "#/csv": {"Import"},
-    "#/banking": {"Connect"},
+    # ("#/banking": Connect went to #/settings with bank feed setup, #1322:
+    # with no feed connected Banking draws only the link to the setup)
 }
 FOUND_IN_DIALOGS = {
     "InvoicesPage.view({sent})": {"file"},
@@ -732,6 +735,12 @@ ADMIN_ON_PAGES = {
 KEEPER_NOTES = {
     "#/settings": [
         "Company settings are changed by an administrator.",
+        # bank feed setup, the first section of Connections (#1322; the
+        # sentence was on Banking's feed cards). Once on each feed's card,
+        # SimpleFIN's and Mercury's: each has a connect form of its own
+        # that a bookkeeper is not offered, and says so where it was
+        "An administrator connects the bank feed.",
+        "An administrator connects the bank feed.",
         "AI settings are changed by an administrator.",
         "Backups are made, downloaded and restored by an administrator.",
     ],
@@ -801,6 +810,9 @@ def test_a_bookkeeper_on_a_first_page_of_settings(browser, company, books, db_se
         got = page.evaluate("""() => {
             const shown = el => !!el && el.getClientRects().length > 0;
             const form = document.getElementById('settings-form');
+            // the sentences are read from the whole panel, as the page sweep
+            // reads them: Bank Feeds is beside the form, not in it (#1322)
+            const panel = document.getElementById('settings-panel');
             const named = [...form.querySelectorAll('[name]')];
             const add = document.getElementById('new-class-name');
             const got = {
@@ -814,9 +826,12 @@ def test_a_bookkeeper_on_a_first_page_of_settings(browser, company, books, db_se
                 SettingsPage.openGroup(g);
                 got.save = got.save || shown(document.getElementById('settings-save-btn'));
                 got.picker = got.picker || shown(document.getElementById('logo-upload'));
-                for (const n of [...form.querySelectorAll('[data-admin-note]')].filter(shown)) {
+                // a sentence an earlier group showed is not counted again;
+                // one a group shows twice (each bank feed's card) is
+                const before = [...got.notes];
+                for (const n of [...panel.querySelectorAll('[data-admin-note]')].filter(shown)) {
                     const t = n.textContent.trim();
-                    if (!got.notes.includes(t)) got.notes.push(t);
+                    if (!before.includes(t)) got.notes.push(t);
                 }
                 got.add_class = got.add_class || (shown(add) && !add.disabled);
             }

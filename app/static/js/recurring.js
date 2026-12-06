@@ -1,6 +1,10 @@
 /**
  * Recurring Invoices — schedule automatic invoice generation
  * Feature 2: Weekly/monthly/quarterly/yearly templates
+ *
+ * Folded into Memorized Transactions in the sidebar (#1319): this page
+ * keeps its address, #/recurring, is reached from that page (and the Fast
+ * Rack), and says where the rest of the schedules are.
  */
 const RecurringPage = {
     // Every frequency the API takes (recurring_service.FREQUENCIES): the
@@ -24,7 +28,8 @@ const RecurringPage = {
                     <button class="btn btn-primary" onclick="RecurringPage.showForm()">+ New Recurring</button>
                     <button class="btn btn-secondary" onclick="RecurringPage.generateNow()">Generate Due Now</button>
                 </div>
-            </div>`;
+            </div>
+            <p id="rec-memorized-note" style="margin-bottom:12px;">These schedules are listed with every other one, with Enter now, Pause and Resume, on <a href="#/memorized">Memorized Transactions</a>.</p>`;
 
         if (recs.length === 0) {
             html += '<div class="empty-state"><p>No recurring invoices set up</p></div>';

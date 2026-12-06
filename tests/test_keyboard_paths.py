@@ -499,16 +499,21 @@ def test_focus_is_visible_on_every_control_by_keyboard_only():
     # the token: a deeper gold than the brand's in light (3.9:1 on white,
     # WCAG 1.4.11), the brand's own in dark
     assert "--focus-ring:     #a37a29;" in css
-    # the outline is dropped in four places only: a field's focus style (a
+    # the outline is dropped in five places only: a field's focus style (a
     # form's, and every field's at the end of the sheet: the exception
-    # above), the toolbar's search box's own, and what takes focus by
-    # script alone — the dialog itself and the skip link's target, a place
-    # rather than a control
-    assert css.count("outline: none") == 4
+    # above), the toolbar's search box's own, what takes focus by script
+    # alone — the dialog itself and the skip link's target, a place rather
+    # than a control — and a list row's (#1317), whose ring is drawn inside
+    # its cells instead, since a row's own outline is not drawn by every
+    # engine
+    assert css.count("outline: none") == 5
     assert ".form-group textarea:focus {\n    outline: none;" in css
     assert ":focus {\n    outline: none;\n    border-color: var(--input-focus);" in css
     assert ".tb-search:focus {\n    outline: none;" in css
     assert '[tabindex="-1"]:focus {\n    outline: none;\n}' in css
+    row = css[css.index("tbody tr[data-row-tab]:focus-visible {") :]
+    assert row.index("outline: none;") < row.index("}")
+    assert "tbody tr[data-row-tab]:focus-visible > td," in css
     dark = (ROOT / "app/static/css/dark.css").read_text(encoding="utf-8")
     assert "--focus-ring:     var(--qb-gold);" in dark
     docs = (ROOT / "docs/accessibility.md").read_text(encoding="utf-8")
@@ -1069,8 +1074,10 @@ def test_banking_and_the_dashboards_bank_cards_are_links():
         ' data-row-key="bank:${a.account_id}"' in banking
     )
     assert (
-        'aria-label="${escapeHtml(a.name)}" aria-describedby="${id}-kind ${id}-value ${id}-feed"'
-        in banking
+        # the overview's row (#1322): its balance, when it was last
+        # reconciled and how many lines wait for review are its description
+        'aria-label="${escapeHtml(a.name)}" aria-describedby="${id}-kind ${id}-value'
+        ' ${id}-reconciled ${id}-review ${id}-feed"' in banking
     )
     dash = _src("dashboard.js")
     assert (
