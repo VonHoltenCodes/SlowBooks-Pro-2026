@@ -112,7 +112,7 @@
                 <tr><th scope="row">{% if kind == 'Pledge' %}Due:{% else %}Due Date:{% endif %}</th><td>{{ inv.due_date | fdate }}</td></tr>
                 {% if kind != 'Pledge' and inv.terms %}<tr><th scope="row">Terms:</th><td class="text">{{ inv.terms }}</td></tr>{% endif %}
                 {% endif %}
-                {% if inv.po_number %}<tr><th scope="row">PO #:</th><td class="po">{{ inv.po_number }}</td></tr>{% endif %}
+                {% if inv.po_number %}<tr><th scope="row">{{ po_label or "PO #" }}:</th><td class="po">{{ inv.po_number }}</td></tr>{% endif %}
             </table>
         </div>
     </div>

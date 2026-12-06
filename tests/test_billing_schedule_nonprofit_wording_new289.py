@@ -9,6 +9,7 @@ dashboard card's title and description agree, and a business is
 unchanged."""
 
 import json
+import re
 import shutil
 import subprocess
 from datetime import date, timedelta
@@ -152,7 +153,10 @@ def test_the_billing_schedule_buttons_and_the_dashboard_card_say_invoice():
     assert "T('Invoice')" not in page
     card = dash[dash.index("ready_to_invoice(d) {") :]
     card = card[: card.index("\n        },")]
-    assert "Terms.text(" not in card
+    # only the row link's title is reworded ("job" -> "grant"); nothing the
+    # card says of invoicing goes through the dictionary
+    reworded = re.findall(r"Terms\.text\((.*?)\)\}", card)
+    assert reworded == ['"Open this job\'s billing schedule"']
     assert "No milestone is ready to invoice." in card
 
 

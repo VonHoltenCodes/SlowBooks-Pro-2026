@@ -220,6 +220,14 @@ const InvoicesPage = {
         if (!Terms.isNonprofit()) return Terms.text(id ? 'Edit Invoice' : 'New Invoice');
         return `${id ? 'Edit' : 'New'} ${InvoicesPage.docLabel({ is_pledge: pledge })}`; // literal face
     },
+    // Whether a nonprofit's form starts with "This is a pledge" ticked: an
+    // edit shows the saved flag; a new document is a pledge, except one
+    // opened from a grant's Bill grant costs, which asks the funder to repay
+    // costs and so is an invoice.
+    pledgeStarts(id, inv, opts) {
+        if (id) return !!(inv && inv.is_pledge);
+        return !(opts && opts.openJobCosts);
+    },
     saveNoun(pledge) {
         return Terms.isNonprofit() ? InvoicesPage.docLabel({ is_pledge: pledge }) : T('Invoice');
     },
@@ -385,7 +393,7 @@ const InvoicesPage = {
                 ${inv.terms ? `<strong>Terms:</strong> ${escapeHtml(inv.terms)}<br>` : ''}
                 ${PaymentTerms.viewHtml(inv)}
                 <strong>Status:</strong> ${statusBadge(inv.status)}<br>
-                ${inv.po_number ? `<strong>PO#:</strong> ${escapeHtml(inv.po_number)}<br>` : ''}
+                ${inv.po_number ? `<strong>${Terms.isNonprofit() ? 'PO / Award #' : 'PO#'}:</strong> ${escapeHtml(inv.po_number)}<br>` : ''}
             </div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Description</th><th scope="col" class="amount">Qty</th><th scope="col" class="amount">Rate</th><th scope="col" class="amount">Amount</th></tr></thead>
@@ -847,7 +855,7 @@ const InvoicesPage = {
         // construction: a line's cost code and type (#1055)
         if (InvoicesPage.costCells()) await SalesCost.load();
         // Nonprofit: a pledge prints as one; program fees and rentals stay invoices
-        const pledgeGroup = Terms.isNonprofit() ? `<div class="form-group"><label>Document</label><label style="font-weight:normal;"><input type="checkbox" name="is_pledge" ${(id ? inv.is_pledge : true) ? 'checked' : ''} onchange="InvoicesPage.pledgeToggled(this.checked, ${id})"> This is a pledge (prints as PLEDGE)</label></div>` : '';
+        const pledgeGroup = Terms.isNonprofit() ? `<div class="form-group"><label>Document</label><label style="font-weight:normal;"><input type="checkbox" name="is_pledge" ${InvoicesPage.pledgeStarts(id, inv, opts) ? 'checked' : ''} onchange="InvoicesPage.pledgeToggled(this.checked, ${id})"> This is a pledge (prints as PLEDGE)</label></div>` : '';
         // No online payment (#1295): no pay link, no Pay Online in its emails
         const onlineGroup = `<div class="form-group"><label>Online payment</label><label style="font-weight:normal;"><input type="checkbox" name="no_online_payment" title="Paid some other way: no pay link is made for it and its emails carry none. Payments are entered under Receive Payments." ${inv.no_online_payment ? 'checked' : ''}> No online payment (no pay link)</label></div>`;
         if (inv.lines.length === 0) inv.lines = [{ item_id: '', description: '', quantity: 1, rate: 0 }];
@@ -860,7 +868,7 @@ const InvoicesPage = {
 
         PendingFiles.reset();  // files attached before the first save (#881)
         // Nonprofit: the title and Save button name what the pledge box makes
-        const pledgeOn = Terms.isNonprofit() ? (id ? !!inv.is_pledge : true) : false;
+        const pledgeOn = Terms.isNonprofit() ? InvoicesPage.pledgeStarts(id, inv, opts) : false;
         openModal(InvoicesPage.formTitle(id, pledgeOn), `
             <form id="invoice-form" aria-labelledby="modal-title" data-skip-to="#inv-lines" data-skip-text="Skip to the line items" onsubmit="InvoicesPage.save(event, ${id})">
                 ${InvoicesPage.logoOptionHtml(settings)}
@@ -889,7 +897,7 @@ const InvoicesPage = {
                     <div class="form-group"><label>Due Date</label>
                         <input name="due_date" type="date" value="${inv.due_date || ''}"
                             title="Auto-calculated from Date + Terms. Edit to override."></div>
-                    <div class="form-group"><label>PO #</label>
+                    <div class="form-group"><label>${Terms.isNonprofit() ? 'PO / Award #' : 'PO #'}</label>
                         <input name="po_number" value="${escapeHtml(inv.po_number || '')}"></div>
                     ${classGroup}${jobGroup}${TaxExempt.switchHtml(!!inv.tax_exempt, 'InvoicesPage.recalc()')}${pledgeGroup}${onlineGroup}
                     ${currencyFormGroupsHtml(inv.currency, inv.exchange_rate)}

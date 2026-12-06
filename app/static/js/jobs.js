@@ -209,7 +209,7 @@ const JobsPage = {
         try {
             JobsPage._job = await API.get(`/jobs/${id}`);
         } catch (err) {
-            return `<div class="empty-state"><p>${escapeHtml(err.message)}</p><a href="#/jobs">Back to jobs</a></div>`;
+            return `<div class="empty-state"><p>${escapeHtml(err.message)}</p><a href="#/jobs">${Terms.text('Back to jobs')}</a></div>`;
         }
         const job = JobsPage._job;
         // Bill job costs (#1206): how many billable costs wait for an
@@ -235,7 +235,7 @@ const JobsPage = {
                 </div>
                 <div>
                     <button class="btn btn-secondary" data-write onclick="InvoicesPage.showForm(null, ${job.customer_id}${Terms.isNonprofit() ? `, {jobId: ${job.id}}` : ''})">${Terms.isNonprofit() ? 'New Pledge or Invoice' : T('New Invoice')}</button>
-                    ${waiting ? `<button class="btn btn-secondary" data-write title="${escapeHtml(Terms.text('Open a new invoice for this job with its billable costs ready to add'))}" onclick="InvoicesPage.showForm(null,${job.customer_id},{jobId:${job.id},openJobCosts:true})">${escapeHtml(Terms.text(`Bill job costs (${waiting})`))}</button>` : ''}
+                    ${waiting ? `<button class="btn btn-secondary" data-write title="${escapeHtml(Terms.isNonprofit() ? 'Open a new invoice for this grant with its billable costs ready to add' : Terms.text('Open a new invoice for this job with its billable costs ready to add'))}" onclick="InvoicesPage.showForm(null,${job.customer_id},{jobId:${job.id},openJobCosts:true})">${escapeHtml(Terms.text(`Bill job costs (${waiting})`))}</button>` : ''}
                     <button class="btn btn-secondary" data-write onclick="JobCostsPage.showForm(null, ${job.id})">${T('Job')} Cost Entry</button>
                     <button class="btn btn-secondary" onclick="JobsPage.showForm(${job.id})">Edit</button>
                 </div>
@@ -362,6 +362,9 @@ const JobsPage = {
         const contract = job.contract_amount ? parseFloat(job.contract_amount) : null;
         const billedPct = contract ? (t.act_revenue / contract * 100) : null;
         const margin = t.act_revenue ? ((t.act_revenue - t.actual) / t.act_revenue * 100) : null;
+        // a nonprofit's grant: the award less what has been spent, in place
+        // of a margin (a restricted grant nets to zero; it has no profit)
+        const remaining = contract !== null ? contract - (Number(t.actual) || 0) : null;
         const uncommittedRow = construction && t.uncommitted_budget ? `<tr title="Budget no cost or commitment has taken up yet, code by code: trades not yet bought">
             <td><em>Budget not yet committed</em></td><td></td><td></td><td></td>
             <td class="amount">${JobsPage.money(t.uncommitted_budget)}</td>
@@ -387,7 +390,7 @@ const JobsPage = {
         const tile = (label, value, title) => `<a href="${retainageLink}" style="color:inherit;text-decoration:none">${stat(label, value, null, title)}</a>`;
         return `
             <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:16px">
-                ${stat('Contract', contract !== null ? formatCurrency(contract) : '—')}
+                ${stat(Terms.isNonprofit() ? 'Award' : 'Contract', contract !== null ? formatCurrency(contract) : '—')}
                 ${stat('Budget', JobsPage.money(t.revised), null, 'Original + changes')}
                 ${stat('Committed', JobsPage.money(t.committed), null, 'Open POs not yet billed')}
                 ${stat('Actual cost', JobsPage.money(t.actual))}
@@ -395,8 +398,8 @@ const JobsPage = {
                 ${construction ? stat('Budget not yet committed', JobsPage.money(t.uncommitted_budget), null, 'Budget, code by code, that no cost or commitment has taken up: trades not yet bought. Counted in Projected.') : ''}
                 ${stat('Variance', JobsPage.money(t.variance), t.revised ? (t.variance < 0 ? 'var(--text-danger)' : 'var(--text-success)') : null, 'Budget − projected')}
                 ${stat(construction ? 'Revenue billed (gross of retainage)' : 'Revenue', JobsPage.money(t.act_revenue), null, construction ? 'Posted revenue: everything billed, including the retainage the owner holds back' : '')}
-                ${stat(construction ? 'Billed margin' : 'Margin', JobsPage.pct(margin), margin !== null && margin < 0 ? 'var(--text-danger)' : null, construction ? '(revenue billed − cost) / revenue billed: not the job margin, which is on the WIP schedule' : '(revenue − cost) / revenue')}
-                ${stat('Billed vs contract', JobsPage.pct(billedPct))}
+                ${Terms.isNonprofit() ? stat('Award remaining', remaining !== null ? formatCurrency(remaining) : '—', remaining !== null && remaining < 0 ? 'var(--text-danger)' : null, 'Award amount less actual cost') : stat(construction ? 'Billed margin' : 'Margin', JobsPage.pct(margin), margin !== null && margin < 0 ? 'var(--text-danger)' : null, construction ? '(revenue billed − cost) / revenue billed: not the job margin, which is on the WIP schedule' : '(revenue − cost) / revenue')}
+                ${stat(Terms.isNonprofit() ? 'Billed vs award' : 'Billed vs contract', JobsPage.pct(billedPct))}
                 ${construction ? stat('Committed total', JobsPage.money(t.committed_total), null, 'Every subcontract and PO issued on this job (not period-scoped)') : ''}
                 ${construction ? stat('Billed to date (subs)', JobsPage.money(t.billed_to_date), null, 'Billed against commitments so far — the sub/supplier side, not the owner billing on the Contract tab') : ''}
                 ${construction ? tile('Retainage owed to me', formatCurrency(ret.receivable.outstanding), 'Held by the owner on this job (account 1150), not yet released. Opens the Retainage report.') : ''}
@@ -433,8 +436,8 @@ const JobsPage = {
         const tree = await JobsPage.loadTree();
         // with zero balances hidden the toolbar stays, so the box can be unticked
         if (!tree.types.length && !tree.hide_zero) {
-            return `<div class="empty-state"><p>Nothing budgeted or posted to this job yet.</p>
-                <p style="font-size:12px;color:var(--text-muted)">Tag a bill, expense, time entry or job cost entry to it, or set a budget on the Budget tab.</p></div>`;
+            return `<div class="empty-state"><p>${Terms.text('Nothing budgeted or posted to this job yet.')}</p>
+                <p style="font-size:12px;color:var(--text-muted)">${Terms.text('Tag a bill, expense, time entry or job cost entry to it, or set a budget on the Budget tab.')}</p></div>`;
         }
         const head = `<thead><tr>
             <th scope="col" style="min-width:260px">Cost type › code</th>
@@ -490,7 +493,7 @@ const JobsPage = {
         }
         const jl = tree.job_level_budget;
         if (jl.original || jl.changes || jl.est_revenue) {
-            body += JobsPage.rowHtml('joblevel', 0, '<em>Whole-job budget (not by code)</em>', jl, false, false, 'joblevel');
+            body += JobsPage.rowHtml('joblevel', 0, `<em>${Terms.text('Whole-job budget (not by code)')}</em>`, jl, false, false, 'joblevel');
         }
         const t = tree.totals;
         const foot = `<tfoot><tr style="font-weight:700;background:var(--gray-50)">
@@ -695,7 +698,7 @@ const JobsPage = {
             </tr>`;
         }).join('');
         const estOpts = (estimates || []).filter(e => e.job_id === job.id || !e.job_id)
-            .map(e => `<option value="${e.id}">${escapeHtml(e.estimate_number || ('#' + e.id))} · ${escapeHtml(e.date || '')} · ${formatCurrency(e.total)}${e.job_id === job.id ? ' (this job)' : ''}</option>`).join('');
+            .map(e => `<option value="${e.id}">${escapeHtml(e.estimate_number || ('#' + e.id))} · ${escapeHtml(e.date || '')} · ${formatCurrency(e.total)}${e.job_id === job.id ? Terms.text(' (this job)') : ''}</option>`).join('');
         return `
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px" data-write>
                 <span>Seed from an estimate:</span>
@@ -709,7 +712,7 @@ const JobsPage = {
                     ${codeRows || '<tr><td colspan="4" style="color:var(--text-muted)">No cost codes yet — add them under Settings → Cost Codes, or budget by type below.</td></tr>'}
                     <tr><td colspan="4" style="background:var(--gray-50);font-weight:600;font-size:11px">By cost type</td></tr>
                     ${typeRows}
-                    <tr data-budget-whole="1"><td><em>Whole job (not by code or type)</em></td>
+                    <tr data-budget-whole="1"><td><em>${Terms.text('Whole job (not by code or type)')}</em></td>
                         <td><input type="number" step="0.01" class="bud-cost" data-write value="${whole?.amount ?? ''}" style="width:110px;text-align:right"></td>
                         <td><input type="number" step="0.01" class="bud-rev" data-write value="${whole?.revenue_amount ?? ''}" style="width:110px;text-align:right"></td>
                         <td style="font-size:10px;color:var(--text-muted)">${whole?.source ? escapeHtml(whole.source) : ''}</td></tr>
@@ -1950,7 +1953,7 @@ const JobsPage = {
     // ---- Transactions (flat) -------------------------------------------------------
     async transactionsHtml() {
         const lines = await API.get(`/jobs/${JobsPage._job.id}/transactions${JobsPage._periodQs()}`);
-        if (!lines.length) return '<div class="empty-state"><p>Nothing posted to this job in the period.</p></div>';
+        if (!lines.length) return `<div class="empty-state"><p>${Terms.text('Nothing posted to this job in the period.')}</p></div>`;
         const rows = lines.map(l => `<tr class="clickable" onclick="JobsPage.openSource('${escapeHtml(l.source_type || '')}', ${l.source_id === null ? 'null' : l.source_id}, ${l.transaction_id})">
             <td>${escapeHtml(l.date)}</td>
             <td>${escapeHtml(JobsPage.sourceLabel(l.source_type, l.doc_label))}${l.reference ? ` ${escapeHtml(l.reference)}` : ''}</td>
@@ -1968,17 +1971,17 @@ const JobsPage = {
     async timeHtml() {
         const job = JobsPage._job;
         const entries = (await API.get('/time-entries')).filter(e => e.job_id === job.id);
-        if (!entries.length) return '<div class="empty-state"><p>No time entries tagged to this job. Pick the job on a time entry to bring labor cost here.</p></div>';
+        if (!entries.length) return `<div class="empty-state"><p>${Terms.text('No time entries tagged to this job. Pick the job on a time entry to bring labor cost here.')}</p></div>`;
         const unposted = entries.filter(e => !e.job_cost_id && (e.status === 'approved' || e.status === 'submitted'));
         const rows = entries.map(e => `<tr>
             <td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.employee_name || '')}</td>
             <td>${escapeHtml(e.cost_code_label || '')}</td>
             <td class="amount">${e.hours_regular}</td><td class="amount">${e.hours_overtime}</td><td class="amount">${e.hours_doubletime}</td>
             <td>${escapeHtml(e.status)}</td>
-            <td>${e.job_cost_id ? `<a href="#" onclick="event.preventDefault();JobCostsPage.view(${e.job_cost_id})">posted</a>` : ((e.status === 'approved' || e.status === 'submitted') ? `<button class="btn btn-sm btn-secondary" onclick="JobsPage.postTime([${e.id}])">Post to job</button>` : '<span style="color:var(--text-muted)">draft</span>')}</td>
+            <td>${e.job_cost_id ? `<a href="#" onclick="event.preventDefault();JobCostsPage.view(${e.job_cost_id})">posted</a>` : ((e.status === 'approved' || e.status === 'submitted') ? `<button class="btn btn-sm btn-secondary" onclick="JobsPage.postTime([${e.id}])">${Terms.text('Post to job')}</button>` : '<span style="color:var(--text-muted)">draft</span>')}</td>
         </tr>`).join('');
         return `
-            ${unposted.length ? `<div style="margin-bottom:8px"><button class="btn btn-sm btn-primary" onclick="JobsPage.postTime([${unposted.map(e => e.id).join(',')}])">Post ${unposted.length} approved entr${unposted.length === 1 ? 'y' : 'ies'} to this job</button>
+            ${unposted.length ? `<div style="margin-bottom:8px"><button class="btn btn-sm btn-primary" onclick="JobsPage.postTime([${unposted.map(e => e.id).join(',')}])">Post ${unposted.length} approved entr${unposted.length === 1 ? 'y' : 'ies'} ${Terms.text('to this job')}</button>
                 ${hint("Labor posts at the employee's loaded cost rate with burden as its own line.", JobsPage.TAB_LABELS.time)}</div>` : ''}
             <div class="table-container"><table class="data-table" style="font-size:12px">
                 <thead><tr><th scope="col">Date</th><th scope="col">Employee</th><th scope="col">Cost code</th><th scope="col" class="amount">Reg</th><th scope="col" class="amount">OT</th><th scope="col" class="amount">DT</th><th scope="col">Status</th><th scope="col">${T('Job')} cost</th></tr></thead>
@@ -2013,14 +2016,14 @@ const JobsPage = {
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" required><option value="">Select...</option>${custOpts}</select></div>
                     <div class="form-group"><label>${T('Job')} name *</label>
-                        <input name="name" required maxlength="200" value="${escapeHtml(job.name)}" placeholder="Kitchen remodel"></div>
+                        <input name="name" required maxlength="200" value="${escapeHtml(job.name)}" placeholder="${Terms.isNonprofit() ? 'After-school literacy program' : 'Kitchen remodel'}"></div>
                     <div class="form-group"><label>${T('Job')} #</label>
                         <input name="job_number" maxlength="50" value="${escapeHtml(job.job_number || '')}"></div>
                     <div class="form-group"><label>Status</label>
                         <select name="status">${statusOpts}</select></div>
                     <div class="form-group"><label>${T('Job')} type</label>
-                        <input name="job_type" maxlength="100" value="${escapeHtml(job.job_type || '')}" placeholder="Remodel, New build, Service…"></div>
-                    <div class="form-group"><label>Contract amount</label>
+                        <input name="job_type" maxlength="100" value="${escapeHtml(job.job_type || '')}" placeholder="${Terms.isNonprofit() ? 'Operating, Program, Capital…' : 'Remodel, New build, Service…'}"></div>
+                    <div class="form-group"><label>${Terms.isNonprofit() ? 'Award amount' : 'Contract amount'}</label>
                         <input name="contract_amount" type="number" step="0.01" min="0" value="${job.contract_amount ?? ''}"></div>
                     ${JobsPage.salesTaxGroupHtml(job)}
                     <div class="form-group"><label>Start date</label>
@@ -2102,7 +2105,7 @@ const JobsPage = {
     certificateTitle(job) {
         const kind = (JobsPage.CERTIFICATE_KINDS.find(([k]) => k === job.exempt_certificate_kind) || [null, 'Exemption'])[1];
         const exp = job.exempt_certificate_expires ? `, expires ${job.exempt_certificate_expires}` : '';
-        return `${kind} certificate ${job.exempt_certificate_number || ''} (${job.exempt_certificate_state || ''})${exp}. New documents for this job start with every line untaxed.`;
+        return `${kind} certificate ${job.exempt_certificate_number || ''} (${job.exempt_certificate_state || ''})${exp}. ${Terms.text('New documents for this job start with every line untaxed.')}`;
     },
 
     formTaxable(form) {

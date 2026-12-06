@@ -193,7 +193,7 @@ def test_a_ready_to_invoice_row_names_its_job_link_as_its_opener():
     links = re.findall(r"<a [^>]*>", card)
     assert links == [
         '<a href="#/jobs/${Number(r.job_id)}?tab=billing" data-row-open'
-        """ title="Open this job's billing schedule">"""
+        """ title="${Terms.text("Open this job's billing schedule")}">"""
     ]
     # the row itself has no click of its own, so RowOpen opens it
     assert "<tbody>${d.items.map(r => `<tr><td>" in card

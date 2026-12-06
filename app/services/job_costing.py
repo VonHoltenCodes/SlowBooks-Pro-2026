@@ -1679,7 +1679,11 @@ def job_cost_tree(
     # which of the billable lines are billed to the customer (#1206)
     from app.services.job_cost_billing import journal_line_states
 
-    billed_states = journal_line_states(db, [(ln, txn) for ln, txn, _ in lines])
+    from app.services.terminology import terms_from_db
+
+    billed_states = journal_line_states(
+        db, [(ln, txn) for ln, txn, _ in lines], terms_from_db(db)
+    )
     for ln, txn, acct in lines:
         code_id, line_ct = void_dims.get(ln.id, (ln.cost_code_id, ln.cost_type))
         k = key_for(code_id, line_ct)
