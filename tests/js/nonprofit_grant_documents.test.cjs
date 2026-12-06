@@ -124,12 +124,28 @@ test('a job passed to the form is the one its picker starts on', async () => {
     }
 });
 
-test('the grant page button opens the form on its own job, named for what it makes', () => {
+// The header button as renderDetail draws it, for a company of `mode`.
+function headerButton(mode) {
     const src = read('jobs.js');
     const line = src.split('\n').find((l) => l.includes('InvoicesPage.showForm(null, ${job.customer_id}'));
     assert.ok(line, 'the header button opens the invoice form');
-    assert.match(line, /\{jobId: \$\{job\.id\}\}/);
-    assert.match(line, /Terms\.isNonprofit\(\) \? 'New Pledge or Invoice' : T\('New Invoice'\)/);
+    const ctx = pageContext(mode).context;
+    ctx.job = { id: 5, customer_id: 7 };
+    return vm.runInContext('`' + line.trim() + '`', ctx);
+}
+
+test('the grant page button opens the form on its grant, named for what it makes', () => {
+    const np = headerButton('nonprofit');
+    assert.match(np, /onclick="InvoicesPage\.showForm\(null, 7, \{jobId: 5\}\)"/);
+    assert.match(np, />New Pledge or Invoice<\/button>/);
+});
+
+test('a business or construction job page button is unchanged', () => {
+    for (const mode of ['business', 'construction']) {
+        const b = headerButton(mode);
+        assert.match(b, /onclick="InvoicesPage\.showForm\(null, 7\)"/, mode);
+        assert.match(b, />New Invoice<\/button>/, mode);
+    }
 });
 
 test('cost rows name an invoice by its doc_label on a nonprofit only', () => {

@@ -223,7 +223,7 @@ const JobsPage = {
                     </h2>
                 </div>
                 <div>
-                    <button class="btn btn-secondary" data-write onclick="InvoicesPage.showForm(null, ${job.customer_id}, {jobId: ${job.id}})">${Terms.isNonprofit() ? 'New Pledge or Invoice' : T('New Invoice')}</button>
+                    <button class="btn btn-secondary" data-write onclick="InvoicesPage.showForm(null, ${job.customer_id}${Terms.isNonprofit() ? `, {jobId: ${job.id}}` : ''})">${Terms.isNonprofit() ? 'New Pledge or Invoice' : T('New Invoice')}</button>
                     <button class="btn btn-secondary" data-write onclick="JobCostsPage.showForm(null, ${job.id})">${T('Job')} Cost Entry</button>
                     <button class="btn btn-secondary" onclick="JobsPage.showForm(${job.id})">Edit</button>
                 </div>
