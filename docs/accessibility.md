@@ -104,8 +104,14 @@ or Alt+D.*
   row that opens also has a View or Edit button (Vendor Credits' and Credit
   Card Charges' rows had neither, and have View now; a Collections row opens
   by its invoice number's link), which Enter or Space presses. A click on a
-  row selects it and gives it the focus, with no ring, as a click on any
-  control. Lists whose rows open on one click (Customers, Vendors, Jobs,
+  row selects it and leaves the focus where the click put it, so Tab after
+  the click goes on from the point clicked (2.22.0); Enter then opens the
+  row clicked, and an arrow, Home or End gives the row it chooses the focus.
+  A list's selected row keeps a gold line over and under it while the focus
+  is elsewhere, apart from the row under the pointer. In Windows High
+  Contrast (forced colors, which WebView2 honors) no shadow is drawn: the
+  selected row's cells are outlined dashed and the focused row's solid, in
+  the system's highlight color. Lists whose rows open on one click (Customers, Vendors, Jobs,
   Job Costs, In-Kind gifts, Classes) are as they were.
 
 - **Notifications** ("Invoice saved") announce through a polite live region.

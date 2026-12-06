@@ -200,22 +200,32 @@ def test_a_vendor_credit_opens_by_its_view_button_a_double_click_and_enter(brows
         page.wait_for_function(MODAL_GONE)
         page.wait_for_selector("#page-content tbody tr")
 
-        # one click selects the row and opens nothing; the row takes the
-        # focus (and becomes the list's Tab stop), with no ring for a click
+        # one click selects the row and opens nothing; the row becomes the
+        # list's Tab stop, and the focus stays where the click put it (the
+        # page), so Tab goes on from the point clicked (2.22.0)
         _row(page, "VC-0002").locator("td").nth(1).click()
         assert page.evaluate(SELECTED) == "VC-0002"
         assert page.evaluate(MODAL_GONE)
-        assert page.evaluate(ROW_OF_FOCUS) == "VC-0002"
-        assert page.evaluate(RING)["visible"] is False
+        assert page.evaluate("() => document.activeElement === document.body")
         assert [r for r in page.evaluate(STOPS) if r[1] == "0"] == [["VC-0002", "0"]]
-        # the selected row is drawn as one: the hovered row's ground
+        # the selected row is drawn as one: the hovered row's ground, and a
+        # line of the ring's color over and under it, which the row under
+        # the pointer has not
         page.mouse.move(2, 2)
-        ground = page.evaluate(
-            "() => getComputedStyle(document.querySelector('tr.row-selected')).backgroundColor"
+        drawn = page.evaluate(
+            """() => { const r = document.querySelector('tr.row-selected');
+                return [getComputedStyle(r).backgroundColor, getComputedStyle(r.cells[1]).boxShadow]; }"""
         )
-        assert ground == "rgb(232, 240, 248)"
-        # the arrows move the selection and the stop, and stop at the
-        # list's ends; the row the keyboard chose draws the ring
+        assert drawn[0] == "rgb(232, 240, 248)"
+        assert "inset" in drawn[1], drawn
+        _row(page, "VC-0003").locator("td").nth(1).hover()
+        hovered = page.evaluate(
+            "() => getComputedStyle(document.querySelectorAll('#page-content tbody tr')[2].cells[1]).boxShadow"
+        )
+        assert hovered == "none", hovered
+        # the arrows, on the page after the click, move the selection and
+        # the stop, and stop at the list's ends; the row the keyboard chose
+        # takes the focus and draws the ring
         page.keyboard.press("ArrowUp")
         assert page.evaluate(ROW_OF_FOCUS) == "VC-0001"
         assert page.evaluate(SELECTED) == "VC-0001"
@@ -443,9 +453,9 @@ def test_a_card_charge_opens_by_its_view_button_a_double_click_and_enter(browser
         page.wait_for_selector("#page-content tbody tr")
         _row(page, "R-7").locator("td").nth(4).click()
         assert page.evaluate(
-            "() => document.activeElement.matches('tr.row-selected') && document.activeElement.textContent.includes('R-7')"
+            "() => document.querySelector('#page-content tr.row-selected').textContent.includes('R-7')"
         )
-        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")  # on the page after the click: the row's
         page.wait_for_function(MODAL_SHOWN)
         assert page.evaluate(TITLE) == "Journal Entry #41"
     finally:
@@ -537,6 +547,15 @@ def test_a_list_is_one_tab_stop_its_selected_row_on_the_page(browser):
         ring = page.evaluate(RING)
         assert ring["row"] and ring["visible"] and ring["outline"] == "none", ring
         assert gold in ring["shadow"] and "inset" in ring["shadow"], ring
+        # in forced colors (Windows High Contrast) no shadow is drawn: the
+        # focused row's cells draw a solid outline in the system's highlight
+        page.emulate_media(forced_colors="active")
+        cell = page.evaluate(
+            """() => { const c = getComputedStyle(document.activeElement.cells[0]);
+                return [c.outlineStyle, c.outlineWidth]; }"""
+        )
+        assert cell == ["solid", "2px"], cell
+        page.emulate_media(forced_colors="none")
         # End, then Home: the selection and the stop follow
         page.keyboard.press("End")
         assert page.evaluate(ROW_OF_FOCUS) == "VC-0003"
@@ -546,7 +565,9 @@ def test_a_list_is_one_tab_stop_its_selected_row_on_the_page(browser):
         page.keyboard.press("ArrowDown")
         assert page.evaluate(SELECTED) == "VC-0002"
         assert [r for r in page.evaluate(STOPS) if r[1] == "0"] == [["VC-0002", "0"]]
-        # into the list again, from either side: the stop is the selected row
+        # into the list again, from either side: the rows' one stop is the
+        # selected row, reached in the list's Tab order (after the buttons of
+        # the rows before it, from above), not first
         walk = _rows_tab_reaches(page, start, "#page-content table")
         assert [w for w in walk if w[0] == "row"] == [["row", "VC-0002"]], walk
         assert walk[0] == ["BUTTON", "View"]  # the first row's buttons come first

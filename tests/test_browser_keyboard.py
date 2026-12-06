@@ -2982,9 +2982,9 @@ def test_a_click_on_blank_content_then_tab_goes_on_from_there(browser, company, 
     is a place only while the skip link puts focus there: a click on a row's
     plain cell, then Tab, goes to the next control after that point, with
     the page where it was, as before the skip link's change. Since #1317 a
-    row that opens is selected by the click and takes the focus itself
-    (the list's one Tab stop among its rows, with no ring for a click), so
-    the next Tab goes into that row's own controls: still that point."""
+    row that opens is selected by the click and is its list's one Tab stop
+    among its rows, but the click leaves the focus where it was, so this
+    holds for such a row too."""
     page, handled = _open_at(browser, company, "#/accounts")
     try:
         page.wait_for_selector("#page-content tbody tr[data-account-row]")
@@ -3002,13 +3002,7 @@ def test_a_click_on_blank_content_then_tab_goes_on_from_there(browser, company, 
         at = page.evaluate(CHART_ROW, i)
         assert at["scroll"] > 100, at  # mid-page
         page.mouse.click(at["x"], at["y"])
-        # the row clicked has the focus (#1317), not the content or the page
-        assert page.evaluate(
-            """(i) => document.activeElement === document.querySelectorAll(
-                '#page-content tbody tr[data-account-row]')[i]
-                && !document.activeElement.matches(':focus-visible')""",
-            i,
-        )
+        assert page.evaluate("() => document.activeElement === document.body")
         page.keyboard.press("Tab")
         settle(page, handled)
         landed = page.evaluate(
@@ -3018,9 +3012,7 @@ def test_a_click_on_blank_content_then_tab_goes_on_from_there(browser, company, 
                          scroll: document.getElementById('content').scrollTop }; }""",
             i,
         )
-        # the row's own first control (its account's name), from the row
-        # the click focused (#1317); before, the button past the point clicked
-        assert landed["inRow"] and landed["tag"] == "A", landed
+        assert landed["inRow"] and landed["tag"] == "BUTTON", landed
         assert abs(landed["scroll"] - at["scroll"]) < 2, (at, landed)
     finally:
         page.close()

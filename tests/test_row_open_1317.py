@@ -57,21 +57,36 @@ def test_view_comes_before_edit_and_a_row_can_name_its_opener():
     rove = row_open[row_open.index("    rove(body) {") :]
     rove = rove[: rove.index("\n    },")]
     assert (
-        "const stop = chosen && RowOpen.opens(chosen) ? chosen"
-        " : RowOpen._from(body.firstElementChild, 'nextElementSibling');" in rove
+        "stop = chosen && RowOpen.opens(chosen) ? chosen\n"
+        "                : RowOpen._from(body.firstElementChild, 'nextElementSibling');"
+        in rove
     )
-    assert "RowOpen._tab(r, '-1')" in rove and "RowOpen._tab(stop, '0')" in rove
+    assert "RowOpen._tab(was, '-1')" in rove and "RowOpen._tab(stop, '0')" in rove
+    # one or two rows a Tab, never every row (#663): a list keeps its stop,
+    # and one nothing has changed in (a MutationObserver says) is not read
+    assert "for (const r of body.children)" not in row_open
+    assert "[...body.children]" not in row_open
+    assert "RowOpen._known.has(body)" in rove
+    assert "new MutationObserver(RowOpen._changed)" in row_open
+    # a press on a row leaves the focus where it lands (2.22.0): the row is
+    # not focusable for the press, and the release gives its stop back
+    press = row_open[row_open.index("    onMouseDown(e) {") :]
+    press = press[: press.index("\n    },")]
+    assert "row.removeAttribute('tabindex');" in press
+    assert "document.addEventListener('mouseup', RowOpen.onMouseUp, true);" in row_open
     assert "document.addEventListener('keydown', RowOpen.onTabKey, true);" in row_open
     assert (
         "if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) RowOpen.roveAll();"
         in (row_open)
     )
-    # the keys are the row's only while the row itself has the focus
+    # the keys are the row's while the row itself has the focus, or the
+    # page's after a click on the row (the click leaves the focus there)
     keys = row_open[row_open.index("    onKeydown(e) {") :]
     keys = keys[: keys.index("\n    },")]
     assert (
         "e.target && e.target.tagName === 'TR' ? RowOpen.row(e.target) : null" in keys
     )
+    assert "RowOpen._clickedFor(e.target)" in keys
     for key in (
         "ArrowDown: () => RowOpen._from(row.nextElementSibling, 'nextElementSibling')",
         "ArrowUp: () => RowOpen._from(row.previousElementSibling, 'previousElementSibling')",
@@ -189,3 +204,21 @@ def test_the_selected_row_is_drawn_in_both_themes():
     own = light[light.index("tbody tr[data-row-tab]:focus-visible {") :]
     own = own[: own.index("}")]
     assert "outline: none;" in own and "box-shadow: none;" in own
+    # unfocused, the selected row stands apart from the row under the
+    # pointer: a line of the ring's color over and under it
+    band = light[light.index("tbody tr.row-selected > td,") :]
+    band = band[: band.index("}")]
+    assert (
+        "box-shadow: inset 0 2px 0 var(--focus-ring), inset 0 -2px 0 var(--focus-ring);"
+        in band
+    )
+    # forced colors draw no shadow: an outline in the system's highlight,
+    # dashed for the selection, solid for the focus (WebView2 honors the
+    # system's high contrast)
+    forced = light[
+        light.index("@media (forced-colors: active) {\n    tbody tr.row-selected") :
+    ]
+    forced = forced[: forced.index("\n}\n")]
+    assert "outline: 2px dashed Highlight;" in forced
+    sel = forced[forced.index("tbody tr[data-row-tab]:focus-visible > td,") :]
+    assert "outline: 2px solid Highlight;" in sel and "outline-offset: -2px;" in sel

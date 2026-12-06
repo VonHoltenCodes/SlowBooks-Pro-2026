@@ -1,8 +1,8 @@
 // A list row opens on a double-click and on Enter (#1317). RowOpen
 // (row_open.js) is one delegated set of handlers: a double-click on a row,
 // off the row's own controls, clicks the row's View button, or its Edit
-// button where it has no View; a click selects the row (and focuses
-// it), each list has one Tab stop among its rows (its selected row, or its
+// button where it has no View; a click selects the row (and leaves the
+// focus where it was), each list has one Tab stop among its rows (its selected row, or its
 // first), the arrows, Home and End move the selection and the stop, and
 // Enter opens it. Tried here against stand-in rows.
 const assert = require('node:assert/strict');
@@ -300,11 +300,15 @@ test('rows outside a table body, and rows with nothing to open, are left alone',
 // --- the selected row and the list's one Tab stop ----------------------
 
 // a press and its click, as the browser sends them: the press gives the
-// focus to the row where the row can take it (it has a tabindex)
+// focus to the row where the row can take it then (it has a tabindex),
+// and the page has it otherwise
 function press(listeners, document, target) {
     const row = target.closest ? target.closest('tr') : null;
+    listeners['mousedown:capture'](event(target));
     if (row && row.hasAttribute('tabindex') && target === row.children[0]) row.focus();
+    else if (target.tagName !== 'BUTTON') document.activeElement = document.body;
     if (document.activeElement === row && row) listeners.focusin(event(row));
+    listeners['mouseup:capture'](event(target));
     listeners.click(event(target));
 }
 
@@ -385,17 +389,25 @@ test('a list keeps its selected row as its stop while the focus is elsewhere', (
     document.body.append(search);
     const [one, two] = table(document, [['one', [views[0]]], ['two', [views[1]]]]);
     const [other] = table(document, [['another list', [button('Edit')]]]);
-    press(listeners, document, two.children[0]);  // a click selects and focuses
-    assert.equal(document.activeElement, two);
-    assert.equal(two.focusedWith.focusVisible, false);  // the mouse's: no ring
-    assert.deepEqual(stops([one, two]), [null, '0']);
+    tab(listeners);
+    assert.deepEqual(stops([one, two]), ['0', null]);
+    one.focus();
+    listeners.focusin(event(one));  // the keyboard on the first row
+    // a click selects the row and leaves the focus where a click on a row's
+    // words leaves it (the page), so Tab goes on from the point clicked
+    press(listeners, document, two.children[0]);
+    assert.equal(document.activeElement, document.body);
+    assert.equal(RowOpen.selectedIn(two.parentElement), two);
+    assert.deepEqual(stops([one, two]), ['-1', '0']);  // the stop back after the press
     listeners.focusin(event(search));  // Tab, or a click, to a field
     listeners.focusin(event(views[0]));  // or to a button of another row
     assert.equal(RowOpen.selectedIn(two.parentElement), two);
     tab(listeners);
-    assert.deepEqual(stops([one, two, other]), [null, '0', '0']);  // each list its own
-    // a click on another row of the list moves it
+    assert.deepEqual(stops([one, two, other]), ['-1', '0', '0']);  // each list its own
+    // a click on another row of the list moves it: the row that is the
+    // stop is not focusable for the press, so the page keeps the focus
     press(listeners, document, one.children[0]);
+    assert.equal(document.activeElement, document.body);
     assert.equal(RowOpen.selectedIn(one.parentElement), one);
     assert.deepEqual(stops([one, two]), ['0', '-1']);
     assert.equal(two.classList.contains('row-selected'), false);
@@ -404,12 +416,20 @@ test('a list keeps its selected row as its stop while the focus is elsewhere', (
     assert.equal(RowOpen.selectedIn(one.parentElement), one);
 });
 
-test('the keys are the row\'s only while the row has the focus', () => {
+test('the keys are the row\'s while the row has the focus, or the page after a click on it', () => {
     const { listeners, document } = load();
     const view = button('View'), other = button('Void');
-    const [row] = table(document, [['INV-4', [view, other]]]);
+    const [row, below] = table(document, [['INV-4', [view, other]], ['INV-5', [button('View')]]]);
     press(listeners, document, row.children[0]);
-    for (const target of [document.body, document.overlay, other]) {
+    // a dialog over the row, or another control: the keys are theirs
+    document.overlay.classList.remove('hidden');
+    for (const key of ['Enter', 'ArrowDown', 'Home']) {
+        const e = event(document.body, { key });
+        listeners.keydown(e);
+        assert.equal(e.defaultPrevented, false, `${key} under a dialog`);
+    }
+    document.overlay.classList.add('hidden');
+    for (const target of [document.overlay, other]) {
         for (const key of ['Enter', 'ArrowDown', 'Home']) {
             const e = event(target, { key });
             listeners.keydown(e);
@@ -422,8 +442,23 @@ test('the keys are the row\'s only while the row has the focus', () => {
     listeners.keydown(event(row, { key: 'Enter', defaultPrevented: true }));
     listeners.keydown(event(row, { key: ' ' }));
     assert.equal(view.clicks, 0);
-    listeners.keydown(event(row, { key: 'Enter' }));
+    // on the page, after the click: the clicked row's
+    listeners.keydown(event(document.body, { key: 'Enter' }));
     assert.equal(view.clicks, 1);
+    listeners.keydown(event(row, { key: 'Enter' }));
+    assert.equal(view.clicks, 2);
+    // an arrow on the page moves to the row below, which takes the focus
+    listeners.keydown(event(document.body, { key: 'ArrowDown' }));
+    assert.equal(document.activeElement, below);
+    assert.equal(below.focusedWith.focusVisible, true);
+    // the focus elsewhere: the page's keys are no row's
+    listeners.focusin(event(other));
+    press(listeners, document, row.children[0]);
+    listeners.focusin(event(other));
+    const e = event(document.body, { key: 'Enter' });
+    listeners.keydown(e);
+    assert.equal(e.defaultPrevented, false);
+    assert.equal(view.clicks, 2);
 });
 
 test('a row whose opener is a link opens by the link: a Collections row\'s invoice number', () => {
@@ -437,4 +472,48 @@ test('a row whose opener is a link opens by the link: a Collections row\'s invoi
     listeners.focusin(event(row));
     listeners.keydown(event(row, { key: 'Enter' }));
     assert.equal(number.clicks, 1);
+});
+
+// --- a Tab reads one or two rows of a list, not every row (#663) --------
+
+test('a Tab touches the stop alone, and a list nothing changed in is not read again', () => {
+    let records = [];
+    let reads = 0;
+    const count = (proto, name) => {
+        const was = proto[name];
+        proto[name] = function (...args) { if (this.tagName === 'TR') reads += 1; return was.apply(this, args); };
+    };
+    count(El.prototype, 'querySelectorAll');
+    count(El.prototype, 'getAttribute');
+    try {
+        const { RowOpen, listeners, document } = load();
+        RowOpen._watch = { takeRecords: () => records.splice(0) };
+        // a long report whose rows open nothing, and a long list that opens
+        const report = table(document, Array.from({ length: 3000 }, (_, i) => [`line ${i}`, [button('Void')]]));
+        const list = table(document, Array.from({ length: 3000 }, (_, i) => [`row ${i}`, [button('View')]]));
+        tab(listeners);
+        assert.ok(reads > 3000, `the first Tab reads the report once: ${reads}`);
+        assert.equal(list[0].getAttribute('tabindex'), '0');
+        reads = 0;
+        tab(listeners);
+        assert.ok(reads < 20, `nothing changed: nothing read again (${reads})`);
+        // a row selected far down the list: the old stop and the new alone
+        list[2500].focus();
+        listeners.focusin(event(list[2500]));
+        reads = 0;
+        tab(listeners);
+        assert.ok(reads < 20, `${reads}`);
+        assert.equal(list[2500].getAttribute('tabindex'), '0');
+        assert.equal(list[0].getAttribute('tabindex'), '-1');
+        assert.equal(list.filter(r => r.attrs.tabindex === '0').length, 1);
+        // a change in the report: it is read again, and a row that opens now is its stop
+        report[1700].children[1].children[0].text = 'View';
+        records.push({ target: report[1700].children[1].children[0] });
+        reads = 0;
+        tab(listeners);
+        assert.ok(reads > 1700, `${reads}`);
+        assert.equal(report[1700].getAttribute('tabindex'), '0');
+    } finally {
+        records = [];
+    }
 });
