@@ -1117,9 +1117,12 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
   - **Unbilled on Job Profitability.** Job Profitability has an
     **Unbilled** column, with a total, on screen and in its Print, PDF and
     CSV: per job, Unbilled Job Costs run as of the report's **end date**,
-    read through the same code, so the two always agree. It is a balance on
-    that date, not a figure for the period: the costs dated on or before
-    the end date that invoices dated on or before it have not billed. A
+    read through the same code, so the two always agree. It is not a figure
+    for the period: it is the costs dated on or before the end date that
+    invoices dated on or before it have not billed, read with today's
+    voids, so a bill or invoice voided since counts as if it never existed,
+    even for an earlier end date (a voided invoice's costs show as waiting
+    again; a voided bill's costs drop out). A
     cost dated before the start date that is still waiting counts, so a job
     with no activity in the period shows a row for its unbilled cost alone.
     The start date and the cash or accrual basis do not change it. The "No

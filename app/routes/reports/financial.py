@@ -2232,6 +2232,13 @@ def job_profitability_report(
     activity is the "No job" row, so the totals equal the plain Profit &
     Loss for the same period (the same reconciliation promise as P&L by
     Class). `basis` (#483): accrual or cash, else the company's default.
+
+    Each job row also carries `unbilled` (#1206): that job's figure from
+    Unbilled Job Costs as of end_date (None on the "No job" row), and
+    `total_unbilled` is that report's total. It is not a period figure and
+    does not tie to Profit & Loss: a job can appear with no posted activity
+    in the period (income, costs and net all zero) for its unbilled cost
+    alone. Voids are read as they stand today.
     """
     from app.services.jobs_service import job_profitability
 
