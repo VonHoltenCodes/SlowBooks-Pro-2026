@@ -203,7 +203,7 @@ const JobsPage = {
         try {
             JobsPage._job = await API.get(`/jobs/${id}`);
         } catch (err) {
-            return `<div class="empty-state"><p>${escapeHtml(err.message)}</p><a href="#/jobs">Back to jobs</a></div>`;
+            return `<div class="empty-state"><p>${escapeHtml(err.message)}</p><a href="#/jobs">${Terms.text('Back to jobs')}</a></div>`;
         }
         const job = JobsPage._job;
         // a date the address carried that was refused is not kept on the

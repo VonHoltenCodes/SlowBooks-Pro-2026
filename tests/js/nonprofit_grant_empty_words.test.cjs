@@ -1,9 +1,9 @@
 // A nonprofit's own menus never show it "job" where it keeps grants: the
 // To review line's grant picker leaves its blank as "— No grant —", and the
-// empty states of the grant page (Cost Detail, Transactions, Time), Grant
-// Cost Entries, a donor's grant list, the dashboard tile's hover and the
-// Grant Budget vs Actual and Grant Cost by Vendor reports name grants. A
-// business reads every word as before. Drives the real terms.js and each
+// empty states of the grant page (Cost Detail, Transactions, Time), its
+// link back when a grant will not open, Grant Cost Entries, a donor's grant
+// list, the dashboard tile's hover and the Grant Budget vs Actual and Grant
+// Cost by Vendor reports name grants. A business reads every word as before. Drives the real terms.js and each
 // page's own file.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -78,6 +78,15 @@ for (const [mode, word, Word, person, docs] of CASES) {
             await page.timeHtml(),
             new RegExp(`<p>No time entries tagged to this ${word}\\. Pick the ${word} on a time entry to bring labor cost here\\.</p>`),
         );
+    });
+
+    test(`${mode}: a ${word} that will not open links back to the ${word}s`, async () => {
+        const ctx = context(mode);
+        ctx.datesFromQuery = () => ({ start_date: null, end_date: null });
+        ctx.API.get = async () => { throw new Error('Not found'); };
+        const page = load(ctx, 'jobs.js', 'JobsPage');
+        const html = await page.renderDetail(99, {});
+        assert.match(html, new RegExp(`<a href="#/jobs">Back to ${word}s</a>`));
     });
 
     test(`${mode}: an empty ${Word} Cost Entries list says "No ${word} cost entries yet."`, async () => {
