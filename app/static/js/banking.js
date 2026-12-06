@@ -3788,7 +3788,7 @@ const BankingPage = {
         const fromOpts = accounts.map(a => opt(a, a.id === fromId)).join('');
         const firstCard = accounts.find(a => a.bank_kind === 'credit_card' && a.id !== fromId);
         const toOpts = accounts.map(a => opt(a, firstCard ? a.id === firstCard.id : a.id !== fromId)).join('');
-        openModal('Transfer', `
+        openModal('New Transfer', `
             <form onsubmit="BankingPage.saveTransfer(event)">
                 <div class="form-grid">
                     <div class="form-group"><label>Date *</label><input name="date" type="date" required value="${todayISO()}"></div>
@@ -3859,7 +3859,7 @@ const BankingPage = {
                 <td class="amount">${formatCurrency(t.amount)}</td><td>${escapeHtml(t.memo || '')}</td>${rows.some(x => x.class_name) ? `<td>${escapeHtml(t.class_name || '')}</td>` : ''}
                 <td>${t.status === 'void' ? '' : `<button data-destructive class="btn btn-sm btn-secondary" onclick="BankingPage.voidTransfer(${t.id})">Void</button>`}</td>
             </tr>`).join('')}</tbody></table></div>` : '<p>No transfers yet.</p>';
-        openModal('Transfers', body);
+        openModal('Transfer History', body);
     },
 
     async voidTransfer(id) {
