@@ -123,18 +123,34 @@ def invoice_po_label(inv, t: Terms) -> str:
     invoice that bills a billing schedule milestone carries the grant's
     award number there (the schedule copies it in), so it prints "Award #",
     as the schedule names it; every other invoice, a nonprofit's program
-    fee included, prints the customer's "PO #"."""
+    fee included, prints the customer's "PO #". A voided milestone invoice
+    no longer holds its milestone (the void frees it to bill again), so an
+    invoice whose job and PO field match its job's billing schedule prints
+    "Award #" too: the number on it is still the award's."""
     if not t.is_nonprofit or not getattr(inv, "id", None):
         return "PO #"
     from sqlalchemy import inspect
 
+    from app.models.billing_schedules import BillingSchedule
     from app.services.billing_schedules import milestone_of_invoice
 
     state = inspect(inv, raiseerr=False)  # None for an invoice built by hand
     db = state.session if state is not None else None
-    if db is None or milestone_of_invoice(db, inv.id) is None:
+    if db is None:
         return "PO #"
-    return "Award #"
+    if milestone_of_invoice(db, inv.id) is not None:
+        return "Award #"
+    po = (getattr(inv, "po_number", None) or "").strip()
+    job_id = getattr(inv, "job_id", None)
+    if po and job_id is not None:
+        schedule = (
+            db.query(BillingSchedule)
+            .filter(BillingSchedule.job_id == job_id, BillingSchedule.po_number == po)
+            .first()
+        )
+        if schedule is not None:
+            return "Award #"
+    return "PO #"
 
 
 def invoice_pdf_context(inv, company: dict) -> dict:

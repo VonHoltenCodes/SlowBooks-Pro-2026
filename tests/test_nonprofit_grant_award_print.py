@@ -66,6 +66,28 @@ def test_a_nonprofits_milestone_invoice_prints_award(
     assert AWARD_ROW in html and "PO #:" not in html
 
 
+def test_a_voided_milestone_invoice_still_prints_award(
+    client, seed_accounts, seed_customer
+):
+    """The void frees the milestone; the voided document's reprint keeps
+    naming the award number "Award #"."""
+    _nonprofit(client)
+    invoice_id = _milestone_invoice(client, seed_customer.id)
+    r = client.post(f"/api/invoices/{invoice_id}/void")
+    assert r.status_code == 200, r.text
+    html = _printed(client, invoice_id)
+    assert AWARD_ROW in html and "PO #:" not in html
+
+
+def test_a_voided_business_milestone_invoice_prints_po(
+    client, seed_accounts, seed_customer
+):
+    invoice_id = _milestone_invoice(client, seed_customer.id)
+    assert client.post(f"/api/invoices/{invoice_id}/void").status_code == 200
+    html = _printed(client, invoice_id)
+    assert PO_ROW in html and "Award #" not in html
+
+
 def test_a_nonprofits_program_fee_keeps_po(client, seed_accounts, seed_customer):
     _nonprofit(client)
     html = _printed(client, _program_fee(client, seed_customer.id))
