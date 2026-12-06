@@ -2394,6 +2394,8 @@ const App = {
         // files attached before the save (#881): this page's form holds
         // them, and leaving the page discards what is left (the route's mount)
         PendingFiles.reset();
+        // the save key as this system spells it (⌘Return on a Mac, #1316)
+        const saveKey = (typeof SaveKeys === 'undefined' ? 'Ctrl+Enter' : SaveKeys.shown().text);
         const custOpts = customers.map(c => `<option value="${c.id}">${escapeHtml(customerLabel(c))}</option>`).join('');
         // "+ New Customer", as on the New Invoice form (#484): the customer
         // is added in place and picked, and nothing else typed is lost. A
@@ -2405,7 +2407,7 @@ const App = {
                 <h2>Quick Entry Mode</h2>
                 <div style="font-size:10px; color:var(--text-muted);">
                     Batch invoice entry — for entering paper invoices quickly
-                    ${hint('Enter invoice details and press <strong>Save &amp; Next</strong> (or Ctrl+Enter) to save and immediately start a new invoice.', 'Quick Entry Mode')}
+                    ${hint(`Enter invoice details and press <strong>Save &amp; Next</strong> (or ${saveKey}) to save and immediately start a new invoice.`, 'Quick Entry Mode')}
                 </div>
             </div>
             <form id="qe-form" onsubmit="App.saveQuickEntry(event)">
@@ -2447,7 +2449,7 @@ const App = {
                         <div id="qe-total" style="font-size:16px; font-weight:700; color:var(--qb-navy);">Total: $0.00</div>
                     </div>
                     <div class="form-actions" style="margin:0;">
-                        <button type="submit" class="btn btn-primary" data-write>Save & Next (Ctrl+Enter)</button>
+                        <button type="submit" class="btn btn-primary" data-write>Save & Next (${saveKey})</button>
                     </div>
                 </div>
             </form>
@@ -3235,17 +3237,17 @@ const App = {
             // behind and no form is open over the page (the Mac app's
             // window has no Back of its own, NEW-30)
             if (App.isBackKey(e) && App.backAllowed()) { e.preventDefault(); App.goBack(); return; }
-            // Ctrl+Enter: submit a quick entry form (invoices, or bills #487).
-            // Every other form's Ctrl+Enter is utils.js SaveKeys (#1316): with
-            // a dialog open over the page (a form, the closing-date prompt)
-            // the key is that dialog's, and the rows under it are not sent
-            // along with it.
-            if (e.ctrlKey && e.key === 'Enter' && !App.dialogOpen(e.target)) {
+            // Ctrl+Enter (⌘Return on a Mac, #1316): submit a quick entry
+            // form (invoices, or bills #487). Every other form's Ctrl+Enter
+            // is utils.js SaveKeys (#1316): with a dialog open over the page
+            // (a form, the closing-date prompt) the key is that dialog's, and
+            // the rows under it are not sent along with it.
+            if (SaveKeys.isSaveKey(e) && !App.dialogOpen(e.target)) {
                 const qeForm = $('#qe-form') || $('#bqe-form');
                 if (qeForm) { qeForm.requestSubmit(); e.preventDefault(); }
             }
-            // Ctrl+S: save current modal form (Feature 13)
-            if (e.ctrlKey && e.key === 's') {
+            // Ctrl+S (⌘S on a Mac, #1316): save current modal form (Feature 13)
+            if (SaveKeys.isSaveS(e)) {
                 const modalForm = document.querySelector('#modal-body form');
                 if (modalForm) { modalForm.requestSubmit(); e.preventDefault(); }
             }

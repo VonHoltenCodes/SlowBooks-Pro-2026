@@ -40,12 +40,14 @@ const BillQuickEntry = {
         // files attached before the save (#881): this page's form holds
         // them, and leaving the page discards what is left (the route's mount)
         PendingFiles.reset();
+        // the save key as this system spells it (⌘Return on a Mac, #1316)
+        const saveKey = (typeof SaveKeys === 'undefined' ? 'Ctrl+Enter' : SaveKeys.shown().text);
         return `
             <div class="page-header">
                 <h2>Bill Quick Entry</h2>
                 <div style="font-size:10px; color:var(--text-muted);">
                     Batch bill entry — for entering a stack of vendor bills quickly
-                    ${hint('Enter the bill and press <strong>Save &amp; Next</strong> (or Ctrl+Enter) to save it and start the next one. Each line is an account and an amount.', 'Bill Quick Entry')}
+                    ${hint(`Enter the bill and press <strong>Save &amp; Next</strong> (or ${saveKey}) to save it and start the next one. Each line is an account and an amount.`, 'Bill Quick Entry')}
                 </div>
             </div>
             <form id="bqe-form" aria-label="Bill Quick Entry" onsubmit="BillQuickEntry.save(event)">
@@ -71,7 +73,7 @@ const BillQuickEntry = {
                 <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                     <div id="bqe-total" aria-live="polite" style="font-size:16px; font-weight:700; color:var(--qb-navy);">Total: $0.00</div>
                     <div class="form-actions" style="margin:0;">
-                        <button type="submit" class="btn btn-primary" data-write>Save &amp; Next (Ctrl+Enter)</button>
+                        <button type="submit" class="btn btn-primary" data-write>Save &amp; Next (${saveKey})</button>
                     </div>
                 </div>
             </form>

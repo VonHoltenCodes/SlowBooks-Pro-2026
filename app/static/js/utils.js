@@ -693,9 +693,10 @@ function _tabTo(el) {
 // Two QuickBooks Desktop preferences, per user (the preference data_entry,
 // set under Settings → My Preferences), both off by default so nothing
 // changes for anyone who leaves them alone:
-//   enter_moves   Enter in a form field moves to the next field; Enter on
-//                 the last field (or on Save) saves. A type-ahead box and
-//                 a text area keep their own Enter.
+//   enter_moves   Enter in a form field moves to the next field; on the
+//                 last field of a form that saves a record it moves to the
+//                 Save button (#1316), and Enter there presses it. A
+//                 type-ahead box and a text area keep their own Enter.
 //   auto_decimal  a money field (class "money") typed without a decimal
 //                 point takes the last two digits as cents: 12345 is
 //                 $123.45, 5 is $0.05.
@@ -815,8 +816,8 @@ function _ownsEnter(el) {
 
 // Enter moves to the next field when the preference is on. Returns true
 // when the key was taken (moved); false leaves Enter to the caller: in a
-// form it does nothing more (SaveKeys, below), in the register's quick row
-// the last amount posts. `root` holds the fields in order (a form, the
+// form that saves a record the last field goes on to Save (SaveKeys,
+// below), in the register's quick row the last amount posts. `root` holds the fields in order (a form, the
 // register's quick row).
 function enterMovesOn(e, root) {
     if (!DataEntryPrefs.enter_moves || e.key !== 'Enter') return false;
@@ -834,11 +835,13 @@ function enterMovesOn(e, root) {
 
 // The save keys (#1316), one rule for every form (a dialog's, Settings, a
 // page's own): Ctrl+Enter (⌘Return on a Mac) saves through the form's main
-// button, from any of its fields, a notes box included. Plain Enter never
-// saves a record: in a form with lines it belongs to the line, in a notes
-// box it breaks the line, and a save there would post a half-finished
-// document. It moves on when the Enter preference is on, and otherwise
-// stays where it is. Enter on a button still presses that button. Which
+// button, from any of its fields, a notes box included; on Record Payment
+// and the card charge too, whose Save & New has no key of its own. Plain
+// Enter never saves a record: in a form with lines it belongs to the line,
+// in a notes box it breaks the line, and a save there would post a
+// half-finished document. It moves on when the Enter preference is on, and
+// from the last field on to the main button, and otherwise stays where it
+// is. Enter on a button still presses that button. Which
 // forms save a record is read off the form itself (SaveKeys.savesRecord):
 // a main button that reads "Save <Thing>". Every other form (Pay Bills, a
 // statement's Generate PDF, Begin Reconciliation, a passphrase) keeps plain
@@ -851,17 +854,28 @@ const SaveKeys = {
     // new token or webhook secret) says so with this mark, and plain Enter
     // answers it
     PROMPT: 'data-enter-submits',
-    // Ctrl+Enter, or ⌘Return on a Mac (where Ctrl+Return saves too, as it
-    // did on Receive Payment); never with Alt or Shift
+    // Whether this is a Mac, as the app tells (App.isMac, navigator.platform)
+    mac() {
+        return typeof App !== 'undefined' && !!App && typeof App.isMac === 'function' && !!App.isMac();
+    },
+    // The save keys' modifier: Ctrl, or on a Mac ⌘ or Ctrl (one of them,
+    // not both); never with Alt or Shift
+    _mod(e) {
+        if (!e || e.altKey || e.shiftKey || e.isComposing) return false;
+        return SaveKeys.mac() ? (e.metaKey !== e.ctrlKey) : (e.ctrlKey && !e.metaKey);
+    },
+    // Ctrl+Enter, or ⌘Return on a Mac (where Ctrl+Return saves too)
     isSaveKey(e) {
-        if (!e || e.key !== 'Enter' || e.altKey || e.shiftKey || e.isComposing) return false;
-        const mac = typeof App !== 'undefined' && App && typeof App.isMac === 'function' && App.isMac();
-        return mac ? (e.metaKey !== e.ctrlKey) : (e.ctrlKey && !e.metaKey);
+        return !!e && e.key === 'Enter' && SaveKeys._mod(e);
+    },
+    // Ctrl+S, or ⌘S on a Mac (Ctrl+S there too): the open dialog's form
+    // is sent (app.js)
+    isSaveS(e) {
+        return !!e && (e.key === 's' || e.key === 'S') && SaveKeys._mod(e);
     },
     // The key as a person reads it, and as aria-keyshortcuts spells it
     shown() {
-        const mac = typeof App !== 'undefined' && App && typeof App.isMac === 'function' && App.isMac();
-        return mac ? { text: '⌘Return', aria: 'Meta+Enter' } : { text: 'Ctrl+Enter', aria: 'Control+Enter' };
+        return SaveKeys.mac() ? { text: '⌘Return', aria: 'Meta+Enter' } : { text: 'Ctrl+Enter', aria: 'Control+Enter' };
     },
     // The form a key in `el` belongs to, or null where these keys are not
     // the rule (Quick Entry, the register's quick row, sign-in)
@@ -904,8 +918,7 @@ const SaveKeys = {
     // had come a moment later. That work runs after a tick (an invoice's
     // totals and tax) or over the network (its terms' due date, a payment's
     // open invoices), and a save sent at once carried the old values with
-    // the new name. A form whose Save & New has the key (Record Payment,
-    // the card charge) is sent through that, as its own key does it.
+    // the new name.
     async saveWhenSettled(form) {
         if (!form || !form.dataset || form.dataset.savePending) return;
         form.dataset.savePending = '1';
@@ -919,10 +932,7 @@ const SaveKeys = {
             delete form.dataset.savePending;
         }
         if (!form.isConnected) return;
-        const more = form.querySelector('[data-save-new][aria-keyshortcuts]');
-        if (!more) { SaveKeys.save(form); return; }
-        if (more.disabled || (more.closest && more.closest('.hidden, [hidden]'))) return;
-        form.requestSubmit(more);
+        SaveKeys.save(form);
     },
     // A form that keeps its own keys (Quick Entry, sign-in) still walks its
     // fields when the Enter preference is on, as it did before these keys:
@@ -955,6 +965,14 @@ const SaveKeys = {
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         if (_ownsEnter(el)) return;  // a notes box's new line, a button's press, an open list's pick
         if (enterMovesOn(e, form)) return;
+        // the last field of a form that saves a record, with the Enter
+        // preference on, goes on to its main button; Enter there presses
+        // it, as on any button
+        if (DataEntryPrefs.enter_moves && SaveKeys.savesRecord(form)) {
+            e.preventDefault();
+            SaveKeys.toSave(form, el);
+            return;
+        }
         // a form that saves no record (Pay Bills, Generate PDF, a
         // passphrase) is sent by Enter, as the browser does it; from its
         // last field, a select, with the Enter preference on, it is sent
@@ -968,17 +986,26 @@ const SaveKeys = {
         }
         e.preventDefault();  // plain Enter never saves a record
     },
+    // Enter in the last field of a form that saves a record, with the
+    // Enter preference on: focus goes to the main button, when it can be
+    // pressed. Any other field stays where it is.
+    toSave(form, el) {
+        const fields = _enterFields(form);
+        if (!fields.length || fields[fields.length - 1] !== el) return false;
+        const button = SaveKeys.mainButton(form);
+        if (!button || button.disabled || (button.closest && button.closest('.hidden, [hidden]'))) return false;
+        _tabTo(button);
+        return document.activeElement === button;
+    },
     // The main button of each form under `root` (or of `root`, a form) says
     // its key: openModal, and Replace.mark after it changes the button's
-    // words. Not where the key is Save & New's (Receive Payment, the card
-    // charge), which says so itself; a title a page wrote is left alone.
+    // words. A title a page wrote is left alone.
     label(root) {
         if (!root || !root.querySelectorAll) return;
         const key = SaveKeys.shown();
         const forms = root.matches && root.matches('form') ? [root] : root.querySelectorAll('form');
         for (const form of forms) {
             if (form.matches(SaveKeys.EXEMPT)) continue;
-            if (form.querySelector('[data-save-new][aria-keyshortcuts]')) continue;
             const button = SaveKeys.mainButton(form);
             if (!button) continue;
             const ours = button.dataset && button.dataset.saveKey === '1';

@@ -6,7 +6,8 @@ decimal point", per user, both off by default.
   fields. In a dialog's form it saves nothing (#1316: plain Enter never
   saves a form; Ctrl+Enter does).
 - On, Enter in a field moves to the next field; Enter in the last field
-  stays there, and Enter on Save presses Save. A text area keeps its new
+  of a form that saves a record moves to its Save button (#1316), and
+  Enter on Save presses Save. A text area keeps its new
   line and a type-ahead box keeps Enter while its list is open (to take
   the highlighted name); closed, with a name chosen or empty, it moves on
   like any field.
@@ -137,10 +138,10 @@ def test_off_enter_leaves_the_dialog_unsaved_and_posts_the_quick_row(browser):
         page.close()
 
 
-# ---- Enter, on: moves; the last field stays, Ctrl+Enter saves ---------------
+# ---- Enter, on: moves; the last field goes to Save, Ctrl+Enter saves --------
 
 
-def test_on_enter_walks_the_fields_and_the_last_one_stays(browser):
+def test_on_enter_walks_the_fields_and_the_last_one_goes_to_save(browser):
     page = _page(browser, {"enter_moves": True})
     try:
         _probe(page)
@@ -181,11 +182,12 @@ def test_on_enter_walks_the_fields_and_the_last_one_stays(browser):
         page.keyboard.press("Enter")
         assert page.evaluate(ACTIVE) == "p-ref"
         assert page.evaluate("() => window._probeSubmits") == 0
-        # the last field stays, and nothing is saved (#1316)
+        # the last field goes on to Save, and nothing is saved yet (#1316)
         page.keyboard.press("Enter")
-        assert page.evaluate(ACTIVE) == "p-ref"
+        assert page.evaluate("() => document.activeElement.textContent") == "Save"
         assert page.evaluate("() => window._probeSubmits") == 0
         # Ctrl+Enter saves, from any field
+        page.focus("#p-ref")
         page.keyboard.press("Control+Enter")
         assert page.evaluate("() => window._probeSubmits") == 1
     finally:

@@ -263,8 +263,7 @@ const PaymentsPage = {
         }
         if ((parseFloat(p.unapplied) || 0) > 0 && $('#keep-credit')) $('#keep-credit').checked = true;
         PaymentsPage._updateAllocStatus();
-        // an edit is one payment: no Save & New (#1006). Removed before the
-        // form is marked, so the main button takes Ctrl+Enter and says so.
+        // an edit is one payment: no Save & New (#1006)
         form.querySelector('[data-save-new]')?.remove();
         Replace.mark(form, 'payment', id);
     },
@@ -324,7 +323,7 @@ const PaymentsPage = {
                 ? `<option value="${escapeHtml(keepMethod)}">${escapeHtml(keepMethod)}</option>` : '');
 
         openModal('Record Payment', `
-            <form id="payment-form" onsubmit="PaymentsPage.save(event)" onkeydown="PaymentsPage._keys(event)">
+            <form id="payment-form" onsubmit="PaymentsPage.save(event)">
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" required onchange="PaymentsPage.loadInvoices(this.value)">
@@ -358,7 +357,7 @@ const PaymentsPage = {
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary">Save Payment</button>
                     <button type="submit" class="btn btn-primary" data-write data-save-new
-                        title="Record this payment and start the next one (Ctrl+Enter)" aria-keyshortcuts="Control+Enter">Save &amp; New</button>
+                        title="Save this payment and start the next one">Save &amp; New</button>
                 </div>
             </form>`);
         // If we opened from the customer details flow, the customer is
@@ -1019,27 +1018,6 @@ const PaymentsPage = {
             PaymentsPage._saving = false;
             buttons.forEach(b => { b.disabled = false; });
         }
-    },
-
-    // Ctrl+Enter is Save & New (#1006), as on Quick Entry; a sign-in that
-    // can't save has the button hidden (data-write) and the keys do nothing.
-    _keys(e) {
-        const key = typeof SaveKeys === 'undefined'
-            ? (e.ctrlKey && e.key === 'Enter' && !e.altKey && !e.metaKey && !e.shiftKey)
-            : SaveKeys.isSaveKey(e);
-        // a picker that held the key back (typed words that match no name,
-        // or a name it took, saved once its work is done)
-        if (!key || e.defaultPrevented) return;
-        const form = e.currentTarget;
-        if (form && form.dataset && form.dataset.savePending) { e.preventDefault(); return; }
-        const more = form && form.querySelector ? form.querySelector('[data-save-new]') : null;
-        // An edit has no Save & New: the key is the main button's, as on
-        // every other form (SaveKeys.handle, on the document, takes it).
-        if (!more) return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (!more || more.disabled || more.classList.contains('hidden')) return;
-        form.requestSubmit(more);
     },
 
     // After Save & New: the page under redrawn as Record Payment's own

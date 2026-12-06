@@ -436,9 +436,14 @@ const BillsPage = {
     // page sets `_startVendor` just before opening the form (#223, NEW-21);
     // read once and cleared.
     _startVendor: null,
+    // The date a new bill starts on: Save & New sets it to the date just
+    // used (#1316), and the form takes it once; otherwise today.
+    _startDate: null,
     async showForm(id = null) {
         const startVendor = id ? null : BillsPage._startVendor;
         BillsPage._startVendor = null;
+        const startDate = id ? null : BillsPage._startDate;
+        BillsPage._startDate = null;
         const [vendors, items, accounts, bill] = await Promise.all([
             API.get('/vendors?active_only=true'),
             API.get('/items?active_only=true'),
@@ -481,7 +486,7 @@ const BillsPage = {
                     <div class="form-group"><label>Bill Number</label>
                         <input name="bill_number" placeholder="from the receipt, or left blank" value="${bill ? escapeHtml(bill.bill_number || '') : ''}"></div>
                     <div class="form-group"><label>Date *</label>
-                        <input name="date" type="date" required value="${bill ? bill.date : todayISO()}" onchange="BillsPage.termsHint()"></div>
+                        <input name="date" type="date" required value="${bill ? bill.date : (startDate || todayISO())}" onchange="BillsPage.termsHint()"></div>
                     <div class="form-group"><label>Terms</label>
                         <select name="terms" title="The vendor's terms; the due date follows from them" onchange="BillsPage.termsHint()">
                             ${PaymentTerms.optionsHtml(terms, null, !bill || bill.payment_term_id != null)}
@@ -930,8 +935,10 @@ const BillsPage = {
             }
             closeModal();
             if (andNew) {
-                // the list redrawn with the bill in it, then the next bill
+                // the list redrawn with the bill in it, then the next bill,
+                // on this one's date (#1316)
                 await App.navigate('#/bills');
+                BillsPage._startDate = body.date || null;
                 await BillsPage.showForm();
             } else App.navigate('#/bills');
         } catch (err) { toast(err.message, 'error'); }

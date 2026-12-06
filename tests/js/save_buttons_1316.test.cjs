@@ -83,6 +83,38 @@ test('Ctrl+Enter is the save key; on a Mac ⌘Return is, and Ctrl+Return still s
     assert.deepEqual({ ...mac.shown() }, { text: '⌘Return', aria: 'Meta+Enter' });
 });
 
+test('Ctrl+S is the other save key; on a Mac ⌘S is, and Ctrl+S still works', () => {
+    const s = (over) => key({ key: 's', ...over });
+    const pc = load().SaveKeys;
+    assert.equal(pc.isSaveS(s({ ctrlKey: true })), true);
+    assert.equal(pc.isSaveS(s({ metaKey: true })), false);
+    assert.equal(pc.isSaveS(s()), false);
+    assert.equal(pc.isSaveS(s({ ctrlKey: true, shiftKey: true })), false);
+    assert.equal(pc.isSaveS(s({ ctrlKey: true, altKey: true })), false);
+    assert.equal(pc.isSaveS(key({ ctrlKey: true })), false);
+    const mac = load({ mac: true }).SaveKeys;
+    assert.equal(mac.isSaveS(s({ metaKey: true })), true);
+    assert.equal(mac.isSaveS(s({ ctrlKey: true })), true);
+    assert.equal(mac.isSaveS(s({ ctrlKey: true, metaKey: true })), false);
+    assert.equal(mac.isSaveS(s()), false);
+    // app.js sends the open dialog's form with it, and Quick Entry's
+    // Ctrl+Enter is the same save key (⌘Return on a Mac)
+    const app = read('app.js');
+    assert.match(app, /if \(SaveKeys\.isSaveS\(e\)\) \{\n\s+const modalForm = document\.querySelector\('#modal-body form'\);/);
+    assert.doesNotMatch(app, /e\.ctrlKey && e\.key === 's'/);
+    assert.doesNotMatch(app, /e\.ctrlKey && e\.key === 'Enter'/);
+});
+
+test('Quick Entry names the save key this system uses', () => {
+    for (const file of ['app.js', 'bill_quick_entry.js']) {
+        const src = read(file);
+        assert.match(src, /const saveKey = \(typeof SaveKeys === 'undefined' \? 'Ctrl\+Enter' : SaveKeys\.shown\(\)\.text\);/, file);
+        assert.match(src, /Save &(amp;)? Next \(\$\{saveKey\}\)<\/button>/, file);
+        assert.match(src, /\(or \$\{saveKey\}\)/, file);
+        assert.doesNotMatch(src, /Save &(amp;)? Next \(Ctrl\+Enter\)/, file);
+    }
+});
+
 test('Ctrl+Enter sends the form through its main button, never Save & New', () => {
     const { SaveKeys } = load();
     for (const tag of ['INPUT', 'TEXTAREA', 'SELECT']) {
@@ -214,7 +246,7 @@ test('the prompt mark is on the three that read Save; the other prompts go by th
 
 test('Quick Entry\'s Ctrl+Enter is not a dialog\'s: nothing under an open one is sent', () => {
     const src = read('app.js');
-    assert.match(src, /if \(e\.ctrlKey && e\.key === 'Enter' && !App\.dialogOpen\(e\.target\)\) \{/);
+    assert.match(src, /if \(SaveKeys\.isSaveKey\(e\) && !App\.dialogOpen\(e\.target\)\) \{/);
     const at = src.indexOf('    dialogOpen(el) {');
     const body = src.slice(at, src.indexOf('\n    },', at) + 7);
     const ctx = { hidden: true };
@@ -228,35 +260,58 @@ test('Quick Entry\'s Ctrl+Enter is not a dialog\'s: nothing under an open one is
     assert.equal(ctx.A.dialogOpen(onPage), true);
 });
 
-test('an edit of a payment or card charge leaves Ctrl+Enter to the main button', () => {
-    for (const [file, page] of [['payments.js', 'PaymentsPage'], ['cc_charges.js', 'CCChargesPage']]) {
-        const ctx = { e: null };
-        vm.createContext(ctx);
+test('Record Payment and the card charge: Ctrl+Enter is the main button\'s, Save & New has no key', () => {
+    for (const file of ['payments.js', 'cc_charges.js']) {
         const src = read(file);
-        const at = src.indexOf('    _keys(e) {');
-        const body = src.slice(at, src.indexOf('\n    },', at) + 7);
-        vm.runInContext(`const SaveKeys = { isSaveKey: e => e.ctrlKey && e.key === 'Enter' }; this.P = {${body}};`, ctx);
-        const run = (buttons) => {
-            const sent = [];
-            const e = key({ ctrlKey: true, stopped: false, stopPropagation() { this.stopped = true; } });
-            e.currentTarget = { querySelector: () => buttons[0] || null, requestSubmit: b => sent.push(b) };
-            ctx.P._keys(e);
-            return { e, sent };
-        };
-        // a new one: Save & New takes the key, and the document never sees it
-        const more = { disabled: false, classList: { contains: () => false } };
-        const fresh = run([more]);
-        assert.deepEqual(fresh.sent, [more], page);
-        assert.equal(fresh.e.stopped && fresh.e.defaultPrevented, true, page);
-        // an edit (no Save & New): left for SaveKeys.handle on the document
-        const edit = run([]);
-        assert.deepEqual(edit.sent, [], page);
-        assert.equal(edit.e.stopped || edit.e.defaultPrevented, false, page);
-        // a read-only sign-in (the button hidden): still nothing at all
-        const hidden = run([{ disabled: false, classList: { contains: () => true } }]);
-        assert.deepEqual(hidden.sent, [], page);
-        assert.equal(hidden.e.stopped, true, page);
+        assert.ok(!src.includes('    _keys(e) {'), file);
+        assert.ok(!src.includes('onkeydown='), file);
+        const more = src.match(/<button[^>]*data-save-new[^>]*>/s)[0];
+        assert.ok(!more.includes('aria-keyshortcuts'), file);
+        assert.ok(!more.includes('Ctrl+Enter'), file);
     }
+    // with Save & New on the form, the key still goes to the main button
+    const { SaveKeys } = load();
+    const { f, field } = form({ id: 'payment-form', text: 'Save Payment' });
+    SaveKeys.handle(key({ ctrlKey: true, target: field }));
+    assert.deepEqual(f.sent, ['main']);
+});
+
+// A form for the Enter preference's walk: fields in order, the main button.
+function walk(ctx, { text = 'Save Customer', disabled = false } = {}) {
+    const made = form({ text, disabled });
+    const fields = [made.field, { ...made.field }, { ...made.field }];
+    let focused = null;
+    made.main.focus = () => { focused = made.main; };
+    ctx._enterFields = () => fields;
+    ctx._tabTo = (el) => { focused = el; ctx.document.activeElement = el; };
+    return { ...made, fields, focused: () => focused };
+}
+
+test('with the Enter preference on, Enter in a saving form\'s last field goes to its Save button', () => {
+    const ctx = load({ enterMoves: true });
+    const w = walk(ctx);
+    const last = key({ target: w.fields[2] });
+    ctx.SaveKeys.handle(last);
+    assert.equal(w.focused(), w.main);
+    assert.equal(last.defaultPrevented, true);
+    assert.deepEqual(w.f.sent, []);  // moved there, nothing saved
+    // a disabled Save (a save under way) is not a place to go: it stays
+    const off = walk(ctx, { disabled: true });
+    ctx.SaveKeys.handle(key({ target: off.fields[2] }));
+    assert.equal(off.focused(), null);
+    // off, the last field stays where it is
+    const plain = load();
+    const p = walk(plain);
+    const e = key({ target: p.fields[2] });
+    plain.SaveKeys.handle(e);
+    assert.equal(p.focused(), null);
+    assert.equal(e.defaultPrevented, true);
+    // a form that saves no record keeps Enter as before
+    const other = walk(ctx, { text: 'Generate PDF' });
+    const g = key({ target: other.fields[2] });
+    ctx.SaveKeys.handle(g);
+    assert.equal(other.focused(), null);
+    assert.equal(g.defaultPrevented, false);
 });
 
 test('Save & New: the button, the question, and the fresh form after the page is redrawn', async () => {

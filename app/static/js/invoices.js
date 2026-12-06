@@ -765,7 +765,12 @@ const InvoicesPage = {
         if (isSaved && current !== '') notes.value = '';
     },
 
+    // The date a new invoice starts on: Save & New sets it to the date just
+    // used (#1316), and the form takes it once; otherwise today.
+    _startDate: null,
     async showForm(id = null, prefillCustomerId = null) {
+        const startDate = id ? null : InvoicesPage._startDate;
+        InvoicesPage._startDate = null;
         const [customers, items, settings, messages] = await Promise.all([
             API.get('/customers?active_only=true&tree=1'),
             API.get('/items?active_only=true'),
@@ -779,7 +784,7 @@ const InvoicesPage = {
 
         let inv = {
             customer_id: prefillCustomerId || '',
-            date: todayISO(),
+            date: startDate || todayISO(),
             terms: settings.default_terms || 'Net 30',
             po_number: '',
             tax_rate: (parseFloat(settings.default_tax_rate || '0') || 0) / 100,
@@ -1144,7 +1149,13 @@ const InvoicesPage = {
             toastPosted(Terms.text(id ? 'Invoice updated' : 'Invoice created'));
             // a stock item sold past what is on hand (#642): posted, and said
             for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
-            if (andNew) await SaveAndNew.next(() => InvoicesPage.showForm());
+            // the next invoice starts on this one's date (#1316)
+            if (andNew) {
+                await SaveAndNew.next(() => {
+                    InvoicesPage._startDate = data.date || null;
+                    return InvoicesPage.showForm();
+                });
+            }
             else App.refresh();
         } catch (err) { toast(err.message, 'error'); }
     },

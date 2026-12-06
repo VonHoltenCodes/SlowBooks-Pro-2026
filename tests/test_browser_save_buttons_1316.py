@@ -7,7 +7,12 @@
   included, and from a type-ahead picker: a closed one, or an open one with
   a highlighted name (taken first, and the save waits for what it fills
   in); typed words that match no name save nothing. Plain Enter never saves a record: in a notes box it breaks the
-  line, in any other field it stays where it is.
+  line, in any other field it stays where it is, or with the Enter
+  preference on moves on, and from the last field to the Save button.
+- Ctrl+S (Cmd+S on a Mac) saves the open dialog's form; Quick Entry's
+  Save & Next answers Cmd+Enter on a Mac and names it.
+- Save & New on a new invoice or bill opens the next one on the date just
+  used.
 - A form whose main button is not "Save <Thing>" (Pay Bills, a statement's
   Generate PDF) is sent by plain Enter, as the browser does it.
 
@@ -200,18 +205,46 @@ def test_save_and_new_saves_and_opens_a_fresh_form(browser):
         page.close()
 
 
-def test_receive_payment_reads_save_payment_and_keeps_its_own_ctrl_enter(browser):
-    """Record Payment had Save & New first (#1006), with Ctrl+Enter on it:
-    the main button is renamed and does not claim the key."""
+def test_record_payment_and_the_card_charge_save_with_ctrl_enter(browser):
+    """Record Payment (#1006) and the card charge (#1011) had Ctrl+Enter on
+    Save & New; it is the main button's now, as on every other form, and
+    Save & New has no key."""
     page = _page(browser, [])
     try:
+        page.evaluate("() => CCChargesPage.showForm()")
+        page.wait_for_selector("#modal-body form [name=amount]")
+        got = page.evaluate(
+            """() => [...document.querySelectorAll('#modal-body form button[type=submit]')]
+            .map(b => [b.textContent.trim(), b.getAttribute('aria-keyshortcuts'), b.title])"""
+        )
+        assert got == [
+            ["Save Charge", "Control+Enter", "Save Charge (Ctrl+Enter)"],
+            [
+                "Save & New",
+                None,
+                "Save this charge and start the next one on the same card",
+            ],
+        ]
+        page.evaluate(SPY)
+        page.focus("#modal-body form [name=amount]")
+        page.keyboard.press("Control+Enter")
+        page.wait_for_function("() => window.__sent.length === 1")
+        assert page.evaluate("window.__sent") == ["form:Save Charge"]
+        page.evaluate("() => closeModal()")
+        page.wait_for_function(MODAL_GONE)
         page.evaluate("() => PaymentsPage.showForm()")
         page.wait_for_selector("#payment-form [name=amount]")
         got = page.evaluate(
             """() => [...document.querySelectorAll('#payment-form button[type=submit]')]
             .map(b => [b.textContent.trim(), b.getAttribute('aria-keyshortcuts')])"""
         )
-        assert got == [["Save Payment", None], ["Save & New", "Control+Enter"]]
+        assert got == [["Save Payment", "Control+Enter"], ["Save & New", None]]
+        page.evaluate("() => { window.__sent = []; }")
+        page.focus("#payment-form [name=reference]")
+        page.keyboard.press("Control+Enter")
+        page.wait_for_function("() => window.__sent.length === 1")
+        assert page.evaluate("window.__sent") == ["payment-form:Save Payment"]
+        page.evaluate("() => { window.__sent = []; }")
         # plain Enter in a field records nothing there either
         page.fill("#payment-form [name=reference]", "1001")
         page.keyboard.press("Enter")
@@ -320,8 +353,8 @@ def test_ctrl_enter_saves_a_payment_or_card_charge_opened_to_edit(browser):
 
 
 def test_the_edit_paths_take_save_and_new_off_before_marking_the_form():
-    """Replace.mark labels the main button with the key only once Save & New
-    (which holds it on a new payment or charge) is gone."""
+    """An edit of a payment or charge is one record: Save & New is taken
+    off before Replace.mark relabels the main button."""
     from pathlib import Path
 
     js = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
@@ -464,7 +497,7 @@ def test_ctrl_enter_with_words_that_match_nothing_saves_nothing(browser):
 
 
 def test_an_unmatched_name_in_record_payment_does_not_set_off_save_and_new(browser):
-    """Record Payment's own Ctrl+Enter (Save & New) honours the picker too."""
+    """Record Payment's Ctrl+Enter honours the picker too."""
     page = _page(browser, [])
     try:
         page.evaluate("() => PaymentsPage.showForm()")
@@ -577,7 +610,8 @@ def test_enter_in_a_last_select_sends_a_form_that_saves_no_record(browser):
     """With "Enter key moves between fields" on, Enter walks a form that
     saves no record and, from its last field, a select, sends it (a
     select's Enter never sends a form by itself). On a form that saves a
-    record the same key stays put."""
+    record the same key goes on to the Save button, and a second Enter
+    presses it."""
     page = _page(browser, [])
     try:
         form = """(button) => {
@@ -609,10 +643,158 @@ def test_enter_in_a_last_select_sends_a_form_that_saves_no_record(browser):
         page.wait_for_function(MODAL_GONE)
         page.evaluate(form, "Save Period")
         page.wait_for_selector("#period-pick")
-        page.focus("#period-pick")
+        page.focus("#period-from")
         page.keyboard.press("Enter")
-        page.wait_for_timeout(150)
+        assert page.evaluate("() => document.activeElement.id") == "period-pick"
+        page.keyboard.press("Enter")
+        assert page.evaluate("() => document.activeElement.textContent") == (
+            "Save Period"
+        )
         assert page.evaluate("window.__saves") == []
         assert page.evaluate(MODAL_SHOWN)
+        # Enter on the focused button presses it, as on any button
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => window.__saves.length === 1")
+    finally:
+        page.close()
+
+
+def test_a_notes_box_last_keeps_its_new_line_with_the_preference_on(browser):
+    """New Customer ends with its notes box: with "Enter key moves between
+    fields" on, Enter walks into it and there breaks the line, as a notes
+    box always does; it does not go on to Save Customer, and nothing is
+    saved."""
+    posted = []
+    page = _page(browser, posted)
+    try:
+        page.evaluate("() => { DataEntryPrefs.enter_moves = true; }")
+        _new(page)
+        page.fill("#customer-form [name=name]", "Pine Street Bakery")
+        page.focus("#customer-form [name=monthly_statement]")
+        page.keyboard.press("Enter")
+        assert page.evaluate("() => document.activeElement.name") == "notes"
+        page.keyboard.type("one")
+        page.keyboard.press("Enter")
+        page.keyboard.type("two")
+        assert page.input_value("#customer-form [name=notes]") == "one\ntwo"
+        assert page.evaluate("() => document.activeElement.name") == "notes"
+        assert posted == [] and page.evaluate(MODAL_SHOWN)
+    finally:
+        page.close()
+
+
+def test_cmd_s_and_ctrl_s_save_the_open_form_on_a_mac(browser):
+    posted = []
+    page = _page(browser, posted)
+    try:
+        page.evaluate("() => { App.isMac = () => true; }")
+        _new(page)
+        page.fill("#customer-form [name=name]", "Pine Street Bakery")
+        page.keyboard.press("Meta+s")
+        page.wait_for_function(MODAL_GONE)
+        assert [p["name"] for p in posted] == ["Pine Street Bakery"]
+        # Ctrl+S keeps working on a Mac
+        _new(page)
+        page.fill("#customer-form [name=name]", "Quarry Road Diner")
+        page.keyboard.press("Control+s")
+        page.wait_for_function(MODAL_GONE)
+        assert len(posted) == 2
+    finally:
+        page.close()
+
+
+def test_quick_entry_answers_cmd_enter_on_a_mac_and_names_it(browser):
+    page = _page(browser, [])
+    try:
+        page.evaluate("() => { App.isMac = () => true; }")
+        page.goto(f"{ORIGIN}/#/quick-entry")
+        page.wait_for_selector("#qe-form")
+        page.evaluate("() => App.navigate('#/quick-entry')")
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('#qe-form button[type=submit]')]"
+            ".some(b => b.textContent.trim() === 'Save & Next (⌘Return)')"
+        )
+        page.evaluate(SPY)
+        page.focus("#qe-form input, #qe-form select")
+        page.keyboard.press("Meta+Enter")
+        page.wait_for_function("() => window.__sent.length === 1")
+        assert page.evaluate("window.__sent") == ["qe-form:-"]
+    finally:
+        page.close()
+
+
+def _save_and_new_keeps_the_date(page, handled, form, when):
+    """Save & New on `form` with the date `when`: the fresh form starts on
+    it, and a form opened afresh after that starts on today again."""
+    page.fill(f"{form} [name=date]", when)
+    page.dispatch_event(f"{form} [name=date]", "change")
+    settle(page, handled)
+    page.click(f"{form} button[data-save-new]")
+    # the fresh form: a new record's, nothing typed in it
+    page.wait_for_function(
+        f"""() => {{ const f = document.querySelector('{form} .line-desc');
+            return f && f.value === ''
+                && document.querySelector('{form} [name=date]').value === '{when}'; }}"""
+    )
+    settle(page, handled)
+
+
+def test_save_and_new_on_an_invoice_keeps_the_date(browser, company, books):
+    customer = company.get("/api/customers").json()[0]["id"]
+    when = (date.today() - timedelta(days=2)).isoformat()
+    page, handled = _open_at(browser, company, "#/invoices", width=1280, height=900)
+    try:
+        page.evaluate("async () => { await InvoicesPage.showForm(); }")
+        settle(page, handled)
+        page.evaluate(
+            """(id) => { const s = document.getElementById('inv-customer-select');
+                s.value = String(id); s.dispatchEvent(new Event('change', { bubbles: true })); }""",
+            customer,
+        )
+        settle(page, handled)
+        page.fill("#invoice-form .line-desc", "Sourdough loaves")
+        page.fill("#invoice-form .line-rate", "12")
+        page.dispatch_event("#invoice-form .line-rate", "input")
+        _save_and_new_keeps_the_date(page, handled, "#invoice-form", when)
+        assert page.input_value("#invoice-form [name=customer_id]") == ""
+        # the due date follows the kept date, not today
+        due = page.input_value("#invoice-form [name=due_date]")
+        assert due and due >= when
+        # a form opened afresh starts on today
+        page.evaluate("() => closeModal()")
+        page.evaluate("async () => { await InvoicesPage.showForm(); }")
+        settle(page, handled)
+        assert page.input_value("#invoice-form [name=date]") != when
+    finally:
+        page.close()
+
+
+def test_save_and_new_on_a_bill_keeps_the_date(browser, company, books):
+    vendor = company.get("/api/vendors").json()[0]["id"]
+    when = (date.today() - timedelta(days=2)).isoformat()
+    page, handled = _open_at(browser, company, "#/bills", width=1280, height=900)
+    try:
+        page.evaluate("async () => { await BillsPage.showForm(); }")
+        settle(page, handled)
+        page.evaluate(
+            """(id) => { const s = document.getElementById('bill-vendor');
+                s.value = String(id); s.dispatchEvent(new Event('change', { bubbles: true })); }""",
+            vendor,
+        )
+        settle(page, handled)
+        page.evaluate(
+            """() => { const s = document.querySelector('#bill-form .line-account');
+                if (!s.value) s.value = [...s.options].find(o => o.value).value;
+                s.dispatchEvent(new Event('change', { bubbles: true })); }"""
+        )
+        page.fill("#bill-form .line-desc", "Flour")
+        page.fill("#bill-form .line-amt", "40")
+        page.dispatch_event("#bill-form .line-amt", "input")
+        _save_and_new_keeps_the_date(page, handled, "#bill-form", when)
+        assert page.input_value("#bill-vendor") == ""
+        page.evaluate("() => closeModal()")
+        page.evaluate("async () => { await BillsPage.showForm(); }")
+        settle(page, handled)
+        assert page.input_value("#bill-form [name=date]") != when
     finally:
         page.close()

@@ -2,8 +2,9 @@
 
 Record Payment's form gets Save & New beside Record Payment: the payment is
 recorded as Record Payment records it, then a blank form opens with the date
-kept; Ctrl+Enter presses it, as on Quick Entry. A read-only sign-in has it
-hidden (data-write), and an edit (void and replace) has none. The behaviour
+kept. Ctrl+Enter pressed it until #1316; since then the key presses Save
+Payment, as on every other form, and Save & New has no key. A read-only
+sign-in has it hidden (data-write), and an edit (void and replace) has none. The behaviour
 runs under node in tests/js/payment_save_and_new_1006.test.cjs."""
 
 import re
@@ -33,26 +34,27 @@ def test_save_and_new_sits_after_record_payment():
     )
 
 
-def test_save_and_new_is_a_write_control_with_its_shortcut():
+def test_save_and_new_is_a_write_control_with_no_shortcut():
     tag = re.search(r"<button[^>]*data-save-new[^>]*>", _actions(), re.S).group(0)
     assert 'type="submit"' in tag
     assert "btn btn-primary" in tag
     assert "data-write" in tag
-    assert 'aria-keyshortcuts="Control+Enter"' in tag
-    assert "Ctrl+Enter" in tag
+    # #1316: Ctrl+Enter is Save Payment's (utils.js SaveKeys, which labels
+    # the main button when the dialog opens), not Save & New's
+    assert "aria-keyshortcuts" not in tag
+    assert "Ctrl+Enter" not in tag
 
 
-def test_ctrl_enter_is_wired_on_the_form():
-    assert 'onkeydown="PaymentsPage._keys(event)"' in _form_html()
-    keys = JS[JS.index("    _keys(e) {") :]
-    keys = keys[: keys.index("\n    },")]
-    assert "e.ctrlKey && e.key === 'Enter'" in keys
-    assert "requestSubmit(more)" in keys
-    assert "classList.contains('hidden')" in keys
+def test_the_form_has_no_key_handler_of_its_own():
+    # the one document handler (utils.js SaveKeys) takes Ctrl+Enter here
+    assert "onkeydown" not in _form_html()
+    assert "    _keys(e) {" not in JS
 
 
 def test_save_reads_the_button_pressed_and_reopens_with_the_date():
-    save = JS[JS.index("    async save(e) {") : JS.index("    _keys(e) {")]
+    save = JS[
+        JS.index("    async save(e) {") : JS.index("    async _newAfterSave(date) {")
+    ]
     assert "e.submitter" in save and "data-save-new" in save
     assert "Replace.replacing(form)" in save
     assert "if (andNew) await PaymentsPage._newAfterSave(data.date);" in save
