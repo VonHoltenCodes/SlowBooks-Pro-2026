@@ -177,7 +177,9 @@ def claim(payload: ClaimRequest, request: Request, db: Session = Depends(get_db)
     require_admin(request)  # connects the feed; also triggers an outbound POST
     try:
         access_url = simplefin_service.claim_access_url(payload.setup_token)
-        data = simplefin_service.fetch_accounts(access_url)
+        # the claim keeps only each account's name and balance: ask for no
+        # transactions, so none leave the bridge before an account is mapped
+        data = simplefin_service.fetch_accounts(access_url, balances_only=True)
     except SimpleFINError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     accounts = simplefin_service.account_summaries(data)
