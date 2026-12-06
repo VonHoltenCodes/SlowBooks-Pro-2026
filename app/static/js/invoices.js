@@ -652,16 +652,18 @@ const InvoicesPage = {
         const inv = await API.get(`/invoices/${id}`);
         // The invoice has no address of its own; send to the customer's. It
         // read a field the invoice never had, so the box was always empty (W-L3).
-        let email = '';
-        try { email = (await API.get(`/customers/${inv.customer_id}`)).email || ''; }
-        catch (e) { /* the user types it */ }
+        // The customer's contacts that receive invoices start in the CC
+        // box (#1231); with no email on the customer, the first of them is
+        // the recipient. Either box can be changed before sending.
+        const sendTo = await ContactsPanel.sendTo(inv.customer_id, 'invoice');
+        const email = sendTo.to;
         openModal(Terms.text('Email Invoice'), `
             <form onsubmit="InvoicesPage.sendEmail(event, ${id})">
                 <div class="form-grid">
                     <div class="form-group full-width"><label>Recipient Email *</label>
                         <input name="recipient" type="email" required value="${escapeHtml(email)}"></div>
                     <div class="form-group"><label>CC ${hint('Optional. Separate addresses with commas.', 'CC')}</label>
-                        <input name="cc" placeholder="office@example.com"></div>
+                        <input name="cc" placeholder="office@example.com" value="${escapeHtml(sendTo.cc)}"></div>
                     <div class="form-group"><label>BCC ${hint('Optional. Hidden from the recipient.', 'BCC')}</label>
                         <input name="bcc" placeholder="books@example.com"></div>
                     <div class="form-group full-width"><label>Subject</label>

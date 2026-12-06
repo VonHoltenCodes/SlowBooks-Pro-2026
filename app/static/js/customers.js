@@ -51,7 +51,7 @@ const CustomersPage = {
                 const sub = !!c.parent_customer_id;
                 const label = sub && parentAbove !== c.parent_customer_id ? customerLabel(c) : c.name;
                 if (!sub) parentAbove = c.id;
-                html += `<tr class="clickable customer-row${inactive ? ' row--dim' : ''}" data-name="${escapeHtml(customerLabel(c)).toLowerCase()}" onclick="CustomersPage.showDetails(${c.id})">
+                html += `<tr class="clickable customer-row${inactive ? ' row--dim' : ''}" data-name="${escapeHtml(`${customerLabel(c)} ${ContactsPanel.searchText(c.contacts)}`).toLowerCase()}" onclick="CustomersPage.showDetails(${c.id})">
                     <td${sub ? ' style="padding-left:28px"' : ''}>${sub ? '<span aria-hidden="true" style="color:var(--text-muted)">&#8627; </span>' : ''}<strong>${escapeHtml(label)}</strong>${inactive ? ' <span class="badge badge-draft">inactive</span>' : ''}${sub && c.bill_with_parent ? ` <span class="badge badge-draft" title="${Terms.text('Invoices to this sub-customer are billed to its parent')}">billed with parent</span>` : ''}</td>
                     <td>${escapeHtml(c.company) || ''}</td>
                     <td>${escapeHtml(c.phone) || ''}</td>
@@ -85,6 +85,8 @@ const CustomersPage = {
             + (c.sub_count ? `<div style="font-size:11px;color:var(--text-muted)">${formatCurrency(c.rollup_balance)} with sub-customers</div>` : '');
     },
 
+    // The search box: the customer's name (a sub-customer's with its
+    // parent's) or the name, title or email of one of its contacts (#1231).
     filter(query) {
         const q = query.toLowerCase();
         $$('.customer-row').forEach(row => {
@@ -277,6 +279,9 @@ const CustomersPage = {
                     placeholder="Internal notes about this customer — visible to everyone with admin access."
                     onblur="CustomersPage._saveNotes(${id}, this.value)">${escapeHtml(customer.notes || '')}</textarea>
             </div>
+
+            <!-- the people at the customer (#1231) -->
+            ${ContactsPanel.sectionHtml('customers', id, customer.contacts)}
 
             ${creditsHtml}
 
