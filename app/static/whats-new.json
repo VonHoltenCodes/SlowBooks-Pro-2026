@@ -20,6 +20,16 @@
       "A report window scrolls to its last row: on a short screen, a wheel or a swipe over the grid of Profit & Loss by month or by quarter, P&L by Class or P&L by Job scrolls the window on to Net Income."
     ]
   },
+  "2.32.2": {
+    "title": "A nonprofit's documents are named by what they are, and a report window scrolls to its last row",
+    "items": [
+      "On a nonprofit, a grant's page has New Pledge or Invoice, which opens the form with that grant chosen.",
+      "On a nonprofit, the invoice form follows its This is a pledge box: the title, the Save button, its questions and its saved message say Invoice when the box is clear and Pledge when it is ticked.",
+      "On a nonprofit, the window that opens a saved document names it as its printed page does, Invoice or Pledge, in its title and its Email and Void buttons.",
+      "A grant's Cost Detail and Transactions tabs show each document under its own name (Invoice, Pledge or Donation Receipt), and a sales receipt entry reads Donation.",
+      "Profit & Loss by month or by quarter, P&L by Class and P&L by Job scroll to Net Income in a short window: at the grid's last row, the wheel or a swipe moves the report window."
+    ]
+  },
   "2.32.1": {
     "title": "A backup opens on another computer, a restore signs everyone out, and API tokens say which company they belong to",
     "items": [
