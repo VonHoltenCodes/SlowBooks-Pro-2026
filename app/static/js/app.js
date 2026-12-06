@@ -3006,7 +3006,11 @@ const App = {
     // the first page included; that opens it for the moment and keeps the
     // stored choice. Hide sidebar, in the top bar and on `[`, puts the
     // whole menu away and the page takes the width; kept per computer, at
-    // any window width, a phone's included.
+    // any window width. On a phone-width window (700px and under) it starts
+    // hidden, since there it is half the screen: until someone chooses,
+    // the stored value is absent and the width decides; opening it there
+    // stores '0' (shown), hiding it anywhere '1', and showing it on a wider
+    // window clears the value, as before.
     SECTIONS_KEY: 'slowbooks-sidebar-folded',
     SIDEBAR_HIDDEN_KEY: 'slowbooks-sidebar-hidden',
     _sectionPage: null,
@@ -3076,6 +3080,10 @@ const App = {
         if (head) App._foldSection(head, false);
     },
 
+    _phoneWidth() {
+        return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 700px)').matches;
+    },
+
     sidebarHidden() { return !!document.body && document.body.classList.contains('sidebar-hidden'); },
 
     setSidebarHidden(hide, keep = true) {
@@ -3083,14 +3091,17 @@ const App = {
         const btn = $('#sidebar-toggle');
         // the keyboard is not left in a menu that went away
         if (hide && sidebar && sidebar.contains(document.activeElement) && btn) btn.focus();
-        if (document.body) document.body.classList.toggle('sidebar-hidden', !!hide);
+        if (document.body) {
+            document.body.classList.toggle('sidebar-hidden', !!hide);
+            document.body.classList.toggle('sidebar-shown', !hide);
+        }
         if (btn) {
             btn.setAttribute('aria-pressed', hide ? 'true' : 'false');
             btn.title = `${hide ? 'Show the sidebar' : 'Hide the sidebar'} ([)`;
         }
         if (keep) {
             try {
-                App._pref(App.SIDEBAR_HIDDEN_KEY, hide ? '1' : null);
+                App._pref(App.SIDEBAR_HIDDEN_KEY, hide ? '1' : (App._phoneWidth() ? '0' : null));
             } catch (e) { /* this page load only */ }
         }
     },
@@ -3105,9 +3116,20 @@ const App = {
             btn.dataset.wired = '1';
             btn.addEventListener('click', () => App.toggleSidebar());
         }
-        let hidden = false;
-        try { hidden = localStorage.getItem(App.SIDEBAR_HIDDEN_KEY) === '1'; } catch (e) { /* shown */ }
-        App.setSidebarHidden(hidden, false);
+        const stored = () => {
+            try { return localStorage.getItem(App.SIDEBAR_HIDDEN_KEY); } catch (e) { return null; }
+        };
+        const chosen = stored();
+        App.setSidebarHidden(chosen === '1' || (chosen !== '0' && App._phoneWidth()), false);
+        // with nothing chosen, a window that crosses 700px takes that
+        // width's way: hidden on a phone's, shown on a wider one
+        if (!App._sidebarWidthWatched && typeof window.matchMedia === 'function') {
+            App._sidebarWidthWatched = true;
+            const mq = window.matchMedia('(max-width: 700px)');
+            const follow = () => { if (stored() === null) App.setSidebarHidden(mq.matches, false); };
+            if (mq.addEventListener) mq.addEventListener('change', follow);
+            else if (mq.addListener) mq.addListener(follow);
+        }
     },
 
     init() {

@@ -806,9 +806,16 @@ body {
 #sidebar .nav-section__toggle:focus-visible { outline: 2px solid var(--qb-gold); outline-offset: -3px; }
 .nav-links > li.nav-folded { display: none; }
 
-/* Hide sidebar (#688), at any window width: on a phone the 200px sidebar
-   is half the screen, so the control is offered there too. */
+/* Hide sidebar (#688), at any window width. On a phone the 200px sidebar
+   is half the screen, so at 700px and under it starts hidden until someone
+   opens it (app.js setupSidebarToggle): the rule below holds from the first
+   paint, before the script has read the stored choice, so the sidebar is
+   never seen open and then closing. Once read, body carries sidebar-shown
+   or sidebar-hidden at every width. */
 body.sidebar-hidden #sidebar { display: none; }
+@media (max-width: 700px) {
+    body:not(.sidebar-shown) #sidebar { display: none; }
+}
 /* The toggle is a glyph, not a word: it takes the bar's button height and
    no more width than the glyph needs, so the five quick-entry buttons keep
    fitting a 1366 window (the bar's budget above). */

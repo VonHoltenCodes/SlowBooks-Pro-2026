@@ -10,9 +10,10 @@ playwright's Chromium on the bakery's books of tests/test_theme_contrast.py:
   `aria-keyshortcuts="["`; hidden, the content takes the width; kept across
   a reload (slowbooks-sidebar-hidden); `[` outside a field does the same,
   and inside a field it is typed;
-- on a phone-width window the sidebar is shown to begin with, and the
-  control and `[` hide and show it there as on any window, the choice kept
-  across a reload.
+- on a phone-width window the sidebar starts hidden (it is half the
+  screen there), and the control and `[` show and hide it as on any window,
+  the choice kept across a reload; a wider window still starts with it
+  shown.
 
 Skipped, as one module, where playwright or its Chromium is not installed.
 """
@@ -187,43 +188,73 @@ def test_hide_sidebar_is_named_pressed_kept_and_on_the_bracket_key(
         page.close()
 
 
-def test_a_phone_width_window_can_hide_its_sidebar(browser, company, books):
+@pytest.mark.parametrize("width", [360, 393])
+def test_a_phone_width_window_starts_with_the_sidebar_hidden(
+    browser, company, books, width
+):
     handled = []
-    page = new_page(browser, viewport={"width": 393, "height": 800})
+    page = new_page(browser, viewport={"width": width, "height": 800})
     page.route("**/*", _served_by(company, handled, SERVED))
     page.goto(f"{ORIGIN}/")
     page.wait_for_function("window.App && document.readyState === 'complete'")
     try:
-        # shown to begin with, as it always was, with the control offered
+        page.evaluate("() => localStorage.removeItem('slowbooks-sidebar-hidden')")
+        # hidden to begin with, nothing stored, the control offered
         _reload(page, handled, "#/journal")
-        toggle = page.get_by_role("button", name="Hide sidebar", exact=True)
-        assert page.locator("#sidebar").is_visible()
+        toggle = page.locator("#sidebar-toggle")
+        assert not page.locator("#sidebar").is_visible()
         assert toggle.is_visible()
-        assert toggle.get_attribute("aria-pressed") == "false"
-        width = page.evaluate("document.getElementById('content').offsetWidth")
-
-        toggle.click()
         assert toggle.get_attribute("aria-pressed") == "true"
-        assert not page.locator("#sidebar").is_visible()
-        assert page.evaluate("document.getElementById('content').offsetWidth") > width
-        assert page.evaluate("localStorage.getItem('slowbooks-sidebar-hidden')") == "1"
+        assert page.evaluate("localStorage.getItem('slowbooks-sidebar-hidden')") is None
+        width_hidden = page.evaluate("document.getElementById('content').offsetWidth")
 
-        # kept across a reload, and the control is still there to bring it back
-        _reload(page, handled, "#/journal")
-        assert not page.locator("#sidebar").is_visible()
-        assert toggle.is_visible()
+        # the control opens it, and that choice is kept
         toggle.click()
         assert page.locator("#sidebar").is_visible()
-        assert page.evaluate("localStorage.getItem('slowbooks-sidebar-hidden')") is None
+        assert toggle.get_attribute("aria-pressed") == "false"
+        assert (
+            page.evaluate("document.getElementById('content').offsetWidth")
+            < width_hidden
+        )
+        assert page.evaluate("localStorage.getItem('slowbooks-sidebar-hidden')") == "0"
+        _reload(page, handled, "#/journal")
+        assert page.locator("#sidebar").is_visible()
+
+        # hidden again, kept too
+        toggle.click()
+        assert not page.locator("#sidebar").is_visible()
+        assert page.evaluate("localStorage.getItem('slowbooks-sidebar-hidden')") == "1"
+        _reload(page, handled, "#/journal")
+        assert not page.locator("#sidebar").is_visible()
 
         # [ outside a field does the same
         page.locator("#page-content h2").click()
         page.keyboard.press("[")
-        assert not page.locator("#sidebar").is_visible()
-        page.keyboard.press("[")
         assert page.locator("#sidebar").is_visible()
+        page.keyboard.press("[")
+        assert not page.locator("#sidebar").is_visible()
     finally:
         page.evaluate("() => localStorage.removeItem('slowbooks-sidebar-hidden')")
+        page.close()
+
+
+def test_a_wider_window_still_starts_with_the_sidebar_shown(browser, company, books):
+    handled = []
+    page = new_page(browser, viewport={"width": 1280, "height": 800})
+    page.route("**/*", _served_by(company, handled, SERVED))
+    page.goto(f"{ORIGIN}/")
+    page.wait_for_function("window.App && document.readyState === 'complete'")
+    try:
+        page.evaluate("() => localStorage.removeItem('slowbooks-sidebar-hidden')")
+        _reload(page, handled, "#/journal")
+        assert page.locator("#sidebar").is_visible()
+        assert page.locator("#sidebar-toggle").get_attribute("aria-pressed") == "false"
+        # narrowed to a phone's width with nothing chosen, it goes; widened, back
+        page.set_viewport_size({"width": 393, "height": 800})
+        page.locator("#sidebar").wait_for(state="hidden")
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.locator("#sidebar").wait_for(state="visible")
+    finally:
         page.close()
 
 
@@ -326,6 +357,8 @@ def test_a_phone_width_window_shows_the_brand(browser, company, books):
     page.goto(f"{ORIGIN}/")
     page.wait_for_function("window.App && document.readyState === 'complete'")
     try:
+        # a phone starts with the sidebar hidden: open it, as ☰ does
+        page.evaluate("() => App.setSidebarHidden(false, false)")
         page.evaluate(NO_SPLASH)
         settle(page, handled)
         got = page.evaluate(BRAND)
