@@ -346,6 +346,27 @@ def said(template: str, *args, **kwargs) -> Sentence:
     return Sentence(*pieces)
 
 
+_INVOICE_WORD = re.compile(r"(\binvoic\w*)", re.IGNORECASE)
+
+
+def keeping_invoice_words(s: str) -> Sentence:
+    """A sentence of ours whose "invoice" is always an invoice: the
+    vocabulary swap (Terms.worded) rewords the rest of it ("job" -> "grant")
+    and never its invoice words (invoice, invoices, invoiced, invoicing).
+
+    A billing schedule milestone is billed on an invoice, never a pledge,
+    on a nonprofit too (it prints as an Invoice, donor_documents.
+    invoice_doc_kind), so "ready to invoice" must not become "ready to
+    pledge" (NEW-289). app/static/js/billing_schedule.js keeps the same
+    words in BillingSchedulePage.say."""
+    return Sentence(
+        *(
+            AsWritten(piece) if i % 2 else piece
+            for i, piece in enumerate(_INVOICE_WORD.split(s))
+        )
+    )
+
+
 def document_reference(face: str, number, name: str | None = None) -> str:
     """The text a posting writes for itself — "Invoice #1081 - Boise Neon
     Supply", "Pledge #1081 - Grant Foundation" — from the document's own

@@ -956,6 +956,15 @@ def default_layout(t=None) -> list[str]:
     return list(DEFAULT_LAYOUT)
 
 
+# Cards whose "invoice" is always an invoice: a billing schedule milestone
+# is billed on an invoice, never a pledge, on a nonprofit too (its invoice
+# prints as one, donor_documents.invoice_doc_kind), so the vocabulary swap
+# keeps the invoice words and rewords the rest ("job" -> "grant"). The
+# title, "Ready to Invoice", is no dictionary key and agrees as it is
+# (NEW-289).
+KEEPS_INVOICE_WORDS = {"ready_to_invoice"}
+
+
 def catalog(t=None) -> list[dict]:
     """The card catalog in the company's words (t = Terms; None = business)."""
     if t is None:
@@ -965,7 +974,12 @@ def catalog(t=None) -> list[dict]:
     construction = t.is_construction
 
     def describe(wid, desc):
-        text = t.text(desc)
+        if wid in KEEPS_INVOICE_WORDS:
+            from app.services.terminology import keeping_invoice_words
+
+            text = str.__str__(t.worded(keeping_invoice_words(desc)))
+        else:
+            text = t.text(desc)
         if wid == "receivables" and t.is_nonprofit:
             # the card counts pledges and program-fee invoices both (#952,
             # #969, #983); the vocabulary alone would call them all pledges

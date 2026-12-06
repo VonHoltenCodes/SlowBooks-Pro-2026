@@ -14,6 +14,7 @@
       "A discount has its own row on the printed invoice: Subtotal is the amount before the discount lines, a Discount row takes them off ahead of Tax and Total, an early-payment discount taken prints on its own row above Paid, and Total prints as the larger, bold figure.",
       "An invoice can be kept off online payment: tick No online payment (no pay link) on the invoice form for an invoice paid by check or another way, and it has no pay page, no Pay Online link in its emails and no Copy Payment Link; a payment you enter still applies to it as usual.",
       "Pre-printed deposit slips can print an office copy of every figure on the same sheet, at an offset you set, and the slip's layout can be saved to a file and loaded back, under Settings → Check Printing → Deposit slips.",
+      "Profit & Loss by week: the Columns choice has Week (Sunday–Saturday) beside Month and Quarter, a column per week named by its own dates, with the Total column, drill-down, saved reports, the PDF and the CSV.",
       "Connect to AI assistant works with Muse, Meta's assistant, alongside Claude and Grok.",
       "A report window scrolls to its last row: on a short screen, a wheel or a swipe over the grid of Profit & Loss by month or by quarter, P&L by Class or P&L by Job scrolls the window on to Net Income."
     ]

@@ -254,7 +254,7 @@ def build_package(
         (
             f"closing-date-exceptions_{s}_{e}.csv",
             exceptions_csv(exc_data, company),
-            f"Closing Date Exceptions: {exc_data['count']} changes made into a closed period with the password",
+            f"Closing Date Exceptions: {exc_data['count']} changes made into a closed period, with the password or past the warning",
         )
     )
 

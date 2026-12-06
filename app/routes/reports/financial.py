@@ -360,9 +360,12 @@ _COLUMN_KEYS = {
 
 
 def _span_name(lo: date, hi: date) -> str:
-    """A column's own dates: "Mar 1–14, 2026", "Mar 29–Apr 4, 2026"."""
+    """A column's own dates: "Mar 1–14, 2026", "Mar 29–Apr 4, 2026", and
+    across New Year each with its year: "Dec 28, 2025–Jan 3, 2026"."""
     if lo == hi:
         return f"{lo:%b} {lo.day}, {lo.year}"
+    if lo.year != hi.year:
+        return f"{lo:%b} {lo.day}, {lo.year}–{hi:%b} {hi.day}, {hi.year}"
     if (lo.year, lo.month) == (hi.year, hi.month):
         return f"{lo:%b} {lo.day}–{hi.day}, {hi.year}"
     return f"{lo:%b} {lo.day}–{hi:%b} {hi.day}, {hi.year}"
@@ -3616,10 +3619,10 @@ def closing_date_exceptions_route(
     tz_offset: int = Query(default=0, ge=-900, le=900),
     db: Session = Depends(get_db),
 ):
-    """Every change made into a closed period with the closing-date
-    password, in the period the changes were made: when, who, the closing
-    date in force, and each row it touched with its fields before and
-    after. Ordinary posting after the closing date is not here.
+    """Every change made into a closed period, with the closing-date
+    password or confirmed at the closed-period warning, in the period the
+    changes were made: when, who, the closing date in force, how it was
+    made, and each row it touched with its fields before and after. Ordinary posting after the closing date is not here.
     ``tz_offset`` is the page's clock offset from UTC in minutes (what
     JavaScript's getTimezoneOffset gives): the period's days and every
     time shown are the person's own."""

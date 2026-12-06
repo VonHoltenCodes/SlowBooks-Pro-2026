@@ -1364,7 +1364,9 @@ def test_a_transfer_keeps_the_dates_and_comes_into_view(browser):
     page.route("**/api/transfers", transfers)
 
     def transfer(date):
-        page.locator("#page-content .page-header button", has_text="Transfer").click()
+        page.locator(
+            "#page-content .page-header button", has_text="New Transfer"
+        ).click()
         page.wait_for_selector("#modal-body [name='from_account_id']")
         assert page.input_value("#modal-body [name='from_account_id']") == "1"
         page.fill("#modal-body [name='date']", date)

@@ -50,7 +50,7 @@ from app.models.jobs import Job, SovLine
 from app.models.pay_applications import PayApplication
 from app.services.accounting import _q
 from app.services.donor_documents import document_label
-from app.services.terminology import terms_from_db
+from app.services.terminology import keeping_invoice_words, terms_from_db
 
 _ZERO = Decimal("0")
 _HUNDRED = Decimal("100")
@@ -208,8 +208,10 @@ def _refuse_invoiced(m: BillingMilestone, action: str) -> None:
     if inv is not None:
         raise HTTPException(
             status_code=409,
-            detail=f"{_label(m)} is on invoice {inv.invoice_number} and cannot "
-            f"be {action}. Void the invoice first.",
+            detail=keeping_invoice_words(
+                f"{_label(m)} is on invoice {inv.invoice_number} and cannot "
+                f"be {action}. Void the invoice first."
+            ),
         )
 
 
@@ -343,9 +345,11 @@ def refuse_delete(s: BillingSchedule) -> None:
         if inv is not None:
             raise HTTPException(
                 status_code=409,
-                detail="This billing schedule has milestones on invoices "
-                f"(invoice {inv.invoice_number}) and cannot be deleted. Void "
-                "those invoices first.",
+                detail=keeping_invoice_words(
+                    "This billing schedule has milestones on invoices "
+                    f"(invoice {inv.invoice_number}) and cannot be deleted. Void "
+                    "those invoices first."
+                ),
             )
 
 
@@ -385,8 +389,10 @@ def invoice_milestone(
     if status in ("invoiced", "paid"):
         raise HTTPException(
             status_code=409,
-            detail=f"{_label(m)} is already on invoice "
-            f"{m.invoice.invoice_number}. A milestone is invoiced once.",
+            detail=keeping_invoice_words(
+                f"{_label(m)} is already on invoice "
+                f"{m.invoice.invoice_number}. A milestone is invoiced once."
+            ),
         )
     if status != "ready":
         if m.event:
@@ -398,7 +404,9 @@ def invoice_milestone(
             )
         else:
             waits = "is not marked complete. Mark it complete before invoicing it."
-        raise HTTPException(status_code=409, detail=f"{_label(m)} {waits}")
+        raise HTTPException(
+            status_code=409, detail=keeping_invoice_words(f"{_label(m)} {waits}")
+        )
     # The schedule never bills past the PO value (a save checks the
     # milestones; a void can bring one back at a larger share of a PO value
     # raised since).
@@ -408,10 +416,12 @@ def invoice_milestone(
     if billed + _q(m.amount) > _q(s.total_amount):
         raise HTTPException(
             status_code=409,
-            detail=f"Invoicing {_label(m)} for {_money(m.amount)} would take "
-            f"this schedule to {_money(billed + _q(m.amount))} invoiced, more "
-            f"than the PO value of {_money(s.total_amount)}. Change the "
-            "milestones or the PO value first.",
+            detail=keeping_invoice_words(
+                f"Invoicing {_label(m)} for {_money(m.amount)} would take "
+                f"this schedule to {_money(billed + _q(m.amount))} invoiced, more "
+                f"than the PO value of {_money(s.total_amount)}. Change the "
+                "milestones or the PO value first."
+            ),
         )
     job = s.job
     customer = db.get(Customer, job.customer_id)
@@ -470,10 +480,12 @@ def invoice_milestone(
         made = f"{document_label(resp, terms_from_db(db))} {resp.invoice_number}"
         raise HTTPException(
             status_code=409,
-            detail=f"{label} was invoiced by someone else just now"
-            + (f", on invoice {other.invoice_number}" if other is not None else "")
-            + f". {made}, made here for it, was voided. "
-            "A milestone is invoiced once.",
+            detail=keeping_invoice_words(
+                f"{label} was invoiced by someone else just now"
+                + (f", on invoice {other.invoice_number}" if other is not None else "")
+                + f". {made}, made here for it, was voided. "
+                "A milestone is invoiced once."
+            ),
         )
     return db.get(BillingSchedule, schedule_id), m, resp
 
@@ -536,11 +548,13 @@ def refuse_invoice_edit(db: Session, invoice, data) -> None:
     if changed:
         raise HTTPException(
             status_code=409,
-            detail=f"This invoice bills {_label(m)} of the job's billing "
-            "schedule, so its lines, customer and job stay as billed. To "
-            "change them, void the invoice, change the milestone on the "
-            "billing schedule and invoice it again. The dates, terms and "
-            "notes can be edited here.",
+            detail=keeping_invoice_words(
+                f"This invoice bills {_label(m)} of the job's billing "
+                "schedule, so its lines, customer and job stay as billed. To "
+                "change them, void the invoice, change the milestone on the "
+                "billing schedule and invoice it again. The dates, terms and "
+                "notes can be edited here."
+            ),
         )
 
 

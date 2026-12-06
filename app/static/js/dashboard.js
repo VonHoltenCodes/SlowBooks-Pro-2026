@@ -302,13 +302,14 @@ const DashboardPage = {
                 <div style="font-size:11px;margin-top:4px"><a href="#/expenses">Enter Expenses →</a></div>`;
         },
         // Billing schedule milestones ready to invoice on every job (#1090),
-        // the longest waiting first; a row opens its job's Billing schedule.
+        // in invoice words on a nonprofit too: a milestone is billed on an
+        // invoice, never a pledge (NEW-289). The longest waiting first; a row opens its job's Billing schedule.
         // Its milestone's link is the row's opener (data-row-open, #1317),
         // so a double-click or Enter on the row opens it as on other lists.
         ready_to_invoice(d) {
-            if (!d.count) return `<div style="color:var(--gray-500);font-size:12px">${escapeHtml(Terms.text('No milestone is ready to invoice.'))}</div>`;
-            return `<div class="card-value">${formatCurrency(d.total)}</div><div style="font-size:11px;color:var(--gray-500)">${d.count} ${d.count === 1 ? 'milestone' : 'milestones'} ${escapeHtml(Terms.text('ready to invoice'))}</div>
-                <table class="data-table" id="dash-ready-to-invoice" style="font-size:12px;margin-top:6px"><caption class="visually-hidden">${escapeHtml(Terms.text('Milestones ready to invoice'))}</caption><thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col">PO</th><th scope="col">Milestone</th><th scope="col" class="amount">Amount</th><th scope="col">Ready since</th></tr></thead>
+            if (!d.count) return `<div style="color:var(--gray-500);font-size:12px">${'No milestone is ready to invoice.'}</div>`;
+            return `<div class="card-value">${formatCurrency(d.total)}</div><div style="font-size:11px;color:var(--gray-500)">${d.count} ${d.count === 1 ? 'milestone' : 'milestones'} ready to invoice</div>
+                <table class="data-table" id="dash-ready-to-invoice" style="font-size:12px;margin-top:6px"><caption class="visually-hidden">Milestones ready to invoice</caption><thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col">PO</th><th scope="col">Milestone</th><th scope="col" class="amount">Amount</th><th scope="col">Ready since</th></tr></thead>
                 <tbody>${d.items.map(r => `<tr><td>${escapeHtml(r.customer || '')}</td><td>${escapeHtml(r.job || '')}</td><td>${escapeHtml(r.po_number || '')}</td><td><a href="#/jobs/${Number(r.job_id)}?tab=billing" data-row-open title="Open this job's billing schedule">${escapeHtml(r.milestone)}</a></td><td class="amount">${formatCurrency(r.amount)}</td><td>${r.ready_on ? escapeHtml(formatDate(r.ready_on)) : ''}</td></tr>`).join('')}</tbody></table>`;
         },
         // Books Check (#893): the one sentence, PASS in green or the count of
