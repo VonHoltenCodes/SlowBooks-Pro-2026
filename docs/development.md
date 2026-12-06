@@ -71,7 +71,7 @@ SlowBooks-Pro-2026/
 │   │   ├── reseller_permit.py # Per-entity reseller permits
 │   │   └── email_templates.py # Customizable email templates
 │   ├── schemas/              # Pydantic request/response models
-│   ├── routes/               # FastAPI routers (89; payroll and reports are packages)
+│   ├── routes/               # FastAPI routers (94 modules, plus the invoices, payroll and reports packages)
 │   ├── services/
 │   │   ├── accounting.py     # Double-entry journal entry engine
 │   │   ├── analytics.py      # Business intelligence aggregates (8 methods)
