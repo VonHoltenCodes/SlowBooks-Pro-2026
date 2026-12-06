@@ -337,9 +337,14 @@ def test_the_guides_put_the_setup_in_settings():
     section = changelog[
         changelog.index("\n### v2.33.0") : changelog.index("\n### Unreleased")
     ]
-    last = section.strip().split("\n\n")[-1]
-    assert last.startswith("**Bank Accounts shows every account at a glance")
-    assert "(#1322)" in last
+    # wherever the paragraph sits among the release's entries
+    ours = [
+        p
+        for p in section.strip().split("\n\n")
+        if p.startswith("**Bank Accounts shows every account at a glance")
+    ]
+    assert len(ours) == 1
+    assert "(#1322)" in ours[0]
 
 
 # ---- drawn -----------------------------------------------------------------

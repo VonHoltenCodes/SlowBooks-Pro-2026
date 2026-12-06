@@ -1830,10 +1830,14 @@ const BankingPage = {
         return `<td style="font-size:11px;" title="${escapeHtml(each.join('\n'))}">${lines.length} accounts<span class="visually-hidden">: ${escapeHtml(each.join('; '))}</span></td>`;
     },
 
+    // The link to the entry is what a double-click on the row opens
+    // (data-row-open, #1317), whatever its memo says and whether or not
+    // the row has an Edit button beside it; a bank entry made here has no
+    // such link (Posting is its journal posting), and opens its Edit form.
     _memoCell(e) {
         const href = escapeHtml(BankingPage._entryHref(e));
         if (e.source_type !== 'bank_entry' || !e.editable) {
-            return `<a href="${href}" onclick="return App.openOver(event, this.getAttribute('href'))">${escapeHtml(e.description || 'View entry')}</a>`;
+            return `<a href="${href}" data-row-open onclick="return App.openOver(event, this.getAttribute('href'))">${escapeHtml(e.description || 'View entry')}</a>`;
         }
         return `${e.description ? `${escapeHtml(e.description)} ` : ''}<a href="${href}" onclick="return App.openOver(event, this.getAttribute('href'))" style="font-size:10px;" title="The journal posting behind this bank entry; use Edit to change it">Posting</a>`;
     },
@@ -4213,7 +4217,7 @@ const BankingPage = {
                     <td class="amount">${formatCurrency(r.statement_balance)}</td>
                     <td>${r.status === 'completed' ? `Completed ${r.completed_at ? formatDate(r.completed_at) : ''}` : 'In progress'}</td>
                     <td style="white-space:nowrap;">${r.status === 'completed'
-                        ? `<button class="btn btn-sm btn-secondary" onclick="BankingPage.showReconReport(${r.id})">Report</button>
+                        ? `<button class="btn btn-sm btn-secondary" data-row-open onclick="BankingPage.showReconReport(${r.id})">Report</button>
                            <button class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/print', '_blank')">Print</button>
                            <button class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/pdf', '_blank')">Save PDF</button>`
                         : `<button class="btn btn-sm btn-primary" onclick="closeModal(); BankingPage.showReconcileView(${r.id})">Continue</button>`}</td>

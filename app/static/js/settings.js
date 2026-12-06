@@ -2334,6 +2334,8 @@ const SettingsPage = {
         let hidden = [];
         try { hidden = JSON.parse(raw || '[]'); } catch (err) { hidden = []; }
         hidden = (Array.isArray(hidden) ? hidden : []).map(String);
+        // a list from before the sections changed reads as it was meant (#1319)
+        if (typeof App !== 'undefined' && typeof App.hiddenMenuKeys === 'function') hidden = App.hiddenMenuKeys(hidden);
         SettingsPage._hiddenMenuStored = hidden;
         const set = new Set(hidden);
         const box = (key, label, indent) => `<label style="display:block; font-weight:normal; ${indent ? 'margin-left:18px;' : 'margin-top:6px;'}">
@@ -2372,7 +2374,9 @@ const SettingsPage = {
         const offered = new Set(boxes.map(b => b.dataset.showMenu));
         const keep = (SettingsPage._hiddenMenuStored || []).filter(k => !offered.has(k));
         const hide = boxes.filter(b => !b.checked).map(b => b.dataset.showMenu);
-        return [...new Set([...keep, ...hide])];
+        const keys = [...new Set([...keep, ...hide])];
+        // marked as written against today's sections where that matters (#1319)
+        return (typeof App !== 'undefined' && typeof App.hiddenMenuToStore === 'function') ? App.hiddenMenuToStore(keys) : keys;
     },
 
     // Record a provider payout that arrived without a bank feed (#584):
