@@ -42,10 +42,12 @@ const JobsPage = {
         pending: 'Pending', awarded: 'Awarded', in_progress: 'In progress',
         closed: 'Closed', not_awarded: 'Not awarded',
     },
-    TAB_LABELS: { overview: 'Overview', costs: 'Cost Detail', budget: 'Budget', transactions: 'Transactions', time: 'Time' },
+    // Billing schedule (#1090) is every company type's: a customer's PO
+    // billed in milestones.
+    TAB_LABELS: { overview: 'Overview', costs: 'Cost Detail', budget: 'Budget', billing: 'Billing schedule', transactions: 'Transactions', time: 'Time' },
 
     // The detail tabs, with the Contract tab folded in (after Budget) only in
-    // construction mode (#552); other companies see today's five tabs exactly.
+    // construction mode (#552); other companies see the tabs above exactly.
     tabLabels() {
         if (!Terms.isConstruction()) return JobsPage.TAB_LABELS;
         const { overview, costs, budget, ...rest } = JobsPage.TAB_LABELS;
@@ -184,6 +186,10 @@ const JobsPage = {
     // (replaced, as a change inside a view is).
     async renderDetail(id, query) {
         JobsPage._job = null;
+        // the address may name the tab (?tab=billing, the dashboard's Ready
+        // to Invoice card); otherwise the one this job was left on
+        const asked = query && query.tab;
+        if (asked && JobsPage.tabLabels()[asked]) JobsPage._tabByJob[String(id)] = asked;
         const remembered = JobsPage._tabByJob[String(id)];
         JobsPage._tab = remembered && JobsPage.tabLabels()[remembered] ? remembered : 'overview';
         JobsPage._tree = null;
@@ -208,7 +214,9 @@ const JobsPage = {
         const job = JobsPage._job;
         // a date the address carried that was refused is not kept on the
         // bar (NEW-35 review): the address reads the period in use
-        if ((q.start_date || '') !== (dates.start_date || '') || (q.end_date || '') !== (dates.end_date || '')) JobsPage._syncAddress();
+        // (?tab= is used once and taken off, so a reload or Back after
+        // moving to another tab is not sent back to that one)
+        if (asked || (q.start_date || '') !== (dates.start_date || '') || (q.end_date || '') !== (dates.end_date || '')) JobsPage._syncAddress();
         const back = JobsPage._from
             ? ReportsPage._backButton(JobsPage._from, { start_date: JobsPage._period.start, end_date: JobsPage._period.end }, '', 'btn btn-sm btn-secondary')
             : '';
@@ -317,6 +325,7 @@ const JobsPage = {
                 case 'changeorders': return await JobsPage.changeOrdersHtml();
                 case 'payapps': return await JobsPage.payAppsHtml();
                 case 'fieldtickets': return await FieldTickets.html(JobsPage._job);
+                case 'billing': return await BillingSchedulePage.html(JobsPage._job);
                 case 'transactions': return await JobsPage.transactionsHtml();
                 case 'time': return await JobsPage.timeHtml();
                 default: return await JobsPage.overviewHtml();

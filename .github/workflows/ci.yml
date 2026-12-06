@@ -693,7 +693,10 @@ jobs:
           # 484 with the Banking overview and bank feed setup in Settings (#1322):
           # the browser half of test_banking_overview_1322.py, one module-level
           # skip without playwright.
-          MAX_SKIPS: "484"
+          # 485 with the billing schedule's change orders (#1090): one WeasyPrint test in
+          # test_billing_schedule_1090.py, where a read-only sign-in opens a listed change
+          # order as its PDF.
+          MAX_SKIPS: "485"
         run: |
           total=0
           for f in shards/*/skips.txt; do

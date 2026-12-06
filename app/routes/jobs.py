@@ -44,6 +44,10 @@ from app.schemas.jobs import (
 )
 from app.schemas.pay_applications import JobDepositCreate
 from app.models.estimates import Estimate
+from app.services.billing_schedules import (
+    refuse_pay_application_billing,
+    schedule_for_job,
+)
 from app.services.contracts import (
     build_sov,
     contract_is_locked,
@@ -636,7 +640,10 @@ def set_contract(job_id: int, data: ContractTerms, db: Session = Depends(get_db)
             detail="A GMP needs a contract amount — its guaranteed maximum.",
         )
     _stamp_contract_defaults(job)
-    if "contingency_amount" in changes:
+    # A job on a billing schedule keeps no schedule of values line (#1090):
+    # the contingency is saved as a term, and its line is written when the
+    # billing schedule is deleted.
+    if "contingency_amount" in changes and schedule_for_job(db, job.id) is None:
         sync_contingency_line(db, job)
     db.commit()
     db.refresh(job)
@@ -673,6 +680,8 @@ def contract_from_estimate(
     (and the original) to the estimate's bid total when the job has none
     yet. Replaces any existing SOV lines."""
     job = _get(db, job_id)
+    # one billing tool per job (#1090): none on a billing schedule
+    refuse_pay_application_billing(db, job.id)
     est = db.get(Estimate, estimate_id)
     if not est:
         raise HTTPException(status_code=404, detail="Estimate not found")
@@ -733,6 +742,9 @@ def save_sov(job_id: int, data: SovSave, db: Session = Depends(get_db)):
     shows whether the SOV balances to the contract sum). A schedule that does
     not add up to it is saved, with a warning (a job may be mid-setup)."""
     job = _get(db, job_id)
+    # one billing tool per job (#1090): none on a billing schedule
+    if data.lines:
+        refuse_pay_application_billing(db, job.id)
     for line in data.lines:
         if line.trade_package_id and not db.get(TradePackage, line.trade_package_id):
             raise HTTPException(status_code=404, detail="Trade package not found")

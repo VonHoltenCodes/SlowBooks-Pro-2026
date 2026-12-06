@@ -686,6 +686,7 @@ _RECORD_NAMES = {
     "change_orders": ("change order", "change orders"),
     "pay_applications": ("pay application", "pay applications"),
     "field_tickets": ("field ticket", "field tickets"),
+    "billing_schedules": ("billing schedule", "billing schedules"),
     "job_deposits": ("deposit", "deposits"),
     "job_costs": ("job cost entry", "job cost entries"),
     "estimates": ("estimate", "estimates"),
