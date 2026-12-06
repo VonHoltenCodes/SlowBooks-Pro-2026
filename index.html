@@ -157,8 +157,9 @@
                         <span class="nav-icon" aria-hidden="true">&#9733;</span> Payments</a></li>
                     <li><a href="#/collections" class="nav-link" data-page="collections">
                         <span class="nav-icon" aria-hidden="true">&#9993;</span> Collections</a></li>
-                    <li><a href="#/recurring" class="nav-link" data-page="recurring">
-                        <span class="nav-icon" aria-hidden="true">&#8634;</span> Recurring Invoices</a></li>
+                    <!-- Recurring Invoices is reached from Memorized Transactions
+                         (#1319): its page keeps its address, #/recurring, and lights
+                         this entry (app.js App.routes). -->
                     <li><a href="#/memorized" class="nav-link" data-page="memorized">
                         <span class="nav-icon" aria-hidden="true">&#9783;</span> Memorized Transactions</a></li>
                     <li><a href="#/credit-memos" class="nav-link" data-page="credit-memos">
@@ -184,15 +185,13 @@
                     <li><a href="#/expenses" class="nav-link" data-page="expenses">
                         <span class="nav-icon" aria-hidden="true">&#9873;</span> Expenses</a></li>
 
-                    <li class="nav-section">Manage</li>
-                    <li><a href="#/items" class="nav-link" data-page="items">
-                        <span class="nav-icon" aria-hidden="true">&#9642;</span> Items & Services</a></li>
+                    <li class="nav-section">Payroll &amp; HR</li>
+                    <!-- Employees and Payroll sit with the rest of payroll (#1319);
+                         the Manage section they shared with Items & Services is gone. -->
                     <li><a href="#/employees" class="nav-link" data-page="employees">
                         <span class="nav-icon" aria-hidden="true">&#9786;</span> Employees</a></li>
                     <li><a href="#/payroll" class="nav-link" data-page="payroll">
                         <span class="nav-icon" aria-hidden="true">&#9733;</span> Payroll</a></li>
-
-                    <li class="nav-section">Payroll &amp; HR</li>
                     <li><a href="#/hr/onboarding" class="nav-link" data-page="hr-onboarding">
                         <span class="nav-icon" aria-hidden="true">&#9654;</span> Onboarding</a></li>
                     <li><a href="#/hr/time-entries" class="nav-link" data-page="hr-time-entries">
@@ -213,12 +212,6 @@
                         <span class="nav-icon" aria-hidden="true">&#9638;</span> Bank Accounts</a></li>
                     <li><a href="#/bank-rules" class="nav-link" data-page="bank-rules">
                         <span class="nav-icon" aria-hidden="true">&#9889;</span> Bank Rules</a></li>
-                    <li><a href="#/fixed-assets" class="nav-link" data-page="fixed-assets">
-                        <span class="nav-icon" aria-hidden="true">&#127970;</span> Fixed Assets</a></li>
-                    <li data-write><a href="#/opening-balances" class="nav-link" data-page="opening-balances">
-                        <span class="nav-icon" aria-hidden="true">&#9878;</span> Opening Balances</a></li>
-                    <li data-write><a href="#/migrate" class="nav-link" data-page="migrate">
-                        <span class="nav-icon" aria-hidden="true">&#10515;</span> Migrate Data</a></li>
                     <li><a href="#/deposits" class="nav-link" data-page="deposits">
                         <span class="nav-icon" aria-hidden="true">&#9660;</span> Make Deposits</a></li>
                     <li><a href="#/cc-charges" class="nav-link" data-page="cc-charges">
@@ -227,6 +220,8 @@
                     <li class="nav-section">Accounting</li>
                     <li><a href="#/accounts" class="nav-link" data-page="accounts">
                         <span class="nav-icon" aria-hidden="true">&#9776;</span> Chart of Accounts</a></li>
+                    <li><a href="#/items" class="nav-link" data-page="items">
+                        <span class="nav-icon" aria-hidden="true">&#9642;</span> Items & Services</a></li>
                     <li><a href="#/journal" class="nav-link" data-page="journal">
                         <span class="nav-icon" aria-hidden="true">&#9998;</span> Journal Entries</a></li>
                     <li><a href="#/classes" class="nav-link" data-page="classes">
@@ -235,6 +230,12 @@
                         <span class="nav-icon" aria-hidden="true">&#8646;</span> Releases from Restriction</a></li>
                     <li data-nonprofit data-hidden-kind="1" hidden><a href="#/functional-allocations" class="nav-link" data-page="functional-allocations">
                         <span class="nav-icon" aria-hidden="true">&#9707;</span> Functional Allocations</a></li>
+                    <!-- Fixed Assets and Opening Balances are the books' own, not the
+                         bank's: here since #1319 (they were under Banking). -->
+                    <li><a href="#/fixed-assets" class="nav-link" data-page="fixed-assets">
+                        <span class="nav-icon" aria-hidden="true">&#127970;</span> Fixed Assets</a></li>
+                    <li data-write><a href="#/opening-balances" class="nav-link" data-page="opening-balances">
+                        <span class="nav-icon" aria-hidden="true">&#9878;</span> Opening Balances</a></li>
                     <li><a href="#/budgets" class="nav-link" data-page="budgets">
                         <span class="nav-icon" aria-hidden="true">&#9783;</span> Budgets</a></li>
                     <li><a href="#/reports" class="nav-link" data-page="reports">
@@ -244,12 +245,6 @@
                     <li><a href="#/tax" class="nav-link" data-page="tax">
                         <span class="nav-icon" aria-hidden="true">&#9783;</span> Tax Reports</a></li>
 
-                    <li class="nav-section">Interop</li>
-                    <li><a href="#/iif" class="nav-link" data-page="iif">
-                        <span class="nav-icon" aria-hidden="true">&#8644;</span> Interoperability</a></li>
-                    <li><a href="#/csv" class="nav-link" data-page="csv">
-                        <span class="nav-icon" aria-hidden="true">&#8644;</span> CSV Import/Export</a></li>
-
                     <li class="nav-section">System</li>
                     <li><a href="#/settings" class="nav-link" data-page="settings">
                         <span class="nav-icon" aria-hidden="true">&#9881;</span> Settings</a></li>
@@ -257,6 +252,14 @@
                         <span class="nav-icon" aria-hidden="true">&#9783;</span> Audit Log</a></li>
                     <li><a href="#/companies" class="nav-link" data-page="companies">
                         <span class="nav-icon" aria-hidden="true">&#9632;</span> Companies</a></li>
+                    <!-- Bringing books in and taking them out (#1319): Migrate Data
+                         was under Banking, the other two a section of their own. -->
+                    <li data-write><a href="#/migrate" class="nav-link" data-page="migrate">
+                        <span class="nav-icon" aria-hidden="true">&#10515;</span> Migrate Data</a></li>
+                    <li><a href="#/iif" class="nav-link" data-page="iif">
+                        <span class="nav-icon" aria-hidden="true">&#8644;</span> Interoperability</a></li>
+                    <li><a href="#/csv" class="nav-link" data-page="csv">
+                        <span class="nav-icon" aria-hidden="true">&#8644;</span> CSV Import/Export</a></li>
                 </ul>
                 <div class="sidebar-footer" id="sidebar-footer">
                     <!-- External URL: the desktop shim only intercepts
