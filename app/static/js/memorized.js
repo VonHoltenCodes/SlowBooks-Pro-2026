@@ -8,6 +8,9 @@
  * form's (JournalPage.addLine, fillLine, recalc, collectLines). The list's
  * "invoice" rows are recurring invoices: their edit form is RecurringPage's,
  * their API /recurring; the rest live under /memorized.
+ *
+ * The sidebar's one entry for both since #1319: the Recurring Invoices page
+ * (#/recurring) is reached from the link beside Show.
  */
 const MemorizedPage = {
     _rows: [],
@@ -56,6 +59,7 @@ const MemorizedPage = {
                     <option value="due" ${MemorizedPage._filter === 'due' ? 'selected' : ''}>Due now (${due})</option>
                 </select>
                 ${due ? `<span class="badge badge-partial" title="Schedules whose next date is today or earlier">${due} due</span>` : ''}
+                <a id="mem-recurring-link" href="#/recurring" style="margin-left:auto;" title="The recurring ${T('invoices')} on a page of their own, with Generate Due Now">${T('Recurring Invoices')}</a>
             </div>
             <div id="mem-table">${MemorizedPage.tableHtml(rows)}</div>
             <div class="form-group" style="margin-top:12px;">
