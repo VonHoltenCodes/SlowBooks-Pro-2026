@@ -2543,7 +2543,7 @@ async function jobFormGroupHtml(selectedId, customerSelectId) {
     ).join('');
     const bind = customerSelectId ? `data-customer-select="${customerSelectId}"` : '';
     return `<div class="form-group"><label>${T('Job')}</label>
-        <select name="job_id" ${bind}><option value="">— No job —</option>${opts}</select></div>`;
+        <select name="job_id" ${bind}><option value="">${Terms.text('— No job —')}</option>${opts}</select></div>`;
 }
 
 const JobPicker = {

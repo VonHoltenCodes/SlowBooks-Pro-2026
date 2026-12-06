@@ -374,7 +374,8 @@ test('each record form reads Save and its thing', () => {
         'customers.js': ["Save ${T('Customer')}"],
         'vendors.js': ['Save Vendor'],
         'items.js': ['Save Item', 'Save Adjustment'],
-        'invoices.js': ["Save ${T('Invoice')}"],
+        // a nonprofit's follows its pledge box; everyone else's is T('Invoice')
+        'invoices.js': ["Save ${InvoicesPage.saveNoun(pledgeOn)}"],
         'bills.js': ['Save Bill'],
         'payments.js': ['Save Payment'],
         'cc_charges.js': ['Save Charge'],
