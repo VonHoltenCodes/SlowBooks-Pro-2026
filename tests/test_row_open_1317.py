@@ -182,6 +182,23 @@ def test_a_card_charge_row_has_a_view_button_and_a_collections_row_names_its_lin
     )
 
 
+def test_a_ready_to_invoice_row_names_its_job_link_as_its_opener():
+    """The dashboard's Ready to Invoice card (#1090) lists a milestone a row,
+    with a link to its job's Billing schedule tab and no button. The link
+    is the row's opener, so a double-click on the row, or Enter on it once
+    it is selected, opens the job as a row of any other list does."""
+    js = _js("dashboard.js")
+    card = js[js.index("        ready_to_invoice(d) {") :]
+    card = card[: card.index("\n        },")]
+    links = re.findall(r"<a [^>]*>", card)
+    assert links == [
+        '<a href="#/jobs/${Number(r.job_id)}?tab=billing" data-row-open'
+        """ title="Open this job's billing schedule">"""
+    ]
+    # the row itself has no click of its own, so RowOpen opens it
+    assert "<tbody>${d.items.map(r => `<tr><td>" in card
+
+
 def test_the_selected_row_is_drawn_in_both_themes():
     light = (CSS / "style.css").read_text(encoding="utf-8")
     dark = (CSS / "dark.css").read_text(encoding="utf-8")

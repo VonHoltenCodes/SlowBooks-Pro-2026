@@ -508,10 +508,45 @@ def _no_splash(page):
     )
 
 
+# The page a move is drawing, drawn: App.navigate's own wait (the last move
+# wins, so a later one is waited out too).
+DRAWN = """async () => { let run;
+    do { run = App._navRun; try { await run; } catch (e) { /* drawn as an error page */ } }
+    while (run !== App._navRun); }"""
+
+
 def _sidebar(page, handled, href):
+    """A sidebar link clicked, and its page drawn. The address changes at
+    the click, before the page is asked for: the old page stays on screen
+    (the status bar says Loading) until the new one's data is in, so the
+    address alone does not say the page is there. The click's hashchange
+    starts a move (App._navSeq counts them); awaiting it waits for its
+    page, as _visit awaits App.navigate."""
+    moves = page.evaluate("() => App._navSeq")
     page.click(f'#sidebar a[href="{href}"]')
     page.wait_for_function(AT, arg=href)
+    page.wait_for_function("(n) => App._navSeq > n", arg=moves)
+    page.evaluate(DRAWN)
     settle(page, handled)
+
+
+# Settings with its form drawn and this visit's saved state taken: only
+# then is an edit an unsaved change, and only then has the page a text box
+# to edit. SettingsPage._markClean takes the saved state just after the
+# form is drawn, as a new object each time; a clean leave keeps the last
+# visit's, so the wait is for one that is not the state held before the
+# click.
+SETTINGS_READY = """(before) => !!document.querySelector('#page-content #settings-form')
+    && !!document.querySelector('#page-content input[type=text], #page-content input:not([type])')
+    && !!SettingsPage._snapshot && SettingsPage._snapshot !== before"""
+
+
+def _settings(page, handled):
+    """Settings, from the sidebar, ready to be edited."""
+    before = page.evaluate_handle("() => SettingsPage._snapshot")
+    _sidebar(page, handled, "#/settings")
+    page.wait_for_function(SETTINGS_READY, arg=before)
+    before.dispose()
 
 
 def test_back_goes_back_within_the_app_while_there_is_somewhere_to_go(
@@ -1265,7 +1300,7 @@ def test_a_replaced_address_keeps_the_entrys_state_and_back_follows(
         assert page.evaluate("() => App.canGoBack()") and page.evaluate(CONSISTENT)
         # the Settings leave guard, declined: the address put back keeps the
         # entry's state, and the button follows what is behind
-        _sidebar(page, handled, "#/settings")
+        _settings(page, handled)
         assert page.evaluate(CONSISTENT)
         dirty = page.evaluate(
             """() => { const i = document.querySelector('#page-content input[type=text], #page-content input:not([type])');
@@ -1439,7 +1474,7 @@ def test_a_declined_leave_from_settings_stays_on_its_entry_and_back_goes_behind(
     try:
         _no_splash(page)
         _sidebar(page, handled, "#/reports")
-        _sidebar(page, handled, "#/settings")
+        _settings(page, handled)
         edited = page.evaluate(EDIT)
         assert page.evaluate("() => SettingsPage.isDirty()")
         # a sidebar link, declined: the Settings entry itself again, the
