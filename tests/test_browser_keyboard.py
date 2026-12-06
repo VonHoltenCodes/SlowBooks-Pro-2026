@@ -2669,15 +2669,21 @@ def test_a_link_in_running_text_has_the_halo_where_the_gate_reads_its_ground(
         # (Settings' developer.intuit.com link left with the QuickBooks
         # Online connector in 2.23.2)
         # (the SimpleFIN card's line, link and all, is in its tortoise's
-        # note since #977: opened first, as a reader does)
-        for route, link, note in (
+        # note since #977: opened first, as a reader does; the card is in
+        # bank feed setup since #1322, Settings' Bank Feeds section, which
+        # is brought into view as Banking's link to it does)
+        for route, link, note, section in (
             (
-                "#/banking",
+                "#/settings",
                 'a[href="https://bridge.simplefin.org"]',
                 'button[aria-label="About Bank Feeds (SimpleFIN)"]',
+                "settings-h-bank-feeds",
             ),
         ):
             _visit(page, handled, route)
+            page.evaluate("(id) => SettingsPage.showSetting(id)", section)
+            page.wait_for_selector(note)
+            settle(page, handled)
             page.click(note)
             _keyed(page, f"document.querySelector('#page-content {link}')")
             _both_themes(page, (route, link), GOLD)
@@ -2981,7 +2987,10 @@ def test_a_click_on_blank_content_then_tab_goes_on_from_there(browser, company, 
     first control and scrolled back to the top (2.22.0 review). The content
     is a place only while the skip link puts focus there: a click on a row's
     plain cell, then Tab, goes to the next control after that point, with
-    the page where it was, as before the skip link's change."""
+    the page where it was, as before the skip link's change. Since #1317 a
+    row that opens is selected by the click and is its list's one Tab stop
+    among its rows, but the click leaves the focus where it was, so this
+    holds for such a row too."""
     page, handled = _open_at(browser, company, "#/accounts")
     try:
         page.wait_for_selector("#page-content tbody tr[data-account-row]")
@@ -3674,8 +3683,8 @@ def test_every_report_center_card_is_reached_and_opened_by_the_keyboard(
         page.click('#all-reports-toggle[aria-expanded="false"]')
         cards = page.evaluate(CARD_LIST)
         assert (
-            len(cards) == 31
-        ), cards  # 2.24.0: four accountant's cards (#341–#343, #337); #395: one; #414: one; #435: two; #436: one; #477: one; #795: one; #893: one
+            len(cards) == 32
+        ), cards  # 2.24.0: four accountant's cards (#341–#343, #337); #395: one; #414: one; #435: two; #436: one; #477: one; #795: one; #893: one; #1206: one
         for c in cards:
             view = c["key"].split(":", 1)[1]
             assert c["href"] == f"#/reports/{view}", c

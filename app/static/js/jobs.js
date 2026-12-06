@@ -42,10 +42,12 @@ const JobsPage = {
         pending: 'Pending', awarded: 'Awarded', in_progress: 'In progress',
         closed: 'Closed', not_awarded: 'Not awarded',
     },
-    TAB_LABELS: { overview: 'Overview', costs: 'Cost Detail', budget: 'Budget', transactions: 'Transactions', time: 'Time' },
+    // Billing schedule (#1090) is every company type's: a customer's PO
+    // billed in milestones.
+    TAB_LABELS: { overview: 'Overview', costs: 'Cost Detail', budget: 'Budget', billing: 'Billing schedule', transactions: 'Transactions', time: 'Time' },
 
     // The detail tabs, with the Contract tab folded in (after Budget) only in
-    // construction mode (#552); other companies see today's five tabs exactly.
+    // construction mode (#552); other companies see the tabs above exactly.
     tabLabels() {
         if (!Terms.isConstruction()) return JobsPage.TAB_LABELS;
         const { overview, costs, budget, ...rest } = JobsPage.TAB_LABELS;
@@ -184,6 +186,10 @@ const JobsPage = {
     // (replaced, as a change inside a view is).
     async renderDetail(id, query) {
         JobsPage._job = null;
+        // the address may name the tab (?tab=billing, the dashboard's Ready
+        // to Invoice card); otherwise the one this job was left on
+        const asked = query && query.tab;
+        if (asked && JobsPage.tabLabels()[asked]) JobsPage._tabByJob[String(id)] = asked;
         const remembered = JobsPage._tabByJob[String(id)];
         JobsPage._tab = remembered && JobsPage.tabLabels()[remembered] ? remembered : 'overview';
         JobsPage._tree = null;
@@ -206,9 +212,14 @@ const JobsPage = {
             return `<div class="empty-state"><p>${escapeHtml(err.message)}</p><a href="#/jobs">Back to jobs</a></div>`;
         }
         const job = JobsPage._job;
+        // Bill job costs (#1206): how many billable costs wait for an
+        // invoice; a failed count leaves the button off, never the page
+        const waiting = await API.get(`/jobs/${id}/unbilled-costs`).then(d => d.count || 0).catch(() => 0);
         // a date the address carried that was refused is not kept on the
         // bar (NEW-35 review): the address reads the period in use
-        if ((q.start_date || '') !== (dates.start_date || '') || (q.end_date || '') !== (dates.end_date || '')) JobsPage._syncAddress();
+        // (?tab= is used once and taken off, so a reload or Back after
+        // moving to another tab is not sent back to that one)
+        if (asked || (q.start_date || '') !== (dates.start_date || '') || (q.end_date || '') !== (dates.end_date || '')) JobsPage._syncAddress();
         const back = JobsPage._from
             ? ReportsPage._backButton(JobsPage._from, { start_date: JobsPage._period.start, end_date: JobsPage._period.end }, '', 'btn btn-sm btn-secondary')
             : '';
@@ -224,6 +235,7 @@ const JobsPage = {
                 </div>
                 <div>
                     <button class="btn btn-secondary" data-write onclick="InvoicesPage.showForm(null,${job.customer_id})">${T('New Invoice')}</button>
+                    ${waiting ? `<button class="btn btn-secondary" data-write title="${escapeHtml(Terms.text('Open a new invoice for this job with its billable costs ready to add'))}" onclick="InvoicesPage.showForm(null,${job.customer_id},{jobId:${job.id},openJobCosts:true})">${escapeHtml(Terms.text(`Bill job costs (${waiting})`))}</button>` : ''}
                     <button class="btn btn-secondary" data-write onclick="JobCostsPage.showForm(null, ${job.id})">${T('Job')} Cost Entry</button>
                     <button class="btn btn-secondary" onclick="JobsPage.showForm(${job.id})">Edit</button>
                 </div>
@@ -317,6 +329,7 @@ const JobsPage = {
                 case 'changeorders': return await JobsPage.changeOrdersHtml();
                 case 'payapps': return await JobsPage.payAppsHtml();
                 case 'fieldtickets': return await FieldTickets.html(JobsPage._job);
+                case 'billing': return await BillingSchedulePage.html(JobsPage._job);
                 case 'transactions': return await JobsPage.transactionsHtml();
                 case 'time': return await JobsPage.timeHtml();
                 default: return await JobsPage.overviewHtml();
@@ -564,7 +577,7 @@ const JobsPage = {
     linesHtml(lines, depth) {
         if (!lines.length) return `<tr><td colspan="11" style="padding-left:${16 + depth * 18}px;color:var(--text-muted);font-size:11px">No posted lines.</td></tr>`;
         return lines.map(l => `<tr class="clickable" onclick="JobsPage.openSource('${escapeHtml(l.source_type || '')}', ${l.source_id === null ? 'null' : l.source_id}, ${l.transaction_id})" style="font-size:11px;color:var(--gray-600)">
-            <td style="padding-left:${16 + depth * 18}px">${escapeHtml(l.date)} · <strong>${escapeHtml(JobsPage.sourceLabel(l.source_type))}</strong>${l.reference ? ` ${escapeHtml(l.reference)}` : ''} · ${escapeHtml(l.description || '')} <span style="color:var(--text-muted)">(${escapeHtml(l.account_name)})</span>${l.is_billable ? ' <span class="badge" style="font-size:9px">billable</span>' : ''}</td>
+            <td style="padding-left:${16 + depth * 18}px">${escapeHtml(l.date)} · <strong>${escapeHtml(JobsPage.sourceLabel(l.source_type))}</strong>${l.reference ? ` ${escapeHtml(l.reference)}` : ''} · ${escapeHtml(l.description || '')} <span style="color:var(--text-muted)">(${escapeHtml(l.account_name)})</span>${l.is_billable ? ' <span class="badge" style="font-size:9px">billable</span>' : ''}${l.billed ? ` <span class="badge" style="font-size:9px" title="${escapeHtml('Billed on ' + (l.billed_on || 'an invoice'))}">${l.billed === 'part' ? 'part billed' : 'billed'}<span class="visually-hidden"> on ${escapeHtml(l.billed_on || 'an invoice')}</span></span>` : ''}</td>
             <td colspan="4"></td>
             <td class="amount">${l.kind === 'cost' ? formatCurrency(l.amount) : ''}</td>
             <td colspan="3"></td>

@@ -17,18 +17,26 @@ def _sync_and_redraw(page, said):
     toast, without waiting). A click made between the two landed on the old
     page, and the redraw took it away: the Balance webhooks panel opened and
     was replaced, closed, and its secret field never became visible (#1095,
-    under CI's load). The old page's mapping select is marked; the new one
-    has no mark."""
+    under CI's load). The old page's balances table is marked; the new one
+    has no mark. (It was the mapping select, which is in bank feed setup, in
+    Settings, since #1322.)"""
     page.evaluate(
-        "() => document.querySelectorAll('.mercury-map')"
-        ".forEach(m => { m.dataset.beforeSync = '1'; })"
+        "() => { document.querySelector('#mercury-balances').dataset.beforeSync = '1'; }"
     )
     page.get_by_role("button", name="Sync Mercury", exact=True).click()
     page.get_by_text(said, exact=True).wait_for()
     page.wait_for_function(
-        "() => { const m = document.querySelector('.mercury-map');"
+        "() => { const m = document.querySelector('#mercury-balances');"
         " return !!m && !m.dataset.beforeSync; }"
     )
+
+
+def _to_setup(page):
+    """Banking's link to bank feed setup: Settings, on its Bank Feeds
+    section (#1322)."""
+    page.get_by_role("link", name="Bank feed setup").first.click()
+    page.wait_for_function("() => location.hash === '#/settings'")
+    page.locator("#settings-h-bank-feeds").wait_for()
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -72,24 +80,35 @@ def test_connect_map_sync_review_and_disconnect_in_browser(
         try:
             page.goto("http://testserver/#/banking")
             page.locator("#splash-dismiss").click()
+            # connecting, the mapping and the webhook secret are bank feed
+            # setup, in Settings (#1322); Banking says none is connected
+            page.get_by_text("No bank feed is connected.", exact=False).wait_for()
+            _to_setup(page)
             page.screenshot(path=str(tmp_path / "mercury-connect.png"), full_page=True)
             page.get_by_label("Mercury read-only API token").fill(TOKEN)
             page.get_by_role("button", name="Connect Mercury", exact=True).click()
             mapping = page.get_by_role("combobox", name="Import My LLC into")
             # the chart account the feed imports into, the feed's name after
-            # it (2.31.1: the list offers the chart's bank accounts)
+            # it (2.31.1: the list offers the chart's bank accounts); the
+            # choice is saved as it is made
             choice = mapping.locator("option", has_text="(Mercury LLC)")
             mapping.select_option(label=choice.inner_text().strip())
-            page.get_by_label("Import transactions posted since").fill("2026-08-01")
-            _sync_and_redraw(page, "Mercury: 1 new, 0 already imported, 0 matched")
-            _sync_and_redraw(page, "Mercury: 0 new, 1 already imported, 0 matched")
-            assert db_session.query(BankTransaction).count() == 1
+            page.get_by_text("Mapping saved", exact=True).wait_for()
             # the details' summary, not the card note's entry of that name (#977)
             page.locator("summary", has_text="Balance webhooks").click()
             registration = page.get_by_label("Mercury registration JSON").input_value()
             assert '"checkingAccount.balance.updated"' in registration
             page.get_by_label("Webhook signing secret").fill(SECRET)
             page.get_by_role("button", name="Save Webhook Secret", exact=True).click()
+            page.get_by_text("Webhook secret saved.", exact=False).wait_for()
+            assert TOKEN not in page.content()
+            assert SECRET not in page.content()
+            # syncing is Banking's
+            page.goto("http://testserver/#/banking")
+            page.get_by_label("Import transactions posted since").fill("2026-08-01")
+            _sync_and_redraw(page, "Mercury: 1 new, 0 already imported, 0 matched")
+            _sync_and_redraw(page, "Mercury: 0 new, 1 already imported, 0 matched")
+            assert db_session.query(BankTransaction).count() == 1
             page.get_by_text("Waiting for the first webhook.", exact=False).wait_for()
             page.get_by_label("Import transactions posted since").fill("2026-07-01")
             assert deliver(client, event()).json()["status"] == "updated"
@@ -103,10 +122,9 @@ def test_connect_map_sync_review_and_disconnect_in_browser(
                 page.get_by_label("Import transactions posted since").input_value()
                 == "2026-07-01"
             )
-            # the saved mapping shows the feed's chart account chosen
-            assert (
-                page.locator(".mercury-map").input_value() == f"acct:{bank.account_id}"
-            )
+            # the mapping, as text here
+            assert page.locator(".feed-imports-into").inner_text().endswith("Checking")
+            assert page.locator("select.mercury-map").count() == 0
             page.screenshot(path=str(tmp_path / "mercury-banking.png"), full_page=True)
             assert TOKEN not in page.content()
             assert SECRET not in page.content()
@@ -117,6 +135,12 @@ def test_connect_map_sync_review_and_disconnect_in_browser(
             ).wait_for()
             assert db_session.query(BankTransaction).one().transaction_id is None
             page.goto("http://testserver/#/banking")
+            _to_setup(page)
+            # the saved mapping shows the feed's chart account chosen
+            page.locator(".mercury-map").wait_for()
+            assert (
+                page.locator(".mercury-map").input_value() == f"acct:{bank.account_id}"
+            )
             page.on("dialog", lambda dialog: dialog.accept())
             page.get_by_role("button", name="Disconnect", exact=True).click()
             page.get_by_label("Mercury read-only API token").wait_for()
@@ -199,7 +223,8 @@ def test_a_bookkeeper_syncs_with_the_saved_mapping(client, db_session, bank, tra
 def test_a_bookkeeper_on_an_unconnected_card_is_told_who_connects(client, db_session):
     """Mercury not connected: a bookkeeper's card says an administrator
     connects the bank feed, as SimpleFIN's does, and offers no connect form
-    (W-34: it said "connect here" with nothing to connect with)."""
+    (W-34: it said "connect here" with nothing to connect with). The card
+    is in bank feed setup, in Settings (#1322)."""
     from tests.test_rbac_users import _login_as, _mk_user
 
     _mk_user(db_session, "keeper", "a-test-password-123", "bookkeeper")
@@ -239,6 +264,7 @@ def test_a_bookkeeper_on_an_unconnected_card_is_told_who_connects(client, db_ses
         try:
             page.goto("http://testserver/#/banking")
             page.locator("#splash-dismiss").click()
+            _to_setup(page)
             card = page.locator(".card", has_text="Bank Feed (Mercury)")
             card.wait_for()
             note = card.locator("[data-admin-note]")

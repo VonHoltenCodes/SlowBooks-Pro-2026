@@ -1321,6 +1321,8 @@ _JOB_PROFIT_COLUMNS = [
     {"key": "total_costs", "label": "Costs", "kind": "money"},
     {"key": "net_income", "label": "Net", "kind": "money"},
     {"key": "margin_pct", "label": "Margin", "kind": "pct"},
+    # billable costs not yet billed as of the end date (#1206)
+    {"key": "unbilled", "label": "Unbilled", "kind": "money"},
 ]
 
 
@@ -1336,6 +1338,12 @@ def _job_profitability_data(db, start_date, end_date, customer_id, basis=None):
     )
 
 
+def _unbilled_words(data: dict) -> str:
+    """What the Unbilled column is, on the period line: a balance on the end
+    date, not a figure for the period."""
+    return f"; Unbilled as of {data['end_date']}"
+
+
 def _job_profitability_grid(data: dict) -> dict:
     return {
         "columns": _JOB_PROFIT_COLUMNS,
@@ -1344,6 +1352,7 @@ def _job_profitability_grid(data: dict) -> dict:
             "income": data["total_income"],
             "total_costs": data["total_costs"],
             "net_income": data["total_net_income"],
+            "unbilled": data["total_unbilled"],
         },
         "as_of": None,
     }
@@ -1378,7 +1387,9 @@ def job_profitability_pdf(
     sections = [
         {
             "title": "Job Profitability",
-            "period": f"{data['start_date']} — {data['end_date']}" + _cash_words(data),
+            "period": f"{data['start_date']} — {data['end_date']}"
+            + _cash_words(data)
+            + _unbilled_words(data),
             "columns": [c["label"] for c in cols],
             "text_columns": 2,
             "rows": rows,
@@ -1410,7 +1421,9 @@ def job_profitability_csv(
         w,
         _company_name(db),
         "Job Profitability",
-        f"{data['start_date']} to {data['end_date']}" + _cash_words(data),
+        f"{data['start_date']} to {data['end_date']}"
+        + _cash_words(data)
+        + _unbilled_words(data),
     )
     w.writerow([c["label"] for c in cols])
     for r in grid["rows"]:

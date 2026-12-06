@@ -24,6 +24,7 @@ from app.models.cost_codes import CostCode
 from app.models.trade_packages import TradePackage
 from app.models.jobs import Job, SovLine
 from app.models.transactions import Transaction, TransactionLine
+from app.schemas.common import BIGINT_MAX, BIGINT_MIN
 from app.schemas.job_costing import (
     CostToCompleteSave,
     JobBudgetResponse,
@@ -44,6 +45,10 @@ from app.schemas.jobs import (
 )
 from app.schemas.pay_applications import JobDepositCreate
 from app.models.estimates import Estimate
+from app.services.billing_schedules import (
+    refuse_pay_application_billing,
+    schedule_for_job,
+)
 from app.services.contracts import (
     build_sov,
     contract_is_locked,
@@ -222,6 +227,48 @@ _HIDE_ZERO_Q = Query(
     description="Leave out a cost code with no budget, no committed cost, no "
     "actual cost and no revenue (#1052); the totals are unchanged",
 )
+
+
+@router.get("/{job_id}/unbilled-costs", dependencies=[Depends(refuse_unknown_filters)])
+def get_job_unbilled_costs(
+    job_id: int,
+    db: Session = Depends(get_db),
+    invoice_id: Optional[int] = Query(
+        default=None,
+        ge=BIGINT_MIN,
+        le=BIGINT_MAX,
+        description="Count what this invoice bills as not yet billed: the "
+        "reading its own editor needs.",
+    ),
+    include_billed: bool = Query(
+        default=False,
+        description="Also list the costs billed in full (unbilled 0.00).",
+    ),
+):
+    """Bill job costs (#1206): the job's bill lines and expense lines marked
+    billable, oldest first, each with its cost (`amount`), what is `billed`
+    and what is left (`unbilled`); only those with something left unless
+    `include_billed`. An invoice line bills one by naming its `bill_line_id`
+    or `transaction_line_id` in the line's `billed_costs`, with the amount.
+    """
+    from app.services import job_cost_billing
+
+    job = _get(db, job_id)
+    costs = job_cost_billing.cost_rows(
+        db,
+        job_ids=[job.id],
+        exclude_invoice_id=invoice_id,
+        include_billed=include_billed,
+    )
+    zero = Decimal("0")
+    return {
+        "job_id": job.id,
+        "job_name": job.name,
+        "customer_id": job.customer_id,
+        "costs": costs,
+        "count": len(costs),
+        "total_unbilled": sum((c["unbilled"] for c in costs), zero),
+    }
 
 
 def _cost_tree(db: Session, job_id: int, start_date, end_date, hide_zero) -> dict:
@@ -636,7 +683,10 @@ def set_contract(job_id: int, data: ContractTerms, db: Session = Depends(get_db)
             detail="A GMP needs a contract amount — its guaranteed maximum.",
         )
     _stamp_contract_defaults(job)
-    if "contingency_amount" in changes:
+    # A job on a billing schedule keeps no schedule of values line (#1090):
+    # the contingency is saved as a term, and its line is written when the
+    # billing schedule is deleted.
+    if "contingency_amount" in changes and schedule_for_job(db, job.id) is None:
         sync_contingency_line(db, job)
     db.commit()
     db.refresh(job)
@@ -673,6 +723,8 @@ def contract_from_estimate(
     (and the original) to the estimate's bid total when the job has none
     yet. Replaces any existing SOV lines."""
     job = _get(db, job_id)
+    # one billing tool per job (#1090): none on a billing schedule
+    refuse_pay_application_billing(db, job.id)
     est = db.get(Estimate, estimate_id)
     if not est:
         raise HTTPException(status_code=404, detail="Estimate not found")
@@ -733,6 +785,9 @@ def save_sov(job_id: int, data: SovSave, db: Session = Depends(get_db)):
     shows whether the SOV balances to the contract sum). A schedule that does
     not add up to it is saved, with a warning (a job may be mid-setup)."""
     job = _get(db, job_id)
+    # one billing tool per job (#1090): none on a billing schedule
+    if data.lines:
+        refuse_pay_application_billing(db, job.id)
     for line in data.lines:
         if line.trade_package_id and not db.get(TradePackage, line.trade_package_id):
             raise HTTPException(status_code=404, detail="Trade package not found")
