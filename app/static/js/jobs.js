@@ -420,8 +420,8 @@ const JobsPage = {
         const tree = await JobsPage.loadTree();
         // with zero balances hidden the toolbar stays, so the box can be unticked
         if (!tree.types.length && !tree.hide_zero) {
-            return `<div class="empty-state"><p>Nothing budgeted or posted to this job yet.</p>
-                <p style="font-size:12px;color:var(--text-muted)">Tag a bill, expense, time entry or job cost entry to it, or set a budget on the Budget tab.</p></div>`;
+            return `<div class="empty-state"><p>${Terms.text('Nothing budgeted or posted to this job yet.')}</p>
+                <p style="font-size:12px;color:var(--text-muted)">${Terms.text('Tag a bill, expense, time entry or job cost entry to it, or set a budget on the Budget tab.')}</p></div>`;
         }
         const head = `<thead><tr>
             <th scope="col" style="min-width:260px">Cost type › code</th>
@@ -1937,7 +1937,7 @@ const JobsPage = {
     // ---- Transactions (flat) -------------------------------------------------------
     async transactionsHtml() {
         const lines = await API.get(`/jobs/${JobsPage._job.id}/transactions${JobsPage._periodQs()}`);
-        if (!lines.length) return '<div class="empty-state"><p>Nothing posted to this job in the period.</p></div>';
+        if (!lines.length) return `<div class="empty-state"><p>${Terms.text('Nothing posted to this job in the period.')}</p></div>`;
         const rows = lines.map(l => `<tr class="clickable" onclick="JobsPage.openSource('${escapeHtml(l.source_type || '')}', ${l.source_id === null ? 'null' : l.source_id}, ${l.transaction_id})">
             <td>${escapeHtml(l.date)}</td>
             <td>${escapeHtml(JobsPage.sourceLabel(l.source_type, l.doc_label))}${l.reference ? ` ${escapeHtml(l.reference)}` : ''}</td>
@@ -1955,7 +1955,7 @@ const JobsPage = {
     async timeHtml() {
         const job = JobsPage._job;
         const entries = (await API.get('/time-entries')).filter(e => e.job_id === job.id);
-        if (!entries.length) return '<div class="empty-state"><p>No time entries tagged to this job. Pick the job on a time entry to bring labor cost here.</p></div>';
+        if (!entries.length) return `<div class="empty-state"><p>${Terms.text('No time entries tagged to this job. Pick the job on a time entry to bring labor cost here.')}</p></div>`;
         const unposted = entries.filter(e => !e.job_cost_id && (e.status === 'approved' || e.status === 'submitted'));
         const rows = entries.map(e => `<tr>
             <td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.employee_name || '')}</td>

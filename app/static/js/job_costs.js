@@ -35,7 +35,7 @@ const JobCostsPage = {
                     <button class="btn btn-primary" onclick="JobCostsPage.showForm()">+ ${T('Job')} Cost Entry</button>
                 </div>
             </div>
-            ${entries.length === 0 ? `<div class="empty-state"><p>No job cost entries yet.</p></div>` : `
+            ${entries.length === 0 ? `<div class="empty-state"><p>${Terms.text('No job cost entries yet.')}</p></div>` : `
             <div class="table-container"><table>
                 <thead><tr><th scope="col">#</th><th scope="col">Date</th><th scope="col">${T('Job')}</th><th scope="col">Source</th><th scope="col">Memo</th><th scope="col" class="amount">Total</th><th scope="col">Status</th></tr></thead>
                 <tbody>${rows}</tbody>
