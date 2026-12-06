@@ -1417,6 +1417,22 @@ td.amount, th.amount {
     gap: 10px;
     margin-bottom: 16px;
 }
+/* Banking's overview (#1322): every account in a row of its own, the
+   account, its balance, when it was last reconciled and how many lines wait
+   for review side by side, wrapping under one another on a narrow page. The
+   row is a card that links to the register (.card-link below); the layout
+   is the list's, so anything that is a card in it is laid out the same. */
+.bank-overview { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+.bank-overview > .card { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.bank-overview-account { flex: 3 1 240px; min-width: 0; }
+.bank-overview-fact { flex: 1 1 130px; min-width: 0; }
+.bank-overview-label {
+    font-size: 10px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--text-muted);
+}
+.bank-overview-value { font-size: 13px; }
+.bank-overview .card-header { border-bottom: 0; margin-bottom: 2px; padding-bottom: 0; }
+.bank-overview .card-value { font-size: 16px; }
 /* A card that opens something is a link to its address, looking as the
    card did: no link colour or underline, a hand over it — the Report
    Center's reports (ReportsPage._card), Banking's accounts and the

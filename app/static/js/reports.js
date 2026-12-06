@@ -3972,7 +3972,7 @@ ReportsPage.reconciliationReports = async function () {
                 <button type="button" class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/pdf', '_blank')">Save PDF</button>
             </td>
         </tr>`).join('')}</tbody></table></div>`
-        : '<p>No completed reconciliations yet. Finish one from Banking → Reconcile and it is listed here.</p>';
+        : '<p>No completed reconciliations yet. Finish one from Bank Accounts → the account → Reconcile and it is listed here.</p>';
     openModal('Reconciliation Reports', `${body}
         <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
 };

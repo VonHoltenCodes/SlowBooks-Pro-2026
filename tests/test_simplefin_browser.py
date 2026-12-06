@@ -75,7 +75,6 @@ def test_a_bookkeeper_syncs_with_the_saved_mapping(client, db_session, monkeypat
             assert mapped.inner_text() == "Synced Checking"
             assert page.locator("select.simplefin-map").count() == 0
             assert page.locator(".simplefin-reverse").count() == 0
-            page.get_by_text("As the bank sends them", exact=True).wait_for()
             page.get_by_text(
                 "Only an administrator can change where a feed imports.",
                 exact=False,
@@ -97,6 +96,17 @@ def test_a_bookkeeper_syncs_with_the_saved_mapping(client, db_session, monkeypat
 
             assert ("POST", "/api/simplefin/map") not in sent
             assert sent.count(("POST", "/api/simplefin/sync")) == 2
+
+            # the setup, in Settings since #1322, reads the same to a
+            # bookkeeper: the mapping and the signs as text, nothing to press
+            page.get_by_role("link", name="Bank feed setup").click()
+            page.locator("#settings-h-bank-feeds").wait_for()
+            page.get_by_text("As the bank sends them", exact=True).wait_for()
+            setup = page.locator("#bank-feed-setup")
+            assert setup.locator(".feed-imports-into").inner_text() == "Synced Checking"
+            assert setup.locator("select.simplefin-map").count() == 0
+            assert setup.get_by_role("button", name="Disconnect").count() == 0
+            assert ("POST", "/api/simplefin/map") not in sent
             assert errors == []
         finally:
             browser.close()

@@ -298,7 +298,7 @@ def fetch_accounts(
         raise SimpleFINError(
             "The SimpleFIN bridge refused the stored credentials — get a "
             "fresh setup token from your SimpleFIN provider and use "
-            "Update token on the Banking page"
+            "Update token in Settings, under Connections, Bank Feeds"
         )
     if resp.status_code != 200:
         logger.warning("SimpleFIN accounts fetch failed: HTTP %s", resp.status_code)

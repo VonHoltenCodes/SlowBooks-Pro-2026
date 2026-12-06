@@ -1074,8 +1074,10 @@ def test_banking_and_the_dashboards_bank_cards_are_links():
         ' data-row-key="bank:${a.account_id}"' in banking
     )
     assert (
-        'aria-label="${escapeHtml(a.name)}" aria-describedby="${id}-kind ${id}-value ${id}-feed"'
-        in banking
+        # the overview's row (#1322): its balance, when it was last
+        # reconciled and how many lines wait for review are its description
+        'aria-label="${escapeHtml(a.name)}" aria-describedby="${id}-kind ${id}-value'
+        ' ${id}-reconciled ${id}-review ${id}-feed"' in banking
     )
     dash = _src("dashboard.js")
     assert (
