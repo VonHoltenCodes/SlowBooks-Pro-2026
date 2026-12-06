@@ -213,6 +213,61 @@ const InvoicesPage = {
     // PLEDGE, everything else an INVOICE regardless of company vocabulary.
     docLabel(inv) { return inv.is_pledge ? 'Pledge' : 'Invoice'; }, // literal face
 
+    // The form's title, Save button and saved toast. A nonprofit's follow
+    // the pledge box (a program fee is an Invoice, a pledge a Pledge); every
+    // other company keeps the dictionary's words.
+    formTitle(id, pledge) {
+        if (!Terms.isNonprofit()) return Terms.text(id ? 'Edit Invoice' : 'New Invoice');
+        return `${id ? 'Edit' : 'New'} ${InvoicesPage.docLabel({ is_pledge: pledge })}`; // literal face
+    },
+    // Whether a nonprofit's form starts with "This is a pledge" ticked: an
+    // edit shows the saved flag; a new document is a pledge, except one
+    // opened from a grant's Bill grant costs, which asks the donor to repay
+    // costs and so is an invoice.
+    pledgeStarts(id, inv, opts) {
+        if (id) return !!(inv && inv.is_pledge);
+        return !(opts && opts.openJobCosts);
+    },
+    saveNoun(pledge) {
+        return Terms.isNonprofit() ? InvoicesPage.docLabel({ is_pledge: pledge }) : T('Invoice');
+    },
+    saveLabel(id, pledge) {
+        return `Save ${InvoicesPage.saveNoun(pledge)}`;
+    },
+    // The document's word inside the form's sentences (the create note,
+    // Save & New, the $0.00 and credit-limit questions), lower case: a
+    // nonprofit's follows the pledge box, every other company keeps the
+    // dictionary's word.
+    noun(pledge) {
+        return Terms.isNonprofit() ? InvoicesPage.docLabel({ is_pledge: pledge }).toLowerCase() : T('invoice');
+    },
+    // Whether the form's pledge box is ticked (a nonprofit's form only)
+    formPledge(form) {
+        return !!(form && form.is_pledge && form.is_pledge.checked);
+    },
+    // The view window's word for the document: a nonprofit's names its
+    // printed face (a milestone or program-fee invoice is an Invoice);
+    // every other company keeps the dictionary's word.
+    viewNoun(inv) {
+        return Terms.isNonprofit() ? InvoicesPage.docLabel(inv) : T('Invoice');
+    },
+    savedToast(updated, form) {
+        if (!Terms.isNonprofit()) return Terms.text(updated ? 'Invoice updated' : 'Invoice created');
+        const pledge = !!(form && form.is_pledge && form.is_pledge.checked);
+        return `${InvoicesPage.docLabel({ is_pledge: pledge })} ${updated ? 'updated' : 'created'}`; // literal face
+    },
+    pledgeToggled(pledge, id) {
+        const title = $('#modal-title');
+        if (title) title.textContent = InvoicesPage.formTitle(id, pledge);
+        const btn = $('#invoice-form .form-actions button[type="submit"]:not([data-save-new])');
+        if (btn) btn.textContent = InvoicesPage.saveLabel(id, pledge);
+        const noun = InvoicesPage.noun(pledge);
+        const said = $('#inv-create-note [data-doc-noun]');
+        if (said) said.textContent = noun;
+        const andNew = $('#invoice-form [data-save-new]');
+        if (andNew) andNew.title = `Save this ${noun} and start the next one`;
+    },
+
     showAll() {
         InvoicesPage._showAll = true;
         App.navigate(location.hash || '#/invoices');
@@ -351,7 +406,7 @@ const InvoicesPage = {
         const zeroTotal = lineless && !Number(inv.total) && !Number(inv.tax_amount);
         const held = Number(inv.retainage_held);
 
-        openModal(`${T('Invoice')} #${inv.invoice_number}`, `
+        openModal(`${InvoicesPage.viewNoun(inv)} #${inv.invoice_number}`, `
             ${InvoicesPage.logoOptionHtml(settings)}
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(inv.customer_name || '')}<br>
@@ -360,7 +415,7 @@ const InvoicesPage = {
                 ${inv.terms ? `<strong>Terms:</strong> ${escapeHtml(inv.terms)}<br>` : ''}
                 ${PaymentTerms.viewHtml(inv)}
                 <strong>Status:</strong> ${statusBadge(inv.status)}<br>
-                ${inv.po_number ? `<strong>PO#:</strong> ${escapeHtml(inv.po_number)}<br>` : ''}
+                ${inv.po_number ? `<strong>${Terms.isNonprofit() ? 'PO / Award #' : 'PO#'}:</strong> ${escapeHtml(inv.po_number)}<br>` : ''}
             </div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Description</th><th scope="col" class="amount">Qty</th><th scope="col" class="amount">Rate</th><th scope="col" class="amount">Amount</th></tr></thead>
@@ -387,12 +442,12 @@ const InvoicesPage = {
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="window.open('/api/invoices/${inv.id}/pdf','_blank')">Save PDF</button>
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="window.open('/api/invoices/${inv.id}/print-preview','_blank')">Print</button>
                 <button class="btn btn-secondary" onclick="InvoicesPage.duplicate(${inv.id})">Duplicate</button>
-                <button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${T('Invoice')}</button>
+                <button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${InvoicesPage.viewNoun(inv)}</button>
                 ${inv.no_online_payment ? '' : `<button class="btn btn-secondary" onclick="InvoicesPage.copyPaymentLink(${inv.id})">Copy Payment Link</button>`}
                 ${inv.checkout_provider && inv.status !== 'paid' && inv.status !== 'void' ? `<button class="btn btn-secondary" onclick="InvoicesPage.checkPaymentStatus(${inv.id}, '${inv.checkout_provider}')">Check Payment Status</button>` : ''}
                 ${inv.status === 'draft' ? `<button class="btn btn-primary" onclick="InvoicesPage.markSent(${inv.id})">Mark Sent</button>` : ''}
                 ${inv.status !== 'void' && parseFloat(inv.balance_due) > 0 ? `<button class="btn btn-secondary" onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)})">Write Off</button>` : ''}
-                ${inv.status !== 'void' ? `<button data-destructive class="btn btn-danger" onclick="InvoicesPage.void(${inv.id})">Void ${T('Invoice')}</button>` : ''}
+                ${inv.status !== 'void' ? `<button data-destructive class="btn btn-danger" onclick="InvoicesPage.void(${inv.id})">Void ${InvoicesPage.viewNoun(inv)}</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
         // the document's own address, so Back returns to the list and the Open group lists it (NEW-164)
@@ -770,6 +825,7 @@ const InvoicesPage = {
     // The date a new invoice starts on: Save & New sets it to the date just
     // used (#1316), and the form takes it once; otherwise today.
     _startDate: null,
+    // opts.jobId: a new invoice opened from a job's page starts on that job
     async showForm(id = null, prefillCustomerId = null, opts = {}) {
         const startDate = id ? null : InvoicesPage._startDate;
         InvoicesPage._startDate = null;
@@ -821,7 +877,7 @@ const InvoicesPage = {
         // construction: a line's cost code and type (#1055)
         if (InvoicesPage.costCells()) await SalesCost.load();
         // Nonprofit: a pledge prints as one; program fees and rentals stay invoices
-        const pledgeGroup = Terms.isNonprofit() ? `<div class="form-group"><label>Document</label><label style="font-weight:normal;"><input type="checkbox" name="is_pledge" ${(id ? inv.is_pledge : true) ? 'checked' : ''}> This is a pledge (prints as PLEDGE)</label></div>` : '';
+        const pledgeGroup = Terms.isNonprofit() ? `<div class="form-group"><label>Document</label><label style="font-weight:normal;"><input type="checkbox" name="is_pledge" ${InvoicesPage.pledgeStarts(id, inv, opts) ? 'checked' : ''} onchange="InvoicesPage.pledgeToggled(this.checked, ${id})"> This is a pledge (prints as PLEDGE)</label></div>` : '';
         // No online payment (#1295): no pay link, no Pay Online in its emails
         const onlineGroup = `<div class="form-group"><label>Online payment</label><label style="font-weight:normal;"><input type="checkbox" name="no_online_payment" title="Paid some other way: no pay link is made for it and its emails carry none. Payments are entered under Receive Payments." ${inv.no_online_payment ? 'checked' : ''}> No online payment (no pay link)</label></div>`;
         if (inv.lines.length === 0) inv.lines = [{ item_id: '', description: '', quantity: 1, rate: 0 }];
@@ -833,7 +889,9 @@ const InvoicesPage = {
         const custOpts = customers.map(c => `<option value="${c.id}" ${inv.customer_id==c.id?'selected':''}>${escapeHtml(customerLabel(c))}</option>`).join('');
 
         PendingFiles.reset();  // files attached before the first save (#881)
-        openModal(Terms.text(id ? 'Edit Invoice' : 'New Invoice'), `
+        // Nonprofit: the title and Save button name what the pledge box makes
+        const pledgeOn = Terms.isNonprofit() ? InvoicesPage.pledgeStarts(id, inv, opts) : false;
+        openModal(InvoicesPage.formTitle(id, pledgeOn), `
             <form id="invoice-form" aria-labelledby="modal-title" data-skip-to="#inv-lines" data-skip-text="Skip to the line items" onsubmit="InvoicesPage.save(event, ${id})">
                 ${InvoicesPage.logoOptionHtml(settings)}
                 <div class="form-grid">
@@ -861,7 +919,7 @@ const InvoicesPage = {
                     <div class="form-group"><label>Due Date</label>
                         <input name="due_date" type="date" value="${inv.due_date || ''}"
                             title="Auto-calculated from Date + Terms. Edit to override."></div>
-                    <div class="form-group"><label>PO #</label>
+                    <div class="form-group"><label>${Terms.isNonprofit() ? 'PO / Award #' : 'PO #'}</label>
                         <input name="po_number" value="${escapeHtml(inv.po_number || '')}"></div>
                     ${classGroup}${jobGroup}${TaxExempt.switchHtml(!!inv.tax_exempt, 'InvoicesPage.recalc()')}${pledgeGroup}${onlineGroup}
                     ${currencyFormGroupsHtml(inv.currency, inv.exchange_rate)}
@@ -896,16 +954,18 @@ const InvoicesPage = {
                 <div class="form-group" style="margin-top:12px;"><label>Notes</label>
                     <textarea name="notes">${escapeHtml(inv.notes || '')}</textarea></div>
                 ${id ? '' : PendingFiles.stripHtml()}
-                ${id ? '' : `<div class="hint" id="inv-create-note">Creating this ${T('invoice')} posts it to the books now; Draft means not yet marked sent. Items tracked in inventory come out of stock when it is created.</div>`}
+                ${id ? '' : `<div class="hint" id="inv-create-note">Creating this <span data-doc-noun>${InvoicesPage.noun(pledgeOn)}</span> posts it to the books now; Draft means not yet marked sent. Items tracked in inventory come out of stock when it is created.</div>`}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary" data-invoice-logo-action${id ? '' : ' aria-describedby="inv-create-note"'}>Save ${T('Invoice')}</button>
-                    ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(T('invoice'))}
+                    <button type="submit" class="btn btn-primary" data-invoice-logo-action${id ? '' : ' aria-describedby="inv-create-note"'}>Save ${InvoicesPage.saveNoun(pledgeOn)}</button>
+                    ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(InvoicesPage.noun(pledgeOn))}
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
         if (!id && inv.customer_id) InvoicesPage.customerSelected(inv.customer_id);
         // the Tax exempt switch follows a change of job (#864)
         TaxExempt.watchJob($('#invoice-form'), () => InvoicesPage.recalc());
+        // opened from a job's page: the switch starts at that job's
+        if (!id && inv.job_id && Terms.isNonprofit()) TaxExempt.followJob($('#invoice-form'), () => InvoicesPage.recalc());
         // the totals carry the document's currency; follow a change of it
         $('#invoice-form [name="currency"]')?.addEventListener('change', () => InvoicesPage.recalc());
         // the job costs waiting follow the customer, the job and the currency (#1206)
@@ -1365,7 +1425,7 @@ const InvoicesPage = {
                     notes: form.notes.value || null,
                     no_online_payment: form.no_online_payment ? form.no_online_payment.checked : false,
                 });
-                toastPosted(Terms.text('Invoice updated'));
+                toastPosted(InvoicesPage.savedToast(true, form));
                 App.refresh();
             } catch (err) { toast(err.message, 'error'); }
             return;
@@ -1412,7 +1472,10 @@ const InvoicesPage = {
         };
 
         // no lines, or lines that add up to $0.00: asked first (ZeroTotal)
-        const zero = ZeroTotal.ask(T('Invoice'), InvoicesPage.recalc().total);
+        // a nonprofit's question names the document by its pledge box
+        const zero = Terms.isNonprofit()
+            ? ZeroTotal.ask(InvoicesPage.docLabel({ is_pledge: InvoicesPage.formPledge(form) }), InvoicesPage.recalc().total, true)
+            : ZeroTotal.ask(T('Invoice'), InvoicesPage.recalc().total);
         if (!zero) return;
         if (!(await TxnWarn.ok(form, { editing: !!id }))) return;
         if (!(await ClassWarn.ok(form, { rows: '#inv-lines tr', cls: 'line-class' }))) return;
@@ -1422,7 +1485,7 @@ const InvoicesPage = {
         if (!before || total > before.total) {
             const customer = InvoicesPage._customers.find(c => c.id == data.customer_id);
             const owed = (total - (before ? before.paid : 0)) * (data.exchange_rate || 1);
-            if (!(await InvoicesPage.creditLimitOk(customer, owed, id))) return;
+            if (!(await InvoicesPage.creditLimitOk(customer, owed, id, InvoicesPage.noun(InvoicesPage.formPledge(form))))) return;
         }
 
         try {
@@ -1434,7 +1497,7 @@ const InvoicesPage = {
             }, { ...zero, ...(InvoicesPage._overLimitOk ? { allow_over_credit_limit: true } : {}) });
             if (!saved) return; // $0.00 and the user said no: the form stays open
             if (!id) PendingFiles.saved();
-            toastPosted(Terms.text(id ? 'Invoice updated' : 'Invoice created'));
+            toastPosted(InvoicesPage.savedToast(!!id, form));
             // a stock item sold past what is on hand (#642): posted, and said
             for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
             // the next invoice starts on this one's date (#1316)
@@ -1454,7 +1517,9 @@ const InvoicesPage = {
     // What they owe is their open invoices' balances in home dollars, the
     // invoice being edited left out (its new amount is `owed`). Returns true
     // to go ahead; a failure to look is not a reason to stop.
-    async creditLimitOk(customer, owed, editingId = null) {
+    // `noun` is the document's word in the question (the invoice form's
+    // follows its pledge box); left out, the dictionary's.
+    async creditLimitOk(customer, owed, editingId = null, noun = null) {
         // set when the user said "save anyway", so the save carries
         // allow_over_credit_limit and the server (which asks too, #256)
         // doesn't ask twice
@@ -1472,7 +1537,7 @@ const InvoicesPage = {
         const after = SalesLines.cents(open + (Number(owed) || 0));
         if (after <= limit) return true;
         InvoicesPage._overLimitOk = confirm(`${customer.name}'s credit limit is ${formatCurrency(limit)}. `
-            + `With this ${T('invoice')} they would owe ${formatCurrency(after)}. Save it anyway?`);
+            + `With this ${noun || T('invoice')} they would owe ${formatCurrency(after)}. Save it anyway?`);
         return InvoicesPage._overLimitOk;
     },
 

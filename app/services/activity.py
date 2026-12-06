@@ -74,6 +74,9 @@ class DocType:
     # this kind's own words for a field of its form, before the common ones
     # (a register entry's Check / ref # is the entry's reference)
     field_words: tuple[tuple[str, str], ...] = ()
+    # and a nonprofit's words for a field, over those: a grant's billing
+    # schedule holds its grant agreement, so its PO number is the award's
+    nonprofit_field_words: tuple[tuple[str, str], ...] = ()
     # and for a field of its lines (a split line's own Memo). A kind with
     # these is an entry whose form has one Payee and one Memo, kept in the
     # ledger's own shapes: it is read as its form holds it (`_entry_form`)
@@ -189,6 +192,11 @@ DOC_TYPES: dict[str, DocType] = {
         number_fields=("po_number",),
         line_ids=True,
         field_words=(("total_amount", "PO value"), ("po_date", "PO date")),
+        nonprofit_field_words=(
+            ("po_number", "Award number"),
+            ("total_amount", "Award amount"),
+            ("po_date", "Award date"),
+        ),
         line_word="Milestone",
         # the customer's PO, attached to the schedule
         attachment_types=("billing_schedule",),
@@ -2826,6 +2834,8 @@ def document_activity(
     dt, _record = _check_record(db, type_, doc_id)
     words = _Words(db)
     words.kind_words = dict(dt.field_words)
+    if words.terms.is_nonprofit:
+        words.kind_words.update(dt.nonprofit_field_words)
     words.kind_line_words = dict(dt.line_words)
     words.line_word = dt.line_word
     own = _own_rows(db, dt.table, doc_id)

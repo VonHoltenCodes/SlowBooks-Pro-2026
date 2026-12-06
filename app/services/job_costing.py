@@ -48,7 +48,12 @@ from app.models.purchase_orders import POStatus, PurchaseOrder, PurchaseOrderLin
 from app.models.time_entries import TimeEntry, TimeEntryStatus
 from app.models.transactions import Transaction, TransactionLine
 from app.services.accounting import create_journal_entry, void_line_memo
-from app.services.jobs_service import job_attribution, not_wip_entry
+from app.services.jobs_service import (
+    doc_label_for,
+    invoice_doc_labels,
+    job_attribution,
+    not_wip_entry,
+)
 from app.services.safe_errors import DataProblem
 
 TWO = Decimal("0.01")
@@ -1649,6 +1654,7 @@ def job_cost_tree(
             w = rev_weights.setdefault(b.cost_code_id, {})
             w[t] = w.get(t, Decimal("0")) + Decimal(str(b.revenue_amount or 0))
     pay_invoices, typed_pairs = _pay_app_invoice_types(db, lines)
+    labels = invoice_doc_labels(db, (txn for _ln, txn, _acct in lines))
 
     def parts_for(txn, code_id, k, amt):
         if (
@@ -1673,7 +1679,11 @@ def job_cost_tree(
     # which of the billable lines are billed to the customer (#1206)
     from app.services.job_cost_billing import journal_line_states
 
-    billed_states = journal_line_states(db, [(ln, txn) for ln, txn, _ in lines])
+    from app.services.terminology import terms_from_db
+
+    billed_states = journal_line_states(
+        db, [(ln, txn) for ln, txn, _ in lines], terms_from_db(db)
+    )
     for ln, txn, acct in lines:
         code_id, line_ct = void_dims.get(ln.id, (ln.cost_code_id, ln.cost_type))
         k = key_for(code_id, line_ct)
@@ -1707,6 +1717,7 @@ def job_cost_tree(
                     "date": txn.date.isoformat(),
                     "source_type": txn.source_type,
                     "source_id": txn.source_id,
+                    "doc_label": doc_label_for(txn, labels),
                     "reference": txn.reference or "",
                     "description": ln.description or txn.description or "",
                     "account_name": acct.name,

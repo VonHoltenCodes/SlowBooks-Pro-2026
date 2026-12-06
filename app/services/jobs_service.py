@@ -547,6 +547,35 @@ def job_profitability(
     return out
 
 
+def invoice_doc_labels(db: Session, txns, t: Optional[Terms] = None) -> dict:
+    """The name each invoice in `txns` goes by (Invoice, Pledge, Sales
+    Receipt, Donation Receipt), keyed by invoice id, from the rule its
+    printed page uses — so a job's cost rows call a nonprofit's program-fee
+    invoice an Invoice and only a flagged pledge a Pledge."""
+    from app.models.invoices import Invoice
+    from app.services.donor_documents import document_label
+
+    ids = {
+        txn.source_id
+        for txn in txns
+        if txn.source_type == "invoice" and txn.source_id is not None
+    }
+    if not ids:
+        return {}
+    t = t or terms_from_db(db)
+    return {
+        inv.id: document_label(inv, t)
+        for inv in db.query(Invoice).filter(Invoice.id.in_(ids)).all()
+    }
+
+
+def doc_label_for(txn, labels: dict) -> Optional[str]:
+    """A row's document name: an invoice row's own, None for any other."""
+    if txn.source_type != "invoice":
+        return None
+    return labels.get(txn.source_id)
+
+
 def job_transactions(
     db: Session,
     job_id: int,
@@ -566,6 +595,7 @@ def job_transactions(
     if end_date:
         q = q.filter(Transaction.date <= end_date)
     rows = q.order_by(Transaction.date, Transaction.id, TransactionLine.id).all()
+    labels = invoice_doc_labels(db, (txn for _line, txn, _acct in rows))
     out = []
     for line, txn, acct in rows:
         if acct.account_type == AccountType.INCOME:
@@ -580,6 +610,7 @@ def job_transactions(
                 "date": txn.date.isoformat(),
                 "source_type": txn.source_type,
                 "source_id": txn.source_id,
+                "doc_label": doc_label_for(txn, labels),
                 "reference": txn.reference,
                 "description": line.description or txn.description or "",
                 "account_id": acct.id,

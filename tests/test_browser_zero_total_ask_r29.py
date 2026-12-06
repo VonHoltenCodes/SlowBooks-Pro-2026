@@ -505,8 +505,9 @@ def test_every_line_form_asks_before_saving_nothing(browser, company):
     found = found.get("items") if isinstance(found, dict) else found
     assert not [c for c in found if c["name"] == "Zero Street Diner"]
 
-    # A nonprofit's invoice form is titled, and answers, as a pledge whether
-    # or not the box that prints PLEDGE is ticked: it asks about a pledge too.
+    # A nonprofit's invoice form is titled by the box that prints PLEDGE (an
+    # unticked one is an Invoice), and its zero-total question names the
+    # document the same way.
     edit_invoice = _forms_invoice_opener(company)
     assert (
         company.put("/api/settings", json={"company_type": "nonprofit"}).status_code
@@ -523,7 +524,7 @@ def test_every_line_form_asks_before_saving_nothing(browser, company):
             page.evaluate(
                 "() => document.getElementById('modal-title').textContent.trim()"
             )
-            == "Edit Pledge"
+            == "Edit Invoice"
         )
         assert not page.evaluate(
             "() => document.querySelector('#invoice-form [name=is_pledge]').checked"
@@ -533,7 +534,7 @@ def test_every_line_form_asks_before_saving_nothing(browser, company):
         page.evaluate(SUBMIT, "#invoice-form")
         settle(page, handled)
         page.wait_for_timeout(150)
-        assert asked == [QUESTION.format(noun="pledge")]
+        assert asked == [QUESTION.format(noun="invoice")]
         assert page.evaluate(MODAL_SHOWN)
     finally:
         page.close()

@@ -730,6 +730,29 @@ def _invoice_numbers(db: Session, links: list[InvoiceLineCost]) -> str:
     return "invoices " + ", ".join(numbers[:-1]) + f" and {numbers[-1]}"
 
 
+def _billed_on(db: Session, links: list[InvoiceLineCost], t=None) -> str:
+    """The job page's "billed on" words. A nonprofit's are each document's
+    printed name ("pledge 1042", "invoices 1041 and 1042", "invoice 1041
+    and pledge 1042"), since a grant's costs can be billed on either; every
+    other company's are the invoice numbers, as before."""
+    if t is None or not t.is_nonprofit:
+        return _invoice_numbers(db, links)
+    from app.services.donor_documents import document_label
+
+    ids = sorted({link.invoice_id for link in links})
+    named = [
+        (document_label(inv, t).lower(), inv.invoice_number)
+        for inv in db.query(Invoice).filter(Invoice.id.in_(ids)).order_by(Invoice.id)
+    ]
+    if len(named) == 1:
+        return f"{named[0][0]} {named[0][1]}"
+    if len({face for face, _n in named}) == 1:
+        numbers = [n for _face, n in named]
+        return f"{named[0][0]}s " + ", ".join(numbers[:-1]) + f" and {numbers[-1]}"
+    parts = [f"{face} {n}" for face, n in named]
+    return ", ".join(parts[:-1]) + f" and {parts[-1]}"
+
+
 def _bill_links(db: Session, bill: Bill) -> dict[int, list[InvoiceLineCost]]:
     ids = [ln.id for ln in bill.lines]
     out: dict[int, list[InvoiceLineCost]] = defaultdict(list)
@@ -931,13 +954,15 @@ def carry_bill_edit(db: Session, bill: Bill, plan: list[dict]) -> None:
 # ── readings for other pages ───────────────────────────────────────────────
 
 
-def journal_line_states(db: Session, lines) -> dict[int, dict]:
+def journal_line_states(db: Session, lines, t=None) -> dict[int, dict]:
     """For the job page: which ledger lines are billed, by the ledger
     line's id: {"state": "billed" | "part", "invoices": "invoice 1042"}.
     `lines` are (TransactionLine, Transaction) pairs. An expense's line is
     its own cost. A bill's ledger line is matched to its bill line when the
     bill's billable lines and its billable ledger lines pair off one to one
-    in order; otherwise it gets no reading."""
+    in order; otherwise it gets no reading. With the company's terms `t`,
+    a nonprofit's reading names each document by its printed name
+    (_billed_on)."""
     out: dict[int, dict] = {}
     expense_lines = {
         ln.id: ln
@@ -952,7 +977,7 @@ def journal_line_states(db: Session, lines) -> dict[int, dict]:
         ):
             by_cost[link.transaction_line_id].append(link)
     for line_id, links in by_cost.items():
-        out[line_id] = _state(db, _d(expense_lines[line_id].debit), links)
+        out[line_id] = _state(db, _d(expense_lines[line_id].debit), links, t)
 
     bill_ids = sorted(
         {
@@ -987,15 +1012,15 @@ def journal_line_states(db: Session, lines) -> dict[int, dict]:
         amounts = bill_line_costs(bill)
         for cost, journal_line in zip(costs, ledger):
             if links.get(cost.id):
-                out[journal_line.id] = _state(db, amounts[cost.id], links[cost.id])
+                out[journal_line.id] = _state(db, amounts[cost.id], links[cost.id], t)
     return out
 
 
-def _state(db: Session, amount: Decimal, links: list[InvoiceLineCost]) -> dict:
+def _state(db: Session, amount: Decimal, links: list[InvoiceLineCost], t=None) -> dict:
     billed = _q(sum((_d(link.amount) for link in links), ZERO))
     return {
         "state": "billed" if billed >= _q(amount) else "part",
-        "invoices": _invoice_numbers(db, links),
+        "invoices": _billed_on(db, links, t),
         "billed": billed,
     }
 
