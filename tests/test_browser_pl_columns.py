@@ -95,7 +95,7 @@ CLEAR = """() => { const m = document.getElementById('modal').getBoundingClientR
         raised: document.body.classList.contains('dialog-addressed') }; }"""
 
 
-@pytest.mark.parametrize("by", ["month", "quarter"])
+@pytest.mark.parametrize("by", ["month", "quarter", "week"])
 def test_switching_to_columns_leaves_the_sidebar_clear_of_the_wide_dialog(
     browser, company, books, by
 ):

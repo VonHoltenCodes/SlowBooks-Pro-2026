@@ -360,9 +360,12 @@ _COLUMN_KEYS = {
 
 
 def _span_name(lo: date, hi: date) -> str:
-    """A column's own dates: "Mar 1–14, 2026", "Mar 29–Apr 4, 2026"."""
+    """A column's own dates: "Mar 1–14, 2026", "Mar 29–Apr 4, 2026", and
+    across New Year each with its year: "Dec 28, 2025–Jan 3, 2026"."""
     if lo == hi:
         return f"{lo:%b} {lo.day}, {lo.year}"
+    if lo.year != hi.year:
+        return f"{lo:%b} {lo.day}, {lo.year}–{hi:%b} {hi.day}, {hi.year}"
     if (lo.year, lo.month) == (hi.year, hi.month):
         return f"{lo:%b} {lo.day}–{hi.day}, {hi.year}"
     return f"{lo:%b} {lo.day}–{hi:%b} {hi.day}, {hi.year}"

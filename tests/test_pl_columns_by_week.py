@@ -46,6 +46,18 @@ def test_a_week_across_two_months_and_a_one_day_week(client, books):
     assert [c["name"] for c in d["columns"]] == ["Mar 29–Apr 4, 2026", "Apr 5, 2026"]
 
 
+def test_a_week_across_new_year_names_both_years(client, books):
+    d = _get(
+        client,
+        "/api/reports/profit-loss?start_date=2025-12-28&end_date=2026-01-10"
+        "&columns=week",
+    )
+    assert [c["name"] for c in d["columns"]] == [
+        "Dec 28, 2025–Jan 3, 2026",
+        "Jan 4–10, 2026",
+    ]
+
+
 def test_too_many_weeks_is_refused(client, books):
     r = client.get(
         "/api/reports/profit-loss?start_date=2025-01-01&end_date=2026-12-31"
