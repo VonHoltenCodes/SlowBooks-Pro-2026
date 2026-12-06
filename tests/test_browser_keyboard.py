@@ -530,6 +530,26 @@ def _sidebar(page, handled, href):
     settle(page, handled)
 
 
+def _back_to(page, handled, href, button=False):
+    """Back (Alt+←, or the toolbar's button) to `href`, and its page drawn.
+    As with a sidebar link, the address changes first: the page left (a
+    register) stays on screen until the page gone back to has its data, and
+    the row it was left from takes the focus only once that page is drawn.
+    The quiet settle waits for could fall between the move's two asks (the
+    settings, then the page's data), with the register still showing and
+    nothing focused yet. The hashchange starts a move (App._navSeq);
+    awaiting it waits for its page."""
+    moves = page.evaluate("() => App._navSeq")
+    if button:
+        page.click("#back-btn")
+    else:
+        page.keyboard.press("Alt+ArrowLeft")
+    page.wait_for_function(AT, arg=href)
+    page.wait_for_function("(n) => App._navSeq > n", arg=moves)
+    page.evaluate(DRAWN)
+    settle(page, handled)
+
+
 # Settings with its form drawn and this visit's saved state taken: only
 # then is an edit an unsaved change, and only then has the page a text box
 # to edit. SettingsPage._markClean takes the saved state just after the
@@ -1815,12 +1835,7 @@ def test_back_from_a_register_or_a_drill_down_refocuses_the_charts_account(
             assert page.evaluate(ROW_KEY) != key  # left
 
         def back(key, words, button=False):
-            if button:
-                page.click("#back-btn")
-            else:
-                page.keyboard.press("Alt+ArrowLeft")
-            page.wait_for_function(AT, arg="#/accounts")
-            settle(page, handled)
+            _back_to(page, handled, "#/accounts", button)
             assert page.evaluate(ROW_KEY) == key
             assert page.evaluate(WORDS) == words
 
@@ -3247,9 +3262,7 @@ def test_back_after_a_mouse_click_keys_on_the_link_not_on_focus(
         page.wait_for_function("() => location.hash.startsWith('#/banking/')")
         settle(page, handled)
         assert page.evaluate("() => window.__focusAtClick") == other[0]
-        page.keyboard.press("Alt+ArrowLeft")
-        page.wait_for_function(AT, arg="#/accounts")
-        settle(page, handled)
+        _back_to(page, handled, "#/accounts")
         assert page.evaluate(ROW_KEY) == bank[0]
         assert page.evaluate(WORDS) == bank[2]
         # a drill-down's line, the same
