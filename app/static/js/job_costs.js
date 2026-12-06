@@ -140,7 +140,7 @@ const JobCostsPage = {
                 <div style="margin-top:8px;text-align:right;font-weight:700" id="jc-total">Total: $0.00</div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post ${T('Job')} Cost</button>
+                    <button type="submit" class="btn btn-primary">Save ${T('Job')} Cost</button>
                 </div>
             </form>`, { wide: true });
         JobCostsPage._lineCount = 1;
@@ -347,7 +347,7 @@ const JobCostsPage = {
             <span>Accrued ${formatCurrency(jc.accrued)} to ${escapeHtml(Terms.text('2010 Accrued Job Costs'))}.</span>
             <label for="jc-view-reverses-on">Reverses on</label>
             <input id="jc-view-reverses-on" name="reverses_on" type="date" value="${escapeHtml(jc.reverses_on || '')}">
-            <button type="submit" class="btn btn-sm btn-secondary">Save date</button>
+            <button type="submit" class="btn btn-sm btn-secondary">Save Date</button>
             ${jc.reverses_on ? '' : '<span style="color:var(--text-muted)">No date: the accrual stays open.</span>'}
         </form>`;
     },

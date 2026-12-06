@@ -146,7 +146,7 @@ const BenefitsPage = {
                 ${rateBlock}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Save' : 'Add Code'}</button>
+                    <button type="submit" class="btn btn-primary">Save Benefit Code</button>
                 </div>
             </form>`);
     },
@@ -239,7 +239,7 @@ const BenefitsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button>
-                    <button type="submit" class="btn btn-primary">Add Rate</button>
+                    <button type="submit" class="btn btn-primary">Save Rate</button>
                 </div>
             </form>`);
     },
@@ -302,7 +302,7 @@ const BenefitsPage = {
                 </table></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save</button>
+                    <button type="submit" class="btn btn-primary">Save Group</button>
                 </div>
             </form>`);
     },
@@ -437,7 +437,7 @@ const BenefitsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Save' : 'Enroll'}</button>
+                    <button type="submit" class="btn btn-primary">Save Enrollment</button>
                 </div>
             </form>`);
     },

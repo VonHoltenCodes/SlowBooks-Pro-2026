@@ -492,6 +492,30 @@ class ComboBox {
             if (open) { e.preventDefault(); this._move(e.key === 'PageDown' ? 10 : -10); }
             return;
         case 'Enter':
+            // Ctrl+Enter (⌘Return on a Mac), the save key (utils.js
+            // SaveKeys, #1316), saves from a picker as from any field. A
+            // closed box leaves the key to the form. An open list takes its
+            // highlighted name first, and the form saves once that name's
+            // own work is done (SaveKeys.saveWhenSettled: an invoice's
+            // terms and due date, a payment's open invoices). Words
+            // typed that match no name (the list says "No match", or offers
+            // only "+ New Vendor") save nothing: the box stays open with
+            // them, so the form is never sent with the old choice under
+            // text that names something else. Quick Entry's own Ctrl+Enter
+            // is left as it was.
+            if (this._saveKey(e)) {
+                if (!open && !this.editing) return;
+                const it = open && this.active >= 0 ? this.shown[this.active] : null;
+                if (it && !it.action) {
+                    e.preventDefault();
+                    const form = SaveKeys.formOf(this.box);
+                    this._accept(it);
+                    if (!e.repeat) SaveKeys.saveWhenSettled(form);
+                    return;
+                }
+                e.preventDefault();
+                return;
+            }
             // With "Enter key moves between fields" on, a closed box with
             // nothing half-typed (a name chosen, or empty) leaves Enter to the
             // form, which moves on (utils.js _ownsEnter); an open list keeps
@@ -519,6 +543,13 @@ class ComboBox {
             return;
         default:
         }
+    }
+
+    // Whether `e` is the save key in a box whose form these keys save
+    // (not Quick Entry's, nor sign-in's, which keep their own).
+    _saveKey(e) {
+        if (typeof SaveKeys === 'undefined' || !SaveKeys.isSaveKey(e)) return false;
+        return !!SaveKeys.formOf(this.box);
     }
 
     // Leaving the box: a name typed in full is taken, a box emptied goes

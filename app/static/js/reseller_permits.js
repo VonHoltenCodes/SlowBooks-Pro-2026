@@ -169,7 +169,7 @@ const ResellerPermitsPage = {
                 </label>
                 <div class="form-actions" style="margin-top:12px">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save</button>
+                    <button type="submit" class="btn btn-primary">Save Reseller Permit</button>
                 </div>
             </form>`);
 

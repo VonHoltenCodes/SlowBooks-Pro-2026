@@ -141,7 +141,7 @@ const CreditMemosPage = {
                     <textarea name="notes"></textarea></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Create Credit Memo</button>
+                    <button type="submit" class="btn btn-primary">Save Credit Memo</button>
                 </div>
             </form>`);
         typeof LineOrder !== 'undefined' && LineOrder.attach('#cm-lines', { add: () => CreditMemosPage.addLine(), changed: () => CreditMemosPage.recalc() });

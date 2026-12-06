@@ -476,7 +476,8 @@ const VendorsPage = {
                 </div>` : ''}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'} Vendor</button>
+                    <button type="submit" class="btn btn-primary">Save Vendor</button>
+                    ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('vendor')}
                 </div>
             </form>`);
     },
@@ -520,6 +521,9 @@ const VendorsPage = {
 
     async save(e, id, force) {
         e.preventDefault();
+        // Save & New (#1316): a new vendor only; kept across the duplicate
+        // question (_forceCreate sends the form again)
+        const andNew = !id && typeof SaveAndNew !== 'undefined' && (SaveAndNew.asked(e) || e.andNew === true);
         const data = Object.fromEntries(new FormData(e.target).entries());
         data.default_expense_account_id = data.default_expense_account_id ? parseInt(data.default_expense_account_id) : null;
         // the bank-feed rule (#493): a box left unticked turns it off
@@ -539,13 +543,15 @@ const VendorsPage = {
                 await API.post('/vendors', data, force ? { query: { force: true } } : undefined);
                 toast('Vendor created');
             }
-            App.refresh();
+            if (andNew) await SaveAndNew.next(() => VendorsPage.showForm());
+            else App.refresh();
         } catch (err) {
             // Phase 11: backend returns 409 with {duplicates:[...]} when a
             // similarly-named active vendor already exists. Show the matches
             // and let the user confirm-and-create-anyway.
             if (err.status === 409 && err.detail && err.detail.duplicates) {
                 VendorsPage._confirmDuplicate(e.target, id, data, err.detail.duplicates);
+                VendorsPage._pendingNew = andNew;
                 return;
             }
             toast(err.message, 'error');
@@ -591,10 +597,11 @@ const VendorsPage = {
         const formEl = VendorsPage._pendingForm;
         if (!formEl) { closeModal(); return; }
         // Synthesize a submit-like event and replay save() with force=true
-        const fakeEvt = { preventDefault: () => {}, target: formEl };
+        const fakeEvt = { preventDefault: () => {}, target: formEl, andNew: VendorsPage._pendingNew === true };
         closeModal();
         await VendorsPage.save(fakeEvt, id, true);
         VendorsPage._pendingForm = null;
+        VendorsPage._pendingNew = false;
     },
 };
 

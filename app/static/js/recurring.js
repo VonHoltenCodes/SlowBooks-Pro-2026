@@ -131,7 +131,7 @@ const RecurringPage = {
                     <textarea name="notes">${escapeHtml(rec.notes || '')}</textarea></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'}</button>
+                    <button type="submit" class="btn btn-primary">Save ${T('Recurring Invoices').replace(/s$/, '')}</button>
                 </div>
             </form>`);
         typeof LineOrder !== 'undefined' && LineOrder.attach('#rec-lines', { add: () => RecurringPage.addLine(), changed: () => RecurringPage.recalc() });

@@ -207,7 +207,7 @@ const BillingSchedulePage = {
             <p style="color:var(--text-muted); font-size:11px; margin:4px 0 0 0;">${escapeHtml(BillingSchedulePage.say('A milestone with an event is ready to invoice when you mark it complete. One with only a date is ready when the date arrives. Amounts are before tax: tick Taxable and the milestone\'s invoice adds sales tax on top.'))}</p>
             <div class="form-actions" style="justify-content:flex-start;gap:8px">
                 <button type="button" class="btn btn-sm btn-secondary" onclick="BillingSchedulePage.addRow()">+ Add milestone</button>
-                <button type="submit" class="btn btn-primary">${s.id ? 'Save schedule' : 'Create schedule'}</button>
+                <button type="submit" class="btn btn-primary">Save Billing Schedule</button>
                 <button type="button" class="btn btn-secondary" onclick="BillingSchedulePage.refresh()">Cancel</button>
             </div>
         </form>`;

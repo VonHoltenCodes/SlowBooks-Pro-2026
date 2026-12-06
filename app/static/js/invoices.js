@@ -767,7 +767,12 @@ const InvoicesPage = {
         if (isSaved && current !== '') notes.value = '';
     },
 
+    // The date a new invoice starts on: Save & New sets it to the date just
+    // used (#1316), and the form takes it once; otherwise today.
+    _startDate: null,
     async showForm(id = null, prefillCustomerId = null, opts = {}) {
+        const startDate = id ? null : InvoicesPage._startDate;
+        InvoicesPage._startDate = null;
         const [customers, items, settings, messages] = await Promise.all([
             API.get('/customers?active_only=true&tree=1'),
             API.get('/items?active_only=true'),
@@ -781,7 +786,7 @@ const InvoicesPage = {
 
         let inv = {
             customer_id: prefillCustomerId || '',
-            date: todayISO(),
+            date: startDate || todayISO(),
             terms: settings.default_terms || 'Net 30',
             po_number: '',
             tax_rate: (parseFloat(settings.default_tax_rate || '0') || 0) / 100,
@@ -894,7 +899,8 @@ const InvoicesPage = {
                 ${id ? '' : `<div class="hint" id="inv-create-note">Creating this ${T('invoice')} posts it to the books now; Draft means not yet marked sent. Items tracked in inventory come out of stock when it is created.</div>`}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary" data-invoice-logo-action${id ? '' : ' aria-describedby="inv-create-note"'}>${id ? 'Update' : 'Create'} ${T('Invoice')}</button>
+                    <button type="submit" class="btn btn-primary" data-invoice-logo-action${id ? '' : ' aria-describedby="inv-create-note"'}>Save ${T('Invoice')}</button>
+                    ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(T('invoice'))}
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
         if (!id && inv.customer_id) InvoicesPage.customerSelected(inv.customer_id);
@@ -1349,6 +1355,8 @@ const InvoicesPage = {
     async save(e, id) {
         e.preventDefault();
         const form = e.target;
+        // Save & New (#1316): a new invoice only
+        const andNew = !id && typeof SaveAndNew !== 'undefined' && SaveAndNew.asked(e);
         if (id && InvoicesPage._payAppInvoice) {
             try {
                 // Notes and No online payment only: nothing reposts, so no
@@ -1429,7 +1437,14 @@ const InvoicesPage = {
             toastPosted(Terms.text(id ? 'Invoice updated' : 'Invoice created'));
             // a stock item sold past what is on hand (#642): posted, and said
             for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
-            App.refresh();
+            // the next invoice starts on this one's date (#1316)
+            if (andNew) {
+                await SaveAndNew.next(() => {
+                    InvoicesPage._startDate = data.date || null;
+                    return InvoicesPage.showForm();
+                });
+            }
+            else App.refresh();
         } catch (err) { toast(err.message, 'error'); }
     },
 

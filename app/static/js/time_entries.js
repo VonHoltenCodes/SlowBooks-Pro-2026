@@ -116,7 +116,7 @@ const TimeEntriesPage = {
                     <textarea name="description" rows="3" style="width:100%;box-sizing:border-box;"></textarea></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Log Time</button>
+                    <button type="submit" class="btn btn-primary">Save Time Entry</button>
                 </div>
             </form>`);
     },

@@ -119,7 +119,7 @@ const ContactsPanel = {
                 <div class="form-actions">
                     <!-- back to the page: a read-only sign-in, shown the form locked, keeps it -->
                     <button type="button" class="btn btn-secondary" data-readonly-ok onclick="ContactsPanel._back('${kind}', ${ownerId})">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${contactId ? 'Update' : 'Add'} Contact</button>
+                    <button type="submit" class="btn btn-primary">Save Contact</button>
                 </div>
             </form>`);
     },

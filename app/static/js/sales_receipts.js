@@ -235,7 +235,7 @@ const SalesReceiptsPage = {
                 ${PendingFiles.stripHtml()}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="ScanHelper.discard(); closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Record ${T('Sales Receipt')}</button>
+                    <button type="submit" class="btn btn-primary">Save ${T('Sales Receipt')}</button>
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
         typeof LineOrder !== 'undefined' && LineOrder.attach('#sr-lines', { add: () => SalesReceiptsPage.addLine(), changed: () => SalesReceiptsPage.recalc() });

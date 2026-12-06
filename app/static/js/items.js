@@ -264,7 +264,8 @@ const ItemsPage = {
 
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'} Item</button>
+                    <button type="submit" class="btn btn-primary">Save Item</button>
+                    ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('item')}
                 </div>
             </form>`);
 
@@ -294,6 +295,8 @@ const ItemsPage = {
     async save(e, id) {
         e.preventDefault();
         const form = e.target;
+        // Save & New (#1316): a new item only
+        const andNew = !id && typeof SaveAndNew !== 'undefined' && SaveAndNew.asked(e);
         const trackInv = form.track_inventory ? form.track_inventory.checked : false;
         const data = {
             name: form.name.value,
@@ -351,7 +354,8 @@ const ItemsPage = {
             } else {
                 toast(id ? 'Item updated' : 'Item created');
             }
-            App.refresh();
+            if (andNew) await SaveAndNew.next(() => ItemsPage.showForm());
+            else App.refresh();
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -505,7 +509,7 @@ const ItemsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Adjustment</button>
+                    <button type="submit" class="btn btn-primary">Save Adjustment</button>
                 </div>
             </form>`);
 
@@ -635,7 +639,7 @@ const ItemsPage = {
                 <div id="adjust-many-problems" role="alert" style="font-size:12px; color:var(--text-danger);"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Adjustment</button>
+                    <button type="submit" class="btn btn-primary">Save Adjustment</button>
                 </div>
             </form>`);
     },

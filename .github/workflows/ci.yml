@@ -699,7 +699,9 @@ jobs:
           # 487 with Bill job costs (#1206): test_bill_job_costs_browser_1206.py,
           # one module without playwright, and the Unbilled Job Costs report's
           # real-PDF test in test_bill_job_costs_1206.py (no WeasyPrint stack).
-          MAX_SKIPS: "487"
+          # 488 with the save buttons (#1316): test_browser_save_buttons_1316.py,
+          # one module without playwright.
+          MAX_SKIPS: "488"
         run: |
           total=0
           for f in shards/*/skips.txt; do

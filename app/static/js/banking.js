@@ -373,11 +373,11 @@ const BankingPage = {
                 <input id="mercury-webhook-url" readonly value="${escapeHtml(url)}" aria-describedby="mercury-webhook-url-help"></div>
             <div class="form-group"><label for="mercury-webhook-registration">Mercury registration JSON</label>
                 <textarea id="mercury-webhook-registration" rows="7" readonly>${escapeHtml(registration)}</textarea></div>
-            <form onsubmit="BankingPage.saveMercuryWebhook(event)" data-admin>
+            <form onsubmit="BankingPage.saveMercuryWebhook(event)" data-admin data-enter-submits>
                 <div class="form-group"><label for="mercury-webhook-secret">Webhook signing secret</label>
                     <input type="password" id="mercury-webhook-secret" required autocomplete="off" maxlength="4096"
                         placeholder="${webhook.configured ? 'Secret saved — enter a new one to replace it' : 'Paste the signing secret returned by Mercury'}"></div>
-                <div class="form-actions"><button type="submit" class="btn btn-primary">Save webhook secret</button>
+                <div class="form-actions"><button type="submit" class="btn btn-primary">Save Webhook Secret</button>
                     ${webhook.configured ? '<button type="button" class="btn btn-secondary" onclick="BankingPage.disableMercuryWebhook(this)">Disable webhooks</button>' : ''}</div>
             </form></details>`;
     },
@@ -888,7 +888,7 @@ const BankingPage = {
     // here; the mappings, Reverse signs choices and sync dates stay.
     showSimpleFINUpdateToken() {
         openModal('Update SimpleFIN token', `
-            <form onsubmit="BankingPage.updateSimpleFINToken(event)">
+            <form onsubmit="BankingPage.updateSimpleFINToken(event)" data-enter-submits>
                 <div class="form-group"><label for="simplefin-new-token">New setup token ${hint(`Paste a new setup token from your SimpleFIN provider. Every mapping and Reverse signs choice
                     is kept; a mapped account the new connection does not report is shown as
                     <em>Gone from SimpleFIN</em>, to move to its new account or set to not imported.`, 'New setup token')}</label>
@@ -896,7 +896,7 @@ const BankingPage = {
                            placeholder="Paste the one-time setup token"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Update token</button>
+                    <button type="submit" class="btn btn-primary">Save Token</button>
                 </div>
             </form>`);
     },
@@ -985,7 +985,7 @@ const BankingPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Create</button>
+                    <button type="submit" class="btn btn-primary">Save Bank Account</button>
                 </div>
             </form>`);
         const sel = document.querySelector('select[name=account_id]');
@@ -3114,7 +3114,7 @@ const BankingPage = {
                 ${entry ? '' : PendingFiles.stripHtml()}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Entry</button>
+                    <button type="submit" class="btn btn-primary">Save Entry</button>
                 </div>
             </form>
             ${entry ? BankingPage._attachmentsHtml(entry.id) + (typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('bank_entry', entry.id)) : ''}`, { onClose: () => PendingFiles.discard() });
@@ -3241,8 +3241,6 @@ const BankingPage = {
             const grid = form.querySelector('.form-grid');
             if (grid) grid.appendChild(box);
         }
-        const submit = form.querySelector('button[type="submit"]');
-        if (submit) submit.textContent = 'Save';
         if (entry.splits && entry.splits.length) {
             if (!BankingPage._splitsOpen()) BankingPage.toggleSplits();
             const body = document.getElementById('entry-split-rows');
@@ -3803,7 +3801,7 @@ const BankingPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Transfer</button>
+                    <button type="submit" class="btn btn-primary">Save Transfer</button>
                 </div>
             </form>`);
     },
@@ -4133,7 +4131,7 @@ const BankingPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save</button>
+                    <button type="submit" class="btn btn-primary">Save Statement</button>
                 </div>
             </form>`);
     },
