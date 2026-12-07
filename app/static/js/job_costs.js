@@ -59,7 +59,19 @@ const JobCostsPage = {
     // Costs (never Accounts Payable, which the server refuses) and reverses
     // itself on its Reverses on date: the first day of the next month unless
     // the person picks another or clears it.
+    // 2010 is the accrual account only when the server takes it as one: the
+    // accounts API flags it is_control under the name the software makes it
+    // under (Accrued Job Costs on any company, Accrued Grant Costs on a
+    // nonprofit). A 2010 of the chart's own under any other name posts as a
+    // plain credit with no reversal, so the form promises none for it.
     _accruedAccount() {
+        const acct = JobCostsPage._account2010();
+        return acct && acct.is_control ? acct : null;
+    },
+
+    // Any 2010 liability in the chart, whatever its name: while there is
+    // one, the form does not offer to make 2010.
+    _account2010() {
         return (JobCostsPage._accounts || []).find(a => String(a.account_number) === '2010'
             && String(a.account_type || '').toLowerCase() === 'liability') || null;
     },
@@ -82,7 +94,7 @@ const JobCostsPage = {
     // (the server makes it on the first accrual).
     offsetOptions() {
         const opts = JobCostsPage._opt(JobCostsPage._accounts, 'id', a => accountWords(a, null, ' '), null, 'default');
-        return JobCostsPage._accruedAccount() ? opts
+        return JobCostsPage._account2010() ? opts
             : opts + `<option value="accrue">${escapeHtml(Terms.text('2010 Accrued Job Costs'))} (bill not in yet)</option>`;
     },
 
