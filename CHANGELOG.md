@@ -49,6 +49,8 @@ Release candidate 1 (`v2.33.0-rc.1`) is a pre-release for trying the next versio
 
 **A report window scrolls to its last row.** Profit & Loss by month or by quarter, P&L by Class and P&L by Job show a grid in the report window, under the report's filters. On a short screen (a laptop, a tablet, a phone) the filters and the grid are taller than the window, so the window scrolls as well as the grid. A mouse wheel or a swipe over the grid scrolled the grid to its end and stopped there: the window never moved, and Net Income, the last row, stayed below its bottom edge. In a report window the grid now hands the scroll on to the window at its last row, so the same wheel or swipe brings Net Income into view. Sideways the grid keeps its scroll, as before.
 
+**The window stays put when you post on a long register (#1293).** On a bank register long enough to scroll, posting an entry from the row at the bottom could move the whole window up, leaving the status bar in the middle of the screen and a blank space under it; the sidebar, the page and the status bar now stay where they belong.
+
 **Reclassify Transactions keeps its preview.** In Reports → Reclassify Transactions the plan that **Preview the move** draws now stays on screen with its **Move** button, instead of vanishing a moment later when the list drew itself again, since a preview (like an invoice email or email template preview, or an AI Insights request) changes nothing in the books and no longer makes an open report run again.
 
 ### v2.32.1 — A backup opens on another computer, a restore signs everyone out, and API tokens say which company they belong to
