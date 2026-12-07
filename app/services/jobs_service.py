@@ -547,6 +547,10 @@ def job_profitability(
     return out
 
 
+# The postings that belong to one invoice and carry its id as source_id.
+_INVOICE_ROWS = ("invoice", "invoice_void", "invoice_edit")
+
+
 def invoice_doc_labels(db: Session, txns, t: Optional[Terms] = None) -> dict:
     """The name each invoice in `txns` goes by (Invoice, Pledge, Sales
     Receipt, Donation Receipt), keyed by invoice id, from the rule its
@@ -558,7 +562,7 @@ def invoice_doc_labels(db: Session, txns, t: Optional[Terms] = None) -> dict:
     ids = {
         txn.source_id
         for txn in txns
-        if txn.source_type == "invoice" and txn.source_id is not None
+        if txn.source_type in _INVOICE_ROWS and txn.source_id is not None
     }
     if not ids:
         return {}
@@ -570,8 +574,9 @@ def invoice_doc_labels(db: Session, txns, t: Optional[Terms] = None) -> dict:
 
 
 def doc_label_for(txn, labels: dict) -> Optional[str]:
-    """A row's document name: an invoice row's own, None for any other."""
-    if txn.source_type != "invoice":
+    """A row's document name: an invoice row's own (its void's and its
+    edit's too, which carry the invoice's id), None for any other."""
+    if txn.source_type not in _INVOICE_ROWS:
         return None
     return labels.get(txn.source_id)
 

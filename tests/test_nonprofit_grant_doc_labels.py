@@ -2,7 +2,9 @@
 document name (doc_label), from the rule its printed page uses: on a
 nonprofit a program-fee invoice is an Invoice, a flagged pledge a Pledge
 and a sales receipt a Donation Receipt; a business's rows say Invoice and
-Sales Receipt. Rows that are not invoices carry none."""
+Sales Receipt. An invoice's void carries the invoice's name too, so a
+voided program-fee invoice is not called a pledge. Rows that are not
+invoices carry none."""
 
 
 def _nonprofit(client):
@@ -99,7 +101,7 @@ def test_rows_that_are_not_invoices_carry_no_label():
     from app.services.jobs_service import doc_label_for, invoice_doc_labels
 
     labels = {5: "Pledge"}
-    for source in ("bill", "job_cost", "invoice_void", "sales_receipt", None):
+    for source in ("bill", "job_cost", "credit_memo_void", "sales_receipt", None):
         assert (
             doc_label_for(SimpleNamespace(source_type=source, source_id=5), labels)
             is None
@@ -108,8 +110,39 @@ def test_rows_that_are_not_invoices_carry_no_label():
         doc_label_for(SimpleNamespace(source_type="invoice", source_id=5), labels)
         == "Pledge"
     )
+    # an invoice's void and edit carry its id, so they take its name
+    for source in ("invoice_void", "invoice_edit"):
+        assert (
+            doc_label_for(SimpleNamespace(source_type=source, source_id=5), labels)
+            == "Pledge"
+        )
     # no invoice among the rows: nothing is looked up
     assert (
         invoice_doc_labels(None, [SimpleNamespace(source_type="bill", source_id=1)])
         == {}
     )
+
+
+def test_a_voided_program_fee_invoice_keeps_its_name(
+    client, seed_accounts, seed_customer
+):
+    _nonprofit(client)
+    job_id, made = _documents(client, seed_customer.id, nonprofit=True)
+    for kind in ("invoice", "pledge"):
+        r = client.post(f"/api/invoices/{made[kind]}/void")
+        assert r.status_code == 200, r.text
+    want = {made["invoice"]: "Invoice", made["pledge"]: "Pledge"}
+    rows = client.get(f"/api/jobs/{job_id}/transactions").json()
+    voids = {
+        r["source_id"]: r["doc_label"]
+        for r in rows
+        if r["source_type"] == "invoice_void"
+    }
+    assert voids == want
+    tree = list(_tree_lines(client.get(f"/api/jobs/{job_id}/cost-tree").json()))
+    voids = {
+        r["source_id"]: r["doc_label"]
+        for r in tree
+        if r["source_type"] == "invoice_void"
+    }
+    assert voids == want
