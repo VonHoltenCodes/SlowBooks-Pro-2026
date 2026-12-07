@@ -138,12 +138,15 @@ def _je_editable(txn, voided: bool, role: str = None) -> bool:
     return (txn.source_type or "") in _EDITABLE_SOURCES and not voided
 
 
-def _reconciled_sentence(recon) -> str:
+def _reconciled_sentence(db: Session, recon) -> str:
     """What the edit form says as it opens a journal entry a completed
     reconciliation holds (#388): the reconciled line's amount, account and
     the date are locked; only the lines the statement does not hold, and
-    the memo, reference, class and job, can be corrected."""
-    return (
+    the memo, reference, class and job, can be corrected. In the company's
+    words ("fund, grant" on a nonprofit)."""
+    from app.services.terminology import terms_from_db
+
+    return terms_from_db(db).text(
         f"This entry was reconciled on the {date_text(recon.statement_date)} "
         "statement, so its amount and date stay as they are, and the "
         "reconciled line keeps its account (a reconciled entry cannot be "
@@ -483,7 +486,7 @@ def get_journal_entry(
         voidable=_voidable(txn, voided),
         editable=_je_editable(txn, voided, _role(request)),
         reconciled_on=recon.statement_date if recon else None,
-        reconciled_note=_reconciled_sentence(recon) if recon else None,
+        reconciled_note=_reconciled_sentence(db, recon) if recon else None,
         register_account_id=register.id if register is not None else None,
         register_account_name=register.name if register is not None else "",
         replaces_id=txn.replaces_id,

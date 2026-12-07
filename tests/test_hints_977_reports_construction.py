@@ -253,7 +253,7 @@ MOVED = [
         "Pick equipment to charge its hourly rate; pick an employee for internal"
         " labor (enter the hours and loaded rate). Leave the accounts blank to use"
         " the cost code's / cost type's defaults. The bill not in yet? Pick"
-        " ${Terms.text('2010 Accrued Job Costs')} as the offset, never Accounts"
+        " ${escapeHtml(JobCostsPage._accruedWords())} as the offset, never Accounts"
         " Payable.",
         "'Cost lines'",
     ),

@@ -284,6 +284,46 @@ for (const [mode, word, Word, person] of [
         }
     });
 
+    test(`${mode}: every Past customers column heading reads ${word}`, () => {
+        const src = read('reports.js');
+        const ctx = context(mode);
+        const head = src.match(/<thead><tr><th scope="col">\$\{T\('Customer'\)\}<\/th><th scope="col">Company<\/th>[^\n]*?Lifetime sales[^\n]*?<\/thead>/)[0];
+        const html = vm.runInContext('`' + head + '`', ctx);
+        const cols = [...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map(m => m[1]);
+        const P = person[0].toUpperCase() + person.slice(1);
+        assert.deepEqual(cols, [P, 'Company', 'Phone', 'Service address', `First ${word}`, `Last ${word}`,
+            `${Word}s`, 'Lifetime sales', `Last ${word}`]);
+    });
+
+    test(`${mode}: the pay run's labor burden link names the ${word} cost entry in sentence case`, () => {
+        const src = read('payroll.js');
+        const ctx = context(mode);
+        const link = src.match(/<a href="#\/job-costs">([^\n]*?)<\/a>/)[1];
+        ctx.run = { burden_job_cost_id: 12 };
+        assert.equal(vm.runInContext('`' + link + '`', ctx), `${Word} cost entry #12`);
+    });
+
+    test(`${mode}: ${Word} Cost Entries name 2010 as the chart does`, () => {
+        const utils = read('utils.js');
+        const ctx = context(mode);
+        ctx.accountNumbersOn = () => true;
+        const at = utils.indexOf('function accountWords(');
+        vm.runInContext(utils.slice(at, utils.indexOf('\n}\n', at) + 3), ctx);
+        const page = load(ctx, 'job_costs.js', 'JobCostsPage');
+        const fallback = mode === 'nonprofit' ? '2010 Accrued Grant Costs' : '2010 Accrued Job Costs';
+        // no 2010 in the chart: the name the first accrual makes
+        page._accounts = [];
+        assert.equal(page._accruedWords(), fallback);
+        assert.match(page.offsetOptions(), new RegExp(`<option value="accrue">${fallback} \\(bill not in yet\\)</option>`));
+        // the chart's own 2010 on a nonprofit; a business reads what it always has
+        page._accounts = [{ id: 9, account_number: '2010', account_type: 'liability', name: 'Accrued Job Costs' }];
+        assert.equal(page._accruedWords(), '2010 Accrued Job Costs');
+        const jc = { id: 4, accrued: '300', reversed_on: '2026-11-01' };
+        assert.match(page.accrualHtml(jc), /Accrued \$300\.00 to 2010 Accrued Job Costs; reversed on 2026-11-01\./);
+        page._accounts = [{ id: 9, account_number: '2010', account_type: 'liability', name: 'Accrued Program Costs' }];
+        assert.equal(page._accruedWords(), mode === 'nonprofit' ? '2010 Accrued Program Costs' : '2010 Accrued Job Costs');
+    });
+
     test(`${mode}: the Banking bulk bar's refusal names the ${word}`, async () => {
         const ctx = context(mode);
         const page = load(ctx, 'banking.js', 'BankingPage');
@@ -310,7 +350,6 @@ for (const [mode, word, Word, person] of [
         ['employees.js', 'Loaded hourly cost used when time posts to a job', `Loaded hourly cost used when time posts to a ${word}`],
         ['employees.js', 'Job cost rate', `${Word} cost rate`],
         ['estimates.js', 'Estimate accepted; job budget locked', `Estimate accepted; ${word} budget locked`],
-        ['payroll.js', 'Job cost entry', mode === 'nonprofit' ? 'Grant Cost Entry' : 'Job cost entry'],
         ['job_costs.js', 'No active jobs', `No active ${word}s`],
         ['reports.js', 'bills, paid, retainage and open A/P are job-to-date.', `bills, paid, retainage and open A/P are ${word}-to-date.`],
         ['reports.js', 'Click a job to drill down.', `Click a ${word} to drill down.`],

@@ -2481,7 +2481,7 @@ const ReportsPage = {
                     <button class="btn btn-sm btn-secondary" onclick="window.open('/api/customers/past/labels.pdf${qs ? '?' + qs : ''}','_blank')">Labels PDF</button>
                 </div>
                 <div class="table-container"><table>
-                    <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">Company</th><th scope="col">Phone</th><th scope="col">Service address</th><th scope="col">${Terms.text('First job')}</th><th scope="col">${Terms.text('Last job')}</th><th scope="col" class="amount">${T('Jobs')}</th><th scope="col" class="amount">Lifetime sales</th><th scope="col">Last job</th></tr></thead>
+                    <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">Company</th><th scope="col">Phone</th><th scope="col">Service address</th><th scope="col">${Terms.text('First job')}</th><th scope="col">${Terms.text('Last job')}</th><th scope="col" class="amount">${T('Jobs')}</th><th scope="col" class="amount">Lifetime sales</th><th scope="col">${Terms.text('Last job')}</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table></div>`;
             ReportsPage._refocusRow(content);

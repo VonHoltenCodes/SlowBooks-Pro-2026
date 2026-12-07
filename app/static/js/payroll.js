@@ -318,7 +318,7 @@ const PayrollPage = {
                 <div class="total-row"><span class="label">Employer Taxes</span><span class="value">${formatCurrency(run.total_employer_taxes)}</span></div>
                 <div class="total-row"><span class="label">Employer Benefits</span><span class="value">${formatCurrency(run.total_employer_benefits || 0)}</span></div>
                 <div class="total-row grand-total"><span class="label">Total Net</span><span class="value">${formatCurrency(run.total_net)}</span></div>
-                ${run.burden_job_cost_id ? `<div class="total-row"><span class="label">Labor burden distributed</span><span class="value"><a href="#/job-costs">${Terms.text('Job cost entry')} #${run.burden_job_cost_id}</a></span></div>` : ''}
+                ${run.burden_job_cost_id ? `<div class="total-row"><span class="label">Labor burden distributed</span><span class="value"><a href="#/job-costs">${T('Job')} cost entry #${run.burden_job_cost_id}</a></span></div>` : ''}
             </div>
             ${PayrollPage._directDepositNote(run)}
             ${run.warnings && run.warnings.length ? `<div class="card note--caution" role="note" style="padding:10px 12px;margin:8px 0">${run.warnings.map(w => `<p style="margin:0">${escapeHtml(w)}</p>`).join('')}</div>` : ''}

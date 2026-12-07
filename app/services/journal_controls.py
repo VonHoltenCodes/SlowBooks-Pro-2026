@@ -56,10 +56,16 @@ def refusal_sentence(
             "shows on the vendor and can be paid."
         )
         if kind == JOB_COST:
-            sentence += (
-                " Until the bill arrives, credit "
-                f"{control_accounts.ACCRUED_JOB_COSTS} Accrued Job Costs "
-                "instead; the entry reverses itself on its Reverses on date."
+            from app.services.accrued_job_costs import account_words
+            from app.services.terminology import Sentence
+
+            # the chart's own 2010 name on a nonprofit (account_words), kept
+            # as data inside our sentence
+            sentence = Sentence(
+                sentence,
+                " Until the bill arrives, credit ",
+                account_words(db),
+                " instead; the entry reverses itself on its Reverses on date.",
             )
         return sentence
     return (
@@ -86,9 +92,12 @@ def refuse_control_line(
     sentence = refusal_sentence(db, account, label or f"Line {line_no}", kind)
     if not sentence:
         return
-    from app.services.terminology import terms_from_db
+    from app.services.terminology import AsWritten, terms_from_db
 
-    raise HTTPException(status_code=422, detail=terms_from_db(db).text(sentence))
+    # worded once, here: the chart's 2010 name inside it stays as it is
+    raise HTTPException(
+        status_code=422, detail=AsWritten(terms_from_db(db).worded(sentence))
+    )
 
 
 def kept_control_accounts(account_ids: Iterable[Optional[int]]) -> frozenset:

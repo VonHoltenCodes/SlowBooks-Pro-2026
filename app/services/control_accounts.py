@@ -227,8 +227,8 @@ def restore_conflict(number, name, account_type) -> str:
     slot — "" when it is allowed.
 
     Allowed means either the number is not a control number at all, or the row
-    IS the control account the slot is reserved for (its registry name,
-    case-insensitively, and its expected type): that restores an empty slot,
+    IS the control account the slot is reserved for (its registry name, or
+    its ON_DEMAND_ALSO name, case-insensitively, and its expected type): that restores an empty slot,
     which is what MissingControlAccount tells the operator to do. Everything
     else is a foreign account landing on a reserved number, which would
     silently become where that posting path resolves.
@@ -242,7 +242,11 @@ def restore_conflict(number, name, account_type) -> str:
     if entry is None:
         return ""
     control_name, control_type, purpose = entry
-    name_ok = bool(name) and name.strip().casefold() == control_name.casefold()
+    # the registry name, or the other name the software itself makes the
+    # account under (ON_DEMAND_ALSO: a nonprofit's 2010 Accrued Grant Costs),
+    # the same two names is_control accepts
+    names = {n.casefold() for n in (control_name, ON_DEMAND_ALSO.get(str(number))) if n}
+    name_ok = bool(name) and name.strip().casefold() in names
     type_ok = _type_value(account_type) == control_type
     if name_ok and type_ok:
         return ""

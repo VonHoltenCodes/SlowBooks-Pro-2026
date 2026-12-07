@@ -1062,10 +1062,13 @@ def _bank_line(txn: Transaction):
     )
 
 
-def _reconciled_sentence(recon) -> str:
+def _reconciled_sentence(db: Session, recon) -> str:
     """What the edit form says about an entry a completed reconciliation
-    holds (#388), when it opens and when a change is refused."""
-    return (
+    holds (#388), when it opens and when a change is refused, in the
+    company's words ("fund and grant" on a nonprofit)."""
+    from app.services.terminology import terms_from_db
+
+    return terms_from_db(db).text(
         f"This entry was reconciled on the {date_text(recon.statement_date)} "
         "statement, so its amount and date stay as they are (a reconciled "
         "entry cannot be voided either). Its payee, memo, category, class "
@@ -1153,7 +1156,7 @@ def _entry_detail(
     out["gift_letters"] = _gift_letters(db, txn, status)
     recon = reconciled_on(db, txn)
     out["reconciled_on"] = recon.statement_date if recon else None
-    out["reconciled_note"] = _reconciled_sentence(recon) if recon else None
+    out["reconciled_note"] = _reconciled_sentence(db, recon) if recon else None
     out["uncleared"] = [
         {
             "account_id": o["account_id"],

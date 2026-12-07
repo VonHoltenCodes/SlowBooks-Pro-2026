@@ -83,16 +83,19 @@ def item_account_problem(
     and cost, so anything else that moves it puts Books Check's Inventory
     row out, and the stock moving it puts the other row out."""
     from app.services.control_accounts import is_control
+    from app.services.terminology import AsWritten, Sentence
 
     what = _ACCOUNT_FIELDS[field]
     number = str(account.account_number or "")
-    named = f"{number} {account.name}".strip()
-    start = f"An item's {what} account can't be {named}"
+    # the account's name is the user's data: the vocabulary pass at the
+    # boundary words the sentence around it and never it
+    named = AsWritten(f"{number} {account.name}".strip())
+    start = Sentence(f"An item's {what} account can't be ", named)
     detail = getattr(account.detail_type, "value", account.detail_type)
     if account.bank_kind:
         kind = "card" if account.bank_kind == "credit_card" else "bank"
         return (
-            f"{start}, a {kind} account: money into or out of it is "
+            start + f", a {kind} account: money into or out of it is "
             "a deposit, a payment or a charge. Choose another account."
         )
     asset_field = field == "asset_account_id"
@@ -102,20 +105,20 @@ def item_account_problem(
         and is_control(number, account.account_type)
         and not (asset_field and number == "1300")
     ):
-        return f"{start}, {where}; choose another account."
+        return start + f", {where}; choose another account."
     if detail == "accounts_receivable":
         return (
-            f"{start}, an accounts receivable account, which only "
+            start + ", an accounts receivable account, which only "
             "invoices and customer payments post to; choose another account."
         )
     if detail == "accounts_payable":
         return (
-            f"{start}, an accounts payable account, which only bills "
+            start + ", an accounts payable account, which only bills "
             "and bill payments post to; choose another account."
         )
     if asset_field and detail != "other_current_asset":
         return (
-            f"{start}: an item's stock is kept in an Other Current Asset "
+            start + ": an item's stock is kept in an Other Current Asset "
             "account, such as 1300 Inventory. Choose another account."
         )
     # Every other account a Books Check row ties to a sub-ledger (W-196):
@@ -126,18 +129,27 @@ def item_account_problem(
     if account.id in tied:
         label, keeper = tied[account.id]
         if not (asset_field and label == "Inventory"):
+            # Books Check names its row as the chart names the account
+            # (2010 on a nonprofit), so the row's name is data when it is
+            # this account's own name
+            row = AsWritten(label) if label == account.name else label
             return (
-                f"{start}: Books Check ties it to {keeper}, and a line "
-                f"on an item would put its {label} row out by the line. Choose "
-                "another account."
+                start
+                + f": Books Check ties it to {keeper}, and a line on an item "
+                + "would put its "
+                + row
+                + " row out by the line. Choose another account."
             )
     if asset_field:
         other = _other_items_on(db, account.id, item)
         if other is not None:
             return (
-                f"{start}: the item {other.name} posts its sales or purchases "
-                "to it, which would move it without the stock and put Books "
-                "Check's Inventory row out. Choose another account."
+                start
+                + ": the item "
+                + AsWritten(other.name)
+                + " posts its sales or purchases to it, which would move it "
+                "without the stock and put Books Check's Inventory row out. "
+                "Choose another account."
             )
     return None
 

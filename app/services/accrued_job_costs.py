@@ -35,7 +35,7 @@ from app.models.job_costing import JobCost
 from app.models.transactions import Transaction
 from app.services import control_accounts
 from app.services.accounting import _q
-from app.services.terminology import terms_from_db
+from app.services.terminology import AsWritten, terms_from_db
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +75,27 @@ def ensure_account(db: Session) -> int:
         else None
     )
     return control_accounts.ensure(db, number, name)
+
+
+def account_words(db: Session) -> AsWritten:
+    """ "2010 Accrued Job Costs" as a sentence names the account to this
+    company. A nonprofit reads its chart's own 2010 name when the chart has
+    one (the user's data, never reworded), and "2010 Accrued Grant Costs",
+    the name the first accrual will make, when it has none. Every other
+    company reads the words it always has. Written as it is, so the
+    vocabulary pass at the boundary leaves the chart's name alone."""
+    words = f"{control_accounts.ACCRUED_JOB_COSTS} Accrued Job Costs"
+    t = terms_from_db(db)
+    if not t.is_nonprofit:
+        return AsWritten(words)
+    acct_id = account_id(db)
+    if acct_id is not None:
+        from app.models.accounts import Account
+
+        acct = db.get(Account, acct_id)
+        if acct is not None and acct.name:
+            return AsWritten(f"{control_accounts.ACCRUED_JOB_COSTS} {acct.name}")
+    return AsWritten(t.text(words))
 
 
 def first_of_next_month(d: date) -> date:

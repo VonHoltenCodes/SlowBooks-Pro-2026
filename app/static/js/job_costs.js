@@ -64,6 +64,15 @@ const JobCostsPage = {
             && String(a.account_type || '').toLowerCase() === 'liability') || null;
     },
 
+    // How the page names 2010 in its sentences. A nonprofit reads its chart's
+    // own 2010 name when the chart has one (the user's data, never reworded),
+    // and "2010 Accrued Grant Costs", the name its first accrual makes, when
+    // it has none. Every other company reads the words it always has.
+    _accruedWords() {
+        const acct = Terms.isNonprofit() ? JobCostsPage._accruedAccount() : null;
+        return acct ? accountWords(acct, null, ' ') : Terms.text('2010 Accrued Job Costs');
+    },
+
     // The offset choices: the chart, and 2010 when the chart has none yet
     // (the server makes it on the first accrual).
     offsetOptions() {
@@ -131,7 +140,7 @@ const JobCostsPage = {
                     <div class="form-group" id="jc-reverses-wrap" hidden><label for="jc-reverses-on">Reverses on ${hint('The accrual books itself out on this date; enter the bill the normal way when it comes. Clear it to keep the accrual open.', 'Reverses on')}</label>
                         <input id="jc-reverses-on" name="reverses_on" type="date" oninput="JobCostsPage.reversesTouched(this)"></div>
                 </div>
-                <h3 style="margin:12px 0 8px;font-size:14px;">Cost lines ${hint(`Pick equipment to charge its hourly rate; pick an employee for internal labor (enter the hours and loaded rate). Leave the accounts blank to use the cost code's / cost type's defaults. The bill not in yet? Pick ${Terms.text('2010 Accrued Job Costs')} as the offset, never Accounts Payable.`, 'Cost lines')}</h3>
+                <h3 style="margin:12px 0 8px;font-size:14px;">Cost lines ${hint(`Pick equipment to charge its hourly rate; pick an employee for internal labor (enter the hours and loaded rate). Leave the accounts blank to use the cost code's / cost type's defaults. The bill not in yet? Pick ${escapeHtml(JobCostsPage._accruedWords())} as the offset, never Accounts Payable.`, 'Cost lines')}</h3>
                 <div class="table-container table-container--scroll"><table class="line-items-table line-items-table--wide">
                     <thead><tr><th scope="col">Cost code</th><th scope="col">Type</th><th scope="col">Description</th><th scope="col">Employee / Equipment</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th><th scope="col">Cost acct</th><th scope="col">Offset acct</th><th scope="col" title="Billable">Bill?</th><th scope="col"></th></tr></thead>
                     <tbody id="jc-lines">${JobCostsPage.lineHtml(0)}</tbody>
@@ -307,6 +316,11 @@ const JobCostsPage = {
     async view(id) {
         let jc;
         try { jc = await API.get(`/job-costs/${id}`); } catch (err) { toast(err.message, 'error'); return; }
+        // the accrual's line names 2010 as the chart does (opened straight
+        // from a link, the chart is not loaded yet)
+        if (Terms.isNonprofit() && parseFloat(jc.accrued) > 0 && !(JobCostsPage._accounts || []).length) {
+            JobCostsPage._accounts = await API.get('/accounts').catch(() => []);
+        }
         const rows = jc.lines.map(l => `<tr>
             <td>${escapeHtml(l.job_name || '')}</td>
             <td>${escapeHtml(l.cost_code_label || '')}</td>
@@ -340,11 +354,11 @@ const JobCostsPage = {
     accrualHtml(jc) {
         if (!(parseFloat(jc.accrued) > 0)) return '';
         if (jc.reversed_on) {
-            return `<div class="jc-accrual" style="font-size:12px;margin-bottom:8px">Accrued ${formatCurrency(jc.accrued)} to ${escapeHtml(Terms.text('2010 Accrued Job Costs'))}; reversed on ${escapeHtml(jc.reversed_on)}.</div>`;
+            return `<div class="jc-accrual" style="font-size:12px;margin-bottom:8px">Accrued ${formatCurrency(jc.accrued)} to ${escapeHtml(JobCostsPage._accruedWords())}; reversed on ${escapeHtml(jc.reversed_on)}.</div>`;
         }
         if (jc.status === 'void') return '';
         return `<form class="jc-accrual" style="font-size:12px;margin-bottom:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap" onsubmit="JobCostsPage.saveReversesOn(event, ${jc.id})">
-            <span>Accrued ${formatCurrency(jc.accrued)} to ${escapeHtml(Terms.text('2010 Accrued Job Costs'))}.</span>
+            <span>Accrued ${formatCurrency(jc.accrued)} to ${escapeHtml(JobCostsPage._accruedWords())}.</span>
             <label for="jc-view-reverses-on">Reverses on</label>
             <input id="jc-view-reverses-on" name="reverses_on" type="date" value="${escapeHtml(jc.reverses_on || '')}">
             <button type="submit" class="btn btn-sm btn-secondary">Save date</button>
