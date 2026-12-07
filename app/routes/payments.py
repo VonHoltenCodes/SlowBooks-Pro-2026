@@ -364,10 +364,12 @@ def create_payment(
             if alloc_data.amount > invoice.balance_due:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"${_q(alloc_data.amount):,.2f} is more than the "
-                        f"${invoice.balance_due:,.2f} still due on invoice "
-                        f"{invoice.invoice_number}."
+                    detail=said(
+                        "${:,.2f} is more than the ${:,.2f} still due on {} {}.",
+                        _q(alloc_data.amount),
+                        invoice.balance_due,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
                     ),
                 )
             discount = _q(alloc_data.discount)
@@ -402,10 +404,13 @@ def create_payment(
             if inv_currency != pay_currency:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"Payment currency {pay_currency} does not match invoice "
-                        f"{invoice.invoice_number} currency {inv_currency}; pay each "
-                        f"currency with a separate payment"
+                    detail=said(
+                        "Payment currency {} does not match {} {} currency {};"
+                        " pay each currency with a separate payment",
+                        pay_currency,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
+                        inv_currency,
                     ),
                 )
             ar_home_credits.append(
@@ -632,10 +637,13 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             if inv_currency != pay_currency:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"Payment currency {pay_currency} does not match invoice "
-                        f"{invoice.invoice_number} currency {inv_currency}; apply "
-                        "it to an invoice in the same currency"
+                    detail=said(
+                        "Payment currency {} does not match {} {} currency {};"
+                        " apply it to an invoice in the same currency",
+                        pay_currency,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
+                        inv_currency,
                     ),
                 )
             fx_home += to_home(
