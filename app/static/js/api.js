@@ -150,6 +150,11 @@ const API = {
         const body = await res.json().catch(() => null);
         return { status: res.status, etag: body ? etag : null, body };
     },
+    // This window's own name on the slowbooks-books channel. A message
+    // reaches every channel object of that name, the ones in the sending
+    // window included, so a listener skips the ones carrying this name:
+    // this window already heard its change through the event below.
+    _windowId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
     // A write went through: a report open on this page, or in another
     // window or tab of the same books, can run again (#482). Preferences
     // and signing in change nothing in the books.
@@ -159,7 +164,7 @@ const API = {
         try {
             if (typeof BroadcastChannel === 'function') {
                 if (!API._channel) API._channel = new BroadcastChannel('slowbooks-books');
-                API._channel.postMessage({ company: (window.localStorage && window.localStorage.getItem('slowbooks_company')) || '', path });
+                API._channel.postMessage({ company: (window.localStorage && window.localStorage.getItem('slowbooks_company')) || '', path, from: API._windowId });
             }
         } catch (e) { /* no channel: this window still hears its own */ }
     },
