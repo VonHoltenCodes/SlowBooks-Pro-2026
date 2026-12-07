@@ -127,10 +127,10 @@ def _void_blocker(db: Session, estimate: Estimate) -> Optional[str]:
         inv = estimate.converted_invoice
         # the invoice by its own document: a nonprofit's converted
         # estimate is a program-fee Invoice, not a Pledge
-        from app.services.donor_documents import invoice_name
+        from app.services.donor_documents import an_invoice, invoice_name
 
         doc = invoice_name(inv, t) if inv else None
-        became = f"{doc} {inv.invoice_number}" if inv else f"an {t('invoice')}"
+        became = f"{doc} {inv.invoice_number}" if inv else an_invoice(t)
         return (
             f"Estimate {number} became {became}, so it can't be voided; void "
             f"the {doc.lower() if doc else t('invoice')} if the sale was made in error."

@@ -84,10 +84,11 @@ test('the pages call them that way', () => {
     assert.match(receipts, /ZeroTotal\.ask\(SalesReceiptsPage\.docName\(\), SalesReceiptsPage\.recalc\(\)\.total, Terms\.isNonprofit\(\)\)/);
     assert.doesNotMatch(receipts, /ZeroTotal\.ask\(T\('Sales Receipt'\)/);
     // the credit memo's Edit form: the original invoice no longer open is
-    // named by invoiceDocName on a nonprofit, T('Invoice') elsewhere
+    // named by invoiceDocName on a nonprofit, T('Invoice') elsewhere (its
+    // number is round 6's: tests/js/nonprofit_articles_r6.test.cjs)
     const memos = read('credit_memos.js');
-    assert.match(memos, /let label = T\('Invoice'\);\s*if \(Terms\.isNonprofit\(\)\) \{\s*try \{ label = invoiceDocName\(await API\.get\(`\/invoices\/\$\{cm\.original_invoice_id\}`\)\); \}/);
-    assert.match(memos, /<option value="\$\{Number\(cm\.original_invoice_id\)\}">\$\{escapeHtml\(label\)\} #\$\{Number\(cm\.original_invoice_id\)\}<\/option>/);
+    assert.match(memos, /let label = T\('Invoice'\);/);
+    assert.match(memos, /if \(Terms\.isNonprofit\(\)\) label = invoiceDocName\(original\);/);
     assert.doesNotMatch(memos, /\$\{T\('Invoice'\)\} #\$\{Number\(cm\.original_invoice_id\)\}/);
 });
 
