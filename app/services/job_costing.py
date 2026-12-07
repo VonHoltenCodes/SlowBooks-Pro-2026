@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from app.models.accounts import Account, AccountType
 from app.models.cost_codes import CostCode
 from app.services.account_tree import forms_cycle
-from app.services.terminology import said
+from app.services.terminology import said, terms_from_db
 from app.models.estimates import Estimate
 from app.models.job_costing import (
     DEFAULT_COST_TYPES,
@@ -416,6 +416,9 @@ def post_job_cost(db: Session, jc: JobCost) -> Transaction:
     lines: list[dict] = []
     job = jc.job
     total = Decimal("0")
+    # the entry's own words in the company's vocabulary: a nonprofit's
+    # register reads "Grant cost", a business's "Job cost"
+    job_cost = terms_from_db(db).text("Job cost")
     for ln in jc.lines:
         amt = _q(ln.amount)
         if amt == 0:
@@ -423,7 +426,7 @@ def post_job_cost(db: Session, jc: JobCost) -> Transaction:
         total += amt
         job_id = ln.job_id or jc.job_id
         desc = (
-            ln.description or (ln.cost_code.label if ln.cost_code else "") or "Job cost"
+            ln.description or (ln.cost_code.label if ln.cost_code else "") or job_cost
         )
         lines.append(
             {
@@ -452,7 +455,7 @@ def post_job_cost(db: Session, jc: JobCost) -> Transaction:
     txn = create_journal_entry(
         db,
         jc.date,
-        f"Job cost {jc.number} - {label}",
+        f"{job_cost} {jc.number} - {label}",
         lines,
         source_type="job_cost",
         source_id=jc.id,
@@ -465,7 +468,13 @@ def post_job_cost(db: Session, jc: JobCost) -> Transaction:
 
 def void_job_cost(db: Session, jc: JobCost) -> None:
     if jc.status == "void":
-        raise DataProblem("Job cost entry is already void")
+        from app.services.terminology import AsWritten, terms_from_db
+
+        # worded here, in sentence case ("Grant cost entry" on a nonprofit),
+        # as its sibling refusals read; the boundary leaves it as it is
+        raise DataProblem(
+            AsWritten(f"{terms_from_db(db)('Job')} cost entry is already void")
+        )
     txn = jc.transaction
     if txn is not None:
         reverse = [

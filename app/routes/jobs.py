@@ -14,7 +14,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session, joinedload
 
-from app.services.terminology import said
+from app.services.terminology import said, terms_from_db
 from app.models.transactions import LEDGER_BASIS_OPTION, READ_ALL
 from app.database import get_db
 from app.routes._helpers import refuse_unknown_filters, reject_null_updates
@@ -243,9 +243,11 @@ def get_job_cost_tree(
     return _cost_tree(db, job_id, start_date, end_date, hide_zero)
 
 
-def _cost_tree_filename(job_id: int, start_date, end_date, ext: str) -> str:
+def _cost_tree_filename(job_id: int, start_date, end_date, ext: str, t=None) -> str:
+    """job-cost-detail_12_job-to-date.pdf; a nonprofit's says grant."""
+    word = t("job") if t is not None else "job"
     dates = "".join(f"_{d}" for d in (start_date, end_date) if d)
-    return f"job-cost-detail_{job_id}{dates or '_job-to-date'}.{ext}"
+    return f"{word}-cost-detail_{job_id}{dates or f'_{word}-to-date'}.{ext}"
 
 
 @router.get("/{job_id}/cost-tree/pdf", dependencies=[Depends(refuse_unknown_filters)])
@@ -269,10 +271,11 @@ def get_job_cost_tree_pdf(
     job = _get(db, job_id)
     tree = _cost_tree(db, job_id, start_date, end_date, hide_zero)
     opened = None if expanded is None else {k for k in expanded.split(",") if k}
+    t = terms_from_db(db)
     return _pdf_response(
-        cost_tree_sections(tree, job.full_name, opened),
+        cost_tree_sections(tree, job.full_name, opened, t.text),
         db,
-        _cost_tree_filename(job_id, start_date, end_date, "pdf"),
+        _cost_tree_filename(job_id, start_date, end_date, "pdf", t),
         landscape=True,
     )
 
@@ -293,9 +296,10 @@ def get_job_cost_tree_csv(
 
     job = _get(db, job_id)
     tree = _cost_tree(db, job_id, start_date, end_date, hide_zero)
+    t = terms_from_db(db)
     return _csv_download(
-        cost_tree_csv(tree, job.full_name, _company_name(db)),
-        _cost_tree_filename(job_id, start_date, end_date, "csv"),
+        cost_tree_csv(tree, job.full_name, _company_name(db), t.text),
+        _cost_tree_filename(job_id, start_date, end_date, "csv", t),
         request,
     )
 

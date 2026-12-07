@@ -313,7 +313,13 @@ def _jc_get(db: Session, jc_id: int) -> JobCost:
         .first()
     )
     if not jc:
-        raise HTTPException(status_code=404, detail="Job cost entry not found")
+        from app.services.terminology import AsWritten, terms_from_db
+
+        # sentence case on a nonprofit too: "Grant cost entry not found"
+        raise HTTPException(
+            status_code=404,
+            detail=AsWritten(f"{terms_from_db(db)('Job')} cost entry not found"),
+        )
     return jc
 
 
@@ -501,8 +507,9 @@ def set_reverses_on(jc_id: int, data: JobCostReversesOn, db: Session = Depends(g
     if not accrued_job_costs.is_accrual(db, jc):
         raise HTTPException(
             status_code=422,
-            detail=f"{jc.number} credits nothing to 2010 Accrued Job Costs, so "
-            "it has no reversal date.",
+            detail=said("{} credits nothing to ", jc.number)
+            + accrued_job_costs.account_words(db)
+            + ", so it has no reversal date.",
         )
     if jc.reversal_transaction_id:
         raise HTTPException(

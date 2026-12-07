@@ -18,7 +18,7 @@ from app.models.accounts import (
     detail_type_problem,
 )
 from app.services import control_accounts
-from app.services.terminology import said
+from app.services.terminology import said, terms_from_db
 from app.services.account_tree import (
     BASE_WORDS,
     MAX_DEPTH,
@@ -95,7 +95,7 @@ def _check_account_number(number) -> None:
         )
 
 
-def _reject_reserved_number(number, name=None, account_type=None) -> None:
+def _reject_reserved_number(db: Session, number, name=None, account_type=None) -> None:
     """A new or renumbered account may not land on a control-account number.
 
     The posting code resolves the control accounts BY NUMBER (see
@@ -113,7 +113,12 @@ def _reject_reserved_number(number, name=None, account_type=None) -> None:
     expected type, as MissingControlAccount tells the operator to — is allowed
     while the slot is empty. A right name with the wrong type is a 400 (fix the
     type); a foreign name is a 409 (the number is reserved)."""
-    reason = control_accounts.restore_conflict(number, name, account_type)
+    reason = control_accounts.restore_conflict(
+        number,
+        name,
+        account_type,
+        also_name_ok=terms_from_db(db).is_nonprofit,
+    )
     if not reason:
         return
     # The right-name/wrong-type message names the type to set; a foreign-name
@@ -664,7 +669,7 @@ def check_new_account(db: Session, data: AccountCreate) -> None:
     _check_pinned_parent_base(
         db.get(Account, data.parent_id) if data.parent_id else None, data.account_type
     )
-    _reject_reserved_number(data.account_number, data.name, data.account_type)
+    _reject_reserved_number(db, data.account_number, data.name, data.account_type)
 
 
 @router.post("", response_model=AccountResponse, status_code=201)
@@ -741,6 +746,7 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
             # The account's own name and type go with it, so restoring the
             # control account itself into its empty slot is allowed.
             _reject_reserved_number(
+                db,
                 fields["account_number"],
                 fields.get("name", account.name),
                 fields.get("account_type", account.account_type),
