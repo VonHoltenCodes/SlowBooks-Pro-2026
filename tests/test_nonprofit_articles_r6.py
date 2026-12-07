@@ -13,7 +13,9 @@ import pytest
 from app.services.terminology import Sentence, Terms, said
 
 CASES = json.loads(
-    (Path(__file__).parent / "fixtures" / "article_cases_r6.json").read_text()
+    (Path(__file__).parent / "fixtures" / "article_cases_r6.json").read_text(
+        encoding="utf-8"
+    )
 )
 
 
@@ -67,6 +69,6 @@ def test_no_route_puts_an_in_front_of_a_looked_up_word():
     found = [
         str(p.relative_to(app))
         for p in app.rglob("*.py")
-        if re.search(r"""\ban \{t\(["']""", p.read_text())
+        if re.search(r"""\ban \{t\(["']""", p.read_text(encoding="utf-8"))
     ]
     assert found == []
