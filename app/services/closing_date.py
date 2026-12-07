@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.models.settings import Settings
 from app.services.crypto import decrypt_value
 from app.services.request_context import closing_date_password
+from app.services.terminology import Sentence
 
 logger = logging.getLogger(__name__)
 
@@ -81,8 +82,10 @@ def _locked_refusal(detail: str, remaining: float) -> HTTPException:
     minutes = max(1, int(-(-remaining // 60)))
     return HTTPException(
         status_code=403,
-        detail=(
-            f"{detail} Too many wrong closing-date passwords were entered; "
+        # joined with +, so a Sentence's data stays data (check_closing_date)
+        detail=detail
+        + (
+            " Too many wrong closing-date passwords were entered; "
             f"try again in {minutes} minute{'' if minutes == 1 else 's'}."
         ),
         headers={OVERRIDE_HEADER: "locked"},
@@ -140,7 +143,9 @@ def check_closing_date(
     allow the change and record that the lock was overridden.
 
     `document` names what is being changed ("Invoice 1011"); given, the
-    refusal names it and its date, as the check batch's does (W-149)."""
+    refusal names it and its date, as the check batch's does (W-149). A
+    Sentence (said()) keeps its data as it is through the error body's
+    vocabulary swap: a nonprofit's program-fee "Invoice 1011" is no pledge."""
     closing = get_closing_date(db)
     if closing is None:
         return  # No closing date configured
@@ -160,9 +165,16 @@ def check_closing_date(
         if password is None:
             password = _supplied_password(db)
         if document:
-            detail = (
-                f"{document} is dated {txn_date}, on or before the closing date "
+            dated = (
+                f" is dated {txn_date}, on or before the closing date "
                 f"({closing}). Modifications to closed periods are not allowed."
+            )
+            # a Sentence joins on with + so its data stays data; plain text
+            # reads as it always has
+            detail = (
+                document + dated
+                if isinstance(document, Sentence)
+                else f"{document}{dated}"
             )
         else:
             detail = (

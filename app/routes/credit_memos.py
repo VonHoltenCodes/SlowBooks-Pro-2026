@@ -124,10 +124,10 @@ def credit_memo_pdf(cm_id: int, db: Session = Depends(get_db)):
 @router.get("/{cm_id}/print-preview")
 def credit_memo_print_preview(cm_id: int, db: Session = Depends(get_db)):
     """The same page as the PDF, opened with the browser's print dialog."""
-    from app.services.pdf_service import _render
+    from app.services.pdf_service import render_credit_memo_html
 
     cm = _memo_or_404(db, cm_id)
-    html_str = _render("credit_memo_pdf.html", get_settings(db), cm=cm)
+    html_str = render_credit_memo_html(cm, get_settings(db))
     html_str = print_html(html_str)
     return HTMLResponse(content=html_str)
 
@@ -386,7 +386,11 @@ def apply_credit(
     if Decimal(str(data.amount)) > cm.balance_remaining:
         raise HTTPException(status_code=400, detail="Amount exceeds credit balance")
     if Decimal(str(data.amount)) > invoice.balance_due:
-        raise HTTPException(status_code=400, detail="Amount exceeds invoice balance")
+        # the invoice by its own name (said keeps it through the boundary's
+        # vocabulary swap): a nonprofit's program-fee invoice is no pledge
+        raise HTTPException(
+            status_code=400, detail=said("Amount exceeds {} balance", doc.lower())
+        )
 
     db.add(
         CreditApplication(
@@ -407,7 +411,9 @@ def apply_credit(
     invoice.amount_paid += amount
     invoice.balance_due -= amount
     if invoice.balance_due < 0:
-        raise HTTPException(status_code=400, detail="Amount exceeds invoice balance")
+        raise HTTPException(
+            status_code=400, detail=said("Amount exceeds {} balance", doc.lower())
+        )
     invoice.status = (
         InvoiceStatus.PAID if invoice.balance_due == 0 else InvoiceStatus.PARTIAL
     )

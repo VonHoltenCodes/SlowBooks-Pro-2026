@@ -253,7 +253,13 @@ const CreditMemosPage = {
         const inv = $('#cm-invoice-select');
         if (inv && cm.original_invoice_id) {
             if (![...inv.options].some(o => o.value === String(cm.original_invoice_id))) {
-                inv.insertAdjacentHTML('beforeend', `<option value="${Number(cm.original_invoice_id)}">${T('Invoice')} #${Number(cm.original_invoice_id)}</option>`);
+                // a nonprofit's names the document as it prints (a program-fee
+                // invoice is an Invoice), as the view's "For" line does
+                let label = T('Invoice');
+                if (Terms.isNonprofit()) {
+                    try { label = invoiceDocName(await API.get(`/invoices/${cm.original_invoice_id}`)); } catch (e) { /* the company's word */ }
+                }
+                inv.insertAdjacentHTML('beforeend', `<option value="${Number(cm.original_invoice_id)}">${escapeHtml(label)} #${Number(cm.original_invoice_id)}</option>`);
             }
             inv.value = String(cm.original_invoice_id);
         }

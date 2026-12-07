@@ -179,7 +179,9 @@ const EstimatesPage = {
             // the new invoice may take the customer past their credit limit
             const est = await API.get(`/estimates/${id}`);
             const customer = await API.get(`/customers/${est.customer_id}`);
-            if (!(await InvoicesPage.creditLimitOk(customer, parseFloat(est.total) || 0))) return;
+            // named as the document it makes: a nonprofit's conversion is a
+            // program-fee Invoice, not a Pledge
+            if (!(await InvoicesPage.creditLimitOk(customer, parseFloat(est.total) || 0, null, invoiceDocName({}).toLowerCase()))) return;
         } catch (err) { /* the server still decides the conversion */ }
         try {
             // an estimate for $0.00 asks before it becomes a $0.00 invoice
