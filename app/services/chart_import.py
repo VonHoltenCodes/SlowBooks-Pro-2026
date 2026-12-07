@@ -59,6 +59,7 @@ from app.services.account_tree import (
 from app.services.csv_export import strip_formula_guard
 from app.services.account_label import account_label, label_for
 from app.services.settings_service import use_account_numbers
+from app.services.terminology import terms_from_db
 
 # --- vocabulary -------------------------------------------------------------
 
@@ -634,6 +635,9 @@ def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
     # a company that does not use account numbers brings a numberless row
     # in unnumbered instead of handing it the next free number (#567)
     numbered = use_account_numbers(db)
+    # a nonprofit may restore 2010 under the name it makes it (Accrued Grant
+    # Costs); a business or construction company may not
+    nonprofit = terms_from_db(db).is_nonprofit
     matched: set[int] = set()
     # what each row resolves to, for parent links: key = path (hledger) or
     # number or name (csv) -> ("existing", id) | ("new", row index)
@@ -764,7 +768,9 @@ def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
             # inventory adjustments). The same guard POST /api/accounts
             # applies; a row that IS the control account (its registry name
             # and type) is allowed through, restoring an empty slot.
-            reserved = control_accounts.restore_conflict(r.number, r.name, r.type)
+            reserved = control_accounts.restore_conflict(
+                r.number, r.name, r.type, also_name_ok=nonprofit
+            )
             if reserved:
                 entry["action"] = "error"
                 entry["note"] = reserved
