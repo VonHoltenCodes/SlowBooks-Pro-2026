@@ -571,7 +571,10 @@ def test_accept_confirm_names_the_budget_and_warns_when_expired():
     start = js.index("acceptConfirmText(est) {")
     end = js.index("async accept(id)")
     body = js[start:end].rstrip().rstrip(",")
+    # the page reads its words through the real Terms (a business by default)
+    terms = (Path(__file__).resolve().parents[1] / "app/static/js/terms.js").read_text()
     script = (
+        terms + "\n"
         "const formatCurrency = v => '$' + Number(v).toFixed(2);"
         "const formatDate = d => d;"
         "const todayISO = () => '2026-11-07';"
