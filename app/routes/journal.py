@@ -449,7 +449,11 @@ def get_journal_entry(
         lines_data.append(_line_dict(line, accounts.get(line.account_id), jobs))
     # a card charge's or a transfer's own void (#689: the one a replace
     # leaves) as well as a journal's
-    from app.services.bank_register import voided_transaction_ids
+    from app.services.bank_register import (
+        document_name,
+        document_names,
+        voided_transaction_ids,
+    )
 
     voided = reversed_already(db, txn) or txn.id in voided_transaction_ids(db, [txn.id])
     recon = reconciled_on(db, txn)
@@ -476,6 +480,7 @@ def get_journal_entry(
         job_id=txn.job_id,
         source_type=txn.source_type or "",
         source_kind=txn.source_kind or "",
+        doc_label=document_name(txn, document_names(db, [txn])),
         is_adjusting=bool(txn.is_adjusting),
         posted_by=txn.posted_by or "",
         basis=_basis_of(txn_lines),

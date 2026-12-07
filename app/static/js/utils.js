@@ -50,13 +50,26 @@ function formatDate(dateStr) {
     return _SHORT_DATE.format(d);  // what toLocaleDateString gave, made once
 }
 
+// One invoice-kind document named on the screen (a toast, a label): a
+// nonprofit's by its printed face (Pledge, Invoice, Donation Receipt), since
+// a nonprofit invoices program fees too; any other company's by its word for
+// an invoice, as before.
+function invoiceDocName(inv) {
+    if (!Terms.isNonprofit()) return T('Invoice');
+    if (inv && inv.is_sales_receipt) return 'Donation Receipt'; // literal face
+    return inv && inv.is_pledge ? 'Pledge' : 'Invoice'; // literal face
+}
+
 // A posting's kind in the app's words rather than its source_type key: a
 // drill-down line says "Bill payment #3", "Card charge #2223", "Journal
 // entry #2224" (NEW-40). A void, an edit or an applied payment says so
 // after the document's word; a key nobody listed is spelled out. `kind` is
 // an import's own word for the row (source_kind): QuickBooks Desktop's
-// "Check" reads "Check (imported)" (#663).
-function sourceWord(type, kind) {
+// "Check" reads "Check (imported)" (#663). `doc` is an invoice row's own
+// document name (the server's doc_label): on a nonprofit a program-fee
+// invoice reads "Invoice" and its void "Invoice void", where the company's
+// word would say Pledge.
+function sourceWord(type, kind, doc) {
     const words = {
         invoice: () => T('Invoice'), bill: 'Bill', payment: 'Payment', bill_payment: 'Bill payment',
         vendor_credit: 'Vendor credit', credit_memo: 'Credit memo', sales_receipt: 'Sales receipt',
@@ -83,8 +96,9 @@ function sourceWord(type, kind) {
     if (kind) return `${kind} (imported)`;
     const t = String(type || 'journal');
     for (const [end, word] of [['_void', 'void'], ['_edit', 'edit'], ['_apply', 'applied']]) {
-        if (t.endsWith(end) && t.length > end.length) return `${sourceWord(t.slice(0, -end.length))} ${word}`;
+        if (t.endsWith(end) && t.length > end.length) return `${sourceWord(t.slice(0, -end.length), null, doc)} ${word}`;
     }
+    if (t === 'invoice' && doc && Terms.isNonprofit()) return doc;
     const w = words[t];
     if (w) return typeof w === 'function' ? w() : w;
     const plain = t.replace(/_/g, ' ');

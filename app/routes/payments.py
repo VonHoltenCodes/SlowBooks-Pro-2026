@@ -49,6 +49,16 @@ from app.schemas.common import BIGINT_MAX
 router = APIRouter(prefix="/api/payments", tags=["payments"])
 
 
+def _invoice_name(db: Session, invoice) -> str:
+    """The invoice a refusal names, by its own document: a nonprofit's
+    pledge is a Pledge, its program-fee invoice an Invoice (filled in with
+    said(), so the boundary's vocabulary swap leaves it)."""
+    from app.services.donor_documents import invoice_name
+    from app.services.terminology import terms_from_db
+
+    return invoice_name(invoice, terms_from_db(db))
+
+
 @contextmanager
 def _all_or_nothing(rows: int, what: str):
     """Several invoices in one request are applied together or not at all
@@ -316,7 +326,11 @@ def create_payment(
             if not pays_for(db, data.customer_id, invoice):
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Invoice {invoice.invoice_number} does not belong to payment customer",
+                    detail=said(
+                        "{} {} does not belong to payment customer",
+                        _invoice_name(db, invoice),
+                        invoice.invoice_number,
+                    ),
                 )
             allocated_invoices.append(invoice)
 
@@ -588,7 +602,11 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             if invoice.status == InvoiceStatus.VOID:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Invoice {invoice.invoice_number} is void.",
+                    detail=said(
+                        "{} {} is void.",
+                        _invoice_name(db, invoice),
+                        invoice.invoice_number,
+                    ),
                 )
             amount = _q(alloc_data.amount)
             if amount > invoice.balance_due:

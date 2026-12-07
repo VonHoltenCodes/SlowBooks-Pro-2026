@@ -339,12 +339,18 @@ def apply_credit(
     # A voided invoice owes nothing, so the balance check below refused it
     # as "Amount exceeds invoice balance"; say what it is, as vendor
     # credits do for a voided bill.
+    from app.services.donor_documents import invoice_name
+    from app.services.terminology import said, terms_from_db
+
+    # the document by its own name: a nonprofit's pledge is a Pledge
+    doc = invoice_name(invoice, terms_from_db(db))
     if invoice.status == InvoiceStatus.VOID:
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"Invoice {invoice.invoice_number} is voided, so no credit "
-                "can be applied to it."
+            detail=said(
+                "{} {} is voided, so no credit can be applied to it.",
+                doc,
+                invoice.invoice_number,
             ),
         )
     # A credit belongs to one customer: it pays down that customer's invoices
@@ -363,11 +369,14 @@ def apply_credit(
     if document_currency(invoice, db) != home:
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"Invoice {invoice.invoice_number} is in "
-                f"{document_currency(invoice, db)}, and credit memo "
-                f"{cm.memo_number} is in {home}. A credit pays an invoice in "
-                "its own currency only."
+            detail=said(
+                "{} {} is in {}, and credit memo {} is in {}. A credit pays an"
+                " invoice in its own currency only.",
+                doc,
+                invoice.invoice_number,
+                document_currency(invoice, db),
+                cm.memo_number,
+                home,
             ),
         )
     if Decimal(str(data.amount)) <= 0:

@@ -38,7 +38,7 @@ const CreditMemosPage = {
         if (cm.original_invoice_id) {
             try {
                 const inv = await API.get(`/invoices/${cm.original_invoice_id}`);
-                forInvoice = `<strong>For ${T('Invoice')}:</strong> #${escapeHtml(inv.invoice_number)}<br>`;
+                forInvoice = `<strong>For ${invoiceDocName(inv)}:</strong> #${escapeHtml(inv.invoice_number)}<br>`;
             } catch (e) { /* shown without it */ }
         }
         const linesHtml = cm.lines.map(l =>

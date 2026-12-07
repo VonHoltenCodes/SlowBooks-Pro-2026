@@ -77,7 +77,7 @@ _SILENT = {
     "payments.js": "toast('Payment voided')",
     "deposits.js": "toast('Deposit voided; its payments are back on the list')",
     "journal.js": "toast('Journal entry voided')",
-    "invoices.js": "toast(`Duplicated as ${T('Invoice')}",
+    "invoices.js": "toast(`Duplicated as ${InvoicesPage.viewNoun(inv)}",
     "expenses.js": "toast('Attachment deleted')",
 }
 

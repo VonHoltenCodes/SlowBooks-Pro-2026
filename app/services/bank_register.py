@@ -242,17 +242,21 @@ _JOB_KINDS = ("job_cost", "job_cost_reversal", "job_deposit")
 _WORD_ENDS = (("_void", "void"), ("_edit", "edit"), ("_apply", "applied"))
 
 
-def source_word(source_type: str | None, words=None, kind=None) -> str:
+def source_word(source_type: str | None, words=None, kind=None, doc=None) -> str:
     """ "Invoice", "Bill payment void": a posting's kind as the screen names
     it; `words` (Terms) renames Invoice and Job for a nonprofit. `kind` is
     an import's own word for the row (source_kind, #663): "Check
-    (imported)"."""
+    (imported)". `doc` is an invoice row's own document name
+    (document_names): a nonprofit's program-fee invoice reads "Invoice",
+    its void "Invoice void", where the company's word would say Pledge."""
     if kind:
         return f"{kind} (imported)"
     t = str(source_type or "journal")
     for end, word in _WORD_ENDS:
         if t.endswith(end) and len(t) > len(end):
-            return f"{source_word(t[: -len(end)], words)} {word}"
+            return f"{source_word(t[: -len(end)], words, doc=doc)} {word}"
+    if t == "invoice" and doc:
+        return doc
     if t in _JOB_KINDS:
         return f"{words('Job') if words else 'Job'}{_WORDS[t][len('Job'):]}"
     w = _WORDS.get(t)
@@ -260,6 +264,29 @@ def source_word(source_type: str | None, words=None, kind=None) -> str:
         return words(w) if words and t == "invoice" else w
     plain = t.replace("_", " ")
     return plain[:1].upper() + plain[1:]
+
+
+def document_names(db: Session, txns) -> dict:
+    """{invoice id: its document's name} for the invoice rows among `txns`
+    (an invoice, its void, its edit) on a nonprofit, by the rule its printed
+    page uses (jobs_service.invoice_doc_labels): a program-fee invoice is an
+    Invoice, a flagged pledge a Pledge, a sales receipt a Donation Receipt.
+    Empty on any other company, whose ledger keeps one word for them all."""
+    from app.services.jobs_service import invoice_doc_labels
+    from app.services.terminology import terms_from_db
+
+    t = terms_from_db(db)
+    if not t.is_nonprofit:
+        return {}
+    return invoice_doc_labels(db, txns, t)
+
+
+def document_name(txn, names: dict) -> str | None:
+    """A row's own document name from `names` (document_names); None for a
+    row that is not an invoice's, or on a company that has none."""
+    from app.services.jobs_service import doc_label_for
+
+    return doc_label_for(txn, names) if names else None
 
 
 def source_link(txn: Transaction) -> str | None:
@@ -533,6 +560,7 @@ def account_register(
     payees = payees_for(db, txns.values())
     refs = references_for(db, list(txns.values()))
     categories = categories_for(db, account.id, txns.keys())
+    names = document_names(db, txns.values())
     no_category = {"category": "", "category_account_id": None, "category_lines": []}
 
     running = opening
@@ -578,6 +606,9 @@ def account_register(
                 "running_balance": float(running),
                 "source_type": txn.source_type,
                 "source_kind": txn.source_kind,
+                # an invoice row's own document (Pledge, Invoice) on a
+                # nonprofit, for the Source word; None otherwise
+                "doc_label": document_name(txn, names),
                 "source_id": txn.source_id,
                 "source_link": source_link(txn),
                 "cleared": bool(tl.cleared),

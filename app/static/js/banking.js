@@ -1728,7 +1728,7 @@ const BankingPage = {
                     <td>${escapeHtml(e.payee || '')}</td>
                     <td>${BankingPage._memoCell(e)}</td>
                     <td>${escapeHtml(e.reference || '')}</td>
-                    <td style="font-size:10px; color:var(--gray-500);">${escapeHtml(sourceWord(e.source_type, e.source_kind))}</td>
+                    <td style="font-size:10px; color:var(--gray-500);">${escapeHtml(sourceWord(e.source_type, e.source_kind, e.doc_label))}</td>
                     ${BankingPage._categoryCell(e)}
                     <td class="amount">${e.payment > 0 ? formatCurrency(e.payment) : ''}</td>
                     <td class="amount">${e.deposit > 0 ? formatCurrency(e.deposit) : ''}</td>
@@ -1777,7 +1777,7 @@ const BankingPage = {
     // entry, its date and amount where it has no number.
     _clearedName(e) {
         const check = e.reference && Number(e.payment) > 0 && (e.source_type === 'bank_entry' || e.source_type === 'expense');
-        const word = check ? 'check' : sourceWord(e.source_type, e.source_kind).toLowerCase();
+        const word = check ? 'check' : sourceWord(e.source_type, e.source_kind, e.doc_label).toLowerCase();
         if (e.reference) return `${word} ${e.reference}`;
         const amount = Number(e.payment) > 0 ? e.payment : e.deposit;
         return `${word} of ${formatDate(e.date)}${e.payee ? ` to ${e.payee}` : ''}, ${formatCurrency(amount)}`;
@@ -2614,7 +2614,7 @@ const BankingPage = {
                 <td>${formatDate(c.date)} <span style="font-size:10px; color:var(--gray-400);">${c.days_off ? c.days_off + 'd off' : 'same day'}</span></td>
                 <td>${escapeHtml(c.payee || c.description || '')}</td>
                 <td>${escapeHtml(c.reference || '')}</td>
-                <td style="font-size:10px;">${escapeHtml(sourceWord(c.source_type, c.source_kind))}</td>
+                <td style="font-size:10px;">${escapeHtml(sourceWord(c.source_type, c.source_kind, c.doc_label))}</td>
                 <td><button class="btn btn-sm btn-primary" onclick="BankingPage.matchLine(${lineId}, ${c.line_id}, ${accountId})" aria-label="Match to ${escapeHtml(c.payee || c.description || 'this posting')}, ${formatDate(c.date)}">Match</button></td>
             </tr>`).join('');
             const range = BankingPage.MATCH_RANGES.find(([v]) => v === days)[1];

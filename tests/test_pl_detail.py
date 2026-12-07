@@ -359,7 +359,9 @@ def test_the_type_words_are_the_screens():
 
     js = Path("app/static/js/utils.js").read_text(encoding="utf-8")
     body = re.search(
-        r"function sourceWord\(type, kind\) \{\s*const words = \{(.*?)\};", js, re.S
+        r"function sourceWord\(type, kind, doc\) \{\s*const words = \{(.*?)\};",
+        js,
+        re.S,
     )
     assert body, "sourceWord's map"
     keys = set(re.findall(r"(\w+):\s*(?:'|\(\))", body.group(1)))
