@@ -92,6 +92,8 @@ const ctx = {
   TxnWarn: { ok: async () => true }, ClassWarn: { ok: async () => true }, classIdFromForm: () => null,
 };
 ctx.window = ctx;
+// utils.js's invoiceDocName: a business names every invoice by its word
+ctx.invoiceDocName = () => 'Invoice';
 vm.createContext(ctx);
 vm.runInContext(
   fs.readFileSync('app/static/js/invoices.js', 'utf8') + '\n'

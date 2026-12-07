@@ -118,10 +118,16 @@ def public_payment_page(
     )
 
     number = pay_application_number(db, invoice)
+    from app.services.donor_documents import invoice_name
+    from app.services.terminology import terms_for
 
     template = _jinja_env.get_template("public_pay.html")
     html = template.render(
         inv=invoice,
+        # the document by its own name: a nonprofit's pledge reads Pledge
+        # and its donation receipt Donation Receipt, as its PDF and email
+        # do; a program-fee invoice and any other company's read Invoice
+        doc_label=invoice_name(invoice, terms_for(settings)),
         # a pay application that only releases retainage reads as the
         # release, not a $0.00 total (#751)
         release_only=invoice_is_release_only(invoice),

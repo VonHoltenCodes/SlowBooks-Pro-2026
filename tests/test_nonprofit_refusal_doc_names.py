@@ -382,3 +382,102 @@ def test_paying_more_than_is_due_names_the_document(
             f"$150.00 is more than the $100.00 still due on {word} "
             f"{inv['invoice_number']}."
         )
+
+
+# ---- Receive Payments (POST /api/payments), W-264 ----
+
+
+def _construction(client):
+    r = client.put("/api/settings", json={"company_type": "construction"})
+    assert r.status_code == 200, r.text
+
+
+def _receive(client, customer_id, inv, amount, currency=None):
+    body = {
+        "customer_id": customer_id,
+        "date": "2026-03-05",
+        "amount": amount,
+        "method": "Check",
+        "allocations": [{"invoice_id": inv["id"], "amount": amount}],
+    }
+    if currency:
+        body["currency"] = currency
+    r = client.post("/api/payments", json=body)
+    assert r.status_code == 400, r.text
+    return r.json()["detail"]
+
+
+def _eur_invoice(client, customer_id, pledge=None):
+    body = {
+        "customer_id": customer_id,
+        "date": "2026-03-02",
+        "currency": "EUR",
+        "exchange_rate": "1.10",
+        "tax_rate": "0",
+        "lines": [{"description": "Program fee", "quantity": 1, "rate": "100"}],
+    }
+    if pledge is not None:
+        body["is_pledge"] = pledge
+    r = client.post("/api/invoices", json=body)
+    assert r.status_code in (200, 201), r.text
+    return r.json()
+
+
+def _apply_eur(client, customer_id, inv):
+    pay = _payment(client, customer_id, amount="20")
+    r = client.post(
+        f"/api/payments/{pay['id']}/apply",
+        json={"allocations": [{"invoice_id": inv["id"], "amount": "10"}]},
+    )
+    assert r.status_code == 400, r.text
+    return r.json()["detail"]
+
+
+def test_receiving_more_than_is_due_names_the_document(
+    client, seed_accounts, seed_customer
+):
+    _nonprofit(client)
+    for pledge, word in ((False, "invoice"), (True, "pledge")):
+        inv = _invoice(client, seed_customer.id, pledge=pledge)
+        n = inv["invoice_number"]
+        assert _receive(client, seed_customer.id, inv, "999") == (
+            f"$999.00 is more than the $100.00 still due on {word} {n}."
+        )
+
+
+def test_a_payment_in_another_currency_names_the_document(
+    client, seed_accounts, seed_customer
+):
+    _nonprofit(client)
+    for pledge, word in ((False, "invoice"), (True, "pledge")):
+        inv = _eur_invoice(client, seed_customer.id, pledge=pledge)
+        n = inv["invoice_number"]
+        assert _receive(client, seed_customer.id, inv, "10", "USD") == (
+            f"Payment currency USD does not match {word} {n} currency EUR;"
+            " pay each currency with a separate payment"
+        )
+        # the kind's word with its own article: "a pledge", never "an pledge"
+        assert _apply_eur(client, seed_customer.id, inv) == (
+            f"Payment currency USD does not match {word} {n} currency EUR; apply it"
+            " to a pledge in the same currency"
+        )
+
+
+def test_receive_payments_refusals_read_as_before(client, seed_accounts, seed_customer):
+    for setup in (lambda c: None, _construction):
+        setup(client)
+        inv = _invoice(client, seed_customer.id)
+        n = inv["invoice_number"]
+        assert _receive(client, seed_customer.id, inv, "999") == (
+            f"$999.00 is more than the $100.00 still due on invoice {n}."
+        )
+        eur = _eur_invoice(client, seed_customer.id)
+        m = eur["invoice_number"]
+        assert _receive(client, seed_customer.id, eur, "10", "USD") == (
+            f"Payment currency USD does not match invoice {m} currency EUR;"
+            " pay each currency with a separate payment"
+        )
+        assert _apply_eur(client, seed_customer.id, eur) == (
+            f"Payment currency USD does not match invoice {m} currency EUR;"
+            " apply it to an invoice in the same currency"
+        )

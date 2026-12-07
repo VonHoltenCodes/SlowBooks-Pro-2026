@@ -2650,7 +2650,8 @@ const App = {
         // Yes saves it, No leaves the entry as typed and adds nothing
         // named as the document it makes: Quick Entry sends no is_pledge,
         // so a nonprofit's entry is a program-fee Invoice, not a Pledge
-        let zero = ZeroTotal.ask(invoiceDocName(App.qeInvoiceData(form)), App.qeRecalc().total);
+        // (asSaid: the name is the document's own, not reworded to Pledge)
+        let zero = ZeroTotal.ask(invoiceDocName(App.qeInvoiceData(form)), App.qeRecalc().total, true);
         if (!zero) return;
         if (form.customer_id.value === '__new__') {
             if (!(await App.qeSaveNewCustomer())) return;
@@ -2660,7 +2661,7 @@ const App = {
         const total = App.qeRecalc().total;
         const entry = App.qeInvoiceData(form);
         if (ZeroTotal.isZero(total) && !zero.allow_zero_total) {
-            zero = ZeroTotal.ask(invoiceDocName(entry), total);
+            zero = ZeroTotal.ask(invoiceDocName(entry), total, true);
             if (!zero) return;
         }
         try {

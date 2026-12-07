@@ -1541,10 +1541,30 @@ def generate_labels_pdf(labels: list) -> bytes:
     return render_pdf(render_labels_html(labels))
 
 
+def render_credit_memo_html(credit_memo, company_settings: dict) -> str:
+    """The credit memo's page, for the PDF and the print preview. Its "For
+    Invoice #:" line names the original invoice by its own document on a
+    nonprofit (a program-fee invoice is an Invoice, a pledge a Pledge, a
+    donation receipt a Donation Receipt), as the window's line does; any
+    other company's reads "Invoice", as it always has."""
+    from app.services.donor_documents import invoice_name
+    from app.services.terminology import terms_for
+
+    original = getattr(credit_memo, "original_invoice", None)
+    return _render(
+        "credit_memo_pdf.html",
+        company_settings,
+        cm=credit_memo,
+        for_label=(
+            invoice_name(original, terms_for(company_settings)) if original else None
+        ),
+    )
+
+
 def generate_credit_memo_pdf(credit_memo, company_settings: dict) -> bytes:
     """A credit memo, printed the way an invoice is (credit memos had no
     PDF at all, so one could not be sent: 2.17.3 exploratory W-L19)."""
-    return render_pdf(_render("credit_memo_pdf.html", company_settings, cm=credit_memo))
+    return render_pdf(render_credit_memo_html(credit_memo, company_settings))
 
 
 def generate_estimate_pdf(estimate, company_settings: dict) -> bytes:
