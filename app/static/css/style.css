@@ -388,8 +388,15 @@ body {
    Placed (position: relative) and clipped, #app holds such elements in,
    and overflow: clip, unlike hidden, is not a scroll box at all, so
    nothing can scroll #app (nor #main-area, below). Screen only: print
-   lets the page flow out as before. */
+   lets the page flow out as before.
+   <body> is held the same way for an absolutely placed element added to
+   it outside #app: html's own overflow keeps body's from passing to the
+   window, so body, placed and clipped, is the window's height and the
+   window has nothing to scroll to. Fixed elements (dialogs, toasts, the
+   find bar) are placed against the window and are not clipped by it. */
 @media screen {
+    html { overflow: hidden; }
+    body { position: relative; overflow: clip; }
     #app { position: relative; overflow: clip; }
 }
 
