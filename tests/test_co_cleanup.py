@@ -182,7 +182,10 @@ def test_accept_confirm_names_the_lines_with_no_cost_code():
         Path(__file__).resolve().parents[1] / "app/static/js/estimates.js"
     ).read_text()
     body = js[js.index("acceptConfirmText(est) {") : js.index("async accept(id)")]
+    # the page reads its words through the real Terms (a business by default)
+    terms = (Path(__file__).resolve().parents[1] / "app/static/js/terms.js").read_text()
     script = (
+        terms + "\n"
         "const formatCurrency = v => '$' + Number(v).toFixed(2);"
         "const formatDate = d => d; const todayISO = () => '2026-11-07';"
         f"const P = {{ {body.rstrip().rstrip(',')} }};"

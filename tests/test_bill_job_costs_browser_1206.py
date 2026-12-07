@@ -272,10 +272,10 @@ def test_a_nonprofit_adds_selected_costs_too(browser, company, waiting):
         _visit(page, handled, "#/invoices")
         _form(page, handled, f"InvoicesPage.showForm(null, {waiting['customer']})")
         assert page.evaluate("() => Terms.isNonprofit()") is True
-        words = page.evaluate(
-            "() => [Terms.text('Add job costs (2)'), Terms.text('Job costs to bill')]"
-        )
-        assert words != ["Add job costs (2)", "Job costs to bill"], words
+        words = page.evaluate("() => [Terms.text('Add job costs (2)')]")
+        assert words != ["Add job costs (2)"], words
+        # the heading in the company's word and sentence capitals
+        words.append("Grant costs to bill")
         assert page.evaluate(BUTTON)["text"] == words[0]
         page.evaluate("() => InvoicesPage.openJobCosts()")
         got = page.evaluate("""() => ({

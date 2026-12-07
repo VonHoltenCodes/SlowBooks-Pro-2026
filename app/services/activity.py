@@ -1209,12 +1209,17 @@ def _job_cost_details(words: _Words, group: list[AuditLog], kinds: dict) -> list
                 gone.remove(d)
                 came.remove(i)
                 break
+    # the company's words for the lead (a nonprofit's grant cost); what
+    # follows names the document as written
     out = [
-        f"Job cost no longer billed: {_job_cost_words(words, r.old_values or {})}"
+        f"{words.text('Job cost no longer billed')}: "
+        f"{_job_cost_words(words, r.old_values or {})}"
         for r in gone
     ]
     out += [
-        f"Job cost billed: {_job_cost_words(words, r.new_values or {})}" for r in came
+        f"{words.text('Job cost billed')}: "
+        f"{_job_cost_words(words, r.new_values or {})}"
+        for r in came
     ]
     return out
 

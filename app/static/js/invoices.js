@@ -1207,7 +1207,7 @@ const InvoicesPage = {
                 }).join('');
         }).join('');
         panel.innerHTML = `
-            <h3 id="inv-job-costs-h" tabindex="-1" style="margin:0 0 8px; font-size:14px;">${escapeHtml(Terms.text('Job costs to bill'))}</h3>
+            <h3 id="inv-job-costs-h" tabindex="-1" style="margin:0 0 8px; font-size:14px;">${escapeHtml(T('Job'))} costs to bill</h3>
             <div class="form-grid">
                 <div class="form-group"><label for="jc-markup">Markup %</label>
                     <input id="jc-markup" type="number" step="0.0001" min="0" max="999.9999" value="${escapeHtml(cfg.markup || '0')}"></div>

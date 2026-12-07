@@ -83,9 +83,9 @@ const IIFPage = {
                         { name: 'Change ALL-CAPS names', id: 'iif-retitle-names-help', hidden: true, text: `Customer, vendor and account names; item names are kept as typed, and
                     names already in your books are not changed. A name that should stay
                     in capitals may not, so look over the examples first.` },
-                        { name: 'Customer:Job names in this file', id: 'iif-sub-customers-help', hidden: true, text: `A property's tenants, say: each becomes a customer under its parent, with its own
+                        { name: 'Customer:Job names in this file', id: 'iif-sub-customers-help', hidden: true, text: `A property's tenants, say: each becomes a ${T('customer')} under its parent, with its own
                     contact details, and can be made inactive on its own. Left unticked, each
-                    Customer:Job is a job under the customer.` },
+                    Customer:Job is a ${T('job')} under the ${T('customer')}.` },
                     ])}</div>
                     <label style="display:flex; align-items:center; gap:6px; font-size:11px; margin-bottom:8px;">
                         <input type="checkbox" id="iif-adjusting">
@@ -872,7 +872,7 @@ const IIFPage = {
             const n = report.customer_job_names;
             html += `<div class="iif-retitle">
                 <label><input type="checkbox" id="iif-sub-customers" aria-describedby="iif-sub-customers-help">
-                    The ${n} Customer:Job name${n === 1 ? '' : 's'} in this file ${n === 1 ? 'is a sub-customer' : 'are sub-customers'}, not job${n === 1 ? '' : 's'}</label>
+                    The ${n} Customer:Job name${n === 1 ? '' : 's'} in this file ${n === 1 ? `is a sub-${T('customer')}` : `are sub-${T('customers')}`}, not ${T(n === 1 ? 'job' : 'jobs')}</label>
             </div>`;
         }
 

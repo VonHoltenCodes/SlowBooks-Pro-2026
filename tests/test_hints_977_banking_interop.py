@@ -118,7 +118,7 @@ MOVED = [
     (
         371,
         "iif.js",
-        "A property's tenants, say: each becomes a customer under its parent",
+        "A property's tenants, say: each becomes a ${T('customer')} under its parent",
     ),
     (376, "iif.js", "and Tab goes on to the row's type and then out of the list."),
     (
@@ -382,7 +382,7 @@ const ctx = { console, window: {}, document: { addEventListener: () => {} },
   setTimeout: () => 0, clearTimeout: () => {} };
 vm.createContext(ctx);
 const read = f => fs.readFileSync('app/static/js/' + f, 'utf8');
-vm.runInContext(read('utils.js') + '\n' + read('hint.js') + '\n' + read('banking.js')
+vm.runInContext(read('terms.js') + '\n' + read('utils.js') + '\n' + read('hint.js') + '\n' + read('banking.js')
   + '\n' + read('iif.js') + '\nthis.BankingPage = BankingPage; this.IIFPage = IIFPage;', ctx);
 const B = ctx.BankingPage;
 const off = { connected: false };

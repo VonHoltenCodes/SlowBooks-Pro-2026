@@ -2057,7 +2057,7 @@ const BankingPage = {
         if (jobs.length) {
             const opts = jobs.map(j => `<option value="${j.id}" data-customer="${j.customer_id}"${sel(j.id, or(t.pick_job_id, t.rule_job_id))}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
             const bind = moneyIn ? ` data-customer-select="rv-customer-${t.id}"` : '';
-            html += `<select id="rv-job-${t.id}" class="review-job" data-write data-no-search${bind} aria-label="${T('Job')}, line ${t.id}" style="${small}" ${save}><option value="">— No job —</option>${opts}</select>`;
+            html += `<select id="rv-job-${t.id}" class="review-job" data-write data-no-search${bind} aria-label="${T('Job')}, line ${t.id}" style="${small}" ${save}><option value="">${Terms.text('— No job —')}</option>${opts}</select>`;
         }
         if (moneyIn) {
             const opts = (BankingPage._customers || [])
@@ -2152,7 +2152,7 @@ const BankingPage = {
         const cat = val('bulk-cat'), cls = val('bulk-class'), job = val('bulk-job');
         const vendor = val('bulk-vendor'), customer = val('bulk-customer');
         if (!(cat || cls || job || vendor || customer)) {
-            if (!quiet) toast('Choose a category, class, job or name in the bar to set on the ticked lines.', 'error');
+            if (!quiet) toast(Terms.text('Choose a category, class, job or name in the bar to set on the ticked lines.'), 'error');
             return 0;
         }
         const lines = BankingPage._reviewLines || {};

@@ -44,28 +44,43 @@ def refusal_sentence(
     starts it ("Line 2"); the account is named as the chart names it (with
     its number when the company uses account numbers)."""
     from app.services.account_label import label_for
+    from app.services.terminology import AsWritten, Sentence, terms_from_db
 
     which = control_accounts.is_receivable_or_payable(account)
     if which is None:
         return ""
     named = label_for(account, db)
+    # On a nonprofit the account's name is the user's data, kept as written
+    # inside our sentence so the vocabulary pass words only our own words. A
+    # business or construction company reads the sentence it always has.
+    if terms_from_db(db).is_nonprofit:
+        named = AsWritten(named)
     if which == control_accounts.PAYABLE:
-        sentence = (
-            f"{label} can't post to {named}, which holds vendor bills; enter "
-            "the cost as a bill (Enter Bill, coded to the job) so it ages, "
-            "shows on the vendor and can be paid."
+        sentence = Sentence(
+            f"{label} can't post to ",
+            named,
+            ", which holds vendor bills; enter the cost as a bill (Enter "
+            "Bill, coded to the job) so it ages, shows on the vendor and can "
+            "be paid.",
         )
         if kind == JOB_COST:
-            sentence += (
-                " Until the bill arrives, credit "
-                f"{control_accounts.ACCRUED_JOB_COSTS} Accrued Job Costs "
-                "instead; the entry reverses itself on its Reverses on date."
+            from app.services.accrued_job_costs import account_words
+
+            # the chart's own 2010 name on a nonprofit (account_words), kept
+            # as data inside our sentence
+            sentence = Sentence(
+                sentence,
+                " Until the bill arrives, credit ",
+                account_words(db),
+                " instead; the entry reverses itself on its Reverses on date.",
             )
         return sentence
-    return (
-        f"{label} can't post to {named}, which holds customer invoices; bill "
-        "the customer with Create Invoice, or credit them with a credit memo, "
-        "so it ages, shows on the customer and can be collected."
+    return Sentence(
+        f"{label} can't post to ",
+        named,
+        ", which holds customer invoices; bill the customer with Create "
+        "Invoice, or credit them with a credit memo, so it ages, shows on the "
+        "customer and can be collected.",
     )
 
 
@@ -86,9 +101,12 @@ def refuse_control_line(
     sentence = refusal_sentence(db, account, label or f"Line {line_no}", kind)
     if not sentence:
         return
-    from app.services.terminology import terms_from_db
+    from app.services.terminology import AsWritten, terms_from_db
 
-    raise HTTPException(status_code=422, detail=terms_from_db(db).text(sentence))
+    # worded once, here: the account names inside it stay as they are
+    raise HTTPException(
+        status_code=422, detail=AsWritten(terms_from_db(db).worded(sentence))
+    )
 
 
 def kept_control_accounts(account_ids: Iterable[Optional[int]]) -> frozenset:
