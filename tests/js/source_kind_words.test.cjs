@@ -23,7 +23,7 @@ function slice(src, start, end) {
     return src.slice(i, src.indexOf(end, i) + end.length);
 }
 
-const SOURCE_WORD = slice(UTILS, 'function sourceWord(type, kind) {', '\n}\n');
+const SOURCE_WORD = slice(UTILS, 'function sourceWord(type, kind, doc) {', '\n}\n');
 
 function context(mode) {
     const ctx = {
@@ -213,5 +213,30 @@ for (const mode of ['business', 'construction', 'nonprofit']) {
         assert.equal(JobsPage.sourceLabel('job_cost_reversal_void'), `Void ${job} cost reversal`);
         assert.equal(JobsPage.sourceLabel('qbo_carry_bill_void'), 'Void qbo carry bill');
         assert.equal(JobsPage._inSentence('QuickBooks import'), 'QuickBooks import');
+    });
+}
+
+// The ledger's Source and Type words (General Ledger, an account's
+// drill-down, the register, the Journal view) name a nonprofit's invoice row
+// by its own document, which the server hands each row as doc_label.
+test('a nonprofit\'s ledger names each invoice row by its own document', () => {
+    const { sourceWord } = context('nonprofit');
+    assert.equal(sourceWord('invoice', null, 'Invoice'), 'Invoice');
+    assert.equal(sourceWord('invoice', null, 'Pledge'), 'Pledge');
+    assert.equal(sourceWord('invoice', null, 'Donation Receipt'), 'Donation Receipt');
+    assert.equal(sourceWord('invoice_void', null, 'Invoice'), 'Invoice void');
+    assert.equal(sourceWord('invoice_edit', null, 'Pledge'), 'Pledge edit');
+    // a row the server named nothing reads the company's word, as before
+    assert.equal(sourceWord('invoice'), 'Pledge');
+    // only an invoice row takes a document name
+    assert.equal(sourceWord('bill', null, 'Invoice'), 'Bill');
+    assert.equal(sourceWord('invoice', 'Invoice', 'Pledge'), 'Invoice (imported)');
+});
+
+for (const mode of ['business', 'construction']) {
+    test(`${mode}: every invoice row reads Invoice in the ledger`, () => {
+        const { sourceWord } = context(mode);
+        assert.equal(sourceWord('invoice', null, 'Sales Receipt'), 'Invoice');
+        assert.equal(sourceWord('invoice_void', null, null), 'Invoice void');
     });
 }

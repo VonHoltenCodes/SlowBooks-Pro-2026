@@ -105,7 +105,9 @@ const SalesReceiptsPage = {
     // Void = void the payment first (restores the invoice balance), then
     // void the invoice — same order the API requires for the two documents.
     async void(id) {
-        if (!confirm('Void this sales receipt? Its payment and invoice will both be voided. This cannot be undone.')) return;
+        // a nonprofit's receipt is a Donation Receipt, as it prints
+        const doc = Terms.isNonprofit() ? 'Donation receipt' : 'Sales receipt';
+        if (!confirm(`Void this ${doc.toLowerCase()}? Its payment and invoice will both be voided. This cannot be undone.`)) return;
         try {
             const sr = await API.get(`/invoices/${id}`);
             const payment = await SalesReceiptsPage._findPayment(sr);
@@ -114,7 +116,7 @@ const SalesReceiptsPage = {
             // payment; any other is voided here.
             const after = payment ? await API.get(`/invoices/${id}`) : sr;
             if (after.status !== 'void') await API.post(`/invoices/${id}/void`);
-            toast('Sales receipt voided');
+            toast(`${doc} voided`);
             App.refresh();
         } catch (err) { toast(err.message, 'error'); }
     },

@@ -13,8 +13,8 @@ from app.models.invoices import Invoice
 from app.services.pdf_service import generate_invoice_pdf, render_invoice_html
 from app.services.settings_service import get_all_settings as get_settings
 from app.services.request_utils import content_disposition
-from app.services.terminology import AsWritten, terms_for
-from app.services.donor_documents import invoice_doc_kind
+from app.services.terminology import AsWritten, said, terms_for, terms_from_db
+from app.services.donor_documents import invoice_doc_kind, invoice_name
 
 from app.routes.invoices._router import router
 
@@ -131,9 +131,11 @@ def email_invoice(
     if not recipient:
         raise HTTPException(
             status_code=400,
-            detail=(
-                "This invoice has no email address to send to. Add one to the "
-                "customer or type one here."
+            # the document by its own name (a program-fee invoice is no pledge)
+            detail=said(
+                "This {} has no email address to send to. Add one to the "
+                "customer or type one here.",
+                invoice_name(inv, terms_from_db(db)).lower(),
             ),
         )
     # An entry that is not an address, too many copies, or one too long is a

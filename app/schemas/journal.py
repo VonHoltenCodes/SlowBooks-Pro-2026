@@ -97,6 +97,9 @@ class JournalEntryResponse(BaseModel):
     source_type: str = ""
     # an import's own word for the row (#663): QuickBooks' "Check"
     source_kind: str = ""
+    # an invoice entry's own document (Pledge, Invoice) on a nonprofit, for
+    # its Type; None otherwise
+    doc_label: Optional[str] = None
     # Whether a hand-entered entry opens for editing from the register
     # (#388), the statement date of the completed reconciliation that holds
     # it when one does, the sentence the form shows about it, and — after an

@@ -1184,10 +1184,16 @@ def general_ledger(
 
     entries_by_account = {}
     chart = _chart_index(db)
-    from app.services.bank_register import source_link, voided_transaction_ids
+    from app.services.bank_register import (
+        document_name,
+        document_names,
+        source_link,
+        voided_transaction_ids,
+    )
     from app.services.edit_targets import edit_target
 
     gl_voided = voided_transaction_ids(db, {txn.id for _, txn, _ in results})
+    names = document_names(db, (txn for _, txn, _ in results))
     for tl, txn, acct in results:
         key = acct.id
         if key not in entries_by_account:
@@ -1218,6 +1224,9 @@ def general_ledger(
                 "running_balance": float(a["_running"]),
                 "source_type": txn.source_type or "journal",
                 "source_kind": txn.source_kind,
+                # an invoice row's own document (Pledge, Invoice) on a
+                # nonprofit, for the Source word; None otherwise
+                "doc_label": document_name(txn, names),
                 "class_name": class_names.get(tl.class_id or txn.class_id)
                 or uncat_name,
                 # the line opens its transaction and edits it (#689), as

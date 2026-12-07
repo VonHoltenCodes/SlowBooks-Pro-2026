@@ -2675,7 +2675,7 @@ const App = {
                 `<div style="padding:4px 0; font-size:11px; border-bottom:1px solid var(--gray-200);">
                     <strong>#${escapeHtml(inv.invoice_number)}</strong> created — ${escapeHtml(inv.customer_name || '')} — ${formatCurrency(inv.total)}${Number(inv.tax_amount) ? ` (${formatCurrency(inv.tax_amount)} tax)` : ''}
                 </div>`);
-            toast(`${T('Invoice')} #${inv.invoice_number} created`);
+            toast(`${invoiceDocName(inv)} #${inv.invoice_number} created`);
             // Reset form for next entry; the tax rate stays as typed
             form.po_number.value = '';
             App._qeClassId = App.qeLastClass();

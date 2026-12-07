@@ -987,15 +987,17 @@ def _action_sentence(
         text = f"Approved by {who}" + (f" on {on}" if on else "")
         if "invoice_id" in changed and new.get("invoice_id"):
             num = words.data(words.value("invoice_id", new["invoice_id"]))
-            text += f"; {words.t('Invoice').lower()} {num} made"
+            made = _invoice_word(words, _row(words.db, "invoices", new["invoice_id"]))
+            text += f"; {made} {num} made"
         return text
     if after == "converted" and new.get("converted_invoice_id"):
         num = words.data(
             words.name_of("invoices", new["converted_invoice_id"], ("invoice_number",))
         )
-        return f"Converted to {words.t('Invoice').lower()} {num} by {who}".replace(
-            "  ", " "
+        made = _invoice_word(
+            words, _row(words.db, "invoices", new["converted_invoice_id"])
         )
+        return f"Converted to {made} {num} by {who}".replace("  ", " ")
     if after == "promoted" and new.get("promoted_to_id"):
         num = words.data(
             words.name_of("change_orders", new["promoted_to_id"], ("number",))
@@ -1133,7 +1135,6 @@ def _related_sentence(
             return None
         before = money_text((row.old_values or {}).get("amount"))
         return f"An amount applied changed from {before} to {amount}"
-    invoice_word = words.t("Invoice")
     if kind == "payment_applied":
         pay = _row(words.db, "payments", values.get("payment_id"))
         frm = (
@@ -1164,20 +1165,22 @@ def _related_sentence(
         num = (
             f" {words.data(inv['invoice_number'])}" if inv.get("invoice_number") else ""
         )
+        doc = _invoice_word(words, inv)
         return (
-            f"{amount} applied to {invoice_word.lower()}{num}"
+            f"{amount} applied to {doc}{num}"
             if adding
-            else f"{amount} unapplied from {invoice_word.lower()}{num}"
+            else f"{amount} unapplied from {doc}{num}"
         )
     if kind == "payment_used":
         inv = _row(words.db, "invoices", values.get("invoice_id"))
         num = (
             f" {words.data(inv['invoice_number'])}" if inv.get("invoice_number") else ""
         )
+        doc = _invoice_word(words, inv)
         return (
-            f"{amount} applied to {invoice_word.lower()}{num}"
+            f"{amount} applied to {doc}{num}"
             if adding
-            else f"{amount} unapplied from {invoice_word.lower()}{num}"
+            else f"{amount} unapplied from {doc}{num}"
         )
     if kind == "bill_paid":
         bp = _row(words.db, "bill_payments", values.get("bill_payment_id"))
@@ -1216,6 +1219,20 @@ def _related_sentence(
             else f"{amount} unapplied from bill{num}"
         )
     return None
+
+
+def _invoice_word(words: _Words, inv: dict) -> str:
+    """One invoice named inside a sentence, lower case. A nonprofit's is its
+    own document's name (a program-fee invoice is an invoice, a flagged
+    pledge a pledge), marked so the vocabulary swap leaves it as it is; any
+    other company's is its word for an invoice, as before."""
+    if inv and words.terms.is_nonprofit:
+        from types import SimpleNamespace
+
+        from app.services.donor_documents import document_label
+
+        return words.data(document_label(SimpleNamespace(**inv), words.terms).lower())
+    return words.t("Invoice").lower()
 
 
 def _row(db: Session, table: str, row_id) -> dict:
@@ -2203,6 +2220,14 @@ def _audit_events(
         words, dt, doc_id, groups
     )
     record = _row(words.db, dt.table, doc_id)
+    if dt.table == "invoices" and record and words.terms.is_nonprofit:
+        # a nonprofit's invoice row by its own document (a program-fee
+        # invoice is an Invoice, a pledge a Pledge), kept from the swap
+        from types import SimpleNamespace
+
+        from app.services.donor_documents import document_label
+
+        noun = words.data(document_label(SimpleNamespace(**record), words.terms))
     replaced_said: set = set()  # the copies this document's replacement named
     copies_said: set = set()  # the documents this one said it corrects
     for gi, group in enumerate(groups):
