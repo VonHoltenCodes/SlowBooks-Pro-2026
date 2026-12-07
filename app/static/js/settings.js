@@ -1265,11 +1265,11 @@ const SettingsPage = {
 
                 <div class="settings-section" data-group="lists" role="group" aria-labelledby="settings-h-cost-types">
                     <div class="settings-h-row"><h3 id="settings-h-cost-types">Cost Types</h3>${hintList('Cost Types', [
-                        { id: 'settings-cost-types-help', text: `How job costs roll up: labor, material, subcontract, equipment, other — add your own
+                        { id: 'settings-cost-types-help', text: Terms.text(`How job costs roll up: labor, material, subcontract, equipment, other — add your own
                         (permits, bonding, warranty…). A labor-type carries a burden % (employer taxes, benefits,
                         insurance) posted as its own line. The cost account is where a job-cost line lands when its
                         code has none; the offset accounts are the credit side of job cost entries (payroll clearing,
-                        applied equipment, applied overhead).` },
+                        applied equipment, applied overhead).`) },
                     ])}</div>
                     <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;" data-write>
                         <input type="text" id="new-ct-code" placeholder="Code (e.g. permits)" style="width:150px;">
@@ -6081,7 +6081,7 @@ SettingsPage.loadCostTypes = async function () {
                 <td><input class="ct-name" value="${escapeHtml(t.name)}" style="width:130px"></td>
                 <td style="text-align:center"><input type="checkbox" class="ct-labor" ${t.is_labor ? 'checked' : ''}></td>
                 <td><input type="number" step="0.01" class="ct-burden" value="${t.burden_pct ?? ''}" style="width:70px" placeholder="%" aria-label="Flat burden percent, ${escapeHtml(t.code)}"></td>
-                <td>${t.is_labor ? `<select class="ct-burden-method" aria-label="Burden method, ${escapeHtml(t.code)}" title="Flat: the % above posts with each time entry. Payroll: the pay run distributes actual employer taxes + job-routed benefit codes by hours — only for stubs built from time entries (Use approved time entries on the pay run); hours typed on a stub leave that employee's burden in the pool.">
+                <td>${t.is_labor ? `<select class="ct-burden-method" aria-label="Burden method, ${escapeHtml(t.code)}" title="${Terms.text("Flat: the % above posts with each time entry. Payroll: the pay run distributes actual employer taxes + job-routed benefit codes by hours — only for stubs built from time entries (Use approved time entries on the pay run); hours typed on a stub leave that employee's burden in the pool.")}">
                     <option value="flat" ${t.burden_method !== 'payroll' ? 'selected' : ''}>Flat %</option>
                     <option value="payroll" ${t.burden_method === 'payroll' ? 'selected' : ''}>Actual payroll</option>
                 </select>` : '—'}</td>
@@ -6147,7 +6147,7 @@ SettingsPage.setupOffsets = async function () {
     try {
         await API.post('/cost-types/setup-offsets', {});
         SettingsPage._accountsCache = null;
-        toast('Offset accounts ready — job cost entries and time postings can post');
+        toast(Terms.text('Offset accounts ready — job cost entries and time postings can post'));
         SettingsPage.loadCostTypes();
     } catch (err) { toast(err.message, 'error'); }
 };

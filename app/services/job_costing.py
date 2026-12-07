@@ -468,7 +468,13 @@ def post_job_cost(db: Session, jc: JobCost) -> Transaction:
 
 def void_job_cost(db: Session, jc: JobCost) -> None:
     if jc.status == "void":
-        raise DataProblem("Job cost entry is already void")
+        from app.services.terminology import AsWritten, terms_from_db
+
+        # worded here, in sentence case ("Grant cost entry" on a nonprofit),
+        # as its sibling refusals read; the boundary leaves it as it is
+        raise DataProblem(
+            AsWritten(f"{terms_from_db(db)('Job')} cost entry is already void")
+        )
     txn = jc.transaction
     if txn is not None:
         reverse = [

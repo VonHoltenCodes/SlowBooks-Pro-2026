@@ -2410,9 +2410,9 @@ const ReportsPage = {
         openModal(Terms.text('Past customers'), `
             <div class="report-hint-row" style="margin-bottom:6px;">${hint(Terms.text('A mailing list by service address and last job date. A customer marked Do not contact in their notes is flagged here and left out of the export.'), Terms.text('Past customers'))}</div>
             <div class="form-grid" style="grid-template-columns: repeat(4, minmax(0,1fr)); gap:8px; margin-bottom:12px;">
-                <div class="form-group"><label for="pc-from">Last job from</label>
+                <div class="form-group"><label for="pc-from">${Terms.text('Last job from')}</label>
                     <input id="pc-from" type="date" value="${escapeHtml(f.last_job_from)}" onchange="ReportsPage.setPastParam('last_job_from', this.value)"></div>
-                <div class="form-group"><label for="pc-to">Last job to</label>
+                <div class="form-group"><label for="pc-to">${Terms.text('Last job to')}</label>
                     <input id="pc-to" type="date" value="${escapeHtml(f.last_job_to)}" onchange="ReportsPage.setPastParam('last_job_to', this.value)"></div>
                 <div class="form-group"><label for="pc-city">City</label>
                     <input id="pc-city" type="text" value="${escapeHtml(f.city)}" placeholder="one or several, comma-joined" onchange="ReportsPage.setPastParam('city', this.value)"></div>
@@ -2485,7 +2485,7 @@ const ReportsPage = {
                     <button class="btn btn-sm btn-secondary" onclick="window.open('/api/customers/past/labels.pdf${qs ? '?' + qs : ''}','_blank')">Labels PDF</button>
                 </div>
                 <div class="table-container"><table>
-                    <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">Company</th><th scope="col">Phone</th><th scope="col">Service address</th><th scope="col">First job</th><th scope="col">Last job</th><th scope="col" class="amount">${T('Jobs')}</th><th scope="col" class="amount">Lifetime sales</th><th scope="col">Last job</th></tr></thead>
+                    <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">Company</th><th scope="col">Phone</th><th scope="col">Service address</th><th scope="col">${Terms.text('First job')}</th><th scope="col">${Terms.text('Last job')}</th><th scope="col" class="amount">${T('Jobs')}</th><th scope="col" class="amount">Lifetime sales</th><th scope="col">${Terms.text('Last job')}</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table></div>`;
             ReportsPage._refocusRow(content);
@@ -4090,8 +4090,8 @@ ReportsPage.jobBudgetVsActual = async function (prefill) {
         </tr>`; }).join('');
         return `${ReportsPage._exportButtons('job-budget-vs-actual', `start_date=${range.start}&end_date=${range.end}`)}
             <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">
-                Actuals for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; budgets and committed cost are job-to-date.
-                ${hint('Click a job to drill down.', T('Job Budget vs Actual'))}
+                Actuals for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; ${Terms.text('budgets and committed cost are job-to-date.')}
+                ${hint(Terms.text('Click a job to drill down.'), T('Job Budget vs Actual'))}
             </div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col" class="amount">Budget</th><th scope="col" class="amount">Committed</th>
@@ -4329,7 +4329,7 @@ ReportsPage.jobCostByVendor = async function (prefill) {
         }).join('');
         const t = data.totals;
         return `${ReportsPage._exportButtons('job-cost-by-vendor', `start_date=${range.start}&end_date=${range.end}`)}
-            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">Cost is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; bills, paid, retainage and open A/P are job-to-date.</div>
+            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">Cost is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; ${Terms.text('bills, paid, retainage and open A/P are job-to-date.')}</div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Vendor</th><th scope="col" class="amount">Cost</th><th scope="col" class="amount">Bills</th>
                 <th scope="col" class="amount">Paid</th><th scope="col" class="amount">Retainage held</th><th scope="col" class="amount">Open A/P</th></tr></thead>

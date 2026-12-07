@@ -7,7 +7,7 @@ from datetime import datetime, timezone, date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from app.services.terminology import said
+from app.services.terminology import said, terms_from_db
 from app.schemas.common import StrictModel
 from sqlalchemy.orm import Session, joinedload
 
@@ -80,11 +80,15 @@ def post_entries_to_job(data: PostToJobRequest, db: Session = Depends(get_db)):
             )
         except ValueError as exc:
             db.rollback()
+            # what the grant's Time tab toasts: in the company's words, as
+            # the one-entry route's refusal reads (app/main.py's boundary)
             results.append(
                 {
                     "id": entry_id,
                     "ok": False,
-                    "error": safe_message(exc, "post time entry to job"),
+                    "error": terms_from_db(db).worded(
+                        safe_message(exc, "post time entry to job")
+                    ),
                 }
             )
     return {"results": results, "posted": sum(1 for r in results if r["ok"])}

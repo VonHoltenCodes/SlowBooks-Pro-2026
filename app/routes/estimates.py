@@ -372,7 +372,10 @@ def _accept_estimate(db: Session, estimate: Estimate, job_id: Optional[int]):
     if job_id is None:
         raise HTTPException(
             status_code=409,
-            detail={"code": "no_job", "message": "Accepting needs a job to budget."},
+            detail={
+                "code": "no_job",
+                "message": terms_from_db(db).text("Accepting needs a job to budget."),
+            },
         )
     job = db.get(Job, job_id)
     if not job:
@@ -396,7 +399,9 @@ def _accept_estimate(db: Session, estimate: Estimate, job_id: Optional[int]):
             status_code=409,
             detail={
                 "code": "budget_locked",
-                "message": "This job's budget is already locked to another estimate.",
+                "message": terms_from_db(db).text(
+                    "This job's budget is already locked to another estimate."
+                ),
             },
         )
 

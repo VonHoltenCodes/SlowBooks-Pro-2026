@@ -537,7 +537,7 @@ const JournalPage = {
         if (job && l.job_id != null) {
             // an inactive job the picker doesn't list stays the line's
             if (!Array.from(job.options).some(o => o.value === String(l.job_id))) {
-                job.insertAdjacentHTML('beforeend', `<option value="${Number(l.job_id)}">${escapeHtml(l.job_name || `Job ${l.job_id}`)}</option>`);
+                job.insertAdjacentHTML('beforeend', `<option value="${Number(l.job_id)}">${escapeHtml(l.job_name || `${T('Job')} ${l.job_id}`)}</option>`);
             }
             job.value = String(l.job_id);
         }

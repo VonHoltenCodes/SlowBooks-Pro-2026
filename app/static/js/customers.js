@@ -295,7 +295,7 @@ const CustomersPage = {
 
             <!-- jobs (projects) -->
             <div style="margin-bottom:14px">
-                <h4 style="font-size:11px;text-transform:uppercase;color:var(--text-muted);margin:0 0 4px 0">Jobs (${jobs.length})</h4>
+                <h4 style="font-size:11px;text-transform:uppercase;color:var(--text-muted);margin:0 0 4px 0">${T('Jobs')} (${jobs.length})</h4>
                 ${jobs.length === 0 ? '<p style="color:var(--text-muted);font-size:13px;margin:0">' + Terms.text('No jobs. A job is a project for this customer — invoices, bills, expenses and time can be tagged to it.') + '</p>' :
                     `<table class="data-table" style="font-size:12px">
                         <thead><tr><th scope="col">${T('Job')}</th><th scope="col">Status</th><th scope="col" class="amount">Contract</th><th scope="col"></th></tr></thead>

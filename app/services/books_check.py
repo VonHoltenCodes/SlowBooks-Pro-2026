@@ -2097,8 +2097,7 @@ def books_check(db: Session, as_of: Optional[date] = None) -> dict:
         tuple(
             sorted(
                 {label_for(a, db) for a in accounts}
-                | {a.name for a in accounts if a.name}
-                | {"Accrued Job Costs"},
+                | {a.name for a in accounts if a.name},
                 key=len,
                 reverse=True,
             )

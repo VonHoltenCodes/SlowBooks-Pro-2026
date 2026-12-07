@@ -21,7 +21,7 @@ const JobCostsPage = {
         const rows = entries.map(jc => `<tr class="clickable${jc.status === 'void' ? ' row--dim' : ''}" onclick="JobCostsPage.view(${jc.id})">
             <td>${escapeHtml(jc.number)}</td>
             <td>${escapeHtml(jc.date)}</td>
-            <td>${escapeHtml(jc.job_name || (jc.source === 'allocation' ? `${jc.lines.length} jobs (allocation)` : ''))}</td>
+            <td>${escapeHtml(jc.job_name || (jc.source === 'allocation' ? Terms.text(`${jc.lines.length} jobs (allocation)`) : ''))}</td>
             <td>${escapeHtml({ manual: 'Entry', time_entry: 'Time', allocation: 'Allocation' }[jc.source] || jc.source)}</td>
             <td>${escapeHtml(jc.memo || '')}</td>
             <td class="amount">${formatCurrency(jc.total)}</td>
@@ -29,7 +29,7 @@ const JobCostsPage = {
         </tr>`).join('');
         return `
             <div class="page-header">
-                <div style="display:flex; gap:4px; align-items:center;"><h2>${T('Job Cost Entries')}</h2>${hint("Labor, equipment hours, mileage, burden, overhead — any job cost that isn't a bill. Offsets come from Settings → Cost Types.", T('Job Cost Entries'))}</div>
+                <div style="display:flex; gap:4px; align-items:center;"><h2>${T('Job Cost Entries')}</h2>${hint(Terms.text("Labor, equipment hours, mileage, burden, overhead — any job cost that isn't a bill. Offsets come from Settings → Cost Types."), T('Job Cost Entries'))}</div>
                 <div>
                     <button class="btn btn-secondary" onclick="JobCostsPage.showAllocate()">Allocate a Cost</button>
                     <button class="btn btn-primary" onclick="JobCostsPage.showForm()">+ ${T('Job')} Cost Entry</button>
@@ -62,6 +62,15 @@ const JobCostsPage = {
     _accruedAccount() {
         return (JobCostsPage._accounts || []).find(a => String(a.account_number) === '2010'
             && String(a.account_type || '').toLowerCase() === 'liability') || null;
+    },
+
+    // How the page names 2010 in its sentences. A nonprofit reads its chart's
+    // own 2010 name when the chart has one (the user's data, never reworded),
+    // and "2010 Accrued Grant Costs", the name its first accrual makes, when
+    // it has none. Every other company reads the words it always has.
+    _accruedWords() {
+        const acct = Terms.isNonprofit() ? JobCostsPage._accruedAccount() : null;
+        return acct ? accountWords(acct, null, ' ') : Terms.text('2010 Accrued Job Costs');
     },
 
     // The offset choices: the chart, and 2010 when the chart has none yet
@@ -117,7 +126,7 @@ const JobCostsPage = {
     async showForm(id = null, jobId = null) {
         await JobCostsPage._loadRefs();
         if (!JobCostsPage._jobs.length) { toast(Terms.text('Create a job first'), 'error'); return; }
-        const jobOpts = JobCostsPage._opt(JobCostsPage._jobs, 'id', j => j.full_name, jobId, 'Select a job…');
+        const jobOpts = JobCostsPage._opt(JobCostsPage._jobs, 'id', j => j.full_name, jobId, Terms.text('Select a job…'));
         JobCostsPage._lineCount = 0;
         openModal(Terms.text('Job Cost Entry'), `
             <form onsubmit="JobCostsPage.save(event)">
@@ -131,7 +140,7 @@ const JobCostsPage = {
                     <div class="form-group" id="jc-reverses-wrap" hidden><label for="jc-reverses-on">Reverses on ${hint('The accrual books itself out on this date; enter the bill the normal way when it comes. Clear it to keep the accrual open.', 'Reverses on')}</label>
                         <input id="jc-reverses-on" name="reverses_on" type="date" oninput="JobCostsPage.reversesTouched(this)"></div>
                 </div>
-                <h3 style="margin:12px 0 8px;font-size:14px;">Cost lines ${hint(`Pick equipment to charge its hourly rate; pick an employee for internal labor (enter the hours and loaded rate). Leave the accounts blank to use the cost code's / cost type's defaults. The bill not in yet? Pick ${Terms.text('2010 Accrued Job Costs')} as the offset, never Accounts Payable.`, 'Cost lines')}</h3>
+                <h3 style="margin:12px 0 8px;font-size:14px;">Cost lines ${hint(`Pick equipment to charge its hourly rate; pick an employee for internal labor (enter the hours and loaded rate). Leave the accounts blank to use the cost code's / cost type's defaults. The bill not in yet? Pick ${escapeHtml(JobCostsPage._accruedWords())} as the offset, never Accounts Payable.`, 'Cost lines')}</h3>
                 <div class="table-container table-container--scroll"><table class="line-items-table line-items-table--wide">
                     <thead><tr><th scope="col">Cost code</th><th scope="col">Type</th><th scope="col">Description</th><th scope="col">Employee / Equipment</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th><th scope="col">Cost acct</th><th scope="col">Offset acct</th><th scope="col" title="Billable">Bill?</th><th scope="col"></th></tr></thead>
                     <tbody id="jc-lines">${JobCostsPage.lineHtml(0)}</tbody>
@@ -273,7 +282,7 @@ const JobCostsPage = {
                     <div class="form-group"><label>Cost account</label><select name="debit_account_id">${acctOpts}</select></div>
                     <div class="form-group"><label>Offset account</label><select name="credit_account_id">${acctOpts}</select></div>
                     <div class="form-group full-width"><label>Memo</label><input name="memo" placeholder="e.g. July small tools & consumables"></div>
-                    <div class="form-group full-width"><label>${T('Jobs')}</label><div style="max-height:220px;overflow:auto;border:1px solid var(--gray-200);padding:6px">${jobOpts || '<em>No active jobs</em>'}</div></div>
+                    <div class="form-group full-width"><label>${T('Jobs')}</label><div style="max-height:220px;overflow:auto;border:1px solid var(--gray-200);padding:6px">${jobOpts || `<em>${Terms.text('No active jobs')}</em>`}</div></div>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -297,7 +306,7 @@ const JobCostsPage = {
                 debit_account_id: num('debit_account_id'), credit_account_id: num('credit_account_id'),
                 memo: form.memo.value || null, targets,
             });
-            toast(`${jc.number}: ${formatCurrency(jc.total)} spread over ${jc.lines.length} job${jc.lines.length === 1 ? '' : 's'}`);
+            toast(`${jc.number}: ${formatCurrency(jc.total)} spread over ${jc.lines.length} ${T(jc.lines.length === 1 ? 'job' : 'jobs')}`);
             closeModal();
             JobCostsPage._afterChange();
         } catch (err) { toast(err.message, 'error'); }
@@ -307,6 +316,11 @@ const JobCostsPage = {
     async view(id) {
         let jc;
         try { jc = await API.get(`/job-costs/${id}`); } catch (err) { toast(err.message, 'error'); return; }
+        // the accrual's line names 2010 as the chart does (opened straight
+        // from a link, the chart is not loaded yet)
+        if (Terms.isNonprofit() && parseFloat(jc.accrued) > 0 && !(JobCostsPage._accounts || []).length) {
+            JobCostsPage._accounts = await API.get('/accounts').catch(() => []);
+        }
         const rows = jc.lines.map(l => `<tr>
             <td>${escapeHtml(l.job_name || '')}</td>
             <td>${escapeHtml(l.cost_code_label || '')}</td>
@@ -319,7 +333,7 @@ const JobCostsPage = {
         openModal(`${T('Job')} Cost ${jc.number}`, `
             <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
                 <div style="font-size:13px">
-                    <div><strong>${escapeHtml(jc.date)}</strong> · ${escapeHtml(jc.job_name || 'allocation across jobs')} · ${escapeHtml({ manual: 'Entry', time_entry: 'From time entry', allocation: 'Allocation' }[jc.source] || jc.source)}</div>
+                    <div><strong>${escapeHtml(jc.date)}</strong> · ${escapeHtml(jc.job_name || Terms.text('allocation across jobs'))} · ${escapeHtml({ manual: 'Entry', time_entry: 'From time entry', allocation: 'Allocation' }[jc.source] || jc.source)}</div>
                     ${jc.memo ? `<div style="color:var(--text-muted)">${escapeHtml(jc.memo)}</div>` : ''}
                 </div>
                 <div style="text-align:right">
@@ -340,11 +354,11 @@ const JobCostsPage = {
     accrualHtml(jc) {
         if (!(parseFloat(jc.accrued) > 0)) return '';
         if (jc.reversed_on) {
-            return `<div class="jc-accrual" style="font-size:12px;margin-bottom:8px">Accrued ${formatCurrency(jc.accrued)} to ${escapeHtml(Terms.text('2010 Accrued Job Costs'))}; reversed on ${escapeHtml(jc.reversed_on)}.</div>`;
+            return `<div class="jc-accrual" style="font-size:12px;margin-bottom:8px">Accrued ${formatCurrency(jc.accrued)} to ${escapeHtml(JobCostsPage._accruedWords())}; reversed on ${escapeHtml(jc.reversed_on)}.</div>`;
         }
         if (jc.status === 'void') return '';
         return `<form class="jc-accrual" style="font-size:12px;margin-bottom:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap" onsubmit="JobCostsPage.saveReversesOn(event, ${jc.id})">
-            <span>Accrued ${formatCurrency(jc.accrued)} to ${escapeHtml(Terms.text('2010 Accrued Job Costs'))}.</span>
+            <span>Accrued ${formatCurrency(jc.accrued)} to ${escapeHtml(JobCostsPage._accruedWords())}.</span>
             <label for="jc-view-reverses-on">Reverses on</label>
             <input id="jc-view-reverses-on" name="reverses_on" type="date" value="${escapeHtml(jc.reverses_on || '')}">
             <button type="submit" class="btn btn-sm btn-secondary">Save Date</button>
@@ -363,7 +377,7 @@ const JobCostsPage = {
     },
 
     async voidEntry(id) {
-        if (!confirm('Void this job cost entry? A reversing entry is posted; the original stays in the ledger.')) return;
+        if (!confirm(Terms.text('Void this job cost entry? A reversing entry is posted; the original stays in the ledger.'))) return;
         try {
             await API.post(`/job-costs/${id}/void`, {});
             toast(`${T('Job')} cost voided`);

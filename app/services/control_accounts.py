@@ -154,6 +154,11 @@ ACCRUED_JOB_COSTS = "2010"
 # seeded at all.
 ON_DEMAND = frozenset({ACCRUED_JOB_COSTS})
 
+# The other name an on-demand account may carry: a nonprofit's chart gets
+# 2010 as "Accrued Grant Costs" when the first accrual makes it (`ensure`).
+# Either name is the control account; an existing name is never changed.
+ON_DEMAND_ALSO = {ACCRUED_JOB_COSTS: "Accrued Grant Costs"}
+
 
 def _type_value(account_type) -> str | None:
     """The string value of an AccountType enum, a plain string, or None."""
@@ -193,7 +198,9 @@ def is_control(number: str | None, account_type, name: str | None = None) -> boo
     if entry is None:
         return False
     if str(number) in ON_DEMAND and (
-        name is None or name.strip().casefold() != entry[0].casefold()
+        name is None
+        or name.strip().casefold()
+        not in {n.casefold() for n in (entry[0], ON_DEMAND_ALSO.get(str(number)))}
     ):
         return False
     return _type_value(account_type) == entry[1]
@@ -220,8 +227,8 @@ def restore_conflict(number, name, account_type) -> str:
     slot — "" when it is allowed.
 
     Allowed means either the number is not a control number at all, or the row
-    IS the control account the slot is reserved for (its registry name,
-    case-insensitively, and its expected type): that restores an empty slot,
+    IS the control account the slot is reserved for (its registry name, or
+    its ON_DEMAND_ALSO name, case-insensitively, and its expected type): that restores an empty slot,
     which is what MissingControlAccount tells the operator to do. Everything
     else is a foreign account landing on a reserved number, which would
     silently become where that posting path resolves.
@@ -235,7 +242,11 @@ def restore_conflict(number, name, account_type) -> str:
     if entry is None:
         return ""
     control_name, control_type, purpose = entry
-    name_ok = bool(name) and name.strip().casefold() == control_name.casefold()
+    # the registry name, or the other name the software itself makes the
+    # account under (ON_DEMAND_ALSO: a nonprofit's 2010 Accrued Grant Costs),
+    # the same two names is_control accepts
+    names = {n.casefold() for n in (control_name, ON_DEMAND_ALSO.get(str(number))) if n}
+    name_ok = bool(name) and name.strip().casefold() in names
     type_ok = _type_value(account_type) == control_type
     if name_ok and type_ok:
         return ""
@@ -293,17 +304,21 @@ def seeded_numbers() -> set[str]:
     return {n for n in CONTROL_ACCOUNTS if n in seeded}
 
 
-def ensure(db: Session, number: str) -> int:
+def ensure(db: Session, number: str, name: str | None = None) -> int:
     """The id of an on-demand control account (ON_DEMAND), created with its
     registry name and type when the chart has none (#897: a chart from before
-    2.32 gets 2010 Accrued Job Costs on its first accrual).
+    2.32 gets 2010 Accrued Job Costs on its first accrual). `name` creates it
+    under its other name instead (ON_DEMAND_ALSO: a nonprofit's Accrued Grant
+    Costs); an account already there keeps the name it has.
 
     A different account already on the number is never taken over: it is
     refused, naming it, so an accrual cannot land on someone's loan. Raises
     MissingControlAccount (409) for that, as `resolve` does."""
     from app.models.accounts import AccountType
 
-    name, want_type, purpose = CONTROL_ACCOUNTS[str(number)]
+    registry_name, want_type, purpose = CONTROL_ACCOUNTS[str(number)]
+    if name != ON_DEMAND_ALSO.get(str(number)):
+        name = registry_name
     acct = db.query(Account).filter(Account.account_number == str(number)).first()
     if acct is None:
         acct = Account(
