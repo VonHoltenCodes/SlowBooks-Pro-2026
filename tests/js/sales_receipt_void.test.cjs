@@ -7,13 +7,14 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 
-function page({ voidedWithPayment }) {
-    const calls = [], toasts = [];
+function page({ voidedWithPayment, nonprofit = false }) {
+    const calls = [], toasts = [], asked = [];
     let receiptStatus = 'paid';
     const receipt = () => ({ id: 9, customer_id: 3, status: receiptStatus });
     const context = {
-        confirm: () => true, closeModal() {}, location: { hash: '#/sales-receipts' }, window: {},
+        confirm: (q) => { asked.push(q); return true; }, closeModal() {}, location: { hash: '#/sales-receipts' }, window: {},
         App: { navigate() {}, refresh() {} },
+        Terms: { isNonprofit: () => nonprofit },
         toast: (message, kind) => toasts.push([message, kind || 'ok']),
         API: {
             get: async url => {
@@ -36,7 +37,7 @@ function page({ voidedWithPayment }) {
     context.fetchAllPages = url => context.API.get(url);
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/sales_receipts.js'), 'utf8') + '\nthis.SalesReceiptsPage = SalesReceiptsPage;', context);
-    return { page: context.SalesReceiptsPage, calls, toasts };
+    return { page: context.SalesReceiptsPage, calls, toasts, asked };
 }
 
 test('a receipt from QuickBooks Online is voided with its payment, with no error', async () => {
@@ -51,4 +52,14 @@ test('any other receipt is voided after its payment', async () => {
     await f.page.void(9);
     assert.deepEqual(f.calls, ['/payments/4/void', '/invoices/9/void']);
     assert.deepEqual(f.toasts, [['Sales receipt voided', 'ok']]);
+});
+
+test('a nonprofit asks about and toasts the Donation Receipt it voids; a business keeps its words', async () => {
+    let f = page({ voidedWithPayment: false, nonprofit: true });
+    await f.page.void(9);
+    assert.match(f.asked[0], /^Void this donation receipt\?/);
+    assert.deepEqual(f.toasts, [['Donation receipt voided', 'ok']]);
+    f = page({ voidedWithPayment: false });
+    await f.page.void(9);
+    assert.equal(f.asked[0], 'Void this sales receipt? Its payment and invoice will both be voided. This cannot be undone.');
 });

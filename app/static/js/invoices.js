@@ -210,8 +210,12 @@ window.TaxDefault = TaxDefault;
 
 const InvoicesPage = {
     // The document's literal face, as the PDF prints it: a flagged pledge is a
-    // PLEDGE, everything else an INVOICE regardless of company vocabulary.
-    docLabel(inv) { return inv.is_pledge ? 'Pledge' : 'Invoice'; }, // literal face
+    // PLEDGE, a sales receipt a SALES RECEIPT (a nonprofit's a DONATION
+    // RECEIPT), everything else an INVOICE regardless of company vocabulary.
+    docLabel(inv) {
+        if (inv.is_sales_receipt) return Terms.isNonprofit() ? 'Donation Receipt' : 'Sales Receipt'; // literal face
+        return inv.is_pledge ? 'Pledge' : 'Invoice'; // literal face
+    },
 
     // The form's title, Save button and saved toast. A nonprofit's follow
     // the pledge box (a program fee is an Invoice, a pledge a Pledge); every
@@ -240,6 +244,15 @@ const InvoicesPage = {
     // every other company keeps the dictionary's word.
     viewNoun(inv) {
         return Terms.isNonprofit() ? InvoicesPage.docLabel(inv) : T('Invoice');
+    },
+    // The same word inside a sentence ("on this pledge"), lower case
+    viewWord(inv) {
+        return Terms.isNonprofit() ? InvoicesPage.docLabel(inv).toLowerCase() : T('invoice');
+    },
+    // viewNoun as an onclick argument, so a dialog or toast opened from the
+    // window names the same document the window does
+    nounArg(inv) {
+        return escapeHtml(JSON.stringify(InvoicesPage.viewNoun(inv)));
     },
     savedToast(updated, form) {
         if (!Terms.isNonprofit()) return Terms.text(updated ? 'Invoice updated' : 'Invoice created');
@@ -307,8 +320,8 @@ const InvoicesPage = {
                         <button class="btn btn-sm btn-secondary" onclick="InvoicesPage.view(${inv.id})">View</button>
                         <button class="btn btn-sm btn-secondary" onclick="window.open('/api/invoices/${inv.id}/print-preview','_blank')">Print</button>
                         <button class="btn btn-sm btn-secondary" onclick="InvoicesPage.showForm(${inv.id})">Edit</button>
-                        ${inv.status === 'draft' ? `<button class="btn btn-sm btn-primary" onclick="InvoicesPage.markSent(${inv.id})">Mark Sent</button>` : ''}
-                        ${inv.status !== 'void' && parseFloat(inv.balance_due) > 0 ? `<button class="btn btn-sm btn-secondary" onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)})">Write Off</button>` : ''}
+                        ${inv.status === 'draft' ? `<button class="btn btn-sm btn-primary" onclick="InvoicesPage.markSent(${inv.id}, ${InvoicesPage.nounArg(inv)})">Mark Sent</button>` : ''}
+                        ${inv.status !== 'void' && parseFloat(inv.balance_due) > 0 ? `<button class="btn btn-sm btn-secondary" onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)}, ${InvoicesPage.nounArg(inv)})">Write Off</button>` : ''}
                     </td>
                 </tr>`,
         });
@@ -339,7 +352,7 @@ const InvoicesPage = {
     // too small to collect): a write-off credit memo to Bad Debt Expense,
     // applied at once. Any company, since 2.22.2 (#255); it was drawn for
     // a nonprofit only, though the route never minded.
-    showWriteOff(id, balance) {
+    showWriteOff(id, balance, noun = T('Invoice')) {
         openModal('Write Off Balance', `
             <form onsubmit="InvoicesPage.saveWriteOff(event, ${id})">
                 <div class="form-grid">
@@ -347,7 +360,7 @@ const InvoicesPage = {
                     <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="0.01" min="0.01" max="${balance}" required value="${balance.toFixed(2)}"></div>
                     <div class="form-group full-width"><label>Memo</label><input name="memo" placeholder="${Terms.isNonprofit() ? 'e.g. pledge withdrawn' : 'e.g. too small to collect'}"></div>
                 </div>
-                <div style="font-size:11px;color:var(--gray-500);margin-top:6px">Posts a credit memo to Bad Debt Expense and applies it to this ${T('invoice')}. Void the credit memo to undo.</div>
+                <div style="font-size:11px;color:var(--gray-500);margin-top:6px">Posts a credit memo to Bad Debt Expense and applies it to this ${noun.toLowerCase()}. Void the credit memo to undo.</div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary">Write Off</button>
@@ -431,9 +444,9 @@ const InvoicesPage = {
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${InvoicesPage.viewNoun(inv)}</button>
                 <button class="btn btn-secondary" onclick="InvoicesPage.copyPaymentLink(${inv.id})">Copy Payment Link</button>
                 ${inv.checkout_provider && inv.status !== 'paid' && inv.status !== 'void' ? `<button class="btn btn-secondary" onclick="InvoicesPage.checkPaymentStatus(${inv.id}, '${inv.checkout_provider}')">Check Payment Status</button>` : ''}
-                ${inv.status === 'draft' ? `<button class="btn btn-primary" onclick="InvoicesPage.markSent(${inv.id})">Mark Sent</button>` : ''}
-                ${inv.status !== 'void' && parseFloat(inv.balance_due) > 0 ? `<button class="btn btn-secondary" onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)})">Write Off</button>` : ''}
-                ${inv.status !== 'void' ? `<button data-destructive class="btn btn-danger" onclick="InvoicesPage.void(${inv.id})">Void ${InvoicesPage.viewNoun(inv)}</button>` : ''}
+                ${inv.status === 'draft' ? `<button class="btn btn-primary" onclick="InvoicesPage.markSent(${inv.id}, ${InvoicesPage.nounArg(inv)})">Mark Sent</button>` : ''}
+                ${inv.status !== 'void' && parseFloat(inv.balance_due) > 0 ? `<button class="btn btn-secondary" onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)}, ${InvoicesPage.nounArg(inv)})">Write Off</button>` : ''}
+                ${inv.status !== 'void' ? `<button data-destructive class="btn btn-danger" onclick="InvoicesPage.void(${inv.id}, ${InvoicesPage.nounArg(inv)})">Void ${InvoicesPage.viewNoun(inv)}</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
         // the document's own address, so Back returns to the list and the Open group lists it (NEW-164)
@@ -481,7 +494,7 @@ const InvoicesPage = {
         const cents = PaymentsPage._cents;
         const money = (v) => SalesLines.money(v, inv.currency);
         const due = cents(inv.balance_due);
-        InvoicesPage._applying = { due, currency: inv.currency };
+        InvoicesPage._applying = { due, currency: inv.currency, word: InvoicesPage.viewWord(inv) };
         let left = due;
         const rows = usable.map(c => {
             const take = Math.max(0, Math.min(left, cents(c.available)));
@@ -495,9 +508,9 @@ const InvoicesPage = {
                     aria-label="Apply from ${escapeHtml(label)}" oninput="InvoicesPage._applyCreditStatus()" style="width:100px;"></td>
             </tr>`;
         }).join('');
-        openModal(`Apply Credit to ${T('Invoice')} #${inv.invoice_number}`, `
+        openModal(`Apply Credit to ${InvoicesPage.viewNoun(inv)} #${inv.invoice_number}`, `
             <form onsubmit="InvoicesPage.saveApplyCredit(event, ${inv.id})">
-                <p style="margin-bottom:8px;">${escapeHtml(inv.customer_name || '')} owes <strong>${money(inv.balance_due)}</strong> on this ${T('invoice')}.</p>
+                <p style="margin-bottom:8px;">${escapeHtml(inv.customer_name || '')} owes <strong>${money(inv.balance_due)}</strong> on this ${InvoicesPage.viewWord(inv)}.</p>
                 ${usable.length ? `<div class="table-container"><table><thead><tr>
                     <th scope="col">Credit</th><th scope="col" class="amount">Available</th><th scope="col" class="amount">Apply</th>
                 </tr></thead><tbody>${rows}</tbody></table></div>
@@ -528,7 +541,7 @@ const InvoicesPage = {
         el.textContent = over
             ? 'One of the amounts is more than that credit has left.'
             : used > state.due
-                ? `That is ${money(used - state.due)} more than the ${T('invoice')} owes.`
+                ? `That is ${money(used - state.due)} more than the ${state.word || T('invoice')} owes.`
                 : `Applying ${money(used)}; ${money(state.due - used)} still due.`;
     },
 
@@ -557,7 +570,7 @@ const InvoicesPage = {
         }
         if (!picks.length) { toast('Enter an amount to apply', 'error'); return; }
         if (typeof state.due === 'number' && total > state.due) {
-            toast(`${money(total / 100)} is more than the ${money(state.due / 100)} the ${T('invoice')} owes. Nothing was applied.`, 'error');
+            toast(`${money(total / 100)} is more than the ${money(state.due / 100)} the ${state.word || T('invoice')} owes. Nothing was applied.`, 'error');
             return;
         }
         const applied = [];
@@ -625,21 +638,22 @@ const InvoicesPage = {
         }
     },
 
-    async void(id) {
-        if (!confirm('Void this invoice? This cannot be undone.')) return;
+    // `noun` is the document's name as its window gives it (viewNoun)
+    async void(id, noun = T('Invoice')) {
+        if (!confirm(`Void this ${noun.toLowerCase()}? This cannot be undone.`)) return;
         try {
             const r = await API.post(`/invoices/${id}/void`);
-            toast(`${T('Invoice')} voided`);
+            toast(`${noun} voided`);
             // where the balance went: one carried over from QuickBooks Online
             if (r && r.notice) toast(r.notice);
             App.refresh();
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    async markSent(id) {
+    async markSent(id, noun = T('Invoice')) {
         try {
             await API.post(`/invoices/${id}/send`);
-            toast(`${T('Invoice')} marked as sent`);
+            toast(`${noun} marked as sent`);
             App.refresh();
         } catch (err) { toast(err.message, 'error'); }
     },
@@ -649,7 +663,7 @@ const InvoicesPage = {
             const inv = await SalesLines.sendAllowingZero(flags =>
                 API.post(`/invoices/${id}/duplicate`, Object.keys(flags).length ? flags : undefined));
             if (!inv) return;
-            toast(`Duplicated as ${T('Invoice')} #${inv.invoice_number}`);
+            toast(`Duplicated as ${InvoicesPage.viewNoun(inv)} #${inv.invoice_number}`);
             // another customer's job stored on the original was left off
             if (inv.jobs_left_off && inv.jobs_left_off.length) toast(JobPicker.leftOffNote(inv.jobs_left_off), 'info');
             closeModal();
@@ -696,8 +710,12 @@ const InvoicesPage = {
         let email = '';
         try { email = (await API.get(`/customers/${inv.customer_id}`)).email || ''; }
         catch (e) { /* the user types it */ }
-        openModal(Terms.text('Email Invoice'), `
-            <form onsubmit="InvoicesPage.sendEmail(event, ${id})">
+        // titled, and toasted once sent, by the document's own name: a
+        // nonprofit's program-fee invoice is an Invoice, a donation receipt
+        // a Donation Receipt
+        const noun = InvoicesPage.viewNoun(inv);
+        openModal(`Email ${noun}`, `
+            <form onsubmit="InvoicesPage.sendEmail(event, ${id}, ${InvoicesPage.nounArg(inv)})">
                 <div class="form-grid">
                     <div class="form-group full-width"><label>Recipient Email *</label>
                         <input name="recipient" type="email" required value="${escapeHtml(email)}"></div>
@@ -752,7 +770,7 @@ const InvoicesPage = {
         }
     },
 
-    async sendEmail(e, id) {
+    async sendEmail(e, id, noun = T('Invoice')) {
         e.preventDefault();
         const form = e.target;
         try {
@@ -764,7 +782,7 @@ const InvoicesPage = {
                 message: form.message.value,
             });
             // a copy the mail server refused is said with it
-            toast(res && res.note ? `${T('Invoice')} emailed. ${res.note}` : `${T('Invoice')} emailed`,
+            toast(res && res.note ? `${noun} emailed. ${res.note}` : `${noun} emailed`,
                 res && res.note ? 'warning' : 'success');
             closeModal();
         } catch (err) {
@@ -1241,7 +1259,7 @@ const InvoicesPage = {
                     <thead><tr><th scope="col">PO</th><th scope="col">Vendor</th><th scope="col">Status</th><th scope="col" class="amount">Total</th><th scope="col"><span class="visually-hidden">Unlink</span></th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table></div>`
-            : `<div style="margin-bottom:8px; font-size:11px; color:var(--text-muted);">No purchase orders fill this ${T('invoice')}.</div>`;
+            : `<div style="margin-bottom:8px; font-size:11px; color:var(--text-muted);">No purchase orders fill this ${InvoicesPage.viewWord(inv)}.</div>`;
         const actions = inv.status === 'void' ? '' : `
                 <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-top:6px;">
                     <button type="button" data-write class="btn btn-sm btn-secondary" onclick="InvoicesPage.createLinkedPO(${id})">Create PO</button>

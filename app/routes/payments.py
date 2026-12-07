@@ -49,6 +49,16 @@ from app.schemas.common import BIGINT_MAX
 router = APIRouter(prefix="/api/payments", tags=["payments"])
 
 
+def _invoice_name(db: Session, invoice) -> str:
+    """The invoice a refusal names, by its own document: a nonprofit's
+    pledge is a Pledge, its program-fee invoice an Invoice (filled in with
+    said(), so the boundary's vocabulary swap leaves it)."""
+    from app.services.donor_documents import invoice_name
+    from app.services.terminology import terms_from_db
+
+    return invoice_name(invoice, terms_from_db(db))
+
+
 @contextmanager
 def _all_or_nothing(rows: int, what: str):
     """Several invoices in one request are applied together or not at all
@@ -316,7 +326,11 @@ def create_payment(
             if not pays_for(db, data.customer_id, invoice):
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Invoice {invoice.invoice_number} does not belong to payment customer",
+                    detail=said(
+                        "{} {} does not belong to payment customer",
+                        _invoice_name(db, invoice),
+                        invoice.invoice_number,
+                    ),
                 )
             allocated_invoices.append(invoice)
 
@@ -360,10 +374,14 @@ def create_payment(
             if discount > 0 and alloc_data.amount + discount > invoice.balance_due:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"${_q(alloc_data.amount):,.2f} paid and a ${discount:,.2f} "
-                        f"discount is more than the ${invoice.balance_due:,.2f} still "
-                        f"due on invoice {invoice.invoice_number}."
+                    detail=said(
+                        "${:,.2f} paid and a ${:,.2f} discount is more than the"
+                        " ${:,.2f} still due on {} {}.",
+                        _q(alloc_data.amount),
+                        discount,
+                        invoice.balance_due,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
                     ),
                 )
             # the discount the invoice's own terms offer, or the override
@@ -407,7 +425,11 @@ def create_payment(
             if invoice.balance_due < 0:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Allocation drives invoice {invoice.invoice_number} balance negative",
+                    detail=said(
+                        "Allocation drives {} {} balance negative",
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
+                    ),
                 )
             invoice.status = (
                 InvoiceStatus.PAID
@@ -588,15 +610,22 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             if invoice.status == InvoiceStatus.VOID:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Invoice {invoice.invoice_number} is void.",
+                    detail=said(
+                        "{} {} is void.",
+                        _invoice_name(db, invoice),
+                        invoice.invoice_number,
+                    ),
                 )
             amount = _q(alloc_data.amount)
             if amount > invoice.balance_due:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"${amount:,.2f} is more than the ${invoice.balance_due:,.2f} "
-                        f"still due on invoice {invoice.invoice_number}."
+                    detail=said(
+                        "${:,.2f} is more than the ${:,.2f} still due on {} {}.",
+                        amount,
+                        invoice.balance_due,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
                     ),
                 )
             inv_currency = document_currency(invoice, db)

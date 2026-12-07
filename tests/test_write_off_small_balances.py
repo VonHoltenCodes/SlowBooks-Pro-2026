@@ -221,7 +221,7 @@ def test_write_off_is_on_the_invoices_view_as_well_as_its_row():
     )
     assert (
         src.count(
-            'onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)})">Write Off</button>'
+            'onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)}, ${InvoicesPage.nounArg(inv)})">Write Off</button>'
         )
         == 2
     )

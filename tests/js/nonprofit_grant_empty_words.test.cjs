@@ -369,11 +369,12 @@ for (const [mode, word, Word, person] of [
         assert.equal(page._accruedWords(), fallback);
         assert.match(page.offsetOptions(), new RegExp(`<option value="accrue">${fallback} \\(bill not in yet\\)</option>`));
         // the chart's own 2010 on a nonprofit; a business reads what it always has
-        page._accounts = [{ id: 9, account_number: '2010', account_type: 'liability', name: 'Accrued Job Costs' }];
+        // flagged is_control as the accounts API flags it
+        page._accounts = [{ id: 9, account_number: '2010', account_type: 'liability', name: 'Accrued Job Costs', is_control: true }];
         assert.equal(page._accruedWords(), '2010 Accrued Job Costs');
         const jc = { id: 4, accrued: '300', reversed_on: '2026-11-01' };
         assert.match(page.accrualHtml(jc), /Accrued \$300\.00 to 2010 Accrued Job Costs; reversed on 2026-11-01\./);
-        page._accounts = [{ id: 9, account_number: '2010', account_type: 'liability', name: 'Accrued Grant Costs' }];
+        page._accounts = [{ id: 9, account_number: '2010', account_type: 'liability', name: 'Accrued Grant Costs', is_control: mode === 'nonprofit' }];
         assert.equal(page._accruedWords(), mode === 'nonprofit' ? '2010 Accrued Grant Costs' : '2010 Accrued Job Costs');
         // an older chart's own 2010 under another name is not the accrual
         // account (the server makes and names 2010 Accrued Grant Costs), so

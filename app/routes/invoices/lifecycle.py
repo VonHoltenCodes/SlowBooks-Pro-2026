@@ -36,9 +36,9 @@ from app.routes.invoices.helpers import (
     opening_status,
     refuse_negative_sale,
 )
-from app.services.donor_documents import document_label
+from app.services.donor_documents import document_label, invoice_name
 from app.services.sub_customers import invoice_addresses
-from app.services.terminology import document_reference, terms_from_db
+from app.services.terminology import document_reference, said, terms_from_db
 
 
 @router.post("/{invoice_id}/void", response_model=InvoiceResponse)
@@ -70,7 +70,10 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if invoice.status == InvoiceStatus.VOID:
-        raise HTTPException(status_code=400, detail="Invoice already voided")
+        raise HTTPException(
+            status_code=400,
+            detail=said("{} already voided", invoice_name(invoice, terms_from_db(db))),
+        )
     # Voiding an invoice with payments applied would reverse the full A/R
     # while the payment's cash-receipt JE + allocations stay on the books —
     # double-counting cash and reversing A/R twice. Require the payment(s)
@@ -78,11 +81,14 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
     if (invoice.amount_paid or Decimal("0")) > 0:
         raise HTTPException(
             status_code=400,
-            detail=(
-                # no article before the noun: a company that calls it a
-                # pledge read "an pledge"
-                "This invoice has payments applied and cannot be voided. "
-                "Void the payment(s) first, then void the invoice."
+            # no article before the noun: a company that calls it a pledge
+            # read "an pledge"; the document by its own name, which the
+            # boundary's vocabulary swap leaves (a program-fee invoice is
+            # no pledge)
+            detail=said(
+                "This {doc} has payments applied and cannot be voided. "
+                "Void the payment(s) first, then void the {doc}.",
+                doc=invoice_name(invoice, terms_from_db(db)).lower(),
             ),
         )
     check_closing_date(
@@ -536,7 +542,10 @@ def write_off_invoice(
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if inv.status == InvoiceStatus.VOID:
-        raise HTTPException(status_code=400, detail="Invoice is void")
+        raise HTTPException(
+            status_code=400,
+            detail=said("{} is void", invoice_name(inv, terms_from_db(db))),
+        )
     balance = Decimal(str(inv.balance_due or 0))
     if balance <= 0:
         raise HTTPException(
@@ -590,6 +599,10 @@ def _small_balances(db: Session, under: Decimal, as_of: dt_date) -> list:
                     max((as_of - inv.due_date).days, 0) if inv.due_date else 0
                 ),
                 "balance_due": str(_q(bal)),
+                # which document it is, so a nonprofit's list names a pledge
+                # a Pledge and a program-fee invoice an Invoice
+                "is_pledge": bool(inv.is_pledge),
+                "is_sales_receipt": bool(inv.is_sales_receipt),
             }
         )
     rows.sort(key=lambda r: ((r["customer_name"] or "").lower(), r["date"], r["id"]))

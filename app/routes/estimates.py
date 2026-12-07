@@ -125,10 +125,15 @@ def _void_blocker(db: Session, estimate: Estimate) -> Optional[str]:
         or estimate.converted_invoice_id is not None
     ):
         inv = estimate.converted_invoice
-        became = f"{t('Invoice')} {inv.invoice_number}" if inv else f"an {t('invoice')}"
+        # the invoice by its own document: a nonprofit's converted
+        # estimate is a program-fee Invoice, not a Pledge
+        from app.services.donor_documents import invoice_name
+
+        doc = invoice_name(inv, t) if inv else None
+        became = f"{doc} {inv.invoice_number}" if inv else f"an {t('invoice')}"
         return (
             f"Estimate {number} became {became}, so it can't be voided; void "
-            f"the {t('invoice')} if the sale was made in error."
+            f"the {doc.lower() if doc else t('invoice')} if the sale was made in error."
         )
     job = db.query(Job).filter(Job.contract_estimate_id == estimate.id).first()
     if job is None:

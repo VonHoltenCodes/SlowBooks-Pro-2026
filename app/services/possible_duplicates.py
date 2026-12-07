@@ -371,6 +371,7 @@ def possible_duplicates(
                     "memo": m["description"],
                     "source_type": m["source_type"],
                     "source_kind": m["source_kind"],
+                    "doc_label": m.get("doc_label"),
                     "source": (
                         "imported"
                         if m["line_id"] in imported

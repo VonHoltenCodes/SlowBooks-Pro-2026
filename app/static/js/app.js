@@ -2648,7 +2648,9 @@ const App = {
         // lines that add up to $0.00: asked first, as the invoice form asks
         // (ZeroTotal), and before anything is sent, a new customer included;
         // Yes saves it, No leaves the entry as typed and adds nothing
-        let zero = ZeroTotal.ask(T('Invoice'), App.qeRecalc().total);
+        // named as the document it makes: Quick Entry sends no is_pledge,
+        // so a nonprofit's entry is a program-fee Invoice, not a Pledge
+        let zero = ZeroTotal.ask(invoiceDocName(App.qeInvoiceData(form)), App.qeRecalc().total);
         if (!zero) return;
         if (form.customer_id.value === '__new__') {
             if (!(await App.qeSaveNewCustomer())) return;
@@ -2658,7 +2660,7 @@ const App = {
         const total = App.qeRecalc().total;
         const entry = App.qeInvoiceData(form);
         if (ZeroTotal.isZero(total) && !zero.allow_zero_total) {
-            zero = ZeroTotal.ask(T('Invoice'), total);
+            zero = ZeroTotal.ask(invoiceDocName(entry), total);
             if (!zero) return;
         }
         try {
@@ -2675,7 +2677,7 @@ const App = {
                 `<div style="padding:4px 0; font-size:11px; border-bottom:1px solid var(--gray-200);">
                     <strong>#${escapeHtml(inv.invoice_number)}</strong> created — ${escapeHtml(inv.customer_name || '')} — ${formatCurrency(inv.total)}${Number(inv.tax_amount) ? ` (${formatCurrency(inv.tax_amount)} tax)` : ''}
                 </div>`);
-            toast(`${T('Invoice')} #${inv.invoice_number} created`);
+            toast(`${invoiceDocName(inv)} #${inv.invoice_number} created`);
             // Reset form for next entry; the tax rate stays as typed
             form.po_number.value = '';
             App._qeClassId = App.qeLastClass();
