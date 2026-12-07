@@ -379,6 +379,19 @@ body {
        the zoom and put the bottom bar out of the window */
     height: 100%;
 }
+/* The shell never scrolls; the sidebar and #content scroll inside it.
+   An absolutely placed element with no placed ancestor (a screen reader's
+   hidden text in a register row, say) is placed against the window, not
+   #content, so a long page gave the window itself room to scroll, and a
+   scrollIntoView() or focus() that #content could not satisfy moved the
+   whole window up and left a blank band under the status bar (#1293).
+   Placed (position: relative) and clipped, #app holds such elements in,
+   and overflow: clip, unlike hidden, is not a scroll box at all, so
+   nothing can scroll #app (nor #main-area, below). Screen only: print
+   lets the page flow out as before. */
+@media screen {
+    #app { position: relative; overflow: clip; }
+}
 
 /* ========================================================================
  * TOP BAR — menu row with 24x24 toolbar buttons
@@ -723,6 +736,11 @@ body {
     display: flex;
     flex: 1;
     overflow: hidden;
+    /* clipped as before, but not a scroll box (#1293, at #app above);
+       not being one, it would grow to its content's height as a flex
+       item, so its least height is said here (hidden implied it) */
+    overflow: clip;
+    min-height: 0;
 }
 
 #sidebar {
