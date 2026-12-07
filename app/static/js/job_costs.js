@@ -68,9 +68,14 @@ const JobCostsPage = {
     // own 2010 name when the chart has one (the user's data, never reworded),
     // and "2010 Accrued Grant Costs", the name its first accrual makes, when
     // it has none. Every other company reads the words it always has.
+    // Only a 2010 under one of the two names the software makes it under is
+    // the accrual account (the server's is_control): an older chart's own
+    // 2010 liability under another name is not, so it is never offered here.
     _accruedWords() {
         const acct = Terms.isNonprofit() ? JobCostsPage._accruedAccount() : null;
-        return acct ? accountWords(acct, null, ' ') : Terms.text('2010 Accrued Job Costs');
+        const name = String((acct && acct.name) || '').trim().toLowerCase();
+        const ours = name === 'accrued job costs' || name === 'accrued grant costs';
+        return ours ? accountWords(acct, null, ' ') : Terms.text('2010 Accrued Job Costs');
     },
 
     // The offset choices: the chart, and 2010 when the chart has none yet

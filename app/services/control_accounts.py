@@ -222,13 +222,14 @@ def _article(word: str) -> str:
     return "an" if word[:1].lower() in "aeiou" else "a"
 
 
-def restore_conflict(number, name, account_type) -> str:
+def restore_conflict(number, name, account_type, also_name_ok: bool = False) -> str:
     """Why a new account of this number/name/type may not take a control-account
     slot — "" when it is allowed.
 
     Allowed means either the number is not a control number at all, or the row
-    IS the control account the slot is reserved for (its registry name, or
-    its ON_DEMAND_ALSO name, case-insensitively, and its expected type): that restores an empty slot,
+    IS the control account the slot is reserved for (its registry name —
+    or, when the caller passes also_name_ok, its ON_DEMAND_ALSO name —
+    case-insensitively, and its expected type): that restores an empty slot,
     which is what MissingControlAccount tells the operator to do. Everything
     else is a foreign account landing on a reserved number, which would
     silently become where that posting path resolves.
@@ -242,10 +243,12 @@ def restore_conflict(number, name, account_type) -> str:
     if entry is None:
         return ""
     control_name, control_type, purpose = entry
-    # the registry name, or the other name the software itself makes the
-    # account under (ON_DEMAND_ALSO: a nonprofit's 2010 Accrued Grant Costs),
-    # the same two names is_control accepts
-    names = {n.casefold() for n in (control_name, ON_DEMAND_ALSO.get(str(number))) if n}
+    # the registry name; on a nonprofit (the caller says so with
+    # also_name_ok) also the other name the software itself makes the account
+    # under there (ON_DEMAND_ALSO: 2010 Accrued Grant Costs). A business or
+    # construction company is refused that name, as it always was.
+    also = ON_DEMAND_ALSO.get(str(number)) if also_name_ok else None
+    names = {n.casefold() for n in (control_name, also) if n}
     name_ok = bool(name) and name.strip().casefold() in names
     type_ok = _type_value(account_type) == control_type
     if name_ok and type_ok:

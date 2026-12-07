@@ -675,6 +675,38 @@ def test_the_payable_refusal_names_2010_as_the_chart_does(
     assert f"credit {none} instead" in r.json()["detail"], r.text
 
 
+def test_the_payable_and_receivable_refusals_keep_the_chart_names_as_written(
+    client, db_session, seed_accounts
+):
+    """The A/P and A/R account named in a nonprofit's refusal is the user's
+    own name for it; only our words around it read as grant and donor."""
+    a = seed_accounts
+    job_id = _company(client, db_session, "nonprofit")
+    a["2000"].name = "Job Payables to Customers"
+    a["1100"].name = "Customer Job Receivables"
+    db_session.commit()
+    r = _post_to_payable(client, job_id, a)
+    assert r.status_code == 422, r.text
+    said = r.json()["detail"]
+    assert "Line 1 can't post to 2000 Job Payables to Customers, which" in said
+    assert "coded to the grant" in said, said
+    r = client.post(
+        "/api/journal",
+        json={
+            "date": ON.isoformat(),
+            "description": "Pledge",
+            "lines": [
+                {"account_id": a["1100"].id, "debit": "50", "credit": "0"},
+                {"account_id": a["1000"].id, "debit": "0", "credit": "50"},
+            ],
+        },
+    )
+    assert r.status_code == 422, r.text
+    said = r.json()["detail"]
+    assert "Line 1 can't post to 1100 Customer Job Receivables, which" in said
+    assert "bill the donor" in said, said
+
+
 @pytest.mark.parametrize("mode", list(ACCRUE_SAYS))
 def test_the_reverses_on_refusal_names_2010_as_the_chart_does(
     client, db_session, seed_accounts, mode
@@ -725,11 +757,62 @@ def test_an_item_refused_2010_names_it_as_the_chart_does(
     assert "Grant Costs" not in said
 
 
-@pytest.mark.parametrize("mode", list(MADE_AS))
-def test_2010_can_be_added_back_under_the_name_the_software_makes(
-    client, db_session, seed_accounts, mode
+def _account_numbered(db_session, number):
+    db_session.expire_all()
+    return db_session.query(Account).filter(Account.account_number == number).one()
+
+
+def test_a_construction_item_refusal_reads_as_it_did_before(
+    client, db_session, seed_accounts
 ):
-    _company(client, db_session, mode)
+    """A construction company's item-account refusal is byte-for-byte the
+    release's: the account's name goes through the construction words as it
+    always has (this release changes no business or construction text)."""
+    _company(client, db_session, "construction")
+    acct = _account_numbered(db_session, "5300")
+    assert acct.name == "Subcontractor Costs"
+    r = client.post(
+        "/api/items",
+        json={
+            "name": "Rebar",
+            "item_type": "product",
+            "track_inventory": True,
+            "asset_account_id": acct.id,
+        },
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == (
+        "An item's inventory asset account can't be 5300 Sub Costs: an item's "
+        "stock is kept in an Other Current Asset account, such as 1300 "
+        "Inventory. Choose another account."
+    ), r.text
+
+
+def test_a_nonprofit_item_refusal_keeps_the_account_name_as_written(
+    client, db_session, seed_accounts
+):
+    _company(client, db_session, "nonprofit")
+    acct = _account_numbered(db_session, "5300")
+    acct.name = "Customer Job Supplies"
+    db_session.commit()
+    r = client.post(
+        "/api/items",
+        json={
+            "name": "Workbooks",
+            "item_type": "product",
+            "track_inventory": True,
+            "asset_account_id": acct.id,
+        },
+    )
+    assert r.status_code == 422, r.text
+    said = r.json()["detail"]
+    assert "can't be 5300 Customer Job Supplies: " in said, said
+
+
+def test_2010_can_be_added_back_under_the_name_the_software_makes(
+    client, db_session, seed_accounts
+):
+    _company(client, db_session, "nonprofit")
     _drop_2010(db_session)
     r = client.post(
         "/api/accounts",
@@ -752,6 +835,69 @@ def test_2010_can_be_added_back_under_the_name_the_software_makes(
         },
     )
     assert r.status_code == 409, r.text
+
+
+@pytest.mark.parametrize("mode", ["business", "construction"])
+def test_a_business_still_cannot_add_2010_as_accrued_grant_costs(
+    client, db_session, seed_accounts, mode
+):
+    """Only a nonprofit makes 2010 under the grant name; a business or
+    construction company is refused it, by the form and by a chart import,
+    exactly as before."""
+    _company(client, db_session, mode)
+    _drop_2010(db_session)
+    r = client.post(
+        "/api/accounts",
+        json={
+            "name": "Accrued Grant Costs",
+            "account_number": "2010",
+            "account_type": "liability",
+        },
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"].startswith(
+        "Account number 2010 is reserved for Accrued Job Costs"
+    ), r.text
+    r = client.post(
+        "/api/csv/import/accounts?dry_run=0",
+        files={
+            "file": (
+                "chart.csv",
+                io.BytesIO(b"Number,Name,Type\n2010,Accrued Grant Costs,liability\n"),
+                "text/csv",
+            )
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["row_errors"] == 1, r.json()
+    db_session.expire_all()
+    assert (
+        db_session.query(Account).filter(Account.account_number == "2010").count() == 0
+    )
+    # its own name still restores the slot
+    r = client.post(
+        "/api/accounts",
+        json={
+            "name": "Accrued Job Costs",
+            "account_number": "2010",
+            "account_type": "liability",
+        },
+    )
+    assert r.status_code == 201, r.text
+
+
+def test_restore_conflict_takes_the_grant_name_only_when_told():
+    from app.services import control_accounts
+
+    assert control_accounts.restore_conflict(
+        "2010", "Accrued Grant Costs", "liability"
+    ).startswith("Account number 2010 is reserved for Accrued Job Costs")
+    assert (
+        control_accounts.restore_conflict(
+            "2010", "Accrued Grant Costs", "liability", also_name_ok=True
+        )
+        == ""
+    )
 
 
 def test_a_chart_import_restores_2010_as_accrued_grant_costs(

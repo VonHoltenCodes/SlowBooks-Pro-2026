@@ -49,6 +49,60 @@ function load(ctx, file, name) {
     return ctx[name];
 }
 
+// What a person reads in rendered markup: its text and the attributes a
+// browser shows (a tooltip, a placeholder, an accessible name), read by
+// walking the markup a character at a time. Tags, their handlers and
+// class names are skipped whole, quoted values included, so the page's own
+// code (JobsPage.post, class="job-row") is never mistaken for words on it.
+const SHOWN_ATTRS = new Set(['title', 'placeholder', 'aria-label', 'alt']);
+
+function shownWords(html) {
+    const out = [];
+    let i = 0;
+    while (i < html.length) {
+        const lt = html.indexOf('<', i);
+        if (lt < 0) {
+            out.push(html.slice(i));
+            break;
+        }
+        out.push(html.slice(i, lt));
+        i = lt + 1;
+        // the tag's name, then each attribute up to the closing '>'
+        while (i < html.length && !/[\s>]/.test(html[i])) i++;
+        while (i < html.length && html[i] !== '>') {
+            if (/\s|\//.test(html[i])) {
+                i++;
+                continue;
+            }
+            let name = '';
+            while (i < html.length && !/[\s=>]/.test(html[i])) name += html[i++];
+            while (i < html.length && /\s/.test(html[i])) i++;
+            let value = '';
+            if (html[i] === '=') {
+                i++;
+                while (i < html.length && /\s/.test(html[i])) i++;
+                const quote = html[i] === '"' || html[i] === "'" ? html[i++] : null;
+                while (i < html.length && (quote ? html[i] !== quote : !/[\s>]/.test(html[i]))) value += html[i++];
+                if (quote) i++;
+            }
+            if (SHOWN_ATTRS.has(name.toLowerCase())) out.push(value);
+        }
+        i++;
+        out.push(' ');
+    }
+    return out.join(' ');
+}
+
+test('shownWords reads text and tooltips, never markup or handlers', () => {
+    const html = '<tr class="job-row" onclick="JobsPage.open(1)"><td title="the grant\'s total">Grant > 5</td>'
+        + '<td data-x=\'a>b\'><button onclick="JobsPage.post(\'job\')">Post</button></td></tr>';
+    const shown = shownWords(html);
+    assert.match(shown, /the grant's total/);
+    assert.match(shown, /Grant > 5/);
+    assert.match(shown, /Post/);
+    assert.doesNotMatch(shown, /job|JobsPage|onclick|class|a>b/);
+});
+
 const CASES = [
     ['nonprofit', 'grant', 'Grant', 'donor', 'pledges'],
     ['business', 'job', 'Job', 'customer', 'invoices'],
@@ -233,8 +287,7 @@ for (const [mode, word, Word, person] of [
         assert.match(costs, new RegExp(`title="Cost posted before the period: projected final cost is the whole ${word}'s"`));
         assert.match(costs, new RegExp(`<em>Whole-${word} budget \\(not by code\\)</em>`));
         for (const html of [time, budget, costs]) {
-            const shown = html.replace(/<[^>]*\b(onclick|class|id|data-[a-z-]+)="[^"]*"/g, '').replace(/JobsPage\.\w+|JobCostsPage\.\w+/g, '');
-            assert.doesNotMatch(shown.replace(/<[^>]+>/g, ' '), other);
+            assert.doesNotMatch(shownWords(html), other);
         }
     });
 
@@ -320,8 +373,13 @@ for (const [mode, word, Word, person] of [
         assert.equal(page._accruedWords(), '2010 Accrued Job Costs');
         const jc = { id: 4, accrued: '300', reversed_on: '2026-11-01' };
         assert.match(page.accrualHtml(jc), /Accrued \$300\.00 to 2010 Accrued Job Costs; reversed on 2026-11-01\./);
-        page._accounts = [{ id: 9, account_number: '2010', account_type: 'liability', name: 'Accrued Program Costs' }];
-        assert.equal(page._accruedWords(), mode === 'nonprofit' ? '2010 Accrued Program Costs' : '2010 Accrued Job Costs');
+        page._accounts = [{ id: 9, account_number: '2010', account_type: 'liability', name: 'Accrued Grant Costs' }];
+        assert.equal(page._accruedWords(), mode === 'nonprofit' ? '2010 Accrued Grant Costs' : '2010 Accrued Job Costs');
+        // an older chart's own 2010 under another name is not the accrual
+        // account (the server makes and names 2010 Accrued Grant Costs), so
+        // the page never tells a nonprofit to pick it
+        page._accounts = [{ id: 9, account_number: '2010', account_type: 'liability', name: 'Board Member Loan' }];
+        assert.equal(page._accruedWords(), fallback);
     });
 
     test(`${mode}: the Banking bulk bar's refusal names the ${word}`, async () => {

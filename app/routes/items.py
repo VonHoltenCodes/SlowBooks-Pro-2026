@@ -83,14 +83,20 @@ def item_account_problem(
     and cost, so anything else that moves it puts Books Check's Inventory
     row out, and the stock moving it puts the other row out."""
     from app.services.control_accounts import is_control
-    from app.services.terminology import AsWritten, Sentence
+    from app.services.terminology import AsWritten, Sentence, terms_from_db
 
     what = _ACCOUNT_FIELDS[field]
     number = str(account.account_number or "")
-    # the account's name is the user's data: the vocabulary pass at the
-    # boundary words the sentence around it and never it
-    named = AsWritten(f"{number} {account.name}".strip())
-    start = Sentence(f"An item's {what} account can't be ", named)
+    # On a nonprofit the account's and the other item's names are the
+    # user's data: the vocabulary pass at the boundary words the sentence
+    # around them and never them. A business or construction company reads
+    # this refusal exactly as it did before.
+    data = AsWritten if terms_from_db(db).is_nonprofit else str
+    named = f"{number} {account.name}".strip()
+    if data is AsWritten:
+        start = Sentence(f"An item's {what} account can't be ", AsWritten(named))
+    else:
+        start = f"An item's {what} account can't be {named}"
     detail = getattr(account.detail_type, "value", account.detail_type)
     if account.bank_kind:
         kind = "card" if account.bank_kind == "credit_card" else "bank"
@@ -132,7 +138,7 @@ def item_account_problem(
             # Books Check names its row as the chart names the account
             # (2010 on a nonprofit), so the row's name is data when it is
             # this account's own name
-            row = AsWritten(label) if label == account.name else label
+            row = data(label) if label == account.name else label
             return (
                 start
                 + f": Books Check ties it to {keeper}, and a line on an item "
@@ -146,7 +152,7 @@ def item_account_problem(
             return (
                 start
                 + ": the item "
-                + AsWritten(other.name)
+                + data(other.name)
                 + " posts its sales or purchases to it, which would move it "
                 "without the stock and put Books Check's Inventory row out. "
                 "Choose another account."
