@@ -686,3 +686,31 @@ def test_sales_by_item_rows_read_as_before(client, seed_accounts, seed_customer,
             ("Sales Receipt", receipt["invoice_number"]),
         ]
     )
+
+
+# ── a receipt that adds up to nothing ──────────────────────────────────────
+
+NOTHING = [{"description": "Nothing", "quantity": 1, "rate": 0}]
+
+
+def test_nonprofit_empty_receipt_names_the_donation_receipt(
+    client, seed_accounts, seed_customer
+):
+    _company(client, "nonprofit")
+    r = _receipt(client, seed_customer.id, lines=NOTHING)
+    assert r.status_code == 400, r.text
+    # "Donation total must be positive" before
+    assert _message(r) == (
+        "Donation receipt total must be positive; add at least one line"
+        " with an amount"
+    )
+
+
+@pytest.mark.parametrize("mode", OTHERS)
+def test_empty_receipt_reads_as_before(client, seed_accounts, seed_customer, mode):
+    _company(client, mode)
+    r = _receipt(client, seed_customer.id, lines=NOTHING)
+    assert r.status_code == 400, r.text
+    assert _message(r) == (
+        "Sales receipt total must be positive; add at least one line with an amount"
+    )
