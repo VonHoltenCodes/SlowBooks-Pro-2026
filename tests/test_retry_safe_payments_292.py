@@ -238,7 +238,7 @@ def test_the_keys_table_is_not_audited_and_the_migration_is_the_head():
 def test_the_forms_send_a_key_and_guard_the_submit():
     api = (ROOT / "app" / "static" / "js" / "api.js").read_text(encoding="utf-8")
     assert (
-        "post(path, data, opts, headers) { return this.request('POST', path + _qs(opts), data, headers); }"
+        "post(path, data, opts, headers) { return this.request('POST', path + _qs(opts), data, headers,"
         in api
     )
     pay = (ROOT / "app" / "static" / "js" / "payments.js").read_text(encoding="utf-8")

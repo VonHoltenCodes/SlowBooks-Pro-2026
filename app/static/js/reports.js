@@ -3074,7 +3074,8 @@ const ReportsPage = {
         if (!body.line_ids.length) { plan.innerHTML = '<p style="color:var(--gray-500);">Tick the lines to move first.</p>'; return; }
         if (!body.account_id && !body.class_id && !body.clear_class && !body.job_id && !body.clear_job) { plan.innerHTML = `<p style="color:var(--gray-500);">Choose the account to move them to, a ${T('class').toLowerCase()}, or a ${T('job').toLowerCase()}.</p>`; return; }
         try {
-            const r = await API.post('/reclassify', body);
+            // a dry run: it changes nothing, so the list is not drawn again
+            const r = await API.post('/reclassify', body, { readOnly: true });
             ReportsPage._rc.plan = r;
             plan.innerHTML = ReportsPage._rcPlanHtml(r, false);
         } catch (err) {
@@ -3089,6 +3090,10 @@ const ReportsPage = {
         if (btn) { btn.disabled = true; btn.textContent = 'Moving…'; }
         try {
             const r = await API.post('/reclassify', body);
+            // The move is announced (other windows hear it); this one
+            // redraws the list itself below and keeps the result under it,
+            // so the automatic rerun the announcement queued is dropped.
+            clearTimeout(ReportsPage._refreshSoon);
             ReportsPage._rc.ticked.clear();
             toast(`Moved ${r.count} ${r.count === 1 ? 'line' : 'lines'}.`);
             // the list redraws without the moved lines; the result stays
@@ -4916,6 +4921,10 @@ ReportsPage.functionalExpenses = async function (prefill) {
         if (typeof BroadcastChannel === 'function') {
             const channel = new BroadcastChannel('slowbooks-books');
             channel.onmessage = (e) => {
+                // this window's own change, heard back: the event above
+                // already ran it, and a write that redraws its own report
+                // (Reclassify's Move) has dropped that rerun on purpose
+                if (e.data && e.data.from && typeof API !== 'undefined' && e.data.from === API._windowId) return;
                 const mine = (() => { try { return localStorage.getItem('slowbooks_company') || ''; } catch (err) { return ''; } })();
                 if (!e.data || (e.data.company || '') === mine) ReportsPage._changed();
             };

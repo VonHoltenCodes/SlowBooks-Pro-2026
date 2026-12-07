@@ -636,7 +636,8 @@ def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
     # in unnumbered instead of handing it the next free number (#567)
     numbered = use_account_numbers(db)
     # a nonprofit may restore 2010 under the name it makes it (Accrued Grant
-    # Costs); a business or construction company may not
+    # Costs), and that name is its control account; on a business or
+    # construction company it is neither
     nonprofit = terms_from_db(db).is_nonprofit
     matched: set[int] = set()
     # what each row resolves to, for parent links: key = path (hledger) or
@@ -722,7 +723,10 @@ def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
                 changes.append(f"rename '{target.name}' → '{r.name}'")
             if r.type and r.type != target.account_type.value:
                 if control_accounts.is_control(
-                    target.account_number, target.account_type, target.name
+                    target.account_number,
+                    target.account_type,
+                    target.name,
+                    nonprofit,
                 ):
                     entry["note"] = (
                         f"type stays {target.account_type.value}: control account "
@@ -852,7 +856,9 @@ def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
         for a in existing:
             if a.id in matched or not a.is_active:
                 continue
-            if control_accounts.is_control(a.account_number, a.account_type, a.name):
+            if control_accounts.is_control(
+                a.account_number, a.account_type, a.name, nonprofit
+            ):
                 plan.rows.append(
                     {
                         "row": None,

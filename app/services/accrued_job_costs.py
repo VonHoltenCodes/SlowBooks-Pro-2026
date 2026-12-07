@@ -58,7 +58,10 @@ def account_id(db: Session) -> Optional[int]:
 
     acct = db.get(Account, acct_id)
     if acct is None or not control_accounts.is_control(
-        acct.account_number, acct.account_type, acct.name
+        acct.account_number,
+        acct.account_type,
+        acct.name,
+        control_accounts.also_name_ok(db),
     ):
         return None
     return acct_id

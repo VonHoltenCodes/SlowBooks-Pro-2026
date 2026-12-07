@@ -154,10 +154,21 @@ ACCRUED_JOB_COSTS = "2010"
 # seeded at all.
 ON_DEMAND = frozenset({ACCRUED_JOB_COSTS})
 
-# The other name an on-demand account may carry: a nonprofit's chart gets
+# The other name an on-demand account may carry ON A NONPROFIT: its chart gets
 # 2010 as "Accrued Grant Costs" when the first accrual makes it (`ensure`).
-# Either name is the control account; an existing name is never changed.
+# There either name is the control account; on a business or construction
+# company only the registry name is, so a 2010 of theirs under this name is
+# an ordinary account (`also_name_ok`). An existing name is never changed.
 ON_DEMAND_ALSO = {ACCRUED_JOB_COSTS: "Accrued Grant Costs"}
+
+
+def also_name_ok(db: Session) -> bool:
+    """True when this company's chart takes the ON_DEMAND_ALSO name as the
+    control account's: a nonprofit. What `is_control` and `restore_conflict`
+    take as their also_name_ok."""
+    from app.services.terminology import terms_from_db
+
+    return terms_from_db(db).is_nonprofit
 
 
 def _type_value(account_type) -> str | None:
@@ -179,7 +190,12 @@ def is_control_number(number: str | None) -> bool:
     return bool(number) and str(number) in CONTROL_ACCOUNTS
 
 
-def is_control(number: str | None, account_type, name: str | None = None) -> bool:
+def is_control(
+    number: str | None,
+    account_type,
+    name: str | None = None,
+    also_name_ok: bool = False,
+) -> bool:
     """True when `number` is a control number AND `account_type` is the type
     the posting code expects for it.
 
@@ -187,7 +203,9 @@ def is_control(number: str | None, account_type, name: str | None = None) -> boo
     registry `name`: an older chart may already hold an account of its own on
     2010 (a loan, a payroll liability), and that one stays an ordinary
     account, free to renumber and to pick for payroll. A caller that does not
-    pass the name reads such a number as ordinary.
+    pass the name reads such a number as ordinary. With also_name_ok (a
+    nonprofit's chart, `also_name_ok(db)`) the ON_DEMAND_ALSO name counts too;
+    without it, a 2010 "Accrued Grant Costs" is ordinary, as it always was.
 
     The registry is keyed on number, but the posting code finds, e.g.,
     Opening Balance Equity by an EQUITY 3900. An account numbered 3900 that
@@ -197,10 +215,10 @@ def is_control(number: str | None, account_type, name: str | None = None) -> boo
     entry = CONTROL_ACCOUNTS.get(str(number)) if number else None
     if entry is None:
         return False
+    also = ON_DEMAND_ALSO.get(str(number)) if also_name_ok else None
     if str(number) in ON_DEMAND and (
         name is None
-        or name.strip().casefold()
-        not in {n.casefold() for n in (entry[0], ON_DEMAND_ALSO.get(str(number)))}
+        or name.strip().casefold() not in {n.casefold() for n in (entry[0], also) if n}
     ):
         return False
     return _type_value(account_type) == entry[1]
@@ -320,7 +338,10 @@ def ensure(db: Session, number: str, name: str | None = None) -> int:
     from app.models.accounts import AccountType
 
     registry_name, want_type, purpose = CONTROL_ACCOUNTS[str(number)]
-    if name != ON_DEMAND_ALSO.get(str(number)):
+    # the other name is passed only for a nonprofit, which takes either name
+    # as the account already there
+    nonprofit = name is not None and name == ON_DEMAND_ALSO.get(str(number))
+    if not nonprofit:
         name = registry_name
     acct = db.query(Account).filter(Account.account_number == str(number)).first()
     if acct is None:
@@ -333,7 +354,7 @@ def ensure(db: Session, number: str, name: str | None = None) -> int:
         db.add(acct)
         db.flush()
         return acct.id
-    if is_control(acct.account_number, acct.account_type, acct.name):
+    if is_control(acct.account_number, acct.account_type, acct.name, nonprofit):
         return acct.id
     err = MissingControlAccount(str(number), name, purpose)
     detail = (

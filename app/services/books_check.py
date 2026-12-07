@@ -477,6 +477,7 @@ _SOURCE_WORDS = {
     "opening_balance": "the opening balance entry",
     "bank_entry": "a register entry",
     "job_cost": "a job cost entry",
+    "job_cost_reversal": "a job cost entry's reversal",
     "functional_allocation": "an allocation",
     "adjustment": "an inventory adjustment",
     "item_opening": "an item's opening count",
