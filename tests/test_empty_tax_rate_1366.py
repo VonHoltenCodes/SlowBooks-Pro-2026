@@ -290,18 +290,22 @@ def test_a_credit_memo_with_an_empty_rate(
     _reads_as_zero(opened["tax_rate"])
     _printed(client, monkeypatch, path)
 
-    # A credit memo made from an invoice whose rate is empty takes no tax.
+    # A credit memo made from an invoice whose rate is empty takes the
+    # company's Default Tax Rate, as it did before an empty rate read as
+    # 0: the invoice charged tax, so the credit gives tax back.
+    _ok(client.put("/api/settings", json={"default_tax_rate": "7.5"}))
     inv = _ok(
         client.post(
             "/api/invoices",
             json={
                 "customer_id": seed_customer.id,
                 "date": DAY,
-                "tax_rate": NYC,
+                "tax_rate": 0.075,
                 "lines": [LINE],
             },
         )
     )
+    assert _money(inv["tax_amount"]) == Decimal("75.00")
     _empty_rate(db_session, "invoices", inv["id"])
     from_inv = _ok(
         client.post(
@@ -314,9 +318,29 @@ def test_a_credit_memo_with_an_empty_rate(
             },
         )
     )
-    _reads_as_zero(from_inv["tax_rate"])
-    _stored_as_zero(db_session, "credit_memos", from_inv["id"])
-    assert _money(from_inv["total"]) == Decimal("1000.00")
+    assert _money(from_inv["tax_rate"]) == Decimal("0.075")
+    assert _money(from_inv["tax_amount"]) == Decimal("75.00")
+    assert _money(from_inv["total"]) == Decimal("1075.00")
+
+    # A stated 0 rate on the invoice is still no tax on the credit.
+    db_session.execute(
+        text("UPDATE invoices SET tax_rate = 0 WHERE id = :id"), {"id": inv["id"]}
+    )
+    db_session.commit()
+    db_session.expire_all()
+    from_zero = _ok(
+        client.post(
+            "/api/credit-memos",
+            json={
+                "customer_id": seed_customer.id,
+                "date": DAY,
+                "original_invoice_id": inv["id"],
+                "lines": [LINE],
+            },
+        )
+    )
+    _reads_as_zero(from_zero["tax_rate"])
+    assert _money(from_zero["total"]) == Decimal("1000.00")
 
     replaced = _ok(client.post(f"{path}/replace", json=body))
     _reads_as_zero(replaced["tax_rate"])
