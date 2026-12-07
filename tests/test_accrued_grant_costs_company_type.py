@@ -79,7 +79,9 @@ def _import_rename(client):
             files={
                 "file": (
                     "chart.csv",
-                    io.BytesIO(b"Number,Name,Type\n2010,Accrued Grant Costs,liability\n"),
+                    io.BytesIO(
+                        b"Number,Name,Type\n2010,Accrued Grant Costs,liability\n"
+                    ),
                     "text/csv",
                 )
             },
