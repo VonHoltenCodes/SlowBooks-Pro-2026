@@ -63,7 +63,8 @@ function sourceWord(type, kind) {
         journal: 'Journal entry', manual_journal: 'Journal entry', manual: 'Journal entry',
         expense: 'Expense', deposit: 'Deposit', cc_charge: 'Card charge', transfer: 'Transfer',
         bank_entry: 'Bank entry', opening_balance: 'Opening balance', item_opening: 'Opening inventory', check: 'Check',
-        job_cost: () => `${T('Job')} cost`, payroll: 'Pay run', pto: 'Time off accrual',
+        job_cost: () => `${T('Job')} cost`, job_cost_reversal: () => `${T('Job')} cost reversal`,
+        job_deposit: () => `${T('Job')} deposit`, payroll: 'Pay run', pto: 'Time off accrual',
         in_kind_gift: 'In-kind gift', restriction_release: 'Release from restriction',
         functional_allocation: 'Functional allocation', late_fee: 'Late fee',
         adjustment: 'Inventory adjustment', inventory_adjustment: 'Inventory adjustment', sales_tax_payment: 'Sales tax payment',
@@ -73,6 +74,11 @@ function sourceWord(type, kind) {
         qbo_export_import: 'QuickBooks Online export', xero_import: 'Xero import', myob_import: 'MYOB import',
         sage_import: 'Sage 50 import', wave_import: 'Wave import', zoho_import: 'Zoho Books import',
         gnucash_import: 'GnuCash import', qb_ledger_import: 'QuickBooks Desktop import',
+        // read as they always have (each key spelled out), listed so every
+        // kind the server posts has its word here
+        wip_adjustment: 'Wip adjustment', wip_reversal: 'Wip reversal', accountants_copy: 'Accountants copy',
+        qbo_carry_bill: 'Qbo carry bill', qbo_carry_vendor_credit: 'Qbo carry vendor credit',
+        qbo_carry_bill_payment: 'Qbo carry bill payment',
     };
     if (kind) return `${kind} (imported)`;
     const t = String(type || 'journal');
