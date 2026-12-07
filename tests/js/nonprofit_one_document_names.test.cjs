@@ -89,9 +89,10 @@ test('Take a discount, the bank feed rows, Write Off and Quick Entry name the do
     assert.match(read('banking.js'), /aria-label="Amount to apply to \$\{escapeHtml\(\(ctx\.moneyIn \? invoiceDocName\(d\) : word\)\.toLowerCase\(\)\)\}/);
     assert.match(read('reports.js'), /aria-label="Write off \$\{escapeHtml\(invoiceDocName\(r\)\.toLowerCase\(\)\)\}/);
     const app = read('app.js');
-    // Quick Entry sends no is_pledge: its question names the Invoice it makes
-    assert.match(app, /ZeroTotal\.ask\(invoiceDocName\(App\.qeInvoiceData\(form\)\), App\.qeRecalc\(\)\.total\)/);
-    assert.match(app, /ZeroTotal\.ask\(invoiceDocName\(entry\), total\)/);
+    // Quick Entry sends no is_pledge: its question names the Invoice it makes,
+    // as said (round 5: without asSaid ZeroTotal reworded it to "pledge")
+    assert.match(app, /ZeroTotal\.ask\(invoiceDocName\(App\.qeInvoiceData\(form\)\), App\.qeRecalc\(\)\.total, true\)/);
+    assert.match(app, /ZeroTotal\.ask\(invoiceDocName\(entry\), total, true\)/);
     assert.doesNotMatch(app, /ZeroTotal\.ask\(T\('Invoice'\)/);
 });
 

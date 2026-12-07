@@ -114,7 +114,16 @@ def create_sales_receipt(data: SalesReceiptCreate, db: Session = Depends(get_db)
     if subtotal < 0:
         raise HTTPException(
             status_code=422,
-            detail=negative_sale_sentence(data.lines, 0, subtotal, "sales receipt"),
+            # the receipt by its own noun: a nonprofit's donation receipt,
+            # a business's sales receipt
+            detail=negative_sale_sentence(
+                data.lines,
+                0,
+                subtotal,
+                document_label(
+                    SimpleNamespace(is_sales_receipt=True), terms_from_db(db)
+                ).lower(),
+            ),
         )
     if total <= 0 and subtotal <= 0:
         raise HTTPException(

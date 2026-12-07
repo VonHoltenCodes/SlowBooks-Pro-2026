@@ -470,7 +470,9 @@ const SalesReceiptsPage = {
             lines,
         };
 
-        if (!ZeroTotal.ask(T('Sales Receipt'), SalesReceiptsPage.recalc().total)) return;
+        // the receipt by its own name: a nonprofit's donation receipt (as
+        // said, not reworded), a business's sales receipt as before
+        if (!ZeroTotal.ask(SalesReceiptsPage.docName(), SalesReceiptsPage.recalc().total, Terms.isNonprofit())) return;
         if (!(await TxnWarn.ok(form))) return;
         if (!(await ClassWarn.ok(form))) return;
         try {

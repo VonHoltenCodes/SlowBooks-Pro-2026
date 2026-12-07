@@ -45,7 +45,7 @@ from app.services.estimating import (
     markup_parts,
 )
 from app.services.sub_customers import invoice_addresses
-from app.services.terminology import AsWritten, terms_from_db
+from app.services.terminology import AsWritten, said, terms_from_db
 from app.services.tax_exemption import (
     note_certificate,
     refresh_certificate_copy,
@@ -1118,7 +1118,14 @@ def convert_to_invoice(
     check_closing_date(
         db,
         today,
-        document=f"The invoice from estimate {estimate.estimate_number}",
+        # the conversion makes an invoice (a nonprofit's program-fee
+        # Invoice, never a pledge): filled in as data, so the error body's
+        # vocabulary swap leaves it
+        document=said(
+            "The {} from estimate {}",
+            "invoice",
+            estimate.estimate_number,
+        ),
     )
 
     # A new invoice gets the customer's CURRENT tax treatment, computed —

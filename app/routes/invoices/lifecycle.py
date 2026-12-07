@@ -94,8 +94,14 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
     check_closing_date(
         db,
         invoice.date,
-        document=(
-            f"{document_label(invoice, terms_from_db(db))} {invoice.invoice_number}"
+        # the document's own name, filled in as data so the error body's
+        # vocabulary swap leaves it: a nonprofit's program-fee invoice is
+        # "Invoice 1004", not "Pledge 1004" (a business's sales receipt
+        # still reads "Sales Receipt 1021")
+        document=said(
+            "{} {}",
+            document_label(invoice, terms_from_db(db)),
+            invoice.invoice_number,
         ),
     )
 
