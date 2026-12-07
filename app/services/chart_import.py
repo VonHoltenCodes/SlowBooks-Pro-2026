@@ -446,7 +446,8 @@ def _parse_csv(text: str, errors: list[str]) -> tuple[list[Row], list[str], str]
             if base is not None and base.value != acct_type:
                 errors.append(
                     f"Row {n}: '{name}' is typed {acct_type} and its detail type "
-                    f"'{cell('detail_type')}' is a {base.value} type"
+                    f"'{cell('detail_type')}' is "
+                    f"{'an' if base.value[:1] in 'aeiou' else 'a'} {base.value} type"
                 )
                 continue
         elif cell("type"):
