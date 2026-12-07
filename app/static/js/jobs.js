@@ -572,14 +572,30 @@ const JobsPage = {
         </tr>`).join('');
     },
 
-    // An invoice row is named by its own document on a nonprofit (doc_label:
-    // a program-fee invoice is an Invoice, a flagged pledge a Pledge)
+    // An invoice row, its void and its edit are named by the invoice's own
+    // document on a nonprofit (doc_label: a program-fee invoice is an
+    // Invoice, a flagged pledge a Pledge). A kind not listed here takes the
+    // ledger's word for it (sourceWord), so no row shows a posting's
+    // internal key; a void reads "Void …" like the listed ones.
     sourceLabel(t, docLabel) {
-        if (t === 'invoice' && docLabel && Terms.isNonprofit()) return docLabel;
-        return { invoice: T('Invoice'), bill: 'Bill', expense: 'Expense', cc_charge: 'Card charge', manual: 'Journal',
+        if (docLabel && Terms.isNonprofit()) {
+            if (t === 'invoice') return docLabel;
+            if (t === 'invoice_void') return `Void ${docLabel.toLowerCase()}`;
+            if (t === 'invoice_edit') return `${docLabel} edit`;
+        }
+        const listed = { invoice: T('Invoice'), bill: 'Bill', expense: 'Expense', cc_charge: 'Card charge', manual: 'Journal',
             credit_memo: 'Credit memo', vendor_credit: 'Vendor credit', vendor_credit_void: 'Void vendor credit',
             sales_receipt: Terms.text('Sales receipt'), deposit: 'Deposit', check: 'Check',
-            job_cost: `${T('Job')} cost`, job_cost_void: `Void ${T('Job').toLowerCase()} cost`, expense_void: 'Void expense', bill_void: 'Void bill', payroll: 'Payroll', payroll_void: 'Void payroll' }[t] || (t || 'Entry');
+            job_cost: `${T('Job')} cost`, job_cost_void: `Void ${T('Job').toLowerCase()} cost`, expense_void: 'Void expense', bill_void: 'Void bill', payroll: 'Payroll', payroll_void: 'Void payroll' }[t];
+        if (listed) return listed;
+        if (!t) return 'Entry';
+        if (t.endsWith('_void') && t.length > 5) return `Void ${JobsPage._inSentence(sourceWord(t.slice(0, -5)))}`;
+        return sourceWord(t);
+    },
+    // A word as it reads after "Void": lower case, unless it carries a
+    // capital past its first letter (a name such as QuickBooks).
+    _inSentence(word) {
+        return /[A-Z]/.test(word.slice(1)) ? word : word.toLowerCase();
     },
 
     async toggle(key) { JobsPage._open.has(key) ? JobsPage._open.delete(key) : JobsPage._open.add(key); await JobsPage.setTab('costs'); },

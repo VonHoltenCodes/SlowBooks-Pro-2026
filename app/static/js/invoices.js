@@ -744,7 +744,7 @@ const InvoicesPage = {
                 recipient: form.recipient.value || null,
                 subject: fillSubject ? null : (form.subject.value || null),
                 message: form.message.value || null,
-            });
+            }, { readOnly: true });
             if (fillSubject && !form.subject.value) form.subject.value = out.subject;
             if (target) target.innerHTML = out.html_body;
         } catch (err) {
