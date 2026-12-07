@@ -44,7 +44,7 @@ const ctx = {
   location: { hash: '#/invoices' },
   App: { settings: { home_currency: 'USD' }, navigate: () => {}, refresh: () => {} },
   T: (s) => s,
-  Terms: { text: (s) => s },
+  Terms: { text: (s) => s, isNonprofit: () => false },
   escapeHtml: (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
   formatDate: (s) => s,
   formatCurrency: (n) => '$' + (Number(n) || 0).toFixed(2),

@@ -24,6 +24,8 @@ from app.services.edit_targets import edit_target
 from app.services import cash_basis
 from app.services.bank_register import (
     DEBIT_NORMAL,
+    document_name,
+    document_names,
     line_scope,
     payees_for,
     references_for,
@@ -126,6 +128,9 @@ def pl_detail_lines(
     payees = payees_for(db, txns.values())
     refs = references_for(db, list(txns.values()))
     split = _splits(db, txns.keys(), chart, basis)
+    # a nonprofit's invoice rows by their own document: a program-fee
+    # invoice reads Invoice, a pledge Pledge (the PDF and CSV print this too)
+    names = document_names(db, txns.values())
 
     blocks: dict[int, dict] = {}
     for tl, txn, acct_type in rows:
@@ -157,7 +162,12 @@ def pl_detail_lines(
                 "line_id": tl.id,
                 "transaction_id": txn.id,
                 "date": txn.date.isoformat(),
-                "type": source_word(txn.source_type, words, txn.source_kind),
+                "type": source_word(
+                    txn.source_type,
+                    words,
+                    txn.source_kind,
+                    document_name(txn, names),
+                ),
                 "source_type": txn.source_type or "journal",
                 "num": refs.get(txn.id, ""),
                 "name": payees.get(txn.id, ""),

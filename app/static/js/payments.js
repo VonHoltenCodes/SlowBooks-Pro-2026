@@ -127,7 +127,7 @@ const PaymentsPage = {
             API.get('/accounts'),
         ]);
         const cents = PaymentTerms.suggestedCents(inv, p.date);
-        openModal(`Take a discount on ${T('Invoice')} #${escapeHtml(inv.invoice_number)}`, `
+        openModal(`Take a discount on ${escapeHtml(invoiceDocName(inv))} #${escapeHtml(inv.invoice_number)}`, `
             <form id="take-discount-form" onsubmit="PaymentsPage.saveTakeDiscount(event, ${paymentId}, ${invoiceId})">
                 <p style="font-size:13px; margin:0 0 8px;">${escapeHtml(PaymentTerms.dueSentence(inv.discount_line))}
                     ${formatCurrency(inv.balance_due)} is still due on it; the discount is dated ${formatDate(p.date)}, as the payment is.</p>

@@ -56,6 +56,8 @@ function pageContext(mode) {
     context.currencyFormGroupsHtml = () => '';
     context.TaxExempt = { enforce() {}, switchHtml: () => '', watchJob() {}, followJob() {}, value: () => undefined };
     context.PendingFiles = { reset() {}, stripHtml: () => '', ids: () => [], saved() {}, render() {}, discard() {} };
+    // the Email dialog asks the customer's contacts for its recipients (#1231)
+    context.ContactsPanel = { sendTo: async () => ({ to: '', cc: '' }) };
     vm.runInContext(read('item_quick_add.js'), context);
     vm.runInContext(read('payment_terms.js'), context);
     vm.runInContext(read('invoices.js'), context);
@@ -282,4 +284,74 @@ test('business: the view window keeps its words', async () => {
     assert.equal(d.title, 'Invoice #1042');
     assert.match(d.html, />Email Invoice</);
     assert.match(d.html, />Void Invoice</);
+});
+
+// Void, Mark Sent, Duplicate and Email from the view window: the confirm, the
+// dialog's title and every toast name the same document the window does.
+async function windowActions(mode, doc) {
+    const f = pageContext(mode);
+    const asked = [], toasts = [];
+    Object.assign(f.context, {
+        confirm: (q) => { asked.push(q); return true; },
+        toast: (m) => toasts.push(m),
+        toastAction: () => {},
+        closeModal: () => {},
+        hint: () => '',
+    });
+    f.context.App.refresh = () => {};
+    f.context.App.navigate = () => {};
+    f.context.API.get = async (url) => (url === '/invoices/42'
+        ? { id: 42, invoice_number: '1042', customer_id: 7, ...doc }
+        : (url === '/customers/7' ? { email: '' } : {}));
+    f.context.API.post = async (url) => (url.endsWith('/duplicate')
+        ? { id: 43, invoice_number: '1043', ...doc }
+        : {});
+    // invoices.js's own SalesLines (its const is what duplicate reaches)
+    vm.runInContext('SalesLines', f.context).sendAllowingZero = async (send) => send({});
+    f.page.refreshEmailPreview = () => {};
+    const noun = f.page.viewNoun(doc);
+    await f.page.void(42, noun);
+    await f.page.markSent(42, noun);
+    await f.page.duplicate(42);
+    await f.page.emailInvoice(42);
+    const dialog = f.dialogs.at(-1);
+    const form = { recipient: { value: 'a@example.com' }, cc: { value: '' }, bcc: { value: '' }, subject: { value: '' }, message: { value: '' } };
+    await f.page.sendEmail({ preventDefault() {}, target: form }, 42, noun);
+    return { asked, toasts, dialog };
+}
+
+for (const [mode, doc, word] of [
+    ['nonprofit', { is_pledge: false }, 'Invoice'],
+    ['nonprofit', { is_pledge: true }, 'Pledge'],
+    ['nonprofit', { is_sales_receipt: true }, 'Donation Receipt'],
+    ['business', { is_pledge: false }, 'Invoice'],
+    ['construction', { is_pledge: false }, 'Invoice'],
+]) {
+    test(`${mode}: the window's actions name its ${word}`, async () => {
+        const got = await windowActions(mode, doc);
+        assert.deepEqual(got.asked, [`Void this ${word.toLowerCase()}? This cannot be undone.`]);
+        assert.equal(got.dialog.title, `Email ${word}`);
+        assert.match(got.dialog.html, new RegExp(`InvoicesPage\\.sendEmail\\(event, 42, &quot;${word}&quot;\\)`));
+        assert.deepEqual(got.toasts, [`${word} voided`, `${word} marked as sent`, `Duplicated as ${word} #1043`, `${word} emailed`]);
+    });
+}
+
+test('the view window hands its document name to Void and Mark Sent', async () => {
+    const d = await viewWindow('nonprofit', false);
+    assert.match(d.html, /onclick="InvoicesPage\.void\(42, &quot;Invoice&quot;\)"/);
+    const p = await viewWindow('nonprofit', true);
+    assert.match(p.html, /onclick="InvoicesPage\.void\(42, &quot;Pledge&quot;\)"/);
+});
+
+test('invoiceDocName: a nonprofit names each document, any other company its word', () => {
+    for (const [mode, doc, word] of [
+        ['nonprofit', { is_pledge: true }, 'Pledge'],
+        ['nonprofit', { is_pledge: false }, 'Invoice'],
+        ['nonprofit', { is_sales_receipt: true }, 'Donation Receipt'],
+        ['business', { is_sales_receipt: true }, 'Invoice'],
+        ['construction', { is_pledge: false }, 'Invoice'],
+    ]) {
+        const f = pageContext(mode);
+        assert.equal(vm.runInContext('invoiceDocName', f.context)(doc), word, `${mode} ${JSON.stringify(doc)}`);
+    }
 });
