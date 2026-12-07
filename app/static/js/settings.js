@@ -678,7 +678,7 @@ const SettingsPage = {
                 <div class="settings-section" data-group="sales" role="group" aria-labelledby="settings-h-invoice-defaults">
                     <div class="settings-h-row"><h3 id="settings-h-invoice-defaults">${T('Invoice')} Defaults</h3>${hintList(`${T('Invoice')} Defaults`, [
                         { name: 'New lines and items are taxable', id: 'new-lines-taxable-help', text: `For a company that charges no sales tax. A line still takes its item's own setting, you can tick Tax on any line, and a tax-exempt ${T('customer')} is never charged.` },
-                        { name: 'Refuse a sale of more than is on hand', id: 'inventory-refuse-oversell-help', text: `Off, an ${T('invoice')} or sales receipt that sells more of a stock item than is on hand is saved and the form says so; the count goes below zero until the receiving bill is entered. On, the sale is refused, naming the item and how many short.` },
+                        { name: 'Refuse a sale of more than is on hand', id: 'inventory-refuse-oversell-help', text: `Off, ${Terms.text('an invoice')} or sales receipt that sells more of a stock item than is on hand is saved and the form says so; the count goes below zero until the receiving bill is entered. On, the sale is refused, naming the item and how many short.` },
                         { name: 'PDF Paper Size', id: 'pdf-paper-size-help', text: 'Checks, mailing labels and the IRS forms print on Letter whatever this says: they are measured for that stock.' },
                     ])}</div>
                     <div class="form-grid">
@@ -1144,7 +1144,7 @@ const SettingsPage = {
 
                 <div class="settings-section" data-group="sales" id="settings-collections" role="group" aria-labelledby="settings-h-collections">
                     <div class="settings-h-row"><h3 id="settings-h-collections">Collections</h3>${hintList('Collections', [
-                        { id: 'settings-collections-help', text: `Reminders go to a customer's email when an ${T('invoice')} is coming due or is overdue. Run them from the <a href="#/collections">Collections</a> page, or let SlowBooks Pro send them for you.` },
+                        { id: 'settings-collections-help', text: `Reminders go to a customer's email when ${Terms.text('an invoice')} is coming due or is overdue. Run them from the <a href="#/collections">Collections</a> page, or let SlowBooks Pro send them for you.` },
                         { name: 'Send reminders automatically', id: 'invoice-reminders-auto-help', text: 'Once a day, when SlowBooks Pro is opened. Needs email set up.' },
                         { name: `Remind about a sub-${T('customer').toLowerCase()} billed with its parent`, id: 'invoice-reminders-billed-sub-to-help', text: 'A tenant billed with its property, say. Whoever is written to must have an email and not be opted out.' },
                         { name: 'Reminder rules', id: 'reminder-rules-help', text: `Days from due: negative is before the due date, 0 is the day, positive is after. Each ${T('invoice')} gets one email per run: the latest rule it has reached. On or before the due date, "0 days overdue" is written as due today (or tomorrow, or in so many days).

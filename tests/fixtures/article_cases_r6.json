@@ -1,0 +1,26 @@
+{
+  "nonprofit": [
+    ["an invoice", "a pledge"],
+    ["An invoice", "A pledge"],
+    ["AN INVOICE", "A PLEDGE"],
+    ["an  Invoice", "a  Pledge"],
+    ["an invoice or an estimate", "a pledge or an estimate"],
+    ["an Income account", "a Revenue & Support account"],
+    ["an Equity account", "a Net Assets account"],
+    ["an A/R Aging report", "a Pledge Aging report"],
+    ["a customer and a job", "a donor and a grant"],
+    ["a sales receipt", "a donation"],
+    ["a P&L report", "an Activities report"],
+    ["Plan A Invoice", "Plan A Pledge"],
+    ["Plan A P&L", "Plan A Activities"],
+    ["an invoice.", "a pledge."],
+    ["more than an invoice's balance", "more than a pledge's balance"]
+  ],
+  "mac": [
+    ["This customer has $40.00 in credits not applied to an invoice yet:", "This donor has $40.00 in credits not applied to a pledge yet:"],
+    ["it can be applied to an invoice later.", "it can be applied to a pledge later."],
+    ["$500.00 is not applied to an invoice.", "$500.00 is not applied to a pledge."],
+    ["in credit not applied to an invoice yet.", "in credit not applied to a pledge yet."],
+    ["$30.00 not applied to an invoice yet", "$30.00 not applied to a pledge yet"]
+  ]
+}

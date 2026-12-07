@@ -253,13 +253,19 @@ const CreditMemosPage = {
         const inv = $('#cm-invoice-select');
         if (inv && cm.original_invoice_id) {
             if (![...inv.options].some(o => o.value === String(cm.original_invoice_id))) {
-                // a nonprofit's names the document as it prints (a program-fee
-                // invoice is an Invoice), as the view's "For" line does
+                // an original that is no longer open (paid, or a receipt) is
+                // not in the list: it is shown by its own number, never the
+                // record's id. A nonprofit's names the document as it prints
+                // (a program-fee invoice is an Invoice), as the view's "For"
+                // line does
                 let label = T('Invoice');
-                if (Terms.isNonprofit()) {
-                    try { label = invoiceDocName(await API.get(`/invoices/${cm.original_invoice_id}`)); } catch (e) { /* the company's word */ }
-                }
-                inv.insertAdjacentHTML('beforeend', `<option value="${Number(cm.original_invoice_id)}">${escapeHtml(label)} #${Number(cm.original_invoice_id)}</option>`);
+                let number = '';
+                try {
+                    const original = await API.get(`/invoices/${cm.original_invoice_id}`);
+                    number = original.invoice_number || '';
+                    if (Terms.isNonprofit()) label = invoiceDocName(original);
+                } catch (e) { /* the company's word, with no number */ }
+                inv.insertAdjacentHTML('beforeend', `<option value="${Number(cm.original_invoice_id)}">${escapeHtml(label)}${number ? ' #' + escapeHtml(number) : ''}</option>`);
             }
             inv.value = String(cm.original_invoice_id);
         }
