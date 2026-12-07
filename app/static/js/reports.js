@@ -3216,7 +3216,7 @@ const ReportsPage = {
         } catch (err) { toast(err.message, 'error'); return; }
         if (!rows.length) { toast(`No open balance under ${formatCurrency(under)} as of ${formatDate(asOf)}.`); return; }
         const list = rows.map(r => `<tr>
-                <td><input type="checkbox" class="write-off-pick" value="${r.id}" checked aria-label="Write off ${escapeHtml(T('invoice'))} ${escapeHtml(r.invoice_number)}, ${escapeHtml(r.customer_name)}"></td>
+                <td><input type="checkbox" class="write-off-pick" value="${r.id}" checked aria-label="Write off ${escapeHtml(invoiceDocName(r).toLowerCase())} ${escapeHtml(r.invoice_number)}, ${escapeHtml(r.customer_name)}"></td>
                 <td>${escapeHtml(r.customer_name)}</td><td>${escapeHtml(r.invoice_number)}</td>
                 <td>${formatDate(r.date)}</td><td class="amount">${r.days_overdue || 0}</td>
                 <td class="amount">${formatCurrency(r.balance_due)}</td></tr>`).join('');

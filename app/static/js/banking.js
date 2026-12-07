@@ -2593,7 +2593,7 @@ const BankingPage = {
                 <td>${escapeHtml(String(num || ''))}</td>
                 <td>${formatDate(d.date)}</td>
                 <td class="amount">${formatCurrency(d.balance_due)}</td>
-                <td><input type="number" class="feed-pay-amount" data-doc="${d.id}" data-due="${(due / 100).toFixed(2)}" step="0.01" min="0" max="${(due / 100).toFixed(2)}" value="${put ? (put / 100).toFixed(2) : ''}" aria-label="Amount to apply to ${escapeHtml(word.toLowerCase())} ${escapeHtml(String(num || ''))}" oninput="BankingPage._feedPaySum()" style="width:110px;"></td>
+                <td><input type="number" class="feed-pay-amount" data-doc="${d.id}" data-due="${(due / 100).toFixed(2)}" step="0.01" min="0" max="${(due / 100).toFixed(2)}" value="${put ? (put / 100).toFixed(2) : ''}" aria-label="Amount to apply to ${escapeHtml((ctx.moneyIn ? invoiceDocName(d) : word).toLowerCase())} ${escapeHtml(String(num || ''))}" oninput="BankingPage._feedPaySum()" style="width:110px;"></td>
             </tr>`;
         }).join('');
         box.innerHTML = `<div class="table-container"><table><thead><tr><th scope="col">${escapeHtml(word)}</th><th scope="col">Date</th><th scope="col" class="amount">Still due</th><th scope="col">Apply</th></tr></thead><tbody>${rows}</tbody></table></div>`;

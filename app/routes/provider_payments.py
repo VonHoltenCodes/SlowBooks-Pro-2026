@@ -89,7 +89,18 @@ def create_checkout(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if invoice.status in (InvoiceStatus.PAID, InvoiceStatus.VOID):
-        raise HTTPException(status_code=400, detail="Invoice is already paid or void")
+        from app.services.donor_documents import invoice_name
+        from app.services.terminology import said, terms_from_db
+
+        # the payer is told which document, by the name it prints under (a
+        # nonprofit's program-fee invoice is an Invoice, not a Pledge)
+        raise HTTPException(
+            status_code=400,
+            detail=said(
+                "{} is already paid or void",
+                invoice_name(invoice, terms_from_db(db)),
+            ),
+        )
     if invoice.balance_due <= 0:
         raise HTTPException(status_code=400, detail="No balance due")
     from app.services.currency import document_currency, home_currency

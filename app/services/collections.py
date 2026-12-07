@@ -65,13 +65,17 @@ from app.models.email_log import EmailLog
 from app.models.invoices import Invoice, InvoiceStatus
 from app.models.payments import Payment
 from app.models.settings import Settings
-from app.services.donor_documents import document_label, invoice_doc_kind
+from app.services.donor_documents import (
+    document_label,
+    invoice_doc_kind,
+    invoice_name,
+)
 from app.services.email_service import send_email
 from app.services.local_templates import LocalTemplateError
 from app.services.pdf_service import generate_invoice_pdf, generate_statement_pdf
 from app.services.settings_service import get_all_settings, set_setting
 from app.services.sub_customers import billed_balances, billed_subs, billed_to
-from app.services.terminology import AsWritten, terms_from_db
+from app.services.terminology import AsWritten, said, terms_from_db
 
 logger = logging.getLogger(__name__)
 
@@ -847,7 +851,14 @@ def remind_invoice(db: Session, invoice_id: int, admin: bool = False) -> dict:
     if not inv:
         raise LookupError("Invoice not found")
     if not open_invoices(db, [invoice_id]):
-        raise RemindError("This invoice isn't open, so there is nothing to remind.")
+        # the invoice by its own document name, kept as written (said()):
+        # a nonprofit's program-fee invoice is an invoice, its pledge a pledge
+        raise RemindError(
+            said(
+                "This {} isn't open, so there is nothing to remind.",
+                invoice_name(inv, terms_from_db(db)).lower(),
+            )
+        )
     settings = get_all_settings(db)
     to, reason = recipients_for(inv.customer, settings)
     if reason:
@@ -857,7 +868,12 @@ def remind_invoice(db: Session, invoice_id: int, admin: bool = False) -> dict:
     spent = _spent_by_invoice(db, [invoice_id]).get(invoice_id, set())
     rule, _ready = next_rule(rules, days, spent)
     if rule is None:
-        raise RemindError("Every reminder rule has already been sent for this invoice.")
+        raise RemindError(
+            said(
+                "Every reminder rule has already been sent for this {}.",
+                invoice_name(inv, terms_from_db(db)).lower(),
+            )
+        )
     if not _smtp_ready(settings):
         raise EmailNotSetUp("reminders")
     from app.services.currency import home_currency

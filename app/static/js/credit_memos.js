@@ -341,7 +341,7 @@ const CreditMemosPage = {
             <tr>
                 <td>${escapeHtml(inv.invoice_number)}</td>
                 <td class="amount">${formatCurrency(inv.balance_due)}</td>
-                <td><input type="number" step="0.01" class="apply-amt money" data-inv="${inv.id}" data-label="${escapeHtml(inv.invoice_number)}" data-balance="${inv.balance_due}" value="0" style="width:80px;"></td>
+                <td><input type="number" step="0.01" class="apply-amt money" data-inv="${inv.id}" data-label="${escapeHtml(inv.invoice_number)}" data-noun="${escapeHtml(invoiceDocName(inv))}" data-balance="${inv.balance_due}" value="0" style="width:80px;"></td>
             </tr>`).join('');
         if (!rows) rows = '<tr><td colspan="3">No open invoices for this customer</td></tr>';
 
@@ -386,7 +386,7 @@ const CreditMemosPage = {
 // share: the rows read and checked before a request goes out, and the
 // sentence when the server refuses one part-way (NEW-217).
 const CreditApply = {
-    // The rows with an amount: [{id, amount, label}], or null after a toast
+    // The rows with an amount: [{id, amount, label, noun}], or null after a toast
     // when a row is not in whole cents, is more than its document's balance,
     // the rows together are more than the credit remaining, or nothing was
     // entered. Nothing is sent in those cases.
@@ -397,16 +397,19 @@ const CreditApply = {
             const amt = parseFloat(raw) || 0;
             if (amt <= 0) continue;
             const label = input.dataset.label || input.dataset.inv || input.dataset.bill || '';
+            // a row may name its own document (data-noun: a nonprofit's
+            // pledge is a Pledge, its program-fee invoice an Invoice)
+            const rowNoun = input.dataset.noun || noun;
             if (Math.abs(Math.round(amt * 100) - amt * 100) > 1e-6) {
-                toast(`${noun} ${label}: an amount is in whole cents; ${raw} isn't. Nothing was applied.`, 'error');
+                toast(`${rowNoun} ${label}: an amount is in whole cents; ${raw} isn't. Nothing was applied.`, 'error');
                 return null;
             }
             const balance = parseFloat(input.dataset.balance);
             if (!isNaN(balance) && amt > balance + 1e-9) {
-                toast(`${noun} ${label}: ${formatCurrency(amt)} is more than its ${formatCurrency(balance)} balance. Nothing was applied.`, 'error');
+                toast(`${rowNoun} ${label}: ${formatCurrency(amt)} is more than its ${formatCurrency(balance)} balance. Nothing was applied.`, 'error');
                 return null;
             }
-            rows.push({ id: parseInt(input.dataset.inv || input.dataset.bill), amount: Math.round(amt * 100) / 100, label });
+            rows.push({ id: parseInt(input.dataset.inv || input.dataset.bill), amount: Math.round(amt * 100) / 100, label, noun: rowNoun });
         }
         if (!rows.length) { toast('Enter an amount to apply', 'error'); return null; }
         const remaining = remainingEl && remainingEl.dataset ? parseFloat(remainingEl.dataset.remaining) : NaN;
@@ -420,9 +423,10 @@ const CreditApply = {
     // The server refused a row: its sentence, and what was applied before it.
     failed(row, err, applied, noun) {
         const before = applied.length
-            ? ` ${applied.map(r => `${formatCurrency(r.amount)} to ${noun} ${r.label}`).join(', ')} ${applied.length === 1 ? 'was' : 'were'} applied before it; the dialog shows what remains now.`
+            ? ` ${applied.map(r => `${formatCurrency(r.amount)} to ${r.noun ? r.noun.toLowerCase() : noun} ${r.label}`).join(', ')} ${applied.length === 1 ? 'was' : 'were'} applied before it; the dialog shows what remains now.`
             : ' Nothing was applied.';
-        const cap = noun.charAt(0).toUpperCase() + noun.slice(1);
+        const own = row.noun || noun;
+        const cap = own.charAt(0).toUpperCase() + own.slice(1);
         // The routes' sentences ("Amount exceeds credit balance") carry no
         // full stop; without one the figure that follows read as the balance
         // (2.31.11 gate, #757).

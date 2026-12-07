@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models.invoices import Invoice
 from app.models.purchase_orders import PurchaseOrder
-from app.services.terminology import terms_from_db
+from app.services.donor_documents import invoice_name
+from app.services.terminology import said, terms_from_db
 
 
 def _status(value) -> str:
@@ -60,9 +61,16 @@ def invoice_to_fill(db: Session, invoice_id: int) -> Invoice:
             status_code=409,
             detail={
                 "code": "invoice_void",
-                "message": terms.text(
-                    f"This invoice, {inv.invoice_number}, is void, so no "
-                    "purchase order can be linked to it."
+                # the invoice by its own document name (a nonprofit's
+                # program-fee invoice is an invoice, its pledge a pledge):
+                # filled in as data, so only the prose around it is reworded
+                "message": terms.worded(
+                    said(
+                        "This {}, {}, is void, so no purchase order can be"
+                        " linked to it.",
+                        invoice_name(inv, terms).lower(),
+                        inv.invoice_number,
+                    )
                 ),
             },
         )

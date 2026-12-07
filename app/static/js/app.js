@@ -2648,7 +2648,9 @@ const App = {
         // lines that add up to $0.00: asked first, as the invoice form asks
         // (ZeroTotal), and before anything is sent, a new customer included;
         // Yes saves it, No leaves the entry as typed and adds nothing
-        let zero = ZeroTotal.ask(T('Invoice'), App.qeRecalc().total);
+        // named as the document it makes: Quick Entry sends no is_pledge,
+        // so a nonprofit's entry is a program-fee Invoice, not a Pledge
+        let zero = ZeroTotal.ask(invoiceDocName(App.qeInvoiceData(form)), App.qeRecalc().total);
         if (!zero) return;
         if (form.customer_id.value === '__new__') {
             if (!(await App.qeSaveNewCustomer())) return;
@@ -2658,7 +2660,7 @@ const App = {
         const total = App.qeRecalc().total;
         const entry = App.qeInvoiceData(form);
         if (ZeroTotal.isZero(total) && !zero.allow_zero_total) {
-            zero = ZeroTotal.ask(T('Invoice'), total);
+            zero = ZeroTotal.ask(invoiceDocName(entry), total);
             if (!zero) return;
         }
         try {

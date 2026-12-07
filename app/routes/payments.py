@@ -374,10 +374,14 @@ def create_payment(
             if discount > 0 and alloc_data.amount + discount > invoice.balance_due:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"${_q(alloc_data.amount):,.2f} paid and a ${discount:,.2f} "
-                        f"discount is more than the ${invoice.balance_due:,.2f} still "
-                        f"due on invoice {invoice.invoice_number}."
+                    detail=said(
+                        "${:,.2f} paid and a ${:,.2f} discount is more than the"
+                        " ${:,.2f} still due on {} {}.",
+                        _q(alloc_data.amount),
+                        discount,
+                        invoice.balance_due,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
                     ),
                 )
             # the discount the invoice's own terms offer, or the override
@@ -421,7 +425,11 @@ def create_payment(
             if invoice.balance_due < 0:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Allocation drives invoice {invoice.invoice_number} balance negative",
+                    detail=said(
+                        "Allocation drives {} {} balance negative",
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
+                    ),
                 )
             invoice.status = (
                 InvoiceStatus.PAID
@@ -612,9 +620,12 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             if amount > invoice.balance_due:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"${amount:,.2f} is more than the ${invoice.balance_due:,.2f} "
-                        f"still due on invoice {invoice.invoice_number}."
+                    detail=said(
+                        "${:,.2f} is more than the ${:,.2f} still due on {} {}.",
+                        amount,
+                        invoice.balance_due,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
                     ),
                 )
             inv_currency = document_currency(invoice, db)
