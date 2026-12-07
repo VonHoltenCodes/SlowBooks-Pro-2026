@@ -23,6 +23,7 @@ from typing import Optional
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
+from app.services import desktop_settlements
 from app.models.bills import (
     Bill,
     BillPayment,
@@ -266,10 +267,11 @@ def unapplied_payments_as_of(db: Session, as_of: date) -> list[tuple[Payment, De
         .all()
     }
     out = []
+    ledger = desktop_settlements.applied(db, "AR", as_of)
     for p in db.query(Payment).filter(
         _not_void(Payment.is_voided), Payment.date <= as_of
     ):
-        left = _q(_dec(p.amount) - applied.get(p.id, ZERO))
+        left = _q(_dec(p.amount) - applied.get(p.id, ZERO) - ledger.get(p.id, ZERO))
         if left > 0:
             out.append((p, left))
     return out
@@ -318,10 +320,11 @@ def unapplied_bill_payments_as_of(
         .all()
     }
     out = []
+    ledger = desktop_settlements.applied(db, "AP", as_of)
     for p in db.query(BillPayment).filter(
         _not_void(BillPayment.is_voided), BillPayment.date <= as_of
     ):
-        left = _q(_dec(p.amount) - applied.get(p.id, ZERO))
+        left = _q(_dec(p.amount) - applied.get(p.id, ZERO) - ledger.get(p.id, ZERO))
         if left > 0:
             out.append((p, left))
     return out
