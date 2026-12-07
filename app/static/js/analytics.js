@@ -980,7 +980,8 @@ const AnalyticsPage = {
     try {
       const period = this.state.period || "month";
       const url = `/analytics/ai-actions/${encodeURIComponent(key)}?period=${encodeURIComponent(period)}`;
-      const result = await API.post(url, {});
+      // an analysis reads the books and stores nothing: not a change
+      const result = await API.post(url, {}, { readOnly: true });
       this.state.aiActionResult = result;
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
