@@ -47,7 +47,7 @@ from app.models.jobs import Job
 from app.models.transactions import Transaction, TransactionLine
 from app.services.accounting import _q
 from app.services.purchase_posting import spread
-from app.services.terminology import said
+from app.services.terminology import AsWritten, Sentence, said, terms_from_db
 
 EXPENSE_SOURCE = "expense"
 EXPENSE_VOID_SOURCE = "expense_void"
@@ -544,11 +544,16 @@ def check_links(
     if not any(_sent(ln) for ln in lines or []):
         return
     if not currency_is_home:
+        # its first words in the company's own capitals ("Grant costs",
+        # never the dictionary's "Grant Costs"); the boundary words the rest
         _refuse(
             400,
-            "Job costs are billed on an invoice in the company's own "
-            "currency. Take the job costs off this invoice, or enter them "
-            "as lines of their own.",
+            Sentence(
+                AsWritten(f"{terms_from_db(db)('Job')} costs"),
+                " are billed on an invoice in the company's own currency. "
+                "Take the job costs off this invoice, or enter them as lines "
+                "of their own.",
+            ),
         )
     asked: dict[tuple[str, int], Decimal] = defaultdict(lambda: ZERO)
     seen: dict[tuple[str, int], tuple[str, Decimal]] = {}
@@ -700,15 +705,19 @@ def refuse_silent_release(db: Session, invoice: Invoice, lines, release: bool) -
         return
     if not invoice_bills_costs(db, invoice.id):
         return
+    # a dict's message does not cross the boundary's rewording, so it is
+    # worded here as a plain sentence would be there (a nonprofit's grant)
     raise HTTPException(
         status_code=409,
         detail={
             "code": "billed_costs_missing",
-            "message": (
-                "This invoice bills job costs, and the lines sent do not "
-                "say which. Send each line's billed_costs back as the "
-                "invoice returned them, or send release_billed_costs: true "
-                "to take every job cost off this invoice."
+            "message": str.__str__(
+                terms_from_db(db).worded(
+                    "This invoice bills job costs, and the lines sent do not "
+                    "say which. Send each line's billed_costs back as the "
+                    "invoice returned them, or send release_billed_costs: true "
+                    "to take every job cost off this invoice."
+                )
             ),
         },
     )
