@@ -128,17 +128,24 @@ def _word_re(d: dict[str, str]) -> re.Pattern:
     )
 
 
-def _article(article: str, found: str, out: str) -> str:
+# what a sentence may end with before the next one starts
+_SENTENCE_END = re.compile(r"(?:^|[.!?:]\s+|\n\s*)$")
+
+
+def _article(article: str, found: str, out: str, starts_sentence: bool) -> str:
     """The article that was in front of ``found``, agreeing with ``out``
     which now stands there: "an" before a consonant becomes "a" ("an
-    invoice" -> "a pledge"), and a lower-case "a" before a vowel becomes
-    "an" ("a P&L report" -> "an Activities report"). A capital "A" that
-    is not an "An" is left as it is: it may be a name ("Plan A")."""
+    invoice" -> "a pledge"), and "a" before a vowel becomes "an" ("a P&L
+    report" -> "an Activities report"). A capital "A" changes only where
+    it starts a sentence: anywhere else it may be a name ("Plan A")."""
     vowel = out[:1].lower() in "aeiou"
     if article.lower() == "an" and not vowel:
         return article[0]
-    if article == "a" and vowel and found[:1].lower() not in "aeiou":
-        return "an"
+    if vowel and found[:1].lower() not in "aeiou":
+        if article == "a":
+            return "an"
+        if article == "A" and starts_sentence:
+            return "An"
     return article
 
 
@@ -217,7 +224,8 @@ class Terms:
             out = _word(found)
             if not article:
                 return out
-            return _article(article, found, out) + space + out
+            starts = bool(_SENTENCE_END.search(s[max(0, m.start() - 8) : m.start()]))
+            return _article(article, found, out, starts) + space + out
 
         return _WORD_RES[self.mode].sub(_swap, s)
 
