@@ -1021,16 +1021,14 @@ def _action_sentence(
         text = f"Approved by {who}" + (f" on {on}" if on else "")
         if "invoice_id" in changed and new.get("invoice_id"):
             num = words.data(words.value("invoice_id", new["invoice_id"]))
-            made = _invoice_word(words, _row(words.db, "invoices", new["invoice_id"]))
+            made = _invoice_word_for(words, new["invoice_id"])
             text += f"; {made} {num} made"
         return text
     if after == "converted" and new.get("converted_invoice_id"):
         num = words.data(
             words.name_of("invoices", new["converted_invoice_id"], ("invoice_number",))
         )
-        made = _invoice_word(
-            words, _row(words.db, "invoices", new["converted_invoice_id"])
-        )
+        made = _invoice_word_for(words, new["converted_invoice_id"])
         return f"Converted to {made} {num} by {who}".replace("  ", " ")
     if after == "promoted" and new.get("promoted_to_id"):
         num = words.data(
@@ -1363,6 +1361,14 @@ def _invoice_word(words: _Words, inv: dict) -> str:
 
         return words.data(document_label(SimpleNamespace(**inv), words.terms).lower())
     return words.t("Invoice").lower()
+
+
+def _invoice_word_for(words: _Words, invoice_id) -> str:
+    """_invoice_word for an invoice known only by its id: the row is read
+    on a nonprofit alone, the one company whose word depends on it."""
+    if not words.terms.is_nonprofit:
+        return _invoice_word(words, {})
+    return _invoice_word(words, _row(words.db, "invoices", invoice_id))
 
 
 def _row(db: Session, table: str, row_id) -> dict:

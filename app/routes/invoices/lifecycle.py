@@ -609,6 +609,10 @@ def _small_balances(db: Session, under: Decimal, as_of: dt_date) -> list:
                     max((as_of - inv.due_date).days, 0) if inv.due_date else 0
                 ),
                 "balance_due": str(_q(bal)),
+                # which document it is, so a nonprofit's list names a pledge
+                # a Pledge and a program-fee invoice an Invoice
+                "is_pledge": bool(inv.is_pledge),
+                "is_sales_receipt": bool(inv.is_sales_receipt),
             }
         )
     rows.sort(key=lambda r: ((r["customer_name"] or "").lower(), r["date"], r["id"]))
