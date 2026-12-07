@@ -28,7 +28,7 @@ from app.schemas.sales_receipts import SalesReceiptCreate, SalesReceiptResponse
 from app.services import pending_attachments
 from app.services.donor_documents import document_label
 from app.services.jobs_service import refuse_other_customers_jobs
-from app.services.terminology import terms_from_db
+from app.services.terminology import said, terms_from_db
 from app.services.undeposited_funds import refuse_inactive_deposit_account
 
 router = APIRouter(prefix="/api/sales-receipts", tags=["sales-receipts"])
@@ -126,6 +126,19 @@ def create_sales_receipt(data: SalesReceiptCreate, db: Session = Depends(get_db)
             ),
         )
     if total <= 0 and subtotal <= 0:
+        t = terms_from_db(db)
+        if t.is_nonprofit:
+            # the receipt by its own name, as it prints: "Donation receipt",
+            # filled in as data so the error body's word swap leaves it
+            raise HTTPException(
+                status_code=400,
+                detail=said(
+                    "{} total must be positive; add at least one line with an amount",
+                    document_label(
+                        SimpleNamespace(is_sales_receipt=True), t
+                    ).capitalize(),
+                ),
+            )
         raise HTTPException(
             status_code=400,
             detail="Sales receipt total must be positive; add at least one "
