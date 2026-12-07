@@ -823,7 +823,7 @@ const AnalyticsPage = {
     try {
       const qs = new URLSearchParams({ period: this.state.period });
       if (force) qs.set("force", "true");
-      const res = await API.post(`/analytics/ai-insights?${qs.toString()}`, {});
+      const res = await API.post(`/analytics/ai-insights?${qs.toString()}`, {}, { readOnly: true });
       this.state.aiInsights = res;
       toast("AI insights ready", "success");
     } catch (err) {

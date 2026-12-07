@@ -3875,7 +3875,7 @@ const SettingsPage = {
                 ...against,
                 subject_template: form.elements.subject_template.value,
                 body_template: form.elements.body_template.value,
-            });
+            }, { readOnly: true });
             // A blank where the author expected content is the one outcome
             // that explains nothing. The server reports what resolved to
             // nothing; say so next to the preview rather than leaving them
@@ -4823,7 +4823,7 @@ const SettingsPage = {
         sel.innerHTML = '<option value="" selected disabled>Loading models…</option>';
         note.textContent = '';
         try {
-            const res = await API.post('/analytics/ai-models', SettingsPage._modelsRequest(provider));
+            const res = await API.post('/analytics/ai-models', SettingsPage._modelsRequest(provider), { readOnly: true });
             if (res.provider !== provider) return; // the provider changed under the request
             SettingsPage._aiModels[provider] = res.models || [];
             SettingsPage._modelsEmptyText[provider] = res.models.length ? '' : 'No models listed — type a model ID';
@@ -5006,7 +5006,7 @@ const SettingsPage = {
             }
             testRes.textContent = 'Testing…';
             try {
-                const res = await API.post('/analytics/ai-config/test', {});
+                const res = await API.post('/analytics/ai-config/test', {}, { readOnly: true });
                 testRes.textContent = `✓ ${res.provider_label} replied: "${res.reply}"`;
                 testRes.classList.add('ai-test-ok');
             } catch (err) {

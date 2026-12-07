@@ -34,7 +34,9 @@ def test_every_report_dialog_has_refresh():
 
 def test_the_api_client_says_a_write_went_through():
     api = _js("api.js")
-    assert "if (method !== 'GET') API.changed(path);" in api
+    assert (
+        "if (API.changesBooks(method, path, body, readOnly)) API.changed(path);" in api
+    )
     assert "/^\\/(preferences|auth)(\\/|$)/" in api
     assert "new BroadcastChannel('slowbooks-books')" in api
     reports = _js("reports.js")
