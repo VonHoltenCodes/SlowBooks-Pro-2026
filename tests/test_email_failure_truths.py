@@ -917,7 +917,7 @@ def test_a_very_long_error_is_reworded_in_time_that_grows_with_its_length(client
         (unspaced, unspaced),
         ("Invoice " + unspaced, "Pledge " + unspaced),
         (words, "the pledge is here " * 20_000),
-        (with_addresses, f"an pledge for {address} " * 10_000),
+        (with_addresses, f"a pledge for {address} " * 10_000),
         (unspaced + "@" + unspaced, unspaced + "@" + unspaced),
     ):
         answered, took = _probe_error(client, detail)

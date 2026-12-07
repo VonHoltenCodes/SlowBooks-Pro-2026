@@ -115,10 +115,11 @@ const Terms = {
             // keep agreeing: "an invoice" is "a pledge", never "an pledge"
             Terms._re[Terms.mode] = new RegExp('\\b(?:(an?)(\\s+))?(' + keys.join('|') + ')\\b', 'gi');
         }
-        return s.replace(Terms._re[Terms.mode], (whole, article, space, found) => {
+        return s.replace(Terms._re[Terms.mode], (whole, article, space, found, at) => {
             const out = Terms._word(d, found);
             if (!article) return out;
-            return Terms._article(article, found, out) + space + out;
+            const starts = /(?:^|[.!?:]\s+|\n\s*)$/.test(s.slice(Math.max(0, at - 8), at));
+            return Terms._article(article, found, out, starts) + space + out;
         });
     },
 
@@ -137,14 +138,17 @@ const Terms = {
 
     /**
      * The article that stood in front of `found`, agreeing with `out`:
-     * "an" before a consonant becomes "a", and a lower-case "a" before a
-     * vowel becomes "an". A capital "A" that is not an "An" is left alone
-     * (it may be a name: "Plan A"). Same rule as terminology.py.
+     * "an" before a consonant becomes "a", and "a" before a vowel becomes
+     * "an". A capital "A" changes only where it starts a sentence: anywhere
+     * else it may be a name ("Plan A"). Same rule as terminology.py.
      */
-    _article(article, found, out) {
+    _article(article, found, out, startsSentence) {
         const vowel = /^[aeiou]/i.test(out);
         if (article.toLowerCase() === 'an' && !vowel) return article[0];
-        if (article === 'a' && vowel && !/^[aeiou]/i.test(found)) return 'an';
+        if (vowel && !/^[aeiou]/i.test(found)) {
+            if (article === 'a') return 'an';
+            if (article === 'A' && startsSentence) return 'An';
+        }
         return article;
     },
 };
