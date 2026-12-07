@@ -302,8 +302,8 @@ FACTS = [
     ),
     (
         "reports.js",
-        "Actuals for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; budgets"
-        " and committed cost are job-to-date.",
+        "Actuals for ${escapeHtml(range.start)} — ${escapeHtml(range.end)};"
+        " ${Terms.text('budgets and committed cost are job-to-date.')}",
     ),
     ("reports.js", "As of ${escapeHtml(data.as_of)} · cost-to-cost"),
     ("reports.js", "As of ${escapeHtml(data.as_of)}. "),
@@ -327,8 +327,8 @@ FACTS = [
     # all facts (its dates, and what is job-to-date): stays whole (#347)
     (
         "reports.js",
-        "Cost is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; bills,"
-        " paid, retainage and open A/P are job-to-date.",
+        "Cost is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)};"
+        " ${Terms.text('bills, paid, retainage and open A/P are job-to-date.')}",
     ),
     ("jobs.js", "${Terms.text('Job-to-date figures from posted lines.')}"),
     # the back-dated change order's warning stays under its field

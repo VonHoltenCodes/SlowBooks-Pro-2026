@@ -1473,7 +1473,7 @@ const App = {
         try { preview = await API.get('/accounts/unused-seeded'); } catch (err) { toast(err.message, 'error'); return; }
         const rows = preview.removable.map(a => `<li>${accountLabel(a, null, ' ')}</li>`).join('');
         const kept = preview.kept.map(a => `<li>${accountLabel(a, null, ' ')} <span style="color:var(--gray-500);">— ${escapeHtml(a.reason)}</span></li>`).join('');
-        const about = hint('Every new company starts with a seeded chart of accounts. When a real chart is imported the seeded accounts stay beside it. These seeded accounts have never been used and can go now; any with postings, sub-accounts, a register or a job in the settings stay.', 'Seeded accounts');
+        const about = hint(Terms.text('Every new company starts with a seeded chart of accounts. When a real chart is imported the seeded accounts stay beside it. These seeded accounts have never been used and can go now; any with postings, sub-accounts, a register or a job in the settings stay.'), 'Seeded accounts');
         openModal('Remove unused seeded accounts', `
             ${preview.removable.length ? `<p style="font-size:12px; margin-bottom:4px;"><strong>${preview.removable.length} to remove:</strong> ${about}</p><ul style="font-size:12px; columns:2; margin:0 0 8px 16px;">${rows}</ul>` : `<p style="font-size:12px;">Nothing to remove: every seeded account is in use or already gone. ${about}</p>`}
             ${preview.kept.length ? `<details style="font-size:11px; margin-bottom:8px;"><summary>${preview.kept.length} seeded account(s) stay</summary><ul style="margin:4px 0 0 16px;">${kept}</ul></details>` : ''}

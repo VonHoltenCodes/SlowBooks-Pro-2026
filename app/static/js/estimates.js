@@ -654,9 +654,9 @@ const EstimatesPage = {
     // expired. Pure, for a probe.
     acceptConfirmText(est) {
         const t = est.totals || {};
-        let text = 'Accepting locks the job budget to this estimate.';
+        let text = Terms.text('Accepting locks the job budget to this estimate.');
         if (t.budget_cost !== undefined) {
-            text = `Accepting locks the job budget to this estimate: ${formatCurrency(t.budget_cost)} of cost against a ${formatCurrency(t.bid_total)} bid.`;
+            text = `${Terms.text('Accepting locks the job budget to this estimate')}: ${formatCurrency(t.budget_cost)} of cost against a ${formatCurrency(t.bid_total)} bid.`;
         }
         const uncoded = est.uncoded_lines || 0;
         if (uncoded) {
@@ -677,7 +677,7 @@ const EstimatesPage = {
         if (!confirm(EstimatesPage.acceptConfirmText(est))) return;
         try {
             await API.post(`/estimates/${id}/accept`, {});
-            toast('Estimate accepted; job budget locked');
+            toast(Terms.text('Estimate accepted; job budget locked'));
             closeModal();
             App.refresh();
         } catch (err) { toast(err.message, 'error'); }

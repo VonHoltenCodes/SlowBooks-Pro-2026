@@ -21,7 +21,7 @@ const JobCostsPage = {
         const rows = entries.map(jc => `<tr class="clickable${jc.status === 'void' ? ' row--dim' : ''}" onclick="JobCostsPage.view(${jc.id})">
             <td>${escapeHtml(jc.number)}</td>
             <td>${escapeHtml(jc.date)}</td>
-            <td>${escapeHtml(jc.job_name || (jc.source === 'allocation' ? `${jc.lines.length} jobs (allocation)` : ''))}</td>
+            <td>${escapeHtml(jc.job_name || (jc.source === 'allocation' ? Terms.text(`${jc.lines.length} jobs (allocation)`) : ''))}</td>
             <td>${escapeHtml({ manual: 'Entry', time_entry: 'Time', allocation: 'Allocation' }[jc.source] || jc.source)}</td>
             <td>${escapeHtml(jc.memo || '')}</td>
             <td class="amount">${formatCurrency(jc.total)}</td>
@@ -29,7 +29,7 @@ const JobCostsPage = {
         </tr>`).join('');
         return `
             <div class="page-header">
-                <div style="display:flex; gap:4px; align-items:center;"><h2>${T('Job Cost Entries')}</h2>${hint("Labor, equipment hours, mileage, burden, overhead — any job cost that isn't a bill. Offsets come from Settings → Cost Types.", T('Job Cost Entries'))}</div>
+                <div style="display:flex; gap:4px; align-items:center;"><h2>${T('Job Cost Entries')}</h2>${hint(Terms.text("Labor, equipment hours, mileage, burden, overhead — any job cost that isn't a bill. Offsets come from Settings → Cost Types."), T('Job Cost Entries'))}</div>
                 <div>
                     <button class="btn btn-secondary" onclick="JobCostsPage.showAllocate()">Allocate a Cost</button>
                     <button class="btn btn-primary" onclick="JobCostsPage.showForm()">+ ${T('Job')} Cost Entry</button>
@@ -117,7 +117,7 @@ const JobCostsPage = {
     async showForm(id = null, jobId = null) {
         await JobCostsPage._loadRefs();
         if (!JobCostsPage._jobs.length) { toast(Terms.text('Create a job first'), 'error'); return; }
-        const jobOpts = JobCostsPage._opt(JobCostsPage._jobs, 'id', j => j.full_name, jobId, 'Select a job…');
+        const jobOpts = JobCostsPage._opt(JobCostsPage._jobs, 'id', j => j.full_name, jobId, Terms.text('Select a job…'));
         JobCostsPage._lineCount = 0;
         openModal(Terms.text('Job Cost Entry'), `
             <form onsubmit="JobCostsPage.save(event)">
@@ -273,7 +273,7 @@ const JobCostsPage = {
                     <div class="form-group"><label>Cost account</label><select name="debit_account_id">${acctOpts}</select></div>
                     <div class="form-group"><label>Offset account</label><select name="credit_account_id">${acctOpts}</select></div>
                     <div class="form-group full-width"><label>Memo</label><input name="memo" placeholder="e.g. July small tools & consumables"></div>
-                    <div class="form-group full-width"><label>${T('Jobs')}</label><div style="max-height:220px;overflow:auto;border:1px solid var(--gray-200);padding:6px">${jobOpts || '<em>No active jobs</em>'}</div></div>
+                    <div class="form-group full-width"><label>${T('Jobs')}</label><div style="max-height:220px;overflow:auto;border:1px solid var(--gray-200);padding:6px">${jobOpts || `<em>${Terms.text('No active jobs')}</em>`}</div></div>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -297,7 +297,7 @@ const JobCostsPage = {
                 debit_account_id: num('debit_account_id'), credit_account_id: num('credit_account_id'),
                 memo: form.memo.value || null, targets,
             });
-            toast(`${jc.number}: ${formatCurrency(jc.total)} spread over ${jc.lines.length} job${jc.lines.length === 1 ? '' : 's'}`);
+            toast(`${jc.number}: ${formatCurrency(jc.total)} spread over ${jc.lines.length} ${T(jc.lines.length === 1 ? 'job' : 'jobs')}`);
             closeModal();
             JobCostsPage._afterChange();
         } catch (err) { toast(err.message, 'error'); }
@@ -319,7 +319,7 @@ const JobCostsPage = {
         openModal(`${T('Job')} Cost ${jc.number}`, `
             <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
                 <div style="font-size:13px">
-                    <div><strong>${escapeHtml(jc.date)}</strong> · ${escapeHtml(jc.job_name || 'allocation across jobs')} · ${escapeHtml({ manual: 'Entry', time_entry: 'From time entry', allocation: 'Allocation' }[jc.source] || jc.source)}</div>
+                    <div><strong>${escapeHtml(jc.date)}</strong> · ${escapeHtml(jc.job_name || Terms.text('allocation across jobs'))} · ${escapeHtml({ manual: 'Entry', time_entry: 'From time entry', allocation: 'Allocation' }[jc.source] || jc.source)}</div>
                     ${jc.memo ? `<div style="color:var(--text-muted)">${escapeHtml(jc.memo)}</div>` : ''}
                 </div>
                 <div style="text-align:right">
@@ -363,7 +363,7 @@ const JobCostsPage = {
     },
 
     async voidEntry(id) {
-        if (!confirm('Void this job cost entry? A reversing entry is posted; the original stays in the ledger.')) return;
+        if (!confirm(Terms.text('Void this job cost entry? A reversing entry is posted; the original stays in the ledger.'))) return;
         try {
             await API.post(`/job-costs/${id}/void`, {});
             toast(`${T('Job')} cost voided`);

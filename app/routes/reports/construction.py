@@ -43,6 +43,7 @@ from app.services.job_reports import (
 )
 from app.services.ledger_exports import _Percent, _money, _pdf_money, _preamble
 from app.services.retainage_report import retainage_report
+from app.services.terminology import terms_from_db
 from app.services import wip_posting
 
 # ── shared grid formatting ─────────────────────────────────────────────────
@@ -1037,6 +1038,14 @@ def job_cost_by_vendor_route(
     )
 
 
+def _slug(t, title: str) -> str:
+    """A report's file name in the company's words: job-profitability for a
+    business, grant-income-costs for a nonprofit."""
+    import re
+
+    return re.sub(r"[^a-z0-9]+", "-", t.text(title).lower()).strip("-")
+
+
 def _vendor_period(data: dict) -> str:
     return f"{data['start_date']} — {data['end_date']}"
 
@@ -1055,12 +1064,13 @@ def job_cost_by_vendor_pdf(
     data = job_cost_by_vendor(
         db, start_date, end_date, job_id, customer_id, status, include_closed
     )
-    sections = _per_job_grid_sections(data, "Job Cost by Vendor")
+    t = terms_from_db(db)
+    sections = _per_job_grid_sections(data, t.text("Job Cost by Vendor"))
     sections[0]["period"] = _vendor_period(data)
     return _pdf_response(
         sections,
         db,
-        f"job-cost-by-vendor_{data['start_date']}_{data['end_date']}.pdf",
+        f"{_slug(t, 'Job Cost by Vendor')}_{data['start_date']}_{data['end_date']}.pdf",
         landscape=True,
     )
 
@@ -1083,8 +1093,11 @@ def job_cost_by_vendor_csv(
     out = io.StringIO()
     w = _SafeWriter(out)
     cols = data["columns"]
-    _preamble(w, _company_name(db), "Job Cost by Vendor", _vendor_period(data))
-    w.writerow(["Job"] + [c["label"] for c in cols])
+    terms = terms_from_db(db)
+    _preamble(
+        w, _company_name(db), terms.text("Job Cost by Vendor"), _vendor_period(data)
+    )
+    w.writerow([terms("Job")] + [c["label"] for c in cols])
     for job in data["jobs"]:
         for r in job["rows"]:
             w.writerow(
@@ -1108,7 +1121,7 @@ def job_cost_by_vendor_csv(
     )
     return _csv_download(
         out.getvalue(),
-        f"job-cost-by-vendor_{data['start_date']}_{data['end_date']}.csv",
+        f"{_slug(terms, 'Job Cost by Vendor')}_{data['start_date']}_{data['end_date']}.csv",
         request,
     )
 
@@ -1360,6 +1373,7 @@ def job_profitability_pdf(
     data = _job_profitability_data(db, start_date, end_date, customer_id, basis)
     grid = _job_profitability_grid(data)
     cols = grid["columns"]
+    t = terms_from_db(db)
     rows = [
         {"cells": [_pdf_cell(r.get(c["key"]), c["kind"]) for c in cols]}
         for r in grid["rows"]
@@ -1377,9 +1391,9 @@ def job_profitability_pdf(
     )
     sections = [
         {
-            "title": "Job Profitability",
+            "title": t("Job Profitability"),
             "period": f"{data['start_date']} — {data['end_date']}" + _cash_words(data),
-            "columns": [c["label"] for c in cols],
+            "columns": [t(c["label"]) for c in cols],
             "text_columns": 2,
             "rows": rows,
         }
@@ -1387,7 +1401,7 @@ def job_profitability_pdf(
     return _pdf_response(
         sections,
         db,
-        f"job-profitability_{data['start_date']}_{data['end_date']}.pdf",
+        f"{_slug(t, 'Job Profitability')}_{data['start_date']}_{data['end_date']}.pdf",
         landscape=True,
     )
 
@@ -1406,13 +1420,14 @@ def job_profitability_csv(
     cols = grid["columns"]
     out = io.StringIO()
     w = _SafeWriter(out)
+    t = terms_from_db(db)
     _preamble(
         w,
         _company_name(db),
-        "Job Profitability",
+        t("Job Profitability"),
         f"{data['start_date']} to {data['end_date']}" + _cash_words(data),
     )
-    w.writerow([c["label"] for c in cols])
+    w.writerow([t(c["label"]) for c in cols])
     for r in grid["rows"]:
         w.writerow([_csv_cell(r.get(c["key"]), c["kind"]) for c in cols])
     totals = grid["totals"]
@@ -1425,7 +1440,7 @@ def job_profitability_csv(
     )
     return _csv_download(
         out.getvalue(),
-        f"job-profitability_{data['start_date']}_{data['end_date']}.csv",
+        f"{_slug(t, 'Job Profitability')}_{data['start_date']}_{data['end_date']}.csv",
         request,
     )
 
@@ -1498,11 +1513,12 @@ def job_budget_vs_actual_pdf(
             "style": "grand-total",
         }
     )
+    t = terms_from_db(db)
     sections = [
         {
-            "title": "Job Budget vs Actual",
+            "title": t("Job Budget vs Actual"),
             "period": f"{start_date} — {end_date}",
-            "columns": [c["label"] for c in cols],
+            "columns": [t(c["label"]) for c in cols],
             "text_columns": 2,
             "rows": rows,
         }
@@ -1510,7 +1526,7 @@ def job_budget_vs_actual_pdf(
     return _pdf_response(
         sections,
         db,
-        f"job-budget-vs-actual_{start_date}_{end_date}.pdf",
+        f"{_slug(t, 'Job Budget vs Actual')}_{start_date}_{end_date}.pdf",
         landscape=True,
     )
 
@@ -1531,10 +1547,11 @@ def job_budget_vs_actual_csv(
 
     out = io.StringIO()
     w = _SafeWriter(out)
+    t = terms_from_db(db)
     _preamble(
-        w, _company_name(db), "Job Budget vs Actual", f"{start_date} to {end_date}"
+        w, _company_name(db), t("Job Budget vs Actual"), f"{start_date} to {end_date}"
     )
-    w.writerow([c["label"] for c in cols])
+    w.writerow([t(c["label"]) for c in cols])
     totals = {k: Decimal("0") for k in _BVA_SUMMED}
     for r in rows_data:
         for k in _BVA_SUMMED:
@@ -1548,7 +1565,9 @@ def job_budget_vs_actual_csv(
         ]
     )
     return _csv_download(
-        out.getvalue(), f"job-budget-vs-actual_{start_date}_{end_date}.csv", request
+        out.getvalue(),
+        f"{_slug(t, 'Job Budget vs Actual')}_{start_date}_{end_date}.csv",
+        request,
     )
 
 
@@ -1750,14 +1769,24 @@ def _revenue_section_grid(tree: dict, job_name: str):
     }
 
 
-def cost_tree_sections(tree: dict, job_name: str, opened=None) -> list[dict]:
+def _ours(r: dict, words) -> str:
+    """A tree row's label: a cost type's or code's name is the company's own
+    and is never reworded; the whole-job row's label is ours."""
+    return words(r["label"]) if r["kind"] == "joblevel" else r["label"]
+
+
+def cost_tree_sections(
+    tree: dict, job_name: str, opened=None, words=None
+) -> list[dict]:
     """The Cost Detail tab as one landscape grid: types bold, codes indented
-    by level, the totals row last."""
+    by level, the totals row last. `words` puts our own words in the
+    company's (a nonprofit's grant, Terms.text); the names stay as written."""
+    words = words or (lambda s: s)
     cols = _COST_TREE_COLUMNS
     rows = []
     for r in _cost_tree_rows(tree, opened):
         row = {
-            "cells": [r["label"]]
+            "cells": [_ours(r, words)]
             + [_pdf_cell(r["figures"][c["key"]], c["kind"]) for c in cols]
         }
         if r["kind"] == "type":
@@ -1775,12 +1804,12 @@ def cost_tree_sections(tree: dict, job_name: str, opened=None) -> list[dict]:
     dated = tree.get("start_date") or tree.get("end_date")
     out = [
         {
-            "title": f"Job Cost Detail — {job_name}",
-            "period": cost_tree_period(tree),
+            "title": f"{words('Job Cost Detail')} — {job_name}",
+            "period": words(cost_tree_period(tree)),
             "columns": ["Cost type › code"] + [c["label"] for c in cols],
             "text_columns": 1,
             "rows": rows,
-            "note": _COST_TREE_NOTE if dated else None,
+            "note": words(_COST_TREE_NOTE) if dated else None,
         }
     ]
     by_section = _revenue_section_grid(tree, job_name)
@@ -1789,17 +1818,24 @@ def cost_tree_sections(tree: dict, job_name: str, opened=None) -> list[dict]:
     return out
 
 
-def cost_tree_csv(tree: dict, job_name: str, company: str) -> str:
+def cost_tree_csv(tree: dict, job_name: str, company: str, words=None) -> str:
     """Every row of the tree, fully expanded: Cost type | Code | Name | Level
-    and the tab's figures, then the Total row."""
+    and the tab's figures, then the Total row. `words` as cost_tree_sections."""
+    words = words or (lambda s: s)
     cols = _COST_TREE_COLUMNS
     out = io.StringIO()
     w = _SafeWriter(out)
-    _preamble(w, company, f"Job Cost Detail — {job_name}", cost_tree_period(tree))
+    _preamble(
+        w,
+        company,
+        f"{words('Job Cost Detail')} — {job_name}",
+        words(cost_tree_period(tree)),
+    )
     w.writerow(["Cost type", "Code", "Name", "Level"] + [c["label"] for c in cols])
     for r in _cost_tree_rows(tree):
+        name = words(r["name"]) if r["kind"] == "joblevel" else r["name"]
         w.writerow(
-            [r["cost_type"], r["code"], r["name"], r["depth"]]
+            [r["cost_type"], r["code"], name, r["depth"]]
             + [_csv_cell(r["figures"][c["key"]], c["kind"]) for c in cols]
         )
     t = tree["totals"]
@@ -1807,7 +1843,7 @@ def cost_tree_csv(tree: dict, job_name: str, company: str) -> str:
         ["Total", "", "", ""] + [_csv_cell(t[c["key"]], c["kind"]) for c in cols]
     )
     if tree.get("start_date") or tree.get("end_date"):
-        w.writerow([_COST_TREE_NOTE])
+        w.writerow([words(_COST_TREE_NOTE)])
     if tree.get("revenue_sections"):
         rcols = _REVENUE_SECTION_COLUMNS
         w.writerow([])

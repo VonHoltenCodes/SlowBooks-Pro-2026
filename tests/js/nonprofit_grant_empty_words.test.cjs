@@ -5,6 +5,13 @@
 // list, the dashboard tile's hover and the Grant Budget vs Actual and Grant
 // Cost by Vendor reports name grants. A business reads every word as before. Drives the real terms.js and each
 // page's own file.
+//
+// Round 2: the rest of the words a nonprofit reads on its grants — a
+// donor's grant list heading, Grant Cost Entries' allocation rows, void
+// question, entry window and forms, the grant page's Time tab, Budget tab
+// and Cost Detail, its Sales tax setting, an estimate's Accept question,
+// the Banking bulk bar, Grant Budget vs Actual's note, Past customers and
+// the long tail of labels and notes on the screens a nonprofit opens.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -143,4 +150,199 @@ for (const [mode, word, Word, person, docs] of CASES) {
             assert.match(html, new RegExp(`<tbody><tr><td colspan="\\d+">No ${word}s</td></tr></tbody>`));
         });
     }
+}
+
+// ---- round 2 ---------------------------------------------------------------
+
+const MODAL = (ctx) => {
+    const seen = {};
+    ctx.openModal = (title, html) => { seen.title = title; seen.html = html; };
+    ctx.closeModal = () => {};
+    ctx.toast = (m) => { seen.toast = m; };
+    ctx.accountWords = (a) => a.name;
+    return seen;
+};
+
+for (const [mode, word, Word, person] of [
+    ['nonprofit', 'grant', 'Grant', 'Donor'],
+    ['business', 'job', 'Job', 'Customer'],
+]) {
+    const other = mode === 'nonprofit' ? /\bjobs?\b/i : /\bgrants?\b/i;
+
+    test(`${mode}: a ${person.toLowerCase()}'s list heading reads "${Word}s (2)"`, () => {
+        const src = read('customers.js');
+        const head = src.match(/<h4 [^\n]*\$\{T\('Jobs'\)\} \(\$\{jobs\.length\}\)<\/h4>/)[0];
+        const ctx = context(mode);
+        ctx.jobs = [{}, {}];
+        const html = vm.runInContext('`' + head + '`', ctx);
+        assert.match(html, new RegExp(`>${Word}s \\(2\\)</h4>$`));
+    });
+
+    test(`${mode}: ${Word} Cost Entries' allocation row, void question and entry window`, async () => {
+        const jc = { id: 4, number: 'JC-000004', date: '2026-12-01', job_name: null, source: 'allocation',
+            lines: [{ amount: 5, quantity: 1, rate: 5 }, { amount: 5, quantity: 1, rate: 5 }],
+            memo: '', total: 10, status: 'posted', accrued: '0' };
+        const ctx = context(mode, { '/job-costs': [jc], '/job-costs/4': jc });
+        const seen = MODAL(ctx);
+        const page = load(ctx, 'job_costs.js', 'JobCostsPage');
+        const list = await page.render();
+        assert.match(list, new RegExp(`<td>2 ${word}s \\(allocation\\)</td>`));
+        await page.view(4);
+        assert.match(seen.html, new RegExp(` · allocation across ${word}s · `));
+        let asked = null;
+        ctx.confirm = (m) => { asked = m; return false; };
+        await page.voidEntry(4);
+        assert.equal(asked, `Void this ${word} cost entry? A reversing entry is posted; the original stays in the ledger.`);
+    });
+
+    test(`${mode}: the ${Word} Cost Entry form and Allocate name the ${word}`, async () => {
+        const ctx = context(mode, { '/jobs': [{ id: 5, full_name: 'Fund: Literacy' }], '/accounts': [] });
+        const seen = MODAL(ctx);
+        ctx.todayISO = () => '2026-12-06';
+        const page = load(ctx, 'job_costs.js', 'JobCostsPage');
+        await page.showForm();
+        assert.match(seen.html, new RegExp(`<select name="job_id" required><option value="">Select a ${word}…</option>`));
+        ctx.API.get = async (u) => (u === '/accounts' ? [] : []);
+        await page.showAllocate();
+        assert.match(seen.html, new RegExp(`<em>No active ${word}s</em>`));
+    });
+
+    test(`${mode}: the ${word} page's Time, Budget and Cost Detail tabs name the ${word}`, async () => {
+        const ctx = context(mode, {
+            '/time-entries': [
+                { id: 1, job_id: 5, status: 'approved', date: '2026-12-01', hours_regular: 2, hours_overtime: 0, hours_doubletime: 0 },
+                { id: 2, job_id: 5, status: 'approved', date: '2026-12-02', hours_regular: 1, hours_overtime: 0, hours_doubletime: 0 },
+            ],
+            '/jobs/5/budgets': [], '/cost-codes': [], '/cost-types': [],
+            '/estimates?customer_id=7': [{ id: 9, job_id: 5, estimate_number: 'E-9', date: '2026-11-01', total: 10 }],
+        });
+        const page = load(ctx, 'jobs.js', 'JobsPage');
+        page._job = { id: 5, customer_id: 7, name: 'Literacy' };
+        const time = await page.timeHtml();
+        assert.match(time, new RegExp(`>Post 2 approved entries to this ${word}</button>`));
+        assert.match(time, new RegExp(`>Post to ${word}</button>`));
+        const budget = await page.budgetHtml();
+        assert.match(budget, new RegExp(` \\(this ${word}\\)</option>`));
+        assert.match(budget, new RegExp(`<em>Whole ${word} \\(not by code or type\\)</em>`));
+        page.loadTree = async () => ({
+            types: [], hide_zero: true, start_date: '2026-01-01',
+            totals: { cost_before_period: 5 },
+            job_level_budget: { original: 100, changes: 0, est_revenue: 0 },
+        });
+        const costs = await page.costsHtml();
+        assert.match(costs, new RegExp(`title="Cost posted before the period: projected final cost is the whole ${word}'s"`));
+        assert.match(costs, new RegExp(`<em>Whole-${word} budget \\(not by code\\)</em>`));
+        for (const html of [time, budget, costs]) {
+            const shown = html.replace(/<[^>]*\b(onclick|class|id|data-[a-z-]+)="[^"]*"/g, '').replace(/JobsPage\.\w+|JobCostsPage\.\w+/g, '');
+            assert.doesNotMatch(shown.replace(/<[^>]+>/g, ' '), other);
+        }
+    });
+
+    test(`${mode}: the ${word} list's Actual column and the Sales tax setting name the ${word}`, () => {
+        const ctx = context(mode);
+        const page = load(ctx, 'jobs.js', 'JobsPage');
+        page._jobs = [{ id: 5, customer_id: 7, customer_name: 'Fund', name: 'Literacy', status: 'in_progress', is_active: true }];
+        page._bva = {};
+        ctx.ActiveLists = { shows: () => true, buttonHtml: () => '' };
+        assert.match(page._tableHtml(), new RegExp(`title="Posted ${word}-to-date cost">Actual</th>`));
+        const tax = page.salesTaxGroupHtml({ is_taxable: false });
+        assert.match(tax, new RegExp(`change orders for this ${word} start with every line untaxed`));
+        const cert = page.certificateTitle({ exempt_certificate_kind: 'nonprofit', exempt_certificate_number: 'X1', exempt_certificate_state: 'IL' });
+        assert.match(cert, new RegExp(`New documents for this ${word} start with every line untaxed\\.$`));
+    });
+
+    test(`${mode}: an estimate's Accept question names the ${word} budget`, () => {
+        const page = load(context(mode), 'estimates.js', 'EstimatesPage');
+        assert.equal(page.acceptConfirmText({}), `Accepting locks the ${word} budget to this estimate.`);
+        assert.match(page.acceptConfirmText({ totals: { budget_cost: 5, bid_total: 9 } }),
+            new RegExp(`^Accepting locks the ${word} budget to this estimate: \\$5\\.00 of cost`));
+    });
+
+    test(`${mode}: Grant Budget vs Actual's note and Past customers' dates name the ${word}`, async () => {
+        const src = read('reports.js');
+        const ctx = context(mode);
+        const own = {};
+        ctx.ReportsPage = new Proxy(own, {
+            get: (o, k) => (k in o ? o[k] : () => ''),
+            set: (o, k, v) => { o[k] = v; return true; },
+        });
+        vm.runInContext('var ReportsPage = this.ReportsPage;', ctx);
+        const start = src.indexOf('ReportsPage.jobBudgetVsActual = async function');
+        vm.runInContext(src.slice(start, src.indexOf('\n};\n', start) + 4), ctx);
+        let html = null;
+        ctx.ReportsPage.defaultPeriod = () => 'this-year';
+        ctx.ReportsPage.openPeriodModal = async (_t, _p, draw) => {
+            html = await draw('this-year', { start: '2026-01-01', end: '2026-12-31' });
+        };
+        ctx.API.get = async () => [];
+        await ctx.ReportsPage.jobBudgetVsActual();
+        assert.match(html, new RegExp(`; budgets and committed cost are ${word}-to-date\\.`));
+        // Past customers: the filters and the columns, as the report draws them
+        for (const label of ['Last job from', 'Last job to', 'First job', 'Last job']) {
+            assert.ok(src.includes(`\${Terms.text('${label}')}`), label);
+            assert.equal(vm.runInContext(`Terms.text(${JSON.stringify(label)})`, ctx), label.replace('job', word));
+        }
+    });
+
+    test(`${mode}: the Banking bulk bar's refusal names the ${word}`, async () => {
+        const ctx = context(mode);
+        const page = load(ctx, 'banking.js', 'BankingPage');
+        const said = [];
+        ctx.toast = (m) => said.push(m);
+        // a line is ticked and the bar holds nothing
+        page._tickedIds = () => [11];
+        ctx.document.getElementById = () => ({ value: '' });
+        assert.equal(await page.applyToTicked(), 0);
+        const fund = mode === 'nonprofit' ? 'fund' : 'class';
+        assert.ok(said.includes(`Choose a category, ${fund}, ${word} or name in the bar to set on the ticked lines.`), said.join(' | '));
+    });
+
+    // The long tail: each sentence as its page passes it to Terms.text (the
+    // page's own source), read in the company's words.
+    const TAIL = [
+        ['bills.js', "Billable to the job's customer", `Billable to the ${word}'s ${person.toLowerCase()}`],
+        ['expenses.js', "Billable to the job's customer", `Billable to the ${word}'s ${person.toLowerCase()}`],
+        ['memorized.js', "Billable to the job's customer", `Billable to the ${word}'s ${person.toLowerCase()}`],
+        ['benefits.js', 'job burden', `${word} burden`],
+        ['benefits.js', 'Burden routing (job costing)', `Burden routing (${word} costing)`],
+        ['benefits.js', 'Distribute to jobs as labor burden', `Distribute to ${word}s as labor burden`],
+        ['employees.js', 'Job cost rate ($/hr)', `${Word} cost rate ($/hr)`],
+        ['employees.js', 'Loaded hourly cost used when time posts to a job', `Loaded hourly cost used when time posts to a ${word}`],
+        ['employees.js', 'Job cost rate', `${Word} cost rate`],
+        ['estimates.js', 'Estimate accepted; job budget locked', `Estimate accepted; ${word} budget locked`],
+        ['payroll.js', 'Job cost entry', mode === 'nonprofit' ? 'Grant Cost Entry' : 'Job cost entry'],
+        ['job_costs.js', 'No active jobs', `No active ${word}s`],
+        ['reports.js', 'bills, paid, retainage and open A/P are job-to-date.', `bills, paid, retainage and open A/P are ${word}-to-date.`],
+        ['reports.js', 'Click a job to drill down.', `Click a ${word} to drill down.`],
+        ['settings.js', 'Offset accounts ready — job cost entries and time postings can post', `Offset accounts ready — ${word} cost entries and time postings can post`],
+        ['dashboard.js', 'All active jobs', `All active ${word}s`],
+        ['app.js', 'or a job in the settings stay.', `or a ${word} in the settings stay.`],
+    ];
+    for (const [file, text, want] of TAIL) {
+        test(`${mode}: ${file} says "${want}"`, () => {
+            const src = read(file);
+            const ctx = context(mode);
+            // the sentence is wrapped where the page draws it
+            const at = src.indexOf(text);
+            assert.ok(at > 0, text);
+            const before = src.slice(Math.max(0, src.lastIndexOf('Terms.text(', at)), at);
+            assert.ok(before.startsWith('Terms.text(') && !/[;\n]\s*(const|let|return)\b/.test(before), `${file}: ${text} is not wrapped`);
+            assert.ok(vm.runInContext(`Terms.text(${JSON.stringify(text)})`, ctx).includes(want));
+        });
+    }
+
+    test(`${mode}: the journal names an inactive ${word} by number, the IIF note says what a name becomes`, () => {
+        const ctx = context(mode);
+        assert.ok(read('journal.js').includes("escapeHtml(l.job_name || `${T('Job')} ${l.job_id}`)"));
+        assert.equal(vm.runInContext("`${T('Job')} 12`", ctx), `${Word} 12`);
+        const iif = read('iif.js');
+        assert.ok(iif.includes("Customer:Job is a ${T('job')} under the ${T('customer')}."));
+        assert.equal(vm.runInContext("`Customer:Job is a ${T('job')} under the ${T('customer')}.`", ctx),
+            `Customer:Job is a ${word} under the ${person.toLowerCase()}.`);
+        const n = 2;
+        ctx.n = n;
+        const line = iif.match(/The \$\{n\} Customer:Job name[^\n]*<\/label>/)[0];
+        assert.equal(vm.runInContext('`' + line + '`', ctx),
+            `The 2 Customer:Job names in this file are sub-${person.toLowerCase()}s, not ${word}s</label>`);
+    });
 }

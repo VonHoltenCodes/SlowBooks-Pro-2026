@@ -1963,7 +1963,7 @@ const BankingPage = {
         const cat = val('bulk-cat'), cls = val('bulk-class'), job = val('bulk-job');
         const vendor = val('bulk-vendor'), customer = val('bulk-customer');
         if (!(cat || cls || job || vendor || customer)) {
-            if (!quiet) toast('Choose a category, class, job or name in the bar to set on the ticked lines.', 'error');
+            if (!quiet) toast(Terms.text('Choose a category, class, job or name in the bar to set on the ticked lines.'), 'error');
             return 0;
         }
         const lines = BankingPage._reviewLines || {};

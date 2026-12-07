@@ -65,8 +65,16 @@ def account_id(db: Session) -> Optional[int]:
 
 
 def ensure_account(db: Session) -> int:
-    """2010 Accrued Job Costs' id, created in a chart that lacks it."""
-    return control_accounts.ensure(db, control_accounts.ACCRUED_JOB_COSTS)
+    """2010 Accrued Job Costs' id, created in a chart that lacks it: a
+    nonprofit's is made as Accrued Grant Costs, the name its job cost form
+    offers. A 2010 already in the chart keeps its name (the user's data)."""
+    number = control_accounts.ACCRUED_JOB_COSTS
+    name = (
+        control_accounts.ON_DEMAND_ALSO[number]
+        if terms_from_db(db).is_nonprofit
+        else None
+    )
+    return control_accounts.ensure(db, number, name)
 
 
 def first_of_next_month(d: date) -> date:
