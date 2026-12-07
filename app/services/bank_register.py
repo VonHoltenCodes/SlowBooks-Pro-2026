@@ -202,6 +202,8 @@ _WORDS = {
     "item_opening": "Opening inventory",
     "check": "Check",
     "job_cost": "Job cost",
+    "job_cost_reversal": "Job cost reversal",
+    "job_deposit": "Job deposit",
     "payroll": "Pay run",
     "pto": "Time off accrual",
     "in_kind_gift": "In-kind gift",
@@ -226,7 +228,17 @@ _WORDS = {
     "zoho_import": "Zoho Books import",
     "gnucash_import": "GnuCash import",
     "qb_ledger_import": "QuickBooks Desktop import",
+    # read as they always have (each key spelled out), listed so every kind
+    # the server posts has its word here
+    "wip_adjustment": "Wip adjustment",
+    "wip_reversal": "Wip reversal",
+    "accountants_copy": "Accountants copy",
+    "qbo_carry_bill": "Qbo carry bill",
+    "qbo_carry_vendor_credit": "Qbo carry vendor credit",
+    "qbo_carry_bill_payment": "Qbo carry bill payment",
 }
+# A job's own postings, named "Grant cost" and the like on a nonprofit
+_JOB_KINDS = ("job_cost", "job_cost_reversal", "job_deposit")
 _WORD_ENDS = (("_void", "void"), ("_edit", "edit"), ("_apply", "applied"))
 
 
@@ -241,8 +253,8 @@ def source_word(source_type: str | None, words=None, kind=None) -> str:
     for end, word in _WORD_ENDS:
         if t.endswith(end) and len(t) > len(end):
             return f"{source_word(t[: -len(end)], words)} {word}"
-    if t == "job_cost":
-        return f"{words('Job') if words else 'Job'} cost"
+    if t in _JOB_KINDS:
+        return f"{words('Job') if words else 'Job'}{_WORDS[t][len('Job'):]}"
     w = _WORDS.get(t)
     if w:
         return words(w) if words and t == "invoice" else w
