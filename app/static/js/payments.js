@@ -618,7 +618,9 @@ const PaymentsPage = {
             if (PaymentsPage._cents(input.value) + discount > max) {
                 const inv = (PaymentsPage._invoices || [])
                     .find(i => String(i.id) === String(input.dataset.invoice));
-                return { number: inv && inv.invoice_number, max, discount };
+                // named by its own document: a nonprofit's program-fee
+                // invoice is an Invoice, its pledge a Pledge
+                return { number: inv && inv.invoice_number, noun: inv ? invoiceDocName(inv) : T('Invoice'), max, discount };
             }
         }
         return null;
@@ -663,12 +665,15 @@ const PaymentsPage = {
             // The field's max blocks the save, so nothing may read as done.
             status.style.background = '#fde2e2';
             status.style.color = '#a4242b';
-            status.textContent = Terms.text(over.discount
-                ? `The Apply amount and discount for ${over.number ? `invoice #${over.number}` : 'an invoice'} are more than ` +
+            // the invoice by its own name, outside the vocabulary swap (the
+            // rest of the sentence holds no word the swap changes)
+            const which = over.number ? `${over.noun.toLowerCase()} #${over.number}` : Terms.text('an invoice');
+            status.textContent = over.discount
+                ? `The Apply amount and discount for ${which} are more than ` +
                   `its balance of ${PaymentsPage._fmt(over.max / 100)}. Lower one of them.`
-                : `The Apply amount for ${over.number ? `invoice #${over.number}` : 'an invoice'} is more than ` +
+                : `The Apply amount for ${which} is more than ` +
                   `its balance of ${PaymentsPage._fmt(over.max / 100)}. Apply at most the balance; ` +
-                  `money left over can be kept as a credit.`);
+                  `money left over can be kept as a credit.`;
         } else if (total === 0 && allocated > 0) {
             // Amount cleared (or never entered) but money is allocated — this
             // would submit a NaN/zero payment with real allocations. Warn.
@@ -751,7 +756,7 @@ const PaymentsPage = {
                 <td>#${escapeHtml(i.invoice_number)}</td>
                 <td>${formatDate(i.date)}</td>
                 <td class="amount">${formatCurrency(i.balance_due)}</td>
-                <td><input class="credit-alloc money" data-invoice="${i.id}" data-number="${escapeHtml(i.invoice_number)}" data-max="${i.balance_due}" type="number" step="0.01" min="0" max="${i.balance_due}"
+                <td><input class="credit-alloc money" data-invoice="${i.id}" data-number="${escapeHtml(i.invoice_number)}" data-noun="${escapeHtml(invoiceDocName(i))}" data-max="${i.balance_due}" type="number" step="0.01" min="0" max="${i.balance_due}"
                     value="${take > 0 ? (take / 100).toFixed(2) : ''}" aria-label="Apply to ${escapeHtml(i.invoice_number)}"
                     oninput="PaymentsPage._creditStatus(${PaymentsPage._cents(credit.available)})" style="width:100px;"></td>
             </tr>`;
@@ -773,6 +778,13 @@ const PaymentsPage = {
         PaymentsPage._creditStatus(PaymentsPage._cents(credit.available));
     },
 
+    // An Apply Credit row's document, as the dialog named it (data-noun:
+    // a nonprofit's program-fee invoice is an Invoice, its pledge a
+    // Pledge); a row drawn without one takes the company's word.
+    _rowNoun(input) {
+        return (input && input.dataset && input.dataset.noun) || T('Invoice');
+    },
+
     _creditStatus(availableCents) {
         const el = $('#credit-status');
         if (!el) return;
@@ -785,7 +797,7 @@ const PaymentsPage = {
         });
         el.style.color = over || used > availableCents ? 'var(--text-danger)' : 'var(--gray-600)';
         el.textContent = over
-            ? Terms.text(`The Apply amount for invoice #${over.dataset.number} is more than its balance of ${formatCurrency(over.dataset.max)}.`)
+            ? `The Apply amount for ${PaymentsPage._rowNoun(over).toLowerCase()} #${over.dataset.number} is more than its balance of ${formatCurrency(over.dataset.max)}.`
             : used > availableCents
             ? `That is ${formatCurrency((used - availableCents) / 100)} more than the credit has.`
             : `Applying ${formatCurrency(used / 100)}; ${formatCurrency((availableCents - used) / 100)} stays as a credit.`;
@@ -835,19 +847,21 @@ const PaymentsPage = {
     // was applied before it and opens the dialog again on what remains.
     async saveApplyCredit(e, kind, creditId, customerId, backToForm) {
         e.preventDefault();
-        const allocations = [], numbers = [];
+        const allocations = [], numbers = [], nouns = [];
         let total = 0;
         for (const input of $$('.credit-alloc')) {
             const cents = PaymentsPage._cents(input.value);
             if (cents <= 0) continue;
             const number = input.dataset.number || input.dataset.invoice;
+            const noun = PaymentsPage._rowNoun(input);
             if (input.dataset.max !== undefined && cents > PaymentsPage._cents(input.dataset.max)) {
-                toast(Terms.text(`Invoice #${number}: ${formatCurrency(cents / 100)} is more than its ${formatCurrency(input.dataset.max)} balance. Nothing was applied.`), 'error');
+                toast(`${noun} #${number}: ${formatCurrency(cents / 100)} is more than its ${formatCurrency(input.dataset.max)} balance. Nothing was applied.`, 'error');
                 return;
             }
             total += cents;
             allocations.push({ invoice_id: parseInt(input.dataset.invoice), amount: cents / 100 });
             numbers.push(number);
+            nouns.push(noun);
         }
         if (!allocations.length) { toast('Enter an amount to apply', 'error'); return; }
         const available = PaymentsPage._applyAvailable;
@@ -859,8 +873,8 @@ const PaymentsPage = {
             await PaymentsPage.applyCredit(kind, creditId, allocations);
         } catch (err) {
             if (err.row === undefined) { toast(err.message, 'error'); return; }
-            const before = err.applied.map((a, i) => Terms.text(`${formatCurrency(a.amount)} to invoice #${numbers[i]}`));
-            toast(PaymentsPage._stoppedAt(Terms.text(`Invoice #${numbers[err.row]}`), err, before), 'error');
+            const before = err.applied.map((a, i) => `${formatCurrency(a.amount)} to ${nouns[i].toLowerCase()} #${numbers[i]}`);
+            toast(PaymentsPage._stoppedAt(`${nouns[err.row]} #${numbers[err.row]}`, err, before), 'error');
             if (err.applied.length) {
                 // the refused row and those after it keep what was typed
                 const keep = {};
@@ -919,7 +933,7 @@ const PaymentsPage = {
         });
         if (over) {
             const inv = (PaymentsPage._invoices || []).find(i => String(i.id) === String(over.input.dataset.invoice));
-            toast(Terms.text(`Invoice #${inv ? inv.invoice_number : over.input.dataset.invoice}: ${PaymentsPage._fmt(over.cents / 100)} is more than its ${PaymentsPage._fmt(over.input.dataset.max)} balance. Nothing was recorded.`), 'error');
+            toast(`${inv ? invoiceDocName(inv) : T('Invoice')} #${inv ? inv.invoice_number : over.input.dataset.invoice}: ${PaymentsPage._fmt(over.cents / 100)} is more than its ${PaymentsPage._fmt(over.input.dataset.max)} balance. Nothing was recorded.`, 'error');
             return;
         }
         // a discount comes with a payment on its invoice (#664)

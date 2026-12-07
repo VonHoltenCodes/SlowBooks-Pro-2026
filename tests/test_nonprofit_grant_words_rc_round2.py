@@ -149,7 +149,7 @@ def test_the_invoices_activity_names_billed_costs_in_the_companys_words(
 
 
 FIRST_WORDS = {
-    "nonprofit": "Grant costs are billed on an ",
+    "nonprofit": "Grant costs are billed on a pledge in the company's own currency. ",
     "business": "Job costs are billed on an invoice in the company's own currency. "
     "Take the job costs off this invoice",
 }

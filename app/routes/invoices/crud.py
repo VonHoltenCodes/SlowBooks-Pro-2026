@@ -554,9 +554,12 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
     if status_requested and requested_status == InvoiceStatus.VOID:
         raise HTTPException(
             status_code=400,
-            detail=(
+            # the route is said as it is: the boundary's vocabulary swap
+            # must not turn it into /api/pledges/N/void, which is no route
+            detail=said(
                 "An invoice is voided with its void action, not by editing its "
-                f"status: use POST /api/invoices/{invoice_id}/void"
+                "status: use POST {}",
+                f"/api/invoices/{invoice_id}/void",
             ),
         )
     if status_requested and requested_status is None:

@@ -64,7 +64,7 @@ _POSTINGS = {
     "invoices.js": "toastPosted(InvoicesPage.savedToast(!!id, form))",
     "bills.js": "toastPosted('Bill saved')",
     "payments.js": "toastPosted('Payment recorded')",
-    "sales_receipts.js": "toastPosted(`${T('Sales Receipt')} #",
+    "sales_receipts.js": "toastPosted(`${SalesReceiptsPage.docName()} #",
     "deposits.js": "toastPosted(`Deposited ${formatCurrency(total)}`)",
     "expenses.js": "toastPosted('Expense recorded')",
     "journal.js": "'Adjusting entry created' : 'Journal entry created')",

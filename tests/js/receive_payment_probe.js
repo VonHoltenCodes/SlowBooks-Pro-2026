@@ -59,6 +59,8 @@ const ctx = {
   ClassWarn: { ok: async () => true },
   classIdFromForm: () => null,
   PaymentClass: { follow() {} },
+  // utils.js's invoiceDocName: a business names every invoice by its word
+  invoiceDocName: () => 'Invoice',
   location: { hash: '#/payments' },
 };
 vm.createContext(ctx);
