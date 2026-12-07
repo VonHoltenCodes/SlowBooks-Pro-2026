@@ -192,3 +192,26 @@ for (const mode of ['business', 'construction']) {
         }
     });
 }
+
+test('a nonprofit names an invoice\'s void by the invoice\'s own document', () => {
+    const { JobsPage } = context('nonprofit');
+    assert.equal(JobsPage.sourceLabel('invoice_void', 'Invoice'), 'Void invoice');
+    assert.equal(JobsPage.sourceLabel('invoice_void', 'Pledge'), 'Void pledge');
+    assert.equal(JobsPage.sourceLabel('invoice_void', 'Donation Receipt'), 'Void donation receipt');
+    assert.equal(JobsPage.sourceLabel('invoice_edit', 'Invoice'), 'Invoice edit');
+    assert.equal(JobsPage.sourceLabel('invoice', 'Invoice'), 'Invoice');
+});
+
+for (const mode of ['business', 'construction', 'nonprofit']) {
+    test(`every void on a job's rows reads "Void …" (${mode})`, () => {
+        const { JobsPage } = context(mode);
+        for (const k of KINDS.filter((kind) => kind.endsWith('_void'))) {
+            assert.match(JobsPage.sourceLabel(k), /^Void [^ ]/, k);
+        }
+        const job = mode === 'nonprofit' ? 'grant' : 'job';
+        assert.equal(JobsPage.sourceLabel('credit_memo_void'), 'Void credit memo');
+        assert.equal(JobsPage.sourceLabel('job_cost_reversal_void'), `Void ${job} cost reversal`);
+        assert.equal(JobsPage.sourceLabel('qbo_carry_bill_void'), 'Void qbo carry bill');
+        assert.equal(JobsPage._inSentence('QuickBooks import'), 'QuickBooks import');
+    });
+}
