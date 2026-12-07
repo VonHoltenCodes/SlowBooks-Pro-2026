@@ -172,10 +172,20 @@ def _refuse_foreign_jobs(db: Session, customer_id: int, checks, document, t) -> 
         if job is None:
             raise HTTPException(status_code=404, detail=f"{t('Job')} not found")
         if job.customer_id != customer_id:
-            # the document by its own noun (a nonprofit's program-fee
-            # invoice is an "invoice"), filled in with the company's words
-            # around it as data, so the error body's vocabulary swap leaves
-            # it; a business and a construction company read as before
+            if not t.is_nonprofit:
+                # a business and a construction company read as they always
+                # have (the whole sentence is reworded at the boundary)
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"{t('Job')} {job.name} belongs to a different "
+                        f"{t('customer')} than this {document}{where} — clear the "
+                        f"{t('Job')} field or pick one of this {t('customer')}'s."
+                    ),
+                )
+            # a nonprofit's document by its own noun (a program-fee invoice
+            # is an "invoice"), filled in with the company's words around it
+            # as data, so the error body's vocabulary swap leaves it
             raise HTTPException(
                 status_code=400,
                 detail=said(
@@ -383,7 +393,13 @@ def refuse_moving_a_carried_job(db: Session, job: Job, terms=None) -> None:
         parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
     )
     who = job.customer.name if job.customer else f"its {t('customer')}"
-    # the counts name each document by its own noun ("1 invoice and 1
+    if not t.is_nonprofit:
+        # a business and a construction company read as they always have
+        raise HTTPException(
+            status_code=400,
+            detail=f"{t('Job')} {job.name} is on {listed} for {who}; move those first.",
+        )
+    # a nonprofit's counts name each document by its own noun ("1 invoice and 1
     # pledge"): filled in as data, so the error body's vocabulary swap
     # does not make it "1 pledge and 1 pledge"
     raise HTTPException(
