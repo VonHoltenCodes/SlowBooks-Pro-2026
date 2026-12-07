@@ -2,7 +2,8 @@
 clipped on screen, so an absolutely placed element inside a long page no
 longer gives the window room to scroll, and #main-area clips without being
 a scroll box, its least height kept at 0 so the shell stays the window's
-height. tests/test_browser_register_shell_scroll.py checks it in a browser.
+height. <body> is held the same way for anything placed outside #app.
+tests/test_browser_register_shell_scroll.py checks it in a browser.
 """
 
 import re
@@ -20,8 +21,13 @@ def _rule(selector):
 
 
 def test_app_is_placed_and_clipped_on_screen():
-    screen = CSS[CSS.index("@media screen {\n    #app {") :][:200]
+    screen = CSS[CSS.index("@media screen {\n    html { overflow: hidden; }") :][:200]
     assert "#app { position: relative; overflow: clip; }" in screen
+
+
+def test_body_holds_what_is_placed_outside_the_shell_on_screen():
+    screen = CSS[CSS.index("@media screen {\n    html { overflow: hidden; }") :][:200]
+    assert "body { position: relative; overflow: clip; }" in screen
 
 
 def test_main_area_clips_without_scrolling_and_keeps_to_the_window():

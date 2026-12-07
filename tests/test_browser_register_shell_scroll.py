@@ -121,3 +121,22 @@ def test_posting_on_a_long_register_leaves_the_shell_where_it_is(engine, by):
             assert shell["bar"] == shell["window"], (n, shell)
     finally:
         page.close()
+
+
+def test_a_placed_element_outside_the_shell_gives_the_window_nothing_to_scroll(
+    engine,
+):
+    """<body> holds an absolutely placed element appended to it outside #app
+    the way #app holds one inside: scrolled to, it leaves the window still."""
+    page = _open(engine, 1280, 600, "#/")
+    try:
+        page.evaluate(
+            "() => { const d = document.createElement('div');"
+            " d.style.cssText = 'position:absolute;top:4000px;width:1px;height:1px';"
+            " document.body.appendChild(d); d.scrollIntoView(); }"
+        )
+        shell = page.evaluate(SHELL)
+        assert set(shell["boxes"].values()) == {0}, shell
+        assert shell["bar"] == shell["window"], shell
+    finally:
+        page.close()
