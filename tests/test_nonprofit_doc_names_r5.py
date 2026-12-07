@@ -9,6 +9,7 @@ line or a report row about one of them fills the name in as data (said())
 and only the words around it are the company's. A business and a
 construction company read exactly as before."""
 
+import secrets
 from datetime import date
 
 import pytest
@@ -213,6 +214,26 @@ def test_another_customers_job_reads_as_before(
         "Job Kitchen belongs to a different customer than this invoice —"
         " clear the Job field or pick one of this customer's."
     )
+
+
+def test_construction_job_refusals_word_the_names_as_before(
+    client, seed_accounts, seed_customer
+):
+    # 2.32.1 reworded the whole sentence on a construction company, the
+    # job's and customer's names with it; they still read that way
+    _company(client, "construction")
+    other = _ok(client.post("/api/customers", json={"name": "Subcontractor Co"}))
+    job = _job(client, other["id"], "Subcontractor Labor")
+    r = _invoice(client, seed_customer.id, job_id=job["id"])
+    assert r.status_code == 400, r.text
+    assert _message(r) == (
+        "Job Sub Labor belongs to a different customer than this invoice —"
+        " clear the Job field or pick one of this customer's."
+    )
+    _ok(_invoice(client, other["id"], job_id=job["id"]))
+    r = client.put(f"/api/jobs/{job['id']}", json={"customer_id": seed_customer.id})
+    assert r.status_code == 400, r.text
+    assert _message(r) == "Job Sub Labor is on 1 invoice for Sub Co; move those first."
 
 
 def test_nonprofit_moving_a_carried_grant_counts_each_document_by_its_name(
@@ -453,6 +474,59 @@ def test_credit_past_the_balance_reads_as_before(
     )
 
 
+def _eur_invoice(client, customer_id, pledge=None):
+    body = {
+        "customer_id": customer_id,
+        "date": "2026-03-02",
+        "currency": "EUR",
+        "exchange_rate": "1.10",
+        "tax_rate": "0",
+        "lines": [{"description": "Program fee", "quantity": 1, "rate": "100"}],
+    }
+    if pledge is not None:
+        body["is_pledge"] = pledge
+    return _ok(client.post("/api/invoices", json=body))
+
+
+def _apply_to_eur(client, customer_id, inv):
+    cm = _credit_memo(client, customer_id, amount=50)
+    r = client.post(
+        f"/api/credit-memos/{cm['id']}/apply",
+        json={"invoice_id": inv["id"], "amount": "10"},
+    )
+    assert r.status_code == 400, r.text
+    return cm, _message(r)
+
+
+def test_nonprofit_credit_in_another_currency_reads_a_pledge(
+    client, seed_accounts, seed_customer
+):
+    _company(client, "nonprofit")
+    for pledge, word in NONPROFIT_DOCS:
+        inv = _eur_invoice(client, seed_customer.id, pledge=pledge)
+        cm, said = _apply_to_eur(client, seed_customer.id, inv)
+        # "A credit pays an pledge" before
+        assert said == (
+            f"{word} {inv['invoice_number']} is in EUR, and credit memo"
+            f" {cm['memo_number']} is in USD. A credit pays a pledge in its own"
+            " currency only."
+        )
+
+
+@pytest.mark.parametrize("mode", OTHERS)
+def test_credit_in_another_currency_reads_as_before(
+    client, seed_accounts, seed_customer, mode
+):
+    _company(client, mode)
+    inv = _eur_invoice(client, seed_customer.id)
+    cm, said = _apply_to_eur(client, seed_customer.id, inv)
+    assert said == (
+        f"Invoice {inv['invoice_number']} is in EUR, and credit memo"
+        f" {cm['memo_number']} is in USD. A credit pays an invoice in its own"
+        " currency only."
+    )
+
+
 def _printed_for_line(client, cm):
     page = client.get(f"/api/credit-memos/{cm['id']}/print-preview")
     assert page.status_code == 200, page.text
@@ -503,7 +577,9 @@ def test_printed_credit_memo_reads_as_before(
 # ── the public payment page ────────────────────────────────────────────────
 
 
-def _pay_page(client, db_session, inv_id, token):
+def _pay_page(client, db_session, inv_id):
+    # the pay link's token is made here, at run time, as the app makes one
+    token = secrets.token_urlsafe(24)
     row = db_session.get(Invoice, inv_id)
     row.payment_token = token
     db_session.commit()
@@ -516,14 +592,14 @@ def test_nonprofit_pay_page_names_the_document(
     client, seed_accounts, seed_customer, db_session
 ):
     _company(client, "nonprofit")
-    for n, (pledge, word) in enumerate(NONPROFIT_DOCS):
+    for pledge, word in NONPROFIT_DOCS:
         inv = _ok(_invoice(client, seed_customer.id, pledge=pledge))
-        page = _pay_page(client, db_session, inv["id"], f"tok-r5-{n}")
+        page = _pay_page(client, db_session, inv["id"])
         num = inv["invoice_number"]
         assert f"<title>Pay {word} #{num} " in page
         assert f'<div class="inv-number">{word} #{num}</div>' in page
     receipt = _ok(_receipt(client, seed_customer.id))["invoice"]
-    page = _pay_page(client, db_session, receipt["id"], "tok-r5-receipt")
+    page = _pay_page(client, db_session, receipt["id"])
     num = receipt["invoice_number"]
     assert f"<title>Pay Donation Receipt #{num} " in page
     assert f'<div class="inv-number">Donation Receipt #{num}</div>' in page
@@ -536,12 +612,12 @@ def test_pay_page_reads_as_before(
 ):
     _company(client, mode)
     inv = _ok(_invoice(client, seed_customer.id))
-    page = _pay_page(client, db_session, inv["id"], "tok-r5-inv")
+    page = _pay_page(client, db_session, inv["id"])
     num = inv["invoice_number"]
     assert f"<title>Pay Invoice #{num} " in page
     assert f'<div class="inv-number">Invoice #{num}</div>' in page
     receipt = _ok(_receipt(client, seed_customer.id))["invoice"]
-    page = _pay_page(client, db_session, receipt["id"], "tok-r5-rcpt")
+    page = _pay_page(client, db_session, receipt["id"])
     num = receipt["invoice_number"]
     assert f'<div class="inv-number">Invoice #{num}</div>' in page
     assert "This invoice has been paid in full." in page

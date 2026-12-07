@@ -9,7 +9,8 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.services.terminology import said
+from app.services.donor_documents import an_invoice
+from app.services.terminology import said, terms_from_db
 from app.database import get_db
 from app.routes._helpers import clamp_pagination
 from app.models.payments import Payment, PaymentAllocation
@@ -639,11 +640,13 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
                     status_code=400,
                     detail=said(
                         "Payment currency {} does not match {} {} currency {};"
-                        " apply it to an invoice in the same currency",
+                        " apply it to {} in the same currency",
                         pay_currency,
                         _invoice_name(db, invoice).lower(),
                         invoice.invoice_number,
                         inv_currency,
+                        # "a pledge" on a nonprofit, never "an pledge"
+                        an_invoice(terms_from_db(db)),
                     ),
                 )
             fx_home += to_home(

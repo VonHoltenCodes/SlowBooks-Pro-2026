@@ -456,8 +456,10 @@ def test_a_payment_in_another_currency_names_the_document(
             f"Payment currency USD does not match {word} {n} currency EUR;"
             " pay each currency with a separate payment"
         )
-        assert _apply_eur(client, seed_customer.id, inv).startswith(
+        # the kind's word with its own article: "a pledge", never "an pledge"
+        assert _apply_eur(client, seed_customer.id, inv) == (
             f"Payment currency USD does not match {word} {n} currency EUR; apply it"
+            " to a pledge in the same currency"
         )
 
 
