@@ -2226,9 +2226,15 @@ def _audit_events(
         words, dt, doc_id, groups
     )
     record = _row(words.db, dt.table, doc_id)
-    if dt.table == "invoices" and record and words.terms.is_nonprofit:
+    if (
+        dt.table == "invoices"
+        and record
+        and words.terms.is_nonprofit
+        and not record.get("is_sales_receipt")
+    ):
         # a nonprofit's invoice row by its own document (a program-fee
-        # invoice is an Invoice, a pledge a Pledge), kept from the swap
+        # invoice is an Invoice, a pledge a Pledge), kept from the swap; a
+        # sales receipt keeps the company's word for it (a Donation)
         from types import SimpleNamespace
 
         from app.services.donor_documents import document_label
