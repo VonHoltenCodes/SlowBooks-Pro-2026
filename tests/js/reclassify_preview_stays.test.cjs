@@ -18,6 +18,8 @@ function load() {
     const events = [];
     const broadcasts = [];
     const sent = [];
+    const channels = [];
+    const outside = [];
     const plan = { innerHTML: '', querySelector: () => null };
     const ctx = {
         console, JSON, URLSearchParams, Date, Promise, setTimeout, clearTimeout,
@@ -28,7 +30,18 @@ function load() {
         },
         localStorage: { getItem: () => null },
         CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
-        BroadcastChannel: class { postMessage(m) { broadcasts.push(m); } },
+        // Like the browser's: a message reaches every other channel object
+        // of the same name, the ones in the sending window included, as a
+        // later task. Only the sending object itself is skipped.
+        BroadcastChannel: class {
+            constructor(name) { this.name = name; this.onmessage = null; channels.push(this); }
+            postMessage(m) {
+                if (this.outside) outside.push(m); else broadcasts.push(m);
+                const data = JSON.parse(JSON.stringify(m));
+                channels.filter((c) => c !== this && c.name === this.name && c.onmessage)
+                    .forEach((c) => setTimeout(() => c.onmessage({ data }), 0));
+            }
+        },
         document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], hidden: false },
         fetch: async (url, opts) => {
             const body = opts.body ? JSON.parse(opts.body) : null;
@@ -60,7 +73,14 @@ function load() {
     R.autoRefresh = true;
     R._rc = { lists: null, lines: [{ id: 7, movable: true }], ticked: new Set([7]), plan: null, range: null };
     R._rcRequest = (dryRun) => ({ line_ids: [7], dry_run: dryRun, account_id: 61 });
-    return { R, API: ctx.API, plan, events, broadcasts, sent, renders: () => renders };
+    // Another window of the same books: a channel object this window's
+    // code did not make.
+    const otherWindow = () => {
+        const c = new ctx.BroadcastChannel('slowbooks-books');
+        c.outside = true;
+        return c;
+    };
+    return { R, API: ctx.API, plan, events, broadcasts, sent, otherWindow, renders: () => renders };
 }
 
 test('Preview the move keeps its plan and Move button on screen', async () => {
@@ -96,4 +116,17 @@ test('a dry run or a read-only call changes nothing in the books', () => {
     assert.equal(API.changesBooks('POST', '/invoices/4/email-preview', {}, true), false);
     assert.equal(API.changesBooks('PUT', '/invoices/4', {}, false), true);
     assert.equal(API.changesBooks('GET', '/invoices', null, false), false);
+});
+
+test('a change made in another window still runs the open report again', async () => {
+    const { R, plan, otherWindow, renders } = load();
+    plan.innerHTML = 'before';
+    otherWindow().postMessage({ company: '', path: '/bills' });
+    await wait(250);
+    assert.equal(renders(), 1, 'the other window\'s change reran the report');
+    // and this window's own move, heard back over the channel, does not
+    await R.rcMove();
+    await wait(250);
+    assert.equal(renders(), 2);
+    assert.match(plan.innerHTML, /Moved 1 line/);
 });

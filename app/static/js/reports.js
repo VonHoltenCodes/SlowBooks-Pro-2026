@@ -4883,6 +4883,10 @@ ReportsPage.functionalExpenses = async function (prefill) {
         if (typeof BroadcastChannel === 'function') {
             const channel = new BroadcastChannel('slowbooks-books');
             channel.onmessage = (e) => {
+                // this window's own change, heard back: the event above
+                // already ran it, and a write that redraws its own report
+                // (Reclassify's Move) has dropped that rerun on purpose
+                if (e.data && e.data.from && typeof API !== 'undefined' && e.data.from === API._windowId) return;
                 const mine = (() => { try { return localStorage.getItem('slowbooks_company') || ''; } catch (err) { return ''; } })();
                 if (!e.data || (e.data.company || '') === mine) ReportsPage._changed();
             };
