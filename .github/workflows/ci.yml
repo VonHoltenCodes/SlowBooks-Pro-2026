@@ -707,7 +707,11 @@ jobs:
           # words: four WeasyPrint cases in test_nonprofit_grant_words_round2.py
           # (two tests, each for a nonprofit and a business) that save a PDF, and
           # two in test_nonprofit_grant_words_rc_round2.py (the Unbilled report's PDF).
-          MAX_SKIPS: "495"
+          # 497 with the window's frame held still on a long register:
+          # test_browser_register_shell_scroll.py, one module without playwright;
+          # and one WeasyPrint case in test_nonprofit_ledger_doc_names.py that
+          # saves the P&L Detail PDF.
+          MAX_SKIPS: "497"
         run: |
           total=0
           for f in shards/*/skips.txt; do
