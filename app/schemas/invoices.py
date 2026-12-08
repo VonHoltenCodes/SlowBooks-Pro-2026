@@ -13,6 +13,7 @@ from pydantic import (
 
 from app.models.invoices import InvoiceStatus
 from app.schemas.common import (
+    AmountOut,
     StrictModel,
     NewTaxRate,
     TaxRate,
@@ -290,12 +291,12 @@ class InvoiceResponse(BaseModel):
     # customer's own ship country when the invoice was made or moved to
     # it, or what a request gave. What the printed Ship To block shows.
     ship_to_country: Optional[str] = None
-    subtotal: Decimal
+    subtotal: AmountOut
     tax_rate: TaxRateOut
-    tax_amount: Decimal
-    total: Decimal
-    amount_paid: Decimal
-    balance_due: Decimal
+    tax_amount: AmountOut
+    total: AmountOut
+    amount_paid: AmountOut
+    balance_due: AmountOut
     # Construction progress billing (#555): retainage held this period (to
     # Retainage Receivable, 1150), retainage billed back (released), and the
     # owner pay application this invoice came from. Zero/null otherwise.
