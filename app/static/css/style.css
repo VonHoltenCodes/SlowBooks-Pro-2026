@@ -831,13 +831,15 @@ body {
 #sidebar .nav-section__toggle:focus-visible { outline: 2px solid var(--qb-gold); outline-offset: -3px; }
 .nav-links > li.nav-folded { display: none; }
 
-/* Hide sidebar (#688): on a window wider than a phone's only; at 700px and
-   under the sidebar is as it was and the control is not offered. */
-@media (min-width: 701px) {
-    body.sidebar-hidden #sidebar { display: none; }
-}
+/* Hide sidebar (#688), at any window width. On a phone the 200px sidebar
+   is half the screen, so at 700px and under it starts hidden until someone
+   opens it (app.js setupSidebarToggle): the rule below holds from the first
+   paint, before the script has read the stored choice, so the sidebar is
+   never seen open and then closing. Once read, body carries sidebar-shown
+   or sidebar-hidden at every width. */
+body.sidebar-hidden #sidebar { display: none; }
 @media (max-width: 700px) {
-    #sidebar-toggle { display: none; }
+    body:not(.sidebar-shown) #sidebar { display: none; }
 }
 /* The toggle is a glyph, not a word: it takes the bar's button height and
    no more width than the glyph needs, so the five quick-entry buttons keep
@@ -2587,6 +2589,17 @@ tr.clickable { cursor: pointer; }
     outline: none;   /* a field's own focus style, not the keyboard's ring */
     border-color: var(--input-focus);
     box-shadow: inset 0 1px 2px rgba(0,0,0,0.08), 0 0 0 2px rgba(51,102,204,0.2);
+}
+
+/* A phone's window (700px and under): the company's name keeps room for a
+   few letters (it is in the status bar too) and the search box a little
+   less, and the Hide sidebar button sits 4px from Back instead of 10, so
+   Back, the search, More and Sign Out, which never fold, fit a window 360px
+   wide. Above 700px the sizes are as they were. */
+@media (max-width: 700px) {
+    .topbar-company { min-width: 40px; }
+    .tb-search { min-width: 64px; }
+    #topbar .tb-btn.tb-sidebar-toggle { margin-right: 4px; }
 }
 
 .search-dropdown {

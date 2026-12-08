@@ -7,11 +7,15 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+### v2.32.3 — A document with an empty tax rate opens, a job's page keeps up with its tabs, a phone-width window fits, and every AI assistant tool states its types
+
 **A document with an empty tax rate opens (#1366).** An invoice, estimate, credit memo, bill, vendor credit, purchase order or recurring invoice whose tax rate, total or balance was stored empty (books written to by something other than SlowBooks Pro, or an old import) could not be listed or opened: the list answered with an error. An empty rate, total or balance now reads as 0, the document opens and lists, and a copy made from it is stored at 0. On the Credit Memo form such an invoice is listed under For Invoice again, and picking it sets the tax rate to 0; a credit memo made through the API for it, with no tax rate given, takes the company's default rate.
 
 **A job's page shows what was just done on another tab.** After a change order was approved or a pay app was billed on a job's page, its Overview tab kept the revenue, cost and contract sum from before until the page was opened again. A tab opened from another now reads the job's figures again.
 
-**Connect to AI assistant: every tool says what kind of value each of its settings takes.** Two of the general tools, the ones that create and update through the API, described their request body without saying it is an object or a list, which an assistant's directory checks for. They now say so, and a body of another kind is refused with a sentence before anything is sent. On macOS and Linux the connection's log file is readable by you only.
+**Connect to AI assistant: every tool says what kind of value each of its settings takes.** Two of the general tools, the ones that create and update through the API, described their request body without saying it is an object or a list, which an assistant's directory checks for. They now say so, and a body of another kind is refused with a sentence before anything is sent.
+
+**On a phone-width window the sidebar starts hidden and can be opened, and the top bar fits.** On a window 700px wide or less the Hide sidebar button was not offered and `[` did nothing, so the 200px sidebar took half a phone's screen for good; the button and `[` now work at every width, the choice kept per computer as before. On a phone-width window the sidebar now starts hidden, from the first paint, and once someone opens it there it stays open; a wider window starts with it shown, as before. And at about 393px the top bar was some 30px wider than the window, because the company's name and the search box would not shrink below 110px and 84px: Sign Out sat partly off the right edge and a phone's browser zoomed the page out. At 700px and under the name shrinks to 40px and the search box to 64px, and the bar fits down to 360px.
 
 ### v2.32.2 — A nonprofit's documents are named by what they are, and a report window scrolls to its last row
 
