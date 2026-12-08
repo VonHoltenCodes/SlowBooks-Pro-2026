@@ -26,6 +26,7 @@ from app import __version__
 from app.database import get_db
 from app.models.audit import AuditLog
 from app.models.banking import Reconciliation, ReconciliationStatus
+from app.routes._roles import is_admin
 from app.routes.reports._router import router
 from app.services.csv_export import _Identifier, _SafeWriter
 from app.services.ledger_exports import _preamble, aging_csv
@@ -108,9 +109,15 @@ def audit_csv(
 
 
 def build_package(
-    db: Session, start_date: date, end_date: date, tz_offset: int = 0
+    db: Session,
+    start_date: date,
+    end_date: date,
+    tz_offset: int = 0,
+    hr_rows: bool = True,
 ) -> tuple[bytes, dict]:
-    """The zip and its manifest (what went in, what did not and why)."""
+    """The zip and its manifest (what went in, what did not and why).
+    `hr_rows` is whether the audit log carries the HR and payroll tables'
+    rows: an administrator's package does, another role's does not."""
     from app.routes.reports.financial import (
         _bs_section,
         _company_name,
@@ -249,7 +256,9 @@ def build_package(
             f"Adjusting Journal Entries: {adj['count']} in the period",
         )
     )
-    exc_data = closing_date_exceptions(db, start_date, end_date, tz_offset)
+    exc_data = closing_date_exceptions(
+        db, start_date, end_date, tz_offset, hr_rows=hr_rows
+    )
     files.append(
         (
             f"closing-date-exceptions_{s}_{e}.csv",
@@ -267,12 +276,14 @@ def build_package(
     from app.services.closing_date_exceptions import record_names, utc_bounds
 
     since_utc, until_utc = utc_bounds(since, end_date, tz_offset)
-    rows = (
-        db.query(AuditLog)
-        .filter(AuditLog.timestamp >= since_utc, AuditLog.timestamp < until_utc)
-        .order_by(AuditLog.id)
-        .all()
+    audit_q = db.query(AuditLog).filter(
+        AuditLog.timestamp >= since_utc, AuditLog.timestamp < until_utc
     )
+    if not hr_rows:
+        from app.services.audit_redaction import without_hr_rows
+
+        audit_q = without_hr_rows(audit_q, AuditLog.table_name)
+    rows = audit_q.order_by(AuditLog.id).all()
     files.append(
         (
             f"audit-log_{since.isoformat()}_{e}.csv",
@@ -347,7 +358,9 @@ def accountants_package(
     from app.routes.reports.financial import _company_name, _range_or_year
 
     start_date, end_date = _range_or_year(db, start_date, end_date)
-    content, manifest = build_package(db, start_date, end_date, tz_offset)
+    content, manifest = build_package(
+        db, start_date, end_date, tz_offset, hr_rows=is_admin(request)
+    )
     name = f"accountants-package_{_slug(_company_name(db))}_{manifest['start_date']}_{manifest['end_date']}.zip"
     disposition = "inline" if request.headers.get(_DESKTOP_HEADER) else "attachment"
     return Response(
@@ -362,6 +375,7 @@ def accountants_package(
 
 @router.get("/accountants-package/manifest")
 def accountants_package_manifest(
+    request: Request,
     start_date: date = Query(default=None),
     end_date: date = Query(default=None),
     tz_offset: int = Query(default=0, ge=-900, le=900),
@@ -372,5 +386,7 @@ def accountants_package_manifest(
     from app.routes.reports.financial import _range_or_year
 
     start_date, end_date = _range_or_year(db, start_date, end_date)
-    _, manifest = build_package(db, start_date, end_date, tz_offset)
+    _, manifest = build_package(
+        db, start_date, end_date, tz_offset, hr_rows=is_admin(request)
+    )
     return manifest
