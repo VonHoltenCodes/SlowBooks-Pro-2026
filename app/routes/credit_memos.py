@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import Numeric, select, type_coerce
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
 
@@ -161,7 +162,15 @@ def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
         # it (#638): a credit is routed the way a payment is.
         refuse_unless_pays_for(db, data.customer_id, original, "credit memo")
         if tax_rate is None:
-            tax_rate = original.tax_rate
+            # The invoice's rate as stored: the model reads an empty rate as
+            # 0 (#1366), but an empty one falls through to the Default Tax
+            # Rate below, as it always has, so the credit still gives back
+            # tax the invoice charged.
+            tax_rate = db.execute(
+                select(type_coerce(Invoice.tax_rate, Numeric(7, 6))).where(
+                    Invoice.id == original.id
+                )
+            ).scalar()
         exempt = bool(original.tax_exempt)
     if tax_rate is None:
         # no invoice named and no rate sent: the company's Default Tax Rate,
