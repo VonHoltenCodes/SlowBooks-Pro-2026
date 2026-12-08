@@ -7,7 +7,7 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
-**The audit log's employee and payroll rows are an administrator's to read.** The audit log keeps a copy of every record it sees change, an employee's and a pay run's among them, and a bookkeeper's or an accountant's sign-in or token could read those copies in the Audit Log, though the records themselves are kept from it. For anyone but an administrator, the Audit Log, its table list, the Accountant's Package's audit file and the Closing Date Exceptions report now leave out the rows of the employee, payroll, benefit, garnishment, onboarding and tax-form tables. An administrator reads them as before.
+**The audit log's employee and payroll rows are an administrator's to read.** The audit log keeps a copy of every record it sees change, an employee's and a pay run's among them, and a bookkeeper's or an accountant's sign-in or token could read those copies in the Audit Log, though the records themselves are kept from it. For anyone but an administrator, the Audit Log, its table list, the Accountant's Package's audit file and the Closing Date Exceptions report now leave out the rows of the employee, payroll, benefit, garnishment, onboarding and tax-form tables, and the rows of an employee's documents (a W-4, an I-9). An administrator reads them as before.
 
 ### v2.32.3 — A document with an empty tax rate opens, a job's page keeps up with its tabs, a phone-width window fits, and every AI assistant tool states its types
 

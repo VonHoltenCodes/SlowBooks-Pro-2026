@@ -137,3 +137,59 @@ def test_closing_date_exceptions_list_no_hr_row_for_another_role(client, db_sess
     assert theirs.status_code == 200 and "1001" in theirs.text
     assert "98765" not in theirs.text
     assert "98765" not in client.get(path + "/csv", params=qs).text
+
+
+@pytest.mark.parametrize("role", [ROLE_BOOKKEEPER, ROLE_ACCOUNTANT])
+def test_an_employees_documents_are_left_out_too(client, db_session, role):
+    """An employee's W-4 and a customer's attachment share two tables: the
+    employee's rows are an administrator's, the other's are the books',
+    whether the document is still on file, was renamed, or is gone."""
+    from app.models.attachments import Attachment
+    from app.services import file_store
+
+    _books(client, db_session)
+    kept = file_store.add_attachment(
+        db_session,
+        entity_type="employee",
+        entity_id=1,
+        filename="w4-pat-doe.pdf",
+        content_type="application/pdf",
+        data=b"%PDF-1.4 w4",
+        employee_id=1,
+        doc_category="w4",
+    )
+    gone = file_store.add_attachment(
+        db_session,
+        entity_type="employee",
+        entity_id=1,
+        filename="i9-pat-doe.pdf",
+        content_type="application/pdf",
+        data=b"%PDF-1.4 i9",
+        employee_id=1,
+        doc_category="i9",
+    )
+    file_store.add_attachment(
+        db_session,
+        entity_type="customer",
+        entity_id=1,
+        filename="acme-contract.pdf",
+        content_type="application/pdf",
+        data=b"%PDF-1.4 contract",
+    )
+    db_session.commit()
+    kept.filename = "w4-renamed-doe.pdf"  # a change's snapshot holds one field
+    db_session.commit()
+    db_session.delete(db_session.get(Attachment, gone.id))
+    db_session.commit()
+
+    whole = client.get("/api/audit", params={"limit": 500}).text
+    for name in ("w4-pat-doe", "w4-renamed-doe", "i9-pat-doe", "acme-contract"):
+        assert name in whole
+    _sign_in(client, db_session, role)
+    theirs = client.get("/api/audit", params={"limit": 500}).text
+    assert "acme-contract" in theirs
+    for name in ("w4-pat-doe", "w4-renamed-doe", "i9-pat-doe", "employee_document"):
+        assert name not in theirs
+    for table in ("attachments", "stored_files"):
+        rows = client.get("/api/audit", params={"table_name": table}).text
+        assert "doe" not in rows and "acme-contract" in rows
