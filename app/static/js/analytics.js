@@ -823,7 +823,7 @@ const AnalyticsPage = {
     try {
       const qs = new URLSearchParams({ period: this.state.period });
       if (force) qs.set("force", "true");
-      const res = await API.post(`/analytics/ai-insights?${qs.toString()}`, {});
+      const res = await API.post(`/analytics/ai-insights?${qs.toString()}`, {}, { readOnly: true });
       this.state.aiInsights = res;
       toast("AI insights ready", "success");
     } catch (err) {
@@ -980,7 +980,8 @@ const AnalyticsPage = {
     try {
       const period = this.state.period || "month";
       const url = `/analytics/ai-actions/${encodeURIComponent(key)}?period=${encodeURIComponent(period)}`;
-      const result = await API.post(url, {});
+      // an analysis reads the books and stores nothing: not a change
+      const result = await API.post(url, {}, { readOnly: true });
       this.state.aiActionResult = result;
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);

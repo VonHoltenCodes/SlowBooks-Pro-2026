@@ -319,8 +319,8 @@ const DashboardPage = {
         ready_to_invoice(d) {
             if (!d.count) return `<div style="color:var(--gray-500);font-size:12px">${'No milestone is ready to invoice.'}</div>`;
             return `<div class="card-value">${formatCurrency(d.total)}</div><div style="font-size:11px;color:var(--gray-500)">${d.count} ${d.count === 1 ? 'milestone' : 'milestones'} ready to invoice</div>
-                <table class="data-table" id="dash-ready-to-invoice" style="font-size:12px;margin-top:6px"><caption class="visually-hidden">Milestones ready to invoice</caption><thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col">PO</th><th scope="col">Milestone</th><th scope="col" class="amount">Amount</th><th scope="col">Ready since</th></tr></thead>
-                <tbody>${d.items.map(r => `<tr><td>${escapeHtml(r.customer || '')}</td><td>${escapeHtml(r.job || '')}</td><td>${escapeHtml(r.po_number || '')}</td><td><a href="#/jobs/${Number(r.job_id)}?tab=billing" data-row-open title="Open this job's billing schedule">${escapeHtml(r.milestone)}</a></td><td class="amount">${formatCurrency(r.amount)}</td><td>${r.ready_on ? escapeHtml(formatDate(r.ready_on)) : ''}</td></tr>`).join('')}</tbody></table>`;
+                <table class="data-table" id="dash-ready-to-invoice" style="font-size:12px;margin-top:6px"><caption class="visually-hidden">Milestones ready to invoice</caption><thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col">${Terms.isNonprofit() ? 'Award #' : 'PO'}</th><th scope="col">Milestone</th><th scope="col" class="amount">Amount</th><th scope="col">Ready since</th></tr></thead>
+                <tbody>${d.items.map(r => `<tr><td>${escapeHtml(r.customer || '')}</td><td>${escapeHtml(r.job || '')}</td><td>${escapeHtml(r.po_number || '')}</td><td><a href="#/jobs/${Number(r.job_id)}?tab=billing" data-row-open title="${Terms.text("Open this job's billing schedule")}">${escapeHtml(r.milestone)}</a></td><td class="amount">${formatCurrency(r.amount)}</td><td>${r.ready_on ? escapeHtml(formatDate(r.ready_on)) : ''}</td></tr>`).join('')}</tbody></table>`;
         },
         // Books Check (#893): the one sentence, PASS in green or the count of
         // differences in the warning colour, and the report as the link
@@ -366,7 +366,7 @@ const DashboardPage = {
             const pct = v => v === null || v === undefined ? '—' : `${v.toFixed(0)}%`;
             return `<table class="data-table" style="font-size:12px"><thead><tr><th scope="col">${T('Job')}</th><th scope="col" class="amount">Budget</th><th scope="col" class="amount">Committed</th><th scope="col" class="amount">Actual</th><th scope="col" class="amount">Projected</th><th scope="col" class="amount">Variance</th><th scope="col" class="amount">% Used</th></tr></thead>
                 <tbody>${d.items.map(j => `<tr class="clickable" onclick="App.navigate('#/jobs/${j.job_id}')"><td>${escapeHtml(j.customer_name)}: ${escapeHtml(j.job_name)}</td><td class="amount">${formatCurrency(j.revised)}</td><td class="amount">${formatCurrency(j.committed)}</td><td class="amount">${formatCurrency(j.actual)}</td><td class="amount">${formatCurrency(j.projected)}</td><td class="amount" style="font-weight:700;color:${j.revised && j.variance < 0 ? 'var(--text-danger)' : 'var(--text-success)'}">${formatCurrency(j.variance)}</td><td class="amount">${pct(j.pct_used)}</td></tr>`).join('')}</tbody>
-                <tfoot><tr style="font-weight:700;background:var(--gray-50)"><td>All active jobs</td><td class="amount">${formatCurrency(d.totals.revised)}</td><td class="amount">${formatCurrency(d.totals.committed)}</td><td class="amount">${formatCurrency(d.totals.actual)}</td><td class="amount">${formatCurrency(d.totals.projected)}</td><td class="amount">${formatCurrency(d.totals.variance)}</td><td></td></tr></tfoot></table>`;
+                <tfoot><tr style="font-weight:700;background:var(--gray-50)"><td>${Terms.text('All active jobs')}</td><td class="amount">${formatCurrency(d.totals.revised)}</td><td class="amount">${formatCurrency(d.totals.committed)}</td><td class="amount">${formatCurrency(d.totals.actual)}</td><td class="amount">${formatCurrency(d.totals.projected)}</td><td class="amount">${formatCurrency(d.totals.variance)}</td><td></td></tr></tfoot></table>`;
         },
         balance_sheet_trend(d) {
             if (!d.months || !d.months.length) return '<div style="color:var(--gray-500);font-size:12px">No data yet.</div>';
@@ -399,7 +399,7 @@ const DashboardPage = {
 
     // "Job: amount" per line, for a tile's hover text
     _byJob(jobs, indent) {
-        if (!jobs || !jobs.length) return indent ? '' : 'No jobs';
+        if (!jobs || !jobs.length) return indent ? '' : Terms.text('No jobs');
         return jobs.map(j => `${indent ? '\n  ' : ''}${j.job}: ${formatCurrency(j.amount)}`).join(indent ? '' : '\n');
     },
 

@@ -59,6 +59,7 @@ from app.services.account_tree import (
 from app.services.csv_export import strip_formula_guard
 from app.services.account_label import account_label, label_for
 from app.services.settings_service import use_account_numbers
+from app.services.terminology import terms_from_db
 
 # --- vocabulary -------------------------------------------------------------
 
@@ -445,7 +446,8 @@ def _parse_csv(text: str, errors: list[str]) -> tuple[list[Row], list[str], str]
             if base is not None and base.value != acct_type:
                 errors.append(
                     f"Row {n}: '{name}' is typed {acct_type} and its detail type "
-                    f"'{cell('detail_type')}' is a {base.value} type"
+                    f"'{cell('detail_type')}' is "
+                    f"{'an' if base.value[:1] in 'aeiou' else 'a'} {base.value} type"
                 )
                 continue
         elif cell("type"):
@@ -634,6 +636,10 @@ def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
     # a company that does not use account numbers brings a numberless row
     # in unnumbered instead of handing it the next free number (#567)
     numbered = use_account_numbers(db)
+    # a nonprofit may restore 2010 under the name it makes it (Accrued Grant
+    # Costs), and that name is its control account; on a business or
+    # construction company it is neither
+    nonprofit = terms_from_db(db).is_nonprofit
     matched: set[int] = set()
     # what each row resolves to, for parent links: key = path (hledger) or
     # number or name (csv) -> ("existing", id) | ("new", row index)
@@ -718,7 +724,10 @@ def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
                 changes.append(f"rename '{target.name}' → '{r.name}'")
             if r.type and r.type != target.account_type.value:
                 if control_accounts.is_control(
-                    target.account_number, target.account_type, target.name
+                    target.account_number,
+                    target.account_type,
+                    target.name,
+                    nonprofit,
                 ):
                     entry["note"] = (
                         f"type stays {target.account_type.value}: control account "
@@ -764,7 +773,9 @@ def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
             # inventory adjustments). The same guard POST /api/accounts
             # applies; a row that IS the control account (its registry name
             # and type) is allowed through, restoring an empty slot.
-            reserved = control_accounts.restore_conflict(r.number, r.name, r.type)
+            reserved = control_accounts.restore_conflict(
+                r.number, r.name, r.type, also_name_ok=nonprofit
+            )
             if reserved:
                 entry["action"] = "error"
                 entry["note"] = reserved
@@ -846,7 +857,9 @@ def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
         for a in existing:
             if a.id in matched or not a.is_active:
                 continue
-            if control_accounts.is_control(a.account_number, a.account_type, a.name):
+            if control_accounts.is_control(
+                a.account_number, a.account_type, a.name, nonprofit
+            ):
                 plan.rows.append(
                     {
                         "row": None,

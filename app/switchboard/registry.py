@@ -91,16 +91,19 @@ _JSON_TYPES = {
 }
 
 
-def _json_type(annotation) -> str | None:
-    """The JSON Schema type for a parameter annotation, None for 'any'."""
+def _json_type(annotation) -> str | list | None:
+    """The JSON Schema type for a parameter annotation, None for 'any'. A
+    parameter that takes more than one kind (a request body: an object or a
+    list) answers with the list of them, as JSON Schema writes it."""
     if annotation in _JSON_TYPES:
         return _JSON_TYPES[annotation]
     origin = typing.get_origin(annotation)
     if origin is typing.Union or origin is types.UnionType:
         args = [a for a in typing.get_args(annotation) if a is not type(None)]
-        if len(args) == 1:
-            return _json_type(args[0])
-        return None
+        kinds = [_json_type(a) for a in args]
+        if not kinds or not all(isinstance(k, str) for k in kinds):
+            return None
+        return kinds[0] if len(kinds) == 1 else kinds
     if origin in _JSON_TYPES:
         return _JSON_TYPES[origin]
     return None
@@ -179,8 +182,9 @@ def check_arguments(name: str, schema: dict, args: dict) -> str | None:
         kind = props.get(key, {}).get("type")
         if value is None and key not in schema.get("required", []):
             continue
-        if kind and not _type_ok(value, kind):
-            return f"{name}: {key} must be {_ARTICLE[kind]}."
+        kinds = [kind] if isinstance(kind, str) else list(kind or [])
+        if kinds and not any(_type_ok(value, k) for k in kinds):
+            return f"{name}: {key} must be {' or '.join(_ARTICLE[k] for k in kinds)}."
     return None
 
 

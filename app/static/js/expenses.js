@@ -114,7 +114,7 @@ const ExpensesPage = {
                 </div>
                 <h3 style="margin:12px 0 8px;font-size:14px;">Lines</h3>
                 <div class="table-container table-container--scroll"><table class="line-items-table expense-lines-table">
-                    <thead><tr><th scope="col" title="Where the line is recorded">Account *</th><th scope="col">Memo</th>${ExpensesPage.jobHeadHtml()}${CostCodes.headHtml()}${CostTypes.headHtml()}${Nonprofit.headHtml()}<th scope="col" title="Billable to the job's customer">Bill?</th><th scope="col" class="col-amount">Amount</th><th scope="col"></th></tr></thead>
+                    <thead><tr><th scope="col" title="Where the line is recorded">Account *</th><th scope="col">Memo</th>${ExpensesPage.jobHeadHtml()}${CostCodes.headHtml()}${CostTypes.headHtml()}${Nonprofit.headHtml()}<th scope="col" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-amount">Amount</th><th scope="col"></th></tr></thead>
                     <tbody id="expense-lines">${ExpensesPage.lineHtml()}</tbody>
                 </table></div>
                 <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="ExpensesPage.addLine()">+ Add Line</button>

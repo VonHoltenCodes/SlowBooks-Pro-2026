@@ -346,25 +346,38 @@ def export_classes(db: Session) -> str:
     return output.getvalue()
 
 
+def _headers(db: Session, names: list[str]) -> list[str]:
+    """A file's column names in the company's words ("Grant", "Donor" and
+    "Fund" on a nonprofit). Only for files nothing imports back: an export
+    the CSV import reads keeps the column names the importer reads."""
+    from app.services.terminology import terms_from_db
+
+    t = terms_from_db(db)
+    return [t.text(name) for name in names]
+
+
 def export_jobs(db: Session) -> str:
     from app.models.jobs import Job
 
     output = io.StringIO()
     writer = _SafeWriter(output)
     writer.writerow(
-        [
-            "ID",
-            "Customer",
-            "Job",
-            "Customer:Job",
-            "Job #",
-            "Status",
-            "Type",
-            "Start",
-            "Projected End",
-            "Contract Amount",
-            "Active",
-        ]
+        _headers(
+            db,
+            [
+                "ID",
+                "Customer",
+                "Job",
+                "Customer:Job",
+                "Job #",
+                "Status",
+                "Type",
+                "Start",
+                "Projected End",
+                "Contract Amount",
+                "Active",
+            ],
+        )
     )
     for j in db.query(Job).order_by(Job.customer_id, Job.name).all():
         cust = j.customer.name if j.customer else ""
@@ -397,27 +410,30 @@ def export_bills(db: Session, date_from=None, date_to=None) -> str:
     output = io.StringIO()
     writer = _SafeWriter(output)
     writer.writerow(
-        [
-            "Bill #",
-            "Vendor",
-            "Date",
-            "Due",
-            "Terms",
-            "Status",
-            "Class",
-            "Job",
-            "Line",
-            "Account",
-            "Cost Code",
-            "Description",
-            "Qty",
-            "Rate",
-            "Amount",
-            "Subtotal",
-            "Tax",
-            "Total",
-            "Balance Due",
-        ]
+        _headers(
+            db,
+            [
+                "Bill #",
+                "Vendor",
+                "Date",
+                "Due",
+                "Terms",
+                "Status",
+                "Class",
+                "Job",
+                "Line",
+                "Account",
+                "Cost Code",
+                "Description",
+                "Qty",
+                "Rate",
+                "Amount",
+                "Subtotal",
+                "Tax",
+                "Total",
+                "Balance Due",
+            ],
+        )
     )
     for b in q.order_by(Bill.date, Bill.id).all():
         vendor = b.vendor.name if b.vendor else ""
@@ -508,23 +524,26 @@ def export_sales_receipts(db: Session, date_from=None, date_to=None) -> str:
     output = io.StringIO()
     writer = _SafeWriter(output)
     writer.writerow(
-        [
-            "Receipt #",
-            "Customer",
-            "Date",
-            "Class",
-            "Job",
-            "Line",
-            "Item",
-            "Description",
-            "Qty",
-            "Rate",
-            "Taxable",
-            "Amount",
-            "Subtotal",
-            "Tax",
-            "Total",
-        ]
+        _headers(
+            db,
+            [
+                "Receipt #",
+                "Customer",
+                "Date",
+                "Class",
+                "Job",
+                "Line",
+                "Item",
+                "Description",
+                "Qty",
+                "Rate",
+                "Taxable",
+                "Amount",
+                "Subtotal",
+                "Tax",
+                "Total",
+            ],
+        )
     )
     for inv in q.order_by(Invoice.date, Invoice.id).all():
         cust = inv.customer.name if inv.customer else ""

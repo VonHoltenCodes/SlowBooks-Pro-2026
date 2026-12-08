@@ -78,6 +78,14 @@ NONPROFIT: dict[str, str] = {
     "Job Budget vs Actual": "Grant Budget vs Actual",
     "Jobs: Budget vs Actual": "Grants: Budget vs Actual",
     "Job Profitability": "Grant Income & Costs",
+    # a grant's billing schedule holds its grant agreement, not a purchase
+    # order: the award's number, date and amount (the tab's own "PO number"
+    # is chosen where it is drawn, since a vendor PO keeps that name)
+    "PO value": "Award amount",
+    "The PO value": "The award amount",
+    "PO date": "Award date",
+    "Customer's purchase order": "Grant agreement",
+    "Customer’s purchase order": "Grant agreement",
     # receivables
     "Total Receivables": "Pledges & Invoices Receivable",
     "A/R Aging": "Pledge Aging",
@@ -110,12 +118,35 @@ _DICTS: dict[str, dict[str, str]] = {
 
 
 def _word_re(d: dict[str, str]) -> re.Pattern:
+    # the article in front of a word is matched with it, so text() can keep
+    # the two agreeing: "an invoice" is "a pledge", never "an pledge"
     return re.compile(
-        r"\b("
+        r"\b(?:(an?)(\s+))?("
         + "|".join(re.escape(k) for k in sorted(d, key=len, reverse=True))
         + r")\b",
         re.IGNORECASE,
     )
+
+
+# what a sentence may end with before the next one starts
+_SENTENCE_END = re.compile(r"(?:^|[.!?:]\s+|\n\s*)$")
+
+
+def _article(article: str, found: str, out: str, starts_sentence: bool) -> str:
+    """The article that was in front of ``found``, agreeing with ``out``
+    which now stands there: "an" before a consonant becomes "a" ("an
+    invoice" -> "a pledge"), and "a" before a vowel becomes "an" ("a P&L
+    report" -> "an Activities report"). A capital "A" changes only where
+    it starts a sentence: anywhere else it may be a name ("Plan A")."""
+    vowel = out[:1].lower() in "aeiou"
+    if article.lower() == "an" and not vowel:
+        return article[0]
+    if vowel and found[:1].lower() not in "aeiou":
+        if article == "a":
+            return "an"
+        if article == "A" and starts_sentence:
+            return "An"
+    return article
 
 
 _WORD_RES: dict[str, re.Pattern] = {mode: _word_re(d) for mode, d in _DICTS.items()}
@@ -170,8 +201,7 @@ class Terms:
         if not d or not s:
             return s
 
-        def _swap(m: re.Match) -> str:
-            found = m.group(0)
+        def _word(found: str) -> str:
             exact = next((k for k in d if k.lower() == found.lower()), None)
             out = d[exact] if exact else found
             # "P&L" and "A/R" are upper-case as keys; matching them is
@@ -188,6 +218,14 @@ class Terms:
                     for w in out.split(" ")
                 )
             return out
+
+        def _swap(m: re.Match) -> str:
+            article, space, found = m.group(1), m.group(2), m.group(3)
+            out = _word(found)
+            if not article:
+                return out
+            starts = bool(_SENTENCE_END.search(s[max(0, m.start() - 8) : m.start()]))
+            return _article(article, found, out, starts) + space + out
 
         return _WORD_RES[self.mode].sub(_swap, s)
 

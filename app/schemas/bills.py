@@ -11,6 +11,7 @@ from pydantic import (
 )
 
 from app.schemas.common import (
+    AmountOut,
     Discount,
     StrictId,
     StrictModel,
@@ -244,12 +245,12 @@ class BillResponse(BaseModel):
     due_date: Optional[dt_date] = None
     terms: Optional[str] = None
     ref_number: Optional[str] = None
-    subtotal: Decimal = Decimal("0")
+    subtotal: AmountOut = Decimal("0")
     tax_rate: TaxRateOut = Decimal("0")
-    tax_amount: Decimal = Decimal("0")
-    total: Decimal = Decimal("0")
-    amount_paid: Decimal = Decimal("0")
-    balance_due: Decimal = Decimal("0")
+    tax_amount: AmountOut = Decimal("0")
+    total: AmountOut = Decimal("0")
+    amount_paid: AmountOut = Decimal("0")
+    balance_due: AmountOut = Decimal("0")
     retainage_held: Decimal = Decimal("0")
     retainage_released: Decimal = Decimal("0")
     # True when retainage_held was set by hand; False while it follows the

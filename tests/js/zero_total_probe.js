@@ -32,6 +32,8 @@ const ctx = {
   location: { hash: '#/invoices' },
   App: { settings: { home_currency: 'USD' }, navigate: () => {} },
   T: (s) => s,
+  // a business: the duplicate's toast names the document by its word
+  Terms: { isNonprofit: () => false, text: (s) => s },
   formatCurrency: (n) => '$' + (Number(n) || 0).toFixed(2),
   confirm: (msg) => { asked.push(msg); return answer; },
   toast: (msg) => { toasts.push(msg); },

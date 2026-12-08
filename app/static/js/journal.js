@@ -309,7 +309,7 @@ const JournalPage = {
                 <strong>Date:</strong> ${formatDate(entry.date)}<br>
                 <strong>Description:</strong> ${escapeHtml(entry.description)}<br>
                 ${entry.reference ? `<strong>Reference:</strong> ${escapeHtml(entry.reference)}<br>` : ''}
-                <strong>Type:</strong> ${escapeHtml(sourceWord(entry.source_type, entry.source_kind))}${entry.is_adjusting ? ' · <strong>Adjusting entry</strong>' : ''}${entry.basis === 'accrual' ? ' · <strong>Accrual only</strong>' : entry.basis === 'cash' ? ' · <strong>Cash only</strong>' : ''}<br>
+                <strong>Type:</strong> ${escapeHtml(sourceWord(entry.source_type, entry.source_kind, entry.doc_label))}${entry.is_adjusting ? ' · <strong>Adjusting entry</strong>' : ''}${entry.basis === 'accrual' ? ' · <strong>Accrual only</strong>' : entry.basis === 'cash' ? ' · <strong>Cash only</strong>' : ''}<br>
                 ${entry.posted_by ? `<strong>Posted by:</strong> ${escapeHtml(entry.posted_by)}` : ''}
                 ${entry.register_account_id ? `<div id="journal-register-note" style="margin-top:6px; color:var(--gray-500);">Posted from the bank register of <a href="${escapeHtml(registerHref)}">${escapeHtml(entry.register_account_name)}</a>; edit it there.</div>` : ''}
                 ${entry.voided ? '<div class="journal-voided" style="color:var(--danger);font-weight:700;margin-top:6px;">Voided</div>' : ''}
@@ -537,7 +537,7 @@ const JournalPage = {
         if (job && l.job_id != null) {
             // an inactive job the picker doesn't list stays the line's
             if (!Array.from(job.options).some(o => o.value === String(l.job_id))) {
-                job.insertAdjacentHTML('beforeend', `<option value="${Number(l.job_id)}">${escapeHtml(l.job_name || `Job ${l.job_id}`)}</option>`);
+                job.insertAdjacentHTML('beforeend', `<option value="${Number(l.job_id)}">${escapeHtml(l.job_name || `${T('Job')} ${l.job_id}`)}</option>`);
             }
             job.value = String(l.job_id);
         }

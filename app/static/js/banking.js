@@ -1728,7 +1728,7 @@ const BankingPage = {
                     <td>${escapeHtml(e.payee || '')}</td>
                     <td>${BankingPage._memoCell(e)}</td>
                     <td>${escapeHtml(e.reference || '')}</td>
-                    <td style="font-size:10px; color:var(--gray-500);">${escapeHtml(sourceWord(e.source_type, e.source_kind))}</td>
+                    <td style="font-size:10px; color:var(--gray-500);">${escapeHtml(sourceWord(e.source_type, e.source_kind, e.doc_label))}</td>
                     ${BankingPage._categoryCell(e)}
                     <td class="amount">${e.payment > 0 ? formatCurrency(e.payment) : ''}</td>
                     <td class="amount">${e.deposit > 0 ? formatCurrency(e.deposit) : ''}</td>
@@ -1777,7 +1777,7 @@ const BankingPage = {
     // entry, its date and amount where it has no number.
     _clearedName(e) {
         const check = e.reference && Number(e.payment) > 0 && (e.source_type === 'bank_entry' || e.source_type === 'expense');
-        const word = check ? 'check' : sourceWord(e.source_type, e.source_kind).toLowerCase();
+        const word = check ? 'check' : sourceWord(e.source_type, e.source_kind, e.doc_label).toLowerCase();
         if (e.reference) return `${word} ${e.reference}`;
         const amount = Number(e.payment) > 0 ? e.payment : e.deposit;
         return `${word} of ${formatDate(e.date)}${e.payee ? ` to ${e.payee}` : ''}, ${formatCurrency(amount)}`;
@@ -2057,7 +2057,7 @@ const BankingPage = {
         if (jobs.length) {
             const opts = jobs.map(j => `<option value="${j.id}" data-customer="${j.customer_id}"${sel(j.id, or(t.pick_job_id, t.rule_job_id))}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
             const bind = moneyIn ? ` data-customer-select="rv-customer-${t.id}"` : '';
-            html += `<select id="rv-job-${t.id}" class="review-job" data-write data-no-search${bind} aria-label="${T('Job')}, line ${t.id}" style="${small}" ${save}><option value="">— No job —</option>${opts}</select>`;
+            html += `<select id="rv-job-${t.id}" class="review-job" data-write data-no-search${bind} aria-label="${T('Job')}, line ${t.id}" style="${small}" ${save}><option value="">${Terms.text('— No job —')}</option>${opts}</select>`;
         }
         if (moneyIn) {
             const opts = (BankingPage._customers || [])
@@ -2152,7 +2152,7 @@ const BankingPage = {
         const cat = val('bulk-cat'), cls = val('bulk-class'), job = val('bulk-job');
         const vendor = val('bulk-vendor'), customer = val('bulk-customer');
         if (!(cat || cls || job || vendor || customer)) {
-            if (!quiet) toast('Choose a category, class, job or name in the bar to set on the ticked lines.', 'error');
+            if (!quiet) toast(Terms.text('Choose a category, class, job or name in the bar to set on the ticked lines.'), 'error');
             return 0;
         }
         const lines = BankingPage._reviewLines || {};
@@ -2614,7 +2614,7 @@ const BankingPage = {
                 <td>${formatDate(c.date)} <span style="font-size:10px; color:var(--gray-400);">${c.days_off ? c.days_off + 'd off' : 'same day'}</span></td>
                 <td>${escapeHtml(c.payee || c.description || '')}</td>
                 <td>${escapeHtml(c.reference || '')}</td>
-                <td style="font-size:10px;">${escapeHtml(sourceWord(c.source_type, c.source_kind))}</td>
+                <td style="font-size:10px;">${escapeHtml(sourceWord(c.source_type, c.source_kind, c.doc_label))}</td>
                 <td><button class="btn btn-sm btn-primary" onclick="BankingPage.matchLine(${lineId}, ${c.line_id}, ${accountId})" aria-label="Match to ${escapeHtml(c.payee || c.description || 'this posting')}, ${formatDate(c.date)}">Match</button></td>
             </tr>`).join('');
             const range = BankingPage.MATCH_RANGES.find(([v]) => v === days)[1];
@@ -2782,7 +2782,7 @@ const BankingPage = {
                 <td>${escapeHtml(String(num || ''))}</td>
                 <td>${formatDate(d.date)}</td>
                 <td class="amount">${formatCurrency(d.balance_due)}</td>
-                <td><input type="number" class="feed-pay-amount" data-doc="${d.id}" data-due="${(due / 100).toFixed(2)}" step="0.01" min="0" max="${(due / 100).toFixed(2)}" value="${put ? (put / 100).toFixed(2) : ''}" aria-label="Amount to apply to ${escapeHtml(word.toLowerCase())} ${escapeHtml(String(num || ''))}" oninput="BankingPage._feedPaySum()" style="width:110px;"></td>
+                <td><input type="number" class="feed-pay-amount" data-doc="${d.id}" data-due="${(due / 100).toFixed(2)}" step="0.01" min="0" max="${(due / 100).toFixed(2)}" value="${put ? (put / 100).toFixed(2) : ''}" aria-label="Amount to apply to ${escapeHtml((ctx.moneyIn ? invoiceDocName(d) : word).toLowerCase())} ${escapeHtml(String(num || ''))}" oninput="BankingPage._feedPaySum()" style="width:110px;"></td>
             </tr>`;
         }).join('');
         box.innerHTML = `<div class="table-container"><table><thead><tr><th scope="col">${escapeHtml(word)}</th><th scope="col">Date</th><th scope="col" class="amount">Still due</th><th scope="col">Apply</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -3788,7 +3788,7 @@ const BankingPage = {
         const fromOpts = accounts.map(a => opt(a, a.id === fromId)).join('');
         const firstCard = accounts.find(a => a.bank_kind === 'credit_card' && a.id !== fromId);
         const toOpts = accounts.map(a => opt(a, firstCard ? a.id === firstCard.id : a.id !== fromId)).join('');
-        openModal('Transfer', `
+        openModal('New Transfer', `
             <form onsubmit="BankingPage.saveTransfer(event)">
                 <div class="form-grid">
                     <div class="form-group"><label>Date *</label><input name="date" type="date" required value="${todayISO()}"></div>
@@ -3859,7 +3859,7 @@ const BankingPage = {
                 <td class="amount">${formatCurrency(t.amount)}</td><td>${escapeHtml(t.memo || '')}</td>${rows.some(x => x.class_name) ? `<td>${escapeHtml(t.class_name || '')}</td>` : ''}
                 <td>${t.status === 'void' ? '' : `<button data-destructive class="btn btn-sm btn-secondary" onclick="BankingPage.voidTransfer(${t.id})">Void</button>`}</td>
             </tr>`).join('')}</tbody></table></div>` : '<p>No transfers yet.</p>';
-        openModal('Transfers', body);
+        openModal('Transfer History', body);
     },
 
     async voidTransfer(id) {

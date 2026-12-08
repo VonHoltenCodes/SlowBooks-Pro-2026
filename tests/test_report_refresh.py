@@ -34,7 +34,9 @@ def test_every_report_dialog_has_refresh():
 
 def test_the_api_client_says_a_write_went_through():
     api = _js("api.js")
-    assert "if (method !== 'GET') API.changed(path);" in api
+    assert (
+        "if (API.changesBooks(method, path, body, readOnly)) API.changed(path);" in api
+    )
     assert "/^\\/(preferences|auth)(\\/|$)/" in api
     assert "new BroadcastChannel('slowbooks-books')" in api
     reports = _js("reports.js")
@@ -42,6 +44,18 @@ def test_the_api_client_says_a_write_went_through():
     assert (
         "if (!ReportsPage.autoRefresh || !ReportsPage._liveShown()) return;" in reports
     )
+
+
+def test_the_ai_analyses_are_not_announced_as_changes():
+    # AI Insights and the curated analyses read the books and store
+    # nothing, so neither reruns a report open here or in another window.
+    src = _js("analytics.js")
+    assert (
+        "API.post(`/analytics/ai-insights?${qs.toString()}`, {}, { readOnly: true })"
+        in src
+    )
+    assert "const result = await API.post(url, {}, { readOnly: true });" in src
+    assert "API.post(url, {});" not in src
 
 
 def test_on_by_default_and_read_once_at_start():

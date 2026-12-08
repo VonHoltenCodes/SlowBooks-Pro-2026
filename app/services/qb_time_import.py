@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 from app.models.jobs import Job
 from app.models.payroll import Employee
 from app.models.time_entries import TimeEntry, TimeEntryStatus
+from app.services.terminology import terms_from_db
 
 SOURCE = "qb_time_report"
 # The columns both reports share. Time by Name by Job detail carries the
@@ -428,19 +429,25 @@ def import_time_report(
         )
         result["people_left_out"] = list(left_out)
         result["entries_left_out"] = n
+    # SlowBooks Pro's own list and records in the company's words; the
+    # report's "customer or job" labels and QuickBooks' menus stay as
+    # QuickBooks writes them.
+    t = terms_from_db(db)
     if unlinked:
         result["warnings"].append(
-            f"{len(unlinked)} customer or job label(s) in the report are not a job "
-            "on the Jobs list, so their entries keep the label without a link: "
+            f"{len(unlinked)} customer or job label(s) in the report are not a "
+            f"{t('job')} on the {t('Jobs')} list, so their entries keep the label "
+            "without a link: "
             + "; ".join(f"'{label}' ({n})" for label, n in unlinked.items())
             + ". Import the lists IIF first (File > Utilities > Export > Lists to "
-            "IIF Files) for the customer:jobs, or add the jobs and import again."
+            f"IIF Files) for the customer:jobs, or add the {t('jobs')} and import "
+            "again."
         )
     if result["time_entries"]:
         result["warnings"].append(
             "Imported time is approved and marked as QuickBooks', so a pay run "
             "never picks it up. HR > Time Entries lists it; post an entry to its "
-            "job from there if the labor belongs on the job."
+            f"{t('job')} from there if the labor belongs on the {t('job')}."
         )
     db.commit()
     return result
