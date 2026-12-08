@@ -20,6 +20,42 @@ from typing import Any
 
 REDACTED = "***"
 
+# Tables whose rows are HR's and payroll's, an administrator's to read: the
+# routes that serve them are refused to every other role, or blank the
+# private fields (app.main's role gate, the employees router). A snapshot of
+# one in the audit log holds those same fields, so the log's readers leave
+# these rows out for anyone but an administrator: GET /api/audit, its table
+# list and the Accountant's Package's audit CSV.
+HR_TABLES = frozenset(
+    {
+        "employees",
+        "employee_bank_accounts",
+        "portal_accesses",
+        "pay_runs",
+        "pay_stubs",
+        "pay_stub_benefits",
+        "benefit_codes",
+        "benefit_rates",
+        "employee_groups",
+        "employee_group_benefits",
+        "employee_benefits",
+        "benefit_ytd",
+        "garnishment_orders",
+        "onboarding_tasks",
+        "document_audits",
+        "payroll_opening_balances",
+        "payroll_opening_quarters",
+        "payroll_opening_state_balances",
+        "payroll_opening_benefits",
+    }
+)
+
+
+def without_hr_rows(query, table_column):
+    """The audit query with the HR and payroll tables' rows left out."""
+    return query.filter(table_column.notin_(sorted(HR_TABLES)))
+
+
 # Columns, on any table, whose value is a secret or a digest of one.
 REDACT_COLUMNS = frozenset(
     {

@@ -3511,6 +3511,7 @@ def adjusting_entries_pdf_route(
 
 @router.get("/closing-date-exceptions")
 def closing_date_exceptions_route(
+    request: Request,
     start_date: date = Query(default=None),
     end_date: date = Query(default=None),
     tz_offset: int = Query(default=0, ge=-900, le=900),
@@ -3526,7 +3527,11 @@ def closing_date_exceptions_route(
     from app.services.closing_date_exceptions import closing_date_exceptions
 
     start_date, end_date = _range_or_year(db, start_date, end_date)
-    return closing_date_exceptions(db, start_date, end_date, tz_offset)
+    from app.routes._roles import is_admin
+
+    return closing_date_exceptions(
+        db, start_date, end_date, tz_offset, hr_rows=is_admin(request)
+    )
 
 
 @router.get("/closing-date-exceptions/csv")
@@ -3539,7 +3544,7 @@ def closing_date_exceptions_csv_route(
 ):
     from app.services.closing_date_exceptions import exceptions_csv
 
-    data = closing_date_exceptions_route(start_date, end_date, tz_offset, db)
+    data = closing_date_exceptions_route(request, start_date, end_date, tz_offset, db)
     return _csv_download(
         exceptions_csv(data, _company_name(db)),
         f"closing-date-exceptions_{data['start_date']}_{data['end_date']}.csv",
@@ -3549,6 +3554,7 @@ def closing_date_exceptions_csv_route(
 
 @router.get("/closing-date-exceptions/pdf")
 def closing_date_exceptions_pdf_route(
+    request: Request,
     start_date: date = Query(default=None),
     end_date: date = Query(default=None),
     tz_offset: int = Query(default=0, ge=-900, le=900),
@@ -3556,7 +3562,7 @@ def closing_date_exceptions_pdf_route(
 ):
     from app.services.closing_date_exceptions import exceptions_section
 
-    data = closing_date_exceptions_route(start_date, end_date, tz_offset, db)
+    data = closing_date_exceptions_route(request, start_date, end_date, tz_offset, db)
     return _pdf_response(
         [exceptions_section(data)],
         db,
