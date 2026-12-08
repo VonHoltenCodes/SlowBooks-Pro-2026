@@ -13,6 +13,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.test_browser_keyboard import DRAWN  # noqa: E402
 from tests.test_browser_report_views import _hash, _open_at  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     _theme,
@@ -116,7 +117,14 @@ def test_the_screens_opened_are_listed_newest_first_linked_and_marked(
             link,
         )
         assert hit, "the Recent link is under the overlay"
+        # the click changes the address; its hashchange starts the move
+        # (App._navSeq counts them) that draws the register and lists it
+        # (App.screenShown), after the register's data is in. The address
+        # alone does not say the list has moved: wait for the move itself.
+        moves = page.evaluate("() => App._navSeq")
         page.click(link)
+        page.wait_for_function("(n) => App._navSeq > n", arg=moves)
+        page.evaluate(DRAWN)
         settle(page, handled)
         assert _hash(page) == f"#/banking/{checking}"
         assert not page.evaluate(MODAL_SHOWN)
