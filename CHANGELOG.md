@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+### v2.32.3 — A document with an empty tax rate opens, a job's page keeps up with its tabs, a phone-width window fits, and every AI assistant tool states its types
+
 **A document with an empty tax rate opens (#1366).** An invoice, estimate, credit memo, bill, vendor credit, purchase order or recurring invoice whose tax rate, total or balance was stored empty (books written to by something other than SlowBooks Pro, or an old import) could not be listed or opened: the list answered with an error. An empty rate, total or balance now reads as 0, the document opens and lists, and a copy made from it is stored at 0. On the Credit Memo form such an invoice is listed under For Invoice again, and picking it sets the tax rate to 0; a credit memo made through the API for it, with no tax rate given, takes the company's default rate.
 
 **A job's page shows what was just done on another tab.** After a change order was approved or a pay app was billed on a job's page, its Overview tab kept the revenue, cost and contract sum from before until the page was opened again. A tab opened from another now reads the job's figures again.
