@@ -177,11 +177,19 @@ def test_each_page_names_the_type_through_sourceword():
         name: (ROOT / "app/static/js" / name).read_text(encoding="utf-8")
         for name in ("banking.js", "reports.js", "journal.js")
     }
-    assert "sourceWord(e.source_type, e.source_kind)" in js["banking.js"]  # register
-    assert "sourceWord(c.source_type, c.source_kind)" in js["banking.js"]  # match
+    # each with the row's own document name (doc_label) after the kind
+    assert (
+        "sourceWord(e.source_type, e.source_kind, e.doc_label)" in js["banking.js"]
+    )  # register
+    assert (
+        "sourceWord(c.source_type, c.source_kind, c.doc_label)" in js["banking.js"]
+    )  # match
     # the drill-down, the General Ledger and Possible Duplicates
-    assert js["reports.js"].count("e.source_kind)") == 4
-    assert "sourceWord(entry.source_type, entry.source_kind)" in js["journal.js"]
+    assert js["reports.js"].count("e.source_kind, e.doc_label)") == 4
+    assert (
+        "sourceWord(entry.source_type, entry.source_kind, entry.doc_label)"
+        in js["journal.js"]
+    )
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

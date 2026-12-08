@@ -83,7 +83,11 @@ def csv_export_classes(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/export/jobs")
 def csv_export_jobs(request: Request, db: Session = Depends(get_db)):
-    return _csv_response(csv_export.export_jobs(db), "jobs.csv", request)
+    from app.services.terminology import terms_from_db
+
+    # "grants.csv" on a nonprofit, as its Export Grants button reads
+    filename = f"{terms_from_db(db).slug('Jobs')}.csv"
+    return _csv_response(csv_export.export_jobs(db), filename, request)
 
 
 @router.get("/export/bills")

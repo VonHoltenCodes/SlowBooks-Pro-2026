@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from app.models.accounts import Account, AccountType
 from app.models.cost_codes import CostCode
 from app.services.account_tree import forms_cycle
-from app.services.terminology import said
+from app.services.terminology import said, terms_from_db
 from app.models.estimates import Estimate
 from app.models.job_costing import (
     DEFAULT_COST_TYPES,
@@ -48,7 +48,12 @@ from app.models.purchase_orders import POStatus, PurchaseOrder, PurchaseOrderLin
 from app.models.time_entries import TimeEntry, TimeEntryStatus
 from app.models.transactions import Transaction, TransactionLine
 from app.services.accounting import create_journal_entry, void_line_memo
-from app.services.jobs_service import job_attribution, not_wip_entry
+from app.services.jobs_service import (
+    doc_label_for,
+    invoice_doc_labels,
+    job_attribution,
+    not_wip_entry,
+)
 from app.services.safe_errors import DataProblem
 
 TWO = Decimal("0.01")
@@ -411,6 +416,9 @@ def post_job_cost(db: Session, jc: JobCost) -> Transaction:
     lines: list[dict] = []
     job = jc.job
     total = Decimal("0")
+    # the entry's own words in the company's vocabulary: a nonprofit's
+    # register reads "Grant cost", a business's "Job cost"
+    job_cost = terms_from_db(db).text("Job cost")
     for ln in jc.lines:
         amt = _q(ln.amount)
         if amt == 0:
@@ -418,7 +426,7 @@ def post_job_cost(db: Session, jc: JobCost) -> Transaction:
         total += amt
         job_id = ln.job_id or jc.job_id
         desc = (
-            ln.description or (ln.cost_code.label if ln.cost_code else "") or "Job cost"
+            ln.description or (ln.cost_code.label if ln.cost_code else "") or job_cost
         )
         lines.append(
             {
@@ -447,7 +455,7 @@ def post_job_cost(db: Session, jc: JobCost) -> Transaction:
     txn = create_journal_entry(
         db,
         jc.date,
-        f"Job cost {jc.number} - {label}",
+        f"{job_cost} {jc.number} - {label}",
         lines,
         source_type="job_cost",
         source_id=jc.id,
@@ -460,7 +468,13 @@ def post_job_cost(db: Session, jc: JobCost) -> Transaction:
 
 def void_job_cost(db: Session, jc: JobCost) -> None:
     if jc.status == "void":
-        raise DataProblem("Job cost entry is already void")
+        from app.services.terminology import AsWritten, terms_from_db
+
+        # worded here, in sentence case ("Grant cost entry" on a nonprofit),
+        # as its sibling refusals read; the boundary leaves it as it is
+        raise DataProblem(
+            AsWritten(f"{terms_from_db(db)('Job')} cost entry is already void")
+        )
     txn = jc.transaction
     if txn is not None:
         reverse = [
@@ -1649,6 +1663,7 @@ def job_cost_tree(
             w = rev_weights.setdefault(b.cost_code_id, {})
             w[t] = w.get(t, Decimal("0")) + Decimal(str(b.revenue_amount or 0))
     pay_invoices, typed_pairs = _pay_app_invoice_types(db, lines)
+    labels = invoice_doc_labels(db, (txn for _ln, txn, _acct in lines))
 
     def parts_for(txn, code_id, k, amt):
         if (
@@ -1673,7 +1688,11 @@ def job_cost_tree(
     # which of the billable lines are billed to the customer (#1206)
     from app.services.job_cost_billing import journal_line_states
 
-    billed_states = journal_line_states(db, [(ln, txn) for ln, txn, _ in lines])
+    from app.services.terminology import terms_from_db
+
+    billed_states = journal_line_states(
+        db, [(ln, txn) for ln, txn, _ in lines], terms_from_db(db)
+    )
     for ln, txn, acct in lines:
         code_id, line_ct = void_dims.get(ln.id, (ln.cost_code_id, ln.cost_type))
         k = key_for(code_id, line_ct)
@@ -1707,6 +1726,7 @@ def job_cost_tree(
                     "date": txn.date.isoformat(),
                     "source_type": txn.source_type,
                     "source_id": txn.source_id,
+                    "doc_label": doc_label_for(txn, labels),
                     "reference": txn.reference or "",
                     "description": ln.description or txn.description or "",
                     "account_name": acct.name,

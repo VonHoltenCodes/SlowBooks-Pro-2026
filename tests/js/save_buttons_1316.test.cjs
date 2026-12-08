@@ -374,7 +374,8 @@ test('each record form reads Save and its thing', () => {
         'customers.js': ["Save ${T('Customer')}"],
         'vendors.js': ['Save Vendor'],
         'items.js': ['Save Item', 'Save Adjustment'],
-        'invoices.js': ["Save ${T('Invoice')}"],
+        // a nonprofit's follows its pledge box; everyone else's is T('Invoice')
+        'invoices.js': ["Save ${InvoicesPage.saveNoun(pledgeOn)}"],
         'bills.js': ['Save Bill'],
         'payments.js': ['Save Payment'],
         'cc_charges.js': ['Save Charge'],
@@ -433,7 +434,7 @@ test('Save & New is on the seven forms entered in runs, after the main button, f
         'customers.js': "${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(T('customer'))}",
         'vendors.js': "${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('vendor')}",
         'items.js': "${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('item')}",
-        'invoices.js': "${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(T('invoice'))}",
+        'invoices.js': "${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(InvoicesPage.noun(pledgeOn))}",
         'bills.js': "${bill || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('bill')}",
     };
     for (const [file, call] of Object.entries(helper)) {

@@ -274,6 +274,9 @@ def test_it_fits_a_narrow_window_and_meets_aa_in_both_themes(browser, company, b
         page.wait_for_function("() => !(%s)()" % MODAL_SHOWN)
         settle(page, handled)
         page.set_viewport_size({"width": 320, "height": 640})
+        # a phone's width starts with the sidebar hidden: open it, as its
+        # Hide sidebar button does (not kept, so no other test sees it)
+        page.evaluate("() => App.setSidebarHidden(false, false)")
         page.click(TOGGLE)
         fit = page.evaluate(
             """() => { const s = document.getElementById('sidebar').getBoundingClientRect();

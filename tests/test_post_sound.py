@@ -61,10 +61,10 @@ def test_the_chime_rings_only_where_a_transaction_posts():
 
 
 _POSTINGS = {
-    "invoices.js": "toastPosted(Terms.text(id ? 'Invoice updated' : 'Invoice created'))",
+    "invoices.js": "toastPosted(InvoicesPage.savedToast(!!id, form))",
     "bills.js": "toastPosted('Bill saved')",
     "payments.js": "toastPosted('Payment recorded')",
-    "sales_receipts.js": "toastPosted(`${T('Sales Receipt')} #",
+    "sales_receipts.js": "toastPosted(`${SalesReceiptsPage.docName()} #",
     "deposits.js": "toastPosted(`Deposited ${formatCurrency(total)}`)",
     "expenses.js": "toastPosted('Expense recorded')",
     "journal.js": "'Adjusting entry created' : 'Journal entry created')",
@@ -77,7 +77,7 @@ _SILENT = {
     "payments.js": "toast('Payment voided')",
     "deposits.js": "toast('Deposit voided; its payments are back on the list')",
     "journal.js": "toast('Journal entry voided')",
-    "invoices.js": "toast(`Duplicated as ${T('Invoice')}",
+    "invoices.js": "toast(`Duplicated as ${InvoicesPage.viewNoun(inv)}",
     "expenses.js": "toast('Attachment deleted')",
 }
 

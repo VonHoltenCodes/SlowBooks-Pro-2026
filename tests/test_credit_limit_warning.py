@@ -47,7 +47,7 @@ def test_saving_and_converting_ask_before_they_post():
     inv = (JS / "invoices.js").read_text(encoding="utf-8")
     save = inv[inv.index("    async save(e, id) {") :]
     save = save[: save.index("\n    },")]
-    check = save.index("await InvoicesPage.creditLimitOk(customer, owed, id)")
+    check = save.index("await InvoicesPage.creditLimitOk(customer, owed, id,")
     # sent through SalesLines.sendAllowingZero (a $0.00 invoice asks too)
     assert check < save.index("API.post('/invoices', body)")
     assert check < save.index("API.put(`/invoices/${id}`, body)")

@@ -50,20 +50,34 @@ function formatDate(dateStr) {
     return _SHORT_DATE.format(d);  // what toLocaleDateString gave, made once
 }
 
+// One invoice-kind document named on the screen (a toast, a label): a
+// nonprofit's by its printed face (Pledge, Invoice, Donation Receipt), since
+// a nonprofit invoices program fees too; any other company's by its word for
+// an invoice, as before.
+function invoiceDocName(inv) {
+    if (!Terms.isNonprofit()) return T('Invoice');
+    if (inv && inv.is_sales_receipt) return 'Donation Receipt'; // literal face
+    return inv && inv.is_pledge ? 'Pledge' : 'Invoice'; // literal face
+}
+
 // A posting's kind in the app's words rather than its source_type key: a
 // drill-down line says "Bill payment #3", "Card charge #2223", "Journal
 // entry #2224" (NEW-40). A void, an edit or an applied payment says so
 // after the document's word; a key nobody listed is spelled out. `kind` is
 // an import's own word for the row (source_kind): QuickBooks Desktop's
-// "Check" reads "Check (imported)" (#663).
-function sourceWord(type, kind) {
+// "Check" reads "Check (imported)" (#663). `doc` is an invoice row's own
+// document name (the server's doc_label): on a nonprofit a program-fee
+// invoice reads "Invoice" and its void "Invoice void", where the company's
+// word would say Pledge.
+function sourceWord(type, kind, doc) {
     const words = {
         invoice: () => T('Invoice'), bill: 'Bill', payment: 'Payment', bill_payment: 'Bill payment',
         vendor_credit: 'Vendor credit', credit_memo: 'Credit memo', sales_receipt: 'Sales receipt',
         journal: 'Journal entry', manual_journal: 'Journal entry', manual: 'Journal entry',
         expense: 'Expense', deposit: 'Deposit', cc_charge: 'Card charge', transfer: 'Transfer',
         bank_entry: 'Bank entry', opening_balance: 'Opening balance', item_opening: 'Opening inventory', check: 'Check',
-        job_cost: () => `${T('Job')} cost`, payroll: 'Pay run', pto: 'Time off accrual',
+        job_cost: () => `${T('Job')} cost`, job_cost_reversal: () => `${T('Job')} cost reversal`,
+        job_deposit: () => `${T('Job')} deposit`, payroll: 'Pay run', pto: 'Time off accrual',
         in_kind_gift: 'In-kind gift', restriction_release: 'Release from restriction',
         functional_allocation: 'Functional allocation', late_fee: 'Late fee',
         adjustment: 'Inventory adjustment', inventory_adjustment: 'Inventory adjustment', sales_tax_payment: 'Sales tax payment',
@@ -73,12 +87,18 @@ function sourceWord(type, kind) {
         qbo_export_import: 'QuickBooks Online export', xero_import: 'Xero import', myob_import: 'MYOB import',
         sage_import: 'Sage 50 import', wave_import: 'Wave import', zoho_import: 'Zoho Books import',
         gnucash_import: 'GnuCash import', qb_ledger_import: 'QuickBooks Desktop import',
+        // read as they always have (each key spelled out), listed so every
+        // kind the server posts has its word here
+        wip_adjustment: 'Wip adjustment', wip_reversal: 'Wip reversal', accountants_copy: 'Accountants copy',
+        qbo_carry_bill: 'Qbo carry bill', qbo_carry_vendor_credit: 'Qbo carry vendor credit',
+        qbo_carry_bill_payment: 'Qbo carry bill payment',
     };
     if (kind) return `${kind} (imported)`;
     const t = String(type || 'journal');
     for (const [end, word] of [['_void', 'void'], ['_edit', 'edit'], ['_apply', 'applied']]) {
-        if (t.endsWith(end) && t.length > end.length) return `${sourceWord(t.slice(0, -end.length))} ${word}`;
+        if (t.endsWith(end) && t.length > end.length) return `${sourceWord(t.slice(0, -end.length), null, doc)} ${word}`;
     }
+    if (t === 'invoice' && doc && Terms.isNonprofit()) return doc;
     const w = words[t];
     if (w) return typeof w === 'function' ? w() : w;
     const plain = t.replace(/_/g, ' ');
@@ -2090,15 +2110,20 @@ const ZeroTotal = {
     noun(kind) {
         return String(typeof T === 'function' ? T(kind) : kind).toLowerCase();
     },
-    question(kind) { return `This ${ZeroTotal.noun(kind)} adds up to $0.00. Save it anyway?`; },
+    // `asSaid`: the kind is already the document's word (a nonprofit's
+    // invoice form names it by its pledge box), so it is not reworded
+    question(kind, asSaid = false) {
+        const noun = asSaid ? String(kind).toLowerCase() : ZeroTotal.noun(kind);
+        return `This ${noun} adds up to $0.00. Save it anyway?`;
+    },
     isZero(total) { return Math.round((Number(total) || 0) * 100) === 0; },
     // Before a save: null for No, else the flags to send with it: {} when
     // there is something to save, {allow_zero_total: true} when the person
     // said yes, which the invoice's and credit memo's server check takes as
     // its answer, so it is asked once.
-    ask(kind, total) {
+    ask(kind, total, asSaid = false) {
         if (!ZeroTotal.isZero(total)) return {};
-        return confirm(ZeroTotal.question(kind)) ? { allow_zero_total: true } : null;
+        return confirm(ZeroTotal.question(kind, asSaid)) ? { allow_zero_total: true } : null;
     },
 };
 window.ZeroTotal = ZeroTotal;
@@ -2543,7 +2568,7 @@ async function jobFormGroupHtml(selectedId, customerSelectId) {
     ).join('');
     const bind = customerSelectId ? `data-customer-select="${customerSelectId}"` : '';
     return `<div class="form-group"><label>${T('Job')}</label>
-        <select name="job_id" ${bind}><option value="">— No job —</option>${opts}</select></div>`;
+        <select name="job_id" ${bind}><option value="">${Terms.text('— No job —')}</option>${opts}</select></div>`;
 }
 
 const JobPicker = {

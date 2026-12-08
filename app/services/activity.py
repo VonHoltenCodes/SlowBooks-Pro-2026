@@ -74,6 +74,9 @@ class DocType:
     # this kind's own words for a field of its form, before the common ones
     # (a register entry's Check / ref # is the entry's reference)
     field_words: tuple[tuple[str, str], ...] = ()
+    # and a nonprofit's words for a field, over those: a grant's billing
+    # schedule holds its grant agreement, so its PO number is the award's
+    nonprofit_field_words: tuple[tuple[str, str], ...] = ()
     # and for a field of its lines (a split line's own Memo). A kind with
     # these is an entry whose form has one Payee and one Memo, kept in the
     # ledger's own shapes: it is read as its form holds it (`_entry_form`)
@@ -189,6 +192,11 @@ DOC_TYPES: dict[str, DocType] = {
         number_fields=("po_number",),
         line_ids=True,
         field_words=(("total_amount", "PO value"), ("po_date", "PO date")),
+        nonprofit_field_words=(
+            ("po_number", "Award number"),
+            ("total_amount", "Award amount"),
+            ("po_date", "Award date"),
+        ),
         line_word="Milestone",
         # the customer's PO, attached to the schedule
         attachment_types=("billing_schedule",),
@@ -1013,15 +1021,15 @@ def _action_sentence(
         text = f"Approved by {who}" + (f" on {on}" if on else "")
         if "invoice_id" in changed and new.get("invoice_id"):
             num = words.data(words.value("invoice_id", new["invoice_id"]))
-            text += f"; {words.t('Invoice').lower()} {num} made"
+            made = _invoice_word_for(words, new["invoice_id"])
+            text += f"; {made} {num} made"
         return text
     if after == "converted" and new.get("converted_invoice_id"):
         num = words.data(
             words.name_of("invoices", new["converted_invoice_id"], ("invoice_number",))
         )
-        return f"Converted to {words.t('Invoice').lower()} {num} by {who}".replace(
-            "  ", " "
-        )
+        made = _invoice_word_for(words, new["converted_invoice_id"])
+        return f"Converted to {made} {num} by {who}".replace("  ", " ")
     if after == "promoted" and new.get("promoted_to_id"):
         num = words.data(
             words.name_of("change_orders", new["promoted_to_id"], ("number",))
@@ -1201,12 +1209,17 @@ def _job_cost_details(words: _Words, group: list[AuditLog], kinds: dict) -> list
                 gone.remove(d)
                 came.remove(i)
                 break
+    # the company's words for the lead (a nonprofit's grant cost); what
+    # follows names the document as written
     out = [
-        f"Job cost no longer billed: {_job_cost_words(words, r.old_values or {})}"
+        f"{words.text('Job cost no longer billed')}: "
+        f"{_job_cost_words(words, r.old_values or {})}"
         for r in gone
     ]
     out += [
-        f"Job cost billed: {_job_cost_words(words, r.new_values or {})}" for r in came
+        f"{words.text('Job cost billed')}: "
+        f"{_job_cost_words(words, r.new_values or {})}"
+        for r in came
     ]
     return out
 
@@ -1250,7 +1263,6 @@ def _related_sentence(
             return None
         before = money_text((row.old_values or {}).get("amount"))
         return f"An amount applied changed from {before} to {amount}"
-    invoice_word = words.t("Invoice")
     if kind == "payment_applied":
         pay = _row(words.db, "payments", values.get("payment_id"))
         frm = (
@@ -1281,20 +1293,22 @@ def _related_sentence(
         num = (
             f" {words.data(inv['invoice_number'])}" if inv.get("invoice_number") else ""
         )
+        doc = _invoice_word(words, inv)
         return (
-            f"{amount} applied to {invoice_word.lower()}{num}"
+            f"{amount} applied to {doc}{num}"
             if adding
-            else f"{amount} unapplied from {invoice_word.lower()}{num}"
+            else f"{amount} unapplied from {doc}{num}"
         )
     if kind == "payment_used":
         inv = _row(words.db, "invoices", values.get("invoice_id"))
         num = (
             f" {words.data(inv['invoice_number'])}" if inv.get("invoice_number") else ""
         )
+        doc = _invoice_word(words, inv)
         return (
-            f"{amount} applied to {invoice_word.lower()}{num}"
+            f"{amount} applied to {doc}{num}"
             if adding
-            else f"{amount} unapplied from {invoice_word.lower()}{num}"
+            else f"{amount} unapplied from {doc}{num}"
         )
     if kind == "bill_paid":
         bp = _row(words.db, "bill_payments", values.get("bill_payment_id"))
@@ -1333,6 +1347,28 @@ def _related_sentence(
             else f"{amount} unapplied from bill{num}"
         )
     return None
+
+
+def _invoice_word(words: _Words, inv: dict) -> str:
+    """One invoice named inside a sentence, lower case. A nonprofit's is its
+    own document's name (a program-fee invoice is an invoice, a flagged
+    pledge a pledge), marked so the vocabulary swap leaves it as it is; any
+    other company's is its word for an invoice, as before."""
+    if inv and words.terms.is_nonprofit:
+        from types import SimpleNamespace
+
+        from app.services.donor_documents import document_label
+
+        return words.data(document_label(SimpleNamespace(**inv), words.terms).lower())
+    return words.t("Invoice").lower()
+
+
+def _invoice_word_for(words: _Words, invoice_id) -> str:
+    """_invoice_word for an invoice known only by its id: the row is read
+    on a nonprofit alone, the one company whose word depends on it."""
+    if not words.terms.is_nonprofit:
+        return _invoice_word(words, {})
+    return _invoice_word(words, _row(words.db, "invoices", invoice_id))
 
 
 def _row(db: Session, table: str, row_id) -> dict:
@@ -2322,6 +2358,20 @@ def _audit_events(
         words, dt, doc_id, groups
     )
     record = _row(words.db, dt.table, doc_id)
+    if (
+        dt.table == "invoices"
+        and record
+        and words.terms.is_nonprofit
+        and not record.get("is_sales_receipt")
+    ):
+        # a nonprofit's invoice row by its own document (a program-fee
+        # invoice is an Invoice, a pledge a Pledge), kept from the swap; a
+        # sales receipt keeps the company's word for it (a Donation)
+        from types import SimpleNamespace
+
+        from app.services.donor_documents import document_label
+
+        noun = words.data(document_label(SimpleNamespace(**record), words.terms))
     replaced_said: set = set()  # the copies this document's replacement named
     copies_said: set = set()  # the documents this one said it corrects
     for gi, group in enumerate(groups):
@@ -2826,6 +2876,8 @@ def document_activity(
     dt, _record = _check_record(db, type_, doc_id)
     words = _Words(db)
     words.kind_words = dict(dt.field_words)
+    if words.terms.is_nonprofit:
+        words.kind_words.update(dt.nonprofit_field_words)
     words.kind_line_words = dict(dt.line_words)
     words.line_word = dt.line_word
     own = _own_rows(db, dt.table, doc_id)

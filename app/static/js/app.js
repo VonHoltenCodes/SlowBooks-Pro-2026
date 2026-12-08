@@ -1485,7 +1485,7 @@ const App = {
         try { preview = await API.get('/accounts/unused-seeded'); } catch (err) { toast(err.message, 'error'); return; }
         const rows = preview.removable.map(a => `<li>${accountLabel(a, null, ' ')}</li>`).join('');
         const kept = preview.kept.map(a => `<li>${accountLabel(a, null, ' ')} <span style="color:var(--gray-500);">— ${escapeHtml(a.reason)}</span></li>`).join('');
-        const about = hint('Every new company starts with a seeded chart of accounts. When a real chart is imported the seeded accounts stay beside it. These seeded accounts have never been used and can go now; any with postings, sub-accounts, a register or a job in the settings stay.', 'Seeded accounts');
+        const about = hint(Terms.text('Every new company starts with a seeded chart of accounts. When a real chart is imported the seeded accounts stay beside it. These seeded accounts have never been used and can go now; any with postings, sub-accounts, a register or a job in the settings stay.'), 'Seeded accounts');
         openModal('Remove unused seeded accounts', `
             ${preview.removable.length ? `<p style="font-size:12px; margin-bottom:4px;"><strong>${preview.removable.length} to remove:</strong> ${about}</p><ul style="font-size:12px; columns:2; margin:0 0 8px 16px;">${rows}</ul>` : `<p style="font-size:12px;">Nothing to remove: every seeded account is in use or already gone. ${about}</p>`}
             ${preview.kept.length ? `<details style="font-size:11px; margin-bottom:8px;"><summary>${preview.kept.length} seeded account(s) stay</summary><ul style="margin:4px 0 0 16px;">${kept}</ul></details>` : ''}
@@ -2670,7 +2670,10 @@ const App = {
         // lines that add up to $0.00: asked first, as the invoice form asks
         // (ZeroTotal), and before anything is sent, a new customer included;
         // Yes saves it, No leaves the entry as typed and adds nothing
-        let zero = ZeroTotal.ask(T('Invoice'), App.qeRecalc().total);
+        // named as the document it makes: Quick Entry sends no is_pledge,
+        // so a nonprofit's entry is a program-fee Invoice, not a Pledge
+        // (asSaid: the name is the document's own, not reworded to Pledge)
+        let zero = ZeroTotal.ask(invoiceDocName(App.qeInvoiceData(form)), App.qeRecalc().total, true);
         if (!zero) return;
         if (form.customer_id.value === '__new__') {
             if (!(await App.qeSaveNewCustomer())) return;
@@ -2680,7 +2683,7 @@ const App = {
         const total = App.qeRecalc().total;
         const entry = App.qeInvoiceData(form);
         if (ZeroTotal.isZero(total) && !zero.allow_zero_total) {
-            zero = ZeroTotal.ask(T('Invoice'), total);
+            zero = ZeroTotal.ask(invoiceDocName(entry), total, true);
             if (!zero) return;
         }
         try {
@@ -2697,7 +2700,7 @@ const App = {
                 `<div style="padding:4px 0; font-size:11px; border-bottom:1px solid var(--gray-200);">
                     <strong>#${escapeHtml(inv.invoice_number)}</strong> created — ${escapeHtml(inv.customer_name || '')} — ${formatCurrency(inv.total)}${Number(inv.tax_amount) ? ` (${formatCurrency(inv.tax_amount)} tax)` : ''}
                 </div>`);
-            toast(`${T('Invoice')} #${inv.invoice_number} created`);
+            toast(`${invoiceDocName(inv)} #${inv.invoice_number} created`);
             // Reset form for next entry; the tax rate stays as typed
             form.po_number.value = '';
             App._qeClassId = App.qeLastClass();
@@ -3089,9 +3092,12 @@ const App = {
     // The section holding the page shown is open whenever the page changes,
     // the first page included; that opens it for the moment and keeps the
     // stored choice. Hide sidebar, in the top bar and on `[`, puts the
-    // whole menu away and the page takes the width; kept per computer. On
-    // a phone-width window (700px and under) the sidebar is as it was:
-    // the control is not shown there and the stored choice does not apply.
+    // whole menu away and the page takes the width; kept per computer, at
+    // any window width. On a phone-width window (700px and under) it starts
+    // hidden, since there it is half the screen: until someone chooses,
+    // the stored value is absent and the width decides; opening it there
+    // stores '0' (shown), hiding it anywhere '1', and showing it on a wider
+    // window clears the value, as before.
     SECTIONS_KEY: 'slowbooks-sidebar-folded',
     SIDEBAR_HIDDEN_KEY: 'slowbooks-sidebar-hidden',
     _sectionPage: null,
@@ -3172,20 +3178,22 @@ const App = {
         const btn = $('#sidebar-toggle');
         // the keyboard is not left in a menu that went away
         if (hide && sidebar && sidebar.contains(document.activeElement) && btn) btn.focus();
-        if (document.body) document.body.classList.toggle('sidebar-hidden', !!hide);
+        if (document.body) {
+            document.body.classList.toggle('sidebar-hidden', !!hide);
+            document.body.classList.toggle('sidebar-shown', !hide);
+        }
         if (btn) {
             btn.setAttribute('aria-pressed', hide ? 'true' : 'false');
             btn.title = `${hide ? 'Show the sidebar' : 'Hide the sidebar'} ([)`;
         }
         if (keep) {
             try {
-                App._pref(App.SIDEBAR_HIDDEN_KEY, hide ? '1' : null);
+                App._pref(App.SIDEBAR_HIDDEN_KEY, hide ? '1' : (App._phoneWidth() ? '0' : null));
             } catch (e) { /* this page load only */ }
         }
     },
 
     toggleSidebar() {
-        if (App._phoneWidth()) return;
         App.setSidebarHidden(!App.sidebarHidden());
     },
 
@@ -3195,9 +3203,20 @@ const App = {
             btn.dataset.wired = '1';
             btn.addEventListener('click', () => App.toggleSidebar());
         }
-        let hidden = false;
-        try { hidden = localStorage.getItem(App.SIDEBAR_HIDDEN_KEY) === '1'; } catch (e) { /* shown */ }
-        App.setSidebarHidden(hidden, false);
+        const stored = () => {
+            try { return localStorage.getItem(App.SIDEBAR_HIDDEN_KEY); } catch (e) { return null; }
+        };
+        const chosen = stored();
+        App.setSidebarHidden(chosen === '1' || (chosen !== '0' && App._phoneWidth()), false);
+        // with nothing chosen, a window that crosses 700px takes that
+        // width's way: hidden on a phone's, shown on a wider one
+        if (!App._sidebarWidthWatched && typeof window.matchMedia === 'function') {
+            App._sidebarWidthWatched = true;
+            const mq = window.matchMedia('(max-width: 700px)');
+            const follow = () => { if (stored() === null) App.setSidebarHidden(mq.matches, false); };
+            if (mq.addEventListener) mq.addEventListener('change', follow);
+            else if (mq.addListener) mq.addListener(follow);
+        }
     },
 
     init() {
@@ -3352,7 +3371,8 @@ const App = {
             // over a form being filled in; ⌘[ is the Mac's Back, so only
             // the bare key
             if (e.key === '[' && !e.altKey && !e.ctrlKey && !e.metaKey && !editing && !App.editingDialog()) {
-                if (!App._phoneWidth()) { App.toggleSidebar(); e.preventDefault(); }
+                App.toggleSidebar();
+                e.preventDefault();
             }
             // Escape: close modal (not the Escape that closes a date
             // field's calendar: utils.js escapeLeavesPicker, NEW-33)

@@ -118,6 +118,60 @@ def document_label(inv, t: Terms) -> str:
     )
 
 
+def invoice_po_label(inv, t: Terms) -> str:
+    """What the printed page calls the invoice's PO field. A nonprofit's
+    invoice that bills a billing schedule milestone carries the grant's
+    award number there (the schedule copies it in), so it prints "Award #",
+    as the schedule names it; every other invoice, a nonprofit's program
+    fee included, prints the customer's "PO #". A voided milestone invoice
+    no longer holds its milestone (the void frees it to bill again), so an
+    invoice whose job and PO field match its job's billing schedule prints
+    "Award #" too: the number on it is still the award's."""
+    if not t.is_nonprofit or not getattr(inv, "id", None):
+        return "PO #"
+    from sqlalchemy import inspect
+
+    from app.models.billing_schedules import BillingSchedule
+    from app.services.billing_schedules import milestone_of_invoice
+
+    state = inspect(inv, raiseerr=False)  # None for an invoice built by hand
+    db = state.session if state is not None else None
+    if db is None:
+        return "PO #"
+    if milestone_of_invoice(db, inv.id) is not None:
+        return "Award #"
+    po = (getattr(inv, "po_number", None) or "").strip()
+    job_id = getattr(inv, "job_id", None)
+    if po and job_id is not None:
+        schedule = (
+            db.query(BillingSchedule)
+            .filter(BillingSchedule.job_id == job_id, BillingSchedule.po_number == po)
+            .first()
+        )
+        if schedule is not None:
+            return "Award #"
+    return "PO #"
+
+
+def invoice_name(inv, t: Terms) -> str:
+    """One invoice-kind document named in a message (an error, a refusal):
+    a nonprofit's by its own document (document_label: a program-fee
+    invoice is an Invoice, a pledge a Pledge); any other company's
+    "Invoice", as its messages have always said. An error body is reworded
+    at the boundary (app/main.py), so a refusal fills it in with said(),
+    which keeps it as it is."""
+    return document_label(inv, t) if t.is_nonprofit else "Invoice"
+
+
+def an_invoice(t: Terms) -> str:
+    """The kind named with its article, in the company's word: "an
+    invoice", a nonprofit's "a pledge". For a sentence that names no one
+    document; filled in with said(), so the boundary's vocabulary swap
+    cannot leave "an pledge" behind it."""
+    word = t("invoice")
+    return ("an " if word[:1].lower() in "aeiou" else "a ") + word
+
+
 def invoice_pdf_context(inv, company: dict) -> dict:
     """Extra template context for invoice_pdf.html: the document kind and,
     on a nonprofit donation receipt, the IRS acknowledgment block; the
@@ -174,6 +228,7 @@ def invoice_pdf_context(inv, company: dict) -> dict:
     return {
         "doc_kind": kind,
         "irs": irs,
+        "po_label": invoice_po_label(inv, t),
         "bill_to_name": bill_to_name,
         "bill_to_for": bill_to_for,
         "bill_to_country": bill_to_country,
