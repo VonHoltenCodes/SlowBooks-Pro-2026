@@ -80,6 +80,12 @@ def _open(
         page.route("**/*", _served_by(client, handled, SERVED))
     page.goto(f"{ORIGIN}/{page_hash}")
     page.wait_for_function("window.App && document.readyState === 'complete'")
+    # the page opens its splash itself once it has read the release notes,
+    # so it is shut only after that: shut sooner, it opens again over the
+    # page and takes the next click
+    page.wait_for_function(
+        "() => { const b = document.getElementById('splash-whatsnew'); return !b || !b.hidden; }"
+    )
     page.evaluate(
         "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
     )
