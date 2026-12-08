@@ -79,8 +79,8 @@ const EmployeesPage = {
                         </select></div>
                     <div class="form-group"><label>Pay Rate</label>
                         <input name="pay_rate" type="number" step="0.01" min="0" value="${emp.pay_rate}"></div>
-                    <div class="form-group"><label>Job cost rate ($/hr)</label>
-                        <input name="cost_rate" type="number" step="0.01" value="${emp.cost_rate ?? ''}" placeholder="blank = pay rate (salary ÷ 2080)" title="Loaded hourly cost used when time posts to a job"></div>
+                    <div class="form-group"><label>${Terms.text('Job cost rate ($/hr)')}</label>
+                        <input name="cost_rate" type="number" step="0.01" value="${emp.cost_rate ?? ''}" placeholder="blank = pay rate (salary ÷ 2080)" title="${Terms.text('Loaded hourly cost used when time posts to a job')}"></div>
                     <div class="form-group"><label>Burden %</label>
                         <input name="burden_pct" type="number" step="0.01" value="${emp.burden_pct ?? ''}" placeholder="blank = Labor cost type's" title="Overrides the labor cost type's burden % for this employee"></div>
                     <div class="form-group"><label>Benefit group</label>
@@ -227,7 +227,7 @@ const EmployeesPage = {
                     <dt>SSN Last 4</dt><dd>${escapeHtml(emp.ssn_last_four || '—')}</dd>
                     <dt>Pay Type</dt><dd>${emp.pay_type}</dd>
                     <dt>Pay Rate</dt><dd>${formatCurrency(emp.pay_rate)}${emp.pay_type==='hourly'?'/hr':'/yr'}</dd>
-                    <dt>Job cost rate</dt><dd>${emp.cost_rate ? formatCurrency(emp.cost_rate) + '/hr' : 'pay rate'}${emp.burden_pct ? ` + ${emp.burden_pct}% burden` : ''}</dd>
+                    <dt>${Terms.text('Job cost rate')}</dt><dd>${emp.cost_rate ? formatCurrency(emp.cost_rate) + '/hr' : 'pay rate'}${emp.burden_pct ? ` + ${emp.burden_pct}% burden` : ''}</dd>
                     <dt>Pay Frequency</dt><dd>${emp.pay_frequency || '—'}</dd>
                     <dt>Filing Status</dt><dd>${emp.filing_status}</dd>
                     <dt>Hire Date</dt><dd>${formatDate(emp.hire_date)}</dd>

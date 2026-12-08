@@ -45,7 +45,7 @@ from app.services.estimating import (
     markup_parts,
 )
 from app.services.sub_customers import invoice_addresses
-from app.services.terminology import AsWritten, terms_from_db
+from app.services.terminology import AsWritten, said, terms_from_db
 from app.services.tax_exemption import (
     note_certificate,
     refresh_certificate_copy,
@@ -125,10 +125,15 @@ def _void_blocker(db: Session, estimate: Estimate) -> Optional[str]:
         or estimate.converted_invoice_id is not None
     ):
         inv = estimate.converted_invoice
-        became = f"{t('Invoice')} {inv.invoice_number}" if inv else f"an {t('invoice')}"
+        # the invoice by its own document: a nonprofit's converted
+        # estimate is a program-fee Invoice, not a Pledge
+        from app.services.donor_documents import an_invoice, invoice_name
+
+        doc = invoice_name(inv, t) if inv else None
+        became = f"{doc} {inv.invoice_number}" if inv else an_invoice(t)
         return (
             f"Estimate {number} became {became}, so it can't be voided; void "
-            f"the {t('invoice')} if the sale was made in error."
+            f"the {doc.lower() if doc else t('invoice')} if the sale was made in error."
         )
     job = db.query(Job).filter(Job.contract_estimate_id == estimate.id).first()
     if job is None:
@@ -372,7 +377,10 @@ def _accept_estimate(db: Session, estimate: Estimate, job_id: Optional[int]):
     if job_id is None:
         raise HTTPException(
             status_code=409,
-            detail={"code": "no_job", "message": "Accepting needs a job to budget."},
+            detail={
+                "code": "no_job",
+                "message": terms_from_db(db).text("Accepting needs a job to budget."),
+            },
         )
     job = db.get(Job, job_id)
     if not job:
@@ -396,7 +404,9 @@ def _accept_estimate(db: Session, estimate: Estimate, job_id: Optional[int]):
             status_code=409,
             detail={
                 "code": "budget_locked",
-                "message": "This job's budget is already locked to another estimate.",
+                "message": terms_from_db(db).text(
+                    "This job's budget is already locked to another estimate."
+                ),
             },
         )
 
@@ -1104,7 +1114,14 @@ def convert_to_invoice(
     check_closing_date(
         db,
         today,
-        document=f"The invoice from estimate {estimate.estimate_number}",
+        # the conversion makes an invoice (a nonprofit's program-fee
+        # Invoice, never a pledge): filled in as data, so the error body's
+        # vocabulary swap leaves it
+        document=said(
+            "The {} from estimate {}",
+            "invoice",
+            estimate.estimate_number,
+        ),
     )
 
     # A new invoice gets the customer's CURRENT tax treatment, computed —

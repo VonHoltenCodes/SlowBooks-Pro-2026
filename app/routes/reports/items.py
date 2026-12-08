@@ -67,7 +67,9 @@ from app.routes.reports._router import router
 from app.schemas.common import BIGINT_MAX, BIGINT_MIN
 from app.services.accounting import _q
 from app.services.contact_balances import home_amount
+from app.services.donor_documents import document_label
 from app.services.fiscal_year import fiscal_year_start
+from app.services.terminology import terms_from_db
 
 # The document a line's link opens, by its source type (matches
 # bank_register._LINKS; the SPA builds the address from {type, id}).
@@ -587,6 +589,10 @@ def _sales_lines(
     if customer_id is not None:
         invoices = invoices.filter(Invoice.customer_id == customer_id)
 
+    # each row names its document as it prints (document_label): a
+    # nonprofit's Pledge, Invoice or Donation Receipt; a business's
+    # Invoice or Sales Receipt, as before
+    words = terms_from_db(db)
     lines = []
     for inv in invoices.all():
         for line in inv.lines:
@@ -602,7 +608,7 @@ def _sales_lines(
             lines.append(
                 {
                     "date": inv.date.isoformat(),
-                    "doc_type": "Sales Receipt" if inv.is_sales_receipt else "Invoice",
+                    "doc_type": document_label(inv, words),
                     "number": inv.invoice_number,
                     "party": inv.customer.name if inv.customer else None,
                     "description": line.description,
@@ -658,6 +664,7 @@ def _sales_lines(
 def _cash_sales_lines(
     db, start_date, end_date, item_key, customer_id, class_id, job_id, to_income
 ) -> dict:
+    words = terms_from_db(db)  # each row's document as it prints
     lines = []
     for inv, line, amount, share in _cash_sales(
         db, start_date, end_date, customer_id, to_income
@@ -675,7 +682,7 @@ def _cash_sales_lines(
         lines.append(
             {
                 "date": inv.date.isoformat(),
-                "doc_type": "Sales Receipt" if inv.is_sales_receipt else "Invoice",
+                "doc_type": document_label(inv, words),
                 "number": inv.invoice_number,
                 "party": inv.customer.name if inv.customer else None,
                 "description": line.description,

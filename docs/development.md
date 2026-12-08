@@ -12,7 +12,7 @@ internal hardening notes see
 
 | Component | Technology |
 |-----------|-----------|
-| Backend | Python 3.13 + FastAPI (98 routers, 888 API operations on 727 paths in 2.32.1) |
+| Backend | Python 3.13 + FastAPI (98 routers, 888 API operations on 727 paths in 2.32.2) |
 | Database | SQLite company files (desktop, Server Edition) or PostgreSQL 17 + SQLAlchemy 2.0 |
 | Migrations | Alembic; every table and column change needs one (see below) |
 | Frontend | Vanilla HTML/CSS/JS (no framework) + self-hosted Chart.js 4.4.6 for analytics |

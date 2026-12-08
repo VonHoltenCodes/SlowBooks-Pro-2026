@@ -869,8 +869,8 @@ const ReportsPage = {
                 // so that Back from the document puts focus on this link,
                 // not on the period select (W-7).
                 const src = link
-                    ? `<a href="${escapeHtml(link)}" data-row-key="line:${escapeHtml(String(e.line_id || e.transaction_id || ''))}" onclick="ReportsPage._leaveFrom(this)" style="color:var(--text-link); text-decoration:none;">${escapeHtml(sourceWord(e.source_type || 'journal', e.source_kind))} #${num}</a>`
-                    : (e.source_type ? escapeHtml(sourceWord(e.source_type, e.source_kind)) : '');
+                    ? `<a href="${escapeHtml(link)}" data-row-key="line:${escapeHtml(String(e.line_id || e.transaction_id || ''))}" onclick="ReportsPage._leaveFrom(this)" style="color:var(--text-link); text-decoration:none;">${escapeHtml(sourceWord(e.source_type || 'journal', e.source_kind, e.doc_label))} #${num}</a>`
+                    : (e.source_type ? escapeHtml(sourceWord(e.source_type, e.source_kind, e.doc_label)) : '');
                 const mark = e.reconciliation_id ? 'R' : (e.cleared ? '✓' : '');
                 return `<tr${e.voided ? ' class="row--void" style="color:var(--text-muted); text-decoration:line-through;"' : ''}>
                     <td>${formatDate(e.date)}</td>
@@ -2287,7 +2287,7 @@ const ReportsPage = {
                     html += `<tr style="color:var(--gray-500);"><td></td><td colspan="6">Balance brought forward</td><td class="amount">${formatCurrency(acct.opening_balance)}</td></tr>`;
                     for (const e of acct.entries) {
                         // the line opens its transaction and edits it (#689)
-                        const word = sourceWord(e.source_type, e.source_kind);
+                        const word = sourceWord(e.source_type, e.source_kind, e.doc_label);
                         const link = e.source_link || (e.transaction_id ? `/#/journal/${e.transaction_id}` : '');
                         const src = link
                             ? `<a href="${escapeHtml(link)}" class="gl-line-link" data-row-key="line:${escapeHtml(String(e.line_id || e.transaction_id || ''))}" onclick="ReportsPage._leaveFrom(this)" style="color:var(--text-link); text-decoration:none;">${escapeHtml(word)}</a>`
@@ -2406,9 +2406,9 @@ const ReportsPage = {
         openModal(Terms.text('Past customers'), `
             <div class="report-hint-row" style="margin-bottom:6px;">${hint(Terms.text('A mailing list by service address and last job date. A customer marked Do not contact in their notes is flagged here and left out of the export.'), Terms.text('Past customers'))}</div>
             <div class="form-grid" style="grid-template-columns: repeat(4, minmax(0,1fr)); gap:8px; margin-bottom:12px;">
-                <div class="form-group"><label for="pc-from">Last job from</label>
+                <div class="form-group"><label for="pc-from">${Terms.text('Last job from')}</label>
                     <input id="pc-from" type="date" value="${escapeHtml(f.last_job_from)}" onchange="ReportsPage.setPastParam('last_job_from', this.value)"></div>
-                <div class="form-group"><label for="pc-to">Last job to</label>
+                <div class="form-group"><label for="pc-to">${Terms.text('Last job to')}</label>
                     <input id="pc-to" type="date" value="${escapeHtml(f.last_job_to)}" onchange="ReportsPage.setPastParam('last_job_to', this.value)"></div>
                 <div class="form-group"><label for="pc-city">City</label>
                     <input id="pc-city" type="text" value="${escapeHtml(f.city)}" placeholder="one or several, comma-joined" onchange="ReportsPage.setPastParam('city', this.value)"></div>
@@ -2481,7 +2481,7 @@ const ReportsPage = {
                     <button class="btn btn-sm btn-secondary" onclick="window.open('/api/customers/past/labels.pdf${qs ? '?' + qs : ''}','_blank')">Labels PDF</button>
                 </div>
                 <div class="table-container"><table>
-                    <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">Company</th><th scope="col">Phone</th><th scope="col">Service address</th><th scope="col">First job</th><th scope="col">Last job</th><th scope="col" class="amount">${T('Jobs')}</th><th scope="col" class="amount">Lifetime sales</th><th scope="col">Last job</th></tr></thead>
+                    <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">Company</th><th scope="col">Phone</th><th scope="col">Service address</th><th scope="col">${Terms.text('First job')}</th><th scope="col">${Terms.text('Last job')}</th><th scope="col" class="amount">${T('Jobs')}</th><th scope="col" class="amount">Lifetime sales</th><th scope="col">${Terms.text('Last job')}</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table></div>`;
             ReportsPage._refocusRow(content);
@@ -3069,7 +3069,8 @@ const ReportsPage = {
         if (!body.line_ids.length) { plan.innerHTML = '<p style="color:var(--gray-500);">Tick the lines to move first.</p>'; return; }
         if (!body.account_id && !body.class_id && !body.clear_class && !body.job_id && !body.clear_job) { plan.innerHTML = `<p style="color:var(--gray-500);">Choose the account to move them to, a ${T('class').toLowerCase()}, or a ${T('job').toLowerCase()}.</p>`; return; }
         try {
-            const r = await API.post('/reclassify', body);
+            // a dry run: it changes nothing, so the list is not drawn again
+            const r = await API.post('/reclassify', body, { readOnly: true });
             ReportsPage._rc.plan = r;
             plan.innerHTML = ReportsPage._rcPlanHtml(r, false);
         } catch (err) {
@@ -3084,6 +3085,10 @@ const ReportsPage = {
         if (btn) { btn.disabled = true; btn.textContent = 'Moving…'; }
         try {
             const r = await API.post('/reclassify', body);
+            // The move is announced (other windows hear it); this one
+            // redraws the list itself below and keeps the result under it,
+            // so the automatic rerun the announcement queued is dropped.
+            clearTimeout(ReportsPage._refreshSoon);
             ReportsPage._rc.ticked.clear();
             toast(`Moved ${r.count} ${r.count === 1 ? 'line' : 'lines'}.`);
             // the list redraws without the moved lines; the result stays
@@ -3211,7 +3216,7 @@ const ReportsPage = {
         } catch (err) { toast(err.message, 'error'); return; }
         if (!rows.length) { toast(`No open balance under ${formatCurrency(under)} as of ${formatDate(asOf)}.`); return; }
         const list = rows.map(r => `<tr>
-                <td><input type="checkbox" class="write-off-pick" value="${r.id}" checked aria-label="Write off ${escapeHtml(T('invoice'))} ${escapeHtml(r.invoice_number)}, ${escapeHtml(r.customer_name)}"></td>
+                <td><input type="checkbox" class="write-off-pick" value="${r.id}" checked aria-label="Write off ${escapeHtml(invoiceDocName(r).toLowerCase())} ${escapeHtml(r.invoice_number)}, ${escapeHtml(r.customer_name)}"></td>
                 <td>${escapeHtml(r.customer_name)}</td><td>${escapeHtml(r.invoice_number)}</td>
                 <td>${formatDate(r.date)}</td><td class="amount">${r.days_overdue || 0}</td>
                 <td class="amount">${formatCurrency(r.balance_due)}</td></tr>`).join('');
@@ -4082,13 +4087,13 @@ ReportsPage.jobBudgetVsActual = async function (prefill) {
         </tr>`; }).join('');
         return `${ReportsPage._exportButtons('job-budget-vs-actual', `start_date=${range.start}&end_date=${range.end}`)}
             <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">
-                Actuals for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; budgets and committed cost are job-to-date.
-                ${hint('Click a job to drill down.', T('Job Budget vs Actual'))}
+                Actuals for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; ${Terms.text('budgets and committed cost are job-to-date.')}
+                ${hint(Terms.text('Click a job to drill down.'), T('Job Budget vs Actual'))}
             </div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col" class="amount">Budget</th><th scope="col" class="amount">Committed</th>
                 <th scope="col" class="amount">Actual</th><th scope="col" class="amount">Projected</th><th scope="col" class="amount">Variance</th><th scope="col" class="amount">% Used</th><th scope="col" class="amount">Revenue</th></tr></thead>
-                <tbody>${rows.length ? rows : '<tr><td colspan="9">No jobs</td></tr>'}</tbody>
+                <tbody>${rows.length ? rows : `<tr><td colspan="9">${Terms.text('No jobs')}</td></tr>`}</tbody>
                 <tfoot><tr style="font-weight:700; background:var(--gray-50);">
                     <td colspan="2">Total</td>
                     <td class="amount">${formatCurrency(t.revised)}</td><td class="amount">${formatCurrency(t.committed)}</td>
@@ -4321,11 +4326,11 @@ ReportsPage.jobCostByVendor = async function (prefill) {
         }).join('');
         const t = data.totals;
         return `${ReportsPage._exportButtons('job-cost-by-vendor', `start_date=${range.start}&end_date=${range.end}`)}
-            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">Cost is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; bills, paid, retainage and open A/P are job-to-date.</div>
+            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">Cost is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; ${Terms.text('bills, paid, retainage and open A/P are job-to-date.')}</div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Vendor</th><th scope="col" class="amount">Cost</th><th scope="col" class="amount">Bills</th>
                 <th scope="col" class="amount">Paid</th><th scope="col" class="amount">Retainage held</th><th scope="col" class="amount">Open A/P</th></tr></thead>
-                <tbody>${body || '<tr><td colspan="6">No jobs</td></tr>'}</tbody>
+                <tbody>${body || `<tr><td colspan="6">${Terms.text('No jobs')}</td></tr>`}</tbody>
                 <tfoot><tr style="font-weight:700; background:var(--gray-50);"><td>Grand total</td><td class="amount">${m(t.cost)}</td><td></td>
                 <td class="amount">${m(t.paid_to_date)}</td><td class="amount">${m(t.retainage_outstanding)}</td><td class="amount">${m(t.open_ap)}</td></tr></tfoot>
             </table></div>`;
@@ -4598,7 +4603,7 @@ ReportsPage.possibleDuplicates = async function (prefill) {
                     <td>${escapeHtml(e.reference || '')}</td>
                     <td>${escapeHtml(e.payee || '')}</td>
                     <td>${escapeHtml(e.memo || '')}</td>
-                    <td>${escapeHtml(ReportsPage._DUP_SOURCE[e.source] || e.source)} <span style="color:var(--gray-500);">· ${escapeHtml(sourceWord(e.source_type || 'journal', e.source_kind))}</span></td>
+                    <td>${escapeHtml(ReportsPage._DUP_SOURCE[e.source] || e.source)} <span style="color:var(--gray-500);">· ${escapeHtml(sourceWord(e.source_type || 'journal', e.source_kind, e.doc_label))}</span></td>
                     <td>${e.reconciled ? 'Reconciled' : (e.cleared ? 'Cleared' : '')}</td>
                     <td class="amount">${formatCurrency(g.amount)}</td>
                     <td style="text-align:right; white-space:nowrap;">
@@ -4878,6 +4883,10 @@ ReportsPage.functionalExpenses = async function (prefill) {
         if (typeof BroadcastChannel === 'function') {
             const channel = new BroadcastChannel('slowbooks-books');
             channel.onmessage = (e) => {
+                // this window's own change, heard back: the event above
+                // already ran it, and a write that redraws its own report
+                // (Reclassify's Move) has dropped that rerun on purpose
+                if (e.data && e.data.from && typeof API !== 'undefined' && e.data.from === API._windowId) return;
                 const mine = (() => { try { return localStorage.getItem('slowbooks_company') || ''; } catch (err) { return ''; } })();
                 if (!e.data || (e.data.company || '') === mine) ReportsPage._changed();
             };

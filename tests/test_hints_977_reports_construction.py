@@ -253,7 +253,7 @@ MOVED = [
         "Pick equipment to charge its hourly rate; pick an employee for internal"
         " labor (enter the hours and loaded rate). Leave the accounts blank to use"
         " the cost code's / cost type's defaults. The bill not in yet? Pick"
-        " ${Terms.text('2010 Accrued Job Costs')} as the offset, never Accounts"
+        " ${escapeHtml(JobCostsPage._accruedWords())} as the offset, never Accounts"
         " Payable.",
         "'Cost lines'",
     ),
@@ -302,8 +302,8 @@ FACTS = [
     ),
     (
         "reports.js",
-        "Actuals for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; budgets"
-        " and committed cost are job-to-date.",
+        "Actuals for ${escapeHtml(range.start)} — ${escapeHtml(range.end)};"
+        " ${Terms.text('budgets and committed cost are job-to-date.')}",
     ),
     ("reports.js", "As of ${escapeHtml(data.as_of)} · cost-to-cost"),
     ("reports.js", "As of ${escapeHtml(data.as_of)}. "),
@@ -327,8 +327,8 @@ FACTS = [
     # all facts (its dates, and what is job-to-date): stays whole (#347)
     (
         "reports.js",
-        "Cost is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)}; bills,"
-        " paid, retainage and open A/P are job-to-date.",
+        "Cost is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)};"
+        " ${Terms.text('bills, paid, retainage and open A/P are job-to-date.')}",
     ),
     ("jobs.js", "${Terms.text('Job-to-date figures from posted lines.')}"),
     # the back-dated change order's warning stays under its field

@@ -138,12 +138,15 @@ def _je_editable(txn, voided: bool, role: str = None) -> bool:
     return (txn.source_type or "") in _EDITABLE_SOURCES and not voided
 
 
-def _reconciled_sentence(recon) -> str:
+def _reconciled_sentence(db: Session, recon) -> str:
     """What the edit form says as it opens a journal entry a completed
     reconciliation holds (#388): the reconciled line's amount, account and
     the date are locked; only the lines the statement does not hold, and
-    the memo, reference, class and job, can be corrected."""
-    return (
+    the memo, reference, class and job, can be corrected. In the company's
+    words ("fund, grant" on a nonprofit)."""
+    from app.services.terminology import terms_from_db
+
+    return terms_from_db(db).text(
         f"This entry was reconciled on the {date_text(recon.statement_date)} "
         "statement, so its amount and date stay as they are, and the "
         "reconciled line keeps its account (a reconciled entry cannot be "
@@ -446,7 +449,11 @@ def get_journal_entry(
         lines_data.append(_line_dict(line, accounts.get(line.account_id), jobs))
     # a card charge's or a transfer's own void (#689: the one a replace
     # leaves) as well as a journal's
-    from app.services.bank_register import voided_transaction_ids
+    from app.services.bank_register import (
+        document_name,
+        document_names,
+        voided_transaction_ids,
+    )
 
     voided = reversed_already(db, txn) or txn.id in voided_transaction_ids(db, [txn.id])
     recon = reconciled_on(db, txn)
@@ -473,6 +480,7 @@ def get_journal_entry(
         job_id=txn.job_id,
         source_type=txn.source_type or "",
         source_kind=txn.source_kind or "",
+        doc_label=document_name(txn, document_names(db, [txn])),
         is_adjusting=bool(txn.is_adjusting),
         posted_by=txn.posted_by or "",
         basis=_basis_of(txn_lines),
@@ -483,7 +491,7 @@ def get_journal_entry(
         voidable=_voidable(txn, voided),
         editable=_je_editable(txn, voided, _role(request)),
         reconciled_on=recon.statement_date if recon else None,
-        reconciled_note=_reconciled_sentence(recon) if recon else None,
+        reconciled_note=_reconciled_sentence(db, recon) if recon else None,
         register_account_id=register.id if register is not None else None,
         register_account_name=register.name if register is not None else "",
         replaces_id=txn.replaces_id,

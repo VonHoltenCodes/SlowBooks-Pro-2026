@@ -111,20 +111,45 @@ const Terms = {
         if (!Terms._re[Terms.mode]) {
             const keys = Object.keys(d).sort((a, b) => b.length - a.length)
                 .map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-            Terms._re[Terms.mode] = new RegExp('\\b(' + keys.join('|') + ')\\b', 'gi');
+            // the article in front of a word is matched with it, so the two
+            // keep agreeing: "an invoice" is "a pledge", never "an pledge"
+            Terms._re[Terms.mode] = new RegExp('\\b(?:(an?)(\\s+))?(' + keys.join('|') + ')\\b', 'gi');
         }
-        return s.replace(Terms._re[Terms.mode], (found) => {
-            const exact = Object.keys(d).find(k => k.toLowerCase() === found.toLowerCase());
-            const out = exact ? d[exact] : found;
-            // an all-caps KEY (P&L, A/R) is not a shouted sentence
-            if (found === found.toUpperCase() && !(exact && exact === exact.toUpperCase())) return out.toUpperCase();
-            // a lower-case word takes a lower-case phrase ("equity" -> "net assets",
-            // not "net Assets"); an acronym inside the replacement keeps its capitals
-            if (found[0] === found[0].toLowerCase()) {
-                return out.split(' ').map(w => (w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w)) ? w : w.toLowerCase()).join(' ');
-            }
-            return out;
+        return s.replace(Terms._re[Terms.mode], (whole, article, space, found, at) => {
+            const out = Terms._word(d, found);
+            if (!article) return out;
+            const starts = /(?:^|[.!?:]\s+|\n\s*)$/.test(s.slice(Math.max(0, at - 8), at));
+            return Terms._article(article, found, out, starts) + space + out;
         });
+    },
+
+    _word(d, found) {
+        const exact = Object.keys(d).find(k => k.toLowerCase() === found.toLowerCase());
+        const out = exact ? d[exact] : found;
+        // an all-caps KEY (P&L, A/R) is not a shouted sentence
+        if (found === found.toUpperCase() && !(exact && exact === exact.toUpperCase())) return out.toUpperCase();
+        // a lower-case word takes a lower-case phrase ("equity" -> "net assets",
+        // not "net Assets"); an acronym inside the replacement keeps its capitals
+        if (found[0] === found[0].toLowerCase()) {
+            return out.split(' ').map(w => (w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w)) ? w : w.toLowerCase()).join(' ');
+        }
+        return out;
+    },
+
+    /**
+     * The article that stood in front of `found`, agreeing with `out`:
+     * "an" before a consonant becomes "a", and "a" before a vowel becomes
+     * "an". A capital "A" changes only where it starts a sentence: anywhere
+     * else it may be a name ("Plan A"). Same rule as terminology.py.
+     */
+    _article(article, found, out, startsSentence) {
+        const vowel = /^[aeiou]/i.test(out);
+        if (article.toLowerCase() === 'an' && !vowel) return article[0];
+        if (vowel && !/^[aeiou]/i.test(found)) {
+            if (article === 'a') return 'an';
+            if (article === 'A' && startsSentence) return 'An';
+        }
+        return article;
     },
 };
 

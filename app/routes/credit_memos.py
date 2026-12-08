@@ -124,10 +124,10 @@ def credit_memo_pdf(cm_id: int, db: Session = Depends(get_db)):
 @router.get("/{cm_id}/print-preview")
 def credit_memo_print_preview(cm_id: int, db: Session = Depends(get_db)):
     """The same page as the PDF, opened with the browser's print dialog."""
-    from app.services.pdf_service import _render
+    from app.services.pdf_service import render_credit_memo_html
 
     cm = _memo_or_404(db, cm_id)
-    html_str = _render("credit_memo_pdf.html", get_settings(db), cm=cm)
+    html_str = render_credit_memo_html(cm, get_settings(db))
     html_str = print_html(html_str)
     return HTMLResponse(content=html_str)
 
@@ -339,12 +339,18 @@ def apply_credit(
     # A voided invoice owes nothing, so the balance check below refused it
     # as "Amount exceeds invoice balance"; say what it is, as vendor
     # credits do for a voided bill.
+    from app.services.donor_documents import an_invoice, invoice_name
+    from app.services.terminology import said, terms_from_db
+
+    # the document by its own name: a nonprofit's pledge is a Pledge
+    doc = invoice_name(invoice, terms_from_db(db))
     if invoice.status == InvoiceStatus.VOID:
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"Invoice {invoice.invoice_number} is voided, so no credit "
-                "can be applied to it."
+            detail=said(
+                "{} {} is voided, so no credit can be applied to it.",
+                doc,
+                invoice.invoice_number,
             ),
         )
     # A credit belongs to one customer: it pays down that customer's invoices
@@ -363,11 +369,16 @@ def apply_credit(
     if document_currency(invoice, db) != home:
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"Invoice {invoice.invoice_number} is in "
-                f"{document_currency(invoice, db)}, and credit memo "
-                f"{cm.memo_number} is in {home}. A credit pays an invoice in "
-                "its own currency only."
+            detail=said(
+                "{} {} is in {}, and credit memo {} is in {}. A credit pays {}"
+                " in its own currency only.",
+                doc,
+                invoice.invoice_number,
+                document_currency(invoice, db),
+                cm.memo_number,
+                home,
+                # "a pledge" on a nonprofit, never "an pledge"
+                an_invoice(terms_from_db(db)),
             ),
         )
     if Decimal(str(data.amount)) <= 0:
@@ -377,7 +388,11 @@ def apply_credit(
     if Decimal(str(data.amount)) > cm.balance_remaining:
         raise HTTPException(status_code=400, detail="Amount exceeds credit balance")
     if Decimal(str(data.amount)) > invoice.balance_due:
-        raise HTTPException(status_code=400, detail="Amount exceeds invoice balance")
+        # the invoice by its own name (said keeps it through the boundary's
+        # vocabulary swap): a nonprofit's program-fee invoice is no pledge
+        raise HTTPException(
+            status_code=400, detail=said("Amount exceeds {} balance", doc.lower())
+        )
 
     db.add(
         CreditApplication(
@@ -398,7 +413,9 @@ def apply_credit(
     invoice.amount_paid += amount
     invoice.balance_due -= amount
     if invoice.balance_due < 0:
-        raise HTTPException(status_code=400, detail="Amount exceeds invoice balance")
+        raise HTTPException(
+            status_code=400, detail=said("Amount exceeds {} balance", doc.lower())
+        )
     invoice.status = (
         InvoiceStatus.PAID if invoice.balance_due == 0 else InvoiceStatus.PARTIAL
     )

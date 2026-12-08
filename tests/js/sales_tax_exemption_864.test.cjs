@@ -133,7 +133,8 @@ function loadJobsSalesTax() {
     const src = read('jobs.js');
     const start = src.indexOf('// "Sales tax: charged / exempt" (#864).');
     const end = src.indexOf('// Active customers only', start);
-    const ctx = { escapeHtml: (v) => String(v), T: (w) => w };
+    // a business company's words: T and Terms.text give the words back
+    const ctx = { escapeHtml: (v) => String(v), T: (w) => w, Terms: { text: (s) => s } };
     vm.createContext(ctx);
     vm.runInContext(read('hint.js'), ctx);  // hint() (#977)
     vm.runInContext(`this.JobsPage = { ${src.slice(start, end)} };`, ctx);

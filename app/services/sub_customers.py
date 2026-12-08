@@ -85,11 +85,19 @@ def pays_for(db: Session, payer_id: int, invoice) -> bool:
 
 def refuse_unless_pays_for(db: Session, payer_id: int, invoice, document: str) -> None:
     if not pays_for(db, payer_id, invoice):
+        from app.services.donor_documents import invoice_name
+        from app.services.terminology import said, terms_from_db
+
+        # The invoice by its own document name (a nonprofit's program-fee
+        # invoice is an Invoice, its pledge a Pledge), filled in with said()
+        # so the error body's vocabulary swap leaves it; "customer" and the
+        # paying document stay our words and are reworded for the company.
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"Invoice {invoice.invoice_number} belongs to a different "
-                f"customer than this {document}."
+            detail=said(
+                "{} {} belongs to a different customer than this " + document + ".",
+                invoice_name(invoice, terms_from_db(db)),
+                invoice.invoice_number,
             ),
         )
 

@@ -505,9 +505,14 @@ def test_an_unknown_type_or_id_is_a_404_sentence(client, seed_accounts):
 def test_a_nonprofit_reads_its_own_words(client, seed_accounts, db_session):
     set_setting(db_session, "company_type", "nonprofit")
     db_session.commit()
-    inv = _invoice(client, _customer(client)["id"])
+    cust = _customer(client)["id"]
+    inv = _invoice(client, cust, is_pledge=True)
     created = _activity(client, "invoice", inv["id"])["events"][-1]
     assert created["text"].startswith("Pledge ")
+    # a program-fee invoice is named by its own document, not the swap
+    inv = _invoice(client, cust, is_pledge=False)
+    created = _activity(client, "invoice", inv["id"])["events"][-1]
+    assert created["text"].startswith("Invoice ")
 
 
 def test_an_imports_rows_name_the_import():

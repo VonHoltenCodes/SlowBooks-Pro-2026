@@ -27,6 +27,7 @@ function iif(role) {
         document: { getElementById: () => null },
         $, $$: () => [],
         escapeHtml,
+        T: (w) => w,  // a business company's words
         toast() {},
         App: { role, isAdmin: () => role === 'admin', setStatus() {}, navigate() {} },
         API: { responseError: async () => 'failed' },

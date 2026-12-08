@@ -31,6 +31,7 @@ from app.services.accounting import _q
 from app.services.addresses import city_line
 from app.services.contact_balances import ZERO, home_amount
 from app.services.csv_export import _SafeWriter
+from app.services.terminology import terms_from_db
 
 router = APIRouter(prefix="/api/customers", tags=["customers"])
 
@@ -507,7 +508,9 @@ def past_customers_csv(
     )
     output = io.StringIO()
     writer = _SafeWriter(output)
-    writer.writerow(_CSV_HEADER)
+    # the column names in the company's words (a nonprofit's grants)
+    words = terms_from_db(db).text
+    writer.writerow([words(h) for h in _CSV_HEADER])
     for r in rows:
         writer.writerow(
             [

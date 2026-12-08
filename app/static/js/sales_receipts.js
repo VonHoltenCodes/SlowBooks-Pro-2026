@@ -5,6 +5,13 @@
  * regular invoices keep their own page.
  */
 const SalesReceiptsPage = {
+    // One receipt named on the screen (its window, its Void button, its
+    // saved toast): a nonprofit's by its printed face, a Donation Receipt,
+    // as the same receipt reads at its own address; any other company's
+    // as before.
+    docName() { return Terms.isNonprofit() ? 'Donation Receipt' : T('Sales Receipt'); }, // literal face
+    voidLabel() { return Terms.isNonprofit() ? 'Void Donation Receipt' : 'Void Receipt'; }, // literal face
+
     showAll() { SalesReceiptsPage._showAll = true; App.navigate(location.hash); },
 
     async render() {
@@ -56,7 +63,7 @@ const SalesReceiptsPage = {
             ? (ack && ack.eligible ? Number(ack.document_paid || 0) : 0)
             : Number(sr.amount_paid || 0);
 
-        openModal(`${T('Sales Receipt')} #${sr.invoice_number}`, `
+        openModal(`${SalesReceiptsPage.docName()} #${sr.invoice_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(sr.customer_name || '')}<br>
                 <strong>Date:</strong> ${formatDate(sr.date)}<br>
@@ -84,7 +91,7 @@ const SalesReceiptsPage = {
                 <button class="btn btn-secondary" onclick="window.open('/api/invoices/${sr.id}/print-preview','_blank')">Print</button>
                 ${ack && ack.eligible ? `<button class="btn btn-secondary" onclick="window.open('/api/donors/gifts/invoice/${sr.id}/acknowledgment/pdf','_blank')">Acknowledgment (PDF)</button>
                 <button class="btn btn-secondary" onclick="Donors.emailAcknowledgment('invoice', ${sr.id})">Email Acknowledgment</button>` : ''}
-                ${sr.status !== 'void' ? `<button data-destructive class="btn btn-danger" onclick="SalesReceiptsPage.void(${sr.id})">Void Receipt</button>` : ''}
+                ${sr.status !== 'void' ? `<button data-destructive class="btn btn-danger" onclick="SalesReceiptsPage.void(${sr.id})">${SalesReceiptsPage.voidLabel()}</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
         // the receipt's files are its invoice's (a scan, or attached before saving, #881)
@@ -105,7 +112,9 @@ const SalesReceiptsPage = {
     // Void = void the payment first (restores the invoice balance), then
     // void the invoice — same order the API requires for the two documents.
     async void(id) {
-        if (!confirm('Void this sales receipt? Its payment and invoice will both be voided. This cannot be undone.')) return;
+        // a nonprofit's receipt is a Donation Receipt, as it prints
+        const doc = Terms.isNonprofit() ? 'Donation receipt' : 'Sales receipt';
+        if (!confirm(`Void this ${doc.toLowerCase()}? Its payment and invoice will both be voided. This cannot be undone.`)) return;
         try {
             const sr = await API.get(`/invoices/${id}`);
             const payment = await SalesReceiptsPage._findPayment(sr);
@@ -114,7 +123,7 @@ const SalesReceiptsPage = {
             // payment; any other is voided here.
             const after = payment ? await API.get(`/invoices/${id}`) : sr;
             if (after.status !== 'void') await API.post(`/invoices/${id}/void`);
-            toast('Sales receipt voided');
+            toast(`${doc} voided`);
             App.refresh();
         } catch (err) { toast(err.message, 'error'); }
     },
@@ -461,14 +470,16 @@ const SalesReceiptsPage = {
             lines,
         };
 
-        if (!ZeroTotal.ask(T('Sales Receipt'), SalesReceiptsPage.recalc().total)) return;
+        // the receipt by its own name: a nonprofit's donation receipt (as
+        // said, not reworded), a business's sales receipt as before
+        if (!ZeroTotal.ask(SalesReceiptsPage.docName(), SalesReceiptsPage.recalc().total, Terms.isNonprofit())) return;
         if (!(await TxnWarn.ok(form))) return;
         if (!(await ClassWarn.ok(form))) return;
         try {
             const result = await API.post('/sales-receipts', { ...data, pending_attachments: PendingFiles.ids() });
             PendingFiles.saved();
             await ScanHelper.attachAfterSave('invoice', result.invoice.id);
-            toastPosted(`${T('Sales Receipt')} #${result.invoice.invoice_number} recorded`);
+            toastPosted(`${SalesReceiptsPage.docName()} #${result.invoice.invoice_number} recorded`);
             // a stock item sold past what is on hand (#642): posted, and said
             for (const w of (result && result.warnings) || []) toast(w, 'warning');
             App.refresh();

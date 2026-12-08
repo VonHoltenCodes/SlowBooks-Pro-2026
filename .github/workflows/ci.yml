@@ -686,7 +686,14 @@ jobs:
           # which is bash and is run from a Linux box; one module on Windows.
           # 481 with the pickers on the sign-in and setup screens:
           # test_browser_auth_pickers.py, one module without playwright.
-          MAX_SKIPS: "481"
+          # 485 with a nonprofit's grant reports and Cost Detail saved in its own
+          # words: four WeasyPrint cases in test_nonprofit_grant_words_round2.py
+          # (two tests, each for a nonprofit and a business) that save a PDF.
+          # 487 with the window's frame held still on a long register:
+          # test_browser_register_shell_scroll.py, one module without playwright;
+          # and one WeasyPrint case in test_nonprofit_ledger_doc_names.py that
+          # saves the P&L Detail PDF.
+          MAX_SKIPS: "487"
         run: |
           total=0
           for f in shards/*/skips.txt; do

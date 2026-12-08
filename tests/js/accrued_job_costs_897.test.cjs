@@ -15,7 +15,8 @@ const CHART = [
     { id: 1, account_number: '2000', name: 'Accounts Payable', account_type: 'liability' },
     { id: 2, account_number: '5300', name: 'Subcontractor Costs', account_type: 'cogs' },
 ];
-const ACCRUED = { id: 9, account_number: '2010', name: 'Accrued Job Costs', account_type: 'liability' };
+// flagged is_control, as the accounts API flags the accrual account
+const ACCRUED = { id: 9, account_number: '2010', name: 'Accrued Job Costs', account_type: 'liability', is_control: true };
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -36,7 +37,7 @@ function jobCosts({ accounts = CHART, rows = [], wrap = null, post = null } = {}
             put: async (url, body) => { calls.put.push({ url, body }); return { number: 'JC-000001', reverses_on: body.reverses_on }; },
         },
         T: word => word,
-        Terms: { text: word => word },
+        Terms: { text: word => word, isNonprofit: () => false },
         escapeHtml,
         formatCurrency: value => `$${value}`,
         accountWords: a => `${a.account_number} ${a.name}`,
@@ -182,7 +183,7 @@ function journal({ post, put } = {}) {
         App: { isAccountant: () => false, navigate: () => {} },
         location: { hash: '#/journal' },
         T: word => word,
-        Terms: { text: word => word },
+        Terms: { text: word => word, isNonprofit: () => false },
         escapeHtml,
         formatDate: v => v, formatCurrency: v => `$${v}`,
         todayISO: () => '2026-10-31',
@@ -221,3 +222,27 @@ test("an edit moving a line onto Accounts Payable shows the server's sentence", 
     await f.JournalPage._putEntry(7, { lines: [] });
     assert.deepEqual(f.calls.toast, [[AP_REFUSAL, 'error']]);
 });
+
+// The server takes 2010 as the accrual account by its name (Accrued Job
+// Costs on any company, Accrued Grant Costs on a nonprofit only) and the
+// accounts API says so with is_control. A business's 2010 under another name
+// posts as a plain credit with no reversal, so the form promises none.
+for (const name of ['Accrued Grant Costs', 'Old accrual']) {
+    test(`a business's own 2010 "${name}" is no accrual: no Reverses on, no date sent, no offer to make 2010`, async () => {
+        const own = { id: 9, account_number: '2010', name, account_type: 'liability', is_control: false };
+        const wrap = reversesWrap('2026-10-30');
+        const rows = [costRow('9')];
+        const { page, calls } = jobCosts({ accounts: [...CHART, own], rows, wrap });
+        assert.equal(page.isAccrualOffset('9'), false);
+        const html = page.offsetOptions();
+        assert.doesNotMatch(html, /value="accrue"/);
+        assert.match(html, new RegExp(`<option value="9" >2010 ${name}</option>`));
+        page.accrualChanged();
+        assert.equal(wrap.hidden, true);
+        const form = { date: field('2026-10-30'), job_id: field('4'), memo: field(''), reverses_on: field('2026-11-01') };
+        await page.save({ preventDefault() {}, target: form });
+        assert.equal('reverses_on' in calls.post[0].body, false);
+        assert.equal(calls.post[0].body.lines[0].accrue, false);
+        assert.equal(calls.post[0].body.lines[0].credit_account_id, 9);
+    });
+}

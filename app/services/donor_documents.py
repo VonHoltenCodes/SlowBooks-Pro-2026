@@ -118,6 +118,25 @@ def document_label(inv, t: Terms) -> str:
     )
 
 
+def invoice_name(inv, t: Terms) -> str:
+    """One invoice-kind document named in a message (an error, a refusal):
+    a nonprofit's by its own document (document_label: a program-fee
+    invoice is an Invoice, a pledge a Pledge); any other company's
+    "Invoice", as its messages have always said. An error body is reworded
+    at the boundary (app/main.py), so a refusal fills it in with said(),
+    which keeps it as it is."""
+    return document_label(inv, t) if t.is_nonprofit else "Invoice"
+
+
+def an_invoice(t: Terms) -> str:
+    """The kind named with its article, in the company's word: "an
+    invoice", a nonprofit's "a pledge". For a sentence that names no one
+    document; filled in with said(), so the boundary's vocabulary swap
+    cannot leave "an pledge" behind it."""
+    word = t("invoice")
+    return ("an " if word[:1].lower() in "aeiou" else "a ") + word
+
+
 def invoice_pdf_context(inv, company: dict) -> dict:
     """Extra template context for invoice_pdf.html: the document kind and,
     on a nonprofit donation receipt, the IRS acknowledgment block; the

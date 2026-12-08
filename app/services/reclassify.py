@@ -213,7 +213,10 @@ class _Context:
     """What every line's verdict needs, loaded once."""
 
     def __init__(self, db: Session, lines: list[TransactionLine]):
+        from app.services.terminology import terms_from_db
+
         self.db = db
+        self.terms = terms_from_db(db)
         self.journal_sources = _journal_sources()
         self.control = _control_ids(db)
         txn_ids = sorted({ln.transaction_id for ln in lines})
@@ -244,10 +247,30 @@ class _Context:
         # The payee each line shows reads the same as the bank register's,
         # so the two never disagree (reusing payees_for; an IIF card charge
         # with no "CC Charge:" prefix keeps its payee instead of going blank).
-        from app.services.bank_register import payees_for
+        from app.services.bank_register import document_names, payees_for
 
         txns = list({ln.transaction.id: ln.transaction for ln in lines}.values())
         self.payee_names = payees_for(db, txns) if txns else {}
+        # a nonprofit's invoice rows by their own document (Invoice, Pledge,
+        # Donation Receipt), as the General Ledger names them; empty on any
+        # other company
+        self.doc_names = document_names(db, txns) if txns else {}
+
+    def label(self, source_type: str | None, txn: Transaction | None = None) -> str:
+        """source_label, with a job's own postings named in the company's
+        words ("Grant cost" on a nonprofit), and a nonprofit's invoice row
+        (its void and its edit too) by its own document, as the General
+        Ledger names it: "Pledge", "Pledge (void)". The other labels name
+        the document as it prints and stay."""
+        from app.services.bank_register import document_name
+
+        label = source_label(source_type)
+        if (source_type or "").startswith("job_"):
+            return self.terms.text(label)
+        name = document_name(txn, self.doc_names) if txn is not None else None
+        if name and label.startswith("Invoice"):
+            return name + label[len("Invoice") :]
+        return label
 
     def verdict(
         self, line: TransactionLine
@@ -278,10 +301,11 @@ class _Context:
                     None,
                 )
             return True, None, paired
-        label = source_label(source).lower()
+        label = self.label(source, txn).lower()
+        article = "an" if label and label[0] in "aeiou" else "a"
         return (
             False,
-            f"a {label}'s account comes from the document; edit the document",
+            f"{article} {label}'s account comes from the document; edit the document",
             None,
         )
 
@@ -328,7 +352,7 @@ def _line_out(ctx: _Context, line: TransactionLine, classes: dict, jobs: dict) -
         "transaction_id": txn.id,
         "date": txn.date.isoformat(),
         "source_type": txn.source_type,
-        "source_label": source_label(txn.source_type),
+        "source_label": ctx.label(txn.source_type, txn),
         "document": ctx.document(txn),
         "reference": txn.reference,
         "vendor_id": vendor_id,
@@ -533,6 +557,7 @@ def reclassify(
     )
     by_id = {ln.id: ln for ln in lines}
     ctx = _Context(db, lines)
+    t = ctx.terms
     classes = {c.id: c for c in db.query(TxnClass).all()}
     jobs = _jobs_for(db, lines)
 
@@ -573,9 +598,9 @@ def reclassify(
                 {
                     "line_id": line_id,
                     "reason": (
-                        "the entry itself is on the class "
+                        f"the entry itself is on the {t('class')} "
                         f"{header.name if header else txn.class_id}; "
-                        "take the class off the entry"
+                        f"take the {t('class')} off the entry"
                     ),
                 }
             )
@@ -587,9 +612,9 @@ def reclassify(
                     {
                         "line_id": line_id,
                         "reason": (
-                            "the entry itself is on the job "
+                            f"the entry itself is on the {t('job')} "
                             f"{header.full_name if header else txn.job_id}; "
-                            "take the job off the entry"
+                            f"take the {t('job')} off the entry"
                         ),
                     }
                 )
@@ -598,7 +623,12 @@ def reclassify(
                 skipped.append(
                     {
                         "line_id": line_id,
-                        "reason": "already billed to the job's customer on an invoice",
+                        # "an invoice" stays: the line was billed on an
+                        # invoice, whatever the company calls its customers
+                        "reason": (
+                            f"already billed to the {t('job')}'s "
+                            f"{t('customer')} on an invoice"
+                        ),
                     }
                 )
                 continue
@@ -612,7 +642,7 @@ def reclassify(
                 "line_id": line.id,
                 "transaction_id": txn.id,
                 "date": txn.date.isoformat(),
-                "source_label": source_label(txn.source_type),
+                "source_label": ctx.label(txn.source_type, txn),
                 "document": ctx.document(txn),
                 "reference": txn.reference,
                 "description": line.description or txn.description or "",

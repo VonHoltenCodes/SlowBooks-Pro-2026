@@ -179,7 +179,9 @@ const EstimatesPage = {
             // the new invoice may take the customer past their credit limit
             const est = await API.get(`/estimates/${id}`);
             const customer = await API.get(`/customers/${est.customer_id}`);
-            if (!(await InvoicesPage.creditLimitOk(customer, parseFloat(est.total) || 0))) return;
+            // named as the document it makes: a nonprofit's conversion is a
+            // program-fee Invoice, not a Pledge
+            if (!(await InvoicesPage.creditLimitOk(customer, parseFloat(est.total) || 0, null, invoiceDocName({}).toLowerCase()))) return;
         } catch (err) { /* the server still decides the conversion */ }
         try {
             // an estimate for $0.00 asks before it becomes a $0.00 invoice
@@ -187,7 +189,7 @@ const EstimatesPage = {
                 API.post(`/estimates/${id}/convert`, Object.keys(flags).length ? flags : undefined),
                 InvoicesPage._overLimitOk ? { allow_over_credit_limit: true } : {});
             if (!inv) return;
-            toastPosted(`Created ${T('Invoice')} #${inv.invoice_number}`);
+            toastPosted(`Created ${invoiceDocName(inv)} #${inv.invoice_number}`);
             // another customer's job stored on the estimate was left off
             if (inv.jobs_left_off && inv.jobs_left_off.length) toast(JobPicker.leftOffNote(inv.jobs_left_off), 'info');
             closeModal();
@@ -654,9 +656,9 @@ const EstimatesPage = {
     // expired. Pure, for a probe.
     acceptConfirmText(est) {
         const t = est.totals || {};
-        let text = 'Accepting locks the job budget to this estimate.';
+        let text = Terms.text('Accepting locks the job budget to this estimate.');
         if (t.budget_cost !== undefined) {
-            text = `Accepting locks the job budget to this estimate: ${formatCurrency(t.budget_cost)} of cost against a ${formatCurrency(t.bid_total)} bid.`;
+            text = `${Terms.text('Accepting locks the job budget to this estimate')}: ${formatCurrency(t.budget_cost)} of cost against a ${formatCurrency(t.bid_total)} bid.`;
         }
         const uncoded = est.uncoded_lines || 0;
         if (uncoded) {
@@ -677,7 +679,7 @@ const EstimatesPage = {
         if (!confirm(EstimatesPage.acceptConfirmText(est))) return;
         try {
             await API.post(`/estimates/${id}/accept`, {});
-            toast('Estimate accepted; job budget locked');
+            toast(Terms.text('Estimate accepted; job budget locked'));
             closeModal();
             App.refresh();
         } catch (err) { toast(err.message, 'error'); }

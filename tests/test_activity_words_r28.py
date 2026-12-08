@@ -401,8 +401,9 @@ def test_a_nonprofits_words_leave_names_and_file_names_as_typed(
     db_session.commit()
 
     said = _everything(client, "invoice", inv["id"])
-    # our own words are the company's
-    assert any(s.startswith("Pledge ") and " created by " in s for s in said), said
+    # our own words are the company's; the invoice itself, not flagged a
+    # pledge, is named by its own document (a program-fee Invoice)
+    assert any(s.startswith("Invoice ") and " created by " in s for s in said), said
     # the person's are as typed
     assert any(
         s.startswith(f"Payment of $100.00 from {name} ") and " applied by " in s
@@ -416,7 +417,7 @@ def test_a_nonprofits_words_leave_names_and_file_names_as_typed(
     said = _everything(client, "deposit", deposit)
     assert any(s.startswith(f"Took payment of $100.00 from {name} by ") for s in said)
     said = _everything(client, "payment", pay["id"])
-    assert any(s.startswith("$100.00 applied to pledge ") for s in said), said
+    assert any(s.startswith("$100.00 applied to invoice ") for s in said), said
     for kind, id_ in (
         ("invoice", inv["id"]),
         ("customer", cust["id"]),
@@ -467,7 +468,9 @@ def test_a_nonprofits_void_refusal_has_no_article_to_get_wrong(
     r = client.post(f"/api/invoices/{inv['id']}/void")
     assert r.status_code == 400, r.text
     detail = r.json()["detail"]
-    assert "payments applied" in detail and "pledge" in detail, detail
+    # the invoice, not flagged a pledge, is named by its own document
+    assert detail.startswith("This invoice has payments applied"), detail
+    assert "then void the invoice." in detail, detail
     assert "an pledge" not in detail and "a invoice" not in detail, detail
 
 

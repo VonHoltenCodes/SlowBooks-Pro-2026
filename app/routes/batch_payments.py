@@ -15,6 +15,8 @@ from app.models.payments import Payment, PaymentAllocation
 from app.models.invoices import Invoice, InvoiceStatus
 from app.models.contacts import Customer
 from app.services.sub_customers import pays_for
+from app.services.donor_documents import invoice_name
+from app.services.terminology import said, terms_from_db
 from app.services.accounting import (
     create_journal_entry,
     get_ar_account_id,
@@ -25,6 +27,13 @@ from app.services.closing_date import check_closing_date
 from app.services.undeposited_funds import refuse_inactive_deposit_account
 
 router = APIRouter(prefix="/api/batch-payments", tags=["batch_payments"])
+
+
+def _invoice_name(db: Session, invoice) -> str:
+    """The invoice a refusal names, by its own document: a nonprofit's
+    pledge is a Pledge, its program-fee invoice an Invoice (filled in with
+    said(), so the error body's vocabulary swap leaves it)."""
+    return invoice_name(invoice, terms_from_db(db))
 
 
 class BatchAllocation(StrictModel):
@@ -127,26 +136,36 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
             if not pays_for(db, customer_id, invoice):
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"Invoice {invoice.invoice_number} does not belong to "
-                        f"customer {customer.name}."
+                    detail=said(
+                        "{} {} does not belong to customer {}.",
+                        _invoice_name(db, invoice),
+                        invoice.invoice_number,
+                        customer.name,
                     ),
                 )
             inv_currency = document_currency(invoice, db)
             if inv_currency != home:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"Invoice {invoice.invoice_number} is in {inv_currency}, "
-                        f"and a batch payment is in {home}, so the batch can't "
-                        "pay it. Take it out of the batch and record its payment "
-                        f"on its own, in {inv_currency}."
+                    detail=said(
+                        "{} {} is in {}, and a batch payment is in {}, so the"
+                        " batch can't pay it. Take it out of the batch and"
+                        " record its payment on its own, in {}.",
+                        _invoice_name(db, invoice),
+                        invoice.invoice_number,
+                        inv_currency,
+                        home,
+                        inv_currency,
                     ),
                 )
             if Decimal(str(alloc.amount)) > invoice.balance_due:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Allocation exceeds balance on invoice {invoice.invoice_number}",
+                    detail=said(
+                        "Allocation exceeds balance on {} {}",
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
+                    ),
                 )
 
             db.add(
@@ -162,7 +181,11 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
             if invoice.balance_due < 0:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Invoice {invoice.invoice_number} would be over-applied",
+                    detail=said(
+                        "{} {} would be over-applied",
+                        _invoice_name(db, invoice),
+                        invoice.invoice_number,
+                    ),
                 )
             if invoice.balance_due <= 0:
                 invoice.status = InvoiceStatus.PAID
