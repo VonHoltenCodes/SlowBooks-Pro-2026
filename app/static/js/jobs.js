@@ -253,12 +253,28 @@ const JobsPage = {
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('job', job.id)}`;
     },
 
+    // A tab opened from another reads the job and its figures again: an
+    // invoice, change order or pay app made on one tab changes the revenue,
+    // the cost and the contract sum the others show (NEW-292). Drawing the
+    // same tab again (a row opened on Cost Detail) keeps what was read.
     async setTab(tab) {
+        const moved = tab !== JobsPage._tab;
         JobsPage._tab = tab;
         if (JobsPage._job) JobsPage._tabByJob[String(JobsPage._job.id)] = tab;
         $$('[data-jobtab]').forEach(b => { b.className = `btn btn-sm ${b.dataset.jobtab === tab ? 'btn-primary' : 'btn-secondary'}`; });
         const body = $('#job-tab-body');
-        if (body) { body.innerHTML = '<p style="color:var(--gray-500);">Loading…</p>'; body.innerHTML = await JobsPage.tabHtml(); }
+        if (body) body.innerHTML = '<p style="color:var(--gray-500);">Loading…</p>';
+        if (moved && JobsPage._job) {
+            JobsPage._tree = null;
+            const id = JobsPage._job.id;
+            const fresh = await API.get(`/jobs/${id}`).catch(() => null);
+            // the answer is kept only while this job is still the one open
+            if (fresh && JobsPage._job && JobsPage._job.id === id) JobsPage._job = fresh;
+        }
+        // a tab clicked since then draws itself; this one stands aside
+        if (!body || JobsPage._tab !== tab) return;
+        const html = await JobsPage.tabHtml();
+        if (JobsPage._tab === tab) body.innerHTML = html;
     },
     // The period typed on the page. From after To is refused as the
     // reports, the Classes list and a register refuse it (W-3, W-4): said,
