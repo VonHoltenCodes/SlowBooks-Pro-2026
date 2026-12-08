@@ -1,4 +1,11 @@
 {
+  "2.32.4": {
+    "title": "The audit log's employee and payroll rows are an administrator's to read",
+    "items": [
+      "The Audit Log keeps a copy of every record it sees change. For a bookkeeper's or an accountant's sign-in or API token it now leaves out the copies of employee, payroll, benefit, garnishment, onboarding and tax-form records, and of an employee's documents, as the records' own screens do. An administrator reads them as before.",
+      "The Accountant's Package's audit file and the Closing Date Exceptions report follow the same rule."
+    ]
+  },
   "2.32.3": {
     "title": "A document with an empty tax rate opens, a job's page keeps up with its tabs, a phone-width window fits, and every AI assistant tool states its types",
     "items": [
