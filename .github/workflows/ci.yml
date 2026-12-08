@@ -693,7 +693,9 @@ jobs:
           # test_browser_register_shell_scroll.py, one module without playwright;
           # and one WeasyPrint case in test_nonprofit_ledger_doc_names.py that
           # saves the P&L Detail PDF.
-          MAX_SKIPS: "487"
+          # 488 with the top bar on a phone: test_topbar_phone_fit.py, one module
+          # without playwright.
+          MAX_SKIPS: "488"
         run: |
           total=0
           for f in shards/*/skips.txt; do
