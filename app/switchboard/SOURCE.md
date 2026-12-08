@@ -7,7 +7,10 @@ and tested in SlowBooks Switchboard's private source repository, package
 `sbplive`; the relay server (`relay/`) is not copied.
 
 - Source: SlowBooks Switchboard's source repository, `sbplive/`
-- Commit: 247e20bb04f14858c647148ad7a439cd1b894b81 (branch multi-company,
+- Commit: 37cd40cafcf51378347b64302b7bcc63c23ddb3f (main, 2026-12-08): every
+  tool parameter states its type (the request body of `post_operation` and
+  `update_operation` is an object or a list), and on POSIX the log file is
+  readable by its owner only. Before it: 247e20bb (branch multi-company,
   2026-11-21): setup takes only a token that ends with the administrator who
   made it (only `sbplive/cli.py` and `sbplive/probe.py` changed, which are
   not copied; the copies are as they were). Before it: c725852: setup given
