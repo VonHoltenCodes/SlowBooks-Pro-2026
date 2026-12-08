@@ -43,6 +43,10 @@ Release candidate 1 (`v2.33.0-rc.1`) is a pre-release for trying the next versio
 
 ### Unreleased
 
+### v2.32.4 — The audit log's employee and payroll rows are an administrator's to read
+
+**The audit log's employee and payroll rows are an administrator's to read.** The audit log keeps a copy of every record it sees change, an employee's and a pay run's among them, and a bookkeeper's or an accountant's sign-in or token could read those copies in the Audit Log, though the records themselves are kept from it. For anyone but an administrator, the Audit Log, its table list, the Accountant's Package's audit file and the Closing Date Exceptions report now leave out the rows of the employee, payroll, benefit, garnishment, onboarding and tax-form tables, and the rows of an employee's documents (a W-4, an I-9). An administrator reads them as before.
+
 ### v2.32.3 — A document with an empty tax rate opens, a job's page keeps up with its tabs, a phone-width window fits, and every AI assistant tool states its types
 
 **A document with an empty tax rate opens (#1366).** An invoice, estimate, credit memo, bill, vendor credit, purchase order or recurring invoice whose tax rate, total or balance was stored empty (books written to by something other than SlowBooks Pro, or an old import) could not be listed or opened: the list answered with an error. An empty rate, total or balance now reads as 0, the document opens and lists, and a copy made from it is stored at 0. On the Credit Memo form such an invoice is listed under For Invoice again, and picking it sets the tax rate to 0; a credit memo made through the API for it, with no tax rate given, takes the company's default rate.
