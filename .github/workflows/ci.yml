@@ -703,7 +703,17 @@ jobs:
           # one module without playwright.
           # 489 with P&L by week (#1342): test_pl_columns_by_week.py::
           # test_the_pdf_names_the_weeks renders the PDF, WeasyPrint again.
-          MAX_SKIPS: "489"
+          # 495 with a nonprofit's grant reports and Cost Detail saved in its own
+          # words: four WeasyPrint cases in test_nonprofit_grant_words_round2.py
+          # (two tests, each for a nonprofit and a business) that save a PDF, and
+          # two in test_nonprofit_grant_words_rc_round2.py (the Unbilled report's PDF).
+          # 497 with the window's frame held still on a long register:
+          # test_browser_register_shell_scroll.py, one module without playwright;
+          # and one WeasyPrint case in test_nonprofit_ledger_doc_names.py that
+          # saves the P&L Detail PDF.
+          # 498 with the top bar on a phone: test_topbar_phone_fit.py, one module
+          # without playwright.
+          MAX_SKIPS: "498"
         run: |
           total=0
           for f in shards/*/skips.txt; do

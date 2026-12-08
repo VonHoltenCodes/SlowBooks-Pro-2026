@@ -12,15 +12,17 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.models.invoices import Invoice
 from app.models.purchase_orders import PurchaseOrder
 from app.routes.invoices._router import router
 from app.schemas.invoices import LinkedPurchaseOrder
+from app.services.donor_documents import invoice_name
 from app.services.invoice_po_links import (
     invoice_to_fill,
     linked_purchase_orders,
     refuse_linked_elsewhere,
 )
-from app.services.terminology import terms_from_db
+from app.services.terminology import said, terms_from_db
 
 
 def _po(db: Session, po_id: int) -> PurchaseOrder:
@@ -56,14 +58,22 @@ def unlink_purchase_order(invoice_id: int, po_id: int, db: Session = Depends(get
     invoice (or none) is not this invoice's to unlink."""
     po = _po(db, po_id)
     if po.invoice_id != invoice_id:
+        terms = terms_from_db(db)
+        inv = db.get(Invoice, invoice_id)
+        # the invoice in the path by its own name, as data: a nonprofit's
+        # program-fee invoice is an invoice, its pledge a pledge
+        message = (
+            said(
+                "Purchase order {} does not fill this {}.",
+                po.po_number,
+                invoice_name(inv, terms).lower(),
+            )
+            if inv is not None
+            else f"Purchase order {po.po_number} does not fill this invoice."
+        )
         raise HTTPException(
             status_code=409,
-            detail={
-                "code": "po_not_linked",
-                "message": terms_from_db(db).text(
-                    f"Purchase order {po.po_number} does not fill this invoice."
-                ),
-            },
+            detail={"code": "po_not_linked", "message": terms.worded(message)},
         )
     po.invoice_id = None
     db.commit()

@@ -117,7 +117,11 @@ class AccountResponse(BaseModel):
     @model_validator(mode="after")
     def mark_control_account(self):
         """Derived from the number, so it can never drift from the registry
-        the posting code and the route guard actually read (issue #122)."""
+        the posting code and the route guard actually read (issue #122).
+        The model does not know the company type, so it reads the registry
+        names alone; the accounts routes also flag a nonprofit's 2010 under
+        its other name (control_accounts.ON_DEMAND_ALSO). It only ever sets
+        the flag, so that survives the response's second validation."""
         from app.services import control_accounts
 
         if control_accounts.is_control(

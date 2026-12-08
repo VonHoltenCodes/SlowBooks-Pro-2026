@@ -19,6 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+from app.models.column_types import DocumentTaxRate
 
 
 class RecurringInvoice(Base):
@@ -37,7 +38,7 @@ class RecurringInvoice(Base):
     # each document it makes is tied to it. NULL for text that named none
     # then, read as the old parser read it, never the list.
     payment_term_id = Column(Integer, ForeignKey("payment_terms.id"), nullable=True)
-    tax_rate = Column(Numeric(7, 6), default=0)  # a fraction: 8.875% is 0.08875
+    tax_rate = Column(DocumentTaxRate, default=0)  # a fraction: 8.875% is 0.08875
     notes = Column(Text, nullable=True)
     invoices_created = Column(Integer, default=0)
 

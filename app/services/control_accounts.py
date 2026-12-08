@@ -154,6 +154,22 @@ ACCRUED_JOB_COSTS = "2010"
 # seeded at all.
 ON_DEMAND = frozenset({ACCRUED_JOB_COSTS})
 
+# The other name an on-demand account may carry ON A NONPROFIT: its chart gets
+# 2010 as "Accrued Grant Costs" when the first accrual makes it (`ensure`).
+# There either name is the control account; on a business or construction
+# company only the registry name is, so a 2010 of theirs under this name is
+# an ordinary account (`also_name_ok`). An existing name is never changed.
+ON_DEMAND_ALSO = {ACCRUED_JOB_COSTS: "Accrued Grant Costs"}
+
+
+def also_name_ok(db: Session) -> bool:
+    """True when this company's chart takes the ON_DEMAND_ALSO name as the
+    control account's: a nonprofit. What `is_control` and `restore_conflict`
+    take as their also_name_ok."""
+    from app.services.terminology import terms_from_db
+
+    return terms_from_db(db).is_nonprofit
+
 
 def _type_value(account_type) -> str | None:
     """The string value of an AccountType enum, a plain string, or None."""
@@ -174,7 +190,12 @@ def is_control_number(number: str | None) -> bool:
     return bool(number) and str(number) in CONTROL_ACCOUNTS
 
 
-def is_control(number: str | None, account_type, name: str | None = None) -> bool:
+def is_control(
+    number: str | None,
+    account_type,
+    name: str | None = None,
+    also_name_ok: bool = False,
+) -> bool:
     """True when `number` is a control number AND `account_type` is the type
     the posting code expects for it.
 
@@ -182,7 +203,9 @@ def is_control(number: str | None, account_type, name: str | None = None) -> boo
     registry `name`: an older chart may already hold an account of its own on
     2010 (a loan, a payroll liability), and that one stays an ordinary
     account, free to renumber and to pick for payroll. A caller that does not
-    pass the name reads such a number as ordinary.
+    pass the name reads such a number as ordinary. With also_name_ok (a
+    nonprofit's chart, `also_name_ok(db)`) the ON_DEMAND_ALSO name counts too;
+    without it, a 2010 "Accrued Grant Costs" is ordinary, as it always was.
 
     The registry is keyed on number, but the posting code finds, e.g.,
     Opening Balance Equity by an EQUITY 3900. An account numbered 3900 that
@@ -192,8 +215,10 @@ def is_control(number: str | None, account_type, name: str | None = None) -> boo
     entry = CONTROL_ACCOUNTS.get(str(number)) if number else None
     if entry is None:
         return False
+    also = ON_DEMAND_ALSO.get(str(number)) if also_name_ok else None
     if str(number) in ON_DEMAND and (
-        name is None or name.strip().casefold() != entry[0].casefold()
+        name is None
+        or name.strip().casefold() not in {n.casefold() for n in (entry[0], also) if n}
     ):
         return False
     return _type_value(account_type) == entry[1]
@@ -215,12 +240,13 @@ def _article(word: str) -> str:
     return "an" if word[:1].lower() in "aeiou" else "a"
 
 
-def restore_conflict(number, name, account_type) -> str:
+def restore_conflict(number, name, account_type, also_name_ok: bool = False) -> str:
     """Why a new account of this number/name/type may not take a control-account
     slot — "" when it is allowed.
 
     Allowed means either the number is not a control number at all, or the row
-    IS the control account the slot is reserved for (its registry name,
+    IS the control account the slot is reserved for (its registry name —
+    or, when the caller passes also_name_ok, its ON_DEMAND_ALSO name —
     case-insensitively, and its expected type): that restores an empty slot,
     which is what MissingControlAccount tells the operator to do. Everything
     else is a foreign account landing on a reserved number, which would
@@ -235,7 +261,13 @@ def restore_conflict(number, name, account_type) -> str:
     if entry is None:
         return ""
     control_name, control_type, purpose = entry
-    name_ok = bool(name) and name.strip().casefold() == control_name.casefold()
+    # the registry name; on a nonprofit (the caller says so with
+    # also_name_ok) also the other name the software itself makes the account
+    # under there (ON_DEMAND_ALSO: 2010 Accrued Grant Costs). A business or
+    # construction company is refused that name, as it always was.
+    also = ON_DEMAND_ALSO.get(str(number)) if also_name_ok else None
+    names = {n.casefold() for n in (control_name, also) if n}
+    name_ok = bool(name) and name.strip().casefold() in names
     type_ok = _type_value(account_type) == control_type
     if name_ok and type_ok:
         return ""
@@ -293,17 +325,24 @@ def seeded_numbers() -> set[str]:
     return {n for n in CONTROL_ACCOUNTS if n in seeded}
 
 
-def ensure(db: Session, number: str) -> int:
+def ensure(db: Session, number: str, name: str | None = None) -> int:
     """The id of an on-demand control account (ON_DEMAND), created with its
     registry name and type when the chart has none (#897: a chart from before
-    2.32 gets 2010 Accrued Job Costs on its first accrual).
+    2.32 gets 2010 Accrued Job Costs on its first accrual). `name` creates it
+    under its other name instead (ON_DEMAND_ALSO: a nonprofit's Accrued Grant
+    Costs); an account already there keeps the name it has.
 
     A different account already on the number is never taken over: it is
     refused, naming it, so an accrual cannot land on someone's loan. Raises
     MissingControlAccount (409) for that, as `resolve` does."""
     from app.models.accounts import AccountType
 
-    name, want_type, purpose = CONTROL_ACCOUNTS[str(number)]
+    registry_name, want_type, purpose = CONTROL_ACCOUNTS[str(number)]
+    # the other name is passed only for a nonprofit, which takes either name
+    # as the account already there
+    nonprofit = name is not None and name == ON_DEMAND_ALSO.get(str(number))
+    if not nonprofit:
+        name = registry_name
     acct = db.query(Account).filter(Account.account_number == str(number)).first()
     if acct is None:
         acct = Account(
@@ -315,7 +354,7 @@ def ensure(db: Session, number: str) -> int:
         db.add(acct)
         db.flush()
         return acct.id
-    if is_control(acct.account_number, acct.account_type, acct.name):
+    if is_control(acct.account_number, acct.account_type, acct.name, nonprofit):
         return acct.id
     err = MissingControlAccount(str(number), name, purpose)
     detail = (

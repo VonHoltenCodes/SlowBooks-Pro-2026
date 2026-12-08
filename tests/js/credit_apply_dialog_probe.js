@@ -18,7 +18,7 @@ function inputsOf(cls, key) {
   if (!modal) return [];
   return [...modal.html.matchAll(new RegExp(`<input [^>]*class="${cls} money"[^>]*>`, 'g'))].map((m) => {
     const id = attr(m[0], key);
-    return { value: values[id] ?? '0', dataset: { inv: key === 'data-inv' ? id : undefined, bill: key === 'data-bill' ? id : undefined, label: attr(m[0], 'data-label'), balance: attr(m[0], 'data-balance') } };
+    return { value: values[id] ?? '0', dataset: { inv: key === 'data-inv' ? id : undefined, bill: key === 'data-bill' ? id : undefined, label: attr(m[0], 'data-label'), noun: attr(m[0], 'data-noun') || undefined, balance: attr(m[0], 'data-balance') } };
   });
 }
 function remainingOf(id) {
@@ -42,6 +42,8 @@ const ctx = {
   console, window: {}, location: { hash: '#/credit-memos' },
   App: { settings: {}, navigate: (h) => navigated.push(h), refresh: () => {}, username: 'admin' },
   T: (s) => s, Terms: { text: (s) => s, isConstruction: () => false },
+  // a business: every row is an Invoice, as utils.js names it
+  invoiceDocName: () => 'Invoice',
   escapeHtml: (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
   formatDate: (s) => s,
   formatCurrency: (n) => '$' + (Number(n) || 0).toFixed(2),

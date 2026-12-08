@@ -20,6 +20,8 @@ from app.models.transactions import Transaction, TransactionLine
 from app.services.accounting import _q
 from app.services.bank_posting import post_bank_entry
 from app.services.bank_register import (
+    document_name,
+    document_names,
     payees_for,
     references_for,
     source_link,
@@ -87,6 +89,7 @@ def candidate_lines(
     payees = payees_for(db, [txn for _, txn in rows])
     refs = references_for(db, list({txn.id: txn for _, txn in rows}.values()))
     rows.sort(key=lambda r: (abs((r[1].date - on_date).days), r[1].id, r[0].id))
+    names = document_names(db, (txn for _, txn in rows))
     return [
         {
             "line_id": tl.id,
@@ -98,6 +101,7 @@ def candidate_lines(
             "reference": refs.get(txn.id, ""),
             "source_type": txn.source_type,
             "source_kind": txn.source_kind,
+            "doc_label": document_name(txn, names),
             "source_link": source_link(txn),
             "amount": float(amount),
             "cleared": bool(tl.cleared),

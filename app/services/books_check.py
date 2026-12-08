@@ -477,6 +477,7 @@ _SOURCE_WORDS = {
     "opening_balance": "the opening balance entry",
     "bank_entry": "a register entry",
     "job_cost": "a job cost entry",
+    "job_cost_reversal": "a job cost entry's reversal",
     "functional_allocation": "an allocation",
     "adjustment": "an inventory adjustment",
     "item_opening": "an item's opening count",
@@ -2097,8 +2098,7 @@ def books_check(db: Session, as_of: Optional[date] = None) -> dict:
         tuple(
             sorted(
                 {label_for(a, db) for a in accounts}
-                | {a.name for a in accounts if a.name}
-                | {"Accrued Job Costs"},
+                | {a.name for a in accounts if a.name},
                 key=len,
                 reverse=True,
             )

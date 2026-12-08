@@ -4,6 +4,7 @@
 # ============================================================================
 
 import io
+import re
 from datetime import date
 from typing import Annotated, Optional
 
@@ -18,6 +19,7 @@ from app.schemas.common import BIGINT_MAX, BIGINT_MIN
 from app.services import job_cost_billing
 from app.services.csv_export import _SafeWriter
 from app.services.ledger_exports import _money, _pdf_money, _preamble
+from app.services.terminology import Terms, terms_from_db
 
 _JOB_Q = Annotated[
     Optional[int], Query(description="Only this job", ge=BIGINT_MIN, le=BIGINT_MAX)
@@ -70,7 +72,7 @@ def _job_heading(job: dict) -> str:
     return f"{job['customer_name']}: {job['job_name']}"
 
 
-def _sections(data: dict) -> list[dict]:
+def _sections(data: dict, t: Terms) -> list[dict]:
     rows = []
     for job in data["jobs"]:
         heading = _job_heading(job)
@@ -111,7 +113,7 @@ def _sections(data: dict) -> list[dict]:
     )
     return [
         {
-            "title": TITLE,
+            "title": t.text(TITLE),
             "period": _period(data),
             "columns": COLUMNS,
             "text_columns": 5,
@@ -120,11 +122,11 @@ def _sections(data: dict) -> list[dict]:
     ]
 
 
-def _csv(data: dict, company: str) -> str:
+def _csv(data: dict, company: str, t: Terms) -> str:
     out = io.StringIO()
     w = _SafeWriter(out)
-    _preamble(w, company, TITLE, _period(data))
-    w.writerow(["Customer", "Job"] + COLUMNS)
+    _preamble(w, company, t.text(TITLE), _period(data))
+    w.writerow([t.text("Customer"), t.text("Job")] + COLUMNS)
     for job in data["jobs"]:
         for c in job["costs"]:
             w.writerow(
@@ -154,8 +156,11 @@ def _csv(data: dict, company: str) -> str:
     return out.getvalue()
 
 
-def _filename(data: dict, ext: str) -> str:
-    return f"unbilled-job-costs_{data['as_of'] or 'all'}.{ext}"
+def _filename(data: dict, ext: str, t: Terms) -> str:
+    """unbilled-job-costs_… for a business, unbilled-grant-costs_… for a
+    nonprofit: the report's name in the company's words."""
+    slug = re.sub(r"[^a-z0-9]+", "-", t.text(TITLE).lower()).strip("-")
+    return f"{slug}_{data['as_of'] or 'all'}.{ext}"
 
 
 @router.get("/unbilled-job-costs", dependencies=[Depends(refuse_unknown_filters)])
@@ -191,7 +196,10 @@ def unbilled_job_costs_pdf(
     data = job_cost_billing.unbilled_report(
         db, customer_id=customer_id, job_id=job_id, as_of=as_of
     )
-    return _pdf_response(_sections(data), db, _filename(data, "pdf"), landscape=True)
+    t = terms_from_db(db)
+    return _pdf_response(
+        _sections(data, t), db, _filename(data, "pdf", t), landscape=True
+    )
 
 
 @router.get("/unbilled-job-costs/csv", dependencies=[Depends(refuse_unknown_filters)])
@@ -205,4 +213,7 @@ def unbilled_job_costs_csv(
     data = job_cost_billing.unbilled_report(
         db, customer_id=customer_id, job_id=job_id, as_of=as_of
     )
-    return _csv_download(_csv(data, _company_name(db)), _filename(data, "csv"), request)
+    t = terms_from_db(db)
+    return _csv_download(
+        _csv(data, _company_name(db), t), _filename(data, "csv", t), request
+    )

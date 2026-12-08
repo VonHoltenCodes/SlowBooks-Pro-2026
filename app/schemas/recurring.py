@@ -12,6 +12,7 @@ from pydantic import (
 from app.services.recurring_service import FREQUENCIES
 
 from app.schemas.common import (
+    CountOut,
     StrictModel,
     NewTaxRateFloat,
     TaxRateFloat,
@@ -143,7 +144,7 @@ class RecurringResponse(BaseModel):
     notes: Optional[str] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
-    invoices_created: int = 0
+    invoices_created: CountOut = 0
     no_online_payment: bool = Field(False, description=RECURRING_NO_ONLINE_PAYMENT)
     lines: list[RecurringLineResponse] = []
     model_config = {"from_attributes": True}

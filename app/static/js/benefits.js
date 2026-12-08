@@ -74,7 +74,7 @@ const BenefitsPage = {
             <td>${escapeHtml(c.calc_method)}${c.employer_calc_method ? ` / ${escapeHtml(c.employer_calc_method)}` : ''}</td>
             <td style="font-size:12px;">${c.category === 'pretax' ? ['reduces_federal', 'reduces_state', 'reduces_fica'].filter(k => c[k]).map(k => k.replace('reduces_', '')).join(', ') || 'none' : '—'}</td>
             <td>${BenefitsPage._fmtRate(c)}</td>
-            <td>${c.burden_routing === 'job_burden' ? 'job burden' : 'fringe pool'}${c.tracks_balance ? ' · balance' : ''}</td>
+            <td>${c.burden_routing === 'job_burden' ? Terms.text('job burden') : 'fringe pool'}${c.tracks_balance ? ' · balance' : ''}</td>
             <td class="actions">
                 <button class="btn btn-sm btn-secondary" onclick="BenefitsPage.showCodeForm(${c.id})">Edit</button>
                 <button class="btn btn-sm btn-secondary" onclick="BenefitsPage.showRates(${c.id})">Rates</button>
@@ -128,7 +128,7 @@ const BenefitsPage = {
                     <div class="form-group"><label>Employee calc method</label>${sel('calc_method', methods, c.calc_method)}</div>
                     <div class="form-group"><label>Employer calc method</label>${sel('employer_calc_method', [['', 'Same as employee'], ...methods, ['match_percent', 'Match % of employee contribution']], c.employer_calc_method || '')}</div>
                     <div class="form-group"><label>Sequence (pre-tax order)</label><input name="sequence" type="number" value="${c.sequence}"></div>
-                    <div class="form-group"><label>Burden routing (job costing)</label>${sel('burden_routing', [['fringe_pool', 'Fringe pool (stay in expense)'], ['job_burden', 'Distribute to jobs as labor burden']], c.burden_routing)}</div>
+                    <div class="form-group"><label>${Terms.text('Burden routing (job costing)')}</label>${sel('burden_routing', [['fringe_pool', 'Fringe pool (stay in expense)'], ['job_burden', Terms.text('Distribute to jobs as labor burden')]], c.burden_routing)}</div>
                     <div class="form-group"><label>Expense account (employer side)</label><select name="expense_account_id">${BenefitsPage._acctOptions(accounts, c.expense_account_id, ['expense', 'cogs'])}</select></div>
                     <div class="form-group"><label>Liability account</label><select name="liability_account_id">${BenefitsPage._acctOptions(accounts, c.liability_account_id, ['liability'])}</select></div>
                     <div class="form-group"><label>Remittance vendor</label><select name="remittance_vendor_id"><option value="">— none —</option>${vendors.map(v => `<option value="${v.id}" ${String(v.id) === String(c.remittance_vendor_id || '') ? 'selected' : ''}>${escapeHtml(v.name)}</option>`).join('')}</select></div>

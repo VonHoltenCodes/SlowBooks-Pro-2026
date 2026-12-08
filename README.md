@@ -65,7 +65,9 @@ carries everything in 2.32.1. A customer or vendor holds any number of
 contacts, and a customer's contacts are copied on the invoices, statements
 or reminders they receive (#1231). A job's Billing schedule tab invoices a
 customer's purchase order in milestones, one invoice a milestone, with a
-Ready to Invoice dashboard card (#1090). Billable bill and expense lines go
+Ready to Invoice dashboard card (#1090); on a nonprofit the tab holds the
+grant agreement, with its award number, date and amount, and the milestone's
+invoice prints the award number as Award #. Billable bill and expense lines go
 on the customer's invoice in full or in part, with a markup, and the
 Unbilled Job Costs report lists what is waiting (#1206). Bank Accounts lists
 every account with its balance, last reconciliation and lines to review,

@@ -500,6 +500,10 @@ def test_the_top_bar_and_settings_fit_the_smallest_window(
         browser, company, "#/", size, width=width, height=height, user=LONG_NAME
     )
     try:
+        if width <= 700:
+            # a phone's width starts with the sidebar hidden; the frame is
+            # checked with it open, as its Hide sidebar button opens it
+            page.evaluate("() => App.setSidebarHidden(false, false)")
         page.evaluate(
             "(n) => { document.getElementById('topbar-company').textContent = n; }",
             LONG_COMPANY,

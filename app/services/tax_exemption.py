@@ -140,8 +140,18 @@ def certificate_warning(
     ``exempt`` is the document's own Tax exempt switch where it has one:
     switched off, the sale is taxed and there is nothing to say; left out, the
     document is as its job is."""
+    from app.services.terminology import terms_from_db
+
+    sentence = _certificate_sentence(db, customer, as_of, job_id, exempt)
+    # Our words in the company's vocabulary ("the grant Literacy" on a
+    # nonprofit); the job's and the customer's names are data, as written.
+    return terms_from_db(db).worded(sentence) if sentence else None
+
+
+def _certificate_sentence(db: Session, customer, as_of, job_id, exempt):
     from app.models.jobs import Job
     from app.models.reseller_permit import ResellerPermit
+    from app.services.terminology import said
 
     when = as_of or date.today()
     job = db.get(Job, job_id) if job_id else None
@@ -149,13 +159,14 @@ def certificate_warning(
         if customer is None or exempt is False or not job_exempt(job):
             return None
         if not job.exempt_certificate_number:
-            return f"No exemption certificate is on file for the job {job.name}."
+            return said("No exemption certificate is on file for the job {}.", job.name)
         expires = job.exempt_certificate_expires
         if expires is None or expires >= when:
             return None
-        return (
-            f"The exemption certificate for the job {job.name} expired on "
-            f"{_day_words(expires)}."
+        return said(
+            "The exemption certificate for the job {} expired on {}.",
+            job.name,
+            _day_words(expires),
         )
     expiries = [
         expires
@@ -167,12 +178,22 @@ def certificate_warning(
     ]
     if job is not None and job.exempt_certificate_number:
         expiries.append(job.exempt_certificate_expires)
-    name = customer.name or "this customer"
     if not expiries:
-        return f"No exemption certificate is on file for {name}."
+        if not customer.name:
+            return "No exemption certificate is on file for this customer."
+        return said("No exemption certificate is on file for {}.", customer.name)
     if any(expires is None or expires >= when for expires in expiries):
         return None
-    return f"{name}'s exemption certificate expired on {_day_words(max(expiries))}."
+    if not customer.name:
+        return said(
+            "this customer's exemption certificate expired on {}.",
+            _day_words(max(expiries)),
+        )
+    return said(
+        "{}'s exemption certificate expired on {}.",
+        customer.name,
+        _day_words(max(expiries)),
+    )
 
 
 def note_certificate(db: Session, resp, customer, as_of, job_id, exempt=None):

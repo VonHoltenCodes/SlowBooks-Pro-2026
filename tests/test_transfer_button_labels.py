@@ -2,7 +2,8 @@
 
 "Transfers…" and "Transfer" sat side by side and read as the same thing.
 The list is now "Transfer History…" and the new-transfer button
-"New Transfer", on the register too.
+"New Transfer", on the register too. Each window is titled as its button
+reads (NEW-291).
 """
 
 import re
@@ -33,3 +34,10 @@ def test_new_transfer_button_labels():
 def test_old_labels_are_gone():
     assert ">Transfers…</button>" not in JS
     assert ">Transfer</button>" not in JS
+
+
+def test_each_window_is_titled_as_its_button_reads():
+    assert "openModal('Transfer History', body)" in JS
+    assert "openModal('New Transfer', `" in JS
+    assert "openModal('Transfers'" not in JS
+    assert "openModal('Transfer'," not in JS

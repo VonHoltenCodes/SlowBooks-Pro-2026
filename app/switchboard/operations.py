@@ -598,7 +598,7 @@ def post_operation(
     client: ApiClient,
     path: str,
     params: dict | None = None,
-    body=None,
+    body: dict | list | None = None,
     idempotency_key: str | None = None,
     asked_user: bool = False,
 ):
@@ -642,7 +642,7 @@ def update_operation(
     client: ApiClient,
     path: str,
     params: dict | None = None,
-    body=None,
+    body: dict | list | None = None,
     method: str | None = None,
 ):
     """PUT or PATCH one API operation: change a record."""

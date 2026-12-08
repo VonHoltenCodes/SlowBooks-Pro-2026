@@ -24,6 +24,8 @@ const ctx = {
 };
 // utils.js's fetchAllPages: every page of a list (one page here)
 ctx.fetchAllPages = (path) => ctx.API.get(path);
+// utils.js's invoiceDocName: a business names every invoice by its word
+ctx.invoiceDocName = () => 'Invoice';
 vm.createContext(ctx);
 vm.runInContext(
   fs.readFileSync('app/static/js/batch_payments.js', 'utf8') + '\nthis.BatchPaymentsPage = BatchPaymentsPage;',
