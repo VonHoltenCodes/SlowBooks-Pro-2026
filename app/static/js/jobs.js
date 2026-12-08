@@ -149,7 +149,7 @@ const JobsPage = {
             <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col">Status</th>
             <th scope="col" class="amount" title="Original budget + changes">Budget</th>
             <th scope="col" class="amount" title="Open purchase orders not yet billed">Committed</th>
-            <th scope="col" class="amount" title="Posted job-to-date cost">Actual</th>
+            <th scope="col" class="amount" title="${Terms.text('Posted job-to-date cost')}">Actual</th>
             <th scope="col" class="amount" title="Actual + committed">Projected</th>
             <th scope="col" class="amount" title="Budget − projected (positive = under)">Variance</th>
             <th scope="col" class="amount">% Used</th><th scope="col" class="amount">Revenue</th><th scope="col"></th></tr></thead>
@@ -253,12 +253,28 @@ const JobsPage = {
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('job', job.id)}`;
     },
 
+    // A tab opened from another reads the job and its figures again: an
+    // invoice, change order or pay app made on one tab changes the revenue,
+    // the cost and the contract sum the others show (NEW-292). Drawing the
+    // same tab again (a row opened on Cost Detail) keeps what was read.
     async setTab(tab) {
+        const moved = tab !== JobsPage._tab;
         JobsPage._tab = tab;
         if (JobsPage._job) JobsPage._tabByJob[String(JobsPage._job.id)] = tab;
         $$('[data-jobtab]').forEach(b => { b.className = `btn btn-sm ${b.dataset.jobtab === tab ? 'btn-primary' : 'btn-secondary'}`; });
         const body = $('#job-tab-body');
-        if (body) { body.innerHTML = '<p style="color:var(--gray-500);">Loading…</p>'; body.innerHTML = await JobsPage.tabHtml(); }
+        if (body) body.innerHTML = '<p style="color:var(--gray-500);">Loading…</p>';
+        if (moved && JobsPage._job) {
+            JobsPage._tree = null;
+            const id = JobsPage._job.id;
+            const fresh = await API.get(`/jobs/${id}`).catch(() => null);
+            // the answer is kept only while this job is still the one open
+            if (fresh && JobsPage._job && JobsPage._job.id === id) JobsPage._job = fresh;
+        }
+        // a tab clicked since then draws itself; this one stands aside
+        if (!body || JobsPage._tab !== tab) return;
+        const html = await JobsPage.tabHtml();
+        if (JobsPage._tab === tab) body.innerHTML = html;
     },
     // The period typed on the page. From after To is refused as the
     // reports, the Classes list and a register refuse it (W-3, W-4): said,
@@ -486,7 +502,7 @@ const JobsPage = {
         // period is counted in it
         const before = tree.totals.cost_before_period;
         if (before) {
-            body += `<tr title="Cost posted before the period: projected final cost is the whole job's"><td style="padding-left:8px"><em>Cost before ${escapeHtml(tree.start_date || '')}</em></td>
+            body += `<tr title="${Terms.text("Cost posted before the period: projected final cost is the whole job's")}"><td style="padding-left:8px"><em>Cost before ${escapeHtml(tree.start_date || '')}</em></td>
                 <td></td><td></td><td></td><td></td><td></td><td class="amount">${JobsPage.money(before)}</td>
                 <td class="amount">${JobsPage.money(-before)}</td><td></td><td></td><td></td></tr>`;
         }
@@ -595,14 +611,30 @@ const JobsPage = {
         </tr>`).join('');
     },
 
-    // An invoice row is named by its own document on a nonprofit (doc_label:
-    // a program-fee invoice is an Invoice, a flagged pledge a Pledge)
+    // An invoice row, its void and its edit are named by the invoice's own
+    // document on a nonprofit (doc_label: a program-fee invoice is an
+    // Invoice, a flagged pledge a Pledge). A kind not listed here takes the
+    // ledger's word for it (sourceWord), so no row shows a posting's
+    // internal key; a void reads "Void …" like the listed ones.
     sourceLabel(t, docLabel) {
-        if (t === 'invoice' && docLabel && Terms.isNonprofit()) return docLabel;
-        return { invoice: T('Invoice'), bill: 'Bill', expense: 'Expense', cc_charge: 'Card charge', manual: 'Journal',
+        if (docLabel && Terms.isNonprofit()) {
+            if (t === 'invoice') return docLabel;
+            if (t === 'invoice_void') return `Void ${docLabel.toLowerCase()}`;
+            if (t === 'invoice_edit') return `${docLabel} edit`;
+        }
+        const listed = { invoice: T('Invoice'), bill: 'Bill', expense: 'Expense', cc_charge: 'Card charge', manual: 'Journal',
             credit_memo: 'Credit memo', vendor_credit: 'Vendor credit', vendor_credit_void: 'Void vendor credit',
             sales_receipt: Terms.text('Sales receipt'), deposit: 'Deposit', check: 'Check',
-            job_cost: `${T('Job')} cost`, job_cost_void: `Void ${T('Job').toLowerCase()} cost`, expense_void: 'Void expense', bill_void: 'Void bill', payroll: 'Payroll', payroll_void: 'Void payroll' }[t] || (t || 'Entry');
+            job_cost: `${T('Job')} cost`, job_cost_void: `Void ${T('Job').toLowerCase()} cost`, expense_void: 'Void expense', bill_void: 'Void bill', payroll: 'Payroll', payroll_void: 'Void payroll' }[t];
+        if (listed) return listed;
+        if (!t) return 'Entry';
+        if (t.endsWith('_void') && t.length > 5) return `Void ${JobsPage._inSentence(sourceWord(t.slice(0, -5)))}`;
+        return sourceWord(t);
+    },
+    // A word as it reads after "Void": lower case, unless it carries a
+    // capital past its first letter (a name such as QuickBooks).
+    _inSentence(word) {
+        return /[A-Z]/.test(word.slice(1)) ? word : word.toLowerCase();
     },
 
     async toggle(key) { JobsPage._open.has(key) ? JobsPage._open.delete(key) : JobsPage._open.add(key); await JobsPage.setTab('costs'); },
@@ -705,7 +737,7 @@ const JobsPage = {
             </tr>`;
         }).join('');
         const estOpts = (estimates || []).filter(e => e.job_id === job.id || !e.job_id)
-            .map(e => `<option value="${e.id}">${escapeHtml(e.estimate_number || ('#' + e.id))} · ${escapeHtml(e.date || '')} · ${formatCurrency(e.total)}${e.job_id === job.id ? Terms.text(' (this job)') : ''}</option>`).join('');
+            .map(e => `<option value="${e.id}">${escapeHtml(e.estimate_number || ('#' + e.id))} · ${escapeHtml(e.date || '')} · ${formatCurrency(e.total)}${e.job_id === job.id ? ` (${Terms.text('this job')})` : ''}</option>`).join('');
         return `
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px" data-write>
                 <span>Seed from an estimate:</span>
@@ -1985,10 +2017,10 @@ const JobsPage = {
             <td>${escapeHtml(e.cost_code_label || '')}</td>
             <td class="amount">${e.hours_regular}</td><td class="amount">${e.hours_overtime}</td><td class="amount">${e.hours_doubletime}</td>
             <td>${escapeHtml(e.status)}</td>
-            <td>${e.job_cost_id ? `<a href="#" onclick="event.preventDefault();JobCostsPage.view(${e.job_cost_id})">posted</a>` : ((e.status === 'approved' || e.status === 'submitted') ? `<button class="btn btn-sm btn-secondary" onclick="JobsPage.postTime([${e.id}])">${Terms.text('Post to job')}</button>` : '<span style="color:var(--text-muted)">draft</span>')}</td>
+            <td>${e.job_cost_id ? `<a href="#" onclick="event.preventDefault();JobCostsPage.view(${e.job_cost_id})">posted</a>` : ((e.status === 'approved' || e.status === 'submitted') ? `<button class="btn btn-sm btn-secondary" onclick="JobsPage.postTime([${e.id}])">Post to ${T('job')}</button>` : '<span style="color:var(--text-muted)">draft</span>')}</td>
         </tr>`).join('');
         return `
-            ${unposted.length ? `<div style="margin-bottom:8px"><button class="btn btn-sm btn-primary" onclick="JobsPage.postTime([${unposted.map(e => e.id).join(',')}])">Post ${unposted.length} approved entr${unposted.length === 1 ? 'y' : 'ies'} ${Terms.text('to this job')}</button>
+            ${unposted.length ? `<div style="margin-bottom:8px"><button class="btn btn-sm btn-primary" onclick="JobsPage.postTime([${unposted.map(e => e.id).join(',')}])">Post ${unposted.length} approved entr${unposted.length === 1 ? 'y' : 'ies'} to this ${T('job')}</button>
                 ${hint("Labor posts at the employee's loaded cost rate with burden as its own line.", JobsPage.TAB_LABELS.time)}</div>` : ''}
             <div class="table-container"><table class="data-table" style="font-size:12px">
                 <thead><tr><th scope="col">Date</th><th scope="col">Employee</th><th scope="col">Cost code</th><th scope="col" class="amount">Reg</th><th scope="col" class="amount">OT</th><th scope="col" class="amount">DT</th><th scope="col">Status</th><th scope="col">${T('Job')} cost</th></tr></thead>
@@ -2075,7 +2107,7 @@ const JobsPage = {
             `<option value="${k}" ${job.exempt_certificate_kind === k ? 'selected' : ''}>${label}</option>`).join('');
         const need = exempt ? 'required' : 'disabled';
         return `<div class="form-group"><label>Sales tax</label>
-            <select name="is_taxable" onchange="JobsPage.salesTaxPicked(this)" title="Exempt: new estimates, invoices, sales receipts, pay applications and change orders for this job start with every line untaxed. What is already made keeps its tax.">
+            <select name="is_taxable" onchange="JobsPage.salesTaxPicked(this)" title="${Terms.text('Exempt: new estimates, invoices, sales receipts, pay applications and change orders for this job start with every line untaxed. What is already made keeps its tax.')}">
                 <option value="true" ${exempt ? '' : 'selected'}>Charged</option>
                 <option value="false" ${exempt ? 'selected' : ''}>Exempt</option>
             </select></div>

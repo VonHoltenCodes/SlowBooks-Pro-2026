@@ -14,16 +14,18 @@ const API = {
         if (!API.busy()) return Promise.resolve();
         return new Promise(resolve => API._idleWaiters.push(resolve));
     },
-    async request(method, path, body = null, headers = null) {
+    // readOnly: a POST or PUT that changes nothing in the books (a preview,
+    // a dry run) — it is not announced, so no open report runs again.
+    async request(method, path, body = null, headers = null, readOnly = false) {
         API._busy += 1;
         try {
-            return await API._send(method, path, body, headers);
+            return await API._send(method, path, body, headers, readOnly);
         } finally {
             API._busy -= 1;
             if (!API._busy) API._idleWaiters.splice(0).forEach(resolve => resolve());
         }
     },
-    async _send(method, path, body = null, headers = null) {
+    async _send(method, path, body = null, headers = null, readOnly = false) {
         // Set when a change refused for the closing date is sent again with
         // the override password the person typed. Used for that one change
         // only: never kept, never logged.
@@ -106,9 +108,21 @@ const API = {
                 throw err;
             }
             const out = await res.json();
-            if (method !== 'GET') API.changed(path);
+            if (API.changesBooks(method, path, body, readOnly)) API.changed(path);
             return out;
         }
+    },
+    // Whether a request that went through may have changed the books. A
+    // GET never does; neither does a request marked read-only, nor a dry
+    // run (`dry_run: true` in the body, or dry_run=true / 1 on the
+    // address), which answers with the plan and writes nothing. Announcing
+    // one reran the open report, and a report that holds the plan (Reports
+    // → Reclassify Transactions) drew itself again without it.
+    changesBooks(method, path, body, readOnly) {
+        if (method === 'GET' || readOnly) return false;
+        if (body && typeof body === 'object' && body.dry_run === true) return false;
+        if (/[?&]dry_run=(1|true)(&|$)/i.test(path || '')) return false;
+        return true;
     },
     // A GET that asks whether its answer changed (#828): `tag` is the ETag
     // of the copy held, sent as If-None-Match. Resolves to {status, etag,
@@ -136,6 +150,11 @@ const API = {
         const body = await res.json().catch(() => null);
         return { status: res.status, etag: body ? etag : null, body };
     },
+    // This window's own name on the slowbooks-books channel. A message
+    // reaches every channel object of that name, the ones in the sending
+    // window included, so a listener skips the ones carrying this name:
+    // this window already heard its change through the event below.
+    _windowId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
     // A write went through: a report open on this page, or in another
     // window or tab of the same books, can run again (#482). Preferences
     // and signing in change nothing in the books.
@@ -145,7 +164,7 @@ const API = {
         try {
             if (typeof BroadcastChannel === 'function') {
                 if (!API._channel) API._channel = new BroadcastChannel('slowbooks-books');
-                API._channel.postMessage({ company: (window.localStorage && window.localStorage.getItem('slowbooks_company')) || '', path });
+                API._channel.postMessage({ company: (window.localStorage && window.localStorage.getItem('slowbooks_company')) || '', path, from: API._windowId });
             }
         } catch (e) { /* no channel: this window still hears its own */ }
     },
@@ -276,10 +295,11 @@ const API = {
     },
     // post/put accept an optional opts.query → appended as a query string.
     // Used e.g. by vendors/customers to retry with ?force=true after a
-    // duplicate-warning 409.
+    // duplicate-warning 409. opts.readOnly marks a call that changes
+    // nothing in the books (a preview): see changesBooks.
     get(path)       { return this.request('GET', path); },
-    post(path, data, opts, headers) { return this.request('POST', path + _qs(opts), data, headers); },
-    put(path, data, opts)  { return this.request('PUT', path + _qs(opts), data); },
+    post(path, data, opts, headers) { return this.request('POST', path + _qs(opts), data, headers, !!(opts && opts.readOnly)); },
+    put(path, data, opts)  { return this.request('PUT', path + _qs(opts), data, null, !!(opts && opts.readOnly)); },
     del(path)       { return this.request('DELETE', path); },
 };
 

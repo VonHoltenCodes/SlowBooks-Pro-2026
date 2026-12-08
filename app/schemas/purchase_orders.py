@@ -4,6 +4,7 @@ from typing import Optional
 from pydantic import BaseModel, field_validator, model_validator, field_serializer
 
 from app.schemas.common import (
+    AmountOut,
     StrictModel,
     TaxRateFloat,
     TaxRateOut,
@@ -190,10 +191,10 @@ class POResponse(BaseModel):
     retainage_pct: Optional[Decimal] = None
     retainage_released: Decimal = Decimal("0")
     scope_notes: Optional[str] = None
-    subtotal: Decimal = Decimal("0")
+    subtotal: AmountOut = Decimal("0")
     tax_rate: TaxRateOut = Decimal("0")
-    tax_amount: Decimal = Decimal("0")
-    total: Decimal = Decimal("0")
+    tax_amount: AmountOut = Decimal("0")
+    total: AmountOut = Decimal("0")
     notes: Optional[str] = None
     # The customer invoice this order fills (#986), and its number.
     invoice_id: Optional[int] = None

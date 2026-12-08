@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, AccountType
 from app.services.account_label import label_for
-from app.services.control_accounts import is_control
+from app.services.control_accounts import also_name_ok, is_control
 from app.services.settings_service import get_setting_raw
 
 # Where the pickers are, for a sentence that sends someone to fix a choice.
@@ -149,7 +149,10 @@ def account_problem(acct: Account | None, piece: PostingPiece, db=None) -> str:
     if kind not in piece.kinds:
         return f"The {piece.label} account must be {wanted(piece)}."
     if kind == "liability" and is_control(
-        acct.account_number, acct.account_type, acct.name
+        acct.account_number,
+        acct.account_type,
+        acct.name,
+        db is not None and also_name_ok(db),
     ):
         return (
             f"The {piece.label} account cannot be {label_for(acct, db)}: that "
@@ -187,13 +190,14 @@ def eligible_accounts(db: Session, kind: str) -> list[Account]:
         .order_by(Account.account_number, Account.name)
         .all()
     )
+    nonprofit = also_name_ok(db)
     return [
         acct
         for acct in rows
         if kind_of(acct) == kind
         and not (
             kind == "liability"
-            and is_control(acct.account_number, acct.account_type, acct.name)
+            and is_control(acct.account_number, acct.account_type, acct.name, nonprofit)
         )
     ]
 

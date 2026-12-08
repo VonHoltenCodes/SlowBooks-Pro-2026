@@ -20,6 +20,27 @@
       "A report window scrolls to its last row: on a short screen, a wheel or a swipe over the grid of Profit & Loss by month or by quarter, P&L by Class or P&L by Job scrolls the window on to Net Income."
     ]
   },
+  "2.32.3": {
+    "title": "A document with an empty tax rate opens, a job's page keeps up with its tabs, a phone-width window fits, and every AI assistant tool states its types",
+    "items": [
+      "An invoice, estimate, credit memo, bill, vendor credit, purchase order or recurring invoice whose tax rate, total or balance was stored empty lists and opens; the empty value reads as 0.",
+      "A job's page reads its figures again when you move from one tab to another, so Overview shows a change order just approved or a pay app just billed.",
+      "On a phone-width window the sidebar starts hidden and can be opened with the \u2630 button in the top bar or the [ key, and the top bar fits the screen.",
+      "Connect to AI assistant: the two general tools that create and update through the API say that their request body is an object or a list, which an assistant's directory checks for."
+    ]
+  },
+  "2.32.2": {
+    "title": "A nonprofit's documents are named by what they are, and a report window scrolls to its last row",
+    "items": [
+      "On a nonprofit, a grant's page has New Pledge or Invoice, which opens the form with that grant chosen.",
+      "On a nonprofit, the invoice form follows its This is a pledge box: the title, the Save button, its questions and its saved message say Invoice when the box is clear and Pledge when it is ticked.",
+      "On a nonprofit, the window that opens a saved document names it as its printed page does, Invoice or Pledge, in its title, its Email and Void buttons and the questions and messages they bring, as do Receive Payments and the Donations window, and the General Ledger and P&L Detail name each document's lines the same way.",
+      "A grant's Cost Detail and Transactions tabs show each document under its own name (Invoice, Pledge or Donation Receipt), and a sales receipt entry reads Donation.",
+      "On a nonprofit, Banking → To review's grant picker, the grant page's empty tabs, an empty Grant Cost Entries list, a donor with no grants and Grant Budget vs Actual say grant where they said job, and a Grant Cost Entry posts to the register as \"Grant cost\". The grant page's Time, Budget and Cost Detail tabs, Grant Cost Entries, an estimate's Accept question, the Banking bar, Past customers, the grant reports' PDF and CSV files, the Grants export, an exempt grant's certificate warning, the note on a reconciled entry, Reclassify Transactions and the other notes on a nonprofit's screens say grant too; a nonprofit whose chart has no 2010 account gets it as 2010 Accrued Grant Costs on its first accrual.",
+      "Profit & Loss by month or by quarter, P&L by Class and P&L by Job scroll to Net Income in a short window: at the grid's last row, the wheel or a swipe moves the report window.",
+      "Reports → Reclassify Transactions keeps the plan Preview the move draws, with its Move button, so the lines can be moved from the window again."
+    ]
+  },
   "2.32.1": {
     "title": "A backup opens on another computer, a restore signs everyone out, and API tokens say which company they belong to",
     "items": [

@@ -35,6 +35,7 @@ from app.models.job_costing import JobCost
 from app.models.transactions import Transaction
 from app.services import control_accounts
 from app.services.accounting import _q
+from app.services.terminology import AsWritten, terms_from_db
 
 logger = logging.getLogger(__name__)
 
@@ -57,15 +58,47 @@ def account_id(db: Session) -> Optional[int]:
 
     acct = db.get(Account, acct_id)
     if acct is None or not control_accounts.is_control(
-        acct.account_number, acct.account_type, acct.name
+        acct.account_number,
+        acct.account_type,
+        acct.name,
+        control_accounts.also_name_ok(db),
     ):
         return None
     return acct_id
 
 
 def ensure_account(db: Session) -> int:
-    """2010 Accrued Job Costs' id, created in a chart that lacks it."""
-    return control_accounts.ensure(db, control_accounts.ACCRUED_JOB_COSTS)
+    """2010 Accrued Job Costs' id, created in a chart that lacks it: a
+    nonprofit's is made as Accrued Grant Costs, the name its job cost form
+    offers. A 2010 already in the chart keeps its name (the user's data)."""
+    number = control_accounts.ACCRUED_JOB_COSTS
+    name = (
+        control_accounts.ON_DEMAND_ALSO[number]
+        if terms_from_db(db).is_nonprofit
+        else None
+    )
+    return control_accounts.ensure(db, number, name)
+
+
+def account_words(db: Session) -> AsWritten:
+    """ "2010 Accrued Job Costs" as a sentence names the account to this
+    company. A nonprofit reads its chart's own 2010 name when the chart has
+    one (the user's data, never reworded), and "2010 Accrued Grant Costs",
+    the name the first accrual will make, when it has none. Every other
+    company reads the words it always has. Written as it is, so the
+    vocabulary pass at the boundary leaves the chart's name alone."""
+    words = f"{control_accounts.ACCRUED_JOB_COSTS} Accrued Job Costs"
+    t = terms_from_db(db)
+    if not t.is_nonprofit:
+        return AsWritten(words)
+    acct_id = account_id(db)
+    if acct_id is not None:
+        from app.models.accounts import Account
+
+        acct = db.get(Account, acct_id)
+        if acct is not None and acct.name:
+            return AsWritten(f"{control_accounts.ACCRUED_JOB_COSTS} {acct.name}")
+    return AsWritten(t.text(words))
 
 
 def first_of_next_month(d: date) -> date:
@@ -126,14 +159,16 @@ def settle_reverses_on(
         jc.reverses_on = first_of_next_month(jc.date)
 
 
-def _reversal_lines(jc: JobCost, acct_id: int) -> list[dict]:
+def _reversal_lines(
+    jc: JobCost, acct_id: int, job_cost: str = "Job cost"
+) -> list[dict]:
     lines = []
     for ln in jc.lines:
         amt = _q(Decimal(str(ln.amount or 0)))
         if amt == ZERO or ln.credit_account_id != acct_id:
             continue
         desc = (
-            ln.description or (ln.cost_code.label if ln.cost_code else "") or "Job cost"
+            ln.description or (ln.cost_code.label if ln.cost_code else "") or job_cost
         )
         lines.append(
             {
@@ -165,14 +200,16 @@ def post_reversal(db: Session, jc: JobCost, acct_id: int) -> Optional[Transactio
     from app.services.accounting import create_journal_entry
     from app.services.audit import log_event
 
-    lines = _reversal_lines(jc, acct_id)
+    # in the company's own words: "Grant cost" for a nonprofit
+    words = terms_from_db(db)
+    lines = _reversal_lines(jc, acct_id, words.text("Job cost"))
     if not lines:
         return None
     label = jc.job.full_name if jc.job else "allocation"
     txn = create_journal_entry(
         db,
         jc.reverses_on,
-        f"Reversal of accrued job cost {jc.number} - {label}",
+        f"{words.text('Reversal of accrued job cost')} {jc.number} - {label}",
         lines,
         source_type=REVERSAL_SOURCE,
         source_id=jc.id,

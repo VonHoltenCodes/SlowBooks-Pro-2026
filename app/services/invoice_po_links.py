@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models.invoices import Invoice
 from app.models.purchase_orders import PurchaseOrder
-from app.services.terminology import terms_from_db
+from app.services.donor_documents import document_label, invoice_name
+from app.services.terminology import said, terms_from_db
 
 
 def _status(value) -> str:
@@ -60,9 +61,16 @@ def invoice_to_fill(db: Session, invoice_id: int) -> Invoice:
             status_code=409,
             detail={
                 "code": "invoice_void",
-                "message": terms.text(
-                    f"This invoice, {inv.invoice_number}, is void, so no "
-                    "purchase order can be linked to it."
+                # the invoice by its own document name (a nonprofit's
+                # program-fee invoice is an invoice, its pledge a pledge):
+                # filled in as data, so only the prose around it is reworded
+                "message": terms.worded(
+                    said(
+                        "This {}, {}, is void, so no purchase order can be"
+                        " linked to it.",
+                        invoice_name(inv, terms).lower(),
+                        inv.invoice_number,
+                    )
                 ),
             },
         )
@@ -73,9 +81,15 @@ def invoice_to_fill(db: Session, invoice_id: int) -> Invoice:
             status_code=409,
             detail={
                 "code": "sales_receipt",
-                "message": terms.text(
-                    f"Sales receipt {inv.invoice_number} carries no balance for "
-                    "a purchase order to fill, so none can be linked to it."
+                # the receipt by its own name, as data (a nonprofit's
+                # Donation receipt, a business's Sales receipt)
+                "message": terms.worded(
+                    said(
+                        "{} {} carries no balance for a purchase order to"
+                        " fill, so none can be linked to it.",
+                        document_label(inv, terms).capitalize(),
+                        inv.invoice_number,
+                    )
                 ),
             },
         )
@@ -87,15 +101,23 @@ def refuse_linked_elsewhere(db: Session, po: PurchaseOrder, invoice_id: int) -> 
     invoice is refused with a sentence naming the first."""
     if po.invoice_id is None or po.invoice_id == invoice_id:
         return
+    terms = terms_from_db(db)
     other = db.get(Invoice, po.invoice_id)
-    num = f" {other.invoice_number}" if other else ""
+    if other is not None:
+        # the other invoice by its own name, as data: a nonprofit's
+        # program-fee invoice is an invoice, its pledge a pledge
+        message = said(
+            "Purchase order {} already fills {} {}. Unlink it there first.",
+            po.po_number,
+            invoice_name(other, terms).lower(),
+            other.invoice_number,
+        )
+    else:
+        message = (
+            f"Purchase order {po.po_number} already fills invoice. "
+            "Unlink it there first."
+        )
     raise HTTPException(
         status_code=409,
-        detail={
-            "code": "po_linked_elsewhere",
-            "message": terms_from_db(db).text(
-                f"Purchase order {po.po_number} already fills invoice{num}. "
-                "Unlink it there first."
-            ),
-        },
+        detail={"code": "po_linked_elsewhere", "message": terms.worded(message)},
     )

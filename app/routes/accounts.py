@@ -18,7 +18,7 @@ from app.models.accounts import (
     detail_type_problem,
 )
 from app.services import control_accounts
-from app.services.terminology import said
+from app.services.terminology import said, terms_from_db
 from app.services.account_tree import (
     BASE_WORDS,
     MAX_DEPTH,
@@ -95,7 +95,7 @@ def _check_account_number(number) -> None:
         )
 
 
-def _reject_reserved_number(number, name=None, account_type=None) -> None:
+def _reject_reserved_number(db: Session, number, name=None, account_type=None) -> None:
     """A new or renumbered account may not land on a control-account number.
 
     The posting code resolves the control accounts BY NUMBER (see
@@ -113,7 +113,12 @@ def _reject_reserved_number(number, name=None, account_type=None) -> None:
     expected type, as MissingControlAccount tells the operator to — is allowed
     while the slot is empty. A right name with the wrong type is a 400 (fix the
     type); a foreign name is a 409 (the number is reserved)."""
-    reason = control_accounts.restore_conflict(number, name, account_type)
+    reason = control_accounts.restore_conflict(
+        number,
+        name,
+        account_type,
+        also_name_ok=terms_from_db(db).is_nonprofit,
+    )
     if not reason:
         return
     # The right-name/wrong-type message names the type to set; a foreign-name
@@ -408,7 +413,10 @@ def _update_detail_type(db: Session, account: Account, fields: dict) -> list[dic
         "parent_id" in fields
         and _shares_parent(parent)
         and not control_accounts.is_control(
-            account.account_number, account.account_type, account.name
+            account.account_number,
+            account.account_type,
+            account.name,
+            control_accounts.also_name_ok(db),
         )
     ):
         # a control account never takes a parent's: the sub-account check
@@ -423,7 +431,10 @@ def _update_detail_type(db: Session, account: Account, fields: dict) -> list[dic
         detail != current
         and asked
         and control_accounts.is_control(
-            account.account_number, account.account_type, account.name
+            account.account_number,
+            account.account_type,
+            account.name,
+            control_accounts.also_name_ok(db),
         )
     ):
         name, purpose = control_accounts.describe(account.account_number)
@@ -528,9 +539,12 @@ def _seeded_unused(db: Session) -> tuple[list[dict], list[dict]]:
         .distinct()
         .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
     }
+    nonprofit = control_accounts.also_name_ok(db)
     for a in seeded:
         row = {"id": a.id, "account_number": a.account_number or "", "name": a.name}
-        if control_accounts.is_control(a.account_number, a.account_type, a.name):
+        if control_accounts.is_control(
+            a.account_number, a.account_type, a.name, nonprofit
+        ):
             kept.append({**row, "reason": "a control account"})
         elif a.account_number in _FOUND_BY_NUMBER:
             kept.append({**row, "reason": _FOUND_BY_NUMBER[a.account_number]})
@@ -635,6 +649,14 @@ def _in_company_words(db: Session, accounts):
     out = [AccountResponse.model_validate(a) for a in accounts]
     if terms.is_nonprofit:
         for r in out:
+            # the response model flags the registry names alone; a
+            # nonprofit's 2010 under the name it is made under is the
+            # control account too (control_accounts.ON_DEMAND_ALSO)
+            if not r.is_control and control_accounts.is_control(
+                r.account_number, r.account_type, r.name, also_name_ok=True
+            ):
+                r.is_control = True
+                r.control_purpose = control_accounts.describe(r.account_number)[1]
             if r.control_purpose:
                 r.control_purpose = terms.text(r.control_purpose)
     return out
@@ -664,7 +686,7 @@ def check_new_account(db: Session, data: AccountCreate) -> None:
     _check_pinned_parent_base(
         db.get(Account, data.parent_id) if data.parent_id else None, data.account_type
     )
-    _reject_reserved_number(data.account_number, data.name, data.account_type)
+    _reject_reserved_number(db, data.account_number, data.name, data.account_type)
 
 
 @router.post("", response_model=AccountResponse, status_code=201)
@@ -677,7 +699,10 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db)):
     # 4800 and 5900 are not seeded, so they restore is_system=False, unchanged.
     if (
         control_accounts.is_control(
-            account.account_number, account.account_type, account.name
+            account.account_number,
+            account.account_type,
+            account.name,
+            control_accounts.also_name_ok(db),
         )
         and account.account_number in control_accounts.seeded_numbers()
     ):
@@ -692,7 +717,7 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db)):
             detail="Account violates a uniqueness or reference constraint.",
         )
     db.refresh(account)
-    return account
+    return _in_company_words(db, [account])[0]
 
 
 @router.put("/{account_id}", response_model=AccountResponse)
@@ -712,7 +737,10 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
     # (Not gated on is_system: every seeded account carries that flag, and
     # renumbering an ordinary expense account is a reasonable request.)
     if control_accounts.is_control(
-        account.account_number, account.account_type, account.name
+        account.account_number,
+        account.account_type,
+        account.name,
+        control_accounts.also_name_ok(db),
     ):
         name, purpose = control_accounts.describe(account.account_number)
         for field, what in (("account_number", "number"), ("account_type", "type")):
@@ -741,6 +769,7 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
             # The account's own name and type go with it, so restoring the
             # control account itself into its empty slot is allowed.
             _reject_reserved_number(
+                db,
                 fields["account_number"],
                 fields.get("name", account.name),
                 fields.get("account_type", account.account_type),
@@ -816,7 +845,7 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
     db.refresh(account)
     # name the sub-accounts the cascade retyped (#416); None on a PUT that
     # did not cascade, so a client can tell the two apart
-    response = AccountResponse.model_validate(account)
+    response = _in_company_words(db, [account])[0]
     if retyped_subs:
         response.retyped_sub_accounts = [RetypedSubAccount(**r) for r in retyped_subs]
     return response
@@ -869,7 +898,10 @@ def delete_account(account_id: int, db: Session = Depends(get_db)):
     # on number AND type: an imported 3900 expense is not Opening Balance
     # Equity, so it deletes like any ordinary account.
     if control_accounts.is_control(
-        account.account_number, account.account_type, account.name
+        account.account_number,
+        account.account_type,
+        account.name,
+        control_accounts.also_name_ok(db),
     ):
         name, purpose = control_accounts.describe(account.account_number)
         raise HTTPException(

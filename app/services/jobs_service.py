@@ -17,7 +17,7 @@ from app.models.contacts import Customer
 from app.models.jobs import Job
 from app.models.transactions import Transaction, TransactionLine
 from app.services import cash_basis
-from app.services.terminology import Terms, terms_from_db
+from app.services.terminology import Terms, said, terms_from_db
 
 NO_JOB_LABEL = "No job"
 
@@ -172,12 +172,31 @@ def _refuse_foreign_jobs(db: Session, customer_id: int, checks, document, t) -> 
         if job is None:
             raise HTTPException(status_code=404, detail=f"{t('Job')} not found")
         if job.customer_id != customer_id:
+            if not t.is_nonprofit:
+                # a business and a construction company read as they always
+                # have (the whole sentence is reworded at the boundary)
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"{t('Job')} {job.name} belongs to a different "
+                        f"{t('customer')} than this {document}{where} — clear the "
+                        f"{t('Job')} field or pick one of this {t('customer')}'s."
+                    ),
+                )
+            # a nonprofit's document by its own noun (a program-fee invoice
+            # is an "invoice"), filled in with the company's words around it
+            # as data, so the error body's vocabulary swap leaves it
             raise HTTPException(
                 status_code=400,
-                detail=(
-                    f"{t('Job')} {job.name} belongs to a different {t('customer')} "
-                    f"than this {document}{where} — clear the {t('Job')} field or "
-                    f"pick one of this {t('customer')}'s."
+                detail=said(
+                    "{job} {name} belongs to a different {customer} than this"
+                    " {document}{where} — clear the {job} field or pick one of"
+                    " this {customer}'s.",
+                    job=t("Job"),
+                    name=job.name,
+                    customer=t("customer"),
+                    document=document,
+                    where=where,
                 ),
             )
 
@@ -374,9 +393,20 @@ def refuse_moving_a_carried_job(db: Session, job: Job, terms=None) -> None:
         parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
     )
     who = job.customer.name if job.customer else f"its {t('customer')}"
+    if not t.is_nonprofit:
+        # a business and a construction company read as they always have
+        raise HTTPException(
+            status_code=400,
+            detail=f"{t('Job')} {job.name} is on {listed} for {who}; move those first.",
+        )
+    # a nonprofit's counts name each document by its own noun ("1 invoice and 1
+    # pledge"): filled in as data, so the error body's vocabulary swap
+    # does not make it "1 pledge and 1 pledge"
     raise HTTPException(
         status_code=400,
-        detail=f"{t('Job')} {job.name} is on {listed} for {who}; move those first.",
+        detail=said(
+            "{} {} is on {} for {}; move those first.", t("Job"), job.name, listed, who
+        ),
     )
 
 
@@ -547,6 +577,10 @@ def job_profitability(
     return out
 
 
+# The postings that belong to one invoice and carry its id as source_id.
+_INVOICE_ROWS = ("invoice", "invoice_void", "invoice_edit")
+
+
 def invoice_doc_labels(db: Session, txns, t: Optional[Terms] = None) -> dict:
     """The name each invoice in `txns` goes by (Invoice, Pledge, Sales
     Receipt, Donation Receipt), keyed by invoice id, from the rule its
@@ -558,7 +592,7 @@ def invoice_doc_labels(db: Session, txns, t: Optional[Terms] = None) -> dict:
     ids = {
         txn.source_id
         for txn in txns
-        if txn.source_type == "invoice" and txn.source_id is not None
+        if txn.source_type in _INVOICE_ROWS and txn.source_id is not None
     }
     if not ids:
         return {}
@@ -570,8 +604,9 @@ def invoice_doc_labels(db: Session, txns, t: Optional[Terms] = None) -> dict:
 
 
 def doc_label_for(txn, labels: dict) -> Optional[str]:
-    """A row's document name: an invoice row's own, None for any other."""
-    if txn.source_type != "invoice":
+    """A row's document name: an invoice row's own (its void's and its
+    edit's too, which carry the invoice's id), None for any other."""
+    if txn.source_type not in _INVOICE_ROWS:
         return None
     return labels.get(txn.source_id)
 

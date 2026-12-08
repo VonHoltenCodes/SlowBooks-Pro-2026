@@ -9,7 +9,8 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.services.terminology import said
+from app.services.donor_documents import an_invoice
+from app.services.terminology import said, terms_from_db
 from app.database import get_db
 from app.routes._helpers import clamp_pagination
 from app.models.payments import Payment, PaymentAllocation
@@ -47,6 +48,16 @@ from app.services.audit import _actor
 from app.schemas.common import BIGINT_MAX
 
 router = APIRouter(prefix="/api/payments", tags=["payments"])
+
+
+def _invoice_name(db: Session, invoice) -> str:
+    """The invoice a refusal names, by its own document: a nonprofit's
+    pledge is a Pledge, its program-fee invoice an Invoice (filled in with
+    said(), so the boundary's vocabulary swap leaves it)."""
+    from app.services.donor_documents import invoice_name
+    from app.services.terminology import terms_from_db
+
+    return invoice_name(invoice, terms_from_db(db))
 
 
 @contextmanager
@@ -316,7 +327,11 @@ def create_payment(
             if not pays_for(db, data.customer_id, invoice):
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Invoice {invoice.invoice_number} does not belong to payment customer",
+                    detail=said(
+                        "{} {} does not belong to payment customer",
+                        _invoice_name(db, invoice),
+                        invoice.invoice_number,
+                    ),
                 )
             allocated_invoices.append(invoice)
 
@@ -350,20 +365,26 @@ def create_payment(
             if alloc_data.amount > invoice.balance_due:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"${_q(alloc_data.amount):,.2f} is more than the "
-                        f"${invoice.balance_due:,.2f} still due on invoice "
-                        f"{invoice.invoice_number}."
+                    detail=said(
+                        "${:,.2f} is more than the ${:,.2f} still due on {} {}.",
+                        _q(alloc_data.amount),
+                        invoice.balance_due,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
                     ),
                 )
             discount = _q(alloc_data.discount)
             if discount > 0 and alloc_data.amount + discount > invoice.balance_due:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"${_q(alloc_data.amount):,.2f} paid and a ${discount:,.2f} "
-                        f"discount is more than the ${invoice.balance_due:,.2f} still "
-                        f"due on invoice {invoice.invoice_number}."
+                    detail=said(
+                        "${:,.2f} paid and a ${:,.2f} discount is more than the"
+                        " ${:,.2f} still due on {} {}.",
+                        _q(alloc_data.amount),
+                        discount,
+                        invoice.balance_due,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
                     ),
                 )
             # the discount the invoice's own terms offer, or the override
@@ -384,10 +405,13 @@ def create_payment(
             if inv_currency != pay_currency:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"Payment currency {pay_currency} does not match invoice "
-                        f"{invoice.invoice_number} currency {inv_currency}; pay each "
-                        f"currency with a separate payment"
+                    detail=said(
+                        "Payment currency {} does not match {} {} currency {};"
+                        " pay each currency with a separate payment",
+                        pay_currency,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
+                        inv_currency,
                     ),
                 )
             ar_home_credits.append(
@@ -407,7 +431,11 @@ def create_payment(
             if invoice.balance_due < 0:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Allocation drives invoice {invoice.invoice_number} balance negative",
+                    detail=said(
+                        "Allocation drives {} {} balance negative",
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
+                    ),
                 )
             invoice.status = (
                 InvoiceStatus.PAID
@@ -588,25 +616,37 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             if invoice.status == InvoiceStatus.VOID:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Invoice {invoice.invoice_number} is void.",
+                    detail=said(
+                        "{} {} is void.",
+                        _invoice_name(db, invoice),
+                        invoice.invoice_number,
+                    ),
                 )
             amount = _q(alloc_data.amount)
             if amount > invoice.balance_due:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"${amount:,.2f} is more than the ${invoice.balance_due:,.2f} "
-                        f"still due on invoice {invoice.invoice_number}."
+                    detail=said(
+                        "${:,.2f} is more than the ${:,.2f} still due on {} {}.",
+                        amount,
+                        invoice.balance_due,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
                     ),
                 )
             inv_currency = document_currency(invoice, db)
             if inv_currency != pay_currency:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"Payment currency {pay_currency} does not match invoice "
-                        f"{invoice.invoice_number} currency {inv_currency}; apply "
-                        "it to an invoice in the same currency"
+                    detail=said(
+                        "Payment currency {} does not match {} {} currency {};"
+                        " apply it to {} in the same currency",
+                        pay_currency,
+                        _invoice_name(db, invoice).lower(),
+                        invoice.invoice_number,
+                        inv_currency,
+                        # "a pledge" on a nonprofit, never "an pledge"
+                        an_invoice(terms_from_db(db)),
                     ),
                 )
             fx_home += to_home(

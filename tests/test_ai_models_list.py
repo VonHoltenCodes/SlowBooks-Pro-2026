@@ -374,7 +374,8 @@ def test_the_settings_page_lists_models_from_the_provider():
     # the page asks with what it holds — the provider picked and a key typed
     # but not yet saved (gate round 1, NEW-56 / W-4) — and nothing is stored
     assert (
-        "API.post('/analytics/ai-models', SettingsPage._modelsRequest(provider))" in src
+        "API.post('/analytics/ai-models', SettingsPage._modelsRequest(provider), "
+        "{ readOnly: true })" in src
     )
     assert "API.get('/analytics/ai-models')" not in src
     # Save keeps a first key with no model chosen, lists, and asks for one

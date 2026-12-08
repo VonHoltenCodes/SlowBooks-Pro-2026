@@ -381,10 +381,28 @@ def _tax_rate_json(value) -> str:
     return format(rate.normalize(), "f")
 
 
+def _empty_is_zero(value):
+    """An empty number on a document reads as 0 in a response (#1366).
+
+    A document's rate, totals and balances are nullable columns with a
+    default of 0, and the app always writes a number, but a row written to
+    the database by hand can leave one NULL. The response still carries a
+    number, so one such row is not a 500 for the whole list. SQL filters
+    and sums already pass over a NULL the way they pass over a 0."""
+    return 0 if value is None else value
+
+
 # A document's tax rate in a response.
 TaxRateOut = Annotated[
-    Decimal, PlainSerializer(_tax_rate_json, return_type=str, when_used="json")
+    Decimal,
+    BeforeValidator(_empty_is_zero),
+    PlainSerializer(_tax_rate_json, return_type=str, when_used="json"),
 ]
+
+# A document's subtotal, tax, total or balance in a response, and a count
+# kept on one (a recurring template's invoices made).
+AmountOut = Annotated[Decimal, BeforeValidator(_empty_is_zero)]
+CountOut = Annotated[int, BeforeValidator(_empty_is_zero)]
 
 
 # The most a discount can be: the money columns are Numeric(15, 2).

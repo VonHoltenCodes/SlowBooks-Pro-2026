@@ -19,7 +19,7 @@ from app.services.accounting import (
     refuse_total_past_column,
     _q,
 )
-from app.services.terminology import document_reference
+from app.services.terminology import document_reference, said
 
 ZERO_TOTAL_CODE = "zero_total"
 CREDIT_LIMIT_CODE = "credit_limit"
@@ -85,10 +85,17 @@ def negative_sale_sentence(
     total = Decimal(str(total or 0))
     lines = list(lines)
     subtotal, tax_amount, _ = compute_line_totals(lines, tax_rate)
+    # the document's noun is filled in as data (said()), so the error
+    # body's vocabulary swap leaves it: a nonprofit's program-fee invoice is
+    # an "invoice", its donation receipt a "donation receipt"; a business
+    # and a construction company read as before
     if deducts:
-        over = (
-            f"The accepted deduct alternates on this {noun} come to more "
-            "than its other lines, so the invoice would be below zero."
+        # the conversion makes an invoice (a nonprofit's program-fee Invoice)
+        over = said(
+            "The accepted deduct alternates on this {} come to more "
+            "than its other lines, so the {} would be below zero.",
+            noun,
+            "invoice",
         )
         base = (
             "A taxable deduct alternate is more than the taxable lines above "
@@ -96,9 +103,10 @@ def negative_sale_sentence(
             "taxable lines."
         )
     else:
-        over = (
-            f"The discounts on this {noun} come to more than its other lines. "
-            "A refund belongs on a credit memo."
+        over = said(
+            "The discounts on this {} come to more than its other lines. "
+            "A refund belongs on a credit memo.",
+            noun,
         )
         base = (
             "A taxable discount is more than the taxable lines above it. Untick "

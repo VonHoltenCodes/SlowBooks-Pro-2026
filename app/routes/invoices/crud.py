@@ -58,13 +58,13 @@ from app.routes.invoices.helpers import (
     _reverse_and_delete_journal,
     warn_or_refuse_oversell,
 )
-from app.services.donor_documents import document_label
+from app.services.donor_documents import document_label, invoice_name
 from app.services.jobs_service import (
     refuse_other_customers_jobs,
     refuse_other_customers_jobs_on_edit,
 )
 from app.services.job_costing import refuse_unknown_line_costs
-from app.services.terminology import document_reference, terms_from_db
+from app.services.terminology import document_reference, said, terms_from_db
 from app.services.audit import audited_bulk_delete
 
 
@@ -398,7 +398,14 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if invoice.status == InvoiceStatus.VOID:
-        raise HTTPException(status_code=400, detail="Cannot edit voided invoice")
+        # the document by its own name (a program-fee invoice is no pledge)
+        raise HTTPException(
+            status_code=400,
+            detail=said(
+                "Cannot edit voided {}",
+                invoice_name(invoice, terms_from_db(db)).lower(),
+            ),
+        )
     check_closing_date(db, invoice.date)
     words = terms_from_db(db)
     # A pay application's invoice carries the retainage leg (1150); an edit here
@@ -547,9 +554,12 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
     if status_requested and requested_status == InvoiceStatus.VOID:
         raise HTTPException(
             status_code=400,
-            detail=(
+            # the route is said as it is: the boundary's vocabulary swap
+            # must not turn it into /api/pledges/N/void, which is no route
+            detail=said(
                 "An invoice is voided with its void action, not by editing its "
-                f"status: use POST /api/invoices/{invoice_id}/void"
+                "status: use POST {}",
+                f"/api/invoices/{invoice_id}/void",
             ),
         )
     if status_requested and requested_status is None:
@@ -646,7 +656,10 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             part = discounted_on(db, invoice, "invoice")
             raise HTTPException(
                 status_code=400,
-                detail="Invoice total cannot be less than the amount already paid"
+                detail=said(
+                    "{} total cannot be less than the amount already paid",
+                    invoice_name(invoice, words),
+                )
                 + (f" (${invoice.amount_paid:,.2f}{part})" if part else ""),
             )
         # An edit that raises what this invoice leaves owing, or moves it to

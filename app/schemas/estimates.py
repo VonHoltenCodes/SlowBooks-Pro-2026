@@ -12,6 +12,7 @@ from pydantic import (
 
 from app.models.estimates import EstimateStatus
 from app.schemas.common import (
+    AmountOut,
     StrictModel,
     NewTaxRate,
     TaxRate,
@@ -373,10 +374,10 @@ class EstimateResponse(BaseModel):
     status: EstimateStatus
     date: dt_date
     expiration_date: Optional[dt_date]
-    subtotal: Decimal
+    subtotal: AmountOut
     tax_rate: TaxRateOut
-    tax_amount: Decimal
-    total: Decimal
+    tax_amount: AmountOut
+    total: AmountOut
     gc_pct: Decimal = Decimal("0")
     insurance_pct: Decimal = Decimal("0")
     fee_pct: Decimal = Decimal("0")
