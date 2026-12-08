@@ -101,6 +101,14 @@ html.pwa-standalone #topbar::before {
 html.pwa-standalone #topbar * { filter: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.pwa-standalone #topbar .tb-btn:disabled,
 html.pwa-standalone #topbar .tb-back:disabled { opacity: 1; color: var(--text-muted, #8a93a3); }
+/* a phone's window (700px and under): the bar keeps the stock 12px beside its
+   buttons, not 14, so the 360px fitting of the phone-width rules still holds */
+@media (max-width: 700px) {
+    html.pwa-standalone #topbar {
+        padding-left: calc(12px + var(--pwa-inset-l));
+        padding-right: calc(12px + var(--pwa-inset-r));
+    }
+}
 /* a tablet (wide and tall): the bar's items wrap onto more rows instead of
    overflowing. A phone, held either way, keeps the stock fitting (items fold into More). */
 @media (min-width: 701px) and (min-height: 600px) {

@@ -215,3 +215,44 @@ def test_the_installed_app_in_landscape_pads_the_sides_and_bleeds_the_bars(
         assert full[0] == 0 and full[1] == full[2], full
     finally:
         page.close()
+
+
+@pytest.mark.parametrize("width", [360, 393])
+def test_the_installed_app_on_a_phone_fits_the_bar_and_starts_with_the_sidebar_hidden(
+    browser, company, width
+):
+    """The phone-width rules (the sidebar starts hidden, the bar's controls
+    fit a 360px window) hold under the installed app's taller, padded bar."""
+    from tests.test_browser_text_size import (
+        LONG_COMPANY,
+        LONG_NAME,
+        _check_bar,
+        _signed_in_as,
+    )
+
+    handled = []
+    page = new_page(browser, viewport={"width": width, "height": 800})
+    page.add_init_script(STANDALONE)
+    page.route("**/*", _signed_in_as(company, handled, SERVED, LONG_NAME))
+    page.goto(f"{ORIGIN}/")
+    page.wait_for_function("window.App && document.readyState === 'complete'")
+    page.evaluate(
+        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
+    )
+    settle(page, handled)
+    try:
+        page.evaluate(
+            "(n) => { document.getElementById('topbar-company').textContent = n; }",
+            LONG_COMPANY,
+        )
+        page.wait_for_function("() => !!document.getElementById('user-chip')")
+        page.evaluate("() => new Promise((done) => requestAnimationFrame(done))")
+        m = _measure(page)
+        assert m["standalone"] is True and m["position"] == "sticky"
+        _check_bar(page, ("installed phone", width))
+        assert page.locator("#sidebar-toggle").is_visible()
+        assert not page.locator("#sidebar").is_visible()
+        page.click("#sidebar-toggle")
+        assert page.locator("#sidebar").is_visible()
+    finally:
+        page.close()
