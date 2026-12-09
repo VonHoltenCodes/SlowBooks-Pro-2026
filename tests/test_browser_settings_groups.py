@@ -140,6 +140,8 @@ def test_the_list_is_the_groups_this_sign_in_can_see(
         assert got["selected"] == "company"
         assert got["headings"] == [
             "Company Information",
+            # the company's optional areas (#1320)
+            "Features",
             "Company Logo",
             "Closing Date",
         ]
@@ -331,6 +333,8 @@ def test_find_a_setting_finds_a_field_in_a_group_not_showing(browser, company, b
         got = _state(page)
         assert got["selected"] == "company" and got["headings"] == [
             "Company Information",
+            # the company's optional areas (#1320)
+            "Features",
             "Company Logo",
             "Closing Date",
         ]

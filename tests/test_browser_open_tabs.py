@@ -13,6 +13,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.test_browser_keyboard import DRAWN  # noqa: E402
 from tests.test_browser_report_views import _hash, _open_at  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     _theme,
@@ -122,7 +123,14 @@ def test_the_screens_opened_are_listed_newest_first_linked_and_marked(
             link,
         )
         assert hit, "the Recent link is under the overlay"
+        # the click changes the address; its hashchange starts the move
+        # (App._navSeq counts them) that draws the register and lists it
+        # (App.screenShown), after the register's data is in. The address
+        # alone does not say the list has moved: wait for the move itself.
+        moves = page.evaluate("() => App._navSeq")
         page.click(link)
+        page.wait_for_function("(n) => App._navSeq > n", arg=moves)
+        page.evaluate(DRAWN)
         settle(page, handled)
         assert _hash(page) == f"#/banking/{checking}"
         assert not page.evaluate(MODAL_SHOWN)
@@ -274,8 +282,11 @@ def test_it_fits_a_narrow_window_and_meets_aa_in_both_themes(browser, company, b
         page.wait_for_function("() => !(%s)()" % MODAL_SHOWN)
         settle(page, handled)
         page.set_viewport_size({"width": 320, "height": 640})
-        # a phone's width starts with the sidebar hidden: open it, as its
-        # Hide sidebar button does (not kept, so no other test sees it)
+        # a phone's width starts with the sidebar hidden, and the page hides it
+        # when the window's width change reaches it: wait for that, then open
+        # it, as its Hide sidebar button does (not kept, so no other test
+        # sees it). Opening it before the change arrives gets it hidden again.
+        page.wait_for_function("() => App.sidebarHidden()")
         page.evaluate("() => App.setSidebarHidden(false, false)")
         page.click(TOGGLE)
         fit = page.evaluate(

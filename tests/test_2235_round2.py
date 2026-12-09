@@ -181,7 +181,7 @@ def test_a_business_companys_sidebar_choices_leave_out_the_nonprofit_pages():
     body = js[js.index("_hiddenMenuChoices(raw) {") :][:3200]
     # an item hidden for another reason is left out; one the menu setting
     # hid stays on the list so it can be shown again (#457)
-    assert "if (d.hiddenKind || d.hiddenRole) return;" in body
+    assert "if (d.hiddenKind || d.hiddenRole || d.hiddenFeature) return;" in body
     assert "parent.closest('[hidden]')" in body
     app = _js("app.js")
     assert "$$('[data-nonprofit]').forEach(el => kind(el, !np));" in app

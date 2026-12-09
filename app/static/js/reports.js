@@ -469,10 +469,12 @@ const ReportsPage = {
         }
         // In their sections (#936), the sections in their fixed order, each
         // section's cards alphabetical by the title shown (the company's
-        // own words), ignoring case.
+        // own words), ignoring case. A report of an area the company turned
+        // off (#1320) has no card; a star on it stays saved.
         const order = ReportsPage._sections().map(s => s.key);
         const rank = (c) => order.indexOf(c.section);
-        return cards.sort((a, b) => (rank(a) - rank(b))
+        const off = (c) => typeof App !== 'undefined' && typeof App.featureOff === 'function' && App.featureOff('reports', c.view);
+        return cards.filter(c => !off(c)).sort((a, b) => (rank(a) - rank(b))
             || a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }));
     },
 

@@ -220,7 +220,10 @@ def test_a_token_reads_only_its_own_company_from_the_sign_in_status(three, relay
     assert "Smith" not in str(result) and "jdoe" not in str(result)
     # the sign-in screen itself still offers every company it serves
     st = TestClient(app).get("/api/auth/status").json()
-    assert [c["file"] for c in st["companies"]] == [f for f, _ in COMPANIES]
+    # the sign-in screen lists companies by name, A to Z (#1384)
+    assert [c["file"] for c in st["companies"]] == [
+        f for f, _ in sorted(COMPANIES, key=lambda c: c[1].casefold())
+    ]
 
 
 # -- a company that is served and cannot be opened ---------------------------------------------
