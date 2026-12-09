@@ -72,6 +72,13 @@ def _n(count: int, one: str, many: str) -> str:
     return f"{count:,} {one if count == 1 else many}"
 
 
+def _listed(names: list[str]) -> str:
+    """ "2026", "2026 and 2027", "2025, 2026 and 2027"."""
+    if len(names) < 2:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
 # ---- what each area holds -------------------------------------------------
 # Each returns the sentence to say when the area is turned off with records
 # in it (None when it holds none).
@@ -83,9 +90,10 @@ def _estimates_note(db: Session) -> Optional[str]:
     count = db.query(Estimate).count()
     if not count:
         return None
+    shows = "shows" if count == 1 else "show"
     return (
         f"{_n(count, 'estimate stays', 'estimates stay')} as entered and "
-        "shows again when Estimates is turned back on. Estimates never post, "
+        f"{shows} again when Estimates is turned back on. Estimates never post, "
         "so the books do not change."
     )
 
@@ -104,9 +112,10 @@ def _purchase_orders_note(db: Session) -> Optional[str]:
         .count()
     )
     held = f" ({still_open:,} still open)" if still_open else ""
+    stays, shows = ("stays", "shows") if count == 1 else ("stay", "show")
     return (
-        f"{_n(count, 'purchase order', 'purchase orders')}{held} stay as "
-        "entered and show again when Purchase Orders is turned back on. "
+        f"{_n(count, 'purchase order', 'purchase orders')}{held} {stays} as "
+        f"entered and {shows} again when Purchase Orders is turned back on. "
         "Purchase orders never post, and a bill made from one keeps its link."
     )
 
@@ -137,7 +146,7 @@ def _budgets_note(db: Session) -> Optional[str]:
     years = sorted({y for (y,) in db.query(Budget.year).distinct()})
     if not years:
         return None
-    named = ", ".join(str(y) for y in years)
+    named = _listed([str(y) for y in years])
     return (
         f"The budgets for {named} stay as entered and show again when "
         "Budgets is turned back on. Budgets never post."
