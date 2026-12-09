@@ -237,9 +237,13 @@ def open_engine(filename: str):
 def names_for_sign_in() -> list[dict]:
     """The companies the sign-in screen offers: [{"file", "name",
     "current"}]. Names only, the way the screen lists the usernames, and on
-    a Server Edition host only (documented for trusted networks)."""
+    a Server Edition host only (documented for trusted networks). By name,
+    A to Z, as every company list is shown (#1384); the topbar's company
+    switch shows the same list."""
+    from app.services.company_service import by_name
+
     current = current_file()
-    return [
+    rows = [
         {
             "file": r["file"],
             "name": r["name"] or r["file"].removesuffix(".db"),
@@ -247,3 +251,4 @@ def names_for_sign_in() -> list[dict]:
         }
         for r in listed()
     ]
+    return by_name(rows)

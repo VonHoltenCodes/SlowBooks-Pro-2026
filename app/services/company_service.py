@@ -194,6 +194,27 @@ def _current_company_file() -> str | None:
     return os.path.basename(raw)
 
 
+def by_name(rows: list[dict]) -> list[dict]:
+    """A company list as people read it (#1384): by name, A to Z, case
+    ignored, rows of the same name kept in the order they came. Every list
+    of companies shown (the company picker, the Companies page, the sign-in
+    screen and the topbar switch) comes through here. It orders only what is
+    shown: the manifest keeps its own order, and which company opens at
+    start is last_opened's, never the list's."""
+    return sorted(rows, key=lambda r: (r.get("name") or "").casefold())
+
+
+def first_listed_file() -> str | None:
+    """The company file the manifest names first, in the order the
+    companies were added: the one a start with no last_opened opens, as
+    before the shown lists were put in name order (#1384)."""
+    for entry in _read_manifest()["companies"]:
+        safe = safe_company_filename(entry.get("file") or "")
+        if safe:
+            return safe
+    return None
+
+
 def manifest_list_companies() -> list[dict]:
     current = _current_company_file()
     companies = []
@@ -213,7 +234,7 @@ def manifest_list_companies() -> list[dict]:
         if note:
             entry["note"] = note
         companies.append(entry)
-    return companies
+    return by_name(companies)
 
 
 def _file_missing(filename: str) -> bool:
@@ -529,7 +550,7 @@ def list_companies(db: Session) -> list[dict]:
     current_db = _current_database_name()
     rows = []
     found_current = False
-    for c in db.query(Company).filter(Company.is_active).order_by(Company.name).all():
+    for c in db.query(Company).filter(Company.is_active).all():
         is_current = bool(current_db) and c.database_name == current_db
         found_current = found_current or is_current
         rows.append(
@@ -548,8 +569,7 @@ def list_companies(db: Session) -> list[dict]:
     if current_db and not found_current:
         from app.services.settings_service import get_setting_raw
 
-        rows.insert(
-            0,
+        rows.append(
             {
                 "id": None,
                 "name": get_setting_raw(db, "company_name") or current_db,
@@ -560,7 +580,7 @@ def list_companies(db: Session) -> list[dict]:
                 "sample": False,
             },
         )
-    return rows
+    return by_name(rows)
 
 
 def _current_database_name() -> str | None:

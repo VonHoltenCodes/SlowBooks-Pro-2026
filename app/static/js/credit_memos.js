@@ -120,7 +120,7 @@ const CreditMemosPage = {
                         <select name="customer_id" id="cm-customer-select" required onchange="CreditMemosPage.customerSelected(this.value)"><option value="">Select...</option>${custOpts}</select></div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
-                    <div class="form-group"><label>For ${T('Invoice')}</label>
+                    <div class="form-group"><label>${escapeHtml(CreditMemosPage.forLabel())}</label>
                         <select name="original_invoice_id" id="cm-invoice-select" onchange="CreditMemosPage.invoiceSelected(this.value)"><option value="">None</option></select></div>
                     <div class="form-group"><label>Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${defaultPct}" oninput="CreditMemosPage.recalc()"></div>
@@ -205,7 +205,7 @@ const CreditMemosPage = {
         if (row && SalesLines.fillFromItem(row, CreditMemosPage._items, { allowNegative: false })) CreditMemosPage.recalc();
     },
 
-    // The customer's invoices, for "For Invoice" (optional).
+    // The customer's invoices, for the "For Invoice" picker (optional).
     async customerSelected(customerId) {
         CreditMemosPage._invoices = [];
         const sel = $('#cm-invoice-select');
@@ -220,7 +220,22 @@ const CreditMemosPage = {
         } catch (e) { return; }
         if (!sel || $('#cm-customer-select')?.value !== String(customerId)) return;
         sel.innerHTML = '<option value="">None</option>' + CreditMemosPage._invoices.map(i =>
-            `<option value="${i.id}">#${escapeHtml(i.invoice_number)} · ${formatDate(i.date)} · ${SalesLines.money(i.total, i.currency)}</option>`).join('');
+            `<option value="${i.id}">${escapeHtml(CreditMemosPage.optionLead(i))}#${escapeHtml(i.invoice_number)} · ${formatDate(i.date)} · ${SalesLines.money(i.total, i.currency)}</option>`).join('');
+    },
+
+    // The document picker's label. A nonprofit's list holds pledges and
+    // program-fee invoices alike, so it names both, in the words of the
+    // nonprofit's "New Pledge or Invoice"; every other company keeps the
+    // dictionary's word (NEW-293).
+    forLabel() {
+        return Terms.isNonprofit() ? 'For Pledge or Invoice' : `For ${T('Invoice')}`; // literal face
+    },
+
+    // On a nonprofit each option names its own document, as the Edit form's
+    // fallback option and the printed memo do; other companies' options
+    // read as before, by number alone.
+    optionLead(inv) {
+        return Terms.isNonprofit() ? `${invoiceDocName(inv)} ` : '';
     },
 
     // Crediting a particular invoice puts its tax back at the rate it was
