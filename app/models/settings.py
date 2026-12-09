@@ -274,6 +274,14 @@ DEFAULT_SETTINGS = {
     # after the others' last sync. "" = not kept yet (a connection from
     # before 2.32.0): its mapped feeds are seeded from simplefin_last_sync.
     "simplefin_feed_last_sync": "",
+    # What a sync brings in, for this company (Settings → Connections → Bank
+    # Feeds, What syncs…). simplefin_only_accounts: JSON [simplefin id, ...]
+    # of the accounts the company syncs; every request asks for only those
+    # and every answer is cut down to them. "" = every account the connection
+    # offers, as before. simplefin_not_before: YYYY-MM-DD, the earliest day a
+    # sync brings in; "" = no floor, as before.
+    "simplefin_only_accounts": "",
+    "simplefin_not_before": "",
     # Mercury read-only feed; mapping and sync state are managed by its routes.
     "mercury_api_token": "",
     "mercury_webhook_secret": "",
