@@ -23,6 +23,7 @@ from app.models.settings import DEFAULT_SETTINGS
 from app.schemas.common import StrictModel
 from app.services import bank_check_details
 from app.services import check_memo as _check_memo
+from app.services import features as _features
 from app.services.nacha_export import validate_routing_number
 from app.services.state_tax.employer_share import (
     SETTING_KEYS as EMPLOYER_SHARE_KEYS,
@@ -121,6 +122,8 @@ ENUM_SETTINGS = {
     "estimate_style": frozenset({"line_markup", "commercial_bid"}),
     # The paid-leave employer share as the agency determined it (#825).
     **{key: SHARE_VALUES for key in EMPLOYER_SHARE_KEYS},
+    # The company's optional areas (#1320): on or off.
+    **{key: frozenset({"true", "false"}) for key in _features.DEFAULTS},
 }
 
 # The sentence a settings save answers with when the company type changed:
@@ -229,6 +232,18 @@ def get_unreadable_secrets(db: Session = Depends(get_db)):
     them to be entered again. Recreating a Docker container before 2.18
     lost its settings key this way."""
     return {"keys": unreadable_secret_keys(db)}
+
+
+@router.get("/features")
+def get_features(db: Session = Depends(get_db)):
+    """The company's optional areas (#1320), as Settings → Company →
+    Features draws them: each switch's `key`, its `setting` (the key
+    PUT /api/settings takes, "true" or "false"), `label`, whether it is `on` (a construction company keeps
+    the areas its contractor features use), `why_not`, the sentence when it
+    cannot be turned off now, and `note`, what stays when it is turned off
+    while it holds records. Off only hides the area from the window: the
+    API, the books and the records are unchanged."""
+    return {"features": _features.status(db)}
 
 
 @router.get("/payroll-accounts")
@@ -645,6 +660,22 @@ def _clearing_off_warnings(db: Session, cleaned: dict) -> list[str]:
     return warnings
 
 
+def _guard_features(db: Session, cleaned: dict) -> list[str]:
+    """An area turned off by this save (#1320): refused with a 422 before
+    any setting is written when it cannot be turned off now (a construction
+    company's contractor areas; Foreign currencies while a document is in
+    another currency), else what stays, for the answer to say. An area
+    already off, sent off again by the form, is left alone."""
+    if not any(key in cleaned for key in _features.DEFAULTS):
+        return []
+    try:
+        return _features.check_turning_off(db, cleaned, get_all_settings(db))
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail=f"{exc} Nothing was saved."
+        ) from None
+
+
 def _logo_option_needs_its_logo(db: Session, cleaned: dict) -> None:
     """Show the company logo in SlowBooks Pro never stands on with no logo
     (2.32.0): a save that would leave it on with none (a form drawn before
@@ -741,6 +772,7 @@ def update_settings(
     _guard_deposit_accounts(db, cleaned)
     _guard_customer_deposit_accounts(db, cleaned)
     _guard_job_cost_items(db, cleaned)
+    feature_notes = _guard_features(db, cleaned)
     # The "Taxed as" select is hidden for a non-LLC but the form still submits
     # its last value; drop a stale election so it never lingers (#488).
     if "llc_tax_election" in cleaned:
@@ -776,6 +808,8 @@ def update_settings(
         result["entity_equity"] = equity
     if clearing_warnings:
         result["clearing_warnings"] = clearing_warnings
+    if feature_notes:
+        result["feature_notes"] = feature_notes
     type_after = cleaned.get("company_type", type_before) or "business"
     if type_after != type_before:
         result["restart_note"] = COMPANY_TYPE_RESTART_NOTE.format(
