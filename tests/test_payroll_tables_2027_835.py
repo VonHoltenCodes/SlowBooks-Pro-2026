@@ -1,0 +1,181 @@
+"""A 2027 pay date waits for 2027 tables, state by state (#835).
+
+A pay run is figured only with its own year's tables, or, for a year
+earlier than a state's oldest, the nearest year's (#818). A year later than
+the newest a state keeps is never figured with an older year's tables: the
+run is refused, before anything is written, with a sentence naming each
+state that has none yet. The federal schedules gate first: with no
+Pub 15-T for the year, every run dated in it is refused.
+
+Some tests stand in a federal 2027 schedule so the state check can be seen
+on its own. The stand-in is 2026's schedule under the 2027 key, used only
+inside the test; it is not a 2027 figure and nothing outside the test sees
+it.
+"""
+
+from decimal import Decimal
+
+import pytest
+
+from app.services import payroll_service as ps
+from app.services import state_tax
+from app.services.payroll_service import (
+    PayrollYearError,
+    calculate_withholdings,
+    tables_refusal,
+    tables_year_refusal,
+)
+from app.services.state_tax import (
+    TableEngine,
+    state_has_tables,
+    state_tables_refusal,
+)
+from app.services.state_tax.tables import STATES
+
+D = Decimal
+
+
+@pytest.fixture
+def federal_2027_stand_in(monkeypatch):
+    """2026's federal schedule under the 2027 key, for this test only."""
+    monkeypatch.setitem(ps.FEDERAL_TABLES, 2027, ps.FEDERAL_TABLES[2026])
+    monkeypatch.setattr(ps, "TABLE_YEARS", tuple(sorted(ps.FEDERAL_TABLES)))
+
+
+@pytest.fixture
+def texas_2027_stand_in(monkeypatch):
+    """A Texas engine under 2027, for this test only."""
+    monkeypatch.setitem(state_tax._BY_YEAR, 2027, {"TX": TableEngine(STATES["TX"])})
+
+
+# --- the year check ---------------------------------------------------------
+def test_no_federal_2027_schedule_refuses_every_2027_run():
+    assert not ps.has_tables(2027)
+    assert tables_refusal(2027, ()) == tables_year_refusal(2027)
+    with pytest.raises(PayrollYearError) as e:
+        calculate_withholdings(D("2000"), year=2027, work_state="TX")
+    assert "not for 2027" in str(e.value)
+
+
+def test_an_earlier_year_still_uses_the_nearest_tables_and_a_later_one_does_not():
+    # New York keeps 2026's only: 2025 is figured with them (and says so)
+    assert state_has_tables("NY", 2025)
+    assert state_has_tables("NY", 2026)
+    assert not state_has_tables("NY", 2027)
+    # Oregon keeps 2025's and 2026's, not 2027's yet
+    assert state_has_tables("OR", 2025) and not state_has_tables("OR", 2027)
+    # Washington keeps 2025's through 2027's, not 2028's
+    assert state_has_tables("WA", 2027) and not state_has_tables("WA", 2028)
+    # a blank or unknown code has no state figures to be dated
+    assert state_has_tables("", 2027)
+    assert state_has_tables(None, 2027)
+    assert state_has_tables("ZZ", 2027)
+
+
+def test_every_state_without_2027_tables_refuses_2027():
+    for code in state_tax._REGISTRY:
+        assert state_has_tables(code, 2027) == (
+            code in state_tax._BY_YEAR.get(2027, {})
+        ), code
+
+
+def test_the_state_sentence_names_each_state_once_and_in_order():
+    msg = state_tables_refusal(2027, ["ny", "OR", "NY", "", None])
+    assert msg == (
+        "SlowBooks does not yet have 2027 payroll tables for New York and "
+        "Oregon, so a pay run dated 2027 cannot be figured there. Update "
+        "SlowBooks once the state has published its 2027 figures."
+    )
+    assert state_tables_refusal(2026, ["NY", "OR"]) is None
+    assert state_tables_refusal(None, ["NY"]) is None
+
+
+def test_with_a_federal_2027_schedule_a_state_with_none_is_still_refused(
+    federal_2027_stand_in,
+):
+    with pytest.raises(PayrollYearError) as e:
+        calculate_withholdings(D("2000"), year=2027, work_state="NY")
+    assert str(e.value) == state_tables_refusal(2027, ["NY"])
+    # a blank work state figures no state taxes, so nothing is missing
+    r = calculate_withholdings(D("2000"), year=2027, work_state="")
+    assert r["state_income"] == 0
+
+
+def test_a_state_with_2027_tables_runs_and_its_withholding_state_is_checked(
+    federal_2027_stand_in, texas_2027_stand_in
+):
+    r = calculate_withholdings(D("2000"), year=2027, work_state="TX")
+    assert r["gross"] == D("2000.00")
+    # income tax follows the residence state under reciprocity: that state's
+    # tables are needed too
+    with pytest.raises(PayrollYearError) as e:
+        calculate_withholdings(
+            D("2000"), year=2027, work_state="TX", withholding_state="NY"
+        )
+    assert "New York" in str(e.value) and "Texas" not in str(e.value)
+
+
+# --- through the pay run ----------------------------------------------------
+def _employee(client, **kw):
+    body = {
+        "first_name": "Test",
+        "last_name": "Worker",
+        "pay_type": "hourly",
+        "pay_rate": 25,
+        "pay_frequency": "biweekly",
+        "filing_status": "single",
+        "work_state": "NY",
+    }
+    body.update(kw)
+    r = client.post("/api/employees", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _post_run(client, stubs, pay_date="2027-01-08"):
+    return client.post(
+        "/api/payroll",
+        json={
+            "period_start": "2026-12-26",
+            "period_end": "2027-01-08",
+            "pay_date": pay_date,
+            "stubs": stubs,
+        },
+    )
+
+
+def test_a_2027_run_is_refused_today_and_writes_nothing(client):
+    emp = _employee(client)
+    r = _post_run(client, [{"employee_id": emp["id"], "hours": 80}])
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == tables_year_refusal(2027)
+    assert client.get("/api/payroll").json() == []
+
+
+def test_a_2027_run_names_the_states_with_no_tables_and_writes_nothing(
+    client, federal_2027_stand_in, texas_2027_stand_in
+):
+    tx = _employee(client, work_state="TX", first_name="Ready")
+    ny = _employee(client, work_state="NY", first_name="Waiting")
+    r = _post_run(
+        client,
+        [
+            {"employee_id": tx["id"], "hours": 80},
+            {"employee_id": ny["id"], "hours": 80},
+        ],
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == state_tables_refusal(2027, ["NY"])
+    assert client.get("/api/payroll").json() == []
+    # the stub's own work state is read, as the run reads it
+    r = _post_run(
+        client,
+        [{"employee_id": ny["id"], "hours": 80, "work_state": "TX"}],
+    )
+    assert r.status_code == 201, r.text
+
+
+def test_a_2026_run_is_unchanged(client):
+    emp = _employee(client)
+    r = _post_run(client, [{"employee_id": emp["id"], "hours": 80}], "2026-12-18")
+    assert r.status_code == 201, r.text

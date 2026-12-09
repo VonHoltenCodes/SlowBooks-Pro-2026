@@ -259,10 +259,26 @@ def tables_year_refusal(year: int) -> str:
     )
 
 
-def check_tables_year(year: int | None) -> None:
-    """Raise PayrollYearError with the sentence when `year` has no tables."""
-    if year is not None and not has_tables(year):
-        raise PayrollYearError(tables_year_refusal(year))
+def tables_refusal(year: int | None, states=()) -> str | None:
+    """The sentence a run dated in `year` is refused with: the federal one
+    when SlowBooks keeps no federal schedules for the year, else the one
+    naming each of `states` (work and withholding states) with no tables
+    of the year (#835); None when the run can be figured."""
+    from app.services.state_tax import state_tables_refusal
+
+    if year is None:
+        return None
+    if not has_tables(year):
+        return tables_year_refusal(year)
+    return state_tables_refusal(year, states)
+
+
+def check_tables_year(year: int | None, states=()) -> None:
+    """Raise PayrollYearError with the sentence when `year` has no federal
+    schedules, or no tables for one of `states`."""
+    refusal = tables_refusal(year, states)
+    if refusal:
+        raise PayrollYearError(refusal)
 
 
 def _federal_tables(year: int | None) -> dict:
@@ -628,7 +644,9 @@ def calculate_withholdings(
     ``ytd_gross``, as before. ``year`` is the pay date's: the Social
     Security wage base is that year's (ss_wage_base), and so are the
     federal schedules and the state tables (#818); a year SlowBooks keeps
-    no tables for raises PayrollYearError with the sentence. A blank
+    no federal schedules for, or a year after the newest it keeps for the
+    work or withholding state (#835), raises PayrollYearError with the
+    sentence. A blank
     ``work_state`` figures no state taxes at all: no income tax, leave
     premiums, L&I or state unemployment (the run says the state is missing).
 
@@ -650,7 +668,7 @@ def calculate_withholdings(
     """
     from app.config import SUTA_RATE
 
-    check_tables_year(year)
+    check_tables_year(year, (work_state, withholding_state))
     gross = _q(gross_pay)
     ytd = Decimal(str(ytd_gross))
     pretax = Decimal(str(pretax_deductions))
