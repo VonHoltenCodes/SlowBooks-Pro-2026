@@ -5,8 +5,9 @@ Every expected figure is the publication's, and each withholding check is
 worked from the publication's own table or example: EDD Method B 2027
 (Example E), Iowa's 2027 formula (Example 1), Missouri's 2027 formula
 (its example), Nebraska 2027 Circular EN Table 7, Oklahoma OW-2 (2027)
-Table 7, South Carolina WH-1603F (2027), ESD's 2027 Paid Leave rate and
-L&I's adopted 2027 hourly rates.
+Table 7, South Carolina WH-1603F (2027), Kentucky 42A003 (TCF) 2027 (both
+examples), Colorado DR 1098 (2027), ESD's 2027 Paid Leave rate and L&I's
+adopted 2027 hourly rates.
 """
 
 from decimal import ROUND_HALF_UP, Decimal
@@ -19,7 +20,20 @@ from app.services.state_tax.tables_2027 import STATES_2027, VERIFIED_2027
 
 D = Decimal
 CENT = D("0.01")
-READY_2027 = {"CA", "WA", "FL", "IA", "MO", "NE", "NH", "NV", "OK", "SC"}
+READY_2027 = {
+    "CA",
+    "WA",
+    "CO",
+    "FL",
+    "IA",
+    "KY",
+    "MO",
+    "NE",
+    "NH",
+    "NV",
+    "OK",
+    "SC",
+}
 
 
 def _c(x) -> Decimal:
@@ -56,6 +70,10 @@ def test_2026_figures_are_unchanged():
     assert get_engine("WA", 2026).t["pfml_total_rate"] == D("0.0113")
     assert STATES["MO"].suta_wage_base == D(9000)
     assert STATES["SC"].exemption == D(5000)
+    assert STATES["KY"].std_deduction["single"] == D(3360)
+    assert STATES["CO"].method == "flat" and STATES["CO"].flat_rate == D("0.044")
+    assert STATES["CO"].suta_wage_base == D(30600)
+    assert STATES["CO"].employee_items[0].rate == D("0.0044")
     assert get_lni_rate("4904", 2026)["total"] == D("0.2223")
 
 
@@ -142,6 +160,8 @@ def test_unemployment_wage_bases_2027():
         "NE": 9000,
         "OK": 24400,
         "SC": 14000,
+        "KY": 12000,
+        "CO": 32100,
     }
     for code, base in bases.items():
         assert get_engine(code, 2027).suta_wage_base == D(base), code
@@ -212,6 +232,106 @@ def test_south_carolina_2027_formula():
     assert _run("SC", "15000").income_tax == _c(D("15000") * D("0.0199"))
 
 
+def test_kentucky_2027_formula_examples():
+    spec = STATES_2027["KY"]
+    assert spec.flat_rate == D("0.035")
+    assert spec.std_deduction == {
+        "single": D(3470),
+        "married": D(3470),
+        "head_of_household": D(3470),
+    }
+    assert spec.exemption == 0
+    # monthly $3,270: ($39,240 - $3,470) x 3.5% = $1,251.95, / 12 = $104.33
+    assert _run("KY", "3270", 12).income_tax == D("104.33")
+    # bi-weekly $1,500: ($39,000 - $3,470) x 3.5% = $1,243.55, / 26 = $47.83
+    assert _run("KY", "1500", 26).income_tax == D("47.83")
+    # one deduction for every filing status
+    assert _run("KY", "1500", 26, filing_status="married").income_tax == D("47.83")
+
+
+# --- Colorado, DR 1098 (2027) ------------------------------------------------
+CO_TABLE = (
+    # Column B, Column D, Column E
+    (0, 0, "0.037"),
+    (25001, 925, "0.042"),
+    (100001, 4075, "0.044"),
+    (500001, 21675, "0.074"),
+    (750001, 40175, "0.079"),
+    (1000001, 59925, "0.084"),
+)
+
+
+def test_colorado_2027_figures():
+    spec = STATES_2027["CO"]
+    assert spec.method == "table"
+    assert spec.table == tuple((D(b), D(d), D(e)) for b, d, e in CO_TABLE)
+    assert spec.std_deduction == {
+        "single": D(5500),
+        "married": D(11000),
+        "head_of_household": D(8500),
+    }
+    assert [(i.label, i.rate, i.wage_base) for i in spec.employee_items] == [
+        ("CO FAMLI (employee)", D("0.0043"), D(192300))
+    ]
+    assert [(i.label, i.rate, i.wage_base) for i in spec.employer_items] == [
+        ("CO FAMLI (employer)", D("0.0043"), D(192300))
+    ]
+    assert spec.suta_wage_base == D(32100)
+
+
+def test_colorado_2027_column_d_is_each_row_below_it():
+    # Column D of each row is the withholding on the rows below it, each
+    # row's rate on the whole dollars from its Column B to its Column C
+    tops = (25000, 100000, 500000, 750000, 1000000)
+    below = D(0)
+    for (b, d, e), top in zip(CO_TABLE, tops):
+        assert D(d) == below
+        below += (D(top) - (D(b) - 1 if b else D(0))) * D(e)
+    assert D(CO_TABLE[-1][1]) == below
+
+
+def _dr1098(gross, periods, deduction):
+    """DR 1098 lines 1c-3c, figured as the worksheet states them."""
+    line_1e = max(D(0), D(gross) * periods - deduction)
+    b, d, e = [r for r in CO_TABLE if D(r[0]) <= line_1e][-1]
+    line_2d = D(d) + (line_1e - D(b)) * D(e)
+    return _c(line_2d / periods)
+
+
+def test_colorado_2027_worksheet():
+    # biweekly $2,000, single: 1e = $46,500; $925 + ($46,500 - $25,001) x
+    # 4.2% = $1,827.958, / 26 = $70.31
+    assert _run("CO", "2000", 26).income_tax == D("70.31")
+    assert _dr1098("2000", 26, D(5500)) == D("70.31")
+    # the worksheet subtracts Column B ($25,001), not $25,000: biweekly
+    # $1,179 single, 1e = $25,154: ($925 + $153 x 4.2%) / 26 = $35.82
+    # (on $154 it would be $35.83)
+    assert _run("CO", "1179", 26).income_tax == D("35.82")
+    # the first row: monthly $2,000, single, 1e = $18,500 x 3.7% / 12
+    assert _run("CO", "2000", 12).income_tax == _c(D("18500") * D("0.037") / 12)
+    # head of household's $8,500 and married filing jointly's $11,000
+    cases = [
+        ("4000", 24, "head_of_household", D(8500)),
+        ("9000", 26, "married", D(11000)),
+        ("60000", 12, "single", D(5500)),
+        ("100000", 12, "married", D(11000)),
+    ]
+    for gross, periods, fs, deduction in cases:
+        r = _run("CO", gross, periods, filing_status=fs)
+        assert r.income_tax == _dr1098(gross, periods, deduction), (gross, fs)
+    # Line 1e of zero or less withholds nothing
+    assert _run("CO", "200", 26).income_tax == 0
+
+
+def test_colorado_2027_famli():
+    r = _run("CO", "2000", 26)
+    assert r.detail["CO FAMLI (employee)"] == _c(D("2000") * D("0.0043"))
+    assert r.detail["CO FAMLI (employer)"] == _c(D("2000") * D("0.0043"))
+    # premiums stop at 2027's Social Security wage cap
+    r = _run("CO", "5000", 26, ytd_gross=D("190000"))
+    assert r.detail["CO FAMLI (employee)"] == _c(D("2300") * D("0.0043"))
+
+
 # --- published figures of states not complete yet ------------------------------
 def test_published_figures_of_incomplete_states():
     expected = {
@@ -220,9 +340,6 @@ def test_published_figures_of_incomplete_states():
         ("DE", "suta_wage_base"): D(16500),
         ("IL", "suta_wage_base"): D(14592),
         ("IN", "flat_rate"): D("0.029"),
-        ("KY", "flat_rate"): D("0.035"),
-        ("KY", "std_deduction"): D(3470),
-        ("KY", "suta_wage_base"): D(12000),
         ("MT", "suta_wage_base"): D(49600),
         ("NJ", "suta_wage_base"): D(46400),
         ("NJ", "worker_ui_wf_swf_rate"): D("0.00425"),
@@ -239,7 +356,7 @@ def test_published_figures_of_incomplete_states():
         ("PA", "suta_wage_base"): D(10000),
         ("PA", "employee_uc_rate"): D("0.0007"),
         ("UT", "suta_wage_base"): D(52700),
-        ("CO", "famli_rate"): D("0.0086"),
+        ("VT", "suta_wage_base"): D(16100),
         ("MD", "famli_rate"): D("0.009"),
         ("MS", "rate_over_10000"): D("0.0375"),
         ("MN", "paid_leave_rate"): D("0.0088"),
@@ -255,4 +372,8 @@ def test_published_figures_of_incomplete_states():
         # a state here is not complete, so it still refuses 2027
         assert code not in state_tax._BY_YEAR[2027], code
         for figure, (_value, url, words) in figures.items():
-            assert url.startswith("https://") and words, (code, figure)
+            # a printed copy without its address names the agency instead
+            assert words and (
+                url.startswith("https://")
+                or url.startswith(f"{state_tax.state_name(code)} ")
+            ), (code, figure)
