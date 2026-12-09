@@ -581,7 +581,8 @@ def test_one_tortoise_per_section_and_none_per_row():
         assert count <= sections.count(group), group
     # the densest tab: four sections, four tortoises
     assert p.list_buttons["payroll"] == 4
-    assert p.list_buttons["company"] == 3
+    # Company Information, Features (#1320), Company Logo, Closing Date
+    assert p.list_buttons["company"] == 4
     # every heading's tortoise sits beside it, in the heading's row
     rows = re.findall(
         r'<div class="settings-h-row">\s*<h3[^>]*>[^<]*</h3>(.{0,80})',
