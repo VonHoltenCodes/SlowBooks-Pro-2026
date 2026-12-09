@@ -238,7 +238,6 @@ def monthly_revenue(db: Session) -> dict:
     both are left out (#805). The pair is right on a P&L by period, but on a
     quick look at revenue by month it read as a rise one month and a fall
     the next that nobody billed. A book with no WIP entry is unchanged."""
-    from app.services.jobs_service import not_wip_entry
     from app.services.terminology import terms_from_db
 
     today = date.today()
@@ -249,30 +248,93 @@ def monthly_revenue(db: Session) -> dict:
             month += 12
             year -= 1
         start, end = _month_bounds(year, month)
-        total = (
-            db.query(
-                func.coalesce(
-                    func.sum(TransactionLine.credit - TransactionLine.debit), 0
-                )
-            )
-            .join(Transaction, TransactionLine.transaction_id == Transaction.id)
-            .join(Account, Account.id == TransactionLine.account_id)
-            .filter(Transaction.date >= start, Transaction.date <= end)
-            .filter(Account.account_type == AccountType.INCOME)
-            .filter(not_wip_entry())
-            .scalar()
-        )
         out.append(
             {
                 "month": start.strftime("%b"),
                 "year": year,
-                "amount": float(_q(_money(total))),
+                "amount": float(_q(_money(_revenue_between(db, start, end)))),
             }
         )
     data = {"months": out}
     if terms_from_db(db).is_construction:
         data["note"] = MONTHLY_REVENUE_WIP_NOTE
     return data
+
+
+def _revenue_between(db: Session, start: date, end: date):
+    """Income from the ledger dated start to end, both included: credit less
+    debit on every income account, the WIP schedule's entries left out
+    (#805). Monthly and Weekly Revenue both read it, so a month's weeks add
+    up to its month."""
+    from app.services.jobs_service import not_wip_entry
+
+    return (
+        db.query(
+            func.coalesce(func.sum(TransactionLine.credit - TransactionLine.debit), 0)
+        )
+        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+        .join(Account, Account.id == TransactionLine.account_id)
+        .filter(Transaction.date >= start, Transaction.date <= end)
+        .filter(Account.account_type == AccountType.INCOME)
+        .filter(not_wip_entry())
+        .scalar()
+    )
+
+
+def week_buckets(year: int, month: int) -> list[tuple[date, date]]:
+    """The month's Sunday-to-Saturday weeks, each (first day, last day),
+    clipped to the month: the first starts on the 1st and the last ends on
+    the month's last day, whatever weekday those fall on."""
+    first, last = _month_bounds(year, month)
+    out = []
+    start = first
+    while start <= last:
+        # weekday(): Monday 0 .. Sunday 6, so Saturday is 5
+        end = min(start + timedelta(days=(5 - start.weekday()) % 7), last)
+        out.append((start, end))
+        start = end + timedelta(days=1)
+    return out
+
+
+def _week_label(start: date, end: date) -> str:
+    if start == end:
+        return f"{start.month}/{start.day}"
+    return f"{start.month}/{start.day}-{end.month}/{end.day}"
+
+
+def weekly_revenue(
+    db: Session,
+    year: int | None = None,
+    month: int | None = None,
+    today: date | None = None,
+) -> dict:
+    """This month's income by Sunday-to-Saturday week, read as Monthly
+    Revenue reads it. The current week is week to date; a week that has not
+    begun reads 0, as nothing is posted ahead."""
+    today = today or date.today()
+    year = year or today.year
+    month = month or today.month
+    weeks = []
+    for start, end in week_buckets(year, month):
+        future = start > today
+        amount = 0.0 if future else float(_q(_money(_revenue_between(db, start, end))))
+        weeks.append(
+            {
+                "label": _week_label(start, end),
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "amount": amount,
+                "current": start <= today <= end,
+                "future": future,
+            }
+        )
+    return {
+        "year": year,
+        "month": month,
+        "month_name": date(year, month, 1).strftime("%b"),
+        "weeks": weeks,
+        "total": round(sum(w["amount"] for w in weeks), 2),
+    }
 
 
 def recent_invoices(db: Session) -> dict:
@@ -780,6 +842,12 @@ WIDGETS: dict[str, tuple[str, str, str, Callable[[Session], dict]]] = {
         "Billed revenue by month, last 12 months",
         monthly_revenue,
     ),
+    "weekly_revenue": (
+        "Weekly Revenue",
+        "half",
+        "This month's revenue by week, Sunday to Saturday",
+        weekly_revenue,
+    ),
     "recent_invoices": (
         "Recent Invoices",
         "half",
@@ -903,8 +971,9 @@ DEFAULT_LAYOUT = [
     "active_customers",
     "payables",
     "bank_balances",
-    "ar_aging",
     "monthly_revenue",
+    "weekly_revenue",
+    "ar_aging",
     "recent_invoices",
     "recent_payments",
     "books_check",
@@ -919,6 +988,7 @@ NONPROFIT_DEFAULT_LAYOUT = [
     "active_customers",
     "bank_balances",
     "monthly_revenue",
+    "weekly_revenue",
     "recent_payments",
     "pnl_month",
     "cash_position",
@@ -940,8 +1010,9 @@ CONSTRUCTION_DEFAULT_LAYOUT = [
     "committed_unbilled",
     "overdue_invoices",
     "bank_balances",
-    "ar_aging",
     "monthly_revenue",
+    "weekly_revenue",
+    "ar_aging",
     "recent_invoices",
     "recent_payments",
     "books_check",
