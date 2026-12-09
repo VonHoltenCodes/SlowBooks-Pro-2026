@@ -269,7 +269,7 @@ def test_the_migration_adds_void_and_walks_back(tmp_path):
     cfg.set_main_option("script_location", str(root / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["c1206a3f5d7b"]
+    assert script.get_heads() == ["b1351d4e7a2c"]  # a rule's amount (#1351) is the head
     assert script.get_revision("c1128e5a7d0f").down_revision == "c1064a5e7b2d"
     command.upgrade(cfg, "c1064a5e7b2d")
     command.upgrade(cfg, "c1128e5a7d0f")  # its own step (#770)

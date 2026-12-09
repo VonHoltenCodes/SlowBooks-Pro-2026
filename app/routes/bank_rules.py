@@ -16,6 +16,7 @@ from app.models.jobs import Job
 from app.models.banking import BankTransaction
 from app.schemas.bank_rules import BankRuleCreate, BankRuleUpdate, BankRuleResponse
 from app.services.account_label import account_label
+from app.services.accounting import _q
 from app.services.dimensions import require_dimensions
 from app.services.settings_service import use_account_numbers
 
@@ -102,6 +103,29 @@ def _check_refs(db: Session, fields: dict, rule: BankRule | None = None) -> None
                 f"this one has {len(memo)}.",
             )
         fields["memo"] = memo
+    # a rule's amount (#1351), kept to the cent; the smallest can't pass
+    # the largest, as the rule (or the edit) has them, or it would match
+    # nothing
+    for key in ("amount_min", "amount_max"):
+        if fields.get(key) is not None:
+            fields[key] = _q(fields[key])
+    lo = (
+        fields["amount_min"]
+        if "amount_min" in fields
+        else getattr(rule, "amount_min", None)
+    )
+    hi = (
+        fields["amount_max"]
+        if "amount_max" in fields
+        else getattr(rule, "amount_max", None)
+    )
+    if lo is not None and hi is not None and _q(lo) > _q(hi):
+        raise HTTPException(
+            status_code=422,
+            detail=f"The rule's Amount from ({_q(lo):,.2f}) is more than its "
+            f"Amount to ({_q(hi):,.2f}), so it would match nothing; swap them "
+            "or clear one.",
+        )
     customer_id = fields.get("customer_id")
     if customer_id is not None:
         customer = db.get(Customer, customer_id)

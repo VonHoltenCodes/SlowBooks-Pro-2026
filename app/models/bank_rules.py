@@ -3,7 +3,16 @@
 # Phase 10: Quick Wins + Medium Effort Features
 # ============================================================================
 
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, func
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    func,
+)
 
 from app.database import Base
 
@@ -23,6 +32,12 @@ class BankRule(Base):
     # for money out, and the memo it posts with (#1075); NULL = none
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     memo = Column(String(500), nullable=True)
+    # the amount a matched line has: the smallest and the largest, compared
+    # without the sign to the cent (the same figure in both is that amount
+    # exactly), and its direction, "in" or "out"; NULL = any (#1351)
+    amount_min = Column(Numeric(15, 2), nullable=True)
+    amount_max = Column(Numeric(15, 2), nullable=True)
+    amount_direction = Column(String(3), nullable=True)
     rule_type = Column(String(20), default="contains")  # contains, starts_with, exact
     priority = Column(Integer, default=0)
     is_active = Column(Boolean, default=True)

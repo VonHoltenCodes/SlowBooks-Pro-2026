@@ -11,12 +11,12 @@
 import logging
 import re
 from decimal import Decimal, InvalidOperation
-from functools import lru_cache
 from typing import Mapping, Optional
 
 from sqlalchemy.orm import Session
 
 from app.models.banking import BankTransaction
+from app.services.accounting import _q
 
 logger = logging.getLogger(__name__)
 
@@ -176,107 +176,59 @@ def _matches(rule_type: str, pattern: str, payee: str, literal: bool = False) ->
     return False
 
 
-# An amount on a rule. A rule matched on text alone files every line from
-# the same merchant one way, and one merchant often bills two things (a
-# monthly plan and one-off purchases). A rule may carry an amount condition
-# as a tag anywhere in its name (the memo is posted onto every matched entry,
-# so it is not used):
-#
-#   [amount=25.00]            exactly 25.00
-#   [amount=25.00..30.00]     25.00 to 30.00, both included
-#   [amount>300]  [amount>=300]  [amount<50]  [amount<=50]
-#   " out" or " in" inside the tag also asks for the direction:
-#   [amount=25.00 out] is money out only (a negative statement amount)
-#
-# The amount is compared as an absolute value, to the cent. A tagged rule
-# matches only when its pattern and its amount both do; the order rules are
-# tried in is unchanged (priority, then the older rule), so a tagged rule
-# for a merchant goes at or above the merchant's untagged rule. A line with
-# no amount, and a tag that does not read, match no tagged rule: the line
-# comes in uncategorised rather than misfiled.
-_AMOUNT_TAG = re.compile(r"\[\s*amount\b([^\]]*)\]", re.I)
-_NUM = r"\$?\s*(\d[\d,]*(?:\.\d+)?|\.\d+)"
-_AMOUNT_BODY = re.compile(
-    rf"^\s*(?:(?P<eq>=)\s*{_NUM}(?:\s*\.\.\s*{_NUM})?|(?P<cmp>>=|<=|>|<)\s*{_NUM})"
-    r"(?:\s+(?P<dir>in|out))?\s*$",
-    re.I,
-)
-_BAD_AMOUNT = "bad"
-
-
-def _dec(text: str) -> Decimal:
-    return Decimal(text.replace(",", "")).quantize(Decimal("0.01"))
-
-
-@lru_cache(maxsize=512)
-def amount_condition(name: str | None):
-    """None when the rule's name carries no [amount...] tag; the string
-    "bad" when it carries one that does not parse; else
-    (op, low, high, direction) with op one of eq, range, >, >=, <, <=."""
-    m = _AMOUNT_TAG.search(name or "")
-    if m is None:
-        return None
-    b = _AMOUNT_BODY.match(m.group(1))
-    if b is None:
-        return _BAD_AMOUNT
-    try:
-        direction = (b.group("dir") or "").lower() or None
-        if b.group("eq"):
-            nums = [g for g in b.groups()[1:3] if g is not None]
-            if len(nums) == 2:
-                lo, hi = _dec(nums[0]), _dec(nums[1])
-                if lo > hi:
-                    return _BAD_AMOUNT
-                return ("range", lo, hi, direction)
-            return ("eq", _dec(nums[0]), None, direction)
-        return (b.group("cmp"), _dec(b.group(5)), None, direction)
-    except (InvalidOperation, ValueError):
-        return _BAD_AMOUNT
+# An amount on a rule (#1351). A rule matched on text alone files every
+# line from the same merchant one way, and one merchant often bills two
+# things (a monthly plan and one-off purchases). A rule may also ask for an
+# amount: amount_min and amount_max, the smallest and the largest, each
+# included and either one left out for no bound (the same figure in both is
+# that amount exactly), compared without the sign to the cent; and
+# amount_direction, "out" for money out only (a negative statement amount)
+# or "in" for money in only. A rule with an amount matches only when its
+# pattern and its amount both do; the order rules are tried in is unchanged
+# (priority, then the older rule), so a rule with an amount for a merchant
+# goes at or above the merchant's rule without one. A line with no amount
+# matches no rule that asks for one: it comes in uncategorized rather than
+# misfiled.
+def has_amount(rule) -> bool:
+    """Whether the rule asks for an amount or a direction."""
+    return any(
+        getattr(rule, key, None) is not None
+        for key in ("amount_min", "amount_max", "amount_direction")
+    )
 
 
 def _amount_ok(rule, amount) -> bool:
-    """True when the rule has no amount tag, or `amount` (the statement
-    line's signed amount) satisfies it."""
-    cond = amount_condition(getattr(rule, "name", None))
-    if cond is None:
+    """True when the rule asks for no amount, or `amount` (the statement
+    line's signed amount) is one it asks for."""
+    if not has_amount(rule):
         return True
-    if cond == _BAD_AMOUNT:
-        logger.warning(
-            "bank rule %s has a malformed [amount...] tag in its name; it matches nothing",
-            getattr(rule, "id", "?"),
-        )
-        return False
     if amount is None:
         return False
     try:
         signed = Decimal(str(amount))
     except InvalidOperation:
         return False
-    op, lo, hi, direction = cond
+    if not signed.is_finite():
+        return False
+    direction = rule.amount_direction
     if direction == "out" and not signed < 0:
         return False
     if direction == "in" and not signed > 0:
         return False
-    a = abs(signed).quantize(Decimal("0.01"))
-    if op == "eq":
-        return a == lo
-    if op == "range":
-        return lo <= a <= hi
-    if op == ">":
-        return a > lo
-    if op == ">=":
-        return a >= lo
-    if op == "<":
-        return a < lo
-    return a <= lo
+    a = _q(abs(signed))
+    if rule.amount_min is not None and a < _q(rule.amount_min):
+        return False
+    if rule.amount_max is not None and a > _q(rule.amount_max):
+        return False
+    return True
 
 
 def _hit(rule, payee: str, vendor_names: dict | None = None, amount=None) -> bool:
     """The rule's pattern matches the payee (lower-cased) — or, for a rule
     that names a vendor (#493), the vendor's own name does, the same way:
-    a vendor renamed after its rule was made is still found. A rule whose
-    name carries an [amount...] tag also needs the line's `amount` to
-    satisfy it."""
+    a vendor renamed after its rule was made is still found. A rule that
+    asks for an amount also needs the line's `amount` to be one it asks
+    for."""
     if not _amount_ok(rule, amount):
         return False
     if _matches(rule.rule_type, rule.pattern, payee):

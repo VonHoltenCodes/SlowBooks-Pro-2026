@@ -22,16 +22,19 @@ const BankRulesPage = {
             const withJob = rules.some(r => r.job_id);
             // the Customer column (#1075) once a rule names one
             const withCustomer = rules.some(r => r.customer_id);
+            // the Amount column (#1351) once a rule asks for one
+            const withAmount = rules.some(r => BankRulesPage.amountText(r));
             html += `<div class="table-container"><table>
                 <thead><tr>
                     <th scope="col">Name</th><th scope="col">Pattern</th><th scope="col">Match Type</th>
-                    <th scope="col">Category Account</th><th scope="col">Vendor</th>${withCustomer ? `<th scope="col">${T('Customer')}</th>` : ''}${withClass ? `<th scope="col">${T('Class')}</th>` : ''}${withJob ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col">Priority</th><th scope="col">Active</th><th scope="col">Actions</th>
+                    ${withAmount ? '<th scope="col">Amount</th>' : ''}<th scope="col">Category Account</th><th scope="col">Vendor</th>${withCustomer ? `<th scope="col">${T('Customer')}</th>` : ''}${withClass ? `<th scope="col">${T('Class')}</th>` : ''}${withJob ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col">Priority</th><th scope="col">Active</th><th scope="col">Actions</th>
                 </tr></thead><tbody>`;
             for (const r of rules) {
                 html += `<tr>
                     <td><strong>${escapeHtml(r.name)}</strong></td>
                     <td><code>${escapeHtml(r.pattern)}</code>${BankRulesPage.patternReading(r.pattern)}</td>
                     <td>${escapeHtml(r.rule_type)}</td>
+                    ${withAmount ? `<td>${escapeHtml(BankRulesPage.amountText(r) || '—')}</td>` : ''}
                     <td>${r.account_name ? escapeHtml(r.account_name) : '—'}</td>
                     <td>${r.vendor_name ? escapeHtml(r.vendor_name) : '—'}</td>
                     ${withCustomer ? `<td>${r.customer_name ? escapeHtml(r.customer_name) : '—'}</td>` : ''}
@@ -68,7 +71,7 @@ const BankRulesPage = {
     // new_vendor, a name that is no vendor's (a statement line's Name box),
     // opens the Vendor box on "+ New Vendor" with it filled in (#1221).
     async showForm(id = null, prefill = null) {
-        let rule = { name: '', pattern: '', account_id: '', vendor_id: '', class_id: '', job_id: '', customer_id: '', memo: '', rule_type: 'contains', priority: 0, is_active: true };
+        let rule = { name: '', pattern: '', account_id: '', vendor_id: '', class_id: '', job_id: '', customer_id: '', memo: '', amount_min: '', amount_max: '', amount_direction: '', rule_type: 'contains', priority: 0, is_active: true };
         if (id) rule = await API.get(`/bank-rules/${id}`);
         let newVendor = '';
         if (prefill) {
@@ -133,6 +136,16 @@ const BankRulesPage = {
                             <option value="contains" ${rule.rule_type==='contains'?'selected':''}>Contains</option>
                             <option value="starts_with" ${rule.rule_type==='starts_with'?'selected':''}>Starts With</option>
                             <option value="exact" ${rule.rule_type==='exact'?'selected':''}>Exact Match</option>
+                        </select></div>
+                    <div class="form-group"><label for="bank-rule-amount-min">Amount from ${hint('A rule with an amount matches only lines of that amount, compared without the sign, to the cent. Leave both boxes blank for any amount; fill in one for no limit the other way; the same figure in both matches that amount exactly. Give it a priority at or above the same payee\'s rule without an amount.', 'Amount', 'bank-rule-amount-hint')}</label>
+                        <input id="bank-rule-amount-min" name="amount_min" class="money" type="number" step="0.01" min="0" inputmode="decimal" autocomplete="off" value="${escapeHtml(BankRulesPage.amountValue(rule.amount_min))}" aria-describedby="bank-rule-amount-hint"></div>
+                    <div class="form-group"><label for="bank-rule-amount-max">Amount to</label>
+                        <input id="bank-rule-amount-max" name="amount_max" class="money" type="number" step="0.01" min="0" inputmode="decimal" autocomplete="off" value="${escapeHtml(BankRulesPage.amountValue(rule.amount_max))}" aria-describedby="bank-rule-amount-hint"></div>
+                    <div class="form-group"><label for="bank-rule-direction">Direction</label>
+                        <select id="bank-rule-direction" name="amount_direction">
+                            <option value="" ${!rule.amount_direction ? 'selected' : ''}>Money in or out</option>
+                            <option value="out" ${rule.amount_direction === 'out' ? 'selected' : ''}>Money out</option>
+                            <option value="in" ${rule.amount_direction === 'in' ? 'selected' : ''}>Money in</option>
                         </select></div>
                     <div class="form-group"><label>Category Account</label>
                         ${AccountQuickAdd.picker(`<select name="account_id" id="rule-account"><option value="">-- None --</option>${acctOpts}</select>`, 'bank-rule')}</div>
@@ -284,6 +297,34 @@ const BankRulesPage = {
         input.setCustomValidity('');
     },
 
+    // A rule's amount as the form shows it: the API's figure ("25.00"),
+    // or blank for none.
+    amountValue(v) {
+        return v === null || v === undefined ? '' : String(v);
+    },
+
+    // A box's figure as the API takes it: blank is none (null), anything
+    // else goes as typed, for the server to check in a sentence.
+    amountField(v) {
+        const text = String(v ?? '').trim();
+        return text === '' ? null : text;
+    },
+
+    // What a rule's amount asks for, in words, for the list ('' for none):
+    // "25.00 out", "20.00 to 30.00", "300.00 or more in".
+    amountText(r) {
+        const money = v => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const lo = r.amount_min === null || r.amount_min === undefined ? null : money(r.amount_min);
+        const hi = r.amount_max === null || r.amount_max === undefined ? null : money(r.amount_max);
+        let text = '';
+        if (lo !== null && hi !== null) text = lo === hi ? lo : `${lo} to ${hi}`;
+        else if (lo !== null) text = `${lo} or more`;
+        else if (hi !== null) text = `${hi} or less`;
+        const way = r.amount_direction === 'out' ? 'money out' : r.amount_direction === 'in' ? 'money in' : '';
+        if (!way) return text;
+        return text ? `${text}, ${way}` : `Any amount, ${way}`;
+    },
+
     // One save at a time: a second click or Enter while the first is still
     // out would post the vendor and the rule twice (#1221).
     async save(e, id) {
@@ -318,6 +359,11 @@ const BankRulesPage = {
         data.vendor_id = data.vendor_id ? parseInt(data.vendor_id) : null;
         data.customer_id = data.customer_id ? parseInt(data.customer_id) : null;
         data.memo = (data.memo || '').trim() || null;
+        // a rule's amount (#1351): a blank box is no limit, and no
+        // direction is either; the server checks the figures
+        data.amount_min = BankRulesPage.amountField(data.amount_min);
+        data.amount_max = BankRulesPage.amountField(data.amount_max);
+        data.amount_direction = data.amount_direction || null;
         // a picker that isn't on the form (no classes, no jobs) leaves the
         // rule's own as it is
         if ('class_id' in data) data.class_id = data.class_id ? parseInt(data.class_id) : null;
