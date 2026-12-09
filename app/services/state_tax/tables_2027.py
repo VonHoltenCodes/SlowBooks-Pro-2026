@@ -1,0 +1,374 @@
+# ============================================================================
+# 2027 state tables (#835) — only what each state has published.
+# ----------------------------------------------------------------------------
+# A run dated 2027 is figured for a state only when that state's 2027 tables
+# are here in full; every other state refuses 2027 with a sentence
+# (state_tax.state_tables_refusal). Nothing is carried forward from 2026 and
+# nothing is estimated: a 2027 StateSpec is written out field by field, every
+# figure from the state's own 2027 publication, statute or agency page, read
+# 2026-12-08 and cited with the words that state it.
+#
+# California and Washington have dedicated engines; their 2027 figures are
+# CA_YEARS[2027] (ca.py) and WA_YEARS[2027] (wa.py) with WA_LNI_RATES_2027
+# (app/seed/wa_lni_rates.py).
+#
+# VERIFIED_2027 holds 2027 figures already published for states whose 2027
+# tables are not complete yet (most often the unemployment wage base, which
+# the labor departments announce before the revenue departments publish
+# withholding tables). They figure nothing until the state's StateSpec is
+# complete and moves into STATES_2027.
+# ============================================================================
+
+from decimal import Decimal
+
+from app.services.state_tax.tables import StateSpec, _br, _sd
+
+D = Decimal
+
+STATES_2027: dict[str, StateSpec] = {}
+
+
+def _add(spec: StateSpec) -> None:
+    assert spec.year == "2027", spec.code
+    STATES_2027[spec.code] = spec
+
+
+# --- No wage income tax --------------------------------------------------------
+_add(
+    StateSpec(
+        "FL",
+        "Florida",
+        "none",
+        D(7000),
+        year="2027",
+        source="s. 443.1217(2)(a)2., F.S. (flsenate.gov/Laws/Statutes/2026/443.1217): wages exclude remuneration 'in excess of the first $7,000 of remuneration paid to the individual by an employer'; fixed by statute, not indexed (suspended only in a year the Federal Government requires repayment of a trust-fund advance).",
+    )
+)
+_add(
+    StateSpec(
+        "NH",
+        "New Hampshire",
+        "none",
+        D(14000),
+        year="2027",
+        source="RSA 282-A:69, I (gc.nh.gov/rsa/html/XXIII/282-A/282-A-69.htm): wages 'not to exceed $14,000 which have been paid to an individual in any calendar year'; fixed by statute, not indexed.",
+        notes="No tax on wages.",
+    )
+)
+_add(
+    StateSpec(
+        "NV",
+        "Nevada",
+        "none",
+        D(45400),
+        year="2027",
+        source="Nevada Employment Security Division, Research & Analysis Bureau memorandum 'MWBA & Taxable Wage Base' (2026-06-01), https://nevadaworkforce.com/_docs/EDS_Wage-Benefit/MWB-Statewide-2026.pdf: 'the UI taxable wage base, effective January 1, 2027, has been determined to be $45,400' (NRS 612.545).",
+    )
+)
+
+# --- Flat-rate states ----------------------------------------------------------
+_add(
+    StateSpec(
+        "IA",
+        "Iowa",
+        "flat",
+        D(21100),
+        flat_rate=D("0.038"),
+        std_deduction=_sd(13400, 26800, 20125),
+        exemption=D("1052.63"),
+        year="2027",
+        source="Iowa Department of Revenue, Iowa Withholding Formula 'Effective January 1, 2027, Released November 2026', https://revenue.iowa.gov/media/61/download: deduction D Annually '$13,400.00 $20,125.00 $26,800.00' (Other or MFJ with a working spouse / head of household / MFJ spouse without earned income or QSS); 'T2 = T1 x 3.80% (or 0.038)'; 2023-or-earlier IA W-4 allowances 'by $40'. SUI: Iowa Workforce Development (workforce.iowa.gov, 2026-06-30): 'The taxable wage base for Calendar Year 2027 will be $21,100'.",
+        notes="The married deduction is the $26,800 one-earner amount; a two-earner couple should use $13,400 (treat as single). Allowances are a $40 credit each: $1,052.63 per allowance x 3.8% = $40; a 2024+ IA W-4 states the credit in dollars, so enter its total / $40 as allowances.",
+    )
+)
+
+# --- Bracket states -----------------------------------------------------------
+_add(
+    StateSpec(
+        "MO",
+        "Missouri",
+        "brackets",
+        D(8500),
+        brackets=_br(
+            [
+                (0, 0),
+                (1392, 2),
+                (2784, 2.5),
+                (4176, 3),
+                (5568, 3.5),
+                (6960, 4),
+                (8352, 4.5),
+                (9744, 4.7),
+            ],
+            [
+                (0, 0),
+                (1392, 2),
+                (2784, 2.5),
+                (4176, 3),
+                (5568, 3.5),
+                (6960, 4),
+                (8352, 4.5),
+                (9744, 4.7),
+            ],
+        ),
+        std_deduction=_sd(16600, 16600, 24925),
+        year="2027",
+        source="Missouri DOR, 2027 Missouri Withholding Tax Formula, https://dor.mo.gov/forms/Withholding%20Formula_2027.pdf: 'Single: $16,600', 'Married and Spouse Works: $16,600', 'Married and Spouse Does Not Work ... $33,200', 'Head of Household: $24,925.'; annual payroll '$0.00 to $1,392.00' at 0.00%, then 2.00% / 2.50% / 3.00% / 3.50% / 4.00% / 4.50% per $1,392 step, '4.70% ... 9,744.01 and over'. SUI: Missouri DES (labor.mo.gov/des/employers/tax-rates), Taxable Wage Limitations '2027 | $8,500'.",
+        notes="Married uses the $16,600 'spouse works' deduction (the default unless the MO W-4 line 1 box is checked); an employee whose spouse does not work is entitled to $33,200 - not modelled. No allowances. DOR rounds the withholding to whole dollars; the engine does not.",
+    )
+)
+_add(
+    StateSpec(
+        "NE",
+        "Nebraska",
+        "brackets",
+        D(9000),
+        brackets=_br(
+            [
+                (0, 0),
+                (3530, 2.26),
+                (6910, 3.22),
+                (22450, 3.69),
+                (32540, 3.81),
+                (41310, 3.93),
+                (77590, 4.03),
+            ],
+            [
+                (0, 0),
+                (8430, 2.26),
+                (13390, 3.22),
+                (33360, 3.69),
+                (51890, 3.81),
+                (64370, 3.93),
+                (85370, 4.03),
+            ],
+        ),
+        exemption=D(2510),
+        year="2027",
+        source="Nebraska 2027 Circular EN (8-429-1998 Rev. 8-2026, 'Paid on or after January 1, 2027'), https://revenue.nebraska.gov/sites/default/files/doc/business/Cir_En_2026/2027cir_en_whole.pdf: Withholding Allowance Table 'Effective January 1, 2027' 'Annually ... 2,510.00'; Table 7 Annual, single 'Not over $ 3,530 $0.00' ... '77,590 - 2,709.04 plus 4.03% 77,590', married 'Not over $ 8,430' ... '85,370 - 2,739.68 plus 4.03% 85,370'. SUI: Nebraska DOL Combined Tax Rates (dol.nebraska.gov/UITax/UnemploymentInsuranceTax/CombinedTaxRates), CY 2027 taxable wage base '$9,000/ $24,000' ($24,000 for category-20 employers).",
+        notes="Head of household uses the single table (Circular EN). The 1.5%-of-wages minimum-withholding rule for employees claiming many allowances is not modelled.",
+    )
+)
+_add(
+    StateSpec(
+        "OK",
+        "Oklahoma",
+        "brackets",
+        D(24400),
+        brackets=_br(
+            [(0, 0), (3750, 2.5), (4900, 3.5), (7200, 4.5)],
+            [(0, 0), (7500, 2.5), (9800, 3.5), (14400, 4.5)],
+        ),
+        std_deduction=_sd(6350, 12700, 6350),
+        exemption=D(1000),
+        year="2027",
+        source="Oklahoma Income Tax Withholding Tables 2027, Packet OW-2 'Revised 11-2026', 'Effective Date: January 1, 2027', https://oklahoma.gov/content/dam/ok/en/tax/documents/resources/publications/businesses/withholding-tables/WHTables-2027.pdf: Table 7 Annual, single '$10,100 $11,250 $ 0.00 +(2.50% of the excess over $10,100)', '$11,250 $13,550 $ 28.75 +(3.50% ...)', '$13,550 and above $109.25 +(4.50% ...)'; married $20,200 / $22,500 / $27,100; withholding allowance 'Annual 1 $ 1,000.00'. SUI: OESC Contribution Rates (oklahoma.gov/oesc/employers/tax/contribution-rates.html), calendar year 2027 'Taxable Wage Base' '$24,400'.",
+        notes="Modelled as a $6,350 / $12,700 deduction plus brackets at 3,750 / 4,900 / 7,200 (x 2 married), which reproduces Table 7 exactly. OW-2 has single and married tables only; head of household uses single.",
+    )
+)
+_add(
+    StateSpec(
+        "SC",
+        "South Carolina",
+        "brackets",
+        D(14000),
+        brackets=_br([(0, 1.99), (19000, 5.21)], [(0, 1.99), (19000, 5.21)]),
+        exemption=D(2250),
+        year="2027",
+        source="SC DOR WH-1603F, Formula for Computing South Carolina 2027 Withholding Tax (Rev. 10/28/26), https://dor.sc.gov/sites/dor/files/forms/WH1603F_2027.pdf: '$2,250 per personal allowance claimed'; SCIAD '$0 if zero allowances claimed OR 10% of gross wages if claiming one or more allowances, up to $3,750 total'; '$0 $19,000 1.99%', '$19,000 and above 5.21%, then subtract $611.80'. SUI: SC DEW 2027 Unemployment Insurance Tax Rate Table (dew.sc.gov/node/60): 'Please note that tax rates are applicable to the first $14,000 each employee earns.'",
+        notes="SIMPLIFIED: WH-1603F's SCIAD deduction (10% of annual wages, max $3,750, only when one or more allowances are claimed) depends on wages and is not modelled. Exact for employees claiming zero allowances; an employee claiming allowances is over-withheld by 5.21% of that deduction (up to $195.38 a year).",
+    )
+)
+
+# --- Published 2027 figures for states whose 2027 tables are not complete ----
+# {code: {figure: (value, source URL, the words that state it)}}. Read
+# 2026-12-08 on the state's own page, statute or agency release. A figure
+# here figures nothing until its state's StateSpec is complete.
+VERIFIED_2027: dict[str, dict[str, tuple]] = {
+    "CT": {
+        "suta_wage_base": (
+            D(27900),
+            "https://portal.ct.gov/dol/divisions/unemployment-insurance-tax/important-information-regarding-unemployment-insurance-tax-and-benefits-for-2027",
+            "The taxable wage base (TWB) increases from $27,000 to $27,900.",
+        ),
+        "paid_leave_rate": (
+            D("0.005"),
+            "https://www.ctpaidleave.org/how-ct-paid-leave-works/contributions",
+            "The CT Paid Leave Board of Directors has voted to maintain the contribution rate at 0.5% for 2027.",
+        ),
+    },
+    # Statute text, not an agency notice (the Department of Labor's page still
+    # gives 2026 only). Clause (vi), the open-ended trust-fund-balance
+    # schedule "After December 31, 2013", is still in the section; the later,
+    # dated clauses (vii)-(ix) are the ones the Department applied for 2025
+    # ($12,500) and 2026 ($14,500).
+    "DE": {
+        "suta_wage_base": (
+            D(16500),
+            "https://delcode.delaware.gov/title19/c033/sc01/index.html",
+            "19 Del. C. 3302(28)(A)(ix): After December 31, 2026, that part of the remuneration which, after remuneration equal to $16,500 ...",
+        ),
+    },
+    # IDES's printed copy of the Act (09/2025), which says it is not the
+    # official text; ilga.gov did not serve the official section on the day.
+    "IL": {
+        "suta_wage_base": (
+            D(14592),
+            "https://ides.illinois.gov/content/dam/soi/en/web/ides/ides_forms_and_publications/ui-law-handbook/il-ui-act.pdf",
+            "820 ILCS 405/235 (IDES copy, 09/2025): With respect to the calendar year 2027, and each calendar year thereafter, the term 'wages' shall include only the remuneration ... which does not exceed $14,592.",
+        ),
+    },
+    "IN": {
+        "flat_rate": (
+            D("0.029"),
+            "https://www.in.gov/dor/resources/tax-rates-and-reports/rates-fees-and-penalties/",
+            "The Indiana Individual adjusted gross income tax rate for 2026 is 2.95% and will adjust in 2027 to 2.90%.",
+        ),
+    },
+    "KY": {
+        "flat_rate": (
+            D("0.035"),
+            "https://revenue.ky.gov/Business/Pages/Employer-Payroll-Withholding.aspx",
+            "The Kentucky Withholding Tax rate will be 3.5% for tax year 2027.",
+        ),
+        "std_deduction": (
+            D(3470),
+            "https://revenue.ky.gov/News/Pages/Kentucky-DOR-Announces-2027-Standard-Deduction.aspx",
+            "After adjusting for inflation, the standard deduction for 2027 is $3,470.00, an increase of $110.00.",
+        ),
+        "suta_wage_base": (
+            D(12000),
+            "https://ui.ky.gov/Redesign/ResourcePages/TaxableWageBase.aspx",
+            "2027 | $12,000",
+        ),
+    },
+    "MT": {
+        "suta_wage_base": (
+            D(49600),
+            "https://uid.dli.mt.gov/employers/",
+            "The taxable wage base for 2027 is $49,600, which is 80% of the 2025 average annual wage of $61,987",
+        ),
+    },
+    "NJ": {
+        "suta_wage_base": (
+            D(46400),
+            "https://www.nj.gov/labor/ea/employer-services/rate-info/",
+            "2027 Taxable Wage Base (UI and WF/SWF - workers and employers, TDI - employers): $46,400",
+        ),
+        "worker_ui_wf_swf_rate": (
+            D("0.00425"),
+            "https://www.nj.gov/labor/ea/employer-services/rate-info/",
+            "Worker U.I. D.I. W.F./S.W.F. F.L.I 0.003825 0.0024 0.000425 0.0024 January 1, 2027 to December 31, 2027",
+        ),
+        "worker_tdi_rate": (
+            D("0.0024"),
+            "https://www.nj.gov/labor/ea/employer-services/rate-info/",
+            "Worker U.I. D.I. W.F./S.W.F. F.L.I 0.003825 0.0024 0.000425 0.0024 January 1, 2027 to December 31, 2027",
+        ),
+        "fli_rate": (
+            D("0.0024"),
+            "https://www.nj.gov/labor/ea/employer-services/rate-info/",
+            "Worker U.I. D.I. W.F./S.W.F. F.L.I 0.003825 0.0024 0.000425 0.0024 January 1, 2027 to December 31, 2027",
+        ),
+        "tdi_fli_wage_base": (
+            D(177100),
+            "https://www.nj.gov/labor/ea/employer-services/rate-info/",
+            "2027 Taxable Wage Base (TDI, FLI - workers only): $177,100",
+        ),
+    },
+    "NY": {
+        "suta_wage_base": (
+            D(18600),
+            "https://dol.ny.gov/bizserve/ui/prg/rate/wbarchive",
+            "2027 - $18,600",
+        ),
+        "pfl_rate": (
+            D("0.00452"),
+            "https://paidfamilyleave.ny.gov/2027",
+            "For 2027, employees will contribute 0.452% of their gross wages per pay period, with a maximum annual contribution of $451.81",
+        ),
+        "pfl_annual_max": (
+            D("451.81"),
+            "https://paidfamilyleave.ny.gov/2027",
+            "For 2027, employees will contribute 0.452% of their gross wages per pay period, with a maximum annual contribution of $451.81",
+        ),
+    },
+    "NC": {
+        "suta_wage_base": (
+            D(35600),
+            "https://www.des.nc.gov/employers/tax-rate-information",
+            "Taxable Wage Base for 2027 | $35,600 | Section 96-9.3 |",
+        ),
+    },
+    "OR": {
+        "suta_wage_base": (
+            D(58600),
+            "https://www.oregon.gov/employ/businesses/pages/current-tax-rate.aspx",
+            "The UI taxable wage base for 2027 is $58,600 per employee.",
+        ),
+        "paid_leave_rate": (
+            D("0.01"),
+            "https://www.oregon.gov/employ/businesses/pages/current-tax-rate.aspx",
+            "The 2027 Paid Leave contribution rate is 1% of subject wages up to $192,300",
+        ),
+        "paid_leave_wage_cap": (
+            D(192300),
+            "https://www.oregon.gov/employ/businesses/pages/current-tax-rate.aspx",
+            "The 2027 Paid Leave contribution rate is 1% of subject wages up to $192,300",
+        ),
+    },
+    "PA": {
+        "suta_wage_base": (
+            D(10000),
+            "https://www.pa.gov/agencies/dli/resources/for-employers-and-educators/how-to-file/uc-tax/yearly-tax-highlights",
+            "The taxable wage base is $10,000 per employee per calendar year.",
+        ),
+        "employee_uc_rate": (
+            D("0.0007"),
+            "https://www.pa.gov/agencies/dli/resources/for-employers-and-educators/how-to-file/uc-tax/calculating-contributions--penalties-and-interest",
+            "The employee contribution rate has been set at 0.07 percent for the calendar year 2027.",
+        ),
+    },
+    "UT": {
+        "suta_wage_base": (
+            D(52700),
+            "https://jobs.utah.gov/ui/employer/Public/Questions/TaxRates.aspx",
+            "During 2027, the taxable wage base is $52,700.00.",
+        ),
+    },
+    "CO": {
+        "famli_rate": (
+            D("0.0086"),
+            "https://content.govdelivery.com/accounts/CODLE/bulletins/42fd149",
+            "The lower premium rate of 0.86% will take effect January 1, 2027.",
+        ),
+    },
+    "MD": {
+        "famli_rate": (
+            D("0.009"),
+            "https://paidleave.maryland.gov/employers/make-contributions/",
+            "MD Labor set the initial contribution rate at 0.9% of wages up to the Social Security wage cap.",
+        ),
+    },
+    "MS": {
+        "rate_over_10000": (
+            D("0.0375"),
+            "https://billstatus.ls.state.ms.us/documents/2025/pdf/HB/0001-0099/HB0001SG.pdf",
+            "For calendar year 2027, on such taxable income, the rate shall be three and three-quarters percent (3.75%)",
+        ),
+    },
+    "MN": {
+        "paid_leave_rate": (
+            D("0.0088"),
+            "https://mn.gov/deed/newscenter/press-releases/?id=1045-762239",
+            "the premium rate for Minnesota Paid Leave will remain steady at 0.88% of covered wages in Minnesota for 2027",
+        ),
+    },
+    "HI": {
+        "tdi_weekly_wage_base": (
+            D("1564.18"),
+            "https://labor.hawaii.gov/dcd/files/2026/12/2027-Maximum-Weekly-Wage-Base-Weekly-Benefit-Amount.pdf",
+            "Temporary Disability Insurance Maximum Weekly Wage Base $1,564.18",
+        ),
+    },
+}
