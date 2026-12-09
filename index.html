@@ -2,8 +2,17 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="robots" content="noindex, nofollow">
+    <!-- Install as an app (Chrome, Edge, Android; Add to Home Screen on iOS):
+         the manifest, the icons, and /sw.js registered by js/pwa.js. -->
+    <meta name="theme-color" content="#003366">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="SlowBooks">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="/static/manifest.webmanifest">
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/img/apple-touch-icon.png">
     <title>SlowBooks Pro 2026</title>
     <!-- First, before every other script: when the scripts cannot run in
          this web engine, it puts what to do where a white page would be
@@ -12,8 +21,12 @@
     <!-- The text size (Settings, My Preferences) is on the page before its
          first paint, the sign-in screen included (text_size.js, #717). -->
     <script src="/static/js/text_size.js"></script>
+    <!-- The installed app (css/pwa.css): marks the page html.pwa-standalone
+         before the first paint, and registers /sw.js on https or localhost. -->
+    <script src="/static/js/pwa.js"></script>
     <link rel="stylesheet" href="/static/css/style.css">
     <link rel="stylesheet" href="/static/css/dark.css">
+    <link rel="stylesheet" href="/static/css/pwa.css">
 </head>
 <body>
     <!-- ================================================================

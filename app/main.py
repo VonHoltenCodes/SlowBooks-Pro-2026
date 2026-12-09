@@ -1280,6 +1280,10 @@ _AUTH_EXEMPT_EXACT = {
     "/openapi.json",
     "/analytics",  # redirect to SPA hash route
     "/favicon.ico",
+    # The service worker (install as an app). A browser fetches it before any
+    # sign-in and it has to answer at the site root to cover the whole site.
+    # It is one static file that holds no data and caches nothing from /api.
+    "/sw.js",
     "/robots.txt",  # for search engines: no sign-in, no company opened
     "/api/stripe/webhook",  # legacy alias — Stripe auth via signature
     "/api/mercury/webhook",  # Mercury raw-body HMAC authenticates deliveries
@@ -2230,6 +2234,19 @@ index_path = Path(__file__).parent.parent / "index.html"
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():
     return FileResponse(static_dir / "favicon.ico")
+
+
+# The service worker for "install as an app" (static/sw.js). It is served from
+# the site root, not /static/, because a worker's scope is its own folder: from
+# /static/ it could not cover the app. Service-Worker-Allowed is stated anyway,
+# and no-cache makes a browser look for a new copy on each visit.
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker():
+    return FileResponse(
+        static_dir / "sw.js",
+        media_type="text/javascript",
+        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
+    )
 
 
 # robots.txt allows crawling on purpose. Every response says

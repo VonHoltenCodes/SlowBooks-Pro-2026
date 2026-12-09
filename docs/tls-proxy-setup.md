@@ -16,6 +16,10 @@ This guide covers three options. Pick one.
   HTTP. So the proxy MUST give the browser HTTPS.
 - The proxy → app hop is allowed to be plain HTTP because it stays
   inside the host / Docker network and never touches the internet.
+- A phone or computer can only install SlowBooks Pro as an app (Install
+  app, Add to Home Screen) from an `https://` address or `localhost`; at a
+  plain `http://` address the browser offers nothing and the app works as
+  before. A proxy that gives the browser HTTPS is what makes it installable.
 
 ```
    Browser <──HTTPS──> [Proxy: nginx / Caddy / Traefik]  <──HTTP──> SlowBooks

@@ -446,6 +446,17 @@ whoever reaches it, and the session cookie travels unencrypted.
 - **A cloud server** running the Docker image behind a real certificate is
   the right answer when the books should live off-site: [cloud-hosting.md](cloud-hosting.md).
 
+**Installing it as an app on a phone.** A phone or a computer can install
+SlowBooks Pro as an app (its own window and the turtle for an icon: Chrome and
+Edge offer Install app, Safari offers Share → Add to Home Screen), but only
+for an address that starts with `https://` or is `localhost`. Plain
+`http://` at the server's name on the office network is not offered it, and
+works as before. For a phone, give the server an HTTPS address first (a TLS
+proxy, [tls-proxy-setup.md](tls-proxy-setup.md), or a VPN's own HTTPS name
+for the host). The installed app keeps none of the books on the device: it
+shows a "can't be reached" page when the server is off or the phone is
+offline.
+
 ## Honest limits (current release)
 
 - **Plain HTTP** — run this on a network you trust (an office LAN behind

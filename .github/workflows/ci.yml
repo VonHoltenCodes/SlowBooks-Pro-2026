@@ -715,7 +715,9 @@ jobs:
           # without playwright.
           # 499 with Settings → Company → Features (#1320):
           # test_browser_features_1320.py, one module without playwright.
-          MAX_SKIPS: "499"
+          # 500 with install as an app: test_install_as_app_browser.py, one
+          # module without playwright.
+          MAX_SKIPS: "500"
         run: |
           total=0
           for f in shards/*/skips.txt; do
