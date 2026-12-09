@@ -236,7 +236,7 @@ def _entry_vendor(
         if not vendor:
             raise HTTPException(status_code=404, detail="Vendor not found")
         return vendor
-    rule = rule_for(db, bt.payee) if rule_vendor else None
+    rule = rule_for(db, bt.payee, bt.amount) if rule_vendor else None
     if rule is not None and rule.vendor_id:
         vendor = db.query(Vendor).filter(Vendor.id == rule.vendor_id).first()
         if vendor is not None:
@@ -300,7 +300,7 @@ def add(
     if not splits:
         from app.services.bank_rules_engine import rule_customer, rule_for, rule_memo
 
-        rule = rule_for(db, bt.payee)
+        rule = rule_for(db, bt.payee, bt.amount)
         rule_cust = rule_customer(db, rule, bt.amount)
         rule_text = rule_memo(rule)
         if customer_id is None and rule_cust is not None:
@@ -327,7 +327,7 @@ def add(
         # the caller named none; a split's lines carry their own
         from app.services.bank_rules_engine import rule_dimensions
 
-        rule_class, rule_job = rule_dimensions(db, bt.payee)
+        rule_class, rule_job = rule_dimensions(db, bt.payee, bt.amount)
         class_id = class_id if class_id is not None else rule_class
         job_id = job_id if job_id is not None else rule_job
     txn = post_bank_entry(

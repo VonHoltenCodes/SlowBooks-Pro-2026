@@ -47,6 +47,8 @@ Release candidate 1 (`v2.33.0-rc.1`) is a pre-release for trying the next versio
 
 **Companies are listed by name (#1384).** The company picker, the Companies page, the sign-in screen's and the topbar's company choice on a server serving several companies, and `GET /api/companies` list companies A to Z by name, case ignored, where they were in the order they were made. The company open now is marked as before, and the company that opens at start is the same one as before (the last one opened).
 
+**Bank rules: an amount as well as a payee.** A rule can ask for an amount with a tag anywhere in its name: `[amount=40.00]`, a range `[amount=25.00..30.00]`, or `[amount>300]` (`>=`, `<`, `<=` too), with ` out` or ` in` inside the tag for the direction. The rule then matches only lines whose payee and amount both fit, the amount compared as an absolute value to the cent, so one merchant's monthly plan and its one-off purchases can go to different accounts. A tag that does not read matches nothing and the line comes in uncategorised; rules without a tag work as before.
+
 ### Unreleased
 
 ### v2.32.4 — The audit log's employee and payroll rows are an administrator's to read
