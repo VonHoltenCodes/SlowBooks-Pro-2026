@@ -1,0 +1,213 @@
+// The company's optional areas (#1320): what an area turned off under
+// Settings → Company → Features hides from the window, and that it hides
+// nothing by default. The server side (the setting, the notes, the
+// refusals) is tests/test_features_1320.py.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { test } = require('node:test');
+const vm = require('node:vm');
+
+const ROOT = path.join(__dirname, '../..');
+const JS = path.join(ROOT, 'app/static/js');
+const read = (f) => fs.readFileSync(path.join(JS, f), 'utf8');
+
+function load(settings, kind = 'business') {
+    const ctx = {
+        console, setTimeout, clearTimeout, Promise, JSON,
+        window: { addEventListener() {}, dispatchEvent() {} },
+        document: { addEventListener() {}, querySelectorAll: () => [], getElementById: () => null, title: '' },
+        location: { hash: '#/' },
+        history: { state: null, pushState() {}, replaceState() {} },
+        $: () => null,
+        $$: () => [],
+        escapeHtml: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]),
+        toast: () => {},
+        T: s => s,
+        Terms: { init: () => {}, text: s => s, isNonprofit: () => kind === 'nonprofit', isConstruction: () => kind === 'construction' },
+        API: { get: async () => ({}) },
+    };
+    vm.createContext(ctx);
+    vm.runInContext(read('app.js') + '\nthis.App = App;', ctx);
+    vm.runInContext(read('fast_rack.js') + '\nthis.FastRack = FastRack;', ctx);
+    ctx.App.settings = settings || {};
+    ctx.App.role = 'admin';
+    return ctx;
+}
+
+const OFF = (keys) => Object.fromEntries(keys.map(k => [`feature_${k}`, 'false']));
+
+test('every area is on by default, and on for a setting left out', () => {
+    const { App } = load({});
+    for (const key of Object.keys(App.FEATURES)) assert.equal(App.featureOn(key), true, key);
+    assert.equal(App.featureOn('no_such_area'), true);
+    const { App: App2 } = load({ feature_budgets: 'true' });
+    assert.equal(App2.featureOn('budgets'), true);
+});
+
+test('the table names the switches the server has, each with its words', () => {
+    const { App } = load({});
+    const server = fs.readFileSync(path.join(ROOT, 'app/services/features.py'), 'utf8').replace(/\s+/g, ' ');
+    const found = {};
+    for (const m of server.matchAll(/Feature\( ?"([a-z_]+)", "([^"]+)",?( "[^"]+",?)? ?\)/g)) {
+        found[m[1]] = { label: m[2], construction: !!m[3] };
+    }
+    assert.deepEqual(Object.keys(found).sort(), Object.keys(App.FEATURES).sort());
+    for (const [key, f] of Object.entries(App.FEATURES)) {
+        assert.equal(f.setting, `feature_${key}`);
+        assert.equal(f.label, found[key].label, key);
+        assert.equal(!!f.construction, found[key].construction, key);
+        assert.ok(f.hides && f.hides.endsWith('.'), key);
+    }
+});
+
+test('what each area names is real: pages, Fast Rack ids, report views, search sections, Home cards', () => {
+    const { App, FastRack } = load({});
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const reports = read('reports.js');
+    const app = read('app.js');
+    const widgets = fs.readFileSync(path.join(ROOT, 'app/services/dashboard_widgets.py'), 'utf8');
+    for (const [key, f] of Object.entries(App.FEATURES)) {
+        for (const page of f.pages || []) {
+            assert.ok(html.includes(`data-page="${page}"`), `${key}: sidebar ${page}`);
+            assert.ok(Object.values(App.routes).some(r => r.page === page), `${key}: route ${page}`);
+        }
+        for (const id of f.rack || []) assert.ok(FastRack.byId(id), `${key}: rack ${id}`);
+        for (const view of f.reports || []) assert.ok(reports.includes(`'${view}':`), `${key}: report ${view}`);
+        for (const sec of f.search || []) assert.ok(app.includes(`{ key: '${sec}', label:`), `${key}: search ${sec}`);
+        for (const w of f.widgets || []) assert.ok(widgets.includes(`"${w}": (`), `${key}: widget ${w}`);
+    }
+    // Tax Forms is not Payroll & HR's: it prints vendors' 1099s too
+    assert.ok(!App.FEATURES.payroll.pages.includes('hr-tax-forms'));
+});
+
+test('an area off: its pages, its Fast Rack buttons, its report cards and its search results', () => {
+    const { App, FastRack } = load(OFF(['estimates', 'payroll', 'reseller_permits']));
+    assert.equal(App.featureOn('estimates'), false);
+    assert.equal(App.featureOfPage('estimates', true), 'estimates');
+    assert.equal(App.featureOfPage('payroll', true), 'payroll');
+    assert.equal(App.featureOfPage('hr-tax-forms', true), null);
+    assert.equal(App.featureOfPage('budgets', true), null);  // on
+    assert.equal(App.featureOfPage('budgets'), 'budgets');   // its area, on or off
+    assert.equal(App.featureOff('reports', 'estimate-closing-rate'), true);
+    assert.equal(App.featureOff('reports', 'budget-vs-actual'), false);
+    assert.equal(App.featureOff('search', 'estimates'), true);
+    const allowed = (id) => FastRack.allowed(FastRack.byId(id));
+    for (const id of ['estimates', 'new_estimate', 'employees', 'payroll', 'new_employee', 'new_time_entry', 'hr_pto', 'reseller_permits', 'new_reseller_permit']) {
+        assert.equal(allowed(id), false, id);
+    }
+    for (const id of ['budgets', 'purchase_orders', 'new_purchase_order', 'hr_tax_forms', 'create_invoice']) {
+        assert.equal(allowed(id), true, id);
+    }
+});
+
+test('a construction company keeps its contractor areas, whatever is stored', () => {
+    const settings = OFF(['estimates', 'purchase_orders', 'payroll', 'budgets']);
+    const { App, FastRack } = load(settings, 'construction');
+    for (const key of ['estimates', 'purchase_orders', 'payroll']) assert.equal(App.featureOn(key), true, key);
+    assert.equal(App.featureOn('budgets'), false);
+    assert.equal(FastRack.allowed(FastRack.byId('new_estimate')), true);
+    const { App: business } = load(settings, 'business');
+    assert.equal(business.featureOn('estimates'), false);
+});
+
+// The sidebar as index.html has it, after the start-up marks.
+function sidebarWith(ctx, settings) {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const nav = html.slice(html.indexOf('<ul class="nav-links"'), html.indexOf('</ul>', html.indexOf('<ul class="nav-links"')));
+    const lis = [];
+    for (const m of nav.matchAll(/<li([^>]*)>([\s\S]*?)<\/li>/g)) {
+        const section = /class="nav-section"/.test(m[1]);
+        const page = (m[2].match(/data-page="([^"]+)"/) || [])[1];
+        lis.push({
+            page, section,
+            li: {
+                dataset: {}, hidden: false,
+                textContent: section ? m[2].replace(/&amp;/g, '&') : '',
+                classList: { contains: c => section && c === 'nav-section' },
+                querySelector: () => (page ? { dataset: { page } } : null),
+            },
+        });
+    }
+    ctx.$$ = () => lis.map(x => x.li);
+    vm.runInContext('$$ = this.$$;', ctx);
+    ctx.App.showCompany(settings);
+    return Object.fromEntries(lis.filter(x => x.page).map(x => [x.page, x.li.hidden]));
+}
+
+test('the sidebar leaves out an area off, and shows it again when it is back on', () => {
+    const ctx = load({});
+    let shown = sidebarWith(ctx, OFF(['payroll', 'fixed_assets']));
+    for (const p of ['employees', 'payroll', 'hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-deductions', 'fixed-assets']) {
+        assert.equal(shown[p], true, p);
+    }
+    for (const p of ['hr-tax-forms', 'reseller-permits', 'estimates', 'budgets', 'customers']) assert.equal(shown[p], false, p);
+    shown = sidebarWith(ctx, {});
+    assert.ok(Object.values(shown).every(h => h === false));
+});
+
+test('a turned-off page says so, with Settings for an administrator only', () => {
+    const { App } = load({});
+    App.role = 'admin';
+    const admin = App._featureOffHtml('Create Estimates', 'Estimates');
+    assert.match(admin, /Create Estimates is turned off for this company/);
+    assert.match(admin, /Settings → Company → Features/);
+    assert.match(admin, /href="#\/settings"/);
+    App.role = 'bookkeeper';
+    const other = App._featureOffHtml('Create Estimates', 'Estimates');
+    assert.doesNotMatch(other, /href="#\/settings"/);
+    assert.match(other, /An administrator can turn it on\./);
+});
+
+test('the router guards an area off by any address, a posting\'s own address excepted', () => {
+    const app = read('app.js');
+    const guard = app.slice(app.indexOf('const offArea ='), app.indexOf('// Payroll and HR are the administrator'));
+    assert.match(guard, /route\.document \? null : App\.featureOfPage\(route\.page, true\)/);
+    assert.match(guard, /_featureOffHtml\(route\.label/);
+});
+
+test('Foreign currencies off: the form keeps the document\'s currency and rate, unseen', () => {
+    const ctx = { escapeHtml: s => String(s ?? '').replace(/"/g, '&quot;'), App: undefined };
+    vm.createContext(ctx);
+    const utils = read('utils.js');
+    const start = utils.indexOf('function featureOn(key)');
+    const end = utils.indexOf('async function prefillFxRate');
+    vm.runInContext(utils.slice(start, end) + '\nthis.f = currencyFormGroupsHtml; this.CURRENCIES = CURRENCIES;', ctx);
+    // no shell (a probe): the fields as always
+    assert.match(ctx.f('EUR', '1.1'), /<select name="currency"/);
+    ctx.App = { featureOn: (k) => k !== 'foreign_currency' };
+    const off = ctx.f('EUR', '1.1');
+    assert.doesNotMatch(off, /<select|Exchange Rate/);
+    assert.match(off, /type="hidden" name="currency" value="EUR"/);
+    assert.match(off, /type="hidden" name="exchange_rate" value="1.1"/);
+    const blank = ctx.f(null, null);
+    assert.match(blank, /name="currency" value=""/);
+    assert.match(blank, /name="exchange_rate" value=""/);
+});
+
+test('the Settings page draws one box per area, ticked while it shows', () => {
+    const settings = read('settings.js');
+    assert.match(settings, /id="settings-h-features">Features<\/h3>/);
+    const ctx = load({});
+    const body = settings.slice(settings.indexOf('    _featureTable() {'), settings.indexOf('    // what the server said of each area'));
+    vm.runInContext(`const SettingsPage = {\n${body}\n};\nthis.SettingsPage = SettingsPage;`, ctx);
+    const { SettingsPage } = ctx;
+    const html = SettingsPage._featureSwitches({ feature_budgets: 'false' });
+    for (const [key, f] of Object.entries(ctx.App.FEATURES)) {
+        const box = html.match(new RegExp(`<input type="checkbox" id="feature-${key}"[^>]*>`))[0];
+        assert.match(box, new RegExp(`name="${f.setting}"`));
+        assert.match(box, /data-bool/);
+        assert.equal(/ checked /.test(box), key !== 'budgets', key);
+        assert.doesNotMatch(box, /disabled/);
+    }
+    // a construction company's contractor areas are ticked and locked
+    const con = SettingsPage._featureSwitches({ company_type: 'construction', feature_estimates: 'false' });
+    const est = con.match(/<input type="checkbox" id="feature-estimates"[^>]*>/)[0];
+    assert.match(est, / checked /);
+    assert.match(est, /disabled/);
+    assert.doesNotMatch(con.match(/<input type="checkbox" id="feature-budgets"[^>]*>/)[0], /disabled/);
+    // the payroll sections of Settings go with Payroll & HR
+    assert.equal(SettingsPage._featureHidden({ feature_payroll: 'false' }, 'payroll'), ' hidden');
+    assert.equal(SettingsPage._featureHidden({}, 'payroll'), '');
+    assert.equal((settings.match(/data-feature="payroll"\$\{SettingsPage\._featureHidden\(s, 'payroll'\)\}/g) || []).length, 3);
+});

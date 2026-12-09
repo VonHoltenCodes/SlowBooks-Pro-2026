@@ -245,10 +245,16 @@ def _change(row: AuditLog, names: dict | None = None, tz_offset: int = 0) -> dic
 
 
 def closing_date_exceptions(
-    db: Session, start_date: date, end_date: date, tz_offset: int = 0
+    db: Session,
+    start_date: date,
+    end_date: date,
+    tz_offset: int = 0,
+    hr_rows: bool = True,
 ) -> dict:
     """The overrides made in the period (by the day they were made, on the
-    person's clock), each with the rows it changed."""
+    person's clock), each with the rows it changed. `hr_rows` is whether a
+    changed row of an HR or payroll table is listed: an administrator's
+    report lists it, another role's does not."""
     start_utc, end_utc = utc_bounds(start_date, end_date, tz_offset)
     overrides = (
         db.query(AuditLog)
@@ -278,16 +284,16 @@ def closing_date_exceptions(
             }
         )
     if overrides:
-        changed = (
-            db.query(AuditLog)
-            .filter(
-                AuditLog.source.in_(_SOURCES),
-                AuditLog.table_name != "closing_date",
-                AuditLog.id > overrides[0].id,
-            )
-            .order_by(AuditLog.id)
-            .all()
+        changed_q = db.query(AuditLog).filter(
+            AuditLog.source.in_(_SOURCES),
+            AuditLog.table_name != "closing_date",
+            AuditLog.id > overrides[0].id,
         )
+        if not hr_rows:
+            from app.services.audit_redaction import without_hr_rows
+
+            changed_q = without_hr_rows(changed_q, AuditLog.table_name)
+        changed = changed_q.order_by(AuditLog.id).all()
         # A change belongs to the latest override before it by the same
         # sign-in and of the same kind: an override's request writes its own
         # row first, and another person's request writes under their own name.

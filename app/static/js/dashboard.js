@@ -21,10 +21,13 @@ const DashboardPage = {
             API.get('/dashboard/widgets'),
             API.get('/preferences/dashboard').catch(() => ({ value: null })),
         ]);
-        DashboardPage._catalog = catalog.widgets;
-        const known = new Set(catalog.widgets.map(w => w.id));
+        // a card of an area the company turned off (#1320) is not offered or
+        // drawn; the layout stored keeps it until it is saved again
+        const off = (id) => typeof App !== 'undefined' && typeof App.featureOff === 'function' && App.featureOff('widgets', id);
+        DashboardPage._catalog = catalog.widgets.filter(w => !off(w.id));
+        const known = new Set(DashboardPage._catalog.map(w => w.id));
         const saved = pref && pref.value && Array.isArray(pref.value.order) ? pref.value.order.filter(id => known.has(id)) : null;
-        DashboardPage._order = saved && saved.length ? saved : catalog.default_order.slice();
+        DashboardPage._order = saved && saved.length ? saved : catalog.default_order.filter(id => known.has(id));
         DashboardPage._editing = false;
         DashboardPage._dirty = false;
         await DashboardPage._load();

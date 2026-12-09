@@ -12,6 +12,12 @@
 # returns the engine with that year's figures. Washington, California and
 # Oregon keep 2025's and 2026's; every other state keeps 2026's only, and a
 # run dated 2025 there uses them and says so (state_tables_year).
+#
+# A later year is never figured with an earlier year's tables (#835): a run
+# dated after the newest year a state keeps is refused for that state with a
+# sentence (state_has_tables, state_tables_refusal). A state joins 2027 only
+# when every one of its 2027 figures is published and verified (CA_YEARS,
+# WA_YEARS, tables_2027.STATES_2027); the others keep refusing 2027.
 # ============================================================================
 
 from app.services.state_tax.base import StateEngine, StateTaxResult
@@ -21,6 +27,7 @@ from app.services.state_tax.ny import NYEngine
 from app.services.state_tax.oregon import OregonEngine
 from app.services.state_tax.table_engine import TableEngine, describe
 from app.services.state_tax.tables import DEDICATED, STATES
+from app.services.state_tax.tables_2027 import STATES_2027
 from app.services.state_tax.wa import WAEngine
 
 __all__ = [
@@ -35,6 +42,8 @@ __all__ = [
     "get_engine",
     "state_name",
     "state_tables_year",
+    "state_has_tables",
+    "state_tables_refusal",
     "list_states",
     "is_supported",
 ]
@@ -50,12 +59,19 @@ _REGISTRY: dict[str, StateEngine] = {
 for _code, _spec in STATES.items():
     _REGISTRY.setdefault(_code, TableEngine(_spec))
 
-# The newest year the state tables are for, and the engines of each earlier
-# year a state keeps its own figures for.
+# The newest year every state's tables are for, and the engines of each
+# other year a state keeps its own figures for. 2027 holds only the states
+# whose 2027 figures are all published and verified: California and
+# Washington (CA_YEARS / WA_YEARS) and tables_2027.STATES_2027.
 NEWEST_YEAR = 2026
 _BY_YEAR: dict[int, dict[str, StateEngine]] = {
     2025: {"WA": WAEngine(2025), "CA": CAEngine(2025), "OR": OregonEngine(2025)},
     NEWEST_YEAR: _REGISTRY,
+    2027: {
+        "CA": CAEngine(2027),
+        "WA": WAEngine(2027),
+        **{code: TableEngine(spec) for code, spec in STATES_2027.items()},
+    },
 }
 
 # Shared fallback for any state without a dedicated engine (flat_rate 0).
@@ -76,6 +92,40 @@ def state_tables_year(state_code: str | None, year: int | None) -> int | None:
     if year in kept:
         return year
     return min(kept, key=lambda y: (abs(y - year), -y))
+
+
+def state_has_tables(state_code: str | None, year: int | None) -> bool:
+    """Whether a run dated in `year` can be figured for the state: True for
+    a blank or unknown code (no state figures) and for a year no later than
+    the newest year SlowBooks keeps the state's tables for (an earlier year
+    uses the nearest year's, and the run says so). A year after it is not
+    figured with an older year's tables (#835)."""
+    code = (state_code or "").strip().upper()
+    if year is None or code not in _REGISTRY:
+        return True
+    return year <= max(y for y, reg in _BY_YEAR.items() if code in reg)
+
+
+def state_tables_refusal(year: int | None, states=()) -> str | None:
+    """The sentence a run dated in `year` is refused with when a state it
+    is figured in has no tables of that year here; None when every state
+    has them. `states` are the run's work and withholding states."""
+    if year is None:
+        return None
+    missing = sorted(
+        {(c or "").strip().upper() for c in states if not state_has_tables(c, year)}
+    )
+    if not missing:
+        return None
+    names = [state_name(c) for c in missing]
+    listed = (
+        names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    )
+    return (
+        f"SlowBooks does not yet have {year} payroll tables for {listed}, so "
+        f"a pay run dated {year} cannot be figured there. Update SlowBooks "
+        f"once the state has published its {year} figures."
+    )
 
 
 def state_name(state_code: str) -> str:

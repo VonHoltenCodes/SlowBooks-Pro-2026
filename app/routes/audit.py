@@ -4,19 +4,22 @@
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import func as sqlfunc
 
 from app.database import get_db
 from app.models.audit import AuditLog
+from app.routes._roles import is_admin
 from app.schemas.audit import AuditLogResponse
+from app.services.audit_redaction import without_hr_rows
 
 router = APIRouter(prefix="/api/audit", tags=["audit"])
 
 
 @router.get("", response_model=list[AuditLogResponse])
 def list_audit_logs(
+    request: Request,
     table_name: str = None,
     action: str = None,
     record_id: int = None,
@@ -27,6 +30,10 @@ def list_audit_logs(
     db: Session = Depends(get_db),
 ):
     q = db.query(AuditLog)
+    # an employee's or a pay run's snapshot is an administrator's to read,
+    # as the record itself is
+    if not is_admin(request):
+        q = without_hr_rows(q, AuditLog.table_name)
     if table_name:
         q = q.filter(AuditLog.table_name == table_name)
     if action:
@@ -48,9 +55,10 @@ def list_audit_logs(
 
 
 @router.get("/tables")
-def list_audited_tables(db: Session = Depends(get_db)):
+def list_audited_tables(request: Request, db: Session = Depends(get_db)):
     """Get list of tables that have audit entries."""
-    tables = (
-        db.query(AuditLog.table_name).distinct().order_by(AuditLog.table_name).all()
-    )
+    q = db.query(AuditLog.table_name)
+    if not is_admin(request):
+        q = without_hr_rows(q, AuditLog.table_name)
+    tables = q.distinct().order_by(AuditLog.table_name).all()
     return [t[0] for t in tables]

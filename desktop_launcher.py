@@ -3461,10 +3461,9 @@ def _start_default_company(
 
     filename = company_service.get_last_opened()
     if filename is None:
-        companies = company_service.manifest_list_companies()
-        if companies:
-            filename = companies[0]["file"]
-        else:
+        # the first company added, not the first by name (#1384)
+        filename = company_service.first_listed_file()
+        if filename is None:
             print("No companies yet -- creating 'My Company'.")
             result = company_service.manifest_create_company("My Company")
             if not result["success"]:

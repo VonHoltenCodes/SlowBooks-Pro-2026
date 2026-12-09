@@ -263,6 +263,24 @@ SWEEP = r"""(root) => {
 
 OPEN = "() => !document.getElementById('modal-overlay').classList.contains('hidden')"
 
+# A record's Activity panel (#894) is drawn as "Activity" and its count is
+# asked for once it is on the page (ActivityPanel.loadCount, a timer after
+# the dialog opens): the heading then reads "Activity (N)". The count can
+# land after the quiet settle waits for, so one sign-in's sweep read
+# "Activity" and the other's "Activity (N)", and the same read showed as
+# lost (BillsPage.view on a CI run). Every panel's count drawn is the state
+# the sweep reads.
+COUNTED = """(root) => [...document.querySelectorAll(root + ' .activity-panel .activity-count')]
+    .every(c => c.textContent !== '')"""
+
+
+def _sweep(page, root):
+    """The controls under `root`, read once what the page fills in after it
+    opens has landed."""
+    page.wait_for_function(COUNTED, arg=root)
+    return page.evaluate(SWEEP, root)
+
+
 # What the two gate agents found still offered to a read-only sign-in on
 # 079732a (skytech's W-L17 leftovers, and macbase1's Choose File). The
 # admin's pages must show each as a write, or the sweep is not looking.
@@ -457,7 +475,7 @@ def _sweep_pages(browser, client, role, books):
                 seen = {c["key"] for c in swept[route]}
                 swept[route] += [
                     c
-                    for c in page.evaluate(SWEEP, "#page-content")
+                    for c in _sweep(page, "#page-content")
                     if c["key"] not in seen
                     # the list's own tabs: which groups a sign-in is shown
                     # is tests/test_browser_settings_groups.py's
@@ -476,9 +494,7 @@ def _sweep_pages(browser, client, role, books):
         for tab in JOB_TABS:
             page.evaluate("async (t) => { await JobsPage.setTab(t); }", tab)
             settle(page, handled)
-            swept[f"#/jobs/{books['job']} ({tab})"] = page.evaluate(
-                SWEEP, "#page-content"
-            )
+            swept[f"#/jobs/{books['job']} ({tab})"] = _sweep(page, "#page-content")
         sidebar = page.evaluate(
             """() => [...document.querySelectorAll('#sidebar .nav-link')]
             .filter(a => a.getClientRects().length).map(a => a.dataset.page)"""
@@ -525,7 +541,7 @@ def _sweep_dialogs(browser, client, role, books, columns=None):
                 unopened.append(f"{opener}: {str(exc).splitlines()[0]}")
                 continue
             settle(page, handled)
-            swept[opener] = page.evaluate(SWEEP, "#modal")
+            swept[opener] = _sweep(page, "#modal")
             if columns is not None:
                 columns[opener] = page.evaluate(
                     "() => [...document.querySelectorAll('#modal th')]"

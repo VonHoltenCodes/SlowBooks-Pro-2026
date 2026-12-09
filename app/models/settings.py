@@ -323,6 +323,18 @@ DEFAULT_SETTINGS = {
     # sections ("section:Payroll & HR"). The pages stay reachable by
     # address. Empty = everything shows.
     "hidden_menu": "[]",
+    # The company's optional areas (#1320, Settings → Company → Features):
+    # "true" shows the area, "false" hides it from the window (sidebar,
+    # pages, Fast Rack, form fields, report cards). On by default, so an
+    # upgraded company looks as it did; nothing is deleted and the API is
+    # unchanged. app/services/features.py holds the table and the rules.
+    "feature_estimates": "true",
+    "feature_purchase_orders": "true",
+    "feature_payroll": "true",
+    "feature_budgets": "true",
+    "feature_fixed_assets": "true",
+    "feature_reseller_permits": "true",
+    "feature_foreign_currency": "true",
     # Direct deposit (discussion #211): what the bank needs at the top of
     # an ACH file, saved once so a processed pay run downloads its file
     # from the page. The bank's routing number is the file's destination

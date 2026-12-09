@@ -543,6 +543,7 @@ const SettingsPage = {
             SettingsPage.loadMyPreferences();
             SettingsPage.loadUnreadableSecrets();
             SettingsPage.loadEmailLog(true);
+            SettingsPage.loadFeatures();
             // the groups down the left, from the sections now on the page
             // (before scrollToFocus: a jump opens its section's group)
             SettingsPage._initGroups();
@@ -640,6 +641,16 @@ const SettingsPage = {
                                 ${SettingsPage._monthOptions(s.fiscal_year_start_month || '1')}
                             </select>
                         </div>
+                    </div>
+                </div>
+
+                <div class="settings-section" data-group="company" id="settings-features" role="group" aria-labelledby="settings-h-features">
+                    <div class="settings-h-row"><h3 id="settings-h-features">Features</h3>${hintList('Features', [
+                        { id: 'settings-features-help', text: `Turn off an area this company does not use, and it leaves the sidebar, the pages, the Fast Rack, the forms and the Report Center for everyone. Nothing is deleted, nothing already posted changes, and turning it back on shows it all again. Connected AI assistants and integrations still reach it.` },
+                        ...SettingsPage._featureHints(s),
+                    ])}</div>
+                    <div id="feature-switches" role="group" aria-labelledby="settings-h-features" aria-describedby="settings-features-help">
+                        ${SettingsPage._featureSwitches(s)}
                     </div>
                 </div>
 
@@ -850,7 +861,7 @@ const SettingsPage = {
                     </div>
                 </div>
 
-                <div class="settings-section" data-group="payroll" role="group" aria-labelledby="settings-h-direct-deposit">
+                <div class="settings-section" data-group="payroll" data-feature="payroll"${SettingsPage._featureHidden(s, 'payroll')} role="group" aria-labelledby="settings-h-direct-deposit">
                     <div class="settings-h-row"><h3 id="settings-h-direct-deposit">Direct Deposit (ACH)</h3>${hintList('Direct Deposit (ACH)', [
                         { id: 'settings-direct-deposit-help', text: `What the bank prints on its ACH origination agreement. With these saved, a processed
                         pay run has a <strong>Direct deposit file</strong> button; upload the file to the bank.
@@ -871,7 +882,7 @@ const SettingsPage = {
                     </div>
                 </div>
 
-                <div class="settings-section" data-group="payroll" id="settings-payroll-accounts" role="group" aria-labelledby="settings-h-payroll-accounts">
+                <div class="settings-section" data-group="payroll" data-feature="payroll"${SettingsPage._featureHidden(s, 'payroll')} id="settings-payroll-accounts" role="group" aria-labelledby="settings-h-payroll-accounts">
                     <div class="settings-h-row"><h3 id="settings-h-payroll-accounts">Payroll Accounts</h3>${hintList('Payroll Accounts', [
                         { id: 'settings-payroll-accounts-help', text: `Where a pay run posts. Each piece goes to its usual account unless another is chosen here.
                         Net pay leaves the bank account when the run is processed; choose 2300 Payroll Liabilities
@@ -883,7 +894,7 @@ const SettingsPage = {
                     ${SettingsPage._payrollAccountsHtml(payrollAccounts)}
                 </div>
 
-                <div class="settings-section" data-group="payroll" id="settings-leave-employer-share" role="group" aria-labelledby="settings-h-leave-employer-share">
+                <div class="settings-section" data-group="payroll" data-feature="payroll"${SettingsPage._featureHidden(s, 'payroll')} id="settings-leave-employer-share" role="group" aria-labelledby="settings-h-leave-employer-share">
                     <div class="settings-h-row"><h3 id="settings-h-leave-employer-share">Paid Leave Employer Share</h3>${hintList('Paid Leave Employer Share', [
                         { id: 'settings-leave-employer-share-help', text: `Washington PFML and Paid Leave Oregon charge the employer share only from a size of employer.
                         A pay run counts the active employees when it is figured; the agency counts over its own period.
@@ -2346,6 +2357,125 @@ const SettingsPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
+    // ---- Features (#1320): the company's optional areas ------------------
+    // One box per area of App.FEATURES (app.js), ticked while it shows. The
+    // boxes are named fields of the form (data-bool), saved with Save
+    // Settings as "true" or "false". GET /api/settings/features adds what
+    // the boxes cannot know when drawn: a sentence under an area that holds
+    // records, shown as soon as its box is unticked (before the save), and
+    // the reason a box cannot be unticked now (a construction company's
+    // contractor areas; foreign-currency documents on the books).
+    _featureTable() {
+        return (typeof App !== 'undefined' && App && App.FEATURES) || {};
+    },
+
+    // On in this answer of the settings: the stored switch, except that a
+    // construction company keeps its contractor areas (app/services/features.py).
+    _featureOnIn(s, key) {
+        const f = SettingsPage._featureTable()[key];
+        if (!f) return true;
+        if (f.construction && (s || {}).company_type === 'construction') return true;
+        return String((s || {})[f.setting] ?? 'true') !== 'false';
+    },
+
+    // ' hidden' for a section of an area turned off, drawn into its tag
+    _featureHidden(s, key) {
+        return SettingsPage._featureOnIn(s, key) ? '' : ' hidden';
+    },
+
+    _featureHints(s) {
+        return Object.entries(SettingsPage._featureTable()).map(([key, f]) => ({
+            name: T(f.label), id: `feature-${key}-help`, text: escapeHtml(Terms.text(f.hides || '')),
+        }));
+    },
+
+    _featureSig: '',   // the areas off as the page was drawn or last saved
+
+    _featureSwitches(s) {
+        SettingsPage._featureSig = Object.keys(SettingsPage._featureTable()).filter(k => !SettingsPage._featureOnIn(s, k)).join(',');
+        const rows = Object.entries(SettingsPage._featureTable()).map(([key, f]) => {
+            const on = SettingsPage._featureOnIn(s, key);
+            const kept = f.construction && (s || {}).company_type === 'construction';
+            return `<div class="feature-switch" data-feature-switch="${escapeHtml(key)}" style="margin-bottom:6px;">
+                <label for="feature-${escapeHtml(key)}" style="font-weight:normal;">
+                    <input type="checkbox" id="feature-${escapeHtml(key)}" name="${escapeHtml(f.setting)}" value="true" data-bool
+                        aria-describedby="feature-${escapeHtml(key)}-help feature-${escapeHtml(key)}-note"
+                        style="width:auto; vertical-align:middle; margin-right:6px;" ${on ? 'checked' : ''} ${kept ? 'disabled' : ''}
+                        onchange="SettingsPage._featureToggled(this)">
+                    ${escapeHtml(T(f.label))}
+                </label>
+                <div class="hint" id="feature-${escapeHtml(key)}-note" data-on="${on ? '1' : ''}" style="margin:2px 0 0 22px; font-size:11px;" ${kept ? '' : 'hidden'}>${kept ? escapeHtml(`${f.label} stays on for a construction company.`) : ''}</div>
+            </div>`;
+        }).join('');
+        return rows || '<span style="color:var(--text-muted);">No features to choose.</span>';
+    },
+
+    // what the server said of each area (loadFeatures), by key
+    _featureStatus: {},
+
+    // An unticked box of an area that was on says what stays, before Save
+    // Settings; ticked again, the sentence goes.
+    _featureToggled(box) {
+        const key = box && box.id ? box.id.replace(/^feature-/, '') : '';
+        const note = document.getElementById(`feature-${key}-note`);
+        const st = SettingsPage._featureStatus[key];
+        if (!note || !st || st.why_not) return;
+        const say = !box.checked && note.dataset.on && st.note;
+        note.textContent = say ? st.note : '';
+        note.hidden = !say;
+    },
+
+    async loadFeatures() {
+        let r = null;
+        try { r = await API.get('/settings/features'); } catch (e) { r = null; }
+        const list = r && Array.isArray(r.features) ? r.features : [];
+        SettingsPage._featureStatus = {};
+        // a box locked here leaves the form's data: not an edit
+        const wasClean = !SettingsPage.isDirty();
+        list.forEach(st => {
+            SettingsPage._featureStatus[st.key] = st;
+            const box = document.getElementById(`feature-${st.key}`);
+            const note = document.getElementById(`feature-${st.key}-note`);
+            if (!box || !note) return;
+            if (st.why_not) {
+                // cannot be turned off now: the box stays ticked, and says why
+                box.checked = true;
+                box.disabled = true;
+                note.textContent = st.why_not;
+                note.hidden = false;
+            } else {
+                SettingsPage._featureToggled(box);
+            }
+        });
+        if (wasClean) SettingsPage._markClean();
+    },
+
+    // After a save: the payroll sections follow the switch, the Sidebar
+    // choices leave out what an area turned off hides, and the notes are
+    // read again for the new state.
+    _afterFeaturesSaved(saved) {
+        const table = SettingsPage._featureTable();
+        const root = document.getElementById('settings-layout');
+        if (root && typeof root.querySelectorAll === 'function') {
+            root.querySelectorAll('.settings-section[data-feature]').forEach(section => {
+                const on = SettingsPage._featureOnIn(saved, section.getAttribute('data-feature'));
+                if (on === section.hidden) SettingsPage._showSection(section, on);
+            });
+        }
+        Object.keys(table).forEach(key => {
+            const note = document.getElementById(`feature-${key}-note`);
+            if (note) note.dataset.on = SettingsPage._featureOnIn(saved, key) ? '1' : '';
+        });
+        const sig = Object.keys(table).filter(k => !SettingsPage._featureOnIn(saved, k)).join(',');
+        const menu = document.getElementById('hidden-menu-choices');
+        if (menu && saved.hidden_menu !== undefined && sig !== SettingsPage._featureSig) {
+            menu.innerHTML = SettingsPage._hiddenMenuChoices(saved.hidden_menu);
+            SettingsPage._markClean();
+        }
+        SettingsPage._featureSig = sig;
+        SettingsPage.loadFeatures();
+    },
+
     // One checkbox per sidebar section and per link (#334), read from the
     // sidebar itself so the list is always the menu as shipped. A ticked box
     // means "show it"; untick to hide (#457). The setting itself still lists
@@ -2387,7 +2517,7 @@ const SettingsPage = {
                 return;
             }
             const d = li.dataset || {};
-            if (d.hiddenKind || d.hiddenRole) return;
+            if (d.hiddenKind || d.hiddenRole || d.hiddenFeature) return;
             const link = li.querySelector('.nav-link[data-page]');
             if (!link || link.dataset.page === 'settings') return;
             html += section + box(link.dataset.page, link.textContent.trim(), true);
@@ -2513,6 +2643,9 @@ const SettingsPage = {
             else if (equity && equity.note) toast(equity.note);
             // Clearing turned off with money still in the clearing account (#584)
             for (const w of (saved && saved.clearing_warnings) || []) toast(w, 'error');
+            // an area turned off with records in it: what stays (#1320)
+            for (const n of (saved && saved.feature_notes) || []) toast(n, 'info');
+            if (saved) SettingsPage._afterFeaturesSaved(saved);
             SettingsPage.loadUnreadableSecrets();
         } catch (err) {
             toast(err.message, 'error');
