@@ -21,7 +21,8 @@
  * none of the pages that only enter things (the sidebar's data-write
  * pages); a sign-in other than the administrator's none of the
  * administrator's pages (App.ADMIN_ONLY_PAGES); a read-only sign-in not the
- * audit log; a business company none of the nonprofit pages.
+ * audit log; a business company none of the nonprofit pages; and no
+ * company the pages and forms of an area it turned off (#1320).
  *
  * Every rack button is the same width and height (style.css "FAST RACK");
  * a two-word name wraps onto two lines. The bar folds the rack's buttons
@@ -148,6 +149,9 @@ const FastRack = {
             if (item.admin && !app.isAdmin()) return false;
             if (item.page && (app.ADMIN_ONLY_PAGES || []).includes(item.page) && !app.isAdmin()) return false;
             if (item.page && (app.NOT_FOR_READONLY_PAGES || []).includes(item.page) && app.isReadOnly()) return false;
+            // an area the company turned off (#1320): its pages and its new-document forms
+            if (typeof app.featureOff === 'function'
+                && ((item.page && app.featureOff('pages', item.page)) || app.featureOff('rack', item.id))) return false;
         }
         if (item.nonprofit && !(typeof Terms !== 'undefined' && Terms.isNonprofit())) return false;
         return true;

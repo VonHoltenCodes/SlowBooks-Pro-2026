@@ -859,6 +859,16 @@ const App = {
             App.setStatus(`${route.label} — construction companies only`);
             return;
         }
+        // An area the company turned off (#1320): its pages say so, by any
+        // address. A posting's own address (a pay run opened from a
+        // register line) still opens, so what is on the books stays
+        // reachable; the API is not touched.
+        const offArea = route.document ? null : App.featureOfPage(route.page, true);
+        if (offArea) {
+            $('#page-content').innerHTML = App._featureOffHtml(route.label, App.FEATURES[offArea].label);
+            App.setStatus(`${route.label} — turned off for this company`);
+            return;
+        }
         // Payroll and HR are the administrator's: the server refuses them to
         // every other role, reads included, and the sidebar leaves them out.
         // A bookmark or a typed address still opened them half loaded, on
@@ -962,6 +972,22 @@ const App = {
             <p style="margin-top:12px;">
                 <a href="#/" class="btn btn-secondary">Return to Dashboard</a>
                 <a href="#/settings" class="btn btn-secondary">Open Settings</a>
+            </p>
+        </div>`;
+    },
+
+    // A page of an area the company turned off (#1320): reached by a
+    // bookmark, a typed address or Back. Nothing is wrong with the records;
+    // an administrator turns the area back on under Settings.
+    _featureOffHtml(label, area) {
+        const admin = App.isAdmin();
+        return `<div class="empty-state">
+            <h3>${escapeHtml(label)} is turned off for this company</h3>
+            <p>${escapeHtml(area)} is turned off under Settings → Company → Features. Nothing in it was
+               deleted, and turning it back on shows it again.${admin ? '' : ' An administrator can turn it on.'}</p>
+            <p style="margin-top:12px;">
+                <a href="#/" class="btn btn-secondary">Return to Dashboard</a>
+                ${admin ? '<a href="#/settings" class="btn btn-secondary">Open Settings</a>' : ''}
             </p>
         </div>`;
     },
@@ -2173,6 +2199,7 @@ const App = {
                 ];
                 App._searchTransactions = results.transactions || [];
                 for (const sec of sections) {
+                    if (App.featureOff('search', sec.key)) continue;  // an area turned off (#1320)
                     const items = results[sec.key];
                     if (items && items.length > 0) {
                         html += `<div class="search-section">${sec.label}</div>`;
@@ -2790,6 +2817,77 @@ const App = {
     // shell shows it. Settings calls this after a save, so a rename shows at
     // once; it used to wait for the next start, and the Restore dialog
     // named the company by its old name meanwhile (2.18.0 gate, skytech N4).
+    // The company's optional areas (#1320), switched under Settings →
+    // Company → Features; the server's table, with what each switch is and
+    // when it cannot be turned off, is app/services/features.py. On unless
+    // the setting is "false", so an upgraded company sees no change. Off
+    // hides, from the window only: the sidebar entries and pages (`pages`,
+    // by data-page; a posting's own address still opens), the Fast Rack's
+    // buttons for them and its new-document buttons (`rack`), the Report
+    // Center's cards (`reports`), the global search's results (`search`),
+    // the Home page's cards (`widgets`) and the form fields that ask
+    // featureOn(key). Nothing is deleted and the API answers as before. A
+    // construction company keeps the areas marked `construction`: its
+    // contractor features are built on them.
+    FEATURES: {
+        estimates: { setting: 'feature_estimates', label: 'Estimates', construction: true,
+            hides: "The Estimates page and its Fast Rack buttons, estimates in Search, the Estimate Closing Rate report and a job budget's Seed from an estimate.",
+            pages: ['estimates'], rack: ['new_estimate'], reports: ['estimate-closing-rate'], search: ['estimates'] },
+        purchase_orders: { setting: 'feature_purchase_orders', label: 'Purchase Orders', construction: true,
+            hides: 'The Purchase Orders page, its Fast Rack buttons and the Open Purchase Orders card on the Home page.',
+            pages: ['purchase-orders'], rack: ['new_purchase_order'], widgets: ['open_pos'] },
+        payroll: { setting: 'feature_payroll', label: 'Payroll & HR', construction: true,
+            hides: "Employees, Payroll, Onboarding, Time Entries, Time Off, Benefits and Garnishments, their Fast Rack buttons, and the payroll sections of Settings. Tax Forms stays, for vendors' 1099s and the year-end forms of payroll already run.",
+            pages: ['employees', 'payroll', 'hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-deductions'],
+            rack: ['new_employee', 'new_time_entry'] },
+        budgets: { setting: 'feature_budgets', label: 'Budgets',
+            hides: "The Budgets page and the Budget vs Actual report. A job's own budget stays with the job.",
+            pages: ['budgets'], reports: ['budget-vs-actual'] },
+        fixed_assets: { setting: 'feature_fixed_assets', label: 'Fixed Assets',
+            hides: 'The Fixed Assets page and the Fixed Asset Reconciliation report.',
+            pages: ['fixed-assets'], reports: ['fixed-asset-reconciliation'] },
+        reseller_permits: { setting: 'feature_reseller_permits', label: 'Reseller Permits',
+            hides: "The Reseller Permits page and its Fast Rack button. A customer's page still lists the permits on file.",
+            pages: ['reseller-permits'], rack: ['new_reseller_permit'] },
+        foreign_currency: { setting: 'feature_foreign_currency', label: 'Foreign currencies',
+            hides: 'The Currency and Exchange Rate fields on invoices, sales receipts and bills: every new document is in the home currency.' },
+    },
+
+    // Is the area shown? An unknown key is: nothing hides by mistake.
+    featureOn(key) {
+        const f = App.FEATURES[key];
+        if (!f) return true;
+        if (f.construction && typeof Terms !== 'undefined' && Terms.isConstruction && Terms.isConstruction()) return true;
+        return String((App.settings || {})[f.setting] ?? 'true') !== 'false';
+    },
+
+    // The area a page (data-page), a Fast Rack id, a report view, a search
+    // section or a Home card belongs to, by the list it is named in; with
+    // `offOnly`, only when that area is off. null when none.
+    _featureOf(list, name, offOnly) {
+        for (const [key, f] of Object.entries(App.FEATURES)) {
+            if ((f[list] || []).includes(name) && (!offOnly || !App.featureOn(key))) return key;
+        }
+        return null;
+    },
+    featureOfPage(page, offOnly) { return App._featureOf('pages', page, offOnly); },
+    featureOff(list, name) { return App._featureOf(list, name, true) !== null; },
+
+    // The sidebar's mark for the areas turned off, and the Fast Rack drawn
+    // again when one changed after the start (a save, another window).
+    _featureSig: null,
+    applyFeatures() {
+        $$('#sidebar li').forEach(li => {
+            const link = li.querySelector && li.querySelector('.nav-link[data-page]');
+            if (!link) return;
+            li.dataset.hiddenFeature = App.featureOfPage(link.dataset.page, true) ? '1' : '';
+        });
+        const sig = Object.keys(App.FEATURES).filter(k => !App.featureOn(k)).join(',');
+        const changed = App._featureSig !== null && App._featureSig !== sig;
+        App._featureSig = sig;
+        if (changed && typeof FastRack !== 'undefined' && typeof FastRack.render === 'function') FastRack.render();
+    },
+
     // The sections the sidebar no longer has (#1319), and the pages each
     // held. A company that hid one whole keeps those pages hidden where they
     // sit now: the stored key reads as its pages, here and in Settings →
@@ -2875,8 +2973,9 @@ const App = {
         App.syncSidebarHidden();
     },
 
-    // Three things hide a sidebar item, each with its own mark on the <li>,
-    // so the order they run in does not matter (#457): the menu setting
+    // Four things hide a sidebar item, each with its own mark on the <li>,
+    // so the order they run in does not matter (#457): an area the company
+    // turned off (data-hidden-feature, App.applyFeatures, #1320), the menu setting
     // (data-hidden-by-menu), the company's kind (data-hidden-kind: the
     // nonprofit pages on a business company, set in index.html and by
     // applyTerminology) and the sign-in's role (data-hidden-role: the admin
@@ -2888,7 +2987,7 @@ const App = {
         items.forEach(li => {
             if (li.classList.contains('nav-section') || !li.querySelector('.nav-link[data-page]')) return;
             const d = li.dataset;
-            li.hidden = !!(d.hiddenByMenu || d.hiddenKind || d.hiddenRole);
+            li.hidden = !!(d.hiddenByMenu || d.hiddenKind || d.hiddenRole || d.hiddenFeature);
         });
         items.forEach((li, i) => {
             if (!li.classList.contains('nav-section')) return;
@@ -2969,6 +3068,7 @@ const App = {
 
     showCompany(s) {
         App.settings = s || {};
+        App.applyFeatures();
         App.applyHiddenMenu(App.settings);
         App.showCompanyLogo(App.settings);
         const name = App.settings.company_name;

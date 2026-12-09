@@ -2804,6 +2804,12 @@ function jobIdFromForm(form) {
     return v ? parseInt(v) : null;
 }
 
+// Is one of the company's optional areas shown (#1320, App.FEATURES)? Yes
+// when the shell is not loaded (a page probe), so nothing hides by mistake.
+function featureOn(key) {
+    return typeof App === 'undefined' || !App || typeof App.featureOn !== 'function' || App.featureOn(key);
+}
+
 // ---------------------------------------------------------------------------
 // Multi-currency: currency + exchange-rate inputs for document forms.
 // Selecting a foreign currency prefills the rate from /api/fx/rate
@@ -2812,6 +2818,13 @@ function jobIdFromForm(form) {
 const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'JPY', 'CHF', 'MXN', 'INR', 'CNY'];
 
 function currencyFormGroupsHtml(selected, rate) {
+    // Foreign currencies turned off (#1320): no fields, and the form still
+    // sends what the document has, so an edit never changes its currency
+    // or its rate (a new one is in the home currency, as the fields start).
+    if (!featureOn('foreign_currency')) {
+        return `<input type="hidden" name="currency" value="${escapeHtml(selected ? String(selected).toUpperCase() : '')}">
+            <input type="hidden" name="exchange_rate" value="${escapeHtml(rate ? String(rate) : '')}">`;
+    }
     const sel = (selected || 'USD').toUpperCase();
     const opts = CURRENCIES.map(c => `<option ${c === sel ? 'selected' : ''}>${c}</option>`).join('');
     return `<div class="form-group"><label>Currency</label>
