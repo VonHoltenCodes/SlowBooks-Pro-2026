@@ -453,9 +453,12 @@ for an address that starts with `https://` or is `localhost`. Plain
 `http://` at the server's name on the office network is not offered it, and
 works as before. For a phone, give the server an HTTPS address first (a TLS
 proxy, [tls-proxy-setup.md](tls-proxy-setup.md), or a VPN's own HTTPS name
-for the host). The installed app keeps none of the books on the device: it
-shows a "can't be reached" page when the server is off or the phone is
-offline.
+for the host). The installed app does not keep a copy of the books to work
+offline: its service worker stores only the "can't be reached" page and its
+icon, and shows that page when the server is off or the phone is offline.
+The browser's own cache works as it does for any website, so what it has
+fetched can stay in it as it would in a browser tab; treat a shared phone or
+computer the same way.
 
 ## Honest limits (current release)
 
