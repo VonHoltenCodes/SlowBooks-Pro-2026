@@ -287,11 +287,13 @@ const CustomersPage = {
 
             ${subsHtml}
 
-            <!-- reseller permits -->
-            <div style="margin-bottom:14px">
+            <!-- reseller permits: with Reseller Permits turned off (#1320), only
+                 the permits on file, which still count as the exemption
+                 certificate; no "None on file. Add one" -->
+            ${typeof featureOn !== 'function' || featureOn('reseller_permits') || permits.length ? `<div style="margin-bottom:14px" data-feature-part="reseller_permits">
                 <h4 style="font-size:11px;text-transform:uppercase;color:var(--text-muted);margin:0 0 4px 0">Reseller permits</h4>
                 ${permitsBody}
-            </div>
+            </div>` : ''}
 
             <!-- jobs (projects) -->
             <div style="margin-bottom:14px">

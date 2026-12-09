@@ -24,8 +24,7 @@
 #     Tax Rates, Taxable Wage Limits, and Maximum Benefit Amounts": SDI 1.3%
 #     with no taxable wage limit; UI taxable wage limit $7,000.
 #     https://edd.ca.gov/siteassets/files/pdf_pub_ctr/de44.pdf
-#   The EDD rates page (edd.ca.gov/en/payroll_taxes/rates_and_withholding/)
-#   already lists the 2027 SDI rate as 1.4%.
+#   2027: see CA_YEARS[2027] and its sources above _BRACKETS_2027.
 # ============================================================================
 
 from decimal import Decimal
@@ -146,6 +145,57 @@ _BRACKETS_2025 = {
     ],
 }
 
+# --- 2027 (#835) -------------------------------------------------------------
+# EDD, "California Withholding Schedules for 2027 — Method B, Exact
+# Calculation Method" (read 2026-12-08), Table 1 Annual "$19,528 $19,528
+# $39,056 $39,056", Table 3 Annual "$5,900 $5,900 $11,800 $11,800", Table 4
+# one allowance Annual "$173.80", Annual Payroll Period Tables 5-7 below (the
+# derived cumulative amounts equal their "plus" column to the cent:
+# $113,503.58 single at $1,000,000, $170,186.27 married at $1,536,426,
+# $109,900.85 head of household at $1,034,000).
+# https://edd.ca.gov/siteassets/files/pdf_pub_ctr/27methb.pdf
+# EDD, Rates and Withholding (edd.ca.gov/en/payroll_taxes/rates_and_withholding/):
+# "The SDI withholding rate for 2027 is 1.4 percent."; UI "The taxable wage
+# limit is $7,000 per employee, per calendar year."
+_BRACKETS_2027 = {
+    "single": [
+        (Decimal("0"), Decimal("0.011")),
+        (Decimal("11456"), Decimal("0.022")),
+        (Decimal("27157"), Decimal("0.044")),
+        (Decimal("42861"), Decimal("0.066")),
+        (Decimal("59498"), Decimal("0.088")),
+        (Decimal("75197"), Decimal("0.1023")),
+        (Decimal("384109"), Decimal("0.1133")),
+        (Decimal("460927"), Decimal("0.1243")),
+        (Decimal("768213"), Decimal("0.1353")),
+        (Decimal("1000000"), Decimal("0.1463")),
+    ],
+    "married": [
+        (Decimal("0"), Decimal("0.011")),
+        (Decimal("22912"), Decimal("0.022")),
+        (Decimal("54314"), Decimal("0.044")),
+        (Decimal("85722"), Decimal("0.066")),
+        (Decimal("118996"), Decimal("0.088")),
+        (Decimal("150394"), Decimal("0.1023")),
+        (Decimal("768218"), Decimal("0.1133")),
+        (Decimal("921854"), Decimal("0.1243")),
+        (Decimal("1000000"), Decimal("0.1353")),
+        (Decimal("1536426"), Decimal("0.1463")),
+    ],
+    "head_of_household": [
+        (Decimal("0"), Decimal("0.011")),
+        (Decimal("22927"), Decimal("0.022")),
+        (Decimal("54316"), Decimal("0.044")),
+        (Decimal("70018"), Decimal("0.066")),
+        (Decimal("86654"), Decimal("0.088")),
+        (Decimal("102356"), Decimal("0.1023")),
+        (Decimal("522385"), Decimal("0.1133")),
+        (Decimal("626864"), Decimal("0.1243")),
+        (Decimal("1000000"), Decimal("0.1353")),
+        (Decimal("1034000"), Decimal("0.1463")),
+    ],
+}
+
 # Each year's figures (#818). The module constants above are 2026's.
 CA_YEARS = {
     2025: {
@@ -166,6 +216,16 @@ CA_YEARS = {
         "low_income_high": LOW_INCOME_EXEMPTION_HIGH,
         "exemption_credit": EXEMPTION_CREDIT,
         "brackets": _BRACKETS,
+        "suta_wage_base": Decimal("7000"),
+    },
+    2027: {
+        "sdi_rate": Decimal("0.014"),
+        "std_deduction_low": Decimal("5900"),
+        "std_deduction_high": Decimal("11800"),
+        "low_income_low": Decimal("19528"),
+        "low_income_high": Decimal("39056"),
+        "exemption_credit": Decimal("173.80"),
+        "brackets": _BRACKETS_2027,
         "suta_wage_base": Decimal("7000"),
     },
 }

@@ -713,7 +713,9 @@ jobs:
           # saves the P&L Detail PDF.
           # 498 with the top bar on a phone: test_topbar_phone_fit.py, one module
           # without playwright.
-          MAX_SKIPS: "498"
+          # 499 with Settings → Company → Features (#1320):
+          # test_browser_features_1320.py, one module without playwright.
+          MAX_SKIPS: "499"
         run: |
           total=0
           for f in shards/*/skips.txt; do

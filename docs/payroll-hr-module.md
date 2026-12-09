@@ -27,13 +27,20 @@ credits and Step 4 amounts from the employee's W-4, the 22% supplemental
 rate (37% over $1,000,000), Social Security 6.2% to the year's wage base,
 Medicare 1.45% plus the 0.9% additional over $200,000, FUTA 0.6% on the first
 $7,000 (`app/services/payroll_service.py`, each constant with the publication
-it came from). The schedules are the year's own as published in December;
-check the January pay run against the new Pub 15-T each year. Only the
-Social Security wage base is kept per year: a pay run dated in another year
-(back-dated 2025 payroll entered during a conversion, say) is figured with
-this version's schedules and tables and carries a warning saying so, wherever
-the run is read (a run an earlier version made shows it too: that version
-kept one year's tables the same way).
+it came from). Tables are kept by year and a pay run uses its pay date's
+(#818): 2025 and 2026 federal schedules, and each state's tables for the
+years SlowBooks has them. A run dated earlier than a state's oldest tables
+(back-dated 2025 payroll entered during a conversion, say) uses the nearest
+year's and carries a warning saying so, wherever the run is read (a run an
+earlier version made shows it too: that version kept one year's tables).
+A run is refused, before anything is written, when its pay date's year has
+no federal schedules, or is later than the newest year a stub's work or
+withholding state has tables for (#835): a later year is never figured with
+an earlier year's tables. 2027 state tables are added state by state as each
+state publishes them (California and Washington in their engines, the others
+in `app/services/state_tax/tables_2027.py`); a state without them refuses a
+2027 pay date with a sentence naming it. The 2027 federal schedules come
+with the final Pub 15-T (2027); until then every 2027 pay date is refused.
 
 Washington PFML's employer share and Paid Leave Oregon's apply by headcount:
 the pay run counts the company's active employees and charges the employer
