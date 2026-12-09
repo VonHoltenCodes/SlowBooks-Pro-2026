@@ -111,6 +111,28 @@ the range in slices of 85 days, oldest first; transactions already imported
 are skipped, and the rest wait in *To review* like any other line, where
 anything from before your books began can be excluded.
 
+## Limiting what the bridge sends
+
+Two settings in the `.env` beside the app's other settings narrow a
+connection; restart after changing either.
+
+- **`SLOWBOOKS_SIMPLEFIN_ACCOUNTS`** names the SimpleFIN account ids this
+  server may fetch, comma-separated (`SLOWBOOKS_SIMPLEFIN_ACCOUNTS=ACT-1,ACT-2`).
+  Every request asks the bridge for only those accounts, and anything else
+  in the answer is left out before it is saved, so a personal account on
+  the same login never reaches the accounts list or the audit log. Unset,
+  every account the connection sees is fetched. A value that names no
+  account refuses every request rather than fetching them all. Connecting
+  asks for balances only: no transactions leave the bridge before an
+  account is mapped.
+- **`SLOWBOOKS_SIMPLEFIN_NOT_BEFORE`** is the earliest day a sync brings in
+  (`SLOWBOOKS_SIMPLEFIN_NOT_BEFORE=2026-01-01`), for books moved from
+  another program whose last weeks are already entered. No request reaches
+  below it, **Fetch older history…** skips the slices before it, and any
+  transaction the bridge sends from before it is dropped. The day starts at
+  00:00 UTC, as every SimpleFIN date does. A value that is not a
+  `YYYY-MM-DD` date refuses every sync.
+
 ## Trying it without a bank
 
 SimpleFIN publishes a public demo. Generate a demo setup token at
