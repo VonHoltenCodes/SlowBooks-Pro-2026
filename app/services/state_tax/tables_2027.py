@@ -21,7 +21,7 @@
 
 from decimal import Decimal
 
-from app.services.state_tax.tables import StateSpec, _br, _sd
+from app.services.state_tax.tables import OtherItem, StateSpec, _br, _sd
 
 D = Decimal
 
@@ -180,9 +180,48 @@ _add(
     )
 )
 
+# --- Kentucky (flat) and Colorado (DR 1098 withholding table) ------------------
+_add(
+    StateSpec(
+        "KY",
+        "Kentucky",
+        "flat",
+        D(12000),
+        flat_rate=D("0.035"),
+        std_deduction=_sd(3470, 3470, 3470),
+        year="2027",
+        source="Kentucky DOR, 2027 Kentucky Withholding Tax Formula, 42A003 (TCF)(10-2026) (listed as '2027 Withholding Computer Formula 2027, Current - 42A003(TCF)' on https://revenue.ky.gov/Business/Pages/Employer-Payroll-Withholding.aspx): '2027 Kentucky Standard Deduction: $3,470', '2027 Kentucky Tax Rate: 3.5% of taxable income'; annual wages 'minus the Kentucky standard deduction equals annual Kentucky wages', tax at 3.5%, divided by the annual pay periods. The Employer Payroll Withholding page: 'The Kentucky Withholding Tax rate will be 3.5% for tax year 2027.' SUI: Kentucky Office of Unemployment Insurance, Taxable Wage Base and Surcharge Information (https://ui.ky.gov/Redesign/ResourcePages/TaxableWageBase.aspx): '2027 $12,000 0.00'.",
+        notes="No allowances: the formula has no per-allowance amount and one deduction for every filing status. An employee with more than one W-2 may need an extra $121.45 a year withheld (the formula's note: the deduction is taken once).",
+    )
+)
+_add(
+    StateSpec(
+        "CO",
+        "Colorado",
+        "table",
+        D(32100),
+        table=(
+            (D(0), D(0), D("0.037")),
+            (D(25001), D(925), D("0.042")),
+            (D(100001), D(4075), D("0.044")),
+            (D(500001), D(21675), D("0.074")),
+            (D(750001), D(40175), D("0.079")),
+            (D(1000001), D(59925), D("0.084")),
+        ),
+        std_deduction=_sd(5500, 11000, 8500),
+        employee_items=(OtherItem("CO FAMLI (employee)", D("0.0043"), D(192300)),),
+        employer_items=(OtherItem("CO FAMLI (employer)", D("0.0043"), D(192300)),),
+        year="2027",
+        source="Colorado DOR, DR 1098 (11/17/26) 2027 Colorado Withholding Worksheet for Employers: line 1d '$11,000 if married filing jointly or qualifying surviving spouse; $5,500 if single or married filing separately; or $8,500 if head of household'; Withholding Table rows (Column B 'are at least', Column D 'Lower Bracket Withholding', Column E 'Marginal Rate') '$0 $25,000 $0 0.037', '$25,001 $100,000 $925 0.042', '$100,001 $500,000 $4,075 0.044', '$500,001 $750,000 $21,675 0.074', '$750,001 $1,000,000 $40,175 0.079', '$1,000,001 N/A $59,925 0.084'; line 2b 'subtract Column B of the Withholding Table from Line 1e', 2c 'multiply line 2b by Column E', 2d 'add lines 2a and 2c', 3c 'Divide line 3b by line 1b'. FAMLI (https://famli.colorado.gov/individuals-and-families/how-famli-works/premium-and-benefits-calculator): 'The premiums in 2027 are set to 0.86% of the employee's wage, with 0.43% paid by the employer and 0.43% paid by the employee', 'wages up to the Federal Social Security Wage Cap, which is $192,300 for earnings in 2027'. SUI: CDLE Premium Rates (https://cdle.colorado.gov/ui/employers/requirements/premiums/premium-rates), chargeable wage limits '2027 $32,100'.",
+        notes="The table is the worksheet's, row for row: Column D plus Column E on Line 1e less Column B. A whole-dollar table leaves the cents between $25,000 and $25,001 (and each later row's) in neither row; they stay in the lower row. Line 1d is the amount for an employee with only a federal W-4 (no W-4 counts as single); a DR 0004 Line 2 deduction and Line 3 tax credit allowance are not modeled (allowances have no effect), and DR 0004 Line 4 additional withholding is the state extra withholding. Married is married filing jointly ($11,000); married filing separately uses single. Employers with 9 or fewer employees owe no employer FAMLI share.",
+    )
+)
+
 # --- Published 2027 figures for states whose 2027 tables are not complete ----
 # {code: {figure: (value, source URL, the words that state it)}}. Read
-# 2026-12-08 on the state's own page, statute or agency release. A figure
+# 2026-12-08 on the state's own page, statute or agency release; where the
+# printed copy carries no address, the source is the agency, title and date
+# as printed. A figure
 # here figures nothing until its state's StateSpec is complete.
 VERIFIED_2027: dict[str, dict[str, tuple]] = {
     "CT": {
@@ -225,21 +264,12 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "The Indiana Individual adjusted gross income tax rate for 2026 is 2.95% and will adjust in 2027 to 2.90%.",
         ),
     },
-    "KY": {
-        "flat_rate": (
-            D("0.035"),
-            "https://revenue.ky.gov/Business/Pages/Employer-Payroll-Withholding.aspx",
-            "The Kentucky Withholding Tax rate will be 3.5% for tax year 2027.",
-        ),
-        "std_deduction": (
-            D(3470),
-            "https://revenue.ky.gov/News/Pages/Kentucky-DOR-Announces-2027-Standard-Deduction.aspx",
-            "After adjusting for inflation, the standard deduction for 2027 is $3,470.00, an increase of $110.00.",
-        ),
+    # The Department's press release printed without its address.
+    "VT": {
         "suta_wage_base": (
-            D(12000),
-            "https://ui.ky.gov/Redesign/ResourcePages/TaxableWageBase.aspx",
-            "2027 | $12,000",
+            D(16100),
+            "Vermont Department of Labor press release, 'Vermont Department of Labor Announces Unemployment Insurance Taxable Wage Base for 2027', November 9, 2026 (labor.vermont.gov)",
+            "Effective January 1, 2027, the Taxable Wage base will increase from its current level of $15,400 to $16,100",
         ),
     },
     "MT": {
@@ -334,13 +364,6 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             D(52700),
             "https://jobs.utah.gov/ui/employer/Public/Questions/TaxRates.aspx",
             "During 2027, the taxable wage base is $52,700.00.",
-        ),
-    },
-    "CO": {
-        "famli_rate": (
-            D("0.0086"),
-            "https://content.govdelivery.com/accounts/CODLE/bulletins/42fd149",
-            "The lower premium rate of 0.86% will take effect January 1, 2027.",
         ),
     },
     "MD": {
