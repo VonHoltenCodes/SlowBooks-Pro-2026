@@ -128,6 +128,7 @@ from pathlib import Path
 
 from app.switchboard import __version__ as SWITCHBOARD_VERSION
 from app.switchboard import account, line as line_client, logs as sb_logs
+from app.switchboard import remote as remote_sessions
 from app.switchboard.client import (
     COMPANY_HEADER,
     ApiClient,
@@ -136,6 +137,7 @@ from app.switchboard.client import (
     urllib_transport,
 )
 from app.switchboard.config import Config, ConfigError
+from app.switchboard.protocol import PROTOCOL_VERSION
 from app.switchboard.server import INSTRUCTIONS, Mcp, build_registry
 
 logger = logging.getLogger(__name__)
@@ -1116,6 +1118,8 @@ def _forget() -> None:
     a link (the link itself, not what it leads to), an empty folder. A
     folder that holds something is not ours to delete: it is moved aside
     under a name that says so."""
+    # the assistant's sessions were the connection's: they go with it
+    _unlink_quietly(sessions_path())
     path = link_path()
     try:
         path.unlink()
@@ -1922,13 +1926,172 @@ def drop_secret(books: str | None) -> bool:
         _arm_owed_retry()
 
 
+# The assistant's 2025-11-25 sessions outlive the window's server. On the
+# desktop, Switch company stops the server (its line closes with it) and the
+# next company's server opens the line again; the relay remembers each
+# session's id for days and goes on sending it, so a new server that knew
+# none of them answered the first call after a switch "Session not found"
+# (404, a JSON-RPC error) for books that were still connected. A session
+# opened on this connection is kept here (its id's hash, who opened it and
+# when it was last used, never the id) and taken up again by the next
+# server of the same line, as long as it has not been idle longer than the
+# line's own idle limit. A session the client ended stays ended.
+SESSIONS_FILE = "claude-relay-sessions.json"
+# A session's last use is written down at most this often (one write per
+# call would do nothing more: the idle limit is an hour).
+SESSIONS_TOUCH_EVERY = 60.0
+
+
+def sessions_path() -> Path:
+    return link_path().with_name(SESSIONS_FILE)
+
+
+def _line_key(record: dict) -> str:
+    """Names the line the kept sessions belong to: another device or
+    credential (a new Connect) takes up none of them."""
+    raw = f"{record.get('device') or ''}\n{record.get('credential') or ''}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+class KeptSessions(remote_sessions.Sessions):
+    """The line's session table, its sessions also kept on disk for the
+    next server of the same line. Nothing here can fail a call: a file
+    that cannot be read or written only means no session is known from
+    it."""
+
+    def __init__(self, path: Path, line: str, **kw):
+        super().__init__(**kw)
+        self._path = path
+        self._line = line
+        self._file_lock = threading.Lock()
+        self._make = None  # mcp.session, once the core is made
+
+    def bind(self, make) -> None:
+        self._make = make
+
+    @staticmethod
+    def _key(sid: str) -> str:
+        return hashlib.sha256(sid.encode("utf-8")).hexdigest()
+
+    def _read(self) -> dict:
+        try:
+            data = _from_json(self._path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict) or data.get("line") != self._line:
+            return {}
+        kept = data.get("sessions")
+        if not isinstance(kept, dict):
+            return {}
+        now = time.time()
+        out = {}
+        for key, entry in kept.items():
+            if not isinstance(entry, dict):
+                continue
+            used, owner = entry.get("used"), entry.get("owner")
+            if not isinstance(used, (int, float)) or not isinstance(owner, str):
+                continue
+            if 0 <= now - used < self.idle:
+                out[key] = {"used": float(used), "owner": owner}
+        return out
+
+    def _write(self, kept: dict) -> None:
+        if len(kept) > self.limit:
+            newest = sorted(kept.items(), key=lambda kv: kv[1]["used"])[-self.limit :]
+            kept = dict(newest)
+        text = json.dumps({"v": 1, "line": self._line, "sessions": kept})
+        try:
+            _write_private(self._path, text + "\n")
+        except OSError as exc:
+            logger.info("the assistant's sessions could not be kept: %s", exc)
+
+    def _change(self, fn) -> None:
+        with self._file_lock:
+            kept = self._read()
+            if fn(kept) is not False:
+                self._write(kept)
+
+    def add(self, session) -> str | None:
+        sid = super().add(session)
+        if sid is not None:
+            owner = getattr(session, "owner", "secret")
+            session._kept_at = time.time()
+
+            def put(kept):
+                kept[self._key(sid)] = {"used": session._kept_at, "owner": owner}
+
+            self._change(put)
+        return sid
+
+    def get(self, sid: str):
+        session = super().get(sid)
+        if session is None:
+            return self._take_up(sid)
+        now = time.time()
+        if now - getattr(session, "_kept_at", 0.0) >= SESSIONS_TOUCH_EVERY:
+            session._kept_at = now
+            key = self._key(sid)
+
+            def touch(kept):
+                if key not in kept:
+                    return False
+                kept[key]["used"] = now
+
+            self._change(touch)
+        return session
+
+    def _take_up(self, sid: str):
+        """A session an earlier server of this line opened, made live
+        here as the handshake left it; None when there is none."""
+        if self._make is None:
+            return None
+        with self._file_lock:
+            entry = self._read().get(self._key(sid))
+        if entry is None:
+            return None
+        session = self._make()
+        session.owner = entry["owner"]
+        session.initialized = True
+        session.ready = True
+        session.client_version = PROTOCOL_VERSION
+        with self._lock:
+            now = self.clock()
+            self._expire(now)
+            live = self._open.get(sid)
+            if live is not None:  # another call took it up meanwhile
+                live[1] = now
+                return live[0]
+            if len(self._open) >= self.limit:
+                return None
+            self._open[sid] = [session, now]
+        session._kept_at = entry["used"]
+        logger.info("an assistant session from before the restart was taken up")
+        return session
+
+    def close(self, sid: str) -> bool:
+        closed = super().close(sid)
+        key = self._key(sid)
+        found = []
+
+        def drop(kept):
+            if kept.pop(key, None) is None:
+                return False
+            found.append(key)
+
+        self._change(drop)
+        # one an earlier server of this line opened ends here as well
+        return closed or bool(found)
+
+
 def _make_line(record: dict):
     from app import __version__ as app_version
 
     made = account.Link(
         record["relay"], record["device"], record["account"], record["slug"], ""
     )
-    mcp = Mcp(build_registry(LinkBooks(record)), INSTRUCTIONS)
+    sessions = KeptSessions(sessions_path(), _line_key(record))
+    mcp = Mcp(build_registry(LinkBooks(record)), INSTRUCTIONS, sessions=sessions)
+    sessions.bind(mcp.session)
     return line_client.Line(
         made.line_url,
         record["device"],
