@@ -41,6 +41,8 @@ Release candidate 1 (`v2.33.0-rc.1`) is a pre-release for trying the next versio
 
 **Profit & Loss by week (#1341, PR #1342).** The P&L's Columns choice has **Week (Sunday–Saturday)** beside Month and Quarter (`columns=week`): a column per week, the first and last clipped to the dates asked and each named by its own dates ("Mar 29–Apr 4, 2026"; a week across New Year names both years, "Dec 28, 2025–Jan 3, 2026"), with the Total column, drill-down, saved reports, the PDF and the CSV as for months.
 
+**Companies are listed by name (#1384).** The company picker, the Companies page, the sign-in screen's and the topbar's company choice on a server serving several companies, and `GET /api/companies` list companies A to Z by name, case ignored, where they were in the order they were made. The company open now is marked as before, and the company that opens at start is the same one as before (the last one opened).
+
 ### Unreleased
 
 ### v2.32.4 — The audit log's employee and payroll rows are an administrator's to read
