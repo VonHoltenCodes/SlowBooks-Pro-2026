@@ -229,6 +229,8 @@ def _month_bounds(year: int, month: int) -> tuple[date, date]:
 
 # The card's caption in construction mode, where a WIP schedule can be posted.
 MONTHLY_REVENUE_WIP_NOTE = "Billed revenue by month; WIP adjustments are on the P&L"
+# Weekly Revenue leaves the WIP entries out the same way, and says so alike.
+WEEKLY_REVENUE_WIP_NOTE = "Billed revenue by week; WIP adjustments are on the P&L"
 
 
 def monthly_revenue(db: Session) -> dict:
@@ -309,32 +311,37 @@ def weekly_revenue(
     today: date | None = None,
 ) -> dict:
     """This month's income by Sunday-to-Saturday week, read as Monthly
-    Revenue reads it. The current week is week to date; a week that has not
-    begun reads 0, as nothing is posted ahead."""
+    Revenue reads it: every posting dated in the week counts, one dated
+    later than today included, so the month's weeks add up to the month's
+    Monthly Revenue bar. "current" marks the week today falls in, "future"
+    a week not yet begun."""
+    from app.services.terminology import terms_from_db
+
     today = today or date.today()
     year = year or today.year
     month = month or today.month
     weeks = []
     for start, end in week_buckets(year, month):
-        future = start > today
-        amount = 0.0 if future else float(_q(_money(_revenue_between(db, start, end))))
         weeks.append(
             {
                 "label": _week_label(start, end),
                 "start": start.isoformat(),
                 "end": end.isoformat(),
-                "amount": amount,
+                "amount": float(_q(_money(_revenue_between(db, start, end)))),
                 "current": start <= today <= end,
-                "future": future,
+                "future": start > today,
             }
         )
-    return {
+    data = {
         "year": year,
         "month": month,
         "month_name": date(year, month, 1).strftime("%b"),
         "weeks": weeks,
         "total": round(sum(w["amount"] for w in weeks), 2),
     }
+    if terms_from_db(db).is_construction:
+        data["note"] = WEEKLY_REVENUE_WIP_NOTE
+    return data
 
 
 def recent_invoices(db: Session) -> dict:
