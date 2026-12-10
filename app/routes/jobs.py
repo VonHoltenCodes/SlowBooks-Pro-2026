@@ -433,7 +433,8 @@ def save_job_budgets(job_id: int, data: JobBudgetSave, db: Session = Depends(get
     stands for with one manual row (zero amounts clear it); a changed row
     over a locked one (#551) or a change order's key (#554) is refused, but
     a code set back to its estimate rows' sum drops its manual extras.
-    Manual rows not sent are deleted; estimate rows not sent are kept.
+    Manual rows not sent are deleted, except on an inactive cost code (an
+    explicit zero clears those, #1412); estimate rows not sent are kept.
     Change-order rows are never touched."""
     _get(db, job_id)
     types = cost_type_map(db)
@@ -529,8 +530,24 @@ def save_job_budgets(job_id: int, data: JobBudgetSave, db: Session = Depends(get
                     source="manual",
                 )
             )
-    for cur in own:
-        if cur.id not in handled and cur.source == "manual":
+    # A manual row not sent is deleted, unless its cost code is inactive: a
+    # page or API client that lists active codes only never sent it, and
+    # leaving it out must not destroy the figure (#1412). A zero sent for
+    # that code still clears it, above.
+    leftover = [r for r in own if r.id not in handled and r.source == "manual"]
+    leftover_codes = {r.cost_code_id for r in leftover if r.cost_code_id}
+    inactive_codes = (
+        {
+            c.id
+            for c in db.query(CostCode.id)
+            .filter(CostCode.id.in_(leftover_codes), CostCode.is_active.is_(False))
+            .all()
+        }
+        if leftover_codes
+        else set()
+    )
+    for cur in leftover:
+        if cur.cost_code_id not in inactive_codes:
             db.delete(cur)
     db.commit()
     return get_job_budgets(job_id, db)

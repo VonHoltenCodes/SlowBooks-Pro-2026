@@ -680,7 +680,9 @@ const JobsPage = {
         const job = JobsPage._job;
         const [rows, codes, types, estimates] = await Promise.all([
             API.get(`/jobs/${job.id}/budgets`),
-            API.get('/cost-codes'),
+            // inactive codes too: one this job has a budget on stays on the
+            // screen (and in the save), #1412
+            API.get('/cost-codes?include_inactive=true'),
             API.get('/cost-types'),
             API.get(`/estimates?customer_id=${job.customer_id}`).catch(() => []),
         ]);
@@ -718,15 +720,25 @@ const JobsPage = {
             else if (k[0] === 't') byType[k.slice(1)] = line(k);
         }
         const whole = groups.w ? line('w') : null;
-        const codeRows = codes.map(c => {
-            const r = byCode[c.id] || {};
-            return `<tr data-budget-code="${c.id}">
-                <td style="padding-left:${8 + (c.depth || 0) * 18}px"><code>${escapeHtml(c.code)}</code> ${escapeHtml(c.name)} <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(c.cost_type)}</span></td>
-                <td><input type="number" step="0.01" class="bud-cost" data-write value="${r.amount ?? ''}" style="width:110px;text-align:right"></td>
-                <td><input type="number" step="0.01" class="bud-rev" data-write value="${r.revenue_amount ?? ''}" style="width:110px;text-align:right"></td>
-                <td style="font-size:10px;color:var(--text-muted)">${r.source ? escapeHtml(r.source) : ''}</td>
-            </tr>`;
-        }).join('');
+        // The code lines are the codes that carry a figure on this job,
+        // active or inactive (an inactive one says so, #1412); another active
+        // code is added with Add a code, or all of them at once (#1413).
+        // Change-order rows are not the editor's, so they bring no line.
+        JobsPage._budgetCodes = codes;
+        const inUse = codes.filter(c => byCode[c.id]);
+        const addable = codes.filter(c => c.is_active !== false && !byCode[c.id]);
+        const anyActive = codes.some(c => c.is_active !== false);
+        const codeRows = inUse.map(c => JobsPage.budgetCodeRow(c, byCode[c.id])).join('');
+        const emptyRow = !anyActive
+            ? `<tr data-budget-empty><td colspan="4" style="color:var(--text-muted)">${codes.length ? 'No active cost codes' : 'No cost codes yet'} — add them under Settings → Cost Codes, or budget by type below.</td></tr>`
+            : `<tr data-budget-empty><td colspan="4" style="color:var(--text-muted)">${Terms.text('No cost code has a budget on this job yet.')} Add a code below${(typeof featureOn !== 'function' || featureOn('estimates')) ? ', load an estimate' : ''}, or budget by type.</td></tr>`;
+        const addRow = anyActive ? `<tr data-budget-add data-write><td colspan="4">
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <label for="budget-add-code">Add a code:</label>
+                    <select id="budget-add-code"><option value="">Pick a cost code…</option>${addable.map(c => JobsPage.budgetCodeOption(c)).join('')}</select>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="JobsPage.addBudgetCode()">Add</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="JobsPage.addAllBudgetCodes()">Add all active codes</button>
+                </div></td></tr>` : '';
         const typeRows = types.map(t => {
             const r = byType[t.code] || {};
             return `<tr data-budget-type="${t.code}">
@@ -749,7 +761,8 @@ const JobsPage = {
             <div class="table-container"><table class="data-table" style="font-size:12px">
                 <thead><tr><th scope="col">Cost code</th><th scope="col">Budget cost</th><th scope="col">Est. revenue</th><th scope="col">Source</th></tr></thead>
                 <tbody>
-                    ${codeRows || '<tr><td colspan="4" style="color:var(--text-muted)">No cost codes yet — add them under Settings → Cost Codes, or budget by type below.</td></tr>'}
+                    ${codeRows || emptyRow}
+                    ${addRow}
                     <tr><td colspan="4" style="background:var(--gray-50);font-weight:600;font-size:11px">By cost type</td></tr>
                     ${typeRows}
                     <tr data-budget-whole="1"><td><em>${Terms.text('Whole job (not by code or type)')}</em></td>
@@ -759,6 +772,55 @@ const JobsPage = {
                 </tbody>
             </table></div>
             <div class="form-actions" data-write><button class="btn btn-primary" onclick="JobsPage.saveBudget()">Save Budget</button></div>`;
+    },
+
+    // One cost code's line on the Budget tab; data-code-order keeps a code
+    // added later in the company list's order.
+    budgetCodeRow(c, r = {}) {
+        const order = (JobsPage._budgetCodes || []).findIndex(x => x.id === c.id);
+        const label = `${c.code} ${c.name}`;
+        const inactive = c.is_active === false ? ' <span style="font-size:10px;color:var(--text-muted)">(inactive code)</span>' : '';
+        return `<tr data-budget-code="${c.id}" data-code-order="${order}">
+                <td style="padding-left:${8 + (c.depth || 0) * 18}px"><code>${escapeHtml(c.code)}</code> ${escapeHtml(c.name)} <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(c.cost_type)}</span>${inactive}</td>
+                <td><input type="number" step="0.01" class="bud-cost" data-write aria-label="${escapeHtml('Budget cost, ' + label)}" value="${r.amount ?? ''}" style="width:110px;text-align:right"></td>
+                <td><input type="number" step="0.01" class="bud-rev" data-write aria-label="${escapeHtml('Est. revenue, ' + label)}" value="${r.revenue_amount ?? ''}" style="width:110px;text-align:right"></td>
+                <td style="font-size:10px;color:var(--text-muted)">${r.source ? escapeHtml(r.source) : ''}</td>
+            </tr>`;
+    },
+
+    budgetCodeOption(c) {
+        return `<option value="${c.id}">${escapeHtml(c.code)} ${escapeHtml(c.name)}</option>`;
+    },
+
+    // Add a code (#1413): puts the picked active code's line on the tab, in
+    // the list's order, and moves the keyboard to its Budget cost box. It is
+    // saved by Save Budget like any other line; left blank it saves nothing.
+    addBudgetCode(id) {
+        const sel = document.getElementById('budget-add-code');
+        const codeId = id ?? parseInt(sel?.value);
+        if (!codeId) { toast('Pick a cost code first', 'error'); sel?.focus(); return null; }
+        const codes = JobsPage._budgetCodes || [];
+        const c = codes.find(x => x.id === codeId);
+        if (!c || document.querySelector(`[data-budget-code="${codeId}"]`)) return null;
+        document.querySelector('[data-budget-empty]')?.remove();
+        const order = codes.indexOf(c);
+        const next = [...document.querySelectorAll('[data-budget-code]')].find(tr => parseInt(tr.dataset.codeOrder) > order);
+        (next || document.querySelector('[data-budget-add]')).insertAdjacentHTML('beforebegin', JobsPage.budgetCodeRow(c));
+        sel?.querySelector(`option[value="${codeId}"]`)?.remove();
+        if (sel) sel.value = '';
+        const box = document.querySelector(`[data-budget-code="${codeId}"] .bud-cost`);
+        if (id === undefined) box?.focus();
+        return box;
+    },
+
+    // Every active code not yet on the tab, for a company whose list is the
+    // job's list; the keyboard goes to the first one added.
+    addAllBudgetCodes() {
+        const sel = document.getElementById('budget-add-code');
+        const ids = [...(sel?.options || [])].map(o => parseInt(o.value)).filter(Boolean);
+        if (!ids.length) { toast('Every active cost code is already on this budget'); return; }
+        const boxes = ids.map(i => JobsPage.addBudgetCode(i));
+        boxes.find(Boolean)?.focus();
     },
 
     async saveBudget() {
