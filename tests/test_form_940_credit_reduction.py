@@ -146,8 +146,8 @@ def test_other_employers_940_is_unchanged(client, db_session):
 def test_a_year_without_a_schedule_a_row_has_no_reduction(
     client, db_session, monkeypatch
 ):
-    # Payroll tables exist for 2025 and 2026 only, so the year without a row
-    # is 2026 with its row taken out for this test.
+    # 2025 and 2026 each have a Schedule A row (2027 has none yet), so the
+    # year without a row is 2026 with its row taken out for this test.
     monkeypatch.delitem(FUTA_CREDIT_REDUCTION, 2026)
     set_setting(db_session, "company_state", "CA")
     db_session.commit()

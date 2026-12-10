@@ -10,6 +10,7 @@
       "Bank Accounts lists every bank and credit card account with its balance, when it was last reconciled and how many lines wait to review; bank feed setup moved to Settings → Connections → Bank Feeds.",
       "A shorter sidebar: six sections where there were eight. Employees and Payroll are under Payroll & HR, Items & Services, Fixed Assets and Opening Balances under Accounting, and Migrate Data, Interoperability and CSV Import/Export under System; Recurring Invoices opens from Memorized Transactions. Every page keeps its address.",
       "Settings → Company → Features turns off an area the company does not use: Estimates, Purchase Orders, Payroll & HR, Budgets, Fixed Assets, Reseller Permits or Foreign currencies. It leaves the sidebar, its pages, the Fast Rack, the forms and the Report Center; nothing is deleted, nothing posted changes, and turning it back on brings it all back. Everything starts on.",
+      "Federal withholding for 2027 pay dates follows Publication 15-T (2027). A 2027 pay run is figured in a state that has its 2027 tables in SlowBooks Pro and still refused, naming the state, in one that does not yet.",
       "A double-click opens a row on every list with a View or Edit button, and a list's rows work from the keyboard: Tab to the rows, the arrows, Home and End to move, Enter to open.",
       "Save buttons read Save and what they save (Save Customer, Save Invoice, Save Transfer), with Save & New on the forms entered in runs. Ctrl+Enter (⌘Return on a Mac) saves any form, and plain Enter no longer saves a record: it moves on to the Save button, or starts a new line in a closing notes box. On Record Payment and Enter Credit Card Charge, Ctrl+Enter now presses Save, not Save & New.",
       "A closed period can warn instead of refusing: Settings → Closing Date → Without a password → Warn, then let it be saved asks \"Save the change anyway?\" and saves the change when you say yes. A closing-date password, when one is set, is still asked for, an API token or AI assistant can never confirm the warning, and the Closing Date Exceptions report says whether each change was made with the password or confirmed at the warning.",
@@ -33,7 +34,7 @@
     "items": [
       "An invoice, estimate, credit memo, bill, vendor credit, purchase order or recurring invoice whose tax rate, total or balance was stored empty lists and opens; the empty value reads as 0.",
       "A job's page reads its figures again when you move from one tab to another, so Overview shows a change order just approved or a pay app just billed.",
-      "On a phone-width window the sidebar starts hidden and can be opened with the \u2630 button in the top bar or the [ key, and the top bar fits the screen.",
+      "On a phone-width window the sidebar starts hidden and can be opened with the ☰ button in the top bar or the [ key, and the top bar fits the screen.",
       "Connect to AI assistant: the two general tools that create and update through the API say that their request body is an object or a list, which an assistant's directory checks for."
     ]
   },

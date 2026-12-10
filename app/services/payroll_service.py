@@ -5,11 +5,17 @@
 # Method for Automated Payroll Systems) using the 2020+ redesigned Form W-4 —
 # there are no "allowances" anymore. Supplemental wages use Worksheet 4 (flat).
 #
-# Sources for the figures below (verified against the publications 2026-10-31):
+# Sources for the figures below (verified against the publications 2026-10-31;
+# the 2027 schedules 2026-12-10, see FEDERAL_2027_SOURCE):
+#   * IRS Publication 15-T (2027), Federal Income Tax Withholding Methods,
+#     final, dated Dec 2, 2026 (Cat. No. 32112B) — Worksheet 1A page 10 and
+#     the "2027 Percentage Method Tables for Automated Payroll Systems",
+#     page 12. https://www.irs.gov/pub/irs-pdf/p15t.pdf
 #   * IRS Publication 15-T (2026), Federal Income Tax Withholding Methods,
 #     Dec. 2025 (Cat. No. 32112B) — Worksheet 1A and the "2026 Percentage
 #     Method Tables for Automated Payroll Systems", pages 11-12.
-#     https://www.irs.gov/pub/irs-pdf/p15t.pdf
+#     https://www.irs.gov/pub/irs-pdf/p15t.pdf until the 2027 edition
+#     replaced it there (December 2026).
 #   * IRS Publication 15 (2026), (Circular E) Employer's Tax Guide, Dec. 15,
 #     2025 (Cat. No. 10000W) — Social Security wage base, supplemental-wage
 #     rates (section 7), FUTA rate and credit (section 14).
@@ -221,6 +227,95 @@ _CHECKBOX_2025 = {
     ],
 }
 
+# The 2027 schedules. The one place their source is named: when the IRS
+# revises Publication 15-T (2027), check every row below against it and
+# update this line.
+FEDERAL_2027_SOURCE = (
+    "IRS Publication 15-T (2027), final, dated Dec 2, 2026: Worksheet 1A "
+    "(page 10) and the 2027 Percentage Method Tables for Automated Payroll "
+    "Systems (page 12)"
+)
+# Worksheet 1A (2027) line 1g: "enter $12,900 if the taxpayer is married
+# filing jointly or $8,600 otherwise", the same add-back as 2025 and 2026.
+STD_DEDUCTION_ADDBACK_2027 = {
+    "married": Decimal("12900"),
+    "single": Decimal("8600"),
+    "head_of_household": Decimal("8600"),
+}
+# Rows are (column A, column D, column C): at least A, the tentative amount
+# is C plus D of the amount over A (Worksheet 1A lines 2b-2g); column B is
+# the next row's A. Column C is carried as printed because the Step 2
+# checkbox schedules' bounds are rounded half-brackets: for Single the
+# printed C is up to $0.10 a year off what the rounded bounds accumulate
+# ($2,993.50 printed against $2,993.56), and the publication's figure is
+# the one to withhold by.
+# STANDARD Withholding Rate Schedules, Pub 15-T (2027) page 12, left half.
+_STANDARD_2027 = {
+    "single": [  # Single or Married Filing Separately
+        (Decimal("0"), Decimal("0"), Decimal("0.00")),
+        (Decimal("8000"), Decimal("0.10"), Decimal("0.00")),
+        (Decimal("20800"), Decimal("0.12"), Decimal("1280.00")),
+        (Decimal("60025"), Decimal("0.22"), Decimal("5987.00")),
+        (Decimal("117125"), Decimal("0.24"), Decimal("18549.00")),
+        (Decimal("216325"), Decimal("0.32"), Decimal("42357.00")),
+        (Decimal("272550"), Decimal("0.35"), Decimal("60349.00")),
+        (Decimal("669375"), Decimal("0.37"), Decimal("199237.75")),
+    ],
+    "married": [  # Married Filing Jointly
+        (Decimal("0"), Decimal("0"), Decimal("0.00")),
+        (Decimal("20300"), Decimal("0.10"), Decimal("0.00")),
+        (Decimal("45900"), Decimal("0.12"), Decimal("2560.00")),
+        (Decimal("124350"), Decimal("0.22"), Decimal("11974.00")),
+        (Decimal("238550"), Decimal("0.24"), Decimal("37098.00")),
+        (Decimal("436950"), Decimal("0.32"), Decimal("84714.00")),
+        (Decimal("549400"), Decimal("0.35"), Decimal("120698.00")),
+        (Decimal("813950"), Decimal("0.37"), Decimal("213290.50")),
+    ],
+    "head_of_household": [
+        (Decimal("0"), Decimal("0"), Decimal("0.00")),
+        (Decimal("16325"), Decimal("0.10"), Decimal("0.00")),
+        (Decimal("34575"), Decimal("0.12"), Decimal("1825.00")),
+        (Decimal("85975"), Decimal("0.22"), Decimal("7993.00")),
+        (Decimal("125425"), Decimal("0.24"), Decimal("16672.00")),
+        (Decimal("224625"), Decimal("0.32"), Decimal("40480.00")),
+        (Decimal("280875"), Decimal("0.35"), Decimal("58480.00")),
+        (Decimal("677675"), Decimal("0.37"), Decimal("197360.00")),
+    ],
+}
+# Form W-4, Step 2, Checkbox, Withholding Rate Schedules, page 12, right half.
+_CHECKBOX_2027 = {
+    "single": [  # Single or Married Filing Separately
+        (Decimal("0"), Decimal("0"), Decimal("0.00")),
+        (Decimal("8300"), Decimal("0.10"), Decimal("0.00")),
+        (Decimal("14700"), Decimal("0.12"), Decimal("640.00")),
+        (Decimal("34313"), Decimal("0.22"), Decimal("2993.50")),
+        (Decimal("62863"), Decimal("0.24"), Decimal("9274.50")),
+        (Decimal("112463"), Decimal("0.32"), Decimal("21178.50")),
+        (Decimal("140575"), Decimal("0.35"), Decimal("30174.50")),
+        (Decimal("338988"), Decimal("0.37"), Decimal("99618.88")),
+    ],
+    "married": [  # Married Filing Jointly
+        (Decimal("0"), Decimal("0"), Decimal("0.00")),
+        (Decimal("16600"), Decimal("0.10"), Decimal("0.00")),
+        (Decimal("29400"), Decimal("0.12"), Decimal("1280.00")),
+        (Decimal("68625"), Decimal("0.22"), Decimal("5987.00")),
+        (Decimal("125725"), Decimal("0.24"), Decimal("18549.00")),
+        (Decimal("224925"), Decimal("0.32"), Decimal("42357.00")),
+        (Decimal("281150"), Decimal("0.35"), Decimal("60349.00")),
+        (Decimal("413425"), Decimal("0.37"), Decimal("106645.25")),
+    ],
+    "head_of_household": [
+        (Decimal("0"), Decimal("0"), Decimal("0.00")),
+        (Decimal("12463"), Decimal("0.10"), Decimal("0.00")),
+        (Decimal("21588"), Decimal("0.12"), Decimal("912.50")),
+        (Decimal("47288"), Decimal("0.22"), Decimal("3996.50")),
+        (Decimal("67013"), Decimal("0.24"), Decimal("8336.00")),
+        (Decimal("116613"), Decimal("0.32"), Decimal("20240.00")),
+        (Decimal("144738"), Decimal("0.35"), Decimal("29240.00")),
+        (Decimal("343138"), Decimal("0.37"), Decimal("98680.00")),
+    ],
+}
+
 # Each year's federal schedules: the standard and Step 2 checkbox rate
 # schedules and the line 1g add-back. A pay run uses its pay date's year.
 FEDERAL_TABLES = {
@@ -234,10 +329,18 @@ FEDERAL_TABLES = {
         "checkbox": _CHECKBOX,
         "addback": STD_DEDUCTION_ADDBACK,
     },
+    2027: {
+        "standard": _STANDARD_2027,
+        "checkbox": _CHECKBOX_2027,
+        "addback": STD_DEDUCTION_ADDBACK_2027,
+    },
 }
 TABLE_YEARS = tuple(sorted(FEDERAL_TABLES))
-# The newest year's tables: what a caller that names no year is figured with.
-TABLES_YEAR = max(TABLE_YEARS)
+# The current year's tables: what a caller that names no year is figured
+# with, the same year as the states' (state_tax.NEWEST_YEAR). Next year's
+# schedules are in FEDERAL_TABLES for runs dated in it; this moves when the
+# year turns, as SS_WAGE_BASE does.
+TABLES_YEAR = 2026
 
 
 class PayrollYearError(ValueError):
@@ -251,11 +354,11 @@ def has_tables(year: int | None) -> bool:
 
 def tables_year_refusal(year: int) -> str:
     """The sentence a pay run dated in a year with no tables is refused with."""
-    years = " and ".join(str(y) for y in TABLE_YEARS)
+    years = [str(y) for y in TABLE_YEARS]
     return (
-        f"SlowBooks keeps payroll tables for {years}, not for {year}, so a "
-        f"pay run dated {year} cannot be figured. Date the run in "
-        f"{' or '.join(str(y) for y in TABLE_YEARS)}."
+        f"SlowBooks keeps payroll tables for {_and(years)}, not for {year}, "
+        f"so a pay run dated {year} cannot be figured. Date the run in "
+        f"{_and(years, 'or')}."
     )
 
 
@@ -296,9 +399,15 @@ SUPPLEMENTAL_HIGH_THRESHOLD = Decimal("1000000")
 
 
 def _tax_from_brackets(wage: Decimal, brackets) -> Decimal:
-    """Progressive tax on `wage` given ascending (lower_bound, rate) brackets."""
+    """Progressive tax on `wage` given ascending (lower_bound, rate) brackets,
+    or (column A, column D, column C) rows read as Worksheet 1A lines 2b-2g:
+    the row with the highest A not above the wage, C plus D of the amount
+    over A."""
     if wage <= 0:
         return Decimal("0")
+    if len(brackets[0]) == 3:
+        lower, rate, base = next(r for r in reversed(brackets) if wage >= r[0])
+        return base + (wage - lower) * rate
     tax = Decimal("0")
     for i, (lower, rate) in enumerate(brackets):
         if wage <= lower:
@@ -487,10 +596,10 @@ def legacy_tables_note(year: int | None) -> str | None:
     )
 
 
-def _and(names: list[str]) -> str:
+def _and(names: list[str], word: str = "and") -> str:
     if len(names) <= 1:
         return "".join(names)
-    return ", ".join(names[:-1]) + " and " + names[-1]
+    return ", ".join(names[:-1]) + f" {word} " + names[-1]
 
 
 def wage_base_note(year: int | None) -> str | None:
