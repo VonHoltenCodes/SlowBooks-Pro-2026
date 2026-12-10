@@ -270,6 +270,9 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # window.pywebview.api.reset_admin_password.
     ("POST", "/api/auth/reset-at-computer"),
     ("GET", "/api/auth/reset-at-computer"),  # the names, asked the same way
+    # Switch company (#1401): the launcher asks the company's server, with
+    # the same secret, to hold the AI assistant's calls before it stops it.
+    ("POST", "/api/auth/window-closing"),
     # A garnishment order is ended, never deleted; DELETE stays so an API
     # client is told why (405) and where to go (POST .../end).
     ("DELETE", "/api/deductions/garnishments/{order_id}"),

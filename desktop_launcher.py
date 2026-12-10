@@ -1222,7 +1222,27 @@ window.addEventListener('pywebviewready', function () {
     window.pywebview.api.text_size().then(function (r) { applyTextSize(r && r.size); }, function () {});
   } catch (e) {}
 });
+// Switch company waits for an AI assistant's request still running in the
+// company left (#1401): the list waits with it, and says so.
+async function waitForClose() {
+  var waited = false;
+  for (;;) {
+    var r = null;
+    try { r = await window.pywebview.api.closing(); } catch (e) { r = null; }
+    if (!r || !r.closing) {
+      if (waited) setBusy(false);
+      if (r && r.text) setStatus(r.text, true);
+      else if (waited) setStatus('');
+      return;
+    }
+    waited = true;
+    setBusy(true);
+    setStatus(r.text);
+    await new Promise(function (ok) { setTimeout(ok, 500); });
+  }
+}
 window.addEventListener('pywebviewready', refresh);
+window.addEventListener('pywebviewready', waitForClose);
 </script>
 </body>
 </html>
@@ -1628,6 +1648,20 @@ class DocumentViewerApi:
 WINDOW_TITLE = "SlowBooks Pro 2026"
 
 
+# Switch company and an AI assistant's call (#1401): how long the switch
+# waits for the calls running in the company being closed to answer, and
+# what the company list says meanwhile and when the wait ran out.
+SWITCH_HOLD_SECONDS = 30.0
+SWITCH_WAITING = (
+    "Waiting for the AI assistant to finish a request in the company you left…"
+)
+SWITCH_CUT_OFF = (
+    "The AI assistant's request did not finish within "
+    f"{SWITCH_HOLD_SECONDS:.0f} seconds, so the company was closed anyway. "
+    "Check that its last change was made only once."
+)
+
+
 def window_title_for(company: str = "") -> str:
     """The title for a company's name: control characters out, the name cut
     to 100 characters; the plain product name for none."""
@@ -1669,9 +1703,23 @@ class PickerApi:
         # the backup file chosen on the first screen, kept while its
         # recovery key is asked for (#1312); never a path the page sends
         self._backup_choice: str | None = None
+        # Switch company waiting on an AI assistant's call (#1401): the
+        # server being closed, set while the wait runs, and what the
+        # picker says about it
+        self._closing_server: subprocess.Popen | None = None
+        self._closing_text = ""
 
     def _prepare_server(self, recovery_key: str = "") -> None:
         """What the next server child is told about the window (#719)."""
+        # the company being closed has stopped first: its server holds the
+        # port (#1401; SWITCH_HOLD_SECONDS and stop_server bound the wait)
+        closing = self._closing_server
+        if closing is not None:
+            try:
+                closing.wait(timeout=SWITCH_HOLD_SECONDS + 30)
+            except subprocess.TimeoutExpired:
+                pass
+        self._closing_text = ""
         self._recovery_key = recovery_key
         _WINDOW_ENV.clear()
         _WINDOW_ENV.update(
@@ -2078,11 +2126,34 @@ class PickerApi:
         """
         import threading
 
-        stop_server(self._server)
-        self._server = None
+        proc, self._server = self._server, None
         self._recovery_key = ""
         self._auto_open = False  # the person asked for the picker; show it
         window = self._window
+        # An AI assistant's call running in this company answers before its
+        # server stops, and a new one waits for the next company (#1401).
+        running = self._hold_assistant(proc, 0)
+        if not running:
+            stop_server(proc)
+        else:
+            self._closing_text = SWITCH_WAITING
+            self._closing_server = proc
+
+            def _close():
+                try:
+                    left = self._hold_assistant(proc, SWITCH_HOLD_SECONDS)
+                    stop_server(proc)
+                    if left:
+                        print(
+                            f"Switch company: {left} AI assistant call(s) still "
+                            f"running after {SWITCH_HOLD_SECONDS:.0f} s; the "
+                            "company was closed anyway."
+                        )
+                    self._closing_text = SWITCH_CUT_OFF if left else ""
+                finally:
+                    self._closing_server = None
+
+            threading.Thread(target=_close, daemon=True).start()
 
         def _load():
             time.sleep(0.15)
@@ -2098,6 +2169,48 @@ class PickerApi:
 
         threading.Thread(target=_load, daemon=True).start()
         return {"success": True}
+
+    def closing(self) -> dict:
+        """For the picker (#1401): whether the company left is still
+        closing, waiting on an AI assistant's call, and what to say."""
+        return {
+            "closing": self._closing_server is not None,
+            "text": self._closing_text,
+        }
+
+    def _hold_assistant(self, proc, wait: float) -> int:
+        """Ask the company's server to hold the AI assistant's new calls and
+        to wait up to ``wait`` seconds for those running (#1401). The number
+        still running; 0 when there is no connection, no server, or no
+        answer (the switch then goes on as before)."""
+        from app.services import desktop_window, switchboard_link
+
+        if proc is None or proc.poll() is not None:
+            return 0
+        try:
+            # only a kept connection runs the assistant's line
+            if not os.path.lexists(switchboard_link.link_path()):
+                return 0
+        except Exception:
+            return 0
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self._port}/api/auth/window-closing",
+            data=json.dumps({"wait": wait}).encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                desktop_window.SECRET_HEADER: self._window_secret,
+            },
+        )
+        # straight to this computer's server, never through a proxy
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(request, timeout=wait + 10) as resp:
+                out = json.loads(resp.read().decode("utf-8") or "{}")
+        except (OSError, ValueError):
+            return 0
+        left = out.get("in_flight") if isinstance(out, dict) else None
+        return left if isinstance(left, int) and left > 0 else 0
 
     def open_company(self, filename: str) -> dict:
         """Launch the company's server and hand the URL back to the picker
@@ -3372,6 +3485,7 @@ def run_window(port: int, log_fh=None) -> int:
         return 1
     finally:
         stop_server(api._server)
+        stop_server(api._closing_server)  # a Switch company still waiting
     return 0
 
 
