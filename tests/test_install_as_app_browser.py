@@ -5,10 +5,12 @@ iOS 26 fades and blurs a band at the top of an installed app that reaches
 below the status bar, so css/pwa.css draws the top bar opaque and sticky,
 under max(safe-area-inset-top, 20px) + 28px of the sidebar's navy (or the
 dark theme's own dark), and only when the page runs as an installed app
-(html.pwa-standalone, set by js/pwa.js before the first paint). Chromium has
-no installed mode here, so the page is told it is one the way Safari does,
-navigator.standalone, and the notch is the DevTools safe-area override. A
-browser tab, with or without that notch, must be as it was.
+on an iPhone or iPad (html.pwa-ios, set by js/pwa.js before the first
+paint). Chromium has no installed mode here, so the page is told it is one
+the way Safari on an iPad does (navigator.standalone, and touch points on a
+desktop user agent), and the notch is the DevTools safe-area override. A
+browser tab, with or without that notch, must be as it was, and so must an
+app installed from Chrome or Edge (display-mode: standalone alone).
 
 Skipped, as one module, where playwright or its Chromium is not installed.
 """
@@ -29,7 +31,19 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
 
 STANDALONE = (
     "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true });"
+    "Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 });"
 )
+# Chrome or Edge's installed app: display-mode: standalone, and no
+# navigator.standalone (Safari's alone).
+CHROME_APP = """(() => {
+  const real = window.matchMedia.bind(window);
+  window.matchMedia = (q) => q === '(display-mode: standalone)'
+    ? { matches: true, media: q, onchange: null,
+        addListener() {}, removeListener() {},
+        addEventListener() {}, removeEventListener() {} }
+    : real(q);
+})();"""
+TAB_LIGHT = "#e8edf2"  # style.css #topbar's top stop
 LIGHT_BAND = ("#003366", "rgb(0, 51, 102)")  # style.css --qb-navy = theme-color
 DARK_BAND = ("#2a2e38", "rgb(42, 46, 56)")  # dark.css's top bar, its top stop
 
@@ -44,6 +58,7 @@ MEASURE = """() => {
   const box = bar.getBoundingClientRect();
   return {
     standalone: document.documentElement.classList.contains('pwa-standalone'),
+    ios: document.documentElement.classList.contains('pwa-ios'),
     position: css(bar).position,
     height: box.height,
     top: box.top,
@@ -70,11 +85,21 @@ MEASURE = """() => {
 }"""
 
 
-def _open(browser, client, standalone, insets=None, dark=False, size=(393, 852)):
+def _open(
+    browser,
+    client,
+    standalone,
+    insets=None,
+    dark=False,
+    size=(393, 852),
+    chrome_app=False,
+):
     handled = []
     page = new_page(browser, viewport={"width": size[0], "height": size[1]})
     if standalone:
         page.add_init_script(STANDALONE)
+    if chrome_app:
+        page.add_init_script(CHROME_APP)
     if dark:
         page.add_init_script("localStorage.setItem('slowbooks-theme', 'dark')")
     page.route("**/*", _served_by(client, handled, SERVED))
@@ -98,7 +123,7 @@ def test_a_browser_tab_is_not_marked_and_keeps_the_stock_top_bar(browser, compan
     page = _open(browser, company, standalone=False)
     try:
         m = _measure(page)
-        assert m["standalone"] is False
+        assert m["standalone"] is False and m["ios"] is False
         assert m["position"] != "sticky"
         assert m["height"] == 40  # --topbar-height
         assert m["top"] == 0
@@ -107,6 +132,42 @@ def test_a_browser_tab_is_not_marked_and_keeps_the_stock_top_bar(browser, compan
         assert "linear-gradient" in m["barBg"]
         # the stock bar, not one with a band above it
         assert "rgb(0, 51, 102)" not in m["barBg"]
+        # the browser's bar is the top bar's color, not the sidebar's navy
+        assert m["theme"] == TAB_LIGHT
+    finally:
+        page.close()
+
+
+def test_a_browser_tab_in_the_dark_theme_gets_the_dark_bars_color(browser, company):
+    page = _open(browser, company, standalone=False, dark=True)
+    try:
+        m = _measure(page)
+        assert m["standalone"] is False
+        assert m["theme"] == DARK_BAND[0]
+    finally:
+        page.close()
+
+
+def test_an_app_installed_from_chrome_keeps_the_stock_top_bar(browser, company):
+    """display-mode: standalone without Safari's navigator.standalone: a
+    computer's or an Android phone's installed app has no iOS status bar to
+    draw under, so no band and no taller bar."""
+    page = _open(
+        browser,
+        company,
+        standalone=False,
+        chrome_app=True,
+        insets={"top": 24, "bottom": 0, "left": 0, "right": 0},
+    )
+    try:
+        m = _measure(page)
+        assert m["standalone"] is True and m["ios"] is False
+        assert m["band"] == ""
+        assert m["position"] != "sticky"
+        assert m["height"] == 40
+        assert m["status"]["pad"] == "0px"
+        assert "rgb(0, 51, 102)" not in m["barBg"]
+        assert m["theme"] == TAB_LIGHT
     finally:
         page.close()
 
@@ -144,7 +205,7 @@ def test_the_installed_app_has_an_opaque_sticky_bar_below_the_status_bar(
     )
     try:
         m = _measure(page)
-        assert m["standalone"] is True
+        assert m["standalone"] is True and m["ios"] is True
         assert m["position"] == "sticky"
         assert m["top"] == 0
         band = 59 + 28  # max(inset, 20px) + 28px

@@ -1,8 +1,10 @@
-/* The installed app (Add to Home Screen, Install app). Everything here is
-   scoped to html.pwa-standalone, which js/pwa.js sets before the first paint
-   when the page runs as an installed app (navigator.standalone, or the
-   display-mode: standalone media query). A browser tab is untouched, and so
-   is the desktop app: it is never "standalone" in this sense.
+/* The installed app on an iPhone or iPad (Add to Home Screen). Everything
+   here but the notch padding is scoped to html.pwa-ios, which js/pwa.js sets
+   before the first paint when the page runs as a home-screen app on an
+   iPhone or iPad (Safari's navigator.standalone). An app installed from
+   Chrome or Edge, on a computer or on Android, is "standalone" too but has
+   no iOS status bar to draw under, so it keeps the stock top bar, as a
+   browser tab and the desktop app do.
 
    Why the top bar is redrawn. With viewport-fit=cover and a translucent
    status bar, iOS 26 draws the app edge to edge and fades and blurs a band
@@ -23,7 +25,7 @@ body {
     padding-right: env(safe-area-inset-right, 0px);
 }
 
-html.pwa-standalone {
+html.pwa-ios {
     --pwa-band: var(--qb-navy);          /* light: the sidebar's navy (= theme-color) */
     --pwa-bar-from: #e8edf2;             /* the top bar's own two stops (style.css #topbar) */
     --pwa-bar-to: #c8d0dc;
@@ -32,13 +34,13 @@ html.pwa-standalone {
     --pwa-inset-r: env(safe-area-inset-right, 0px);
     background: var(--pwa-band);
 }
-/* dark: band, bar and the page behind the overscroll are one dark colour (dark.css #topbar's top stop), no seam */
-html.pwa-standalone[data-theme="dark"] {
+/* dark: band, bar and the page behind the overscroll are one dark color (dark.css #topbar's top stop), no seam */
+html.pwa-ios[data-theme="dark"] {
     --pwa-band: #2a2e38;
     --pwa-bar-from: #2a2e38;
     --pwa-bar-to: #1e2028;
 }
-html.pwa-standalone body {
+html.pwa-ios body {
     /* the sides only: nothing above or below, the bars carry the insets */
     padding: 0 var(--pwa-inset-r) 0 var(--pwa-inset-l);
     /* iOS 26 standalone (WebKit bugs 301108, 313800): with viewport-fit=cover
@@ -54,7 +56,7 @@ html.pwa-standalone body {
    the inset down to the screen's edge, and bleeds across the side insets
    like the top bar. (The body has no bottom padding, which would leave a
    dead strip of the page's background under it.) */
-html.pwa-standalone #statusbar {
+html.pwa-ios #statusbar {
     box-sizing: content-box;
     padding-bottom: env(safe-area-inset-bottom, 0px);
     margin-left: calc(-1 * var(--pwa-inset-l));
@@ -62,11 +64,11 @@ html.pwa-standalone #statusbar {
     padding-left: calc(12px + var(--pwa-inset-l));
     padding-right: calc(12px + var(--pwa-inset-r));
 }
-html.pwa-standalone body,
-html.pwa-standalone #app {
+html.pwa-ios body,
+html.pwa-ios #app {
     opacity: 1; filter: none; -webkit-backdrop-filter: none; backdrop-filter: none;
 }
-html.pwa-standalone #topbar {
+html.pwa-ios #topbar {
     position: sticky;
     top: 0;
     z-index: 20;
@@ -88,7 +90,7 @@ html.pwa-standalone #topbar {
         var(--pwa-bar-from) var(--pwa-top), var(--pwa-bar-to) 100%);
 }
 /* a solid fill above the bar, for the overscroll bounce */
-html.pwa-standalone #topbar::before {
+html.pwa-ios #topbar::before {
     content: "";
     position: absolute;
     left: 0; right: 0;
@@ -98,13 +100,13 @@ html.pwa-standalone #topbar::before {
     pointer-events: none;
 }
 /* the bar's children: no filters or translucency; a disabled button reads as muted text instead of faded */
-html.pwa-standalone #topbar * { filter: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-html.pwa-standalone #topbar .tb-btn:disabled,
-html.pwa-standalone #topbar .tb-back:disabled { opacity: 1; color: var(--text-muted, #8a93a3); }
+html.pwa-ios #topbar * { filter: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.pwa-ios #topbar .tb-btn:disabled,
+html.pwa-ios #topbar .tb-back:disabled { opacity: 1; color: var(--text-muted, #8a93a3); }
 /* a phone's window (700px and under): the bar keeps the stock 12px beside its
    buttons, not 14, so the 360px fitting of the phone-width rules still holds */
 @media (max-width: 700px) {
-    html.pwa-standalone #topbar {
+    html.pwa-ios #topbar {
         padding-left: calc(12px + var(--pwa-inset-l));
         padding-right: calc(12px + var(--pwa-inset-r));
     }
@@ -112,14 +114,14 @@ html.pwa-standalone #topbar .tb-back:disabled { opacity: 1; color: var(--text-mu
 /* a tablet (wide and tall): the bar's items wrap onto more rows instead of
    overflowing. A phone, held either way, keeps the stock fitting (items fold into More). */
 @media (min-width: 701px) and (min-height: 600px) {
-    html.pwa-standalone #topbar { flex-wrap: wrap; row-gap: 4px; padding-bottom: 4px; }
+    html.pwa-ios #topbar { flex-wrap: wrap; row-gap: 4px; padding-bottom: 4px; }
 }
 /* what style.css places at the stock bar height: below the taller bar now
    (--pwa-header-h is the bar's measured height, kept by js/pwa.js) */
-html.pwa-standalone #search-results.search-dropdown { top: 100%; }
-html.pwa-standalone .find-bar { top: calc(var(--pwa-header-h, 88px) + 6px); }
+html.pwa-ios #search-results.search-dropdown { top: 100%; }
+html.pwa-ios .find-bar { top: calc(var(--pwa-header-h, 88px) + 6px); }
 /* a toast keeps its stock 8px above the (now taller) bottom bar */
-html.pwa-standalone #toast-container {
+html.pwa-ios #toast-container {
     bottom: calc(var(--statusbar-height) + 8px + env(safe-area-inset-bottom, 0px));
     right: calc(12px + var(--pwa-inset-r));
 }

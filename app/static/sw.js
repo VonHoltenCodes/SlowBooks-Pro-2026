@@ -10,9 +10,17 @@
    (/api, scripts, styles, PDFs, downloads) is not intercepted at all.
 
    Served from /sw.js (not /static/) with Service-Worker-Allowed: / so that
-   its scope is the whole site. */
+   its scope is the whole site. Never inside the desktop app: there /sw.js
+   answers 404 (app/main.py) and js/pwa.js does not register it.
+
+   VERSION names the cache. The server writes a digest of the offline page
+   and its icon in its place when it serves /sw.js (app/main.py), so an
+   upgrade that changes either one changes this file: the browser installs
+   the new worker, which stores the new copies under the new name, and
+   activate drops the old cache. 'dev' is what this file says on disk. */
 'use strict';
-const CACHE = 'slowbooks-shell-v1';
+const VERSION = 'dev';
+const CACHE = 'slowbooks-shell-' + VERSION;
 const OFFLINE = '/static/offline.html';
 const ICON = '/static/img/pwa-icon-192.png';
 const SHELL = [OFFLINE, ICON];

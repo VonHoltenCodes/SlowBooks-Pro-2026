@@ -126,7 +126,7 @@ def test_the_minimum_runs_every_browser_feature_the_app_uses():
 def test_the_one_exempt_use_follows_a_plain_fallback():
     """The exemption holds only while every use of the feature in that file
     is a declaration a browser without it drops, with the plain one before it
-    in the same rule and the rule for the installed app alone."""
+    in the same rule and the rule for the iPhone and iPad app alone (html.pwa-ios)."""
     for name, feature in sorted(INSTALLED_APP_ONLY):
         text = re.sub(
             r"/\*.*?\*/", "", (CSS_DIR / name).read_text(encoding="utf-8"), flags=re.S
@@ -135,9 +135,7 @@ def test_the_one_exempt_use_follows_a_plain_fallback():
         for rule in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
             if not re.search(pattern, rule.group(2)):
                 continue
-            assert rule.group(1).strip().startswith("html.pwa-standalone"), rule.group(
-                1
-            )
+            assert rule.group(1).strip().startswith("html.pwa-ios"), rule.group(1)
             decls = [d.strip() for d in rule.group(2).split(";") if d.strip()]
             for i, d in enumerate(decls):
                 if re.search(pattern, d):
