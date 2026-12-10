@@ -26,6 +26,7 @@ from app.routes.invoices.helpers import (
 )
 from app.routes._helpers import (
     clamp_pagination,
+    empty_tax_rate_is_zero,
     refuse_unknown_filters,
     reject_null_updates,
 )
@@ -664,7 +665,8 @@ def update_estimate(
 
     priced_warnings: list[str] = []
     changes = reject_null_updates(
-        Estimate, data.model_dump(exclude_unset=True, exclude={"lines"})
+        Estimate,
+        empty_tax_rate_is_zero(data.model_dump(exclude_unset=True, exclude={"lines"})),
     )
     # Accepting through a PUT takes the one accept code path, after the other
     # changes (a new job on the same request) land (#551).

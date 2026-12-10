@@ -8,7 +8,11 @@ from sqlalchemy.exc import IntegrityError
 
 from app.services.settings_service import default_sales_tax_rate
 from app.database import get_db
-from app.routes._helpers import clamp_pagination, reject_null_updates
+from app.routes._helpers import (
+    clamp_pagination,
+    empty_tax_rate_is_zero,
+    reject_null_updates,
+)
 from app.models.invoices import Invoice, InvoiceLine, InvoiceStatus
 from app.models.items import Item
 from app.models.contacts import Customer
@@ -470,9 +474,11 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
 
     update_data = reject_null_updates(
         Invoice,
-        data.model_dump(
-            exclude_unset=True,
-            exclude={"lines", "allow_zero_total", "release_billed_costs"},
+        empty_tax_rate_is_zero(
+            data.model_dump(
+                exclude_unset=True,
+                exclude={"lines", "allow_zero_total", "release_billed_costs"},
+            )
         ),
     )
     # Bill job costs (#1206): lines resent with no word of the costs the
