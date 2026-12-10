@@ -43,6 +43,7 @@ import re
 import secrets
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from datetime import datetime
@@ -1652,6 +1653,9 @@ WINDOW_TITLE = "SlowBooks Pro 2026"
 # waits for the calls running in the company being closed to answer, and
 # what the company list says meanwhile and when the wait ran out.
 SWITCH_HOLD_SECONDS = 30.0
+# How long closing the window waits for a switch already stopping the server
+# (stop_server's own 10 s and the kill after it).
+SWITCH_STOP_JOIN = 30.0
 SWITCH_WAITING = (
     "Waiting for the AI assistant to finish a request in the company you left…"
 )
@@ -1705,8 +1709,13 @@ class PickerApi:
         self._backup_choice: str | None = None
         # Switch company waiting on an AI assistant's call (#1401): the
         # server being closed, set while the wait runs, and what the
-        # picker says about it
+        # picker says about it. Exactly one of the switch and the window's
+        # close stops it: whichever claims it first (_closing_stopper,
+        # under _own_lock); the switch's thread, for the close to wait on.
+        self._own_lock = threading.Lock()
         self._closing_server: subprocess.Popen | None = None
+        self._closing_stopper = ""
+        self._closing_thread: threading.Thread | None = None
         self._closing_text = ""
 
     def _prepare_server(self, recovery_key: str = "") -> None:
@@ -2124,9 +2133,12 @@ class PickerApi:
         URL back instead of navigating: pywebview resolves a JS promise on
         the page that made the call, and that page is about to be gone.
         """
-        import threading
-
-        proc, self._server = self._server, None
+        # The open company's server becomes the one being closed: from here
+        # either this switch or the window's close stops it, never both.
+        with self._own_lock:
+            proc, self._server = self._server, None
+            if proc is not None:
+                self._closing_server, self._closing_stopper = proc, ""
         self._recovery_key = ""
         self._auto_open = False  # the person asked for the picker; show it
         window = self._window
@@ -2134,15 +2146,17 @@ class PickerApi:
         # server stops, and a new one waits for the next company (#1401).
         running = self._hold_assistant(proc, 0)
         if not running:
-            stop_server(proc)
+            if self._claim_closing(proc, "switch"):
+                stop_server(proc)
+            self._closed(proc)
         else:
             self._closing_text = SWITCH_WAITING
-            self._closing_server = proc
 
             def _close():
                 try:
                     left = self._hold_assistant(proc, SWITCH_HOLD_SECONDS)
-                    stop_server(proc)
+                    if self._claim_closing(proc, "switch"):
+                        stop_server(proc)
                     if left:
                         print(
                             f"Switch company: {left} AI assistant call(s) still "
@@ -2151,9 +2165,12 @@ class PickerApi:
                         )
                     self._closing_text = SWITCH_CUT_OFF if left else ""
                 finally:
-                    self._closing_server = None
+                    self._closed(proc)
 
-            threading.Thread(target=_close, daemon=True).start()
+            closer = threading.Thread(target=_close, daemon=True)
+            with self._own_lock:
+                self._closing_thread = closer
+            closer.start()
 
         def _load():
             time.sleep(0.15)
@@ -2169,6 +2186,41 @@ class PickerApi:
 
         threading.Thread(target=_load, daemon=True).start()
         return {"success": True}
+
+    def _claim_closing(self, proc, who: str) -> bool:
+        """Whether ``who`` (the switch, or the window's close) is the one to
+        stop the server being closed: the first to ask, once."""
+        with self._own_lock:
+            if proc is None or self._closing_server is not proc:
+                return False
+            if self._closing_stopper:
+                return False
+            self._closing_stopper = who
+            return True
+
+    def _closed(self, proc) -> None:
+        """The switch is done with the server it was closing."""
+        with self._own_lock:
+            if self._closing_server is proc:
+                self._closing_server = None
+                self._closing_stopper = ""
+                self._closing_thread = None
+
+    def _stop_for_close(self) -> None:
+        """The window is closing: stop the company's server, once. A server
+        a Switch company is still closing is stopped here if the switch has
+        not begun to stop it; if it has, its stop is waited for instead."""
+        with self._own_lock:
+            proc, self._server = self._server, None
+            closing, closer = self._closing_server, self._closing_thread
+        if closing is not None and self._claim_closing(closing, "window"):
+            if proc is None:
+                proc = closing
+            else:  # a company opened while the last one was closing
+                stop_server(closing)
+        elif closing is not None and closer is not None:
+            closer.join(SWITCH_STOP_JOIN)  # the switch is stopping it
+        stop_server(proc)
 
     def closing(self) -> dict:
         """For the picker (#1401): whether the company left is still
@@ -3484,8 +3536,7 @@ def run_window(port: int, log_fh=None) -> int:
         _show_error_box(msg)
         return 1
     finally:
-        stop_server(api._server)
-        stop_server(api._closing_server)  # a Switch company still waiting
+        api._stop_for_close()
     return 0
 
 

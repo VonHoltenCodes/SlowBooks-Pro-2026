@@ -111,6 +111,19 @@ def _send_create(line, sid, name, rid=None) -> str:
     return rid
 
 
+def _settled():
+    """Until no call is running: the line sends a call's answer before it
+    stops counting the call, so the test can see the answer first."""
+    with link._hold:
+        assert link._hold.wait_for(lambda: link._held["running"] == 0, BACKSTOP)
+
+
+def _initialized(line) -> str:
+    sid = _initialize(line)
+    _settled()
+    return sid
+
+
 def _result(line, rid):
     while True:
         frame = line.expect("mcp.result", timeout=30)
@@ -145,7 +158,7 @@ def test_the_switch_waits_for_a_call_in_flight_and_it_answers_once(
     relay, gate, client  # noqa: F811
 ):
     _, line = _connected(relay, client)
-    sid = _initialize(line)
+    sid = _initialized(line)
     rid = _send_create(line, sid, gate.held)
     assert gate.entered.wait(BACKSTOP)
     assert link.calls_in_flight() == 1
@@ -174,7 +187,7 @@ def test_the_switch_waits_for_a_call_in_flight_and_it_answers_once(
 
 def test_the_wait_has_an_upper_bound(relay, gate, client, monkeypatch):  # noqa: F811
     _, line = _connected(relay, client)
-    sid = _initialize(line)
+    sid = _initialized(line)
     rid = _send_create(line, sid, gate.held)
     assert gate.entered.wait(BACKSTOP)
     monkeypatch.setattr(link, "HOLD_MAX", 0.2)
@@ -193,7 +206,7 @@ def test_a_call_during_the_switch_is_held_then_served_once_by_the_next_server(
     relay, gate, client  # noqa: F811
 ):
     _, line = _connected(relay, client)
-    sid = _initialize(line)
+    sid = _initialized(line)
     first = _send_create(line, sid, gate.held)
     assert gate.entered.wait(BACKSTOP)
     seen = {}
@@ -235,7 +248,7 @@ def test_with_nothing_running_the_hold_closes_the_line_at_once(
     relay, client  # noqa: F811
 ):
     _, line = _connected(relay, client)
-    _initialize(line)
+    _initialized(line)
     assert link.hold_for_switch(0) == 0
     assert line.closed.wait(BACKSTOP)
 
@@ -442,6 +455,82 @@ def test_the_list_waits_with_the_switch_and_a_closing_window_stops_it():
     assert "window.pywebview.api.closing()" in page
     assert "window.addEventListener('pywebviewready', waitForClose);" in page
     src = (dl.ROOT / "desktop_launcher.py").read_text(encoding="utf-8")
-    assert "stop_server(api._closing_server)" in src
+    assert "api._stop_for_close()" in src
     for text in (dl.SWITCH_WAITING, dl.SWITCH_CUT_OFF):
         assert "MCP" not in text and "AI assistant" in text
+
+
+# -- who stops the server: the switch or the window's close, once -----------------
+
+
+def _counted_stops(monkeypatch, hold_first=False):
+    """stop_server, recording each server it is asked to stop (None
+    included); with ``hold_first`` the first real stop waits for
+    ``go``."""
+    stops = []
+    entered, go = threading.Event(), threading.Event()
+
+    def stop(proc):
+        stops.append(proc)
+        if proc is None:
+            return
+        if hold_first and len([p for p in stops if p is not None]) == 1:
+            entered.set()
+            assert go.wait(BACKSTOP), "the test never let it go"
+        proc.terminate()
+
+    monkeypatch.setattr(dl, "stop_server", stop)
+    return stops, entered, go
+
+
+def test_closing_the_window_during_the_wait_stops_the_server_once(monkeypatch):
+    stops, _, _ = _counted_stops(monkeypatch)
+    asked = _Asked(1, 0)
+    api, proc = _picker(monkeypatch, asked)
+    api.show_picker()
+    closer = api._closing_thread
+    assert closer is not None and not proc.terminated.is_set()
+    # the window closes while the switch still waits on the call: the
+    # close stops the server, and the switch, when its wait ends, does not
+    api._stop_for_close()
+    assert stops == [proc]
+    asked.go.set()
+    closer.join(BACKSTOP)
+    assert not closer.is_alive()
+    assert stops == [proc]
+    assert api.closing()["closing"] is False
+
+
+def test_closing_the_window_while_the_switch_stops_it_waits_for_that_stop(
+    monkeypatch,
+):
+    stops, entered, go = _counted_stops(monkeypatch, hold_first=True)
+    asked = _Asked(1, 0)
+    api, proc = _picker(monkeypatch, asked)
+    api.show_picker()
+    asked.go.set()
+    assert entered.wait(BACKSTOP)  # the switch is stopping it now
+    seen = {}
+
+    def close():
+        api._stop_for_close()
+        # it returned only once the switch's stop had ended
+        seen["stopped"] = proc.terminated.is_set()
+
+    closing = threading.Thread(target=close)
+    closing.start()
+    go.set()
+    closing.join(BACKSTOP)
+    assert seen == {"stopped": True}
+    # the close waited for the switch's stop rather than stopping it again
+    assert [p for p in stops if p is not None] == [proc]
+
+
+def test_a_window_closed_after_the_switch_stopped_nothing_twice(monkeypatch):
+    stops, _, _ = _counted_stops(monkeypatch)
+    asked = _Asked(0, 0)
+    api, proc = _picker(monkeypatch, asked)
+    api.show_picker()
+    api._stop_for_close()
+    assert [p for p in stops if p is not None] == [proc]
+    assert len(stops) == 2  # the close's own stop had nothing left: None
