@@ -7,10 +7,12 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 
-const SRC = fs.readFileSync(path.join(__dirname, '../../app/static/sw.js'), 'utf8');
+const DISK = fs.readFileSync(path.join(__dirname, '../../app/static/sw.js'), 'utf8');
+// The server writes the shell's digest in place of 'dev' (app/main.py).
+const stamp = (version) => DISK.replace("const VERSION = 'dev';", `const VERSION = '${version}';`);
 const ORIGIN = 'https://books.example.com';
 
-function load({ online }) {
+function load({ online, version = 'dev' }) {
     const listeners = {};
     const stored = {}; // cache name -> { url: response }
     const fetched = [];
@@ -47,7 +49,7 @@ function load({ online }) {
             return { fromNetwork: req.url, status: 401 };
         },
     };
-    vm.runInNewContext(SRC, ctx);
+    vm.runInNewContext(stamp(version), ctx);
     return { listeners, stored, fetched };
 }
 
@@ -65,8 +67,8 @@ test('install stores only the offline page and one icon', async () => {
     let done;
     w.listeners.install({ waitUntil: (p) => { done = p; } });
     await done;
-    assert.deepEqual(Object.keys(w.stored), ['slowbooks-shell-v1']);
-    assert.deepEqual(Object.keys(w.stored['slowbooks-shell-v1']).sort(), [
+    assert.deepEqual(Object.keys(w.stored), ['slowbooks-shell-dev']);
+    assert.deepEqual(Object.keys(w.stored['slowbooks-shell-dev']).sort(), [
         '/static/img/pwa-icon-192.png',
         '/static/offline.html',
     ]);
@@ -85,7 +87,7 @@ test('a page load with the network down shows the offline page', async () => {
     w.listeners.install({ waitUntil: (p) => { done = p; } });
     await done;
     const off = load({ online: false });
-    off.stored['slowbooks-shell-v1'] = w.stored['slowbooks-shell-v1'];
+    off.stored['slowbooks-shell-dev'] = w.stored['slowbooks-shell-dev'];
     const r = await dispatch(off.listeners, nav('/'));
     assert.deepEqual(r, { cached: '/static/offline.html' });
 });
@@ -115,9 +117,36 @@ test('a POST to the icon path is not intercepted', () => {
 test('activate drops any cache but its own', async () => {
     const w = load({ online: true });
     w.stored['old-cache'] = { '/x': 1 };
-    w.stored['slowbooks-shell-v1'] = {};
+    w.stored['slowbooks-shell-dev'] = {};
     let done;
     w.listeners.activate({ waitUntil: (p) => { done = p; } });
     await done;
-    assert.deepEqual(Object.keys(w.stored), ['slowbooks-shell-v1']);
+    assert.deepEqual(Object.keys(w.stored), ['slowbooks-shell-dev']);
+});
+
+test('the cache is named by the version the server writes in', async () => {
+    assert.match(DISK, /const VERSION = 'dev';/);
+    const w = load({ online: true, version: '0123456789abcdef' });
+    let done;
+    w.listeners.install({ waitUntil: (p) => { done = p; } });
+    await done;
+    assert.deepEqual(Object.keys(w.stored), ['slowbooks-shell-0123456789abcdef']);
+});
+
+test('an upgraded worker drops the old offline page and keeps its own', async () => {
+    // The old worker stored its offline page under its version's name.
+    const w = load({ online: true, version: 'aaaaaaaaaaaaaaaa' });
+    w.stored['slowbooks-shell-1111111111111111'] = { '/static/offline.html': { cached: 'old page' } };
+    let done;
+    w.listeners.install({ waitUntil: (p) => { done = p; } });
+    await done;
+    w.listeners.activate({ waitUntil: (p) => { done = p; } });
+    await done;
+    assert.deepEqual(Object.keys(w.stored), ['slowbooks-shell-aaaaaaaaaaaaaaaa']);
+    // Offline, the page shown is the new worker's copy, never the old one.
+    const off = load({ online: false, version: 'aaaaaaaaaaaaaaaa' });
+    off.stored['slowbooks-shell-aaaaaaaaaaaaaaaa'] = w.stored['slowbooks-shell-aaaaaaaaaaaaaaaa'];
+    off.stored['slowbooks-shell-1111111111111111'] = { '/static/offline.html': { cached: 'old page' } };
+    const r = await dispatch(off.listeners, nav('/'));
+    assert.deepEqual(r, { cached: '/static/offline.html' });
 });

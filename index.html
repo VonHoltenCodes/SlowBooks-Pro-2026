@@ -6,7 +6,9 @@
     <meta name="robots" content="noindex, nofollow">
     <!-- Install as an app (Chrome, Edge, Android; Add to Home Screen on iOS):
          the manifest, the icons, and /sw.js registered by js/pwa.js. -->
-    <meta name="theme-color" content="#003366">
+    <!-- theme-color: the top bar's own top color; js/pwa.js keeps it on the
+         current theme's, and on the navy band in the iPhone and iPad app. -->
+    <meta name="theme-color" content="#e8edf2">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="SlowBooks">
@@ -22,7 +24,8 @@
          first paint, the sign-in screen included (text_size.js, #717). -->
     <script src="/static/js/text_size.js"></script>
     <!-- The installed app (css/pwa.css): marks the page html.pwa-standalone
-         before the first paint, and registers /sw.js on https or localhost. -->
+         (and html.pwa-ios on an iPhone or iPad) before the first paint, and
+         registers /sw.js on https or localhost, never in the desktop app. -->
     <script src="/static/js/pwa.js"></script>
     <link rel="stylesheet" href="/static/css/style.css">
     <link rel="stylesheet" href="/static/css/dark.css">
