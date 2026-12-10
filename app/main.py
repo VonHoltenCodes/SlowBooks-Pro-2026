@@ -22,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -2240,10 +2240,40 @@ async def favicon():
 # the site root, not /static/, because a worker's scope is its own folder: from
 # /static/ it could not cover the app. Service-Worker-Allowed is stated anyway,
 # and no-cache makes a browser look for a new copy on each visit.
+#
+# The worker keeps the offline page and its icon in a cache named by VERSION.
+# The file on disk says 'dev'; here it becomes a digest of those two files, so
+# an upgrade that changes the offline page changes /sw.js too, a browser
+# installs the new worker, and the new copies replace the old cache.
+_SW_SHELL = ("offline.html", "img/pwa-icon-192.png")
+_SW_VERSION_LINE = "const VERSION = 'dev';"
+
+
+def _service_worker_source() -> str:
+    import hashlib
+
+    source = (static_dir / "sw.js").read_text(encoding="utf-8")
+    digest = hashlib.sha256()
+    for name in _SW_SHELL:
+        digest.update((static_dir / name).read_bytes())
+    stamped = f"const VERSION = '{digest.hexdigest()[:16]}';"
+    return source.replace(_SW_VERSION_LINE, stamped, 1)
+
+
+# Not in the desktop app's own window: pywebview's page at http://127.0.0.1
+# is a secure context, so a worker would register there too, and the desktop
+# app has nothing to install. A 404 makes register() fail there, and makes a
+# browser drop a worker an earlier build registered when it next checks.
 @app.get("/sw.js", include_in_schema=False)
-async def service_worker():
-    return FileResponse(
-        static_dir / "sw.js",
+async def service_worker(request: Request):
+    from app.routes.auth import _desktop_window
+
+    if _desktop_window(request):
+        return PlainTextResponse(
+            "Not Found", status_code=404, headers={"Cache-Control": "no-store"}
+        )
+    return Response(
+        _service_worker_source(),
         media_type="text/javascript",
         headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
     )

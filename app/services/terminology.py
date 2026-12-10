@@ -91,6 +91,7 @@ NONPROFIT: dict[str, str] = {
     "A/R Aging": "Pledge Aging",
     "Accounts Receivable Aging": "Pledges Receivable Aging",
     "Monthly Revenue": "Monthly Revenue & Support",
+    "Weekly Revenue": "Weekly Revenue & Support",
     "Receivables": "Pledges & Invoices Receivable",
     "Revenue by Customer": "Revenue & Support by Donor",
 }

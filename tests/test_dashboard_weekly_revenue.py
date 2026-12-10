@@ -3,7 +3,9 @@
 Monthly Revenue answers "how was the month"; a practice paid as it goes
 wants "how was this week" without running a P&L per week. The card reads
 income exactly as Monthly Revenue does, one date range per week, the weeks
-clipped to the month, so a month's weeks add up to its Monthly figure.
+clipped to the month, income dated later than today included, so a month's
+weeks add up to its Monthly figure. A nonprofit reads its title in its own
+words and a contractor gets the WIP caption, as on Monthly Revenue.
 GET /api/dashboard/weekly-revenue?month=YYYY-MM gives any month's weeks."""
 
 from datetime import date
@@ -62,21 +64,49 @@ def test_a_months_weeks_add_up_to_its_month(db_session, seed_accounts):
     assert float(month) == data["total"]
 
 
-def test_the_current_week_is_to_date_and_later_weeks_read_zero(
+def test_income_dated_ahead_counts_in_its_week_as_in_its_month(
     db_session, seed_accounts
 ):
+    """Monthly Revenue counts every posting dated in the month, one dated
+    later than today included; a week not yet begun counts it the same, so
+    the weeks still add up to the month."""
     income_id, asset_id = _income_and_asset_account_ids(seed_accounts)
-    _post_journal_credit(
-        db_session,
-        income_account_id=income_id,
-        amount="80.00",
-        when=date(2026, 12, 20),
-        contra_account_id=asset_id,
-    )
+    for day, amount in ((3, "25.00"), (20, "80.00")):
+        _post_journal_credit(
+            db_session,
+            income_account_id=income_id,
+            amount=amount,
+            when=date(2026, 12, day),
+            contra_account_id=asset_id,
+        )
     data = dw.weekly_revenue(db_session, 2026, 12, today=date(2026, 12, 9))
     assert [w["current"] for w in data["weeks"]] == [False, True, False, False, False]
     assert [w["future"] for w in data["weeks"]] == [False, False, True, True, True]
-    assert data["weeks"][3]["amount"] == 0.0  # posted ahead, not counted yet
+    assert [w["amount"] for w in data["weeks"]] == [25.0, 0.0, 0.0, 80.0, 0.0]
+    month = dw._revenue_between(db_session, date(2026, 12, 1), date(2026, 12, 31))
+    assert data["total"] == float(month) == 105.0
+
+
+def test_this_months_weeks_match_the_monthly_revenue_card(db_session, seed_accounts):
+    """The two cards side by side on today's dashboard: this month's weeks
+    add up to Monthly Revenue's bar for this month, with income posted
+    today and on the month's last day (later than today on any day but
+    that one)."""
+    income_id, asset_id = _income_and_asset_account_ids(seed_accounts)
+    today = date.today()
+    last = dw._month_bounds(today.year, today.month)[1]
+    for when, amount in ((today, "12.34"), (last, "56.78")):
+        _post_journal_credit(
+            db_session,
+            income_account_id=income_id,
+            amount=amount,
+            when=when,
+            contra_account_id=asset_id,
+        )
+    weekly = dw.weekly_revenue(db_session)
+    monthly = dw.monthly_revenue(db_session)["months"][-1]
+    assert (weekly["year"], weekly["month_name"]) == (monthly["year"], monthly["month"])
+    assert weekly["total"] == monthly["amount"] == 69.12
 
 
 def test_the_card_sits_beside_monthly_revenue():
@@ -107,3 +137,38 @@ def test_the_card_and_the_endpoint(client):
     for bad in ("2026-13", "2026-1", "Nov", "0000-01"):
         r = client.get(f"/api/dashboard/weekly-revenue?month={bad}")
         assert r.status_code == 422, bad
+
+
+def test_a_nonprofit_reads_the_title_in_its_words_as_monthly_revenue(client):
+    r = client.put("/api/settings", json={"company_type": "nonprofit"})
+    assert r.status_code == 200, r.text
+    titles = {
+        w["id"]: w["title"]
+        for w in client.get("/api/dashboard/widgets").json()["widgets"]
+    }
+    assert titles["monthly_revenue"] == "Monthly Revenue & Support"
+    assert titles["weekly_revenue"] == "Weekly Revenue & Support"
+
+
+def test_a_business_keeps_the_plain_title_and_no_caption(client):
+    titles = {
+        w["id"]: w["title"]
+        for w in client.get("/api/dashboard/widgets").json()["widgets"]
+    }
+    assert titles["weekly_revenue"] == "Weekly Revenue"
+    data = client.get("/api/dashboard/data?ids=weekly_revenue,monthly_revenue").json()
+    assert "note" not in data["weekly_revenue"]
+    assert "note" not in data["monthly_revenue"]
+
+
+def test_a_contractor_gets_the_wip_caption_as_monthly_revenue_does(client):
+    r = client.put("/api/settings", json={"company_type": "construction"})
+    assert r.status_code == 200, r.text
+    data = client.get("/api/dashboard/data?ids=weekly_revenue,monthly_revenue").json()
+    assert data["monthly_revenue"]["note"] == dw.MONTHLY_REVENUE_WIP_NOTE
+    assert data["weekly_revenue"]["note"] == dw.WEEKLY_REVENUE_WIP_NOTE
+    assert dw.WEEKLY_REVENUE_WIP_NOTE == dw.MONTHLY_REVENUE_WIP_NOTE.replace(
+        "by month", "by week"
+    )
+    r = client.get("/api/dashboard/weekly-revenue?month=2026-11")
+    assert r.json()["note"] == dw.WEEKLY_REVENUE_WIP_NOTE

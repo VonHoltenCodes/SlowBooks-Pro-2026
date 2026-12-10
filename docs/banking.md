@@ -660,13 +660,19 @@ uncategorised and is categorised in the review queue.
 2. **Bank rules suggest a category** for lines whose payee matches a rule,
    and a rule can carry a vendor, a class and a job (v2.31.4), which the
    line comes in with unless the row names its own.
-   Rules never post. A rule can also ask for an amount, with a tag anywhere
-   in its name: `[amount=25.00]`, a range `[amount=25.00..30.00]`, or
-   `[amount>300]` (`>=`, `<`, `<=` too), with ` out` or ` in` inside the tag
-   for the direction (`[amount=25.00 out]`). The amount is compared as an
-   absolute value, to the cent, and the rule matches only when its pattern
-   and its amount both do. A tag that does not read matches nothing. Give a
-   tagged rule a priority at or above the same merchant's untagged rule.
+   Rules never post. A rule can also ask for an amount: the form's
+   **Amount from** and **Amount to** (`amount_min`, `amount_max`), each
+   included, either left blank for no limit that way and the same figure in
+   both for that amount exactly, and **Direction** (`amount_direction`:
+   Money out `out`, Money in `in`, or blank for either). The amount is
+   compared without its sign, to the cent, and the rule matches only when
+   its pattern and its amount both do; a line with no amount matches no
+   rule that asks for one. A negative figure, one finer than a cent, a
+   direction other than in or out, and an Amount from above the Amount to
+   are refused with a sentence (422) when the rule is saved. Give a rule
+   with an amount a priority at or above the same merchant's rule without
+   one. The vendor form's bank-feed rule is the vendor's rule without an
+   amount; a rule with one for the same vendor is left as it is.
 3. **Auto-match**: the line looks for the one ledger line on the account with
    its amount on its side within ±5 days; a check number narrows to entries
    carrying it as reference. Exactly one nearest candidate → linked and the
