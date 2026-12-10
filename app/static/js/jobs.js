@@ -680,7 +680,9 @@ const JobsPage = {
         const job = JobsPage._job;
         const [rows, codes, types, estimates] = await Promise.all([
             API.get(`/jobs/${job.id}/budgets`),
-            API.get('/cost-codes'),
+            // inactive codes too: one this job has a budget on stays on the
+            // screen (and in the save), #1412
+            API.get('/cost-codes?include_inactive=true'),
             API.get('/cost-types'),
             API.get(`/estimates?customer_id=${job.customer_id}`).catch(() => []),
         ]);
@@ -718,10 +720,13 @@ const JobsPage = {
             else if (k[0] === 't') byType[k.slice(1)] = line(k);
         }
         const whole = groups.w ? line('w') : null;
-        const codeRows = codes.map(c => {
+        // An inactive code shows only when this job has a budget on it, and
+        // says so in words; it edits and saves like any other line.
+        const codeRows = codes.filter(c => c.is_active !== false || byCode[c.id]).map(c => {
             const r = byCode[c.id] || {};
+            const inactive = c.is_active === false ? ' <span style="font-size:10px;color:var(--text-muted)">(inactive code)</span>' : '';
             return `<tr data-budget-code="${c.id}">
-                <td style="padding-left:${8 + (c.depth || 0) * 18}px"><code>${escapeHtml(c.code)}</code> ${escapeHtml(c.name)} <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(c.cost_type)}</span></td>
+                <td style="padding-left:${8 + (c.depth || 0) * 18}px"><code>${escapeHtml(c.code)}</code> ${escapeHtml(c.name)} <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(c.cost_type)}</span>${inactive}</td>
                 <td><input type="number" step="0.01" class="bud-cost" data-write value="${r.amount ?? ''}" style="width:110px;text-align:right"></td>
                 <td><input type="number" step="0.01" class="bud-rev" data-write value="${r.revenue_amount ?? ''}" style="width:110px;text-align:right"></td>
                 <td style="font-size:10px;color:var(--text-muted)">${r.source ? escapeHtml(r.source) : ''}</td>
