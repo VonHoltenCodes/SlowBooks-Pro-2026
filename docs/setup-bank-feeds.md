@@ -113,25 +113,45 @@ anything from before your books began can be excluded.
 
 ## Limiting what the bridge sends
 
-Two settings in the `.env` beside the app's other settings narrow a
-connection; restart after changing either.
+Each company chooses what its own sync brings in: in **Settings →
+Connections → Bank Feeds**, under the account table, an administrator's
+**What syncs…** opens a dialog with both choices. The line above the button
+says what is saved. A company that chooses nothing syncs every account from
+the usual first-sync window, as before. Each company file keeps its own
+choices, as it keeps its own connection; nothing in the `.env` sets them.
 
-- **`SLOWBOOKS_SIMPLEFIN_ACCOUNTS`** names the SimpleFIN account ids this
-  server may fetch, comma-separated (`SLOWBOOKS_SIMPLEFIN_ACCOUNTS=ACT-1,ACT-2`).
-  Every request asks the bridge for only those accounts, and anything else
-  in the answer is left out before it is saved, so a personal account on
-  the same login never reaches the accounts list or the audit log. Unset,
-  every account the connection sees is fetched. A value that names no
-  account refuses every request rather than fetching them all. Connecting
-  asks for balances only: no transactions leave the bridge before an
-  account is mapped.
-- **`SLOWBOOKS_SIMPLEFIN_NOT_BEFORE`** is the earliest day a sync brings in
-  (`SLOWBOOKS_SIMPLEFIN_NOT_BEFORE=2026-01-01`), for books moved from
-  another program whose last weeks are already entered. No request reaches
-  below it, **Fetch older history…** skips the slices before it, and any
-  transaction the bridge sends from before it is dropped. The day starts at
-  00:00 UTC, as every SimpleFIN date does. A value that is not a
-  `YYYY-MM-DD` date refuses every sync.
+- **Accounts this company syncs.** The dialog reads the account list from
+  your SimpleFIN provider when it opens (balances only) and shows a box per
+  account, with its name, its bank and its SimpleFIN account id. Untick an
+  account and no request asks for it again: every request names only the
+  ticked accounts, and anything else in the answer is left out before it is
+  saved, so a personal account on the same login never reaches the account
+  table or the audit log, and the one you untick leaves the table when you
+  save. The list the dialog reads is not saved anywhere. With every box
+  ticked the company syncs every account, one you add at your provider
+  later included. An account that imports into a SlowBooks account can't be
+  unticked until it is set to *— not imported —*. If the list can't be read
+  (the provider is down, or the token needs updating) the dialog says so in
+  a sentence and leaves the accounts as they were; the first day can still
+  be saved. Connecting again, or **Disconnect**, clears the choice, since a
+  new connection's account ids are its own.
+- **Do not import lines dated before** is the earliest day a sync brings
+  in, for books moved from another program whose last weeks are already
+  entered. No request reaches below it, **Fetch older history…** skips the
+  slices before it, and any transaction the provider sends from before it is
+  dropped. The day starts at 00:00 UTC, as every SimpleFIN date does. Leave
+  it empty to import every line the bank sends. It belongs to the books, so
+  it stays through Disconnect and a new connection.
+
+Connecting asks for balances only: no transactions leave the provider before
+an account is mapped. For the API: `GET /api/simplefin/offered-accounts`
+lists what the connection offers (`id`, `name`, `org`, and `syncs`), and
+`POST /api/simplefin/limits` saves `{"only_accounts": ["…"], "not_before":
+"YYYY-MM-DD"}` (`null` is every account, `""` is no first day, and a field
+left out keeps what is saved); both are an administrator's. `GET
+/api/simplefin/status` carries `only_accounts` and `not_before` for every
+sign-in. The settings are `simplefin_only_accounts` (a JSON list of ids, or
+empty) and `simplefin_not_before`.
 
 ## Trying it without a bank
 

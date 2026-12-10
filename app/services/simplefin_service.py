@@ -43,21 +43,20 @@ logger = logging.getLogger(__name__)
 DEFAULT_TIMEOUT = 120.0
 TIMEOUT_SETTING = "SLOWBOOKS_SIMPLEFIN_TIMEOUT"
 
-# Which accounts a sync may see. One SimpleFIN login often reaches personal
-# accounts beside the business ones, and every request asked the bridge for
-# every account, keeping each one's name and balance in the accounts cache.
-# SLOWBOOKS_SIMPLEFIN_ACCOUNTS in the .env names the SimpleFIN account ids
-# this server may fetch, comma-separated: every request asks for only those
-# (the protocol's account= parameter) and every answer is cut down to them.
-# Unset, every account is fetched, as before.
-ACCOUNTS_SETTING = "SLOWBOOKS_SIMPLEFIN_ACCOUNTS"
-
-# The earliest day a sync may bring in. A first sync reaches back
-# FIRST_SYNC_DAYS, and a company moving its books from another program has
-# usually entered those weeks already. SLOWBOOKS_SIMPLEFIN_NOT_BEFORE in the
-# .env (YYYY-MM-DD) is a floor no request goes below, read the way every
-# start-date is sent: 00:00 UTC of that day. Unset, there is no floor.
-NOT_BEFORE_SETTING = "SLOWBOOKS_SIMPLEFIN_NOT_BEFORE"
+# Which accounts a sync may see, and from what day: per company, in its own
+# settings, since a SimpleFIN connection belongs to one company. One SimpleFIN
+# login often reaches personal accounts beside the business ones, and every
+# request asked the bridge for every account, keeping each one's name and
+# balance in the accounts cache. simplefin_only_accounts names the SimpleFIN
+# account ids the company syncs (a JSON list; "" = every account): every
+# request asks for only those (the protocol's account= parameter) and every
+# answer is cut down to them. simplefin_not_before (YYYY-MM-DD; "" = none) is
+# the earliest day a sync brings in, for a company moving its books from
+# another program whose last weeks are already entered: a floor no request
+# goes below, read the way every start-date is sent, 00:00 UTC of that day.
+ONLY_ACCOUNTS_KEY = "simplefin_only_accounts"
+NOT_BEFORE_KEY = "simplefin_not_before"
+MAX_ACCOUNT_ID = 200
 
 
 def request_timeout() -> float:
@@ -155,26 +154,49 @@ def timeout_sentence(exc: Exception, elapsed: float, timeout: float) -> str:
     )
 
 
-def allowed_accounts() -> list[str] | None:
-    """The SimpleFIN account ids the .env setting names, or None when it is
-    not set (every account). A setting that names no id refuses rather than
-    reading as unset, so a typo never opens the feed to every account."""
-    import os
-
-    raw = os.environ.get(ACCOUNTS_SETTING)
-    if raw is None or not raw.strip():
+def parse_only_accounts(raw: str | None) -> list[str] | None:
+    """The company's stored account list, or None for every account. A
+    stored value that is not a list of ids, or names none, refuses rather
+    than reading as every account, so a damaged setting never opens the feed
+    to an account the company left out."""
+    text = (raw or "").strip()
+    if not text:
         return None
-    ids = [part.strip() for part in raw.split(",") if part.strip()]
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    try:
+        ids = clean_account_ids(data) if isinstance(data, list) else None
+    except SimpleFINError:
+        ids = None
     if not ids:
         raise SimpleFINError(
-            f"{ACCOUNTS_SETTING} in the .env names no SimpleFIN account — "
-            "list one or more account ids, comma-separated, or remove it"
+            "The accounts this company syncs could not be read. Choose them "
+            "again in Settings, under Connections, Bank Feeds"
         )
     return ids
 
 
+def clean_account_ids(values) -> list[str]:
+    """The ids as they are stored: text, trimmed, each once, in order. An
+    entry that is not an id (empty, too long, not text) is refused."""
+    out: list[str] = []
+    for value in values:
+        if not isinstance(value, (str, int)) or isinstance(value, bool):
+            raise SimpleFINError("A SimpleFIN account id is text, such as ACT-1")
+        text = str(value).strip()
+        if not text or len(text) > MAX_ACCOUNT_ID:
+            raise SimpleFINError(
+                f"A SimpleFIN account id is 1 to {MAX_ACCOUNT_ID} characters"
+            )
+        if text not in out:
+            out.append(text)
+    return out
+
+
 def only_allowed(data: dict, ids: list[str] | None) -> dict:
-    """The bridge's answer with every account the setting does not name
+    """The bridge's answer with every account the company does not sync
     left out, and every error the bridge tied to one of those accounts."""
     if ids is None:
         return data
@@ -196,21 +218,19 @@ def only_allowed(data: dict, ids: list[str] | None) -> dict:
     }
 
 
-def not_before() -> date | None:
-    """The .env date floor, or None when it is not set. A value that is not
-    a YYYY-MM-DD date refuses every sync: a mistyped floor must never read
-    as no floor."""
-    import os
-
-    raw = (os.environ.get(NOT_BEFORE_SETTING) or "").strip()
-    if not raw:
+def parse_not_before(raw: str | None) -> date | None:
+    """The company's stored date floor, or None when it has none. A value
+    that is not a YYYY-MM-DD date refuses every sync: a damaged floor must
+    never read as no floor."""
+    text = (raw or "").strip()
+    if not text:
         return None
     try:
-        return date.fromisoformat(raw)
+        return date.fromisoformat(text)
     except ValueError:
         raise SimpleFINError(
-            f"{NOT_BEFORE_SETTING} in the .env must be a date written "
-            "YYYY-MM-DD — correct it or remove it"
+            "The first day this company's bank feed imports could not be "
+            "read. Set it again in Settings, under Connections, Bank Feeds"
         )
 
 
@@ -257,18 +277,6 @@ def send(request: dict, timeout: float | None = None) -> httpx.Response:
     hostname), then the peer address is checked once more after connect."""
     if timeout is None:
         timeout = request_timeout()
-    ids = allowed_accounts()
-    if ids is not None and urlsplit(request["url"]).path.rstrip("/").endswith(
-        "/accounts"
-    ):
-        # every /accounts request names only the allowed accounts; one that
-        # does not (a new caller that builds its own) is refused, not sent
-        asked = (request.get("params") or {}).get("account")
-        if sorted(asked if isinstance(asked, list) else [asked]) != sorted(ids):
-            raise SimpleFINError(
-                "SimpleFIN request refused: it is not limited to the accounts "
-                f"{ACCOUNTS_SETTING} names"
-            )
     address = _assert_public_https(request["url"])
     pinned_url, names = _pin(request["url"], address)
     import time as _time
@@ -386,13 +394,16 @@ def build_accounts_request(
     start_date: date | None = None,
     end_date: date | None = None,
     balances_only: bool = False,
+    accounts: list[str] | None = None,
+    floor: date | None = None,
 ) -> dict:
     """GET {access_url}/accounts, for transactions on or after start_date
     and before end_date (the protocol's end-date is exclusive). With
     balances_only the server sends the accounts and their balances and no
-    transactions (the protocol's balances-only=1): Refresh accounts (#905)."""
+    transactions (the protocol's balances-only=1): Refresh accounts (#905).
+    `accounts` (the company's list, None = every account) asks for only
+    those; `floor` (the company's first day) raises the start-date to it."""
     bare, auth = _split_credentials(access_url)
-    floor = not_before()
     if floor is not None and not balances_only:
         start_date = max(start_date or floor, floor)
     params = {}
@@ -402,10 +413,9 @@ def build_accounts_request(
         params["end-date"] = _epoch(end_date)
     if balances_only:
         params["balances-only"] = 1
-    ids = allowed_accounts()
-    if ids is not None:
+    if accounts is not None:
         # repeated account= parameters, one per id (httpx sends a list so)
-        params["account"] = ids
+        params["account"] = list(accounts)
     return {
         "method": "GET",
         "url": bare.rstrip("/") + "/accounts",
@@ -419,13 +429,19 @@ def fetch_accounts(
     start_date: date | None = None,
     end_date: date | None = None,
     balances_only: bool = False,
+    accounts: list[str] | None = None,
+    floor: date | None = None,
 ) -> dict:
-    ids = allowed_accounts()
-    floor = not_before()
+    """The bridge's answer for one request, with any account the company
+    does not sync and any line before its first day left out."""
     if floor is not None and end_date is not None and end_date <= floor:
         # the whole window is before the floor: nothing to ask the bridge for
         return {"errors": [], "accounts": []}
-    resp = send(build_accounts_request(access_url, start_date, end_date, balances_only))
+    resp = send(
+        build_accounts_request(
+            access_url, start_date, end_date, balances_only, accounts, floor
+        )
+    )
     if resp.status_code == 403:
         # Update token keeps every mapping (#905); disconnecting loses them
         raise SimpleFINError(
@@ -442,7 +458,7 @@ def fetch_accounts(
         raise SimpleFINError("The SimpleFIN bridge returned an unreadable response")
     if not isinstance(data, dict) or not isinstance(data.get("accounts"), list):
         raise SimpleFINError("The SimpleFIN bridge returned an unreadable response")
-    return drop_before_floor(only_allowed(data, ids), floor)
+    return drop_before_floor(only_allowed(data, accounts), floor)
 
 
 def months_before(day: date, months: int) -> date:
@@ -473,40 +489,51 @@ def history_windows(
     return windows
 
 
-def fetch_history(access_url: str, since: date, until: date) -> dict:
+def fetch_history(
+    access_url: str,
+    since: date,
+    until: date,
+    accounts: list[str] | None = None,
+    floor: date | None = None,
+) -> dict:
     """Everything from `since` up to (not including) `until`, one request per
     slice, merged into one answer shaped like fetch_accounts': each account
     once, with its details from the latest slice and the transactions of
     every slice (a transaction two slices both return counted once), and
     each error the server gave once."""
-    accounts: dict[str, dict] = {}
+    merged_by_id: dict[str, dict] = {}
     order: list[str] = []
     seen: dict[str, set] = {}
     errors: list[str] = []
     windows = history_windows(since, until)
-    floor = not_before()
     if floor is not None:
         windows = [(start, end) for start, end in windows if end > floor]
     if not windows:
         # every slice ends before the floor: one balances-only request still
         # lists the accounts, so the Banking page does not show them as gone
-        data = fetch_accounts(access_url, balances_only=True)
+        data = fetch_accounts(access_url, balances_only=True, accounts=accounts)
         return {
             "errors": [str(e) for e in data.get("errors", []) or []],
             "accounts": [{**a, "transactions": []} for a in data.get("accounts", [])],
             "requests": 1,
         }
     for start, end in windows:
-        data = fetch_accounts(access_url, start_date=start, end_date=end)
+        data = fetch_accounts(
+            access_url,
+            start_date=start,
+            end_date=end,
+            accounts=accounts,
+            floor=floor,
+        )
         for acct in data.get("accounts", []):
             key = str(acct.get("id", ""))
             txns = acct.get("transactions") or []
-            if key not in accounts:
+            if key not in merged_by_id:
                 order.append(key)
                 seen[key] = set()
                 merged = {**acct, "transactions": []}
             else:
-                merged = {**acct, "transactions": accounts[key]["transactions"]}
+                merged = {**acct, "transactions": merged_by_id[key]["transactions"]}
             for txn in txns:
                 txn_id = str(txn.get("id", ""))
                 if txn_id and txn_id in seen[key]:
@@ -514,13 +541,13 @@ def fetch_history(access_url: str, since: date, until: date) -> dict:
                 if txn_id:
                     seen[key].add(txn_id)
                 merged["transactions"].append(txn)
-            accounts[key] = merged
+            merged_by_id[key] = merged
         for err in data.get("errors", []) or []:
             if str(err) not in errors:
                 errors.append(str(err))
     return {
         "errors": errors,
-        "accounts": [accounts[k] for k in order],
+        "accounts": [merged_by_id[k] for k in order],
         "requests": len(windows),
     }
 

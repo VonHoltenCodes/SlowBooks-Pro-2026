@@ -744,6 +744,7 @@ const BankingPage = {
                     <thead><tr><th scope="col">Bank feed</th><th scope="col" class="amount">Balance</th><th scope="col">Imports into</th><th scope="col">Amounts</th></tr></thead>
                     <tbody>${tableRows}</tbody>
                 </table></div>
+                ${BankingPage._sfLimitsHtml(feed)}
                 <div class="form-actions" style="margin-top:12px;">
                     <button class="btn btn-secondary" data-admin onclick="BankingPage.refreshSimpleFIN()">Refresh accounts</button>
                     <button class="btn btn-secondary" data-admin onclick="BankingPage.showSimpleFINUpdateToken()">Update token…</button>
@@ -752,6 +753,101 @@ const BankingPage = {
         }
         return `<div class="card" style="margin-top:16px;">
             <div class="card-header">Bank Feeds (SimpleFIN)${about}</div>${body}</div>`;
+    },
+
+    // What a sync brings in, for this company: the accounts it syncs and the
+    // first day it imports (simplefin_only_accounts, simplefin_not_before).
+    // The line under the table says what is saved; What syncs… chooses, from
+    // the accounts the connection offers now, read live and kept nowhere.
+    _sfLimitsHtml(feed) {
+        const names = {};
+        (feed.accounts || []).forEach(a => { names[a.id] = a.name; });
+        const only = feed.only_accounts;
+        const accounts = only == null
+            ? 'every account the connection offers'
+            : only.map(id => (names[id] && names[id] !== id ? `${names[id]} (${id})` : id)).join(', ');
+        const lines = feed.not_before
+            ? `lines dated ${formatDate(feed.not_before)} or later`
+            : 'every line the bank sends';
+        return `<div class="simplefin-limits" role="group" aria-label="What a sync brings in" style="margin-top:12px;">
+                <p style="margin:0 0 4px;"><strong>What a sync brings in:</strong> ${escapeHtml(accounts)}; ${escapeHtml(lines)}.</p>
+                ${feed.limits_error ? `<p class="form-hint" role="alert" style="color:var(--danger, #b91c1c);">${escapeHtml(feed.limits_error)}.</p>` : ''}
+                <p class="form-hint hidden" data-admin-note>An administrator chooses which accounts sync and the first day a sync imports.</p>
+                <button type="button" class="btn btn-secondary btn-sm" data-admin onclick="BankingPage.showSimpleFINLimits()">What syncs…</button>
+            </div>`;
+    },
+
+    // What syncs…: a box per account the connection offers (its name,
+    // institution and id) and the first day a sync imports. The list is
+    // read from SimpleFIN when the dialog opens; when it cannot be, the
+    // dialog says so and the first day can still be saved.
+    async showSimpleFINLimits() {
+        const feed = BankingPage._sfFeed || {};
+        openModal('What Syncs', '<p id="simplefin-limits-reading" role="status">Reading the account list from SimpleFIN…</p>');
+        let offered = null;
+        let problem = '';
+        try {
+            offered = await API.get('/simplefin/offered-accounts');
+        } catch (err) {
+            problem = err.message;
+        }
+        // closed, or another dialog opened, while the list was read
+        if (!document.getElementById('simplefin-limits-reading')) return;
+        const notBefore = offered ? offered.not_before : (feed.not_before || '');
+        const boxes = offered ? offered.accounts.map((a, i) => `<div style="margin:4px 0;">
+                    <input type="checkbox" id="simplefin-sync-${i}" name="sync" value="${escapeHtml(a.id)}"
+                        ${a.offered ? 'data-offered="1"' : ''} ${a.syncs ? 'checked' : ''}
+                        aria-describedby="simplefin-sync-${i}-about">
+                    <label for="simplefin-sync-${i}" style="font-weight:normal; display:inline;">Sync ${escapeHtml(a.name || a.id)}</label>
+                    <div id="simplefin-sync-${i}-about" style="font-size:11px; color:var(--gray-500); margin-left:22px;">${a.org ? escapeHtml(a.org) + ' · ' : ''}Account id ${escapeHtml(a.id)}${a.offered ? '' : ' · not offered by the connection now'}</div>
+                </div>`).join('') : '';
+        const accountsPart = offered
+            ? `<fieldset style="border:1px solid var(--border); border-radius:4px; padding:8px 12px;" aria-describedby="simplefin-limits-accounts-help">
+                    <legend style="font-size:13px; font-weight:600;">Accounts this company syncs</legend>
+                    ${boxes || '<p>The connection offers no accounts.</p>'}
+                    <div class="form-hint" id="simplefin-limits-accounts-help">Only the ticked accounts are asked for and kept: an account left out never reaches the account list. With every box ticked, every account syncs, one added at your SimpleFIN provider later included.</div>
+                </fieldset>`
+            : `<p role="alert">The account list could not be read from SimpleFIN: ${escapeHtml(String(problem).replace(/\.\s*$/, ''))}. The accounts this company syncs stay as they are; try again later. The first day can still be saved.</p>`;
+        openModal('What Syncs', `
+            <form onsubmit="BankingPage.saveSimpleFINLimits(event)" data-offered="${offered ? '1' : ''}">
+                ${accountsPart}
+                <div class="form-group" style="margin-top:12px;">
+                    <label for="simplefin-not-before">Do not import lines dated before</label>
+                    <input type="date" id="simplefin-not-before" name="not_before" value="${escapeHtml(notBefore)}" aria-describedby="simplefin-not-before-help">
+                    <div class="form-hint" id="simplefin-not-before-help">For books moved from another program whose last weeks are already entered: no sync, Fetch older history included, brings in a line dated before this day. Leave it empty to import every line the bank sends.</div>
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Choices</button>
+                </div>
+            </form>`);
+    },
+
+    async saveSimpleFINLimits(e) {
+        e.preventDefault();
+        const form = e.target;
+        const body = { not_before: form.not_before.value };
+        const boxes = [...form.querySelectorAll('input[name=sync]')];
+        if (form.dataset.offered && boxes.length) {
+            const ticked = boxes.filter(box => box.checked).map(box => box.value);
+            if (!ticked.length) {
+                toast('Tick at least one account to sync. To stop syncing, disconnect the feed.', 'error');
+                return;
+            }
+            const everyOffered = boxes.filter(box => box.dataset.offered).every(box => box.checked);
+            body.only_accounts = everyOffered ? null : ticked;
+        }
+        const button = form.querySelector('button[type=submit]');
+        button.disabled = true;
+        try {
+            await API.post('/simplefin/limits', body);
+            closeModal();
+            toast('Saved what a sync brings in');
+            BankingPage._feedsChanged();
+        } catch (err) {
+            button.disabled = false;
+            toast(err.message, 'error');
+        }
     },
 
     async connectSimpleFIN(e) {

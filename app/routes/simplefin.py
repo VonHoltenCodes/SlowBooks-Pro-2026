@@ -17,7 +17,10 @@
 # Refreshing the account list, moving a mapping to another SimpleFIN account
 # and updating the token (#905) are the same connection work: an
 # administrator's. Each writes settings rows, which the audit hooks log as
-# they log claim and disconnect.
+# they log claim and disconnect. What a sync brings in for the company (the
+# accounts it syncs and its first day), and the live list of the accounts
+# the connection offers that the choice is made from, are the same: an
+# administrator's.
 # ============================================================================
 
 import json
@@ -35,8 +38,17 @@ from app.models.banking import BankAccount
 from app.routes._roles import require_admin
 from app.services import simplefin_service
 from app.services.bank_posting import feed_for_ledger_account
-from app.services.settings_service import get_setting_raw, set_setting
-from app.services.simplefin_service import SimpleFINError
+from app.services.settings_service import (
+    SettingValueError,
+    clean_setting_value,
+    get_setting_raw,
+    set_setting,
+)
+from app.services.simplefin_service import (
+    NOT_BEFORE_KEY,
+    ONLY_ACCOUNTS_KEY,
+    SimpleFINError,
+)
 
 router = APIRouter(prefix="/api/simplefin", tags=["simplefin"])
 
@@ -69,6 +81,15 @@ class MoveRequest(StrictModel):
     # the mapped SimpleFIN account, and the one its mapping moves to
     from_id: str = Field(min_length=1, max_length=200)
     to_id: str = Field(min_length=1, max_length=200)
+
+
+class LimitsRequest(StrictModel):
+    # What a sync brings in for this company. only_accounts: the SimpleFIN
+    # account ids it syncs, or null for every account the connection offers.
+    # not_before: YYYY-MM-DD, the earliest day a sync brings in, or "" for
+    # none. A field left out keeps what is saved.
+    only_accounts: Optional[list[str]] = Field(default=None, max_length=500)
+    not_before: Optional[str] = Field(default=None, max_length=20)
 
 
 def _account_map(db: Session) -> dict[str, int]:
@@ -110,6 +131,41 @@ def _save_feed_dates(db: Session, dates: dict[str, str], keep) -> dict[str, str]
     return kept
 
 
+def _limits(db: Session) -> tuple[Optional[list[str]], Optional[date]]:
+    """The company's account list (None = every account) and first day
+    (None = none). A stored value that cannot be read refuses: 400."""
+    try:
+        return (
+            simplefin_service.parse_only_accounts(
+                get_setting_raw(db, ONLY_ACCOUNTS_KEY)
+            ),
+            simplefin_service.parse_not_before(get_setting_raw(db, NOT_BEFORE_KEY)),
+        )
+    except SimpleFINError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+def _limits_for_reading(db: Session) -> dict:
+    """The same, as the page reads it: each one that cannot be read is shown
+    as not set, with the sentence that says so under limits_error."""
+    body: dict = {"only_accounts": None, "not_before": ""}
+    problems = []
+    try:
+        body["only_accounts"] = simplefin_service.parse_only_accounts(
+            get_setting_raw(db, ONLY_ACCOUNTS_KEY)
+        )
+    except SimpleFINError as exc:
+        problems.append(str(exc))
+    try:
+        floor = simplefin_service.parse_not_before(get_setting_raw(db, NOT_BEFORE_KEY))
+        body["not_before"] = floor.isoformat() if floor else ""
+    except SimpleFINError as exc:
+        problems.append(str(exc))
+    if problems:
+        body["limits_error"] = ". ".join(problems)
+    return body
+
+
 def _present_cache(cache: list) -> list[dict]:
     """The accounts the bridge reported last, as account_summaries gave them."""
     return [
@@ -119,9 +175,15 @@ def _present_cache(cache: list) -> list[dict]:
 
 def _status_body(db: Session) -> dict:
     account_map = _account_map(db)
+    limits = _limits_for_reading(db)
     accounts = simplefin_service.merge_accounts_cache(
         _cache(db), _present_cache(_cache(db)), account_map.keys()
     )
+    if limits["only_accounts"] is not None:
+        # an account the company does not sync is not listed, whatever an
+        # earlier answer left in the cache
+        synced = set(limits["only_accounts"]) | set(account_map)
+        accounts = [a for a in accounts if a["id"] in synced]
     for a in accounts:
         # what the account table says of each row (#905)
         a["state"] = (
@@ -134,6 +196,7 @@ def _status_body(db: Session) -> dict:
         "account_map": account_map,
         "reversed": _reversed(db),
         "accounts": accounts,
+        **limits,
     }
 
 
@@ -189,6 +252,9 @@ def claim(payload: ClaimRequest, request: Request, db: Session = Depends(get_db)
     set_setting(db, "simplefin_reversed", "[]")
     set_setting(db, "simplefin_last_sync", "")
     set_setting(db, "simplefin_feed_last_sync", "{}")
+    # a new connection's account ids are its own: the list chosen for the
+    # last one goes with it (the first day is the books', and stays)
+    set_setting(db, ONLY_ACCOUNTS_KEY, "")
     db.commit()
     return {"connected": True, "accounts": accounts}
 
@@ -204,9 +270,12 @@ def update_token(
     shown as gone, to be moved to its new account or unmapped."""
     require_admin(request)  # replaces the stored credential; outbound POST
     _connected(db)
+    only, _floor = _limits(db)
     try:
         access_url = simplefin_service.claim_access_url(payload.setup_token)
-        data = simplefin_service.fetch_accounts(access_url, balances_only=True)
+        data = simplefin_service.fetch_accounts(
+            access_url, balances_only=True, accounts=only
+        )
     except SimpleFINError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     account_map = _account_map(db)
@@ -254,8 +323,11 @@ def refresh(request: Request, db: Session = Depends(get_db)):
     it no longer reports is kept and shown as gone. Needs no mapping."""
     require_admin(request)  # the account list is the connection's wiring
     access_url = _connected(db)
+    only, _floor = _limits(db)
     try:
-        data = simplefin_service.fetch_accounts(access_url, balances_only=True)
+        data = simplefin_service.fetch_accounts(
+            access_url, balances_only=True, accounts=only
+        )
     except SimpleFINError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     old_cache = _cache(db)
@@ -276,6 +348,122 @@ def refresh(request: Request, db: Session = Depends(get_db)):
     body["gone"] = [a["id"] for a in body["accounts"] if a["gone"]]
     body["warnings"] = [str(e) for e in data.get("errors", []) or []]
     return body
+
+
+@router.get("/offered-accounts")
+def offered_accounts(request: Request, db: Session = Depends(get_db)):
+    """Every account the connection offers now, read live from the bridge
+    (balances only) for choosing which ones the company syncs: each one's id,
+    name and institution, and whether it syncs. Nothing is saved, so an
+    account the company leaves out never reaches the account list or the
+    audit log. An account on the company's list that the bridge no longer
+    reports is listed with offered false."""
+    require_admin(request)  # the choice it is for is the connection's wiring
+    access_url = _connected(db)
+    try:
+        data = simplefin_service.fetch_accounts(access_url, balances_only=True)
+    except SimpleFINError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    limits = _limits_for_reading(db)
+    only = limits["only_accounts"]
+    accounts = [
+        {
+            "id": a["id"],
+            "name": a["name"],
+            "org": a["org"],
+            "offered": True,
+            "syncs": only is None or a["id"] in only,
+        }
+        for a in simplefin_service.account_summaries(data)
+        if a["id"]
+    ]
+    offered = {a["id"] for a in accounts}
+    names = {
+        str(a.get("id")): str(a.get("name") or a.get("id"))
+        for a in _cache(db)
+        if isinstance(a, dict)
+    }
+    for sf_id in only or []:
+        if sf_id not in offered:
+            accounts.append(
+                {
+                    "id": sf_id,
+                    "name": names.get(sf_id, sf_id),
+                    "org": "",
+                    "offered": False,
+                    "syncs": True,
+                }
+            )
+    return {"accounts": accounts, **limits}
+
+
+@router.post("/limits")
+def save_limits(
+    payload: LimitsRequest, request: Request, db: Session = Depends(get_db)
+):
+    """Save what a sync brings in for this company: the accounts it syncs
+    (null = every account the connection offers) and the first day ("" =
+    none). An account that imports into a SlowBooks account cannot be left
+    out: it is set to not imported first. Leaving an account out takes its
+    name and balance off the account list now."""
+    require_admin(request)  # the feed's wiring is a connection setting
+    _connected(db)
+    sent = payload.model_fields_set
+    cleaned: dict[str, str] = {}
+    try:
+        if "only_accounts" in sent:
+            cleaned[ONLY_ACCOUNTS_KEY] = clean_setting_value(
+                ONLY_ACCOUNTS_KEY,
+                payload.only_accounts if payload.only_accounts is not None else "",
+            )
+        if "not_before" in sent:
+            cleaned[NOT_BEFORE_KEY] = clean_setting_value(
+                NOT_BEFORE_KEY, payload.not_before or ""
+            )
+    except SettingValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    account_map = _account_map(db)
+    if cleaned.get(ONLY_ACCOUNTS_KEY):
+        chosen = set(json.loads(cleaned[ONLY_ACCOUNTS_KEY]))
+        names = {
+            str(a.get("id")): str(a.get("name") or a.get("id"))
+            for a in _cache(db)
+            if isinstance(a, dict)
+        }
+        left_out = [names.get(i, i) for i in account_map if i not in chosen]
+        if len(left_out) == 1:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"{left_out[0]} imports into a SlowBooks account. Keep it "
+                    "ticked, or set it to not imported first"
+                ),
+            )
+        if left_out:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"{', '.join(left_out)} import into SlowBooks accounts. "
+                    "Keep them ticked, or set them to not imported first"
+                ),
+            )
+    for key, value in cleaned.items():
+        set_setting(db, key, value)
+    if cleaned.get(ONLY_ACCOUNTS_KEY):
+        chosen = set(json.loads(cleaned[ONLY_ACCOUNTS_KEY]))
+        set_setting(
+            db,
+            "simplefin_accounts_cache",
+            json.dumps(
+                [
+                    a
+                    for a in _cache(db)
+                    if isinstance(a, dict) and str(a.get("id")) in chosen
+                ]
+            ),
+        )
+    db.commit()
+    return _status_body(db)
 
 
 @router.post("/move")
@@ -390,6 +578,7 @@ def sync(payload: Optional[SyncRequest] = None, db: Session = Depends(get_db)):
             detail="Map at least one SimpleFIN account to a bank account first",
         )
 
+    only, floor = _limits(db)
     history = payload.history_months if payload else None
     today = date.today()
     dates = _feed_dates(db, account_map)
@@ -414,10 +603,12 @@ def sync(payload: Optional[SyncRequest] = None, db: Session = Depends(get_db)):
         if history:
             # through today: the protocol's end-date is exclusive
             data = simplefin_service.fetch_history(
-                access_url, start, today + timedelta(days=1)
+                access_url, start, today + timedelta(days=1), only, floor
             )
         else:
-            data = simplefin_service.fetch_accounts(access_url, start_date=start)
+            data = simplefin_service.fetch_accounts(
+                access_url, start_date=start, accounts=only, floor=floor
+            )
     except SimpleFINError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
@@ -458,5 +649,8 @@ def disconnect(request: Request, db: Session = Depends(get_db)):
     set_setting(db, "simplefin_accounts_cache", "[]")
     set_setting(db, "simplefin_last_sync", "")
     set_setting(db, "simplefin_feed_last_sync", "{}")
+    # the account list names this connection's ids; the first day is the
+    # books' and is kept for the next connection
+    set_setting(db, ONLY_ACCOUNTS_KEY, "")
     db.commit()
     return {"connected": False}

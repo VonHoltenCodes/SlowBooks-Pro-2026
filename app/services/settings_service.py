@@ -887,6 +887,52 @@ def check_field_layout(text) -> dict:
     return json.loads(cleaned) if cleaned else {}
 
 
+def _clean_simplefin_limit(key: str, value, text: str) -> str:
+    """What a company's bank feed brings in (simplefin_service): the account
+    list as a JSON list of ids, "" for every account, and the first day as
+    YYYY-MM-DD, "" for none. Saved through PUT /api/settings as well as the
+    Bank Feeds section's own route, so both store only what a sync can read."""
+    import json
+
+    from app.services.simplefin_service import SimpleFINError, clean_account_ids
+
+    if key == "simplefin_not_before":
+        if text == "":
+            return ""
+        try:
+            return date.fromisoformat(text).isoformat()
+        except ValueError:
+            raise SettingValueError(
+                "Do not import lines dated before must be a date "
+                "(YYYY-MM-DD), or empty to import every line the bank sends."
+            ) from None
+    if isinstance(value, list):
+        ids = value
+    elif text == "":
+        return ""
+    else:
+        try:
+            ids = json.loads(text)
+        except ValueError:
+            ids = None
+    wanted = (
+        "The accounts a bank feed syncs are a list of SimpleFIN account ids "
+        '(["ACT-1", "ACT-2"]), or empty for every account.'
+    )
+    if not isinstance(ids, list):
+        raise SettingValueError(wanted)
+    try:
+        ids = clean_account_ids(ids)
+    except SimpleFINError as exc:
+        raise SettingValueError(f"{exc}. {wanted}") from None
+    if not ids:
+        raise SettingValueError(
+            "Choose at least one account for the bank feed to sync, or empty "
+            "for every account."
+        )
+    return json.dumps(ids)
+
+
 def clean_setting_value(key: str, value) -> str:
     """The string to store for ``key``, or SettingValueError saying what to
     type instead. Settings without a rule are stored as given."""
@@ -1013,6 +1059,8 @@ def clean_setting_value(key: str, value) -> str:
                 f"{label} can have up to two decimal places (0.01in steps)."
             )
         return "0" if number == 0 else format(number.normalize(), "f")
+    if key in ("simplefin_only_accounts", "simplefin_not_before"):
+        return _clean_simplefin_limit(key, value, text)
     if key in _DATE_SETTINGS:
         if text == "":
             return ""
