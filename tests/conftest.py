@@ -813,3 +813,92 @@ def books_fixture(client, seed_accounts, db_session):
     ensure_seeded(db_session)
     db_session.commit()
     return seed_books(client, seed_accounts)
+
+
+# ---- TEMPORARY CI diagnostic: the Windows shard 2 worker death ----
+# Not for merging. Each xdist worker writes when every phase of every test
+# starts and ends, and asks faulthandler to dump every thread's stack 100 s
+# into a test (before pytest-timeout's 120 s ends the worker), into a folder
+# the controller made; when a worker goes down, or the run ends, the
+# controller prints the end of that worker's phase log and any dump.
+import faulthandler as _diag_faulthandler  # noqa: E402
+
+_DIAG_DIR = Path(
+    os.environ.setdefault("SB_HANG_DIAG_DIR", tempfile.mkdtemp(prefix="sb-hang-diag-"))
+)
+_DIAG_WORKER = os.environ.get("PYTEST_XDIST_WORKER", "")
+_diag_files: dict = {}
+
+
+def _diag_log(line):
+    if not _DIAG_WORKER:
+        return
+    f = _diag_files.get("log")
+    if f is None:
+        f = _diag_files["log"] = open(
+            _DIAG_DIR / f"{_DIAG_WORKER}.phases.txt", "a", encoding="utf-8"
+        )
+    f.write(f"{_time.strftime('%H:%M:%S')} {_time.perf_counter():.3f} {line}\n")
+    f.flush()
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    if _DIAG_WORKER:
+        dump = _diag_files.get("dump")
+        if dump is None:
+            dump = _diag_files["dump"] = open(
+                _DIAG_DIR / f"{_DIAG_WORKER}.stacks.txt", "a", encoding="utf-8"
+            )
+        dump.write(f"=== {item.nodeid} (last={nextitem is None})\n")
+        dump.flush()
+        _diag_faulthandler.dump_traceback_later(100, repeat=False, file=dump)
+    _diag_log(f"protocol start {item.nodeid} last={nextitem is None}")
+    yield
+    if _DIAG_WORKER:
+        _diag_faulthandler.cancel_dump_traceback_later()
+    _diag_log(f"protocol end {item.nodeid}")
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_setup(item):
+    _diag_log(f"setup start {item.nodeid}")
+    yield
+    _diag_log("setup end")
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_teardown(item, nextitem):
+    _diag_log(f"teardown start {item.nodeid} last={nextitem is None}")
+    yield
+    _diag_log("teardown end")
+
+
+def _diag_print(worker, why):
+    out = [f"\n##### hang diagnostic: {worker} ({why}) #####"]
+    log = _DIAG_DIR / f"{worker}.phases.txt"
+    if log.exists():
+        out += log.read_text(encoding="utf-8", errors="replace").splitlines()[-60:]
+    stacks = _DIAG_DIR / f"{worker}.stacks.txt"
+    if stacks.exists():
+        text = stacks.read_text(encoding="utf-8", errors="replace")
+        if "Thread 0x" in text or "Current thread" in text:
+            out.append("--- stacks ---")
+            out += text.splitlines()[-400:]
+    sys.__stdout__.write("\n".join(out) + "\n")
+    sys.__stdout__.flush()
+
+
+def pytest_testnodedown(node, error):
+    worker = getattr(getattr(node, "gateway", None), "id", "")
+    if error and worker:
+        _diag_print(worker, f"down: {error}")
+
+
+def pytest_sessionfinish(session):
+    if _DIAG_WORKER:
+        return
+    for stacks in sorted(_DIAG_DIR.glob("*.stacks.txt")):
+        text = stacks.read_text(encoding="utf-8", errors="replace")
+        if "Thread 0x" in text or "Current thread" in text:
+            _diag_print(stacks.name.split(".")[0], "a test ran past 100 s")
