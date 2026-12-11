@@ -717,7 +717,10 @@ jobs:
           # test_browser_features_1320.py, one module without playwright.
           # 500 with install as an app: test_install_as_app_browser.py, one
           # module without playwright.
-          MAX_SKIPS: "500"
+          # 501 with the tax rate made NOT NULL (#1366): the PostgreSQL walk in
+          # test_tax_rate_not_null_1366.py, which runs only where
+          # SLOWBOOKS_TEST_POSTGRES_URL names a server (the suite's convention).
+          MAX_SKIPS: "501"
         run: |
           total=0
           for f in shards/*/skips.txt; do
