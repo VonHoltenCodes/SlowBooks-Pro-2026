@@ -2083,6 +2083,97 @@ class KeptSessions(remote_sessions.Sessions):
         return closed or bool(found)
 
 
+# Switch company and the assistant's calls in flight (#1401). On the
+# desktop, Switch company stops this server (on Windows at once) and starts
+# another for the next company. A call cut off before its answer got back
+# was sent again by the relay down the next server's line and run a second
+# time there. So the launcher asks first (POST /api/auth/window-closing,
+# with its window secret): from then on a call that comes down the line is
+# neither started nor answered (the relay, with no answer, sends it again
+# down the next server's line, where it runs once), and the launcher's
+# request waits until the calls already running have sent their answers,
+# HOLD_MAX seconds at most. With none left running the line is closed
+# then, so the relay hears it end. A call still running at HOLD_MAX is cut
+# off as before, and the launcher says so in the window. The counts are
+# this process's: the next company's server starts with nothing held.
+HOLD_MAX = 30.0
+
+_hold = threading.Condition()
+_held = {"on": False, "running": 0, "held": 0}
+
+
+def calls_in_flight() -> int:
+    """The assistant's calls this server is running now."""
+    with _hold:
+        return _held["running"]
+
+
+def calls_held() -> int:
+    """The calls that came after the hold and were not started."""
+    with _hold:
+        return _held["held"]
+
+
+def hold_for_switch(wait: float = 0.0) -> int:
+    """Hold the assistant's new calls from now on, wait up to ``wait``
+    seconds (at most HOLD_MAX) for those running to answer, and close the
+    line when none is left. The number still running."""
+    try:
+        wait = float(wait)
+    except (TypeError, ValueError):
+        wait = 0.0
+    wait = min(max(wait, 0.0), HOLD_MAX)
+    deadline = time.monotonic() + wait
+    with _hold:
+        if not _held["on"]:
+            logger.info("the company is closing: the assistant's new calls are held")
+        _held["on"] = True
+        while _held["running"]:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            _hold.wait(left)
+        running = _held["running"]
+    if running:
+        logger.warning(
+            "the company is closing with %d assistant call(s) still running", running
+        )
+    else:
+        stop()
+    return running
+
+
+def _release_held() -> None:
+    """A server starting: no call is held."""
+    with _hold:
+        _held["on"] = False
+        _held["held"] = 0
+
+
+class HeldLine(line_client.Line):
+    """The line, counting the assistant's calls it runs and holding new
+    ones once the company is closing (hold_for_switch)."""
+
+    def _serve_mcp(self, sock, req, frame) -> None:
+        with _hold:
+            held = _held["on"]
+            if held:
+                _held["held"] += 1
+            else:
+                _held["running"] += 1
+        if held:
+            # not started and not answered: the relay sends it again down
+            # the next company's line
+            logger.info("an assistant call was held: the company is closing")
+            return
+        try:
+            super()._serve_mcp(sock, req, frame)
+        finally:
+            with _hold:
+                _held["running"] -= 1
+                _hold.notify_all()
+
+
 def _make_line(record: dict):
     from app import __version__ as app_version
 
@@ -2092,7 +2183,7 @@ def _make_line(record: dict):
     sessions = KeptSessions(sessions_path(), _line_key(record))
     mcp = Mcp(build_registry(LinkBooks(record)), INSTRUCTIONS, sessions=sessions)
     sessions.bind(mcp.session)
-    return line_client.Line(
+    return HeldLine(
         made.line_url,
         record["device"],
         record["credential"],
@@ -2282,6 +2373,7 @@ def start_in_background() -> None:
     Returns at once; nothing here can fail the start."""
 
     def begin():
+        _release_held()
         new_start()
         try:
             if _load_pending():
