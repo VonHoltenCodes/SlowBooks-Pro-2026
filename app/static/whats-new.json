@@ -2,14 +2,19 @@
   "2.33.0": {
     "title": "Contacts on customers and vendors, billing schedules, bill job costs, a Bank Accounts overview, and lists and forms that work from the keyboard",
     "items": [
-      "Release candidate 1 of 2.33.0, for trying the next version: work on a copy of your company file or on the sample company, since a file it has opened may not open in 2.32 again.",
+      "Release candidate 2 of 2.33.0, for trying the next version: work on a copy of your company file or on the sample company, since a file it has opened may not open in 2.32 again.",
       "Contacts on customers and vendors: the Contacts section of a customer's or vendor's page holds any number of people or desks, one of them primary. A customer's contact says what it receives (invoices and estimates, statements, reminders and collection letters) and gets a copy when one is emailed; the search boxes find a customer or vendor by its contacts.",
       "A billing schedule on a job: the job's Billing schedule tab holds the customer's PO and the milestones it is invoiced in, each a percent or a fixed amount. Mark complete when a milestone's event happens, then Invoice makes an invoice for that milestone alone; the new Ready to Invoice dashboard card lists every milestone waiting.",
       "On a nonprofit, a grant's Billing schedule holds the grant agreement, with its award number, date and amount, and the milestone's invoice prints the award number as Award #. The grant's Overview shows Award remaining in place of Margin, and Bill grant costs makes an invoice, not a pledge.",
       "Bill job costs: a bill or expense line marked Billable on a job goes on the customer's invoice through Add job costs on the invoice form, in full or in part, with a markup. The new Unbilled Job Costs report lists what is waiting, and Job Profitability has an Unbilled column.",
+      "A job's Budget tab lists only the cost codes the job has a budget on, with Add a code to budget another; a budget on a cost code made inactive stays on the tab, marked (inactive code), and Save Budget keeps it.",
       "Bank Accounts lists every bank and credit card account with its balance, when it was last reconciled and how many lines wait to review; bank feed setup moved to Settings → Connections → Bank Feeds.",
+      "Bank rules can look at the amount: Amount from, Amount to and Direction on the Bank Rule form, so one merchant's monthly plan and its one-off purchases can go to different accounts.",
+      "SimpleFIN: What syncs… in Settings → Connections → Bank Feeds chooses which of the connection's accounts a company brings in, and Do not import lines dated before sets the first day a sync imports.",
       "A shorter sidebar: six sections where there were eight. Employees and Payroll are under Payroll & HR, Items & Services, Fixed Assets and Opening Balances under Accounting, and Migrate Data, Interoperability and CSV Import/Export under System; Recurring Invoices opens from Memorized Transactions. Every page keeps its address.",
       "Settings → Company → Features turns off an area the company does not use: Estimates, Purchase Orders, Payroll & HR, Budgets, Fixed Assets, Reseller Permits or Foreign currencies. It leaves the sidebar, its pages, the Fast Rack, the forms and the Report Center; nothing is deleted, nothing posted changes, and turning it back on brings it all back. Everything starts on.",
+      "Weekly Revenue on the dashboard: this month's income by Sunday-to-Saturday week, beside Monthly Revenue, adding up to its Monthly Revenue bar.",
+      "Install as an app: reached at an https:// address or at localhost, a browser offers to install SlowBooks Pro in its own window with the turtle as its icon. It does not work offline.",
       "Federal withholding for 2027 pay dates follows Publication 15-T (2027). A 2027 pay run is figured in a state that has its 2027 tables in SlowBooks Pro and still refused, naming the state, in one that does not yet.",
       "A double-click opens a row on every list with a View or Edit button, and a list's rows work from the keyboard: Tab to the rows, the arrows, Home and End to move, Enter to open.",
       "Save buttons read Save and what they save (Save Customer, Save Invoice, Save Transfer), with Save & New on the forms entered in runs. Ctrl+Enter (⌘Return on a Mac) saves any form, and plain Enter no longer saves a record: it moves on to the Save button, or starts a new line in a closing notes box. On Record Payment and Enter Credit Card Charge, Ctrl+Enter now presses Save, not Save & New.",
@@ -19,6 +24,7 @@
       "Pre-printed deposit slips can print an office copy of every figure on the same sheet, at an offset you set, and the slip's layout can be saved to a file and loaded back, under Settings → Check Printing → Deposit slips.",
       "Profit & Loss by week: the Columns choice has Week (Sunday–Saturday) beside Month and Quarter, a column per week named by its own dates, with the Total column, drill-down, saved reports, the PDF and the CSV.",
       "Connect to AI assistant works with Muse, Meta's assistant, alongside Claude and Grok.",
+      "On the desktop, Switch company waits up to 30 seconds for an AI assistant's request in progress to finish before it closes the company, and the company list says so while it waits.",
       "A report window scrolls to its last row: on a short screen, a wheel or a swipe over the grid of Profit & Loss by month or by quarter, P&L by Class or P&L by Job scrolls the window on to Net Income."
     ]
   },

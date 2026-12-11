@@ -55,36 +55,45 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
-**v2.33.0 release candidate 1 — contacts on customers and vendors, billing
+**v2.33.0 release candidate 2 — contacts on customers and vendors, billing
 schedules, bill job costs, a Bank Accounts overview, and lists and forms that
 work from the keyboard.** A pre-release for trying the next version,
-published from the `release-candidate` branch as `v2.33.0-rc.1`; SlowBooks
+published from the `release-candidate` branch as `v2.33.0-rc.2`; SlowBooks
 Pro's update check does not offer it, and a company file it has opened may
 not open in 2.32 again, so try it on a copy or on the sample company. It
-carries everything in 2.32.1. A customer or vendor holds any number of
-contacts, and a customer's contacts are copied on the invoices, statements
-or reminders they receive (#1231). A job's Billing schedule tab invoices a
-customer's purchase order in milestones, one invoice a milestone, with a
-Ready to Invoice dashboard card (#1090); on a nonprofit the tab holds the
-grant agreement, with its award number, date and amount, and the milestone's
-invoice prints the award number as Award #. Billable bill and expense lines go
-on the customer's invoice in full or in part, with a markup, and the
-Unbilled Job Costs report lists what is waiting (#1206). Bank Accounts lists
-every account with its balance, last reconciliation and lines to review,
-and bank feed setup is in Settings → Connections → Bank Feeds (#1322). The
-sidebar has six sections where it had eight (#1319); a double-click or
-Enter opens a row, and a list's rows can be selected from the keyboard
-(#1317); and every form's main button reads Save and what it saves, with
-Save & New on the forms entered in runs, Ctrl+Enter (⌘Return on a Mac)
-saving any form and plain Enter no longer saving a record (#1316). Settings →
-Closing Date can warn instead of refusing a change in a closed period, and
-only a signed-in person can confirm it (#1277). A printed invoice shows its
-discount on a row of its own (#1009). An invoice paid by check or some other
-way can be kept off online payment with **No online payment (no pay link)**
-(#1295). Pre-printed deposit slips can print an office copy, and the slip's
-layout saves to a file and loads back (#1010). Connect to AI assistant works
-with Muse, Meta's assistant, alongside Claude and Grok, and a report window
-scrolls to its last row on a short screen.
+carries everything in 2.32.1 through 2.32.4. A customer or vendor holds any
+number of contacts, and a customer's contacts are copied on the invoices,
+statements or reminders they receive (#1231). A job's Billing schedule tab
+invoices a customer's purchase order in milestones, one invoice a milestone,
+with a Ready to Invoice dashboard card (#1090); on a nonprofit the tab holds
+the grant agreement, with its award number, date and amount, and the
+milestone's invoice prints the award number as Award #. Billable bill and
+expense lines go on the customer's invoice in full or in part, with a
+markup, and the Unbilled Job Costs report lists what is waiting (#1206).
+Bank Accounts lists every account with its balance, last reconciliation and
+lines to review, and bank feed setup is in Settings → Connections → Bank
+Feeds (#1322), where **What syncs…** chooses which SimpleFIN accounts a
+company brings in and the first day a sync imports. Bank rules can match on
+an amount as well as a payee. The sidebar has six sections where it had
+eight (#1319); a double-click or Enter opens a row, and a list's rows can be
+selected from the keyboard (#1317); and every form's main button reads Save
+and what it saves, with Save & New on the forms entered in runs, Ctrl+Enter
+(⌘Return on a Mac) saving any form and plain Enter no longer saving a record
+(#1316). Settings → Company → Features turns off the areas a company does not
+use (#1320). The dashboard has a Weekly Revenue card, and SlowBooks Pro
+reached in a browser over HTTPS installs as an app. A job's Budget tab
+lists the cost codes the job uses, with Add a code (#1413). Federal
+withholding for 2027 pay dates follows Publication 15-T (2027), in the
+states that have their 2027 tables. Settings → Closing Date can warn instead
+of refusing a change in a closed period, and only a signed-in person can
+confirm it (#1277). A printed invoice shows its discount on a row of its own
+(#1009). An invoice paid by check or some other way can be kept off online
+payment with **No online payment (no pay link)** (#1295). Pre-printed
+deposit slips can print an office copy, and the slip's layout saves to a
+file and loads back (#1010). Profit & Loss has a column per week (#1341),
+companies are listed by name (#1384), Connect to AI assistant works with
+Muse, Meta's assistant, alongside Claude and Grok, and on the desktop Switch
+company waits for an AI assistant's request in progress to finish (#1401).
 
 Patch releases and everything before 2.33 are in [CHANGELOG.md](CHANGELOG.md).
 
