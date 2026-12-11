@@ -402,7 +402,7 @@ def update_po(po_id: int, data: POUpdate, db: Session = Depends(get_db)):
                         line_order=i,
                     )
                 )
-        tax_rate = data.tax_rate if data.tax_rate is not None else po.tax_rate
+        tax_rate = update_data.get("tax_rate", po.tax_rate)
         subtotal, tax_amount, total = compute_line_totals(data.lines, tax_rate)
         refuse_total_past_column(subtotal, tax_amount, total)
         po.subtotal = subtotal
@@ -413,11 +413,14 @@ def update_po(po_id: int, data: POUpdate, db: Session = Depends(get_db)):
         db.flush()
         db.expire(po, ["lines"])
         receipt_status(po)
-    elif data.tax_rate is not None:
+    elif "tax_rate" in update_data:
         # A new rate without the lines re-totals the stored lines. It changed
         # the rate and kept the old tax and total, and the bill the order
-        # became carried that tax.
-        subtotal, tax_amount, total = compute_line_totals(po.lines, data.tax_rate)
+        # became carried that tax. A null sent is 0 (empty_tax_rate_is_zero)
+        # and re-totals as an explicit 0 does.
+        subtotal, tax_amount, total = compute_line_totals(
+            po.lines, update_data["tax_rate"]
+        )
         refuse_total_past_column(subtotal, tax_amount, total)
         po.subtotal = subtotal
         po.tax_amount = tax_amount

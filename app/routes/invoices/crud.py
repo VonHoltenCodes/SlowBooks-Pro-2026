@@ -639,7 +639,9 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             elif exempt_after and not invoice.tax_exempt:
                 # switched on without resending the lines (#864)
                 resolve_line_taxable(db, effective_lines, None, True)
-        tax_rate = data.tax_rate if data.tax_rate is not None else invoice.tax_rate
+        # the rate the edit leaves: a null sent is 0 (empty_tax_rate_is_zero),
+        # worked out as an explicit 0 is, not at the rate stored before
+        tax_rate = update_data.get("tax_rate", invoice.tax_rate)
         subtotal, tax_amount, total = _compute_totals(effective_lines, tax_rate)
         kept = kept_tax(invoice, tax_rate, effective_lines)
         if kept is not None:

@@ -187,7 +187,7 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
 
     if data.lines is not None:
         resolve_line_taxable(db, data.lines, rec.customer)
-        tax_rate = data.tax_rate if data.tax_rate is not None else rec.tax_rate
+        tax_rate = changes.get("tax_rate", rec.tax_rate)
         refuse_zero_total(
             compute_line_totals(data.lines, tax_rate)[2], _schedule_noun(db)
         )
