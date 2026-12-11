@@ -167,7 +167,11 @@ _event.listen(Session, "do_orm_execute", _lock_rows_on_sqlite)
 
 _served_company: ContextVar[str | None] = ContextVar("served_company", default=None)
 _company_engines: dict = {}
-_company_engines_lock = threading.Lock()
+# Reentrant: company_engine opens a company under it, and the open reads the
+# company list, which gives up the engines of companies taken off it
+# (drop_company_engines, under the same lock) on the same thread. A plain
+# Lock waited on itself there for ever.
+_company_engines_lock = threading.RLock()
 
 
 def served_company() -> str | None:
