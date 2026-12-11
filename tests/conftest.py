@@ -898,6 +898,14 @@ def pytest_testnodedown(node, error):
 def pytest_sessionfinish(session):
     if _DIAG_WORKER:
         return
+    for log in sorted(_DIAG_DIR.glob("*.phases.txt")):
+        tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-12:]
+        sys.__stdout__.write(
+            f"\n##### last phases of {log.name.split('.')[0]} #####\n"
+            + "\n".join(tail)
+            + "\n"
+        )
+    sys.__stdout__.flush()
     for stacks in sorted(_DIAG_DIR.glob("*.stacks.txt")):
         text = stacks.read_text(encoding="utf-8", errors="replace")
         if "Thread 0x" in text or "Current thread" in text:
