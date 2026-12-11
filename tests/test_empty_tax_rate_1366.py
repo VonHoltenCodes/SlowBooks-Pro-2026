@@ -1,20 +1,27 @@
 """An empty tax rate reads as no tax (#1366).
 
-Every kind of document keeps its rate in a nullable Numeric(7, 6) column
-with a default of 0. The app's own forms, importers and API always write a
-number, but a row written straight into the database could leave it NULL,
-and the response schemas needed a number: one such bill made the whole
-Bills list a 500. An empty rate now reads as 0 everywhere the app reads
-one, so one such row cannot break a list, a document window, a print, a
-report, an export, an edit or a posting. The document's subtotal, tax,
-total and balance columns are nullable the same way, and an empty one
+Every kind of document keeps its rate in a Numeric(7, 6) column with a
+default of 0. The column was nullable, and the app's own forms, importers
+and API always write a number, but a row written straight into the database
+could leave it NULL, and the response schemas needed a number: one such bill
+made the whole Bills list a 500. An empty rate now reads as 0 everywhere the
+app reads one, so one such row cannot break a list, a document window, a
+print, a report, an export, an edit or a posting. The document's subtotal,
+tax, total and balance columns are nullable the same way, and an empty one
 reads as 0 on the list and in the document window.
+
+2.33.0 makes the column NOT NULL (7e2a47052486, tested in
+test_tax_rate_not_null_1366.py). The reading side stays: these tests put the
+column back the way a database whose migrations have not run has it, then
+leave the rate empty.
 """
 
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import text
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import Numeric, text
 
 from app.models.contacts import Vendor
 from app.services import pdf_service
@@ -34,9 +41,27 @@ def _money(value):
     return Decimal(str(value))
 
 
+def _nullable_as_before_the_migration(db_session, table):
+    """The table's tax_rate as a database whose migrations have not run
+    has it: nullable, no server default. Rolled back with the test."""
+    conn = db_session.connection()
+    info = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+    if not next(c for c in info if c[1] == "tax_rate")[3]:
+        return
+    ops = Operations(MigrationContext.configure(conn))
+    with ops.batch_alter_table(table) as batch:
+        batch.alter_column(
+            "tax_rate",
+            existing_type=Numeric(7, 6),
+            nullable=True,
+            server_default=None,
+        )
+
+
 def _empty_rate(db_session, table, doc_id):
     """Clear the document's rate the way a hand-written SQL insert leaves
     it: NULL, below the ORM."""
+    _nullable_as_before_the_migration(db_session, table)
     db_session.execute(
         text(f"UPDATE {table} SET tax_rate = NULL WHERE id = :id"), {"id": doc_id}
     )

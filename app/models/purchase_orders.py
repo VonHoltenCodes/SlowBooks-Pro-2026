@@ -58,7 +58,9 @@ class PurchaseOrder(Base):
     scope_notes = Column(Text, nullable=True)
 
     subtotal = Column(Numeric(15, 2), default=0)
-    tax_rate = Column(DocumentTaxRate, default=0)  # a fraction: 8.875% is 0.08875
+    tax_rate = Column(
+        DocumentTaxRate, nullable=False, default=0, server_default="0"
+    )  # a fraction: 8.875% is 0.08875
     tax_amount = Column(Numeric(15, 2), default=0)
     total = Column(Numeric(15, 2), default=0)
 

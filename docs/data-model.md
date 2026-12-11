@@ -82,6 +82,14 @@ and job-cost tables are described in their own sections below the table.
 | `restriction_releases` | Releases from restriction between net-asset classes |
 | `jobs`, `job_budgets`, `job_costs`, `job_cost_lines`, `job_cost_to_complete`, `job_deposits`, `cost_codes`, `cost_types`, `equipment`, `trade_packages`, `trade_package_sections`, `sov_lines`, `change_orders`, `change_order_lines`, `pay_applications`, `pay_application_lines`, `lien_waivers` | Jobs, job costing and construction mode: described section by section below |
 
+**Document tax rates (#1366).** `invoices`, `estimates`, `credit_memos`,
+`recurring_invoices`, `bills`, `purchase_orders` and `vendor_credits` each
+keep `tax_rate`, a fraction (0.08875 = 8.875%), Numeric(7,6) (migration
+`d3d40d716684`), NOT NULL with a server default of 0 (migration
+`7e2a47052486`, which set every empty rate to 0). The model's column type
+(`DocumentTaxRate`, `app/models/column_types.py`) reads and writes an empty
+rate as 0.
+
 ## payment_terms (#664)
 
 The terms list. `name` (String(50), unique; what a document's own `terms`

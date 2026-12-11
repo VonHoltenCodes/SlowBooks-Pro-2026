@@ -14,7 +14,11 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
-from app.routes._helpers import clamp_pagination, reject_null_updates
+from app.routes._helpers import (
+    clamp_pagination,
+    empty_tax_rate_is_zero,
+    reject_null_updates,
+)
 from app.models.purchase_orders import PurchaseOrder, PurchaseOrderLine, POStatus
 from app.models.contacts import Vendor
 from app.schemas.purchase_orders import (
@@ -229,7 +233,8 @@ def update_po(po_id: int, data: POUpdate, db: Session = Depends(get_db)):
 
     was_closed = po.status == POStatus.CLOSED
     update_data = reject_null_updates(
-        PurchaseOrder, data.model_dump(exclude_unset=True, exclude={"lines"})
+        PurchaseOrder,
+        empty_tax_rate_is_zero(data.model_dump(exclude_unset=True, exclude={"lines"})),
     )
     # A new invoice to fill (#986) must be one a link can be made to; the
     # one it already fills, or none, is always allowed.

@@ -665,11 +665,12 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
 
     # The edit form sends a cleared number as null; the generate step below
     # fills it in, so it is the one NOT NULL column null may reach.
-    update_data = reject_null_updates(
-        Bill,
-        data.model_dump(exclude_unset=True, exclude={"lines"}),
-        allow_null=("bill_number",),
-    )
+    sent_fields = data.model_dump(exclude_unset=True, exclude={"lines"})
+    # A null rate keeps the bill's rate, as it always has (the re-post
+    # below took the stored one); the column is NOT NULL now (#1366).
+    if "tax_rate" in sent_fields and sent_fields["tax_rate"] is None:
+        del sent_fields["tax_rate"]
+    update_data = reject_null_updates(Bill, sent_fields, allow_null=("bill_number",))
     # a discount taken under its terms and date keeps them (#664)
     from app.services.early_pay_discounts import refuse_moving_its_terms
 
