@@ -785,7 +785,7 @@ def update_estimate(
             )
             db.add(line)
 
-        tax_rate = data.tax_rate if data.tax_rate is not None else estimate.tax_rate
+        tax_rate = changes.get("tax_rate", estimate.tax_rate)
         subtotal, tax_amount, total = estimate_document_totals(
             data.lines,
             tax_rate,
