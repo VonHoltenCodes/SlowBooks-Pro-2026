@@ -726,6 +726,34 @@ def reset_at_computer(
     }
 
 
+class WindowClosingPayload(StrictModel):
+    # how long to wait for the AI assistant's calls running now; the
+    # connection caps it (switchboard_link.HOLD_MAX)
+    wait: float = Field(0.0, ge=0, le=3600)
+
+
+@router.post("/window-closing")
+@limiter.limit("60/minute")
+def window_closing(request: Request, payload: WindowClosingPayload):
+    """Switch company is about to stop this server (#1401): from the
+    desktop app's own window alone (the launcher sends this with its window
+    secret). The AI assistant's new calls are held from now on, and the
+    answer waits up to ``wait`` seconds for the calls already running to
+    answer. ``in_flight`` is how many are still running."""
+    from app.services import desktop_window, switchboard_link
+
+    if (
+        request.headers.get("authorization")
+        or not _desktop_window(request)
+        or not desktop_window.secret_matches(request.headers)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the SlowBooks Pro window can close its company.",
+        )
+    return {"in_flight": switchboard_link.hold_for_switch(payload.wait)}
+
+
 class NewPasswordPayload(StrictModel):
     new_password: str = Field(..., min_length=1, max_length=512)
     # the password in use; not asked of a sign-in that must replace its
