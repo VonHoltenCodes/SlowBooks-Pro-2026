@@ -316,25 +316,41 @@ _WELL_KNOWN_ACCOUNTS = {
 }
 
 
+def _by_bare_name(db: Session, same_name):
+    """The account a name with no parent path means. The list import keeps
+    a sub-account under its own short name, so a top-level "Insurance" and an
+    "AP:Insurance" sub-account are both named "Insurance"; a line naming the
+    top-level one took whichever the database returned first, and could post
+    an expense to the payables sub-account in silence. A bare name is the
+    top-level account; with none, the only account of that name; with
+    several sub-accounts and no top-level one, nothing (refused, not
+    guessed)."""
+    matches = db.query(Account).filter(same_name).order_by(Account.id).all()
+    top_level = [acct for acct in matches if acct.parent_id is None]
+    if top_level:
+        return top_level[0]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
 def _find_account(db: Session, name: str) -> Account:
     """Find an account by name with fallback strategies.
 
     1. Exact name match
     2. Case-insensitive name match
     3. Well-known account name → account number mapping
+    4. "Parent:Child" path
     """
     if not name:
         return None
 
-    # 1. Exact match
-    acct = db.query(Account).filter(Account.name == name).first()
-    if acct:
-        return acct
-
-    # 2. Case-insensitive match
-    acct = db.query(Account).filter(Account.name.ilike(name)).first()
-    if acct:
-        return acct
+    # 1. Exact match, then 2. case-insensitive (an equality, not ILIKE: a
+    # "_" or "%" in the name is a character, not a wildcard)
+    for same_name in (Account.name == name, func.lower(Account.name) == name.lower()):
+        acct = _by_bare_name(db, same_name)
+        if acct:
+            return acct
 
     # 3. Well-known name → account number fallback
     acct_num = _WELL_KNOWN_ACCOUNTS.get(name.lower().strip())
