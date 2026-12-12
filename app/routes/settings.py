@@ -634,6 +634,45 @@ def _guard_deposit_accounts(db: Session, cleaned: dict) -> None:
             )
 
 
+def _guard_pay_from_account(db: Session, cleaned: dict) -> None:
+    """Pay Bills' default pay-from account (#1423) is "" or an account Pay
+    Bills itself offers: one in the chart with a bank kind (a bank or a
+    credit card account) and active. Anything else is refused with a 422
+    before any setting is written. Stored as the account id."""
+    from app.models.accounts import Account
+
+    if "default_pay_from_account_id" not in cleaned:
+        return
+    text = str(cleaned["default_pay_from_account_id"] or "").strip()
+    if not text:
+        cleaned["default_pay_from_account_id"] = ""
+        return
+    label = "Default pay-from account"
+    acct = db.get(Account, int(text)) if text.isdigit() else None
+    if acct is None:
+        raise HTTPException(
+            status_code=422,
+            detail=said(
+                label + ": no account {} in the chart. Nothing was saved.", text
+            ),
+        )
+    if not acct.bank_kind:
+        raise HTTPException(
+            status_code=422,
+            detail=said(
+                label + " must be a bank or credit card account; {} is not "
+                "one. Nothing was saved.",
+                acct.name,
+            ),
+        )
+    if acct.is_active is False:
+        raise HTTPException(
+            status_code=422,
+            detail=said(label + ": {} is inactive. Nothing was saved.", acct.name),
+        )
+    cleaned["default_pay_from_account_id"] = str(acct.id)
+
+
 def _clearing_off_warnings(db: Session, cleaned: dict) -> list[str]:
     """Turning a provider's clearing off while its clearing account still
     holds money is allowed, with a warning (#584): payouts stay available
@@ -770,6 +809,7 @@ def update_settings(
     _guard_clearing_accounts(db, cleaned)
     _guard_payroll_accounts(db, cleaned)
     _guard_deposit_accounts(db, cleaned)
+    _guard_pay_from_account(db, cleaned)
     _guard_customer_deposit_accounts(db, cleaned)
     _guard_job_cost_items(db, cleaned)
     feature_notes = _guard_features(db, cleaned)
