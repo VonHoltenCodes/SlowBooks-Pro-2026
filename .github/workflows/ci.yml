@@ -725,7 +725,11 @@ jobs:
           # renders the PDF, WeasyPrint again; the file's other tests run here.
           # 503 with insert a line above and the long description (#1411):
           # test_browser_line_insert_1411.py, one module without playwright.
-          MAX_SKIPS: "503"
+          # 504 with the Books Check note for accounts split in two (#1432):
+          # test_books_check_split_note_1432.py::
+          # test_the_books_check_pdf_writes_nothing_on_a_split_company renders
+          # the PDF, WeasyPrint again; the file's other tests run here.
+          MAX_SKIPS: "504"
         run: |
           total=0
           for f in shards/*/skips.txt; do
