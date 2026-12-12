@@ -2941,8 +2941,11 @@ def _pdf_response(sections, db, filename: str, landscape: bool = False, pack=Non
     from app.services.pdf_service import generate_report_pdf
     from app.services.settings_service import get_all_settings
 
+    # the pack's own front matter and legend (#1446) only when it has some:
+    # every other report renders as it always did
+    extra = {"pack": pack} if pack else {}
     pdf_bytes = generate_report_pdf(
-        sections, get_all_settings(db), landscape=landscape, pack=pack
+        sections, get_all_settings(db), landscape=landscape, **extra
     )
     return Response(
         content=pdf_bytes,
