@@ -290,6 +290,20 @@ split line on the stub. The register marks the rows that print
 (`printable`): money out of a bank account, not a card, not void. A bill
 payment's check prints from its bill.
 
+### Where bill payments come from
+
+Settings → Connections → Bill Payments holds the **default pay-from
+account** (#1423): the account Pay Bills opens on in Pay From Account, on
+the Bills page and from a vendor's page. It can still be changed for a run.
+Only an account Pay Bills itself offers can be the default: an active bank
+or credit card account from the chart. Left blank, Pay Bills opens on
+Select... as it always did (a payment with no account chosen pays from
+Checking), and so it does when the default has since been made inactive or
+deleted; Settings then names it *(unavailable)* until another is picked.
+The default only chooses where the form starts: a bill payment sent to the
+API without an account still pays from Checking, and one already saved keeps
+its account.
+
 ### A bill payment's check memo
 
 The memo line of a bill payment's check is the payment's memo (`notes`).

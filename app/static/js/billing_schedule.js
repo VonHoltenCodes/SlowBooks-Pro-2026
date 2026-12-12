@@ -192,7 +192,7 @@ const BillingSchedulePage = {
         return `<tr class="bs-line" data-id="${r.id || ''}" data-locked="${r.invoice_id ? '1' : ''}" data-cents="${r.invoice_id ? Math.round(Number(r.amount) * 100) : ''}">
             <td><input class="bs-desc" ${d} required maxlength="200" aria-label="Milestone description" value="${escapeHtml(r.description || '')}" placeholder="${Terms.isNonprofit() ? 'Year 1 payment' : '25% upon order'}"></td>
             <td class="amount"><input class="bs-pct" ${d} type="number" step="0.0001" min="0" max="100" aria-label="${Terms.text('Percent of the PO value')}" value="${n(r.percent)}" oninput="BillingSchedulePage.recalc(this)" style="width:80px"></td>
-            <td class="amount"><input class="bs-amt" ${d} type="number" step="0.01" min="0" aria-label="Amount" value="${r.percent === null || r.percent === undefined ? n(r.amount) : ''}" oninput="BillingSchedulePage.recalc(this)" style="width:110px"></td>
+            <td class="amount"><input class="bs-amt money" ${d} type="number" step="any" aria-label="Amount" value="${r.percent === null || r.percent === undefined ? n(r.amount) : ''}" oninput="BillingSchedulePage.recalc(this)" style="width:110px"></td>
             <td class="amount bs-line-amt"></td>
             <td style="text-align:center"><input class="bs-tax" ${d} type="checkbox" aria-label="Taxable: its invoice adds sales tax on top of the amount" ${r.is_taxable ? 'checked' : ''}></td>
             <td><input class="bs-event" ${d} maxlength="200" aria-label="Event the milestone waits on" value="${escapeHtml(r.event || '')}" placeholder="${Terms.isNonprofit() ? 'Interim report accepted' : 'Drawing approval'}"></td>
@@ -208,7 +208,7 @@ const BillingSchedulePage = {
             <div class="form-grid">
                 <div class="form-group"><label for="bs-po">${BillingSchedulePage.poWord()} number</label><input id="bs-po" maxlength="100" value="${escapeHtml(s.po_number || '')}"></div>
                 <div class="form-group"><label for="bs-po-date">${T('PO date')}</label><input id="bs-po-date" type="date" value="${s.po_date || ''}"></div>
-                <div class="form-group"><label for="bs-total">${T('PO value')}</label><input id="bs-total" type="number" step="0.01" min="0.01" required value="${s.total_amount ?? ''}" oninput="BillingSchedulePage.recalc()"></div>
+                <div class="form-group"><label for="bs-total">${T('PO value')}</label><input id="bs-total" class="money" type="number" step="any" required value="${s.total_amount ?? ''}" oninput="BillingSchedulePage.recalc()"></div>
                 <div class="form-group full-width"><label for="bs-notes">Notes</label><textarea id="bs-notes" rows="2">${escapeHtml(s.notes || '')}</textarea></div>
             </div>
             <div class="table-container"><table class="data-table" id="bs-lines" style="font-size:12px">
