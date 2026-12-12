@@ -33,6 +33,9 @@ READY_2027 = {
     "NV",
     "OK",
     "SC",
+    "SD",
+    "TX",
+    "WY",
 }
 
 
@@ -75,6 +78,7 @@ def test_2026_figures_are_unchanged():
     assert STATES["CO"].suta_wage_base == D(30600)
     assert STATES["CO"].employee_items[0].rate == D("0.0044")
     assert get_lni_rate("4904", 2026)["total"] == D("0.2223")
+    assert STATES["WY"].suta_wage_base == D(33800)
 
 
 # --- California, EDD Method B 2027 ----------------------------------------
@@ -162,13 +166,16 @@ def test_unemployment_wage_bases_2027():
         "SC": 14000,
         "KY": 12000,
         "CO": 32100,
+        "TX": 9000,
+        "SD": 15000,
+        "WY": 34900,
     }
     for code, base in bases.items():
         assert get_engine(code, 2027).suta_wage_base == D(base), code
 
 
 def test_no_wage_tax_states_withhold_nothing_in_2027():
-    for code in ("FL", "NH", "NV"):
+    for code in ("FL", "NH", "NV", "TX", "SD", "WY"):
         r = _run(code, "50000")
         assert r.income_tax == 0 and r.employee_other == 0, code
 

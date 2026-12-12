@@ -66,6 +66,38 @@ _add(
     )
 )
 
+_add(
+    StateSpec(
+        "TX",
+        "Texas",
+        "none",
+        D(9000),
+        year="2027",
+        source="Tex. Labor Code Sec. 201.082(1) (statutes.capitol.texas.gov, Labor Code ch. 201): 'wages' does not include 'that part of the remuneration paid by an employer to an individual for employment during a calendar year that exceeds remuneration to the individual ... by the employer, of $9,000'; fixed by statute, not indexed. Texas Workforce Commission, Your Tax Rates (https://www.twc.texas.gov/programs/unemployment-tax/your-tax-rates): 'You pay unemployment tax on the first $9,000 that each employee earns during the calendar year.'",
+    )
+)
+_add(
+    StateSpec(
+        "SD",
+        "South Dakota",
+        "none",
+        D(15000),
+        year="2027",
+        source="SDCL 61-1-46 (sdlegislature.gov/Statutes/61-1-46): the term wages 'does not include remuneration of more than ... (10) Fifteen thousand dollars, on and after January 1, 2015'; fixed by statute, not indexed. SD Department of Labor & Regulation (dlr.sd.gov/ra/businesses): 'The wage base for calendar year 2026 remains at $15,000.'",
+        notes="SD's employer administrative fee on taxable wages is not modelled.",
+    )
+)
+_add(
+    StateSpec(
+        "WY",
+        "Wyoming",
+        "none",
+        D(34900),
+        year="2027",
+        source="Wyoming Department of Workforce Services, Unemployment Taxable Wage Base (https://dws.wyo.gov/dws-division/unemployment-insurance/wyui/unemployment-taxable-wage-base/): 'Year Rate 2027 $34,900 2026 $33,800'.",
+    )
+)
+
 # --- Flat-rate states ----------------------------------------------------------
 _add(
     StateSpec(
