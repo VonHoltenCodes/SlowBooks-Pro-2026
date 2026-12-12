@@ -64,6 +64,9 @@ def test_an_earlier_year_still_uses_the_nearest_tables_and_a_later_one_does_not(
     assert state_has_tables("OH", 2025)
     assert state_has_tables("OH", 2026)
     assert not state_has_tables("OH", 2027)
+    # New York keeps 2026's and 2027's (#1392): 2025 uses 2026's
+    assert state_has_tables("NY", 2027) and not state_has_tables("NY", 2028)
+    assert state_tax.state_tables_year("NY", 2025) == 2026
     # Oregon keeps 2025's and 2026's, not 2027's yet
     assert state_has_tables("OR", 2025) and not state_has_tables("OR", 2027)
     # Washington keeps 2025's through 2027's, not 2028's

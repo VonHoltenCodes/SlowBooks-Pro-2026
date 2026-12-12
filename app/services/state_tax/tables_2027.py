@@ -8,9 +8,12 @@
 # figure from the state's own 2027 publication, statute or agency page, read
 # 2026-12-08 and cited with the words that state it.
 #
-# California and Washington have dedicated engines; their 2027 figures are
-# CA_YEARS[2027] (ca.py) and WA_YEARS[2027] (wa.py) with WA_LNI_RATES_2027
-# (app/seed/wa_lni_rates.py).
+# California, Washington and New York have dedicated engines; their 2027
+# figures are CA_YEARS[2027] (ca.py), WA_YEARS[2027] (wa.py) with
+# WA_LNI_RATES_2027 (app/seed/wa_lni_rates.py) and NY_YEARS[2027] (ny.py).
+#
+# Second batch (#1392), read 2026-12-12: Texas, South Dakota, Wyoming,
+# Pennsylvania and New York.
 #
 # VERIFIED_2027 holds 2027 figures already published for states whose 2027
 # tables are not complete yet (most often the unemployment wage base, which
@@ -351,23 +354,6 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             D(177100),
             "https://www.nj.gov/labor/ea/employer-services/rate-info/",
             "2027 Taxable Wage Base (TDI, FLI - workers only): $177,100",
-        ),
-    },
-    "NY": {
-        "suta_wage_base": (
-            D(18600),
-            "https://dol.ny.gov/bizserve/ui/prg/rate/wbarchive",
-            "2027 - $18,600",
-        ),
-        "pfl_rate": (
-            D("0.00452"),
-            "https://paidfamilyleave.ny.gov/2027",
-            "For 2027, employees will contribute 0.452% of their gross wages per pay period, with a maximum annual contribution of $451.81",
-        ),
-        "pfl_annual_max": (
-            D("451.81"),
-            "https://paidfamilyleave.ny.gov/2027",
-            "For 2027, employees will contribute 0.452% of their gross wages per pay period, with a maximum annual contribution of $451.81",
         ),
     },
     "NC": {
