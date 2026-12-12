@@ -216,6 +216,45 @@ def _unreadable_words(n: int, day_first: str | None, look: bool) -> str:
     return words
 
 
+def _one_column_depths(rows: list[list[str]], header_at: int, cols: dict):
+    """Each heading row's depth in a report that has one label column, or
+    None. QuickBooks can export Transaction Detail by Account with every
+    heading in the column before Type, sub-accounts included, so the column
+    says nothing about nesting: read that way, "FUTA Payable" under
+    "Payroll Liabilities" came through as a bare "FUTA Payable" and posted
+    to whatever top-level account had the name. QuickBooks closes each
+    section with "Total <name>", sub-accounts before their parent, so a
+    heading opens a section inside the ones still open and its Total row
+    closes it. Only a file whose headings and Total rows pair up exactly,
+    each Total closing the innermost open section and none left open, is
+    read this way; anything else (cut short, edited) is None and read by
+    column as before."""
+    first = cols["Type"]
+    if first != 1:
+        return None
+    depths: dict[int, int] = {}
+    open_sections: list[str] = []
+    nested = False
+    for n, row in enumerate(rows[header_at + 1 :], start=header_at + 2):
+        if len(row) > first and row[first].strip():
+            continue  # a transaction row
+        text = row[0].strip() if row else ""
+        if not text or text.upper() == "TOTAL":
+            continue
+        if text.startswith("Total "):
+            if not open_sections or open_sections[-1] != text[6:]:
+                return None
+            open_sections.pop()
+            depths[n] = len(open_sections)
+            continue
+        nested = nested or bool(open_sections)
+        depths[n] = len(open_sections)
+        open_sections.append(text)
+    if open_sections or not nested:
+        return None
+    return depths
+
+
 def parse_ledger(rows: list[list[str]], header_at: int, cols: dict):
     """(lines, errors, notes, cut): each transaction row as {path, type,
     date, num, name, memo, class, debit, credit, row}, its account the path of the
@@ -253,6 +292,8 @@ def parse_ledger(rows: list[list[str]], header_at: int, cols: dict):
     # each open section: (depth, name, [debit, credit] of the lines under it
     # so far, its sub-accounts' included)
     stack: list[tuple[int, str, list[Decimal]]] = []
+    # one label column: the depth each heading's Total row gives it
+    paired_depths = _one_column_depths(rows, header_at, cols)
 
     def cell(row, name):
         i = cols.get(name)
@@ -272,6 +313,8 @@ def parse_ledger(rows: list[list[str]], header_at: int, cols: dict):
             if label is None:
                 continue
             depth, text = label
+            if paired_depths is not None:
+                depth = paired_depths.get(n, depth)
             if text.upper() == "TOTAL":
                 # the report's grand total, read against every line below
                 grand_seen = True
