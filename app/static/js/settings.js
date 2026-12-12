@@ -203,6 +203,36 @@ const SettingsPage = {
         return h;
     },
 
+    // Pay Bills' Pay From Account (#1423): a labelled picker of the
+    // accounts Pay Bills itself offers (the chart's active bank and credit
+    // card accounts), blank for none (Select..., as before). A saved id that
+    // is no longer one of them stays selected and named, as the default
+    // deposit account's does, so Save says what is wrong instead of
+    // dropping it. String concatenation, like _depositAccountsHtml.
+    _payFromAccountsHtml(s, accounts) {
+        const all = Array.isArray(accounts) ? accounts : [];
+        const offered = all.filter(a => a.bank_kind && a.is_active !== false);
+        const sel = String(s.default_pay_from_account_id || '');
+        let h = '<div class="form-grid">';
+        h += '<div class="form-group full-width"><label for="settings-default-pay-from-account">Default pay-from account</label>';
+        h += '<select name="default_pay_from_account_id" id="settings-default-pay-from-account" data-no-search aria-describedby="settings-default-pay-from-account-help">';
+        h += '<option value=""' + (sel ? '' : ' selected') + '>None: choose the account each time</option>';
+        let matched = false;
+        for (const a of offered) {
+            const isSel = String(a.id) === sel;
+            if (isSel) matched = true;
+            h += '<option value="' + Number(a.id) + '"' + (isSel ? ' selected' : '') + '>' + escapeHtml(accountWords(a)) + '</option>';
+        }
+        if (sel && !matched) {
+            const gone = all.find(a => String(a.id) === sel);
+            h += '<option value="' + escapeHtml(sel) + '" selected>(unavailable) ' + escapeHtml(gone ? accountWords(gone) : '#' + sel) + '</option>';
+        }
+        // its description is in the Bill Payments note (#977)
+        h += '</select></div>';
+        h += '</div>';
+        return h;
+    },
+
     // Customer deposits and retainers (#1237): a labelled box per active
     // liability account canHoldCustomerDeposits takes (no bank or credit
     // card account, no control account, no construction account the app
@@ -929,6 +959,14 @@ const SettingsPage = {
                     ])}</div>
                     ${SettingsPage._depositAccountsHtml(s, accounts)}
                     ${SettingsPage._customerDepositAccountsHtml(s, accounts)}
+                </div>
+
+                <div class="settings-section" data-group="connections" id="settings-bill-payments" role="group" aria-labelledby="settings-h-bill-payments">
+                    <div class="settings-h-row"><h3 id="settings-h-bill-payments">Bill Payments</h3>${hintList('Bill Payments', [
+                        { id: 'settings-bill-payments-help', text: 'Where Pay Bills takes the money from. A bill payment already saved keeps its own account.' },
+                        { name: 'Default pay-from account', id: 'settings-default-pay-from-account-help', text: 'Pay Bills opens with this account in Pay From Account, and it can still be changed for a run. Only the accounts Pay Bills offers can be chosen: active bank and credit card accounts. With none, or with an account made inactive or deleted since, Pay From Account starts on Select...' },
+                    ])}</div>
+                    ${SettingsPage._payFromAccountsHtml(s, accounts)}
                 </div>
 
                 <div class="settings-section" data-group="connections" role="group" aria-labelledby="settings-h-online-payments">
