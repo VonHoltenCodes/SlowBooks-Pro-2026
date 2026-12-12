@@ -520,7 +520,10 @@ def test_a_foreign_account_on_2010_is_never_taken_over(
     client, job, seed_accounts, db_session
 ):
     acct = db_session.query(Account).filter(Account.account_number == "2010").one()
+    # an older chart's own account on 2010 (the seed had none before 2.32),
+    # never the software's (#1369)
     acct.name = "Line of Credit"
+    acct.is_system = False
     db_session.commit()
     a = _ids(seed_accounts)
     r = client.post("/api/job-costs", json=_cost_body(job, a["5300"], accrue=True))

@@ -50,27 +50,73 @@ AUDIT_SOURCE = "accrual_reversal"
 
 def account_id(db: Session) -> Optional[int]:
     """2010 Accrued Job Costs' id, or None when the chart has none (it is
-    made on the first accrual, `ensure_account`)."""
-    acct_id = control_accounts.find(db, control_accounts.ACCRUED_JOB_COSTS)
-    if acct_id is None:
+    made on the first accrual, `ensure_account`).
+
+    Found by number, type and the software's own mark, never by its name
+    alone (#1369): the account the seed or the first accrual made stays the
+    accrual account under any name the person gives it, on any company type.
+    A 2010 restored by hand or by a chart import before that mark was set on
+    a restore is still the accrual account once it carries an accrual, so a
+    company whose open accruals stopped after a rename in an older version
+    comes right without its account being renamed back."""
+    from app.models.accounts import Account
+
+    acct = (
+        db.query(Account)
+        .filter(Account.account_number == control_accounts.ACCRUED_JOB_COSTS)
+        .first()
+    )
+    if acct is None:
         return None
+    if control_accounts.is_control_account(acct, control_accounts.also_name_ok(db)):
+        return acct.id
+    if control_accounts.is_control(
+        acct.account_number, acct.account_type, is_system=True
+    ) and _carries_accruals(db, acct.id):
+        return acct.id
+    return None
+
+
+def _carries_accruals(db: Session, acct_id: int) -> bool:
+    """True when an accrual (an entry given a Reverses on date, or one
+    already reversed) credits this account: only the accrual account is ever
+    credited by one, so the account is that, whatever it is called now."""
+    from app.models.job_costing import JobCostLine
+
+    return (
+        db.query(JobCost.id)
+        .join(JobCostLine, JobCostLine.job_cost_id == JobCost.id)
+        .filter(
+            JobCostLine.credit_account_id == acct_id,
+            (JobCost.reverses_on.isnot(None))
+            | (JobCost.reversal_transaction_id.isnot(None)),
+        )
+        .first()
+        is not None
+    )
+
+
+def _mark_as_the_softwares(db: Session, acct_id: int) -> None:
+    """The accrual account found by the accruals it carries (a 2010 restored
+    without the software's mark, then renamed) gets the mark at the start-up
+    pass, so the Chart of Accounts protects it as the control account it
+    is. Only the mark: the person's name for it stays."""
     from app.models.accounts import Account
 
     acct = db.get(Account, acct_id)
-    if acct is None or not control_accounts.is_control(
-        acct.account_number,
-        acct.account_type,
-        acct.name,
-        control_accounts.also_name_ok(db),
-    ):
-        return None
-    return acct_id
+    if acct is not None and not acct.is_system:
+        acct.is_system = True
+        db.commit()
+        logger.info("account %s marked as the accrual account (2010)", acct_id)
 
 
 def ensure_account(db: Session) -> int:
     """2010 Accrued Job Costs' id, created in a chart that lacks it: a
     nonprofit's is made as Accrued Grant Costs, the name its job cost form
     offers. A 2010 already in the chart keeps its name (the user's data)."""
+    found = account_id(db)
+    if found is not None:
+        return found
     number = control_accounts.ACCRUED_JOB_COSTS
     name = (
         control_accounts.ON_DEMAND_ALSO[number]
@@ -266,6 +312,7 @@ def reverse_due_accruals(db: Session, today: Optional[date] = None) -> dict:
     acct_id = account_id(db)
     if acct_id is None:
         return out
+    _mark_as_the_softwares(db, acct_id)
     for jc in due_accruals(db, today):
         number = jc.number
         try:
