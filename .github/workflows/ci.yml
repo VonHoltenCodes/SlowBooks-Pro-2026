@@ -729,7 +729,11 @@ jobs:
           # test_books_check_split_note_1432.py::
           # test_the_books_check_pdf_writes_nothing_on_a_split_company renders
           # the PDF, WeasyPrint again; the file's other tests run here.
-          MAX_SKIPS: "504"
+          # 505 with the Financial Statements Pack's accountant's choices
+          # (#1446): test_statements_pack_accountant.py::
+          # test_the_whole_pack_renders_as_a_pdf renders the PDF, WeasyPrint
+          # again; the file's other tests run here.
+          MAX_SKIPS: "505"
         run: |
           total=0
           for f in shards/*/skips.txt; do
