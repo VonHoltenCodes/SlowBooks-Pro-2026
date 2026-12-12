@@ -1619,6 +1619,122 @@ def _retainage_rows(db: Session, as_of: date, t) -> list[Check]:
     return out
 
 
+# ── The accounts the app posts to on its own (#1432) ─────────────────────
+
+_TYPE_WORDS = {
+    AccountType.ASSET: "an asset account",
+    AccountType.LIABILITY: "a liability account",
+    AccountType.EQUITY: "an equity account",
+    AccountType.INCOME: "an income account",
+    AccountType.COGS: "a cost of goods sold account",
+    AccountType.EXPENSE: "an expense account",
+}
+_DEBIT_NORMAL = (AccountType.ASSET, AccountType.EXPENSE, AccountType.COGS)
+
+
+def _split_balances(db: Session, splits, as_of: date) -> dict[int, Decimal]:
+    """{older account id: its balance to `as_of`, in its natural direction}
+    on the basis its role is posted on (the unapplied accounts hold cash
+    lines only): one grouped query for every split."""
+    from app.models.transactions import (
+        BASIS_ACCRUAL,
+        BASIS_CASH,
+        LEDGER_BASIS_OPTION,
+        READ_ALL,
+    )
+    from app.services import system_accounts
+
+    ids = {s.older.id for s in splits}
+    if not ids:
+        return {}
+    rows = (
+        db.query(
+            TransactionLine.account_id,
+            TransactionLine.basis,
+            func.coalesce(func.sum(TransactionLine.debit), 0),
+            func.coalesce(func.sum(TransactionLine.credit), 0),
+        )
+        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+        .filter(TransactionLine.account_id.in_(ids), Transaction.date <= as_of)
+        .group_by(TransactionLine.account_id, TransactionLine.basis)
+        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
+        .all()
+    )
+    out: dict[int, Decimal] = {}
+    for s in splits:
+        cash = system_accounts.EVIDENCE[s.role].cash_unlinked
+        left_out = BASIS_ACCRUAL if cash else BASIS_CASH
+        net = sum(
+            (
+                _d(dr) - _d(cr)
+                for acct_id, basis, dr, cr in rows
+                if acct_id == s.older.id and basis != left_out
+            ),
+            ZERO,
+        )
+        out[s.older.id] = _q(net if s.older.account_type in _DEBIT_NORMAL else -net)
+    return out
+
+
+def check_system_accounts(db: Session, as_of: date, t) -> Optional[Check]:
+    """A note, only when there is something to say (#1432): an account the
+    app posts to on its own that an older version split in two (renamed,
+    then a second one made under the old name and posted to since), or one
+    of a type its postings cannot have. Nothing is merged, moved or
+    re-posted, and nothing is blocked; the row says what is there and what
+    the person can do. No row when the chart has neither."""
+    from app.services import system_accounts
+
+    splits, wrong = system_accounts.findings(db, as_of)
+    if not splits and not wrong:
+        return None
+    specs = system_accounts.roles()
+    balances = _split_balances(db, splits, as_of)
+    parts = []
+    for s in splits:
+        words = system_accounts.EVIDENCE[s.role].words
+        older, current = _account_words(db, s.older.id), _account_words(
+            db, s.current.id
+        )
+        parts.append(
+            f"{older} and {current} both hold {words}: {older} held them "
+            "until it was renamed in an earlier version, which then made "
+            f"{current} under the old name and has posted there since. "
+            f"{older} holds {_money(balances[s.older.id])} of them as of "
+            f"{as_of.isoformat()}. The financial statements show both, but "
+            f"what the app reads for {words} is {current} alone."
+        )
+    if splits:
+        parts.append(
+            "Nothing has been moved or merged. To bring them together, enter "
+            "a journal entry (Journal Entries) that moves the older "
+            "account's balance to the one the app posts to; there is no step "
+            "that merges two accounts, and Reclassify Transactions leaves "
+            "the app's own postings where they are."
+        )
+    for w in wrong:
+        words = system_accounts.EVIDENCE[w.role].words
+        parts.append(
+            f"{_account_words(db, w.account.id)} is "
+            f"{_TYPE_WORDS[w.account.account_type]}, but the app posts {words} "
+            f"to it, which belong in "
+            f"{_TYPE_WORDS[specs[w.role].account_type]}. Change its Type in "
+            "the Chart of Accounts (open the account and edit it)."
+        )
+    total = sum((abs(b) for b in balances.values()), ZERO)
+    return Check(
+        "system_accounts",
+        "Accounts the app posts to on its own",
+        "",
+        "",
+        None,
+        None,
+        _q(total),
+        False,
+        _words(t, " ".join(parts)),
+    )
+
+
 # ── Journal integrity ────────────────────────────────────────────────────
 
 
@@ -2137,6 +2253,9 @@ def _books_check_rows(db: Session, as_of: date, today: date, t) -> dict:
         check_voided_live(db, as_of, t),
         check_missing_entries(db, as_of, t),
     ]
+    note = check_system_accounts(db, as_of, t)
+    if note is not None:
+        rows.append(note)
     for r in rows:
         r.name = _words(t, r.name)
         r.subledger_label = _words(t, r.subledger_label)
