@@ -78,7 +78,10 @@ cloud server behind HTTPS ([cloud-hosting.md](cloud-hosting.md)).
 If they would rather not sign in, send:
 
 - Reports → **Financial Statements Pack**: the Profit & Loss, Balance Sheet
-  and Trial Balance in one PDF;
+  and Trial Balance in one PDF (its **Pack choices** add the Statement of Cash
+  Flows, a cover page, basis wording, a page legend and an accountant's
+  compilation report, saved for the company, for an accountant who prepares
+  or compiles statements for you);
 - Reports → **General Ledger** → Save CSV: every line, by account;
 - Reports → **A/R Aging** and **A/P Aging** → Save CSV: who owes, and who
   is owed, by age, as of the date you pick (an invoice or bill paid since still
