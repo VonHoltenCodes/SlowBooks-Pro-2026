@@ -255,6 +255,18 @@ def test_a_long_description_reads_whole_while_its_box_has_the_keyboard(
                 page.close()
 
 
+# How many rows the first line's move controls take
+ROWS = """() => { const c = document.querySelector('#bill-lines tr .line-order-controls');
+    const mid = (e) => { const b = e.getBoundingClientRect(); return Math.round((b.top + b.bottom) / 2); };
+    return new Set([...c.children].map(mid)).size; }"""
+
+# A face wider than any the runners have
+WIDE_FONT = (
+    "body, body * { font-family: 'DejaVu Sans Mono', 'Liberation Mono', monospace"
+    " !important; letter-spacing: 0.4px !important; }"
+)
+
+
 def test_the_construction_bill_keeps_its_line_controls_in_the_window(
     browser, company, books, classed, client
 ):
@@ -280,13 +292,21 @@ def test_the_construction_bill_keeps_its_line_controls_in_the_window(
                     "Insert line below",
                     "Remove line",
                 ], names
+                rows = page.evaluate(ROWS)
+                # six controls fold three a row: two rows at most, never three
+                assert rows == 1 if width == 1440 else rows in (1, 2), (width, rows)
+                # whatever the font: a wide monospace face, spaced out, on
+                # every word of the page changes neither the fold nor the fit
+                page.add_style_tag(content=WIDE_FONT)
+                page.wait_for_function(
+                    "() => new Promise(r => requestAnimationFrame(() => r(true)))"
+                )
+                wide = page.evaluate(MEASURE)
+                assert not wide["scrollable"], (width, "wide font", wide)
+                wide_rows = page.evaluate(ROWS)
+                assert wide_rows == rows, (width, "wide font", rows, wide_rows)
+                page.evaluate("() => document.head.lastElementChild.remove()")
                 if width == 1440:
-                    rows = page.evaluate(
-                        """() => { const c = document.querySelector('#bill-lines tr .line-order-controls');
-                                   const mid = (e) => { const b = e.getBoundingClientRect(); return Math.round((b.top + b.bottom) / 2); };
-                                   return new Set([...c.children].map(mid)).size; }"""
-                    )
-                    assert rows == 1, (width, rows)
                     slack = page.evaluate(SLACK)
                     assert slack["need"] <= 130, slack
                     assert slack["content"] - slack["need"] >= 16, slack

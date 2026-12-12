@@ -1728,9 +1728,13 @@ a:hover { text-decoration: underline; }
    gave it the purchase order and vendor credit), and the bill's column is
    wider for it (.bill-lines-table .col-order below). 1348, not 1324:
    #1411's Insert line above is a sixth, and the bill's column is 24px
-   wider again for it. */
+   wider again for it. calc(100% - 8px), not 12px: with six controls the
+   folded move column holds three a row (70px, .line-order-controls), 8px
+   more than the five took at the 1264px window, and the construction
+   bill's other columns are at their least there; this 4px and the wide
+   dialog's 4px sides (below, 8px before #1411) give it back. */
 .modal.modal--wide {
-    width: calc(100% - 12px);
+    width: calc(100% - 8px);
     max-width: 1348px;
 }
 /* The register entry's split lines (NEW-204, 2.31.6 gate): six columns
@@ -1754,10 +1758,11 @@ a:hover { text-decoration: underline; }
    controls there (2.31.11 gate, L-1); the twenty to 1300 were the four
    controls' slack, #1189's Remove line is a fifth and #1411's Insert line
    above a sixth, so 24px more for each carry them at the cap too, with the
-   controls' own widths fixed. */
+   controls' own widths fixed. The sides are 4px since #1411 (8px before),
+   still the room of a focus ring (2px offset, 2px line). */
 .modal.modal--wide #modal-body {
-    padding-left: 8px;
-    padding-right: 8px;
+    padding-left: 4px;
+    padding-right: 4px;
 }
 
 /* A line-item table with more columns than the dialog is wide scrolls
@@ -2306,10 +2311,12 @@ a:hover { text-decoration: underline; }
 /* The insert buttons' glyph is a plus and an arrow: kept to the 22px
    button, 1px apart. */
 .line-order-cell .line-order-insert { font-size: 10px; letter-spacing: -1px; }
-/* The move controls sit in a row where the table has the room and fold two
-   by two where it is tight: the column's least width is two controls, so a
-   crowded line table gives up this column's spare width before it scrolls
-   (2.31.1 gate, NEW-187). Each control keeps its size; 2px apart, their
+/* The move controls sit in a row where the table has the room and fold
+   where it is tight: the column's least width is three controls (70px; it
+   was two until a sixth control, #1411, folded the construction bill's
+   into three rows at 1264px), so six controls fold into two rows at most,
+   whatever the font, and a crowded line table gives up this column's spare
+   width before it scrolls (2.31.1 gate, NEW-187). Each control keeps its size; 2px apart, their
    centres stay 24px apart. The sizes are set here, not by the font: the
    handle is a grip drawn in CSS (two by three dots) and each button is 22px
    with its glyph centred (.btn is a flex box, so justify-content, not
@@ -2323,7 +2330,7 @@ a:hover { text-decoration: underline; }
     justify-content: center;
     align-items: center;
     gap: 2px;
-    min-width: 46px;
+    min-width: 70px;
     vertical-align: middle;
 }
 .line-order-cell .btn { padding: 0; width: 22px; min-width: 22px; justify-content: center; }

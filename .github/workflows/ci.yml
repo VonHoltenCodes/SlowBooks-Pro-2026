@@ -723,7 +723,9 @@ jobs:
           # 502 with the portal's own pay stub download (#1426):
           # test_portal_paystub_pdf_1426.py::test_the_download_is_a_real_pdf
           # renders the PDF, WeasyPrint again; the file's other tests run here.
-          MAX_SKIPS: "502"
+          # 503 with insert a line above and the long description (#1411):
+          # test_browser_line_insert_1411.py, one module without playwright.
+          MAX_SKIPS: "503"
         run: |
           total=0
           for f in shards/*/skips.txt; do
