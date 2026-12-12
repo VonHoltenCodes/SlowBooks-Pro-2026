@@ -492,14 +492,32 @@ def test_books_check_writes_nothing_on_a_split_company(
     api.get("/api/customers")  # a token's first request stamps it used
     r = _read(db_session, db_engine, api, "/api/reports/books-check")
     assert any(row["key"] == KEY for row in r.json()["rows"])
-    for path in ("/pdf", "/csv"):
-        _read(db_session, db_engine, api, f"/api/reports/books-check{path}")
+    _read(db_session, db_engine, api, "/api/reports/books-check/csv")
     # and straight through the service: no record of the second account
     before = _counts(db_session)
     with _statements_written(db_engine) as written:
         books_check(db_session, ON)
     assert written == []
     assert _changed(before, _counts(db_session)) == {}
+    assert (
+        db_session.query(Settings).filter(Settings.key.like("system_account_%")).count()
+        == 0
+    )
+
+
+def test_the_books_check_pdf_writes_nothing_on_a_split_company(
+    client, db_session, db_engine, seed_accounts
+):
+    """The printed report on its own: it needs the PDF library's native
+    stack, which one CI machine lacks, and the test above must not be
+    skipped with it."""
+    _old_split(
+        db_session, system_accounts.construction("2220"), seed_accounts["1000"].id
+    )
+    _own_expense_use_tax(client)
+    api = _reader(client)
+    api.get("/api/customers")  # a token's first request stamps it used
+    _read(db_session, db_engine, api, "/api/reports/books-check/pdf")
     assert (
         db_session.query(Settings).filter(Settings.key.like("system_account_%")).count()
         == 0
