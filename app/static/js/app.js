@@ -195,6 +195,10 @@ const App = {
     // is redrawn from it, so a document opened by its address comes back
     // updated and a customer's page comes back after an edit from it. Not
     // a dismissal: see closeModal (NEW-23 review).
+    // Resolves once the page is drawn again (App.navigate), so a caller
+    // that awaits it reads the new page. It used to return nothing: an
+    // `await App.refresh()` waited for nothing and read the page the move
+    // was about to replace (#1437).
     refresh() {
         // opened over another page (App.openOver, a register line): that
         // page is redrawn and the document comes back over it, not over
@@ -203,11 +207,10 @@ const App = {
         const under = App._dialogUnder;
         if (under && under !== doc && under !== App.pageUnder(doc)) {
             closeModal();
-            Promise.resolve(App.navigate(location.hash)).then(() => App.openOver(null, doc));
-            return;
+            return Promise.resolve(App.navigate(location.hash)).then(() => { App.openOver(null, doc); });
         }
         closeModal({ keepAddress: true });
-        App.navigate(location.hash);
+        return App.navigate(location.hash);
     },
 
     // ---- A dialog with an address of its own (NEW-30 review) --------------
