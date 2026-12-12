@@ -9,8 +9,9 @@ Pub 15-T for the year (2028 today), every run dated in it is refused.
 SlowBooks keeps Pub 15-T (2027)'s schedules, so a 2027 run is figured in
 a state with 2027 tables and refused, naming it, in one without.
 
-Some tests stand in a Texas 2027 engine (Texas has none yet) so a run can
-be seen going through; it is used only inside the test.
+Some tests stand in a registry whose only 2027 engine is Texas's, so a run
+can be seen going through beside a state with none; it is used only inside
+the test.
 """
 
 from decimal import Decimal
@@ -37,7 +38,7 @@ D = Decimal
 
 @pytest.fixture
 def texas_2027_stand_in(monkeypatch):
-    """A Texas engine under 2027, for this test only."""
+    """Texas as the only state with 2027 tables, for this test only."""
     monkeypatch.setitem(state_tax._BY_YEAR, 2027, {"TX": TableEngine(STATES["TX"])})
 
 
@@ -54,15 +55,18 @@ def test_the_federal_2027_schedules_leave_only_the_state_check():
     assert ps.has_tables(2027)
     assert tables_refusal(2027, ()) is None
     with pytest.raises(PayrollYearError) as e:
-        calculate_withholdings(D("2000"), year=2027, work_state="TX")
-    assert str(e.value) == state_tables_refusal(2027, ["TX"])
+        calculate_withholdings(D("2000"), year=2027, work_state="OH")
+    assert str(e.value) == state_tables_refusal(2027, ["OH"])
 
 
 def test_an_earlier_year_still_uses_the_nearest_tables_and_a_later_one_does_not():
-    # New York keeps 2026's only: 2025 is figured with them (and says so)
-    assert state_has_tables("NY", 2025)
-    assert state_has_tables("NY", 2026)
-    assert not state_has_tables("NY", 2027)
+    # Ohio keeps 2026's only: 2025 is figured with them (and says so)
+    assert state_has_tables("OH", 2025)
+    assert state_has_tables("OH", 2026)
+    assert not state_has_tables("OH", 2027)
+    # New York keeps 2026's and 2027's (#1392): 2025 uses 2026's
+    assert state_has_tables("NY", 2027) and not state_has_tables("NY", 2028)
+    assert state_tax.state_tables_year("NY", 2025) == 2026
     # Oregon keeps 2025's and 2026's, not 2027's yet
     assert state_has_tables("OR", 2025) and not state_has_tables("OR", 2027)
     # Washington keeps 2025's through 2027's, not 2028's
@@ -81,20 +85,20 @@ def test_every_state_without_2027_tables_refuses_2027():
 
 
 def test_the_state_sentence_names_each_state_once_and_in_order():
-    msg = state_tables_refusal(2027, ["ny", "OR", "NY", "", None])
+    msg = state_tables_refusal(2027, ["oh", "OR", "OH", "", None])
     assert msg == (
-        "SlowBooks does not yet have 2027 payroll tables for New York and "
+        "SlowBooks does not yet have 2027 payroll tables for Ohio and "
         "Oregon, so a pay run dated 2027 cannot be figured there. Update "
         "SlowBooks once the state has published its 2027 figures."
     )
-    assert state_tables_refusal(2026, ["NY", "OR"]) is None
-    assert state_tables_refusal(None, ["NY"]) is None
+    assert state_tables_refusal(2026, ["OH", "OR"]) is None
+    assert state_tables_refusal(None, ["OH"]) is None
 
 
 def test_a_2027_run_in_a_state_with_none_is_refused():
     with pytest.raises(PayrollYearError) as e:
-        calculate_withholdings(D("2000"), year=2027, work_state="NY")
-    assert str(e.value) == state_tables_refusal(2027, ["NY"])
+        calculate_withholdings(D("2000"), year=2027, work_state="OH")
+    assert str(e.value) == state_tables_refusal(2027, ["OH"])
     # a blank work state figures no state taxes, so nothing is missing
     r = calculate_withholdings(D("2000"), year=2027, work_state="")
     assert r["state_income"] == 0
@@ -109,9 +113,9 @@ def test_a_state_with_2027_tables_runs_and_its_withholding_state_is_checked(
     # tables are needed too
     with pytest.raises(PayrollYearError) as e:
         calculate_withholdings(
-            D("2000"), year=2027, work_state="TX", withholding_state="NY"
+            D("2000"), year=2027, work_state="TX", withholding_state="OH"
         )
-    assert "New York" in str(e.value) and "Texas" not in str(e.value)
+    assert "Ohio" in str(e.value) and "Texas" not in str(e.value)
 
 
 # --- through the pay run ----------------------------------------------------
@@ -123,7 +127,7 @@ def _employee(client, **kw):
         "pay_rate": 25,
         "pay_frequency": "biweekly",
         "filing_status": "single",
-        "work_state": "NY",
+        "work_state": "OH",
     }
     body.update(kw)
     r = client.post("/api/employees", json=body)
@@ -152,12 +156,12 @@ def test_a_2028_run_is_refused_and_writes_nothing(client):
 
 
 def test_a_2027_run_is_figured_where_the_state_has_2027_tables(client):
-    # Kentucky's 2027 tables are in (tables_2027.py); New York's are not
-    assert state_has_tables("KY", 2027) and not state_has_tables("NY", 2027)
-    ny = _employee(client, first_name="Waiting")
-    r = _post_run(client, [{"employee_id": ny["id"], "hours": 80}])
+    # Kentucky's 2027 tables are in (tables_2027.py); Ohio's are not
+    assert state_has_tables("KY", 2027) and not state_has_tables("OH", 2027)
+    oh = _employee(client, first_name="Waiting")
+    r = _post_run(client, [{"employee_id": oh["id"], "hours": 80}])
     assert r.status_code == 422, r.text
-    assert r.json()["detail"] == state_tables_refusal(2027, ["NY"])
+    assert r.json()["detail"] == state_tables_refusal(2027, ["OH"])
     assert client.get("/api/payroll").json() == []
     ky = _employee(client, work_state="KY", first_name="Ready")
     r = _post_run(client, [{"employee_id": ky["id"], "hours": 80}])
@@ -168,21 +172,21 @@ def test_a_2027_run_names_the_states_with_no_tables_and_writes_nothing(
     client, texas_2027_stand_in
 ):
     tx = _employee(client, work_state="TX", first_name="Ready")
-    ny = _employee(client, work_state="NY", first_name="Waiting")
+    oh = _employee(client, work_state="OH", first_name="Waiting")
     r = _post_run(
         client,
         [
             {"employee_id": tx["id"], "hours": 80},
-            {"employee_id": ny["id"], "hours": 80},
+            {"employee_id": oh["id"], "hours": 80},
         ],
     )
     assert r.status_code == 422, r.text
-    assert r.json()["detail"] == state_tables_refusal(2027, ["NY"])
+    assert r.json()["detail"] == state_tables_refusal(2027, ["OH"])
     assert client.get("/api/payroll").json() == []
     # the stub's own work state is read, as the run reads it
     r = _post_run(
         client,
-        [{"employee_id": ny["id"], "hours": 80, "work_state": "TX"}],
+        [{"employee_id": oh["id"], "hours": 80, "work_state": "TX"}],
     )
     assert r.status_code == 201, r.text
 

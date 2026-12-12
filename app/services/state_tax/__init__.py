@@ -17,7 +17,8 @@
 # dated after the newest year a state keeps is refused for that state with a
 # sentence (state_has_tables, state_tables_refusal). A state joins 2027 only
 # when every one of its 2027 figures is published and verified (CA_YEARS,
-# WA_YEARS, tables_2027.STATES_2027); the others keep refusing 2027.
+# WA_YEARS, NY_YEARS, tables_2027.STATES_2027); the others keep refusing
+# 2027.
 # ============================================================================
 
 from app.services.state_tax.base import StateEngine, StateTaxResult
@@ -61,8 +62,8 @@ for _code, _spec in STATES.items():
 
 # The newest year every state's tables are for, and the engines of each
 # other year a state keeps its own figures for. 2027 holds only the states
-# whose 2027 figures are all published and verified: California and
-# Washington (CA_YEARS / WA_YEARS) and tables_2027.STATES_2027.
+# whose 2027 figures are all published and verified: California, Washington
+# and New York (CA_YEARS / WA_YEARS / NY_YEARS) and tables_2027.STATES_2027.
 NEWEST_YEAR = 2026
 _BY_YEAR: dict[int, dict[str, StateEngine]] = {
     2025: {"WA": WAEngine(2025), "CA": CAEngine(2025), "OR": OregonEngine(2025)},
@@ -70,6 +71,7 @@ _BY_YEAR: dict[int, dict[str, StateEngine]] = {
     2027: {
         "CA": CAEngine(2027),
         "WA": WAEngine(2027),
+        "NY": NYEngine(2027),
         **{code: TableEngine(spec) for code, spec in STATES_2027.items()},
     },
 }
