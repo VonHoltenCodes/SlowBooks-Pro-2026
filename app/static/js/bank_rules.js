@@ -138,15 +138,16 @@ const BankRulesPage = {
                             <option value="exact" ${rule.rule_type==='exact'?'selected':''}>Exact Match</option>
                         </select></div>
                     <div class="form-group"><label for="bank-rule-amount-min">Amount from ${hint('A rule with an amount matches only lines of that amount, compared without the sign, to the cent. Leave both boxes blank for any amount; fill in one for no limit the other way; the same figure in both matches that amount exactly. Give it a priority at or above the same payee\'s rule without an amount.', 'Amount', 'bank-rule-amount-hint')}</label>
-                        <input id="bank-rule-amount-min" name="amount_min" class="money" type="number" step="0.01" min="0" inputmode="decimal" autocomplete="off" value="${escapeHtml(BankRulesPage.amountValue(rule.amount_min))}" aria-describedby="bank-rule-amount-hint"></div>
+                        <input id="bank-rule-amount-min" name="amount_min" class="money" type="number" step="any" inputmode="decimal" autocomplete="off" value="${escapeHtml(BankRulesPage.amountValue(rule.amount_min))}" aria-describedby="bank-rule-amount-hint bank-rule-amount-error" oninput="BankRulesPage.clearAmountProblem()"></div>
                     <div class="form-group"><label for="bank-rule-amount-max">Amount to</label>
-                        <input id="bank-rule-amount-max" name="amount_max" class="money" type="number" step="0.01" min="0" inputmode="decimal" autocomplete="off" value="${escapeHtml(BankRulesPage.amountValue(rule.amount_max))}" aria-describedby="bank-rule-amount-hint"></div>
+                        <input id="bank-rule-amount-max" name="amount_max" class="money" type="number" step="any" inputmode="decimal" autocomplete="off" value="${escapeHtml(BankRulesPage.amountValue(rule.amount_max))}" aria-describedby="bank-rule-amount-hint bank-rule-amount-error" oninput="BankRulesPage.clearAmountProblem()"></div>
                     <div class="form-group"><label for="bank-rule-direction">Direction</label>
                         <select id="bank-rule-direction" name="amount_direction">
                             <option value="" ${!rule.amount_direction ? 'selected' : ''}>Money in or out</option>
                             <option value="out" ${rule.amount_direction === 'out' ? 'selected' : ''}>Money out</option>
                             <option value="in" ${rule.amount_direction === 'in' ? 'selected' : ''}>Money in</option>
                         </select></div>
+                    <div id="bank-rule-amount-error" role="alert" hidden style="grid-column:1 / -1; color:var(--danger); font-size:12px;"></div>
                     <div class="form-group"><label>Category Account</label>
                         ${AccountQuickAdd.picker(`<select name="account_id" id="rule-account"><option value="">-- None --</option>${acctOpts}</select>`, 'bank-rule')}</div>
                     <div class="form-group"><label for="bank-rule-vendor">Vendor ${hint("A line this rule matches is added for this vendor. The vendor's own name matches too.", 'Vendor', 'bank-rule-vendor-hint')}</label>
@@ -310,6 +311,62 @@ const BankRulesPage = {
         return text === '' ? null : text;
     },
 
+    // The two amount boxes are the app's amount box (class "money": the
+    // calculator tape and the decimal-point preference) with no browser
+    // limits of their own, so a minus or a figure finer than a cent reaches
+    // the server and its sentence is the one shown. The Amount-from-above-
+    // Amount-to sentence starts with this, and is about Amount from.
+    AMOUNT_ORDER_LEAD: "The rule's Amount from (",
+
+    // The amount box a refused save is about ('amount_min', 'amount_max'),
+    // and the server's sentence for it; null when the refusal is about
+    // something else.
+    amountProblem(err) {
+        if (!err || err.status !== 422) return null;
+        const detail = err.detail;
+        if (typeof detail === 'string') {
+            return detail.startsWith(BankRulesPage.AMOUNT_ORDER_LEAD) ? { field: 'amount_min', message: detail } : null;
+        }
+        if (!Array.isArray(detail)) return null;
+        let field = null;
+        const said = [];
+        for (const d of detail) {
+            const loc = (d && d.loc) || [];
+            const key = loc.includes('amount_min') ? 'amount_min' : loc.includes('amount_max') ? 'amount_max' : null;
+            if (!key) continue;
+            field = field || key;
+            said.push(d.message || d.msg);
+        }
+        return field ? { field, message: said.filter(Boolean).join(' ') || err.message } : null;
+    },
+
+    _amountBox(field) {
+        return document.getElementById(field === 'amount_max' ? 'bank-rule-amount-max' : 'bank-rule-amount-min');
+    },
+
+    // The sentence under the amount boxes, said to a screen reader (the
+    // boxes are described by it), the box marked invalid and the keyboard
+    // put on it.
+    showAmountProblem(problem) {
+        BankRulesPage.clearAmountProblem();
+        const out = document.getElementById('bank-rule-amount-error');
+        if (out) { out.textContent = problem.message; out.hidden = false; }
+        const box = BankRulesPage._amountBox(problem.field);
+        if (box) {
+            if (box.setAttribute) box.setAttribute('aria-invalid', 'true');
+            if (box.focus) box.focus();
+        }
+    },
+
+    clearAmountProblem() {
+        const out = document.getElementById('bank-rule-amount-error');
+        if (out) { out.textContent = ''; out.hidden = true; }
+        for (const field of ['amount_min', 'amount_max']) {
+            const box = BankRulesPage._amountBox(field);
+            if (box && box.removeAttribute) box.removeAttribute('aria-invalid');
+        }
+    },
+
     // What a rule's amount asks for, in words, for the list ('' for none):
     // "25.00 out", "20.00 to 30.00", "300.00 or more in".
     amountText(r) {
@@ -352,6 +409,7 @@ const BankRulesPage = {
             toast(problem, 'error');
             return;
         }
+        BankRulesPage.clearAmountProblem();
         let vendor = null;
         try { vendor = await BankRulesPage._newVendor(e.target); } catch (err) { toast(err.message, 'error'); return; }
         if (vendor) data.vendor_id = vendor.id;
@@ -375,6 +433,10 @@ const BankRulesPage = {
             if (id) { await API.put(`/bank-rules/${id}`, data); toast(`Rule updated${made}`); }
             else { await API.post('/bank-rules', data); toast(`Rule created${made}`); }
         } catch (err) {
+            // an amount the server refuses: its sentence under the boxes,
+            // on the box it is about; the form stays open as typed
+            const amount = BankRulesPage.amountProblem(err);
+            if (amount) BankRulesPage.showAmountProblem(amount);
             // the vendor is made and stays picked on the form; only the rule is not
             toast(made ? `Vendor "${vendor.name}" was added, but the rule was not saved: ${err.message}` : err.message, 'error');
             return;
