@@ -1046,7 +1046,10 @@ const BillsPage = {
         const onlyVendor = vendorId ? (vendors.find(v => v.id == vendorId) || {}).name : null;
 
         const vendorOpts = vendors.map(v => `<option value="${v.id}">${escapeHtml(v.name)}</option>`).join('');
-        const acctOpts = accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
+        // Pay From Account opens on Settings' default pay-from account
+        // (#1423) when it is on the list; none chosen, on Select... as before
+        const startFrom = typeof PayFromAccounts !== 'undefined' ? PayFromAccounts.startId(accounts) : '';
+        const acctOpts = accounts.map(a => `<option value="${a.id}"${String(a.id) === startFrom ? ' selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
 
         // Construction shows a Sub's compliance flags and a lien-waiver select
         // (#553); an expired COI asks for an override on Pay. Other companies keep

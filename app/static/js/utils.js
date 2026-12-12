@@ -2030,6 +2030,26 @@ const DepositAccounts = {
     },
 };
 
+// Pay Bills' Pay From Account (#1423), from Settings → Connections → Bill
+// Payments: default_pay_from_account_id is the account Pay Bills opens on
+// ("" = none: Select..., as before). Pure functions of the settings and the
+// accounts the form already offers; a page loaded alone (the node probes)
+// may not have this object, so pages ask with typeof.
+const PayFromAccounts = {
+    // the default's id as a string, '' for none
+    defaultId(s) {
+        const set = s || (typeof App !== 'undefined' && App.settings) || {};
+        const v = String(set.default_pay_from_account_id || '').trim();
+        return /^\d+$/.test(v) ? v : '';
+    },
+    // the default, when it is one of `accounts` and still active; ''
+    // otherwise (one deactivated or deleted since opens as with none)
+    startId(accounts, s) {
+        const d = PayFromAccounts.defaultId(s);
+        return d && (accounts || []).some(a => String(a.id) === d && a.is_active !== false) ? d : '';
+    },
+};
+
 // ---- QuickBooks Desktop's transaction warnings (#481) --------------------
 // Company settings (Settings → Transaction Warnings), off until a company
 // turns them on. They arrive with the company settings the shell loads
