@@ -60,11 +60,14 @@ PROBE_FORM = """() => new Promise(done => {
 })"""
 
 
-def _page(browser, prefs, posted=None):
+def _page(browser, prefs, posted=None, held=None):
     """The app with the data-entry preference `prefs` saved (None: never
     set), and the register's API stubbed. `posted` collects the quick row's
-    posts."""
+    posts. A list as `held` keeps /api/system unanswered (so the app's first
+    page waits, App.init) until the test lets it go: held[0].fallback()."""
     page = _open_raw(browser, 1280, 800)
+    if held is not None:
+        page.route("**/api/system", lambda route: held.append(route))
     saved = {"value": prefs}
 
     def _prefs(route):
@@ -291,6 +294,30 @@ def test_the_decimal_point_places_itself_when_on(browser):
         page.keyboard.press("Enter")
         page.wait_for_timeout(200)
         assert len(posted) == 1 and posted[0]["amount"] == "-123.45"
+    finally:
+        page.close()
+
+
+def test_the_first_page_drawing_leaves_a_dialog_being_typed_in(browser):
+    # #1425: a dialog opened before the app's first page is drawn (the
+    # settings, the sign-in and the update check still being read) and
+    # typed into when that page arrives. The first page closed it, which
+    # took the amount away mid-number and placed the point in the one key
+    # typed so far: "1" of 12345 read $0.01.
+    held = []
+    page = _page(browser, {"auto_decimal": True}, held=held)
+    try:
+        page.wait_for_function("() => App._navSeq === 0")  # no page yet
+        _probe(page)
+        page.focus("#p-amount")
+        page.keyboard.type("1")
+        held[0].fallback()  # the settings arrive: the first page draws
+        page.wait_for_function("() => App._navSeq === 1")
+        page.keyboard.type("2345")
+        assert page.evaluate(MODAL_SHOWN)
+        assert page.evaluate(ACTIVE) == "p-amount"
+        page.keyboard.press("Tab")
+        assert page.input_value("#p-amount") == "123.45"
     finally:
         page.close()
 

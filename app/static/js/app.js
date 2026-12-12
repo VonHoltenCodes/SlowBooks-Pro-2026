@@ -808,8 +808,15 @@ const App = {
         // re-rendered the Report Center under the report still showing
         // (R7 review). Every route that opens one ('/reports/:view', the
         // document routes) opens it afresh after rendering.
+        // The app's first move (App.init, seq 1) leaves no page: a dialog
+        // up by then was opened over the starting screen, from the toolbar
+        // or a shortcut while the settings, the sign-in and the update
+        // check were still being read, and is being filled in. It stays:
+        // closed under the typist, it took the half-typed field with it
+        // (and the decimal point placed itself in the one key typed so
+        // far: "1" of 12345 left $0.01, #1425).
         const overlay = $('#modal-overlay');
-        if (overlay && !overlay.classList.contains('hidden')) closeModal({ keepAddress: true });
+        if (seq !== 1 && overlay && !overlay.classList.contains('hidden')) closeModal({ keepAddress: true });
         App._dialogUnder = null;
         const { path, query } = App.parseHash(hash);
         const full = String(hash || '').replace(/^#/, '') || '/';
