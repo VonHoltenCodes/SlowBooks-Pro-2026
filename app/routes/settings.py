@@ -599,22 +599,66 @@ def _guard_job_cost_items(db: Session, cleaned: dict) -> None:
         cleaned[key] = str(item.id)
 
 
-def _guard_deposit_accounts(db: Session, cleaned: dict) -> None:
+def _left_as_it_was(db: Session, cleaned: dict, key: str, label: str):
+    """A default account the request sends back unchanged that has been made
+    inactive since it was chosen (#1449): it must not refuse the other
+    settings on the page. The key comes out of the save, so the stored
+    choice stays as it was (not dropped, not saved again), and the answer
+    carries a sentence saying so. None when the value is new or the account
+    is not an inactive one: the usual checks judge it."""
+    from app.models.accounts import Account
+
+    text = str(cleaned.get(key) or "").strip()
+    if not text or text != (get_setting_raw(db, key) or "").strip():
+        return None
+    acct = db.get(Account, int(text)) if text.isdigit() else None
+    if acct is None or acct.is_active is not False:
+        return None
+    del cleaned[key]
+    return said(
+        label + ": {} is inactive, so it was left as it was. Choose another "
+        "account, or None.",
+        acct.name,
+    )
+
+
+def _guard_deposit_accounts(db: Session, cleaned: dict) -> list[str]:
     """Make Deposits' default destination (#734) is "" or an active bank
     account from the chart, and so is every account on its destination
     list (#735, cleaned to a JSON list of ids). The default must be on the
     list, or the list empty; each saved value counts where the request
     leaves it out. Anything else is refused with a 422 before any setting
-    is written."""
+    is written.
+
+    A default made inactive since it was saved, sent back unchanged, is
+    left as it was and named in the sentence returned (#1449), and an
+    account already on the saved list that has been made inactive since may
+    stay on it: neither refuses the other settings. A request that newly
+    chooses an inactive account is still refused."""
     import json
 
+    notes = []
+    note = _left_as_it_was(
+        db, cleaned, "default_deposit_account_id", "Default deposit account"
+    )
+    if note:
+        notes.append(note)
     if "default_deposit_account_id" in cleaned:
         value = cleaned["default_deposit_account_id"]
         if value:
             acct = _deposit_bank_account(db, value, "Default deposit account")
             cleaned["default_deposit_account_id"] = str(acct.id)
     if "deposit_account_ids" in cleaned:
+        try:
+            saved_list = {
+                str(i)
+                for i in json.loads(get_setting_raw(db, "deposit_account_ids") or "[]")
+            }
+        except (TypeError, ValueError):
+            saved_list = set()
         for acct_id in json.loads(cleaned["deposit_account_ids"]):
+            if str(acct_id) in saved_list and _is_inactive_account(db, acct_id):
+                continue
             _deposit_bank_account(db, acct_id, "Deposit into these accounts")
     if "default_deposit_account_id" in cleaned or "deposit_account_ids" in cleaned:
         default = cleaned.get("default_deposit_account_id")
@@ -636,21 +680,40 @@ def _guard_deposit_accounts(db: Session, cleaned: dict) -> None:
                     "empty. Nothing was saved."
                 ),
             )
+    return notes
 
 
-def _guard_pay_from_account(db: Session, cleaned: dict) -> None:
+def _is_inactive_account(db: Session, acct_id) -> bool:
+    from app.models.accounts import Account
+
+    text = str(acct_id).strip()
+    acct = db.get(Account, int(text)) if text.isdigit() else None
+    return acct is not None and acct.is_active is False
+
+
+def _guard_pay_from_account(db: Session, cleaned: dict) -> list[str]:
     """Pay Bills' default pay-from account (#1423) is "" or an account Pay
     Bills itself offers: one in the chart with a bank kind (a bank or a
     credit card account) and active. Anything else is refused with a 422
-    before any setting is written. Stored as the account id."""
+    before any setting is written. Stored as the account id.
+
+    One made inactive since it was saved, sent back unchanged, is left as
+    it was and named in the sentence returned (#1449), so it does not
+    refuse the other settings; a request that newly chooses an inactive
+    account is still refused."""
     from app.models.accounts import Account
 
+    note = _left_as_it_was(
+        db, cleaned, "default_pay_from_account_id", "Default pay-from account"
+    )
+    if note:
+        return [note]
     if "default_pay_from_account_id" not in cleaned:
-        return
+        return []
     text = str(cleaned["default_pay_from_account_id"] or "").strip()
     if not text:
         cleaned["default_pay_from_account_id"] = ""
-        return
+        return []
     label = "Default pay-from account"
     acct = db.get(Account, int(text)) if text.isdigit() else None
     if acct is None:
@@ -675,6 +738,7 @@ def _guard_pay_from_account(db: Session, cleaned: dict) -> None:
             detail=said(label + ": {} is inactive. Nothing was saved.", acct.name),
         )
     cleaned["default_pay_from_account_id"] = str(acct.id)
+    return []
 
 
 def _clearing_off_warnings(db: Session, cleaned: dict) -> list[str]:
@@ -812,8 +876,8 @@ def update_settings(
         )
     _guard_clearing_accounts(db, cleaned)
     _guard_payroll_accounts(db, cleaned)
-    _guard_deposit_accounts(db, cleaned)
-    _guard_pay_from_account(db, cleaned)
+    account_notes = _guard_deposit_accounts(db, cleaned)
+    account_notes += _guard_pay_from_account(db, cleaned)
     _guard_customer_deposit_accounts(db, cleaned)
     _guard_job_cost_items(db, cleaned)
     feature_notes = _guard_features(db, cleaned)
@@ -854,6 +918,8 @@ def update_settings(
         result["clearing_warnings"] = clearing_warnings
     if feature_notes:
         result["feature_notes"] = feature_notes
+    if account_notes:
+        result["account_notes"] = account_notes
     type_after = cleaned.get("company_type", type_before) or "business"
     if type_after != type_before:
         result["restart_note"] = COMPANY_TYPE_RESTART_NOTE.format(

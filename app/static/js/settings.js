@@ -156,8 +156,10 @@ const SettingsPage = {
     // chart's active bank accounts, blank for none (the list's first, as
     // before), and a labelled box per bank account for the list it offers,
     // none ticked for every one. A saved id that is no longer an active bank
-    // account stays selected (or ticked) and named, so Save says what is
-    // wrong instead of dropping it. String concatenation, like
+    // account stays selected (or ticked) and named "(unavailable)", and is
+    // not dropped: Save keeps a default made inactive since as it was and
+    // says it needs a new choice (#1449); a newly chosen one is refused.
+    // String concatenation, like
     // _payrollAccountsHtml.
     _depositAccountsHtml(s, accounts) {
         const all = Array.isArray(accounts) ? accounts : [];
@@ -207,8 +209,9 @@ const SettingsPage = {
     // accounts Pay Bills itself offers (the chart's active bank and credit
     // card accounts), blank for none (Select..., as before). A saved id that
     // is no longer one of them stays selected and named, as the default
-    // deposit account's does, so Save says what is wrong instead of
-    // dropping it. String concatenation, like _depositAccountsHtml.
+    // deposit account's does, instead of being dropped; one made inactive
+    // since is kept as it was by Save, which says it needs a new choice
+    // (#1449). String concatenation, like _depositAccountsHtml.
     _payFromAccountsHtml(s, accounts) {
         const all = Array.isArray(accounts) ? accounts : [];
         const offered = all.filter(a => a.bank_kind && a.is_active !== false);
@@ -2687,6 +2690,9 @@ const SettingsPage = {
             for (const w of (saved && saved.clearing_warnings) || []) toast(w, 'error');
             // an area turned off with records in it: what stays (#1320)
             for (const n of (saved && saved.feature_notes) || []) toast(n, 'info');
+            // a default account made inactive since it was chosen, left as
+            // it was so the rest could save: it needs a new choice (#1449)
+            for (const n of (saved && saved.account_notes) || []) toast(n, 'error');
             if (saved) SettingsPage._afterFeaturesSaved(saved);
             SettingsPage.loadUnreadableSecrets();
         } catch (err) {
