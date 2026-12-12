@@ -55,10 +55,10 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
-**v2.33.0 release candidate 2 — contacts on customers and vendors, billing
+**v2.33.0 release candidate 3 — contacts on customers and vendors, billing
 schedules, bill job costs, a Bank Accounts overview, and lists and forms that
 work from the keyboard.** A pre-release for trying the next version,
-published from the `release-candidate` branch as `v2.33.0-rc.2`; SlowBooks
+published from the `release-candidate` branch as `v2.33.0-rc.3`; SlowBooks
 Pro's update check does not offer it, and a company file it has opened may
 not open in 2.32 again, so try it on a copy or on the sample company. It
 carries everything in 2.32.1 through 2.32.4. A customer or vendor holds any
@@ -84,7 +84,11 @@ use (#1320). The dashboard has a Weekly Revenue card, and SlowBooks Pro
 reached in a browser over HTTPS installs as an app. A job's Budget tab
 lists the cost codes the job uses, with Add a code (#1413). Federal
 withholding for 2027 pay dates follows Publication 15-T (2027), in the
-states that have their 2027 tables. Settings → Closing Date can warn instead
+17 states that have their 2027 tables so far. A document line goes in above
+or below any line, with Alt+Enter and Alt+Shift+Enter (#1411); Pay Bills
+opens on a default pay-from account (#1423); an amount box shows SlowBooks
+Pro's own sentence when a figure is refused (#1442); and renaming an account
+the app posts to on its own no longer splits it in two (#1432). Settings → Closing Date can warn instead
 of refusing a change in a closed period, and only a signed-in person can
 confirm it (#1277). A printed invoice shows its discount on a row of its own
 (#1009). An invoice paid by check or some other way can be kept off online
