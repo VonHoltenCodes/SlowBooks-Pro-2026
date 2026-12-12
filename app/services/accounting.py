@@ -580,7 +580,11 @@ def get_opening_balance_equity_id(db: Session) -> int:
     )
     if existing:
         return existing.id
-    return ensure_account(db, "3900", "Opening Balance Equity", AccountType.EQUITY).id
+    # made without its number when the chart's 3900 is something else; then
+    # remembered by id, so a rename keeps it (#1432)
+    from app.services import system_accounts
+
+    return system_accounts.ensure(db, system_accounts.OPENING_BALANCE_EQUITY).id
 
 
 def ensure_account(
@@ -593,7 +597,12 @@ def ensure_account(
     """Find-or-create a system account by name, keeping the suggested
     number only if the chart hasn't used it (account_number is unique and
     an imported chart may already own 3300 or 6960). Flushes; the caller
-    commits. Pattern shared with the job-costing offset accounts.
+    commits.
+
+    Found by name, so a rename makes the next call create a second one: an
+    account the app posts to again and again is a role in
+    system_accounts.py instead, remembered by id (#1432). This is left for
+    a one-time lookup (the default fixed-asset type at company creation).
 
     ``detail_type`` pins the balance-sheet bucket for an account the number
     and name rule would guess wrong (a retainage or deposit liability is
@@ -629,19 +638,24 @@ NONPROFIT_ACCOUNTS = (
 
 def ensure_nonprofit_accounts(db: Session) -> dict[str, Account]:
     """Create every nonprofit account that is missing; returns them keyed by
-    their suggested number. Idempotent."""
+    their suggested number. Idempotent. Each is remembered by id, so a
+    renamed one stays the account posted to (#1432)."""
+    from app.services import system_accounts
+
     return {
-        number: ensure_account(db, number, name, atype)
-        for number, name, atype in NONPROFIT_ACCOUNTS
+        number: system_accounts.ensure(db, system_accounts.nonprofit(number))
+        for number, _name, _atype in NONPROFIT_ACCOUNTS
     }
 
 
 def find_nonprofit_account(db: Session, number: str) -> Account | None:
-    """The nonprofit account `number` suggests (3300, 3400, ...), found by
-    name as ensure_account finds it, or None while the chart has none. For
-    the reads: a read never adds one (#662)."""
-    name = next(n for num, n, _t in NONPROFIT_ACCOUNTS if num == number)
-    return db.query(Account).filter(Account.name == name).first()
+    """The nonprofit account `number` suggests (3300, 3400, ...), found as
+    ensure_nonprofit_accounts finds it (under any name it was renamed to,
+    #1432), or None while the chart has none. For the reads: a read never
+    adds one (#662)."""
+    from app.services import system_accounts
+
+    return system_accounts.find(db, system_accounts.nonprofit(number))
 
 
 def get_net_assets_without_restriction_id(db: Session) -> int:
@@ -714,35 +728,37 @@ CONSTRUCTION_ACCOUNTS = (
 JOB_DEPOSITS_NUMBER = "2210"
 
 
-def construction_number_of(acct) -> str | None:
+def construction_number_of(db: Session, acct) -> str | None:
     """The suggested number of the construction account `acct` is to the
-    posting code, or None for any other account. The posting code finds a
-    construction account by its name (ensure_account), so this matches the
-    name exactly, whatever number the account carries. A read: nothing is
-    created."""
-    name = getattr(acct, "name", None)
-    for number, cname, _atype, _detail in CONSTRUCTION_ACCOUNTS:
-        if name == cname:
-            return number
-    return None
+    posting code, or None for any other account: whatever number and name it
+    carries now (#1432). A read: nothing is created."""
+    from app.services import system_accounts
+
+    role = system_accounts.role_of(db, acct)
+    prefix = system_accounts.construction("")
+    return role[len(prefix) :] if role and role.startswith(prefix) else None
 
 
 def ensure_construction_accounts(db: Session) -> dict[str, Account]:
     """Create every construction account that is missing; returns them keyed
-    by their suggested number. Idempotent."""
+    by their suggested number. Idempotent. Each is remembered by id, so a
+    renamed one stays the account posted to (#1432)."""
+    from app.services import system_accounts
+
     return {
-        number: ensure_account(db, number, name, atype, detail)
-        for number, name, atype, detail in CONSTRUCTION_ACCOUNTS
+        number: system_accounts.ensure(db, system_accounts.construction(number))
+        for number, _name, _atype, _detail in CONSTRUCTION_ACCOUNTS
     }
 
 
 def ensure_construction_account(db: Session, number: str) -> Account:
     """One construction account by its suggested number, created if missing,
     without creating the rest."""
-    for num, name, atype, detail in CONSTRUCTION_ACCOUNTS:
-        if num == number:
-            return ensure_account(db, num, name, atype, detail)
-    raise KeyError(number)
+    from app.services import system_accounts
+
+    if not any(num == number for num, *_rest in CONSTRUCTION_ACCOUNTS):
+        raise KeyError(number)
+    return system_accounts.ensure(db, system_accounts.construction(number))
 
 
 def get_contract_revenue_account_id(db: Session) -> int:

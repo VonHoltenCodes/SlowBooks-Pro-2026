@@ -83,6 +83,26 @@ def ensure_default_cost_types(db: Session) -> None:
         db.flush()
 
 
+OFFSET_ACCOUNTS = (
+    # (key, name, type, number) — the applied-cost pattern: job cost is debited,
+    # the applied account is credited, and the real payroll / equipment /
+    # overhead expense sits alongside it, so the company P&L is unchanged
+    # while every job carries its share. Every offset must therefore be a
+    # P&L (contra-expense) account: a balance-sheet offset would leave the
+    # job cost on the P&L a second time once the real expense posts (the
+    # pay run still debits Wages for the same hours). Each key is also its
+    # role in system_accounts.py: made once, remembered by id (#1432).
+    ("applied_labor", "Applied Labor Cost", AccountType.EXPENSE, "6900"),
+    ("applied_burden", "Applied Labor Burden", AccountType.EXPENSE, "6910"),
+    ("applied_equipment", "Applied Equipment Cost", AccountType.EXPENSE, "6920"),
+    ("applied_overhead", "Applied Overhead", AccountType.EXPENSE, "6930"),
+)
+
+# A cost type's default account when the chart has no cost-of-goods account
+# for it: one shared "Job Costs" account, made once (system_accounts.py).
+JOB_COSTS_FALLBACK = ("Job Costs", AccountType.COGS, "5100")
+
+
 # The job-cost account each starting cost type posts to when a line names
 # none; construction setup fills the cost type's default account with it.
 CONSTRUCTION_COST_TYPE_ACCOUNTS = (
@@ -92,6 +112,17 @@ CONSTRUCTION_COST_TYPE_ACCOUNTS = (
     ("equipment", "5400", "Equipment Cost"),
     ("other", "5500", "Other Job Costs"),
 )
+
+
+def _cost_account_by_name(db: Session, number: str, name: str) -> Account | None:
+    """The construction account `name` was made as (5400, 5500) under any
+    name it was renamed to (#1432); a seeded one (5100-5300) by its name."""
+    from app.services import system_accounts
+
+    role = system_accounts.construction(number)
+    if role in system_accounts.roles():
+        return system_accounts.find(db, role)
+    return db.query(Account).filter(Account.name == name).first()
 
 
 def map_construction_cost_types(db: Session) -> None:
@@ -112,7 +143,7 @@ def map_construction_cost_types(db: Session) -> None:
                 Account.account_type == AccountType.COGS,
             )
             .first()
-        ) or db.query(Account).filter(Account.name == name).first()
+        ) or _cost_account_by_name(db, number, name)
         if acct is not None:
             ctype.default_account_id = acct.id
     db.flush()

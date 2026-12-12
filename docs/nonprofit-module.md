@@ -12,7 +12,10 @@ the screens, the printed documents and the reports do.
 reloads in nonprofit words and the four accounts the mode needs are created
 if they are missing (3300 Net Assets Without Donor Restrictions, 3400 Net
 Assets With Donor Restrictions, 4400 In-Kind Contributions, 6960 Bad Debt
-Expense — the numbers yield to an existing chart). Switch back any time;
+Expense — the numbers yield to an existing chart). Each is remembered as
+the mode's account once it is made, or found under its name in an older
+file, so renaming one in the Chart of Accounts changes only its name: the
+postings and statements keep using it (2.33.0, #1432). Switch back any time;
 nothing is lost either way. The statements never add these accounts on a
 read (2.31.2): a company switched to nonprofit over the API with
 `PUT /api/settings` alone, or an older file that never ran setup, shows a

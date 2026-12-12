@@ -434,7 +434,10 @@ def _use_tax_section(db: Session, start_date, end_date, basis: str = "accrual"):
     from app.services.purchase_posting import use_tax_rate
     from app.services.terminology import terms_from_db
 
-    account = db.query(Account).filter(Account.name == "Use Tax Payable").first()
+    from app.services import system_accounts
+
+    # 2220 under any name it was renamed to (#1432); a read creates nothing
+    account = system_accounts.find(db, system_accounts.construction("2220"))
     construction = terms_from_db(db).is_construction
     if account is None:
         return None if not construction else _empty_use_tax(db, use_tax_rate)

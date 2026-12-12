@@ -34,6 +34,21 @@ _ZERO = Decimal("0")
 
 RECEIVABLE_ACCOUNT = "Retainage Receivable"  # 1150, the owner holds it
 PAYABLE_ACCOUNT = "Retainage Payable"  # 2050, the contractor holds it
+# the construction account each name is made as, found under any name it was
+# renamed to (#1432)
+_NUMBER_OF = {RECEIVABLE_ACCOUNT: "1150", PAYABLE_ACCOUNT: "2050"}
+
+
+def retainage_account(db: Session, account_name: str) -> Optional[Account]:
+    """1150 Retainage Receivable or 2050 Retainage Payable (by the name it
+    was made under), whatever it is called now; None while the chart has
+    none. A read: nothing is created."""
+    from app.services import system_accounts
+
+    return system_accounts.find(
+        db, system_accounts.construction(_NUMBER_OF[account_name])
+    )
+
 
 RECEIVABLE_COLUMNS = [
     {"key": "customer_name", "label": "Customer", "kind": "text"},
@@ -60,7 +75,7 @@ def _ledger_by_job(
 ) -> dict[Optional[int], Decimal]:
     """The account's balance to `as_of` per job (None = no job), in its
     natural direction: the amount the Balance Sheet line is made of."""
-    acct = db.query(Account).filter(Account.name == account_name).first()
+    acct = retainage_account(db, account_name)
     if acct is None:
         return {}
     rows = (

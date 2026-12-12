@@ -128,12 +128,16 @@ def unreadable_secret_keys(db: Session) -> list[str]:
 def get_all_settings(db: Session) -> dict:
     """Return all settings as a dict, merging DB rows over DEFAULT_SETTINGS.
 
-    Sensitive keys (password hashes, secrets) are excluded from the result.
+    Sensitive keys (password hashes, secrets) are excluded from the result,
+    and so are the records of the accounts the app posts to on its own
+    (system_accounts.py, #1432): ids of this company's own, no one's setting.
     """
+    from app.services.system_accounts import SETTING_PREFIX
+
     rows = db.query(Settings).all()
     result = dict(DEFAULT_SETTINGS)
     for row in rows:
-        if row.key not in _SENSITIVE_KEYS:
+        if row.key not in _SENSITIVE_KEYS and not row.key.startswith(SETTING_PREFIX):
             result[row.key] = _maybe_decrypt(row.key, row.value)
     return result
 
