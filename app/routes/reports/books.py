@@ -22,6 +22,14 @@ RESULT_WORDS = {
     "difference": "Difference",
     "not_checked": "Not checked",
 }
+# a problem row with no money in it (#1456: an account of the wrong type)
+NEEDS_A_LOOK = "Needs a look"
+
+
+def _result_words(row: dict) -> str:
+    if row["status"] == "difference" and row["difference"] is None:
+        return NEEDS_A_LOOK
+    return RESULT_WORDS[row["status"]]
 
 
 def _figure(value) -> str:
@@ -56,7 +64,7 @@ def _sections(data: dict, company_type_terms=None) -> list[dict]:
             {
                 "cells": [
                     r["name"],
-                    RESULT_WORDS[r["status"]],
+                    _result_words(r),
                     _figure(r["subledger"]),
                     _figure(r["control"]),
                     "" if r["status"] != "difference" else _figure(r["difference"]),
@@ -135,7 +143,7 @@ def books_check_csv(data: dict, company: str) -> str:
         w.writerow(
             [
                 r["name"],
-                RESULT_WORDS[r["status"]],
+                _result_words(r),
                 "" if r["subledger"] is None else _money(r["subledger"]),
                 "" if r["control"] is None else _money(r["control"]),
                 "" if r["difference"] is None else _money(r["difference"]),
