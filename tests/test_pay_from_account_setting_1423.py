@@ -258,3 +258,78 @@ def test_a_default_made_inactive_since_leaves_the_other_settings_saveable(
     r = _put(client, invoice_notes="Thank you")
     assert r.status_code == 200, r.text
     assert _settings(client)["default_pay_from_account_id"] == str(savings.id)
+
+
+# --- #1449: a default made inactive since does not refuse the page --------
+
+
+def test_an_unchanged_default_made_inactive_since_is_left_as_it_was(
+    client, seed_accounts, db_session
+):
+    # the Settings page sends every field back, the "(unavailable)" default
+    # with them: the other settings save, the default stays as it was (not
+    # dropped, not saved again) and the answer says it needs a new choice
+    savings = seed_accounts["1010"]
+    assert _put(client, default_pay_from_account_id=str(savings.id)).status_code == 200
+    savings.is_active = False
+    db_session.query(AuditLog).filter(AuditLog.table_name == "settings").delete()
+    db_session.commit()
+    r = _put(
+        client,
+        invoice_notes="Thank you",
+        default_pay_from_account_id=str(savings.id),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["account_notes"] == [
+        "Default pay-from account: Savings is inactive, so it was left as it "
+        "was. Choose another account, or None."
+    ]
+    s = _settings(client)
+    assert s["invoice_notes"] == "Thank you"
+    assert s["default_pay_from_account_id"] == str(savings.id)
+    rows = db_session.query(AuditLog).filter(AuditLog.table_name == "settings").all()
+    assert not [
+        row
+        for row in rows
+        if row.new_values and row.new_values.get("key") == "default_pay_from_account_id"
+    ]
+
+
+def test_a_new_choice_replaces_a_default_made_inactive_since(
+    client, seed_accounts, db_session
+):
+    savings = seed_accounts["1010"]
+    assert _put(client, default_pay_from_account_id=str(savings.id)).status_code == 200
+    savings.is_active = False
+    db_session.commit()
+    checking = seed_accounts["1000"].id
+    r = _put(client, default_pay_from_account_id=str(checking))
+    assert r.status_code == 200, r.text
+    assert "account_notes" not in r.json()
+    assert _settings(client)["default_pay_from_account_id"] == str(checking)
+    r = _put(client, default_pay_from_account_id="")
+    assert r.status_code == 200, r.text
+    assert _settings(client)["default_pay_from_account_id"] == ""
+
+
+def test_an_inactive_account_newly_chosen_is_still_refused(
+    client, seed_accounts, db_session
+):
+    # another default is saved; choosing the inactive one is a new choice
+    checking = seed_accounts["1000"].id
+    assert _put(client, default_pay_from_account_id=str(checking)).status_code == 200
+    savings = seed_accounts["1010"]
+    savings.is_active = False
+    db_session.commit()
+    r = _put(
+        client,
+        invoice_notes="Changed",
+        default_pay_from_account_id=str(savings.id),
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == (
+        "Default pay-from account: Savings is inactive. Nothing was saved."
+    )
+    s = _settings(client)
+    assert s["default_pay_from_account_id"] == str(checking)
+    assert s["invoice_notes"] != "Changed"

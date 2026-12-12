@@ -259,3 +259,70 @@ def test_the_deposit_list_hides_no_account_anywhere_else(client, seed_accounts):
     assert savings in banks
     r = client.get(f"/api/banking/check-register?account_id={savings}")
     assert r.status_code == 200, r.text
+
+
+# --- #1449: a default made inactive since does not refuse the page --------
+
+
+def test_an_unchanged_default_made_inactive_since_is_left_as_it_was(
+    client, seed_accounts, db_session
+):
+    # the Settings page sends the default and the list back on every save,
+    # the "(unavailable)" one with them: the other settings save, both stay
+    # as they were and the answer says the default needs a new choice
+    checking = seed_accounts["1000"].id
+    savings = seed_accounts["1010"]
+    r = _put(
+        client,
+        deposit_account_ids=[checking, savings.id],
+        default_deposit_account_id=str(savings.id),
+    )
+    assert r.status_code == 200, r.text
+    savings.is_active = False
+    db_session.commit()
+    r = _put(
+        client,
+        invoice_notes="Thank you",
+        deposit_account_ids=[checking, savings.id],
+        default_deposit_account_id=str(savings.id),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["account_notes"] == [
+        "Default deposit account: Savings is inactive, so it was left as it "
+        "was. Choose another account, or None."
+    ]
+    s = _settings(client)
+    assert s["invoice_notes"] == "Thank you"
+    assert s["default_deposit_account_id"] == str(savings.id)
+    assert _chosen(client) == [checking, savings.id]
+    # choosing None (or another account) clears it, with no note
+    r = _put(
+        client,
+        deposit_account_ids=[checking, savings.id],
+        default_deposit_account_id="",
+    )
+    assert r.status_code == 200, r.text
+    assert "account_notes" not in r.json()
+    assert _settings(client)["default_deposit_account_id"] == ""
+
+
+def test_an_inactive_account_newly_chosen_is_still_refused(
+    client, seed_accounts, db_session
+):
+    checking = seed_accounts["1000"].id
+    assert _put(client, deposit_account_ids=[checking]).status_code == 200
+    savings = seed_accounts["1010"]
+    savings.is_active = False
+    db_session.commit()
+    r = _put(client, deposit_account_ids=[checking, savings.id])
+    assert r.status_code == 422, r.text
+    assert "Savings is inactive" in r.json()["detail"]
+    assert _chosen(client) == [checking]
+    r = _put(
+        client,
+        deposit_account_ids=[checking],
+        default_deposit_account_id=str(savings.id),
+    )
+    assert r.status_code == 422, r.text
+    assert "Savings is inactive" in r.json()["detail"]
+    assert _settings(client)["default_deposit_account_id"] == ""
