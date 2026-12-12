@@ -17,6 +17,7 @@ The billing schedule's PO value and milestone amount boxes, also new in the
 
 import json
 import re
+import shutil
 import subprocess
 from decimal import Decimal
 from pathlib import Path
@@ -76,6 +77,9 @@ CASES = [
 ]
 
 
+# the probe runs on node; where node is not installed (the macOS test
+# machine) this one skips, as the suite's other node-backed tests do (#1450)
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_the_form_shows_the_servers_sentence_on_the_box_it_is_about(client):
     cases = [{"form": form, "response": _refusal(client, form)} for form, _ in CASES]
     out = subprocess.run(
