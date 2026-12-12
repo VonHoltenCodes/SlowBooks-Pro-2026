@@ -40,7 +40,7 @@ from app.schemas.accounts import (
     RetypedSubAccount,
 )
 from app.routes._helpers import get_or_404, reject_null_updates
-from app.services.account_label import account_label, label_for
+from app.services.account_label import label_for
 from app.services.settings_service import use_account_numbers
 from app.routes._roles import require_admin
 
@@ -433,12 +433,12 @@ def _update_detail_type(db: Session, account: Account, fields: dict) -> list[dic
             control_accounts.also_name_ok(db),
         )
     ):
-        name, purpose = control_accounts.describe(account.account_number)
+        purpose = control_accounts.describe(account.account_number)[1]
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"{account_label(account.account_number, name, use_account_numbers(db), ' ')} "
-                f"is a control account — the software relies on it to post "
+            detail=_control_named(db, account)
+            + (
+                f" is a control account — the software relies on it to post "
                 f"{purpose}. Its detail "
                 f"type stays {detail_label(current)}. You can rename it."
             ),
@@ -712,6 +712,15 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db)):
     return _in_company_words(db, [account])[0]
 
 
+def _control_named(db: Session, account: Account):
+    """A control account named in its refusal as the chart names it now (the
+    person may have renamed it: #1454, a renamed 2010 Accrued Job Costs read
+    its default name), with its number when the company uses numbers. Kept
+    as data, so the vocabulary pass at the boundary words only our own words
+    around it."""
+    return said("{}", label_for(account, db))
+
+
 @router.put("/{account_id}", response_model=AccountResponse)
 def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(get_db)):
     account = get_or_404(db, Account, account_id)
@@ -732,14 +741,14 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
         account,
         control_accounts.also_name_ok(db),
     ):
-        name, purpose = control_accounts.describe(account.account_number)
+        purpose = control_accounts.describe(account.account_number)[1]
         for field, what in (("account_number", "number"), ("account_type", "type")):
             if field in fields and fields[field] != getattr(account, field):
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"{account_label(account.account_number, name, use_account_numbers(db), ' ')} "
-                        f"is a control account — the software relies on it to "
+                    detail=_control_named(db, account)
+                    + (
+                        f" is a control account — the software relies on it to "
                         f"post {purpose}. "
                         f"Changing its {what} would stop new documents reaching "
                         f"the ledger. You can rename it."
@@ -891,12 +900,12 @@ def delete_account(account_id: int, db: Session = Depends(get_db)):
         account,
         control_accounts.also_name_ok(db),
     ):
-        name, purpose = control_accounts.describe(account.account_number)
+        purpose = control_accounts.describe(account.account_number)[1]
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"{account_label(account.account_number, name, use_account_numbers(db), ' ')} "
-                f"is a control account — the software relies on it for "
+            detail=_control_named(db, account)
+            + (
+                f" is a control account — the software relies on it for "
                 f"{purpose}, so it cannot "
                 f"be deleted. You can rename it, or deactivate it to hide it "
                 f"from new entries."

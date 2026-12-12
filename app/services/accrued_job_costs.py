@@ -128,23 +128,24 @@ def ensure_account(db: Session) -> int:
 
 def account_words(db: Session) -> AsWritten:
     """ "2010 Accrued Job Costs" as a sentence names the account to this
-    company. A nonprofit reads its chart's own 2010 name when the chart has
-    one (the user's data, never reworded), and "2010 Accrued Grant Costs",
-    the name the first accrual will make, when it has none. Every other
-    company reads the words it always has. Written as it is, so the
-    vocabulary pass at the boundary leaves the chart's name alone."""
-    words = f"{control_accounts.ACCRUED_JOB_COSTS} Accrued Job Costs"
-    t = terms_from_db(db)
-    if not t.is_nonprofit:
-        return AsWritten(words)
+    company: the accrual account as the chart names it now, on any company
+    type (#1454: a renamed one read its default name; #1369 keeps it the
+    accrual account under any name), with its number when the company uses
+    numbers. With none in the chart yet, the name the first accrual will
+    make: "2010 Accrued Grant Costs" on a nonprofit, "2010 Accrued Job
+    Costs" on every other company. Written as it is, so the vocabulary pass
+    at the boundary leaves the chart's name alone."""
     acct_id = account_id(db)
     if acct_id is not None:
         from app.models.accounts import Account
+        from app.services.account_label import label_for
 
         acct = db.get(Account, acct_id)
         if acct is not None and acct.name:
-            return AsWritten(f"{control_accounts.ACCRUED_JOB_COSTS} {acct.name}")
-    return AsWritten(t.text(words))
+            return AsWritten(label_for(acct, db))
+    words = f"{control_accounts.ACCRUED_JOB_COSTS} Accrued Job Costs"
+    t = terms_from_db(db)
+    return AsWritten(t.text(words) if t.is_nonprofit else words)
 
 
 def first_of_next_month(d: date) -> date:
