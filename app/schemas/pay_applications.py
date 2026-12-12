@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, field_validator
 
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 from app.schemas.bills import _check_lien_waiver
 
 
@@ -44,13 +44,30 @@ class PayApplicationUpdate(StrictModel):
     retainage_pct: Optional[Decimal] = None
     tax_rate: Optional[Decimal] = None
     charge_tax: Optional[bool] = None
-    release_retainage: Optional[Decimal] = None
-    deposit_applied: Optional[Decimal] = None
+    release_retainage: Optional[WholeCents("A retainage release")] = None
+    deposit_applied: Optional[WholeCents("A deposit applied")] = None
     lien_waiver_status: Optional[str] = None
     notes: Optional[str] = None
     lines: Optional[List[PayApplicationLineIn]] = None
 
     _lien = field_validator("lien_waiver_status")(_check_lien_waiver)
+
+    # Below zero, a release would add to the retainage held and a deposit
+    # applied would add to the bill; the form's box no longer stops a minus
+    # itself (#1442).
+    @field_validator("release_retainage")
+    @classmethod
+    def _release(cls, v):
+        if v is not None and v < 0:
+            raise ValueError("A retainage release can't be negative.")
+        return v
+
+    @field_validator("deposit_applied")
+    @classmethod
+    def _deposit(cls, v):
+        if v is not None and v < 0:
+            raise ValueError("A deposit applied can't be negative.")
+        return v
 
     @field_validator("retainage_pct")
     @classmethod
@@ -136,7 +153,7 @@ class PayApplicationOut(BaseModel):
 
 class JobDepositCreate(StrictModel):
     date: dt_date
-    amount: Decimal
+    amount: WholeCents("A deposit")
     deposit_to_account_id: int
     memo: Optional[str] = None
 

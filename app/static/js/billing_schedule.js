@@ -203,12 +203,12 @@ const BillingSchedulePage = {
 
     formHtml(s) {
         const rows = (s.milestones || []).map(r => BillingSchedulePage.rowHtml(r)).join('');
-        return `<form id="bs-form" data-write onsubmit="BillingSchedulePage.save(event)">
+        return `<form id="bs-form" data-write onsubmit="BillingSchedulePage.save(event)" data-amount-form>
             <h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 6px 0">${s.id ? 'Edit billing schedule' : 'New billing schedule'}</h4>
             <div class="form-grid">
                 <div class="form-group"><label for="bs-po">${BillingSchedulePage.poWord()} number</label><input id="bs-po" maxlength="100" value="${escapeHtml(s.po_number || '')}"></div>
                 <div class="form-group"><label for="bs-po-date">${T('PO date')}</label><input id="bs-po-date" type="date" value="${s.po_date || ''}"></div>
-                <div class="form-group"><label for="bs-total">${T('PO value')}</label><input id="bs-total" class="money" type="number" step="any" required value="${s.total_amount ?? ''}" oninput="BillingSchedulePage.recalc()"></div>
+                <div class="form-group"><label for="bs-total">${T('PO value')}</label><input id="bs-total" class="money" data-field="total_amount" type="number" step="any" required value="${s.total_amount ?? ''}" oninput="BillingSchedulePage.recalc()"></div>
                 <div class="form-group full-width"><label for="bs-notes">Notes</label><textarea id="bs-notes" rows="2">${escapeHtml(s.notes || '')}</textarea></div>
             </div>
             <div class="table-container"><table class="data-table" id="bs-lines" style="font-size:12px">
@@ -338,7 +338,7 @@ const BillingSchedulePage = {
             else await API.post('/billing-schedules', { job_id: BillingSchedulePage._job.id, ...body });
             toast('Billing schedule saved', 'success');
             await BillingSchedulePage.refresh();
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
     },
 
     async remove() {

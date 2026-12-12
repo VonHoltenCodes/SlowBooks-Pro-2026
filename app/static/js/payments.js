@@ -128,12 +128,12 @@ const PaymentsPage = {
         ]);
         const cents = PaymentTerms.suggestedCents(inv, p.date);
         openModal(`Take a discount on ${escapeHtml(invoiceDocName(inv))} #${escapeHtml(inv.invoice_number)}`, `
-            <form id="take-discount-form" onsubmit="PaymentsPage.saveTakeDiscount(event, ${paymentId}, ${invoiceId})">
+            <form id="take-discount-form" onsubmit="PaymentsPage.saveTakeDiscount(event, ${paymentId}, ${invoiceId})" data-amount-form>
                 <p style="font-size:13px; margin:0 0 8px;">${escapeHtml(PaymentTerms.dueSentence(inv.discount_line))}
                     ${formatCurrency(inv.balance_due)} is still due on it; the discount is dated ${formatDate(p.date)}, as the payment is.</p>
                 <div class="form-grid">
                     <div class="form-group"><label for="take-discount-amount">Discount</label>
-                        <input id="take-discount-amount" name="discount" class="money" type="number" step="0.01" min="0.01" required value="${cents > 0 ? (cents / 100).toFixed(2) : ''}"></div>
+                        <input id="take-discount-amount" name="discount" class="money" type="number" step="any" required value="${cents > 0 ? (cents / 100).toFixed(2) : ''}"></div>
                     <div class="form-group"><label for="take-discount-account">Discount account</label>
                         <select id="take-discount-account" name="account" data-no-search required>${PaymentTerms.discountAccountOptions(accounts, 'sales')}</select>
                         ${PaymentTerms.createDiscountAccountHtml(accounts, 'sales', 'take-discount-account')}</div>
@@ -150,7 +150,7 @@ const PaymentsPage = {
         const form = e.target;
         const body = {
             invoice_id: invoiceId,
-            discount: Math.round((parseFloat(form.discount.value) || 0) * 100) / 100,
+            discount: parseFloat(form.discount.value) || 0,
             discount_account_id: parseInt(form.account.value) || null,
         };
         const send = () => API.post(`/payments/${paymentId}/discount`, body);
@@ -163,7 +163,7 @@ const PaymentsPage = {
             PaymentTerms.rememberDiscountAccount('sales', body.discount_account_id);
             toastPosted('Discount taken');
             PaymentsPage.view(paymentId);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { discount: ['A discount'] }); toast(err.message, 'error'); }
     },
 
     // An online payment with a booked processing fee asks one more thing:
@@ -323,7 +323,7 @@ const PaymentsPage = {
                 ? `<option value="${escapeHtml(keepMethod)}">${escapeHtml(keepMethod)}</option>` : '');
 
         openModal('Record Payment', `
-            <form id="payment-form" onsubmit="PaymentsPage.save(event)">
+            <form id="payment-form" onsubmit="PaymentsPage.save(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" required onchange="PaymentsPage.loadInvoices(this.value)">
@@ -331,7 +331,7 @@ const PaymentsPage = {
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}" onchange="PaymentsPage._suggestDiscounts()"></div>
                     <div class="form-group"><label>Amount *</label>
-                        <input name="amount" class="money" type="number" step="0.01" min="0.01" required oninput="PaymentsPage._autoApply()"></div>
+                        <input name="amount" class="money" type="number" step="any" required oninput="PaymentsPage._autoApply()"></div>
                     <div class="form-group"><label>Method</label>
                         <select name="method">
                             <option value="">--</option>${methodOpts}
@@ -892,6 +892,14 @@ const PaymentsPage = {
     async save(e) {
         e.preventDefault();
         const form = e.target;
+        // a minus is not a payment: the server's own sentence, at the box,
+        // not the Apply amounts' (the box no longer stops it, #1442)
+        if (form.amount && parseFloat(form.amount.value) < 0) {
+            const said = 'Payment amount must be positive; use a credit memo for refunds';
+            AmountProblem.say(form, form.amount, said);
+            toast(said, 'error');
+            return;
+        }
         const { remaining } = PaymentsPage._remainingCents();
         if (remaining < 0) {
             toast('The Apply amounts add up to more than the payment. Lower one of them or raise the amount.', 'error');
@@ -1027,6 +1035,7 @@ const PaymentsPage = {
             if (andNew) await PaymentsPage._newAfterSave(data.date);
             else App.refresh();
         } catch (err) {
+            AmountProblem.show(form, err, { amount: ['Payment amount'] });
             toast(err.message, 'error');
         } finally {
             PaymentsPage._saving = false;

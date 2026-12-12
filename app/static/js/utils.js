@@ -811,6 +811,168 @@ document.addEventListener('submit', (e) => {
     e.target.querySelectorAll('input.money').forEach(placeDecimal);
 }, true);
 
+// ---- An amount refused in SlowBooks Pro's own words (#1442) ---------------
+// An amount box is the app's amount box (class "money", type "number") with
+// no browser limits of its own: no min, step "any". A minus, a zero where an
+// amount is wanted or a figure finer than a cent is sent, and the server's
+// sentence is the one shown; the browser's own bubble stopped the save
+// before, and in the desktop app's window it never showed, so Save did
+// nothing visible. A form opts in with data-amount-form, and its save hands
+// a refusal to AmountProblem.show(form, err) beside its toast:
+//   - the sentence goes under the box it is about, said to a screen reader
+//     (role="alert", the box described by it); the box is marked invalid and
+//     has the keyboard; typing in it takes the sentence away
+//   - the box is the field a 422 entry's loc names, found in the form by
+//     data-field or name; a sentence about a line of a table, or about no
+//     one field, goes on the form's own line above its buttons
+//   - a route's own sentence (a 400, or a 422 in words) is put at a box by
+//     how it starts: AmountProblem.show(form, err, { amount: ['Transfer
+//     amount'] }); a 400 about no box stays a toast only
+// A required amount left blank, or one the browser cannot read as a number,
+// is said the same way, in the words the server uses for those ("Amount is
+// required.", "Amount must be a number."), in place of the browser's bubble.
+// The Bank Rule form (#1428) has its own fixed line under its two boxes.
+const AmountProblem = {
+    _seq: 0,
+    // The field a 422 entry is about: the last name in its loc, or null for
+    // an entry about a line (its loc has the line's number) or the whole body.
+    field(loc) {
+        const parts = (Array.isArray(loc) ? loc : []).filter(p => p !== 'body');
+        if (!parts.length || parts.some(p => typeof p !== 'string')) return null;
+        return parts[parts.length - 1];
+    },
+    // The form's field of that name (data-field first, then name).
+    box(form, field) {
+        if (!form || !field || typeof form.querySelector !== 'function') return null;
+        const key = String(field).replace(/["\\\]]/g, '');
+        const el = form.querySelector(`[data-field="${key}"]`) || form.querySelector(`[name="${key}"]`);
+        return el && el.type !== 'hidden' ? el : null;
+    },
+    // The field a route's own sentence is about, by how it starts: `about`
+    // is { field: ['Transfer amount', ...] }.
+    aboutField(detail, about) {
+        if (typeof detail !== 'string' || !about) return null;
+        for (const [field, leads] of Object.entries(about)) {
+            if ((leads || []).some(lead => detail.startsWith(lead))) return field;
+        }
+        return null;
+    },
+    // A refused save: the box it is about (or null) and the sentence, or null
+    // when it is not shown on the form. A 422 always is: at the field its loc
+    // names, or on the form's own line. A route's own sentence (a 400 or a
+    // 422 with words, not a list) goes at the field `about` names for it; a
+    // 400 about no amount is left to the toast, as a 409's dialog or a 403's
+    // password is left to its own way of being shown.
+    read(form, err, about) {
+        if (!err || (err.status !== 422 && err.status !== 400)) return null;
+        const detail = err.detail;
+        if (Array.isArray(detail)) {
+            if (err.status !== 422) return null;
+            const boxOf = d => AmountProblem.box(form, AmountProblem.field(d && d.loc));
+            const first = detail.map(boxOf).find(Boolean) || null;
+            if (!first) return { box: null, message: err.message };
+            const said = detail.filter(d => boxOf(d) === first).map(d => d && (d.message || d.msg)).filter(Boolean);
+            return { box: first, message: said.join(' ') || err.message };
+        }
+        const field = AmountProblem.aboutField(detail, about);
+        const box = field ? AmountProblem.box(form, field) : null;
+        if (!box && err.status !== 422) return null;
+        return { box, message: err.message };
+    },
+    // Shows a refused save on its form; true when it was a 422 and is shown.
+    show(form, err, about) {
+        const problem = AmountProblem.read(form, err, about);
+        if (!problem || !problem.message) return false;
+        AmountProblem.say(form, problem.box, problem.message);
+        return true;
+    },
+    // The sentence on the form, at `box` when there is one.
+    say(form, box, message) {
+        if (!form) return;
+        AmountProblem.clear(form);
+        const line = document.createElement('div');
+        line.id = `amount-problem-${++AmountProblem._seq}`;
+        line.className = 'amount-problem';
+        line.setAttribute('role', 'alert');
+        line.style.cssText = 'color:var(--danger); font-size:12px; margin-top:4px;';
+        line.textContent = message;
+        const group = box && box.closest ? box.closest('.form-group') : null;
+        if (group && form.contains(group)) {
+            group.appendChild(line);
+        } else {
+            const actions = form.querySelector('.form-actions');
+            if (actions && actions.parentNode) actions.parentNode.insertBefore(line, actions);
+            else form.appendChild(line);
+        }
+        const kept = box ? box.getAttribute('aria-describedby') : null;
+        if (box) {
+            box.setAttribute('aria-describedby', kept ? `${kept} ${line.id}` : line.id);
+            box.setAttribute('aria-invalid', 'true');
+        }
+        form._amountProblem = { box, line, kept };
+        if (box && typeof box.focus === 'function') box.focus();
+    },
+    clear(form) {
+        const p = form && form._amountProblem;
+        if (!p) return;
+        form._amountProblem = null;
+        if (p.line && p.line.parentNode) p.line.parentNode.removeChild(p.line);
+        if (p.box) {
+            if (p.kept) p.box.setAttribute('aria-describedby', p.kept);
+            else p.box.removeAttribute('aria-describedby');
+            p.box.removeAttribute('aria-invalid');
+        }
+    },
+    // What the box is called, for "<name> is required.": its label's own
+    // words (not its hint's), or what the calculator tape calls it.
+    label(el) {
+        const clean = s => String(s || '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim();
+        const words = (node) => {
+            let s = '';
+            for (const n of node.childNodes || []) {
+                if (n.nodeType === 3) s += n.textContent;
+                else if (n.nodeType === 1 && !(n.classList && n.classList.contains('hint-wrap'))
+                    && n.getAttribute('aria-hidden') !== 'true' && n.tagName !== 'BUTTON') s += words(n);
+            }
+            return s;
+        };
+        const aria = clean(el.getAttribute('aria-label'));
+        if (aria) return aria;
+        const label = el.labels && el.labels[0];
+        const named = label ? clean(words(label)) : '';
+        return named || QuickMath.boxName(el);
+    },
+    // The browser's own check, said in the app's words: only for an amount
+    // box that is the first field the browser would stop on.
+    invalid(e) {
+        const el = e.target;
+        const form = el && el.form;
+        if (!form || !form.hasAttribute || !form.hasAttribute('data-amount-form')) return;
+        if (AmountProblem._said === form) { e.preventDefault(); return; }
+        const first = [...form.elements].find(f => f.willValidate && f.validity && !f.validity.valid);
+        if (first !== el || el.tagName !== 'INPUT' || el.type !== 'number'
+            || !(el.classList && el.classList.contains('money'))) return;
+        const v = el.validity;
+        const name = AmountProblem.label(el);
+        const message = v.badInput ? `${name} must be a number.` : v.valueMissing ? `${name} is required.` : '';
+        if (!message) return;
+        e.preventDefault();
+        // the other fields the browser stops on wait for the next Save
+        AmountProblem._said = form;
+        setTimeout(() => { AmountProblem._said = null; }, 0);
+        AmountProblem.say(form, el, message);
+        toast(message, 'error');
+    },
+};
+// invalid does not bubble: caught on the way down
+document.addEventListener('invalid', (e) => { AmountProblem.invalid(e); }, true);
+document.addEventListener('input', (e) => {
+    const form = e.target && (e.target.form || (e.target.closest && e.target.closest('form')));
+    const p = form && form._amountProblem;
+    if (p && (!p.box || p.box === e.target)) AmountProblem.clear(form);
+}, true);
+document.addEventListener('submit', (e) => { AmountProblem.clear(e.target); }, true);
+
 // The fields Enter moves between: what Tab reaches, less the buttons and
 // links (Enter on one of those does what it says).
 function _enterFields(root) {

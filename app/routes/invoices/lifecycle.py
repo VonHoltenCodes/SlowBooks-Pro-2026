@@ -4,7 +4,7 @@ from decimal import Decimal
 from fastapi import Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 from typing import Optional
 from sqlalchemy.exc import IntegrityError
 from app.schemas.credit_memos import CreditMemoResponse
@@ -389,7 +389,9 @@ def apply_late_fees(db: Session = Depends(get_db)):
 
 class WriteOffRequest(StrictModel):
     date: dt_date
-    amount: Optional[Decimal] = None  # default: the whole open balance
+    amount: Optional[WholeCents("A write-off")] = (
+        None  # default: the whole open balance
+    )
     memo: Optional[str] = None
 
 

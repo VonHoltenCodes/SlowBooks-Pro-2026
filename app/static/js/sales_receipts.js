@@ -179,7 +179,7 @@ const SalesReceiptsPage = {
 
         PendingFiles.reset();  // files attached before the first save (#881)
         openModal(Terms.text('Enter Sales Receipt'), `
-            <form id="sales-receipt-form" onsubmit="SalesReceiptsPage.save(event)">
+            <form id="sales-receipt-form" onsubmit="SalesReceiptsPage.save(event)" data-amount-form>
                 ${ScanHelper.scanRowHtml()}
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')}</label>
@@ -218,7 +218,7 @@ const SalesReceiptsPage = {
                     <div class="form-group full-width" style="border-top:1px solid var(--gray-200); padding-top:8px; margin-top:4px;">
                         <label>Goods or services provided in exchange? ${hint('Leave blank for a pure gift. The receipt states the deductible portion (IRS Pub. 1771).', 'Goods or services provided in exchange')}</label>
                         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                            <input name="fair_value_amount" class="money" type="number" step="0.01" min="0" placeholder="Fair value ($)" style="width:140px;">
+                            <input name="fair_value_amount" class="money" type="number" step="any" placeholder="Fair value ($)" style="width:140px;">
                             <input name="fair_value_description" maxlength="200" placeholder="e.g. gala dinner" style="flex:1; min-width:180px;">
                         </div>
                     </div>` : ''}
@@ -483,7 +483,7 @@ const SalesReceiptsPage = {
             // a stock item sold past what is on hand (#642): posted, and said
             for (const w of (result && result.warnings) || []) toast(w, 'warning');
             App.refresh();
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { fair_value_amount: ['Fair value'] }); toast(err.message, 'error'); }
     },
 };
 

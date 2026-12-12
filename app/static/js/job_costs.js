@@ -280,10 +280,10 @@ const JobCostsPage = {
         const typeOpts = JobCostsPage._opt(JobCostsPage._types, 'code', t => t.name, 'other', 'auto');
         const acctOpts = JobCostsPage._opt(JobCostsPage._accounts, 'id', a => accountWords(a, null, ' '), null, 'default');
         openModal(`Allocate a Cost Across ${T('Jobs')}`, `
-            <form onsubmit="JobCostsPage.saveAllocate(event)">
+            <form onsubmit="JobCostsPage.saveAllocate(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Date *</label><input name="date" type="date" required value="${todayISO()}"></div>
-                    <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="0.01" min="0.01" required></div>
+                    <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="any" required></div>
                     <div class="form-group"><label>Spread by</label>
                         <select name="method">
                             <option value="hours">Labor hours in the period</option>
@@ -326,7 +326,7 @@ const JobCostsPage = {
             toast(`${jc.number}: ${formatCurrency(jc.total)} spread over ${jc.lines.length} ${T(jc.lines.length === 1 ? 'job' : 'jobs')}`);
             closeModal();
             JobCostsPage._afterChange();
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { amount: ['Allocation amount'] }); toast(err.message, 'error'); }
     },
 
     // ---- View / void --------------------------------------------------------------

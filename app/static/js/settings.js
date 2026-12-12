@@ -2585,16 +2585,16 @@ const SettingsPage = {
             .map(a => `<option value="${a.id}">${accountLabel(a)}</option>`).join('');
         const today = new Date().toISOString().slice(0, 10);
         openModal(`Record ${escapeHtml(label)} payout`, `
-            <form onsubmit="SettingsPage.submitProviderPayout(event, '${provider}')">
+            <form onsubmit="SettingsPage.submitProviderPayout(event, '${provider}')" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Date</label>
                         <input id="pp-date" type="date" value="${today}" required></div>
                     <div class="form-group"><label>Deposited to</label>
                         <select id="pp-bank" required>${opts}</select></div>
                     <div class="form-group"><label>Net to bank</label>
-                        <input id="pp-net" type="number" step="0.01" min="0" required></div>
+                        <input id="pp-net" class="money" data-field="net" type="number" step="any" required></div>
                     <div class="form-group"><label>Fee</label>
-                        <input id="pp-fee" type="number" step="0.01" min="0" value="0.00"></div>
+                        <input id="pp-fee" class="money" data-field="fee" type="number" step="any" value="0.00"></div>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -2607,7 +2607,11 @@ const SettingsPage = {
         e.preventDefault();
         const net = parseFloat(document.getElementById('pp-net').value) || 0;
         const fee = parseFloat(document.getElementById('pp-fee').value) || 0;
-        if (fee < 0) { toast('The fee cannot be negative', 'error'); return; }
+        if (fee < 0) {
+            AmountProblem.say(e.target, document.getElementById('pp-fee'), 'The fee cannot be negative');
+            toast('The fee cannot be negative', 'error');
+            return;
+        }
         try {
             await API.post(`/payments/${provider}/payout`, {
                 date: document.getElementById('pp-date').value,
@@ -2619,7 +2623,7 @@ const SettingsPage = {
             toast('Payout recorded');
             // Refresh the awaiting-payout balance, but not over unsaved edits.
             if (!SettingsPage.isDirty()) App.navigate('#/settings');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(e.target, err, { fee: ['The fee cannot'], net: ['The payout must'] }); toast(err.message, 'error'); }
     },
 
     async save(e) {

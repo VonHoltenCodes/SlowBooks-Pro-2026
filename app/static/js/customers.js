@@ -458,7 +458,7 @@ const CustomersPage = {
 
         const title = id ? `Edit ${T('Customer')}` : T('New Customer');
         openModal(title, `
-            <form id="customer-form" onsubmit="CustomersPage.save(event, ${id})">
+            <form id="customer-form" onsubmit="CustomersPage.save(event, ${id})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Name *</label>
                         <input name="name" required maxlength="200" value="${escapeHtml(c.name)}"></div>
@@ -514,7 +514,7 @@ const CustomersPage = {
                     <div class="form-group"><label>Tax ID</label>
                         <input name="tax_id" value="${escapeHtml(c.tax_id || '')}"></div>
                     <div class="form-group"><label>Credit Limit</label>
-                        <input name="credit_limit" type="number" step="0.01" min="0" placeholder="No limit" value="${c.credit_limit || ''}"></div>
+                        <input name="credit_limit" class="money" type="number" step="any" placeholder="No limit" value="${c.credit_limit || ''}"></div>
                     <div class="form-group"><label>Sales Tax</label>
                         <label style="font-weight:normal;"><input type="checkbox" name="tax_exempt" ${c.is_taxable === false ? 'checked' : ''}>
                             Tax exempt: no sales tax on anything sold to them (a reseller, a church, a school)</label></div>
@@ -609,6 +609,7 @@ const CustomersPage = {
                 if (confirm(err.detail.message)) await CustomersPage.save(e, id, force, true);
                 return;
             }
+            AmountProblem.show(e.target, err);
             toast(err.message, 'error');
         }
     },

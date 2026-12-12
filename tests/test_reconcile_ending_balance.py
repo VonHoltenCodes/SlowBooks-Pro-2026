@@ -300,7 +300,7 @@ def test_the_reconcile_screen_offers_the_change():
     assert "BankingPage.changeStatement(${reconId}" in src
     assert "API.put(`/banking/reconciliations/${reconId}`" in src
     assert (
-        'name="statement_balance" class="money" type="number" step="0.01" required value='
+        'name="statement_balance" class="money" type="number" step="any" required value='
         in src
     )
 

@@ -15,6 +15,15 @@ from app.models.jobs import (
 # Money columns are Numeric(15, 2): anything larger overflows Postgres (a 500).
 _MAX_MONEY = Decimal("9999999999999.99")
 Money = Annotated[Decimal, Field(ge=0, le=_MAX_MONEY)]
+
+
+def _money(label: str):
+    """A Money field in whole cents, its sentence naming it by `label`
+    (#1442: the form's box no longer stops a figure finer than a cent)."""
+    return Annotated[Money, BeforeValidator(whole_cents(label))]
+
+
+ContractAmount = _money("A contract amount")
 # A scheduled value may be negative (a deduct alternate), but is still bounded.
 SignedMoney = Annotated[Decimal, Field(ge=-_MAX_MONEY, le=_MAX_MONEY)]
 
@@ -48,7 +57,7 @@ class JobCreate(StrictModel):
     start_date: Optional[dt_date] = None
     projected_end_date: Optional[dt_date] = None
     end_date: Optional[dt_date] = None
-    contract_amount: Optional[Money] = None
+    contract_amount: Optional[ContractAmount] = None
     notes: Optional[str] = None
     # "Sales tax: charged" (true) or "exempt" (false), #864; left out,
     # charged. Exempt needs the certificate below.
@@ -85,7 +94,7 @@ class JobUpdate(StrictModel):
     start_date: Optional[dt_date] = None
     projected_end_date: Optional[dt_date] = None
     end_date: Optional[dt_date] = None
-    contract_amount: Optional[Money] = None
+    contract_amount: Optional[ContractAmount] = None
     notes: Optional[str] = None
     is_active: Optional[bool] = None
     # Changing it changes the job's new documents only (#864); back to
@@ -196,11 +205,11 @@ class ContractTerms(StrictModel):
     a field left out is unchanged; a field sent as null clears it."""
 
     contract_type: Optional[str] = None
-    contract_amount: Optional[Money] = None
+    contract_amount: Optional[ContractAmount] = None
     fee_pct: Optional[Decimal] = None
-    fee_amount: Optional[Money] = None
-    cap_amount: Optional[Money] = None
-    contingency_amount: Optional[Money] = None
+    fee_amount: Optional[_money("A fixed fee")] = None
+    cap_amount: Optional[_money("A cap")] = None
+    contingency_amount: Optional[_money("A contingency")] = None
     retainage_pct: Optional[Decimal] = None
     co_markup_pct: Optional[Decimal] = None
     contract_date: Optional[dt_date] = None

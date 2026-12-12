@@ -66,7 +66,7 @@ const CCChargesPage = {
         PendingFiles.reset();  // files attached before the first save (#796)
 
         openModal('Enter Credit Card Charge', `
-            <form onsubmit="CCChargesPage.save(event)">
+            <form onsubmit="CCChargesPage.save(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
@@ -77,7 +77,7 @@ const CCChargesPage = {
                     <div class="form-group"><label>Card *</label>
                         <select name="card_account_id" required>${cardOpts}</select></div>
                     <div class="form-group"><label>Amount *</label>
-                        <input name="amount" class="money" type="number" step="0.01" required></div>
+                        <input name="amount" class="money" type="number" step="any" required></div>
                     <div class="form-group"><label>Reference</label>
                         <input name="reference"></div>
                     ${classGroup}${Nonprofit.functionFormGroupHtml()}${jobGroup}
@@ -172,6 +172,7 @@ const CCChargesPage = {
                 if (box && date) box.value = date;
             }
         } catch (err) {
+            AmountProblem.show(form, err, { amount: ['Amount must'] });
             toast(err.message, 'error');
         } finally {
             CCChargesPage._saving = false;

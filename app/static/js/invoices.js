@@ -367,10 +367,10 @@ const InvoicesPage = {
     // a nonprofit only, though the route never minded.
     showWriteOff(id, balance, noun = T('Invoice')) {
         openModal('Write Off Balance', `
-            <form onsubmit="InvoicesPage.saveWriteOff(event, ${id})">
+            <form onsubmit="InvoicesPage.saveWriteOff(event, ${id})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Date *</label><input name="date" type="date" required value="${todayISO()}"></div>
-                    <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="0.01" min="0.01" max="${balance}" required value="${balance.toFixed(2)}"></div>
+                    <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="any" required value="${balance.toFixed(2)}"></div>
                     <div class="form-group full-width"><label>Memo</label><input name="memo" placeholder="${Terms.isNonprofit() ? 'e.g. pledge withdrawn' : 'e.g. too small to collect'}"></div>
                 </div>
                 <div style="font-size:11px;color:var(--gray-500);margin-top:6px">Posts a credit memo to Bad Debt Expense and applies it to this ${noun.toLowerCase()}. Void the credit memo to undo.</div>
@@ -391,7 +391,7 @@ const InvoicesPage = {
             toastPosted(`Written off as credit memo ${cm.memo_number}`);
             closeModal();
             App.navigate('#/invoices');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { amount: ['Write-off'] }); toast(err.message, 'error'); }
     },
 
     async view(id) {

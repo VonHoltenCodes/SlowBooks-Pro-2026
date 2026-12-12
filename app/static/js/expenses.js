@@ -95,7 +95,7 @@ const ExpensesPage = {
         PendingFiles.reset();  // files attached before the first save (#796)
 
         openModal('Enter Expense', `
-            <form id="expense-form" data-skip-to="#expense-lines" data-skip-text="Skip to the lines" onsubmit="ExpensesPage.save(event)">
+            <form id="expense-form" data-skip-to="#expense-lines" data-skip-text="Skip to the lines" onsubmit="ExpensesPage.save(event)" data-amount-form>
                 ${ScanHelper.scanRowHtml()}
                 <div class="form-grid">
                     <div class="form-group"><label>Vendor *</label>
@@ -105,7 +105,7 @@ const ExpensesPage = {
                     <div class="form-group"><label>Paid From *</label>
                         <select name="paid_from_account_id" required>${paidFrom.map(acctOpt).join('')}</select></div>
                     <div class="form-group"><label title="What left the account; the lines below add up to it">Amount Paid *</label>
-                        <input name="amount" class="money" type="number" step="0.01" min="0.01" required oninput="ExpensesPage.amountChanged()"></div>
+                        <input name="amount" class="money" type="number" step="any" required oninput="ExpensesPage.amountChanged()"></div>
                     <div class="form-group"><label>Reference</label>
                         <input name="reference" placeholder="Receipt / check #"></div>
                     ${classGroup}${jobGroup}
@@ -200,7 +200,7 @@ const ExpensesPage = {
                 <td><input class="line-desc" value="${escapeHtml(l.description || '')}"></td>
                 ${jobCell}${CostCodes.cellHtml('line-cost-code', l.cost_code_id)}${CostTypes.cellHtml('line-cost-type', l.cost_type)}${ExpensesPage.fundCellsHtml(l)}
                 <td style="text-align:center;"><input type="checkbox" class="line-billable" title="Billable"${l.is_billable ? ' checked' : ''}></td>
-                <td class="col-amount"><input class="line-amt money" type="number" step="0.01" min="0.01" value="${l.amount ? Number(l.amount).toFixed(2) : ''}" oninput="ExpensesPage.recalc()"></td>
+                <td class="col-amount"><input class="line-amt money" type="number" step="any" value="${l.amount ? Number(l.amount).toFixed(2) : ''}" oninput="ExpensesPage.recalc()"></td>
                 <td><button type="button" class="btn btn-sm btn-secondary line-remove" aria-label="Remove line" title="Remove this line" onclick="ExpensesPage.removeLine(this)">&times;</button></td>
             </tr>`;
     },
@@ -357,7 +357,10 @@ const ExpensesPage = {
             missing.sel.focus();
             return;
         }
-        if (lines.some(l => !(l.amount > 0))) {
+        const unpriced = lines.findIndex(l => !(l.amount > 0));
+        if (unpriced >= 0) {
+            const box = ExpensesPage.rows()[unpriced].querySelector('.line-amt');
+            AmountProblem.say(form, box, 'Every line needs an amount above 0.00; remove a line that is not used.');
             toast('Every line needs an amount above 0.00; remove a line that is not used.', 'error');
             return;
         }
@@ -400,7 +403,7 @@ const ExpensesPage = {
             else toastPosted('Expense recorded');
             closeModal();
             App.navigate('#/expenses');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     /** Wrong account, wrong amount? Void posts the mirror-image entry

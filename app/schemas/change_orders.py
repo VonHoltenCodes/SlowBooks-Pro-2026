@@ -5,7 +5,7 @@ from typing import List, Optional
 from pydantic import BaseModel, field_validator
 
 from app.models.change_orders import CO_FUNDING, CO_KINDS
-from app.schemas.common import MAX_PERCENT, StrictModel, choice_error
+from app.schemas.common import MAX_PERCENT, StrictModel, WholeCents, choice_error
 
 _KIND_LABELS = dict(
     pco="Potential change order", owner="Owner change order", sub="Sub change order"
@@ -121,7 +121,7 @@ class ApproveIn(StrictModel):
 class AllowanceReturnIn(StrictModel):
     allowance_sov_line_id: int
     # None = everything the allowance has unspent.
-    amount: Optional[Decimal] = None
+    amount: Optional[WholeCents("An amount to return")] = None
     # The change order's date: approving it cannot take effect earlier.
     # None = today.
     date: Optional[dt_date] = None
