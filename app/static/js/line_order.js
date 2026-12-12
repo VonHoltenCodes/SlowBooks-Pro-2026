@@ -1,7 +1,9 @@
 /**
- * Line order — move lines up and down, drag them, and insert one below any
- * line, on every document line grid (invoices, estimates, sales receipts,
- * credit memos, bills, vendor credits, purchase orders, recurring invoices).
+ * Line order — move lines up and down, drag them, and insert one above or
+ * below any line, on every document line grid (invoices, estimates, sales
+ * receipts, credit memos, bills, vendor credits, purchase orders, recurring
+ * invoices). Alt+Enter inserts a line below the line the keyboard is on,
+ * Alt+Shift+Enter one above it (#1411; Option on a Mac).
  *
  * A grid opts in with one call once its <tbody> is on the page:
  *
@@ -82,15 +84,36 @@ const LineOrder = {
             const down = row.querySelector('[data-line-order="down"]');
             if (up) up.disabled = i === 0;
             if (down) down.disabled = i === rows.length - 1;
+            // the insert buttons say which line they insert next to (#1411),
+            // the way a line's fields say theirs ("Rate, line 2")
+            for (const [what, words] of [['insert-above', 'Insert line above'], ['insert', 'Insert line below']]) {
+                const b = row.querySelector(`[data-line-order="${what}"]`);
+                if (b) b.setAttribute('aria-label', `${words}, line ${i + 1}`);
+            }
         });
     },
 
+    // The insert keys (#1411): Alt+Enter below the line, Alt+Shift+Enter
+    // above it; Option on a Mac. As a person reads them, and as
+    // aria-keyshortcuts spells them.
+    insertKeys() {
+        const mac = typeof App !== 'undefined' && App && typeof App.isMac === 'function' && App.isMac();
+        return {
+            below: { text: mac ? '\u2325Return' : 'Alt+Enter', aria: 'Alt+Enter' },
+            above: { text: mac ? '\u2325\u21e7Return' : 'Alt+Shift+Enter', aria: 'Alt+Shift+Enter' },
+        };
+    },
+
+    // The insert buttons carry their keys (#1411) and data-write: a
+    // read-only sign-in is offered no way to add a line (App.hideWriteControls).
     cellHtml(remove = false) {
+        const keys = LineOrder.insertKeys();
         return `<td class="line-order-cell"><span class="line-order-controls">
             <span class="line-order-handle" draggable="true" data-line-order="drag" title="Drag to move this line" aria-hidden="true"></span>
             <button type="button" class="btn btn-sm btn-secondary" data-line-order="up" aria-label="Move line up" title="Move line up">&#9650;</button>
             <button type="button" class="btn btn-sm btn-secondary" data-line-order="down" aria-label="Move line down" title="Move line down">&#9660;</button>
-            <button type="button" class="btn btn-sm btn-secondary" data-line-order="insert" aria-label="Insert line below" title="Insert line below">+</button>${remove ? `
+            <button type="button" class="btn btn-sm btn-secondary line-order-insert" data-write data-line-order="insert-above" aria-label="Insert line above" aria-keyshortcuts="${keys.above.aria}" title="Insert line above (${keys.above.text})"><span aria-hidden="true">+&#8593;</span></button>
+            <button type="button" class="btn btn-sm btn-secondary line-order-insert" data-write data-line-order="insert" aria-label="Insert line below" aria-keyshortcuts="${keys.below.aria}" title="Insert line below (${keys.below.text})"><span aria-hidden="true">+&#8595;</span></button>${remove ? `
             <button type="button" class="btn btn-sm btn-danger" data-line-order="remove" aria-label="Remove line" title="Remove line">X</button>` : ''}
         </span></td>`;
     },
@@ -152,6 +175,55 @@ const LineOrder = {
         const under = (parts.length ? parts[parts.length - 1] : row).nextElementSibling;
         if (under !== fresh) tbody.insertBefore(fresh, under);
         return fresh;
+    },
+
+    // Add a blank row with the grid's own add function, then slot it above
+    // `row` (#1411). The add function is handed the line the new one goes
+    // under (the one above `row`), or `row` itself at the top, so Bill Quick
+    // Entry's new line takes a neighbour's class.
+    insertAbove(tbody, row) {
+        const opts = LineOrder._opts.get(tbody) || {};
+        if (!opts.add) return null;
+        const rows = LineOrder.rows(tbody);
+        opts.add(rows[rows.indexOf(row) - 1] || row);
+        const fresh = tbody.lastElementChild;
+        if (!fresh || fresh === row) return null;
+        if (fresh.nextElementSibling !== row) tbody.insertBefore(fresh, row);
+        return fresh;
+    },
+
+    // An insert, from its button or its key: the blank line goes in, the
+    // lines are named by their places again, the totals follow, and the
+    // keyboard goes to the new line's first field.
+    insert(tbody, row, above) {
+        const fresh = above ? LineOrder.insertAbove(tbody, row) : LineOrder.insertBelow(tbody, row);
+        LineOrder._changed(tbody);
+        LineOrder.focusFirst(fresh);
+        return fresh;
+    },
+
+    // The insert keys, from any control on a line of an attached grid. A key
+    // does what the line's button does, and only where that button can be
+    // pressed: never on a read-only sign-in's or a locked document's lines,
+    // whose buttons are hidden or disabled. An open picker list keeps its
+    // own keys, and the amount calculator's tape its own.
+    onKey(e) {
+        if (!e || e.key !== 'Enter' || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return false;
+        if (e.defaultPrevented) return false;
+        const el = e.target;
+        if (!el || !el.closest) return false;
+        if (typeof QuickMath !== 'undefined' && QuickMath && QuickMath._open && el === QuickMath._open.input) return false;
+        if (el.getAttribute && el.getAttribute('aria-expanded') === 'true') return false;
+        const tr = el.closest('tr');
+        const tbody = tr && tr.parentNode;
+        if (!tbody || !LineOrder._opts.has(tbody)) return false;
+        const row = LineOrder.lineOf(tr);
+        const btn = row.querySelector(`[data-line-order="${e.shiftKey ? 'insert-above' : 'insert'}"]`);
+        if (!btn || btn.disabled || btn.offsetParent === null) return false;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) LineOrder.insert(tbody, row, e.shiftKey);
+        return true;
     },
 
     // The keyboard goes to the new row's first control. A picker's <select>
@@ -330,10 +402,8 @@ const LineOrder = {
         if (!btn || btn.disabled) return;
         const row = LineOrder.lineOf(btn.closest('tr'));
         const what = btn.dataset.lineOrder;
-        if (what === 'insert') {
-            const fresh = LineOrder.insertBelow(tbody, row);
-            LineOrder._changed(tbody);
-            LineOrder.focusFirst(fresh);
+        if (what === 'insert' || what === 'insert-above') {
+            LineOrder.insert(tbody, row, what === 'insert-above');
         } else if (what === 'remove') {
             LineOrder.removeLine(btn);
         } else if (what === 'up' || what === 'down') {
@@ -391,3 +461,109 @@ const LineOrder = {
         return e.clientY > box.top + box.height / 2;
     },
 };
+
+// The insert keys (#1411), in the capture phase so a line's type-ahead
+// picker does not take Alt+Enter to open its list first.
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', (e) => LineOrder.onKey(e), true);
+}
+
+/**
+ * Room to read a long description (#1411), on every line form whose
+ * Description is a .line-desc box (the line grids above, Bill Quick Entry,
+ * Enter Expense). The box stays a one-line box: Enter, Tab, the save keys
+ * and what is saved and printed are as they were. While the box has the
+ * keyboard and its words are wider than it, the whole text is shown under
+ * it, wrapped to the column's width, and follows the typing; the row's
+ * other fields stay level with it at the top of the row. The copy is for
+ * the eye alone (a screen reader reads the box's value in full already),
+ * and a click on it goes back to the box. A pointer resting on a box whose
+ * words run past it gets them as the box's tooltip; the tooltip is taken
+ * off once the box has the keyboard, so a screen reader does not hear the
+ * text twice.
+ */
+const LineDesc = {
+    SEL: 'input.line-desc',
+
+    // Whether the box's words are wider than the box.
+    overflows(box) {
+        return !!box && !!box.value && box.scrollWidth > box.clientWidth + 1;
+    },
+
+    _fullOf(box) {
+        const next = box && box.nextElementSibling;
+        return next && next.classList && next.classList.contains('line-desc-full') ? next : null;
+    },
+
+    // Show, refresh or take away the whole text under a box with the keyboard.
+    show(box) {
+        if (!box || box.disabled) return;
+        let full = LineDesc._fullOf(box);
+        if (!LineDesc.overflows(box)) {
+            if (full) LineDesc.hide(box);
+            return;
+        }
+        if (!full) {
+            full = document.createElement('div');
+            full.className = 'line-desc-full';
+            full.setAttribute('aria-hidden', 'true');
+            // a click on the copy keeps the keyboard in the box
+            full.addEventListener('mousedown', (ev) => { ev.preventDefault(); box.focus(); });
+            box.insertAdjacentElement('afterend', full);
+            const row = box.closest && box.closest('tr');
+            if (row) row.classList.add('line-desc-open');
+        }
+        full.textContent = box.value;
+    },
+
+    hide(box) {
+        const full = LineDesc._fullOf(box);
+        if (full) full.remove();
+        const row = box && box.closest && box.closest('tr');
+        if (row && !row.querySelector('.line-desc-full')) row.classList.remove('line-desc-open');
+    },
+
+    // The tooltip for a pointer resting on a box (a disabled one included,
+    // whose events land on its cell): the whole text when it runs past the
+    // box, else none; a tooltip the page wrote itself is left alone.
+    tip(box) {
+        if (!box || box === document.activeElement) return;
+        if (LineDesc.overflows(box)) {
+            if (!box.title || box.dataset.descTip === '1') {
+                box.title = box.value;
+                box.dataset.descTip = '1';
+            }
+        } else if (box.dataset.descTip === '1') {
+            box.removeAttribute('title');
+            delete box.dataset.descTip;
+        }
+    },
+
+    _box(target) {
+        if (!target || !target.closest) return null;
+        if (target.matches && target.matches(LineDesc.SEL)) return target;
+        const cell = target.closest('td');
+        return cell ? cell.querySelector(LineDesc.SEL) : null;
+    },
+};
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('focusin', (e) => {
+        const box = e.target;
+        if (!box || !box.matches || !box.matches(LineDesc.SEL)) return;
+        if (box.dataset.descTip === '1') {
+            box.removeAttribute('title');
+            delete box.dataset.descTip;
+        }
+        LineDesc.show(box);
+    });
+    document.addEventListener('input', (e) => {
+        if (e.target && e.target.matches && e.target.matches(LineDesc.SEL) && e.target === document.activeElement) {
+            LineDesc.show(e.target);
+        }
+    });
+    document.addEventListener('focusout', (e) => {
+        if (e.target && e.target.matches && e.target.matches(LineDesc.SEL)) LineDesc.hide(e.target);
+    });
+    document.addEventListener('mouseover', (e) => LineDesc.tip(LineDesc._box(e.target)));
+}

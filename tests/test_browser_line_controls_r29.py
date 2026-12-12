@@ -247,12 +247,14 @@ def _pickers_settled(page):
 
 
 def _press(page, sel, row, label, key="Enter"):
-    """Focus the row's button of that name and press it with the keyboard."""
+    """Focus the row's button of that name and press it with the keyboard.
+    The name is read without its place ("Remove line 2", and since #1411
+    "Insert line below, line 2")."""
     ok = page.evaluate(
         """([sel, row, label]) => {
             const tr = document.querySelector(sel).querySelectorAll(':scope > tr')[row];
             const b = [...tr.querySelectorAll('button')].find(x =>
-                (x.getAttribute('aria-label') || '').replace(/ \\d+$/, '') === label && !x.disabled);
+                (x.getAttribute('aria-label') || '').replace(/(, line)? \\d+$/, '') === label && !x.disabled);
             if (!b) return false;
             b.focus();
             return document.activeElement === b;

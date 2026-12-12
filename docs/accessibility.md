@@ -209,7 +209,19 @@ Tab.*
 | Ctrl+Enter (⌘Return on a Mac) | Save the form you are in, from any field, through its main button (v2.33.0, #1316), on Record Payment and Enter Credit Card Charge too (it was their Save & New until v2.33.0). In a type-ahead picker with its list open it takes the highlighted name first; words that match no name save nothing |
 | Ctrl+Enter (⌘Return on a Mac), on a Quick Entry screen | Save & Next |
 | Enter, in a form field | Never saves a record: on a form whose main button reads Save and its thing it stays in the field, or moves to the next one with *Enter key moves between fields* on, and from the last field to the Save button, where Enter presses it. A notes box takes a new line, so on a form that ends in one (New Invoice, Enter Bill, Enter Credit Card Charge, New Customer) Tab goes on to Save; a focused button is pressed. A form whose main button says something else (Pay Selected Bills, Generate PDF, Begin Reconciliation, a password or passphrase prompt) is sent by Enter |
+| Alt+Enter (⌥Return on a Mac), on a document's line | Insert a blank line below that line, the keyboard on its first field (v2.33.0, #1411) |
+| Alt+Shift+Enter (⌥⇧Return on a Mac), on a document's line | Insert a blank line above that line (v2.33.0, #1411) |
 | Escape | Close the dialog (in a date field: leave the field first) |
+
+The insert keys work from any field or button on a line of a document's
+line grid (invoices, estimates, sales receipts, credit memos, recurring
+invoices, bills, memorized bills, Bill Quick Entry, purchase orders and
+vendor credits), and only where that line's insert button could be
+pressed: a read-only sign-in has none, and a locked line does nothing. An
+open picker list and the amount calculator keep Alt+Enter for themselves.
+A long line description is shown whole under its box while the box has
+the keyboard; that copy is hidden from a screen reader, which reads the
+box's whole value already (v2.33.0, #1411).
 
 On a Mac the Alt key is Option; the letter shortcuts go by the key, not
 the character Option types, so Option-D toggles the theme even though it
@@ -235,9 +247,12 @@ and colors are left as they are.
 ## What we know is still open
 
 - Keyboard ordering is offered everywhere a mouse drag exists: document
-  lines have **Move line up**, **Move line down** and **Insert line below**
-  beside the drag handle (v2.31.0), and the dashboard's cards use arrow
-  buttons.
+  lines have **Move line up**, **Move line down**, **Insert line above**
+  and **Insert line below** beside the drag handle (v2.31.0; above, and
+  the Alt+Enter and Alt+Shift+Enter keys, since v2.33.0, #1411), and the
+  dashboard's cards use arrow buttons. The insert buttons are named by
+  their line ("Insert line above, line 3") and their glyphs (a plus and
+  an arrow) are hidden from a screen reader, which reads the name.
 
 ## Tell us
 

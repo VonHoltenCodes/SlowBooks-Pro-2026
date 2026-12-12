@@ -1720,16 +1720,18 @@ a:hover { text-decoration: underline; }
 }
 
 /* A dialog for a form with a wide line-item table: as wide as the window
-   allows, up to 1324px. Opened with openModal(title, html, { wide: true }).
+   allows, up to 1348px. Opened with openModal(title, html, { wide: true }).
    The width too, not only the cap: the 90% of .modal left the bill's lines,
    with 2.31.0's move column, scrolling at the 1264px window the gate's
    agents use, the Amount column out of view at rest. 1324, not 1300:
    #1189's Remove line is a fifth control in the bill's move column (NEW-278
    gave it the purchase order and vendor credit), and the bill's column is
-   wider for it (.bill-lines-table .col-order below). */
+   wider for it (.bill-lines-table .col-order below). 1348, not 1324:
+   #1411's Insert line above is a sixth, and the bill's column is 24px
+   wider again for it. */
 .modal.modal--wide {
     width: calc(100% - 12px);
-    max-width: 1324px;
+    max-width: 1348px;
 }
 /* The register entry's split lines (NEW-204, 2.31.6 gate): six columns
    share the dialog's width, the controls filling their cells, so the table
@@ -1747,11 +1749,12 @@ a:hover { text-decoration: underline; }
    the 1264px window and at the dialog's cap alike (2.31.1 gate, NEW-187):
    with the move controls able to fold (.line-order-controls) and the line
    cells' 2px sides, it fits at 1264px, the table scrolling only below. The
-   cap is 1324px, not 1280: a construction bill's twelve columns left the
+   cap is 1348px, not 1280: a construction bill's twelve columns left the
    move column 97px at 1280, and one font set's wider glyphs folded its
    controls there (2.31.11 gate, L-1); the twenty to 1300 were the four
-   controls' slack, and #1189's Remove line is a fifth, so 24px more carry
-   it at the cap too, with the controls' own widths fixed. */
+   controls' slack, #1189's Remove line is a fifth and #1411's Insert line
+   above a sixth, so 24px more for each carry them at the cap too, with the
+   controls' own widths fixed. */
 .modal.modal--wide #modal-body {
     padding-left: 8px;
     padding-right: 8px;
@@ -2291,17 +2294,24 @@ a:hover { text-decoration: underline; }
 .line-items-table .col-rate   { width: 80px; }
 .line-items-table .col-amount { width: 80px; text-align: right; white-space: nowrap; }
 .line-items-table .col-actions{ width: 30px; text-align: center; }
-.line-items-table .col-order  { width: 120px; white-space: nowrap; text-align: center; }
+.line-items-table .col-order  { width: 144px; white-space: nowrap; text-align: center; }
 .line-order-cell { text-align: center; }
-/* The bill's move column carries five controls since #1189 (handle, up,
-   down, insert, Remove line): 106px of them, with the 16px to spare the
-   2.31.11 gate (L-1) asks for at the dialog's cap. The other grids keep
-   120px. */
-.bill-lines-table .col-order { width: 130px; }
-/* The move controls sit in a row where the table has the room and fold two
-   by two where it is tight: the column's least width is two controls, so a
-   crowded line table gives up this column's spare width before it scrolls
-   (2.31.1 gate, NEW-187). Each control keeps its size; 2px apart, their
+/* The move column carries Insert line above beside Insert line below since
+   #1411: on the purchase order and vendor credit (with Remove line) six
+   controls, 130px of them, so the column is 144px; on the other grids five,
+   106px. The bill's carries six since #1189 and #1411 (handle, up, down,
+   insert above, insert below, Remove line): 130px, with the 16px to spare
+   the 2.31.11 gate (L-1) asks for at the dialog's cap, and 8 more. */
+.bill-lines-table .col-order { width: 154px; }
+/* The insert buttons' glyph is a plus and an arrow: kept to the 22px
+   button, 1px apart. */
+.line-order-cell .line-order-insert { font-size: 10px; letter-spacing: -1px; }
+/* The move controls sit in a row where the table has the room and fold
+   where it is tight: the column's least width is three controls (70px; it
+   was two until a sixth control, #1411, folded the construction bill's
+   into three rows at 1264px), so six controls fold into two rows at most,
+   whatever the font, and a crowded line table gives up this column's spare
+   width before it scrolls (2.31.1 gate, NEW-187). Each control keeps its size; 2px apart, their
    centres stay 24px apart. The sizes are set here, not by the font: the
    handle is a grip drawn in CSS (two by three dots) and each button is 22px
    with its glyph centred (.btn is a flex box, so justify-content, not
@@ -2315,7 +2325,7 @@ a:hover { text-decoration: underline; }
     justify-content: center;
     align-items: center;
     gap: 2px;
-    min-width: 46px;
+    min-width: 70px;
     vertical-align: middle;
 }
 .line-order-cell .btn { padding: 0; width: 22px; min-width: 22px; justify-content: center; }
@@ -2329,6 +2339,31 @@ a:hover { text-decoration: underline; }
     background: radial-gradient(circle, var(--gray-600) 1px, transparent 1.6px) 0 0 / 5px 5px;
 }
 tr.line-order-dragging { opacity: 0.5; }
+
+/* A long line description, read whole (#1411): while its box has the
+   keyboard and its words run past the box, the whole text shows under the
+   box, wrapped to the column (line_order.js LineDesc). It takes none of the
+   table's width (contain: inline-size; overflow-wrap: anywhere for an
+   engine without it), so the table never grows sideways, at any text size;
+   the row grows down, and its fields keep level at the top. A dashed edge,
+   not a color alone, sets it apart from a field. */
+.line-desc-full {
+    margin-top: 2px;
+    padding: 2px 4px;
+    font-size: 11px;
+    font-family: var(--font);
+    line-height: 1.4;
+    color: var(--text-primary);
+    background: var(--panel-bg);
+    border: 1px dashed var(--input-border);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    contain: inline-size;
+    text-align: left;
+    cursor: text;
+}
+tr.line-desc-open > td { vertical-align: top; }
 tr.line-order-over-top > td { box-shadow: inset 0 2px 0 var(--qb-blue); }
 tr.line-order-over-bottom > td { box-shadow: inset 0 -2px 0 var(--qb-blue); }
 
@@ -3165,13 +3200,22 @@ td > select[class$="-fund"] { min-width: 124px; }
    stays on one line made the column 53px wide for a 13px checkbox. Its
    header may fold at its space, "Use" over "tax", so the column's least
    width is its longer word, every word still shown and read. Its sides are
-   3px, not 6, so the column takes its checkbox's room and no more; the move
+   2px (3px until #1411), not 6, so the column takes its checkbox's room and no more; the move
    column's room at the dialog's cap is .line-order-controls' business. */
-.line-items-table th.col-usetax { white-space: normal; text-align: center; padding-left: 3px; padding-right: 3px; }
+.line-items-table th.col-usetax { white-space: normal; text-align: center; padding-left: 2px; padding-right: 2px; }
+/* The bill's Bill? column likewise (#1411), and both headers' sides are
+   2px, a line cell's own: each column is its word and its checkbox, not
+   6px of air on each side. With the line controls folding three a row
+   (.line-order-controls, 70px at least) the construction bill's line table
+   needed 8px more at the 1264px window; these and the amount box's 80px
+   (below) give them, and a few to spare for a wider font, set in px. */
+.line-items-table th.col-billable { text-align: center; padding-left: 2px; padding-right: 2px; }
 .bill-lines-table .line-desc { min-width: 140px; }
 .bill-lines-table .line-qty { min-width: 64px; }
 .bill-lines-table .line-rate { min-width: 84px; }
-.bill-lines-table .line-amt { min-width: 84px; text-align: right; }
+/* 80px, the Amount column's own width (.col-amount), since #1411 (84px
+   before): "99,999.99" still shows whole at every text size */
+.bill-lines-table .line-amt { min-width: 80px; text-align: right; }
 
 /* A picker with an Add button beside it, and the new-account panel the
    button opens (#485, the register's #386 panel shared): in a line's cell
