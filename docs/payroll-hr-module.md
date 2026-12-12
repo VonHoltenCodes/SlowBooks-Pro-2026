@@ -37,9 +37,12 @@ A run is refused, before anything is written, when its pay date's year has
 no federal schedules, or is later than the newest year a stub's work or
 withholding state has tables for (#835): a later year is never figured with
 an earlier year's tables. 2027 state tables are added state by state as each
-state publishes them (California and Washington in their engines, the others
-in `app/services/state_tax/tables_2027.py`); a state without them refuses a
-2027 pay date with a sentence naming it. The 2027 federal schedules are
+state publishes them (California, New York and Washington in their engines,
+the others in `app/services/state_tax/tables_2027.py`); a state without them
+refuses a 2027 pay date with a sentence naming it. The states with 2027
+tables are California, Colorado, Florida, Iowa, Kentucky, Missouri, Nebraska,
+Nevada, New Hampshire, New York, Oklahoma, Pennsylvania, South Carolina,
+South Dakota, Texas, Washington and Wyoming (#835, #1392). The 2027 federal schedules are
 Publication 15-T (2027)'s, final, dated Dec 2, 2026 (`FEDERAL_2027_SOURCE`
 names it): a 2027 pay date is figured when every stub's work and withholding
 state has 2027 tables (or the stub has no work state, so no state taxes),
