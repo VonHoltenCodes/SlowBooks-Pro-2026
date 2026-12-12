@@ -32,6 +32,7 @@ READY_2027 = {
     "NH",
     "NV",
     "OK",
+    "PA",
     "SC",
     "SD",
     "TX",
@@ -79,6 +80,7 @@ def test_2026_figures_are_unchanged():
     assert STATES["CO"].employee_items[0].rate == D("0.0044")
     assert get_lni_rate("4904", 2026)["total"] == D("0.2223")
     assert STATES["WY"].suta_wage_base == D(33800)
+    assert STATES["PA"].year == "2026"
 
 
 # --- California, EDD Method B 2027 ----------------------------------------
@@ -169,6 +171,7 @@ def test_unemployment_wage_bases_2027():
         "TX": 9000,
         "SD": 15000,
         "WY": 34900,
+        "PA": 10000,
     }
     for code, base in bases.items():
         assert get_engine(code, 2027).suta_wage_base == D(base), code
@@ -254,6 +257,24 @@ def test_kentucky_2027_formula_examples():
     assert _run("KY", "1500", 26).income_tax == D("47.83")
     # one deduction for every filing status
     assert _run("KY", "1500", 26, filing_status="married").income_tax == D("47.83")
+
+
+# --- Pennsylvania (#1392) ---------------------------------------------------
+# --- Pennsylvania (#1392) ---------------------------------------------------
+def test_pennsylvania_2027():
+    spec = STATES_2027["PA"]
+    assert (spec.method, spec.flat_rate) == ("flat", D("0.0307"))
+    assert spec.std_deduction == {} and spec.exemption == 0
+    assert [(i.label, i.rate, i.wage_base) for i in spec.employee_items] == [
+        ("PA employee unemployment contribution", D("0.0007"), None)
+    ]
+    # 3.07% of every dollar, no deduction, allowances or filing status
+    r = _run("PA", "2000", 26, filing_status="married", state_allowances=3)
+    assert r.income_tax == _c(D("2000") * D("0.0307")) == D("61.40")
+    assert r.detail["PA employee unemployment contribution"] == D("1.40")
+    # the UC contribution has no wage cap
+    r = _run("PA", "5000", 26, ytd_gross=D("500000"))
+    assert r.detail["PA employee unemployment contribution"] == D("3.50")
 
 
 # --- Colorado, DR 1098 (2027) ------------------------------------------------
@@ -360,8 +381,6 @@ def test_published_figures_of_incomplete_states():
         ("OR", "suta_wage_base"): D(58600),
         ("OR", "paid_leave_rate"): D("0.01"),
         ("OR", "paid_leave_wage_cap"): D(192300),
-        ("PA", "suta_wage_base"): D(10000),
-        ("PA", "employee_uc_rate"): D("0.0007"),
         ("UT", "suta_wage_base"): D(52700),
         ("VT", "suta_wage_base"): D(16100),
         ("MD", "famli_rate"): D("0.009"),

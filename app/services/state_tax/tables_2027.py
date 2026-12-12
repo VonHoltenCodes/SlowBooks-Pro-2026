@@ -101,6 +101,21 @@ _add(
 # --- Flat-rate states ----------------------------------------------------------
 _add(
     StateSpec(
+        "PA",
+        "Pennsylvania",
+        "flat",
+        D(10000),
+        flat_rate=D("0.0307"),
+        employee_items=(
+            OtherItem("PA employee unemployment contribution", D("0.0007"), None),
+        ),
+        year="2027",
+        source="Tax Reform Code of 1971, Act of Mar. 4, 1971, P.L. 6, No. 2, Section 302(a) and (b) (72 P.S. 7302; palegis.us, Unconsolidated Statutes, 1971 Act 2, as amended Dec. 14, 2023, No. 64): a tax 'upon each dollar of income received ... at the rate of three and seven hundredths per cent'; no year limit. PA Department of Revenue, Personal Income Tax Rates (https://www.pa.gov/agencies/revenue/resources/tax-rates/personal-income-tax-rates): 'Tax Year Rate 2004 - Present 3.07%'; Employer Withholding (https://www.pa.gov/agencies/revenue/resources/tax-types-and-information/employer-withholding): 'Entities are required to withhold PA personal income tax at a flat rate of 3.07 percent of compensation'. UC: PA Department of Labor & Industry, Calculating Contributions (https://www.pa.gov/agencies/dli/resources/for-employers-and-educators/how-to-file/uc-tax/calculating-contributions--penalties-and-interest): taxable wage base 'Year Taxable Wage Base 2018 and thereafter $10,000'; 'The employee contribution rate has been set at 0.07 percent for the calendar year 2027.'",
+        notes="No deductions or exemptions. The employee UC contribution is on all gross wages (no cap). Local EIT (municipal + school) - use employee.local_tax_rate.",
+    )
+)
+_add(
+    StateSpec(
         "IA",
         "Iowa",
         "flat",
@@ -377,18 +392,6 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             D(192300),
             "https://www.oregon.gov/employ/businesses/pages/current-tax-rate.aspx",
             "The 2027 Paid Leave contribution rate is 1% of subject wages up to $192,300",
-        ),
-    },
-    "PA": {
-        "suta_wage_base": (
-            D(10000),
-            "https://www.pa.gov/agencies/dli/resources/for-employers-and-educators/how-to-file/uc-tax/yearly-tax-highlights",
-            "The taxable wage base is $10,000 per employee per calendar year.",
-        ),
-        "employee_uc_rate": (
-            D("0.0007"),
-            "https://www.pa.gov/agencies/dli/resources/for-employers-and-educators/how-to-file/uc-tax/calculating-contributions--penalties-and-interest",
-            "The employee contribution rate has been set at 0.07 percent for the calendar year 2027.",
         ),
     },
     "UT": {
