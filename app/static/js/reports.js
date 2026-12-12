@@ -4113,7 +4113,7 @@ ReportsPage.packOptionsHtml = function () {
             ${box('pack-cover', 'cover', 'Cover page')}
         </fieldset>
         <div class="form-grid">
-            ${field('pack-basis-wording', 'basis_wording', 'Basis wording (printed under each title)', 'maxlength="80" placeholder="Income Tax Basis"')}
+            ${field('pack-basis-wording', 'basis_wording', 'Basis wording (printed under each title)', 'maxlength="80" placeholder="Modified Cash Basis"')}
             <div class="form-group">
                 <label for="pack-report">Accountant&#39;s report</label>
                 <select id="pack-report" data-pack="report" ${set}>

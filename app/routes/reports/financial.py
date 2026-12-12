@@ -3625,11 +3625,13 @@ def financial_statements_pdf(
     plain = not (pack.get("letter") or pack.get("cover") or pack["legend"])
     if plain and not pack["basis_wording"]:
         pack = None  # the pack exactly as before these choices
+    # the choices go along only when there are some: the plain pack is the
+    # call it always was
     return _pdf_response(
         sections,
         db,
         f"financial-statements_{pl['start_date']}_{pl['end_date']}.pdf",
-        pack=pack,
+        **({"pack": pack} if pack else {}),
     )
 
 
