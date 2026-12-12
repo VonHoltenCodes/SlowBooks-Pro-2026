@@ -428,10 +428,10 @@ def _strays(db: Session, account_id: int, as_of: date, words: str, receivable: b
         fix = "move it to an invoice or a credit memo"
     else:
         lines, party = payable_lines(db, as_of), "vendor"
-        fix = (
-            f"move it to a bill or to {control_accounts.ACCRUED_JOB_COSTS} "
-            "Accrued Job Costs"
-        )
+        from app.services.accrued_job_costs import account_words
+
+        # the accrual account as the chart names it now (#1454)
+        fix = f"move it to a bill or to {account_words(db)}"
     # On a QuickBooks Online import given its A/R Aging Detail, the open
     # invoices and unapplied payments are carried as documents and the
     # Journal's A/R lines stay unnamed on purpose (#915): the documents are
@@ -790,6 +790,8 @@ def _accrual_strays(db: Session, acct_id: int, as_of: date) -> list[dict]:
     explain."""
     from app.services.voids import voided_transaction_ids
 
+    # the account as the chart names it now (#1454)
+    words = _account_words(db, acct_id)
     rows = (
         db.query(
             Transaction,
@@ -814,9 +816,8 @@ def _accrual_strays(db: Session, acct_id: int, as_of: date) -> list[dict]:
         _txn_doc(
             t,
             net,
-            f"Posted to {control_accounts.ACCRUED_JOB_COSTS} Accrued Job Costs by "
-            "something other than a job "
-            "cost entry, so no accrual reverses it.",
+            f"Posted to {words} by something other than a job cost entry, so "
+            "no accrual reverses it.",
         )
         for t, net in rows
         if t.id not in voided

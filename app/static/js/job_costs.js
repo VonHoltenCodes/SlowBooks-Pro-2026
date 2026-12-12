@@ -76,18 +76,18 @@ const JobCostsPage = {
             && String(a.account_type || '').toLowerCase() === 'liability') || null;
     },
 
-    // How the page names 2010 in its sentences. A nonprofit reads its chart's
-    // own 2010 name when the chart has one (the user's data, never reworded),
-    // and "2010 Accrued Grant Costs", the name its first accrual makes, when
-    // it has none. Every other company reads the words it always has.
-    // Only a 2010 under one of the two names the software makes it under is
-    // the accrual account (the server's is_control): an older chart's own
-    // 2010 liability under another name is not, so it is never offered here.
+    // How the page names 2010 in its sentences: the accrual account as the
+    // chart names it now, on any company type (#1454: a renamed one read its
+    // default name; the server keeps it the accrual account, is_control,
+    // under any name, #1369), and with none yet the name its first accrual
+    // makes, "2010 Accrued Grant Costs" on a nonprofit and "2010 Accrued Job
+    // Costs" on every other company. An older chart's own 2010 liability
+    // that the server does not take as the accrual account is never named
+    // here, so the page never tells the person to pick it.
     _accruedWords() {
-        const acct = Terms.isNonprofit() ? JobCostsPage._accruedAccount() : null;
-        const name = String((acct && acct.name) || '').trim().toLowerCase();
-        const ours = name === 'accrued job costs' || name === 'accrued grant costs';
-        return ours ? accountWords(acct, null, ' ') : Terms.text('2010 Accrued Job Costs');
+        const acct = JobCostsPage._accruedAccount();
+        const name = String((acct && acct.name) || '').trim();
+        return name ? accountWords(acct, null, ' ') : Terms.text('2010 Accrued Job Costs');
     },
 
     // The offset choices: the chart, and 2010 when the chart has none yet
