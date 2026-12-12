@@ -1728,13 +1728,9 @@ a:hover { text-decoration: underline; }
    gave it the purchase order and vendor credit), and the bill's column is
    wider for it (.bill-lines-table .col-order below). 1348, not 1324:
    #1411's Insert line above is a sixth, and the bill's column is 24px
-   wider again for it. calc(100% - 8px), not 12px: with six controls the
-   folded move column holds three a row (70px, .line-order-controls), 8px
-   more than the five took at the 1264px window, and the construction
-   bill's other columns are at their least there; this 4px and the wide
-   dialog's 4px sides (below, 8px before #1411) give it back. */
+   wider again for it. */
 .modal.modal--wide {
-    width: calc(100% - 8px);
+    width: calc(100% - 12px);
     max-width: 1348px;
 }
 /* The register entry's split lines (NEW-204, 2.31.6 gate): six columns
@@ -1758,11 +1754,10 @@ a:hover { text-decoration: underline; }
    controls there (2.31.11 gate, L-1); the twenty to 1300 were the four
    controls' slack, #1189's Remove line is a fifth and #1411's Insert line
    above a sixth, so 24px more for each carry them at the cap too, with the
-   controls' own widths fixed. The sides are 4px since #1411 (8px before),
-   still the room of a focus ring (2px offset, 2px line). */
+   controls' own widths fixed. */
 .modal.modal--wide #modal-body {
-    padding-left: 4px;
-    padding-right: 4px;
+    padding-left: 8px;
+    padding-right: 8px;
 }
 
 /* A line-item table with more columns than the dialog is wide scrolls
@@ -3205,13 +3200,22 @@ td > select[class$="-fund"] { min-width: 124px; }
    stays on one line made the column 53px wide for a 13px checkbox. Its
    header may fold at its space, "Use" over "tax", so the column's least
    width is its longer word, every word still shown and read. Its sides are
-   3px, not 6, so the column takes its checkbox's room and no more; the move
+   2px (3px until #1411), not 6, so the column takes its checkbox's room and no more; the move
    column's room at the dialog's cap is .line-order-controls' business. */
-.line-items-table th.col-usetax { white-space: normal; text-align: center; padding-left: 3px; padding-right: 3px; }
+.line-items-table th.col-usetax { white-space: normal; text-align: center; padding-left: 2px; padding-right: 2px; }
+/* The bill's Bill? column likewise (#1411), and both headers' sides are
+   2px, a line cell's own: each column is its word and its checkbox, not
+   6px of air on each side. With the line controls folding three a row
+   (.line-order-controls, 70px at least) the construction bill's line table
+   needed 8px more at the 1264px window; these and the amount box's 80px
+   (below) give them, and a few to spare for a wider font, set in px. */
+.line-items-table th.col-billable { text-align: center; padding-left: 2px; padding-right: 2px; }
 .bill-lines-table .line-desc { min-width: 140px; }
 .bill-lines-table .line-qty { min-width: 64px; }
 .bill-lines-table .line-rate { min-width: 84px; }
-.bill-lines-table .line-amt { min-width: 84px; text-align: right; }
+/* 80px, the Amount column's own width (.col-amount), since #1411 (84px
+   before): "99,999.99" still shows whole at every text size */
+.bill-lines-table .line-amt { min-width: 80px; text-align: right; }
 
 /* A picker with an Add button beside it, and the new-account panel the
    button opens (#485, the register's #386 panel shared): in a line's cell
