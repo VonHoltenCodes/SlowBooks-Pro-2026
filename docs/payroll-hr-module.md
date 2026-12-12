@@ -224,6 +224,7 @@ All return `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 |---------------|------------|---------|
 | `GET /portal/{token}` | 30/min | Dashboard |
 | `GET /portal/{token}/paystubs` | 30/min | List processed pay stubs |
+| `GET /portal/paystubs/{stub_id}/pdf` | 30/min | One of the employee's own listed pay stubs as a PDF; any other stub id is not found |
 | `GET /portal/{token}/profile` | 30/min | W-4 + address form |
 | `POST /portal/{token}/profile` | 10/min | Save W-4 + address |
 | `GET /portal/{token}/bank` | 30/min | List direct-deposit accounts |
