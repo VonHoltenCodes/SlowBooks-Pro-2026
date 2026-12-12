@@ -8,9 +8,12 @@
 # figure from the state's own 2027 publication, statute or agency page, read
 # 2026-12-08 and cited with the words that state it.
 #
-# California and Washington have dedicated engines; their 2027 figures are
-# CA_YEARS[2027] (ca.py) and WA_YEARS[2027] (wa.py) with WA_LNI_RATES_2027
-# (app/seed/wa_lni_rates.py).
+# California, Washington and New York have dedicated engines; their 2027
+# figures are CA_YEARS[2027] (ca.py), WA_YEARS[2027] (wa.py) with
+# WA_LNI_RATES_2027 (app/seed/wa_lni_rates.py) and NY_YEARS[2027] (ny.py).
+#
+# Second batch (#1392), read 2026-12-12: Texas, South Dakota, Wyoming,
+# Pennsylvania and New York.
 #
 # VERIFIED_2027 holds 2027 figures already published for states whose 2027
 # tables are not complete yet (most often the unemployment wage base, which
@@ -66,7 +69,54 @@ _add(
     )
 )
 
+_add(
+    StateSpec(
+        "TX",
+        "Texas",
+        "none",
+        D(9000),
+        year="2027",
+        source="Tex. Labor Code Sec. 201.082(1) (statutes.capitol.texas.gov, Labor Code ch. 201): 'wages' does not include 'that part of the remuneration paid by an employer to an individual for employment during a calendar year that exceeds remuneration to the individual ... by the employer, of $9,000'; fixed by statute, not indexed. Texas Workforce Commission, Your Tax Rates (https://www.twc.texas.gov/programs/unemployment-tax/your-tax-rates): 'You pay unemployment tax on the first $9,000 that each employee earns during the calendar year.'",
+    )
+)
+_add(
+    StateSpec(
+        "SD",
+        "South Dakota",
+        "none",
+        D(15000),
+        year="2027",
+        source="SDCL 61-1-46 (sdlegislature.gov/Statutes/61-1-46): the term wages 'does not include remuneration of more than ... (10) Fifteen thousand dollars, on and after January 1, 2015'; fixed by statute, not indexed. SD Department of Labor & Regulation (dlr.sd.gov/ra/businesses): 'The wage base for calendar year 2026 remains at $15,000.'",
+        notes="SD's employer administrative fee on taxable wages is not modelled.",
+    )
+)
+_add(
+    StateSpec(
+        "WY",
+        "Wyoming",
+        "none",
+        D(34900),
+        year="2027",
+        source="Wyoming Department of Workforce Services, Unemployment Taxable Wage Base (https://dws.wyo.gov/dws-division/unemployment-insurance/wyui/unemployment-taxable-wage-base/): 'Year Rate 2027 $34,900 2026 $33,800'.",
+    )
+)
+
 # --- Flat-rate states ----------------------------------------------------------
+_add(
+    StateSpec(
+        "PA",
+        "Pennsylvania",
+        "flat",
+        D(10000),
+        flat_rate=D("0.0307"),
+        employee_items=(
+            OtherItem("PA employee unemployment contribution", D("0.0007"), None),
+        ),
+        year="2027",
+        source="Tax Reform Code of 1971, Act of Mar. 4, 1971, P.L. 6, No. 2, Section 302(a) and (b) (72 P.S. 7302; palegis.us, Unconsolidated Statutes, 1971 Act 2, as amended Dec. 14, 2023, No. 64): a tax 'upon each dollar of income received ... at the rate of three and seven hundredths per cent'; no year limit. PA Department of Revenue, Personal Income Tax Rates (https://www.pa.gov/agencies/revenue/resources/tax-rates/personal-income-tax-rates): 'Tax Year Rate 2004 - Present 3.07%'; Employer Withholding (https://www.pa.gov/agencies/revenue/resources/tax-types-and-information/employer-withholding): 'Entities are required to withhold PA personal income tax at a flat rate of 3.07 percent of compensation'. UC: PA Department of Labor & Industry, Calculating Contributions (https://www.pa.gov/agencies/dli/resources/for-employers-and-educators/how-to-file/uc-tax/calculating-contributions--penalties-and-interest): taxable wage base 'Year Taxable Wage Base 2018 and thereafter $10,000'; 'The employee contribution rate has been set at 0.07 percent for the calendar year 2027.'",
+        notes="No deductions or exemptions. The employee UC contribution is on all gross wages (no cap). Local EIT (municipal + school) - use employee.local_tax_rate.",
+    )
+)
 _add(
     StateSpec(
         "IA",
@@ -306,23 +356,6 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "2027 Taxable Wage Base (TDI, FLI - workers only): $177,100",
         ),
     },
-    "NY": {
-        "suta_wage_base": (
-            D(18600),
-            "https://dol.ny.gov/bizserve/ui/prg/rate/wbarchive",
-            "2027 - $18,600",
-        ),
-        "pfl_rate": (
-            D("0.00452"),
-            "https://paidfamilyleave.ny.gov/2027",
-            "For 2027, employees will contribute 0.452% of their gross wages per pay period, with a maximum annual contribution of $451.81",
-        ),
-        "pfl_annual_max": (
-            D("451.81"),
-            "https://paidfamilyleave.ny.gov/2027",
-            "For 2027, employees will contribute 0.452% of their gross wages per pay period, with a maximum annual contribution of $451.81",
-        ),
-    },
     "NC": {
         "suta_wage_base": (
             D(35600),
@@ -345,18 +378,6 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             D(192300),
             "https://www.oregon.gov/employ/businesses/pages/current-tax-rate.aspx",
             "The 2027 Paid Leave contribution rate is 1% of subject wages up to $192,300",
-        ),
-    },
-    "PA": {
-        "suta_wage_base": (
-            D(10000),
-            "https://www.pa.gov/agencies/dli/resources/for-employers-and-educators/how-to-file/uc-tax/yearly-tax-highlights",
-            "The taxable wage base is $10,000 per employee per calendar year.",
-        ),
-        "employee_uc_rate": (
-            D("0.0007"),
-            "https://www.pa.gov/agencies/dli/resources/for-employers-and-educators/how-to-file/uc-tax/calculating-contributions--penalties-and-interest",
-            "The employee contribution rate has been set at 0.07 percent for the calendar year 2027.",
         ),
     },
     "UT": {

@@ -7,7 +7,10 @@ worked from the publication's own table or example: EDD Method B 2027
 (its example), Nebraska 2027 Circular EN Table 7, Oklahoma OW-2 (2027)
 Table 7, South Carolina WH-1603F (2027), Kentucky 42A003 (TCF) 2027 (both
 examples), Colorado DR 1098 (2027), ESD's 2027 Paid Leave rate and L&I's
-adopted 2027 hourly rates.
+adopted 2027 hourly rates; from #1392, New York's NYS-50-T-NYS (1/27)
+(its eight Method 2 examples and its annual schedules), Pennsylvania's
+3.07% and 2027 UC rates, and the Texas, South Dakota and Wyoming
+unemployment wage bases.
 """
 
 from decimal import ROUND_HALF_UP, Decimal
@@ -31,8 +34,13 @@ READY_2027 = {
     "NE",
     "NH",
     "NV",
+    "NY",
     "OK",
+    "PA",
     "SC",
+    "SD",
+    "TX",
+    "WY",
 }
 
 
@@ -63,6 +71,7 @@ def test_exactly_the_published_states_have_2027_tables():
     # no 2026 table object is reused for 2027
     for code, spec in STATES_2027.items():
         assert spec is not STATES[code], code
+    assert get_engine("NY", 2027).t is not get_engine("NY", 2026).t
 
 
 def test_2026_figures_are_unchanged():
@@ -75,6 +84,12 @@ def test_2026_figures_are_unchanged():
     assert STATES["CO"].suta_wage_base == D(30600)
     assert STATES["CO"].employee_items[0].rate == D("0.0044")
     assert get_lni_rate("4904", 2026)["total"] == D("0.2223")
+    ny = get_engine("NY", 2026)
+    assert ny.suta_wage_base == D(17600)
+    assert (ny.t["pfl_rate"], ny.t["pfl_annual_max"]) == (D("0.00432"), D("411.91"))
+    assert ny.t["schedule"]["single"][1] == (D(8500), D("0.0440"), D(332))
+    assert STATES["WY"].suta_wage_base == D(33800)
+    assert STATES["PA"].year == "2026"
 
 
 # --- California, EDD Method B 2027 ----------------------------------------
@@ -162,13 +177,18 @@ def test_unemployment_wage_bases_2027():
         "SC": 14000,
         "KY": 12000,
         "CO": 32100,
+        "TX": 9000,
+        "SD": 15000,
+        "WY": 34900,
+        "PA": 10000,
+        "NY": 18600,
     }
     for code, base in bases.items():
         assert get_engine(code, 2027).suta_wage_base == D(base), code
 
 
 def test_no_wage_tax_states_withhold_nothing_in_2027():
-    for code in ("FL", "NH", "NV"):
+    for code in ("FL", "NH", "NV", "TX", "SD", "WY"):
         r = _run(code, "50000")
         assert r.income_tax == 0 and r.employee_other == 0, code
 
@@ -247,6 +267,101 @@ def test_kentucky_2027_formula_examples():
     assert _run("KY", "1500", 26).income_tax == D("47.83")
     # one deduction for every filing status
     assert _run("KY", "1500", 26, filing_status="married").income_tax == D("47.83")
+
+
+# --- Pennsylvania (#1392) ---------------------------------------------------
+def test_pennsylvania_2027():
+    spec = STATES_2027["PA"]
+    assert (spec.method, spec.flat_rate) == ("flat", D("0.0307"))
+    assert spec.std_deduction == {} and spec.exemption == 0
+    assert [(i.label, i.rate, i.wage_base) for i in spec.employee_items] == [
+        ("PA employee unemployment contribution", D("0.0007"), None)
+    ]
+    # 3.07% of every dollar, no deduction, allowances or filing status
+    r = _run("PA", "2000", 26, filing_status="married", state_allowances=3)
+    assert r.income_tax == _c(D("2000") * D("0.0307")) == D("61.40")
+    assert r.detail["PA employee unemployment contribution"] == D("1.40")
+    # the UC contribution has no wage cap
+    r = _run("PA", "5000", 26, ytd_gross=D("500000"))
+    assert r.detail["PA employee unemployment contribution"] == D("3.50")
+
+
+# --- New York, NYS-50-T-NYS (1/27) (#1392) ------------------------------------
+def test_new_york_2027_figures():
+    t = get_engine("NY", 2027).t
+    assert t["deduction_allowance"] == {
+        "single": D(7400),
+        "head_of_household": D(7400),
+        "married": D(7950),
+    }
+    assert t["exemption_allowance"] == D(1000)
+    assert t["schedule"]["single"][0] == (D(0), D("0.0380"), D(0))
+    assert t["schedule"]["single"][-1] == (D(265400), D("0.0735"), D(19091))
+    assert t["schedule"]["married"][9] == (D(323200), D("0.1414"), D(20531))
+    assert t["schedule"]["married"][-1] == (D(1077550), D("0.0765"), D(79369))
+    assert t["schedule"]["head_of_household"] is t["schedule"]["single"]
+    assert (t["pfl_rate"], t["pfl_annual_max"]) == (D("0.00452"), D("451.81"))
+    assert (t["sdi_rate"], t["sdi_weekly_cap"]) == (D("0.005"), D("0.60"))
+    assert get_engine("NY", 2027).suta_wage_base == D(18600)
+
+
+def test_new_york_2027_annual_schedule():
+    # an annual payroll is the Annual Tax Rate Schedule itself, to the cent:
+    # single $60,000, 2 exemptions: 60,000 - 7,400 - 2,000 = 50,600;
+    # (50,600 - 13,900) x 0.0530 + 572 = 2,517.10
+    r = _run("NY", "60000", state_allowances=2)
+    assert r.income_tax == D("2517.10")
+    # single $230,000: 222,600 net; line 9 (215,400): 7,200 x 0.1187 +
+    # 13,155 = 14,009.64
+    assert _run("NY", "230000").income_tax == D("14009.64")
+    # married $350,000, 0 exemptions: 342,050 net; line 10 (323,200):
+    # 18,850 x 0.1414 + 20,531 = 23,196.39
+    r = _run("NY", "350000", filing_status="married")
+    assert r.income_tax == D("23196.39")
+    # Method 3: single net wages of $1,077,550 and over x 0.1045
+    assert _run("NY", "1207400").income_tax == D("125400.00")
+    # married from $2,155,350: 0.1110 from $5,000,000
+    r = _run("NY", "6007950", filing_status="married")
+    assert r.income_tax == D("666000.00")
+
+
+def test_new_york_2027_method_2_examples():
+    # NYS-50-T-NYS (1/27) Method 2 Examples 1-4, single and married. The
+    # publication works them from its per-period tables, whose Columns 1, 3
+    # and 5 are the annual schedule divided by the periods and rounded (the
+    # weekly line 2 is $163 / $6.21 for $8,500 / $323 over 52); the engine
+    # figures the annual schedule and divides, which lands within 4 cents
+    examples = [
+        ("400", 52, "single", 3, "7.80"),
+        ("5000", 24, "single", 1, "253.91"),
+        ("50000", 12, "single", 3, "3576.63"),
+        ("750", 260, "single", 2, "43.39"),
+        ("400", 52, "married", 4, "6.52"),
+        ("5000", 24, "married", 3, "243.60"),
+        ("50000", 12, "married", 3, "3622.01"),
+        ("750", 260, "married", 2, "43.87"),
+    ]
+    for gross, periods, fs, exemptions, published in examples:
+        r = _run("NY", gross, periods, filing_status=fs, state_allowances=exemptions)
+        assert abs(r.income_tax - D(published)) <= D("0.04"), (gross, fs)
+    # Example 3 single on the annual schedule: 600,000 - 7,400 - 3 x 1,000
+    # = 589,600; (589,600 - 265,400) x 0.0735 + 19,091 = 42,919.70, / 12
+    r = _run("NY", "50000", 12, state_allowances=3)
+    assert r.income_tax == _c(
+        ((D("50000") * 12 - D(10400) - D(265400)) * D("0.0735") + D(19091)) / 12
+    )
+
+
+def test_new_york_2027_sdi_and_paid_family_leave():
+    r = _run("NY", "2000", 26)
+    # SDI 0.5%, not more than 60 cents a week ($1.20 biweekly)
+    assert r.detail["NY SDI"] == D("1.20")
+    assert _run("NY", "100", 52).detail["NY SDI"] == D("0.50")
+    # PFL 0.452% of gross, to the $451.81 annual maximum
+    assert r.detail["NY PFL"] == _c(D("2000") * D("0.00452")) == D("9.04")
+    r = _run("NY", "5000", 26, ytd_gross=D("99000"))
+    assert r.detail["NY PFL"] == _c(D("451.81") - D("99000") * D("0.00452"))
+    assert _run("NY", "5000", 26, ytd_gross=D("200000")).detail["NY PFL"] == 0
 
 
 # --- Colorado, DR 1098 (2027) ------------------------------------------------
@@ -346,15 +461,10 @@ def test_published_figures_of_incomplete_states():
         ("NJ", "worker_tdi_rate"): D("0.0024"),
         ("NJ", "fli_rate"): D("0.0024"),
         ("NJ", "tdi_fli_wage_base"): D(177100),
-        ("NY", "suta_wage_base"): D(18600),
-        ("NY", "pfl_rate"): D("0.00452"),
-        ("NY", "pfl_annual_max"): D("451.81"),
         ("NC", "suta_wage_base"): D(35600),
         ("OR", "suta_wage_base"): D(58600),
         ("OR", "paid_leave_rate"): D("0.01"),
         ("OR", "paid_leave_wage_cap"): D(192300),
-        ("PA", "suta_wage_base"): D(10000),
-        ("PA", "employee_uc_rate"): D("0.0007"),
         ("UT", "suta_wage_base"): D(52700),
         ("VT", "suta_wage_base"): D(16100),
         ("MD", "famli_rate"): D("0.009"),
