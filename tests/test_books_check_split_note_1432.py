@@ -451,7 +451,20 @@ def test_a_role_account_of_the_wrong_type_is_noted(client, db_session, seed_acco
         "tax accrued on purchases to it, which belong in a liability account. "
         "Change its Type in the Chart of Accounts (open the account and edit it)."
     )
-    assert row["status"] == "difference" and row["difference"] == 0.0
+    # a row about the account's Type has no money in it: no difference
+    # figure, "Needs a look" in the window and the files, still counted as a
+    # problem, and the summary does not call it a difference (#1456)
+    assert row["status"] == "difference" and row["ok"] is False
+    assert row["difference"] is None
+    db_session.expire_all()
+    data = books_check(db_session, ON)
+    assert data["differences"] == 1
+    assert (
+        data["summary"] == "1 check needs a look as of 2026-11-02 — open Books Check."
+    )
+    csv_text = client.get(f"/api/reports/books-check/csv?as_of={ON.isoformat()}").text
+    line = next(ln for ln in csv_text.splitlines() if ln.startswith(row["name"]))
+    assert ",Needs a look,,,," in line and "0.00" not in line
     # the place the row names: the type changes there, and the note goes
     _ok(
         client.put(
@@ -570,3 +583,23 @@ def test_the_widget_and_the_files_carry_the_note(client, db_session, seed_accoun
     assert "$250.00" in row["sentence"]
     csv_text = client.get(f"/api/reports/books-check/csv?as_of={ON.isoformat()}").text
     assert row["name"] in csv_text
+
+
+def test_the_summary_names_a_check_that_needs_a_look_apart_from_differences():
+    # #1456: `differences` counts every problem row; `looks` those with no
+    # money in them, which are not called a difference
+    from app.services.books_check import summary_sentence
+
+    today = date(2026, 12, 1)
+    s = summary_sentence
+    assert s(0, today, today) == "Your books agree with themselves as of today."
+    assert s(2, today, today) == "2 differences — open Books Check."
+    assert s(1, today, today, looks=1) == "1 check needs a look — open Books Check."
+    assert s(2, today, today, looks=2) == "2 checks need a look — open Books Check."
+    assert s(3, today, today, looks=1) == (
+        "2 differences and 1 check that needs a look — open Books Check."
+    )
+    assert s(3, ON, today, looks=2) == (
+        "1 difference and 2 checks that need a look as of 2026-11-02 — open "
+        "Books Check."
+    )

@@ -5058,7 +5058,11 @@ ReportsPage.booksCheckBody = function (data) {
     const result = (r) => r.status === 'pass'
         ? '<strong style="color:var(--text-success);">PASS</strong>'
         : r.status === 'difference'
-            ? `<strong style="color:var(--text-warning);">Difference ${escapeHtml(formatCurrency(r.difference))}</strong>`
+            // a problem with no money in it (an account of the wrong type,
+            // #1456) has no difference figure: not "Difference $0.00"
+            ? (r.difference === null || r.difference === undefined
+                ? '<strong style="color:var(--text-warning);">Needs a look</strong>'
+                : `<strong style="color:var(--text-warning);">Difference ${escapeHtml(formatCurrency(r.difference))}</strong>`)
             : '<span style="color:var(--gray-500);">Not checked</span>';
     const docRow = (r, d, i) => {
         const href = ReportsPage.booksCheckHref(d);

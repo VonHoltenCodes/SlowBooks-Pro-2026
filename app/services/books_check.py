@@ -1721,7 +1721,7 @@ def check_system_accounts(db: Session, as_of: date, t) -> Optional[Check]:
             f"{_TYPE_WORDS[specs[w.role].account_type]}. Change its Type in "
             "the Chart of Accounts (open the account and edit it)."
         )
-    total = sum((abs(b) for b in balances.values()), ZERO)
+    total = _q(sum((abs(b) for b in balances.values()), ZERO))
     return Check(
         "system_accounts",
         "Accounts the app posts to on its own",
@@ -1729,7 +1729,10 @@ def check_system_accounts(db: Session, as_of: date, t) -> Optional[Check]:
         "",
         None,
         None,
-        _q(total),
+        # no money in it (an account of the wrong type, a split holding
+        # nothing): no difference figure, so the row reads "Needs a look"
+        # and not "Difference $0.00" (#1456); still a problem, still counted
+        total if total != ZERO else None,
         False,
         _words(t, " ".join(parts)),
     )
@@ -2262,22 +2265,39 @@ def _books_check_rows(db: Session, as_of: date, today: date, t) -> dict:
         r.control_label = _words(t, r.control_label)
     _label_invoices_by_their_face(db, rows, t)
     differences = sum(1 for r in rows if r.ok is False)
+    looks = sum(1 for r in rows if r.ok is False and r.difference is None)
     return {
         "as_of": as_of.isoformat(),
         "basis": "accrual",
         "rows": [r.as_dict() for r in rows],
+        # every row with a problem, money or not (the card's count and colour)
         "differences": differences,
         "checked": sum(1 for r in rows if r.ok is not None),
-        "summary": summary_sentence(differences, as_of, today),
+        "summary": summary_sentence(differences, as_of, today, looks),
     }
 
 
-def summary_sentence(differences: int, as_of: date, today: date) -> str:
+def summary_sentence(differences: int, as_of: date, today: date, looks: int = 0) -> str:
     """The dashboard card's sentence: "Your books agree with themselves as
-    of today", or "2 differences — open Books Check"."""
+    of today", or "2 differences — open Books Check". `differences` counts
+    every row with a problem; `looks` those of them with no money in them
+    (#1456: an account of the wrong type), which are not called a
+    difference: "1 check needs a look", "2 differences and 1 check that
+    needs a look"."""
     when = "today" if as_of == today else as_of.isoformat()
     if not differences:
         return f"Your books agree with themselves as of {when}."
-    noun = "difference" if differences == 1 else "differences"
     on = "" if as_of == today else f" as of {when}"
-    return f"{differences} {noun}{on} — open Books Check."
+    money = differences - looks
+    said = []
+    if money:
+        said.append(f"{money} {'difference' if money == 1 else 'differences'}")
+    if looks:
+        checks = "check" if looks == 1 else "checks"
+        need = "needs" if looks == 1 else "need"
+        said.append(
+            f"{looks} {checks} that {need} a look"
+            if money
+            else f"{looks} {checks} {need} a look"
+        )
+    return f"{' and '.join(said)}{on} — open Books Check."
