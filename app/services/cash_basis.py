@@ -289,15 +289,17 @@ def unapplied_cash_payments(db: Session, start_date, end_date) -> list[tuple]:
 
 
 def unapplied_income_id(db: Session) -> int:
-    from app.services.accounting import ensure_account
+    """4950, made on first need and remembered by id (#1432)."""
+    from app.services import system_accounts
 
-    return ensure_account(db, *UNAPPLIED_INCOME).id
+    return system_accounts.ensure(db, system_accounts.UNAPPLIED_INCOME_ROLE).id
 
 
 def unapplied_expense_id(db: Session) -> int:
-    from app.services.accounting import ensure_account
+    """6990, made on first need and remembered by id (#1432)."""
+    from app.services import system_accounts
 
-    return ensure_account(db, *UNAPPLIED_EXPENSE).id
+    return system_accounts.ensure(db, system_accounts.UNAPPLIED_EXPENSE_ROLE).id
 
 
 # ---------------------------------------------------------------------------

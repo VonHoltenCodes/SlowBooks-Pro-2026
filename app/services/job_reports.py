@@ -226,12 +226,14 @@ def wip_account_numbers(db: Session) -> dict:
     """The number each WIP account carries: its number in the chart, else the
     one construction setup (or Post) would give it — the suggested number
     when no account holds it yet, else none. A read: nothing is created."""
+    from app.services import system_accounts
     from app.services.accounting import CONSTRUCTION_ACCOUNTS
 
     suggested = {name: number for number, name, _t, _d in CONSTRUCTION_ACCOUNTS}
     out = {}
     for name in WIP_ACCOUNTS:
-        acct = db.query(Account).filter(Account.name == name).first()
+        # under any name it was renamed to (#1432)
+        acct = system_accounts.find(db, system_accounts.construction(suggested[name]))
         if acct is not None:
             out[name] = acct.account_number
             continue

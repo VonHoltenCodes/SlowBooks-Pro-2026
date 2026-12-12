@@ -1537,6 +1537,7 @@ def _retainage_rows(db: Session, as_of: date, t) -> list[Check]:
     from app.services.retainage_report import (
         PAYABLE_ACCOUNT,
         RECEIVABLE_ACCOUNT,
+        retainage_account,
         retainage_report,
     )
 
@@ -1560,7 +1561,7 @@ def _retainage_rows(db: Session, as_of: date, t) -> list[Check]:
             "subcontractors' bills",
         ),
     ):
-        acct = db.query(Account).filter(Account.name == account_name).first()
+        acct = retainage_account(db, account_name)
         if acct is None:
             out.append(
                 _not_checked(
@@ -2031,7 +2032,11 @@ def tied_accounts(db: Session) -> dict[int, tuple[str, str]]:
     nothing posted to them out of turn."""
     from app.services.accrued_job_costs import account_id as accrued_id
     from app.services.inventory_service import get_inventory_asset_account_id
-    from app.services.retainage_report import PAYABLE_ACCOUNT, RECEIVABLE_ACCOUNT
+    from app.services.retainage_report import (
+        PAYABLE_ACCOUNT,
+        RECEIVABLE_ACCOUNT,
+        retainage_account,
+    )
     from app.services.undeposited_funds import uf_account_id
     from app.models.items import Item
 
@@ -2077,7 +2082,7 @@ def tied_accounts(db: Session) -> dict[int, tuple[str, str]]:
         (RECEIVABLE_ACCOUNT, "the retainage held on pay applications"),
         (PAYABLE_ACCOUNT, "the retainage held from subcontractors' bills"),
     ):
-        acct = db.query(Account).filter(Account.name == name).first()
+        acct = retainage_account(db, name)
         if acct is not None:
             put(acct.id, name, keeper)
     return out

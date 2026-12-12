@@ -126,7 +126,7 @@ def not_usable_because(
         control_accounts.also_name_ok(db),
     ):
         return "is a control account, which the app posts to on its own"
-    number = construction_number_of(acct)
+    number = construction_number_of(db, acct)
     if number == JOB_DEPOSITS_NUMBER:
         return _JOB_DEPOSITS
     if number is not None:

@@ -206,7 +206,8 @@ more than the account holds. Batch Payments, the importers and the bank feed
 are not checked, and a sales receipt deposited to a ticked account posts as
 it always has. An account ticked
 here and later changed so it no longer qualifies (made a bank or credit card
-account, made inactive, or renamed onto a construction account) is shown as
+account, made inactive, or taken as a construction account the app posts
+to on its own) is shown as
 "(unavailable)", is not offered in Deposit To and takes deposits as any such
 account does; it does not stop the rest of Settings saving, and unticking it
 takes it off the list.
