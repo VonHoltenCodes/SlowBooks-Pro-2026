@@ -2800,9 +2800,14 @@ const BankingPage = {
         panel.hidden = false;
         if (opener) opener.setAttribute('aria-expanded', 'true');
         if (window.App && typeof window.App.lockForms === 'function') window.App.lockForms(panel);
-        await BankingPage.loadFeedPayDocs();
+        // The picker takes focus as it appears, before the open invoices or
+        // bills of the one picked are read: after that read, the focus sat
+        // on Receive payment… while it ran, where a key pressed meanwhile
+        // went to the button, and was then taken from wherever Tab or a
+        // click had moved it (#1406).
         const party = document.getElementById('feed-pay-party');
         if (party && focus) party.focus();
+        await BankingPage.loadFeedPayDocs();
     },
 
     // The one to pay or receive from when the line does not say: the one
