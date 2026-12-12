@@ -2805,6 +2805,67 @@ def _tb_section(data: dict) -> dict:
     }
 
 
+def _cf_section(data: dict, t=None) -> dict:
+    """The Statement of Cash Flows for the PDF (#1446), laid out as the
+    screen draws it: operating (net income, in the company's words — Change
+    in Net Assets for a nonprofit — the non-cash adjustments and the changes
+    in working capital), investing, financing, the net change and the cash
+    at the beginning and end of the period. Indirect method, accrual basis
+    (app/services/cash_flow.py)."""
+    t = t or Terms()
+
+    def heading(words, indent=0):
+        return {"cells": [words, ""], "style": "group", "indent": indent}
+
+    def lines(items, indent):
+        if not items:
+            return [{"cells": ["None", ""], "indent": indent}]
+        return [
+            {"cells": [i["account_name"], _money(i["amount"])], "indent": indent}
+            for i in items
+        ]
+
+    def total(words, amount):
+        return {"cells": [f"Total {words}", _money(amount)], "style": "subtotal"}
+
+    rows = [heading("Operating Activities")]
+    rows.append({"cells": [t("Net Income"), _money(data["net_income"])], "indent": 1})
+    if data.get("adjustments"):
+        rows.append(heading("Adjustments for non-cash items", 1))
+        rows.extend(lines(data["adjustments"], 2))
+    if data.get("working_capital"):
+        rows.append(heading("Changes in working capital", 1))
+        rows.extend(lines(data["working_capital"], 2))
+    rows.append(total("Operating Activities", data["total_operating"]))
+    rows.append(heading("Investing Activities"))
+    rows.extend(lines(data.get("investing") or [], 1))
+    rows.append(total("Investing Activities", data["total_investing"]))
+    rows.append(heading("Financing Activities"))
+    rows.extend(lines(data.get("financing") or [], 1))
+    rows.append(total("Financing Activities", data["total_financing"]))
+    rows.append(
+        {
+            "cells": ["Net Change in Cash", _money(data["net_change"])],
+            "style": "subtotal",
+        }
+    )
+    rows.append(
+        {"cells": ["Cash at beginning of period", _money(data["beginning_cash"])]}
+    )
+    rows.append(
+        {
+            "cells": ["Cash at end of period", _money(data["ending_cash"])],
+            "style": "grand-total",
+        }
+    )
+    return {
+        "title": "Statement of Cash Flows",
+        "period": f"{data['start_date']} — {data['end_date']}",
+        "columns": ["", "Amount"],
+        "rows": rows,
+    }
+
+
 def _gl_section(data: dict) -> dict:
     rows = []
     for a in data["accounts"]:
@@ -2875,12 +2936,14 @@ def _csv_download(text: str, filename: str, request: Request):
     return _csv_response(text, filename, request)
 
 
-def _pdf_response(sections, db, filename: str, landscape: bool = False):
+def _pdf_response(sections, db, filename: str, landscape: bool = False, pack=None):
     from fastapi.responses import Response
     from app.services.pdf_service import generate_report_pdf
     from app.services.settings_service import get_all_settings
 
-    pdf_bytes = generate_report_pdf(sections, get_all_settings(db), landscape=landscape)
+    pdf_bytes = generate_report_pdf(
+        sections, get_all_settings(db), landscape=landscape, pack=pack
+    )
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -3427,38 +3490,139 @@ def balance_sheet_pdf(
     )
 
 
+def _given(value):
+    """A query value as given, or None: a route called directly (not by
+    FastAPI) holds its Query() default object, which is not a choice."""
+    return value if isinstance(value, (bool, str)) else None
+
+
 @router.get("/financial-statements/pdf")
 def financial_statements_pdf(
     start_date: date = Query(default=None),
     end_date: date = Query(default=None),
     db: Session = Depends(get_db),
     basis: str = _BASIS_QUERY,
+    cash_flows: Optional[bool] = Query(
+        default=None,
+        description="Include the Statement of Cash Flows (accrual basis only: "
+        "left out of a cash-basis pack); omitted, the company's saved choice "
+        "(statements_pack_cash_flows, off unless chosen)",
+    ),
+    include_trial_balance: Optional[bool] = Query(
+        default=None,
+        alias="trial_balance",
+        description="Include the Trial Balance; omitted, the saved choice "
+        "(statements_pack_trial_balance, on unless turned off)",
+    ),
+    cover: Optional[bool] = Query(
+        default=None,
+        description="Print a cover page; omitted, the saved choice "
+        "(statements_pack_cover)",
+    ),
+    accountant_report: Optional[str] = Query(
+        default=None,
+        pattern="^(none|preparation|compilation)$",
+        description="none, preparation or compilation; omitted, the saved "
+        "choice (statements_pack_report). A compilation prints the "
+        "accountant's report saved with the company ahead of the statements",
+    ),
+    legend: Optional[str] = Query(
+        default=None,
+        max_length=200,
+        description="The line printed at the foot of every statement page; "
+        "omitted, the saved one (statements_pack_legend), or the report "
+        "kind's standard line when that is blank",
+    ),
+    basis_wording: Optional[str] = Query(
+        default=None,
+        max_length=80,
+        description="A line under each statement's title, such as Income Tax "
+        "Basis; omitted, the saved one (statements_pack_basis_wording)",
+    ),
 ):
     """The statements pack: P&L, Balance Sheet, and Trial Balance in one
     audit-ready document (each statement on its own page). It takes the
-    same `basis` the screens do, so a P&L switched to cash saves a cash pack."""
-    pl = profit_loss(start_date, end_date, db, basis=basis)
-    bs = balance_sheet(date.fromisoformat(pl["end_date"]), db, basis=basis)
-    tb = trial_balance(
-        date.fromisoformat(pl["start_date"]),
-        date.fromisoformat(pl["end_date"]),
-        db,
-        basis=pl["basis"],
+    same `basis` the screens do, so a P&L switched to cash saves a cash pack.
+
+    The pack's choices (#1446) are company settings, each overridable here
+    for one print: the Statement of Cash Flows (accrual only), the Trial
+    Balance, a cover page, the accountant's report (a compilation prints the
+    saved letter; a preparation only the legend), the page legend and the
+    basis wording. With the saved defaults the pack is as it always was."""
+    from app.services import statements_pack as sp
+    from app.services.settings_service import get_all_settings
+
+    settings = get_all_settings(db)
+    chosen = sp.choices(
+        settings,
+        cash_flows=_given(cash_flows),
+        trial_balance=_given(include_trial_balance),
+        cover=_given(cover),
+        report=_given(accountant_report),
+        legend=_given(legend),
+        basis_wording=_given(basis_wording),
     )
+    pl = profit_loss(start_date, end_date, db, basis=basis)
+    start = date.fromisoformat(pl["start_date"])
+    end = date.fromisoformat(pl["end_date"])
+    bs = balance_sheet(end, db, basis=basis)
     t = terms_from_db(db)
+    # (section, "position" | "period" | None): what each statement covers,
+    # for the report's {statements}; the Trial Balance is a schedule, not a
+    # statement, and is not named there
     if t.is_nonprofit:
         from app.routes.reports.nonprofit import nonprofit_statement_sections
 
-        sections = nonprofit_statement_sections(
-            db,
-            date.fromisoformat(pl["start_date"]),
-            date.fromisoformat(pl["end_date"]),
-            pl["basis"],
-        ) + [_tb_section(tb)]
+        activities, position = nonprofit_statement_sections(db, start, end, pl["basis"])
+        parts = [(activities, "period"), (position, "position")]
     else:
-        sections = [_pl_section(pl, t), _bs_section(bs, t), _tb_section(tb)]
+        parts = [(_pl_section(pl, t), "period"), (_bs_section(bs, t), "position")]
+    # The statement of cash flows reads the ledger on the accrual basis: a
+    # cash-basis pack leaves it out rather than print a mismatched statement.
+    if chosen["cash_flows"] and pl["basis"] != "cash":
+        from app.services.cash_flow import statement_of_cash_flows
+
+        parts.append(
+            (
+                _cf_section(
+                    statement_of_cash_flows(db, start, end, t("Net Income")), t
+                ),
+                "period",
+            )
+        )
+    if chosen["trial_balance"]:
+        tb = trial_balance(start, end, db, basis=pl["basis"])
+        parts.append((_tb_section(tb), None))
+    sections = [section for section, _ in parts]
+
+    pack = {"legend": chosen["legend"], "basis_wording": chosen["basis_wording"]}
+    if chosen["report"] == "compilation":
+        values = {
+            "company": settings.get("company_name") or "",
+            "statements": sp.statements_phrase(
+                [(s["title"], kind) for s, kind in parts if kind], start, end
+            ),
+            "as_of": sp.long_date(end),
+            "period": sp.period_words(start, end),
+            "basis": chosen["basis_wording"],
+        }
+        pack["letter"] = sp.letter(settings, values)
+    if chosen["cover"]:
+        contents = [s["title"] for s in sections]
+        if pack.get("letter"):
+            contents.insert(0, "Accountant's Compilation Report")
+        pack["cover"] = {
+            "period": sp.period_words(start, end),
+            "contents": contents,
+        }
+    plain = not (pack.get("letter") or pack.get("cover") or pack["legend"])
+    if plain and not pack["basis_wording"]:
+        pack = None  # the pack exactly as before these choices
     return _pdf_response(
-        sections, db, f"financial-statements_{pl['start_date']}_{pl['end_date']}.pdf"
+        sections,
+        db,
+        f"financial-statements_{pl['start_date']}_{pl['end_date']}.pdf",
+        pack=pack,
     )
 
 

@@ -15,6 +15,7 @@ from app.models.settings import Settings, DEFAULT_SETTINGS
 from cryptography.fernet import InvalidToken
 
 from app.services.crypto import decrypt_value, encrypt_value, is_encrypted, is_readable
+from app.services import statements_pack as _statements_pack
 from app.services.terminology import said
 
 _SENSITIVE_KEYS = frozenset(
@@ -1033,6 +1034,27 @@ def clean_setting_value(key: str, value) -> str:
                 "First month of the fiscal year must be a month, 1 to 12."
             )
         return str(number)
+    if key in _statements_pack.TEXT_LIMITS:
+        # the Financial Statements Pack's words (#1446): the legend and the
+        # letterhead print on one line; the report's text keeps its lines
+        label, cap = _statements_pack.TEXT_LIMITS[key]
+        if key in _statements_pack.ONE_LINE_KEYS:
+            text = _statements_pack.one_line(text)
+        else:
+            text = "\n".join(line.rstrip() for line in text.splitlines())
+        if len(text) > cap:
+            raise SettingValueError(f"{label} is at most {cap} characters.")
+        return text
+    if key == "statements_pack_report_date":
+        if text == "":
+            return ""
+        try:
+            return date.fromisoformat(text).isoformat()
+        except ValueError:
+            raise SettingValueError(
+                "The accountant's report date must be a date (YYYY-MM-DD), or "
+                "empty for the day the pack is printed."
+            ) from None
     if key in _MAX_LENGTH_SETTINGS:
         label, cap = _MAX_LENGTH_SETTINGS[key]
         if len(text) > cap:

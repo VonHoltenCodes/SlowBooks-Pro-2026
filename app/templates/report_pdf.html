@@ -11,12 +11,52 @@
     {% endfor %}</style>
 </head>
 <body>
+    {# The Financial Statements Pack's cover and accountant's report (#1446),
+       each a page of its own ahead of the statements; no other report has
+       them. Every value is plain text, escaped here. #}
+    {% if pack and pack.cover %}
+    <div class="pack-front pack-cover">
+        {% if company_logo_data_uri %}<img src="{{ company_logo_data_uri }}" alt="" style="display:block;max-height:60px;max-width:220px;margin:0 auto 14px">{% endif %}
+        <p class="pack-cover-company">{{ company.get('company_name', '') }}</p>
+        <p class="pack-cover-title">Financial Statements</p>
+        <p class="pack-cover-period">{{ pack.cover.period }}</p>
+        {% if pack.basis_wording %}<p class="pack-cover-basis">{{ pack.basis_wording }}</p>{% endif %}
+        <div class="pack-cover-contents">
+            <h2>Contents</h2>
+            <ul>{% for item in pack.cover.contents %}<li>{{ item }}</li>{% endfor %}</ul>
+        </div>
+    </div>
+    {% endif %}
+    {% if pack and pack.letter %}
+    <div class="pack-front pack-letter">
+        {% if pack.letter.firm or pack.letter.location %}
+        <div class="pack-letterhead">
+            {% if pack.letter.firm %}<div class="pack-letterhead-firm">{{ pack.letter.firm }}</div>{% endif %}
+            {% if pack.letter.location %}<div>{{ pack.letter.location }}</div>{% endif %}
+        </div>
+        {% endif %}
+        <h2 class="pack-letter-title">Accountant's Compilation Report</h2>
+        <p class="pack-letter-date">{{ pack.letter.date }}</p>
+        <div class="pack-letter-body">
+            {% for paragraph in pack.letter.paragraphs %}<p>{{ paragraph }}</p>
+            {% endfor %}
+        </div>
+        <div class="pack-signature">
+            <div class="pack-signature-rule"></div>
+            {% if pack.letter.signature %}<div>{{ pack.letter.signature }}</div>{% endif %}
+            {% if pack.letter.firm %}<div>{{ pack.letter.firm }}</div>{% endif %}
+            {% if pack.letter.location %}<div>{{ pack.letter.location }}</div>{% endif %}
+            <div>{{ pack.letter.date }}</div>
+        </div>
+    </div>
+    {% endif %}
     {% for section in sections %}
     <div {% if not loop.first %}class="section-break"{% endif %}>
         <div class="report-header">
             <div>
                 {% if company_logo_data_uri %}<img src="{{ company_logo_data_uri }}" alt="" style="display:block;max-height:44px;max-width:160px;margin-bottom:4px">{% endif %}
                 <h1>{{ section.title }}</h1>
+                {% if pack and pack.basis_wording %}<p class="report-basis">{{ pack.basis_wording }}</p>{% endif %}
                 <div class="report-company" style="font-size:12px; font-weight:600;">{{ company.get('company_name', '') }}</div>
             </div>
             <div class="report-meta">

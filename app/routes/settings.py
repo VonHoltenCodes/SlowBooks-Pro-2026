@@ -24,6 +24,7 @@ from app.schemas.common import StrictModel
 from app.services import bank_check_details
 from app.services import check_memo as _check_memo
 from app.services import features as _features
+from app.services import statements_pack as _statements_pack
 from app.services.nacha_export import validate_routing_number
 from app.services.state_tax.employer_share import (
     SETTING_KEYS as EMPLOYER_SHARE_KEYS,
@@ -124,6 +125,9 @@ ENUM_SETTINGS = {
     **{key: SHARE_VALUES for key in EMPLOYER_SHARE_KEYS},
     # The company's optional areas (#1320): on or off.
     **{key: frozenset({"true", "false"}) for key in _features.DEFAULTS},
+    # The Financial Statements Pack's choices (#1446)
+    **{key: frozenset({"true", "false"}) for key in _statements_pack.BOOLEAN_KEYS},
+    "statements_pack_report": frozenset(_statements_pack.REPORT_KINDS),
 }
 
 # The sentence a settings save answers with when the company type changed:
