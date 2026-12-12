@@ -297,6 +297,13 @@ DEFAULT_SETTINGS = {
     # registers, reports), and a deposit already in it keeps it. The default
     # deposit account above must be on the list, or the list empty.
     "deposit_account_ids": "[]",
+    # Pay Bills (#1423): the bank or credit card account id Pay Bills opens
+    # on in Pay From Account, from the same list it offers (the chart's
+    # active bank and credit card accounts). "" = none: the picker opens on
+    # Select..., as before. One since made inactive or deleted is skipped,
+    # and Pay Bills opens as with none. A bill payment already saved keeps
+    # its own account.
+    "default_pay_from_account_id": "",
     # Customer deposits and retainers (#1237): a JSON list of liability
     # account ids (active, not a bank or credit card, not a control account)
     # that Record Payment offers in Deposit To, in a group of their own, to
