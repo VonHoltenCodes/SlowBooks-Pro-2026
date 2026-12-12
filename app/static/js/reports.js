@@ -3988,23 +3988,236 @@ ReportsPage.reconciliationReports = async function () {
         <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
 };
 
-// Financial statements pack — one PDF with P&L, Balance Sheet, Trial Balance.
+// Financial statements pack — one PDF with P&L, Balance Sheet, Trial Balance,
+// and the accountant's choices (#1446): cash flows, trial balance, a cover,
+// an accountant's report, a page legend and basis wording, kept per company.
 ReportsPage.financialStatementsPdf = async function (prefill) {
+    const s = await API.get('/settings').catch(() => App.settings || {});
+    ReportsPage._pack = ReportsPage._packFromSettings(s || {});
     await ReportsPage.openPeriodModal("Financial Statements Pack", ReportsPage.defaultPeriod(), async (_period, range) => {
-        const qs = `start_date=${range.start}&end_date=${range.end}`;
+        ReportsPage._pack.range = range;
+        const qs = ReportsPage.packQuery();
         window.open(`/api/reports/financial-statements/pdf?${qs}`, '_blank');
         // Said for both: a browser opens a tab, the desktop app saves the PDF,
         // opens it in a window of its own and says where it saved it (F24).
-        // Print (#683) beside Save PDF: the pack as a page to print.
+        // Print (#683) beside Save PDF: the pack as a page to print, with
+        // the choices as the panel below has them.
         return `<div style="text-align:right; margin-bottom:6px;">
-                <button type="button" class="btn btn-sm btn-secondary" onclick="window.open('/api/reports/financial-statements/print?${qs}','_blank')">Print</button>
-                <button type="button" class="btn btn-sm btn-secondary" onclick="window.open('/api/reports/financial-statements/pdf?${qs}','_blank')">Save PDF</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('print')">Print</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('pdf')">Save PDF</button>
             </div>
             <div style="font-size:12px;">The statements pack has opened as a PDF —
             ${T('P&L')} and Trial Balance for ${escapeHtml(range.start)} — ${escapeHtml(range.end)},
             ${T('Balance Sheet')} as of ${escapeHtml(range.end)}. Paper size follows
-            Settings → PDF Paper Size.</div>`;
+            Settings → PDF Paper Size.</div>
+            ${ReportsPage.packOptionsHtml()}`;
     }, "Dates", false, { view: 'financial-statements', prefill, fileOnly: true });
+};
+
+// The standard page legends, by the accountant's report chosen.
+ReportsPage.PACK_LEGENDS = {
+    none: '',
+    preparation: 'No assurance is provided on these financial statements.',
+    compilation: "See accountant's compilation report.",
+};
+
+// The pack's choices as the company saved them (statements_pack_* settings).
+ReportsPage._packFromSettings = function (s) {
+    const yes = (k, dflt) => String(s[k] ?? dflt) === 'true';
+    return {
+        cashBasis: s.report_basis === 'cash',
+        cash_flows: yes('statements_pack_cash_flows', 'false'),
+        trial_balance: yes('statements_pack_trial_balance', 'true'),
+        cover: yes('statements_pack_cover', 'false'),
+        report: ['preparation', 'compilation'].includes(s.statements_pack_report) ? s.statements_pack_report : 'none',
+        legend: s.statements_pack_legend || '',
+        basis_wording: s.statements_pack_basis_wording || '',
+        report_text: s.statements_pack_report_text || '',
+        firm_name: s.statements_pack_firm_name || '',
+        firm_location: s.statements_pack_firm_location || '',
+        signature: s.statements_pack_signature || '',
+        report_date: s.statements_pack_report_date || '',
+        omit_disclosures: yes('statements_pack_omit_disclosures', 'false'),
+        other_basis: yes('statements_pack_other_basis', 'false'),
+        not_independent: yes('statements_pack_not_independent', 'false'),
+        range: null,
+    };
+};
+
+// The pack's address for the choices shown: the dates and every choice,
+// so Print and Save PDF print what the panel says (a sign-in that may not
+// save them still prints them). The report's text is the saved one.
+ReportsPage.packQuery = function () {
+    const p = ReportsPage._pack;
+    const q = new URLSearchParams({
+        start_date: p.range.start,
+        end_date: p.range.end,
+        cash_flows: String(p.cash_flows && !p.cashBasis),
+        trial_balance: String(p.trial_balance),
+        cover: String(p.cover),
+        accountant_report: p.report,
+        legend: p.legend,
+        basis_wording: p.basis_wording,
+    });
+    return q.toString();
+};
+
+ReportsPage.packOpen = function (how) {
+    const qs = ReportsPage.packQuery();
+    if (how === 'print') window.open(`/api/reports/financial-statements/print?${qs}`, '_blank');
+    else window.open(`/api/reports/financial-statements/pdf?${qs}`, '_blank');
+};
+
+// A field of the panel changed: kept in ReportsPage._pack, which outlives
+// the panel (a change of dates redraws it).
+ReportsPage.packSet = function (el) {
+    const p = ReportsPage._pack;
+    const key = el.dataset.pack;
+    p[key] = el.type === 'checkbox' ? el.checked : el.value;
+    if (key === 'report') {
+        // the legend follows the report chosen while it is blank or one of
+        // the standard lines; a line of the accountant's own stays
+        const legend = document.getElementById('pack-legend');
+        if (!p.legend || Object.values(ReportsPage.PACK_LEGENDS).includes(p.legend)) {
+            p.legend = ReportsPage.PACK_LEGENDS[p.report] || '';
+            if (legend) legend.value = p.legend;
+        }
+        const letter = document.getElementById('pack-letter-fields');
+        if (letter) letter.hidden = p.report !== 'compilation';
+    }
+};
+
+// The panel: the choices, and for a compilation the accountant's report.
+ReportsPage.packOptionsHtml = function () {
+    const p = ReportsPage._pack;
+    const on = (b) => (b ? 'checked' : '');
+    const set = 'onchange="ReportsPage.packSet(this)"';
+    const typed = 'oninput="ReportsPage.packSet(this)"';
+    const box = (id, key, label, extra = '') => `<div class="form-group">
+            <label for="${id}" style="display:flex; align-items:center; gap:6px; font-weight:400;">
+                <input type="checkbox" id="${id}" data-pack="${key}" ${on(p[key])} ${set} ${extra}> ${label}</label></div>`;
+    const field = (id, key, label, attrs = '') => `<div class="form-group">
+            <label for="${id}">${label}</label>
+            <input type="text" id="${id}" data-pack="${key}" value="${escapeHtml(p[key])}" ${typed} ${attrs}></div>`;
+    const cashNote = p.cashBasis
+        ? `<p id="pack-cash-flows-note" class="hint" style="margin:0 0 6px;">The Statement of Cash Flows is drawn on the accrual basis, and this company's reports run on the cash basis (Settings → Company), so the pack leaves it out.</p>`
+        : '';
+    const kinds = [['none', 'None'], ['preparation', 'Preparation (no report; the legend says no assurance is provided)'], ['compilation', 'Compilation (a report ahead of the statements)']];
+    return `<details id="pack-options" style="margin-top:12px;" ${ReportsPage._packOpen ? 'open' : ''} ontoggle="ReportsPage._packOpen = this.open">
+        <summary>Pack choices</summary>
+        <fieldset style="border:0; padding:0; margin:10px 0 0;">
+            <legend style="font-weight:600;">Pages in the pack</legend>
+            ${box('pack-cash-flows', 'cash_flows', 'Statement of Cash Flows', p.cashBasis ? 'disabled aria-describedby="pack-cash-flows-note"' : '')}
+            ${cashNote}
+            ${box('pack-trial-balance', 'trial_balance', 'Trial Balance')}
+            ${box('pack-cover', 'cover', 'Cover page')}
+        </fieldset>
+        <div class="form-grid">
+            ${field('pack-basis-wording', 'basis_wording', 'Basis wording (printed under each title)', 'maxlength="80" placeholder="Modified Cash Basis"')}
+            <div class="form-group">
+                <label for="pack-report">Accountant&#39;s report</label>
+                <select id="pack-report" data-pack="report" ${set}>
+                    ${kinds.map(([v, words]) => `<option value="${v}" ${p.report === v ? 'selected' : ''}>${words}</option>`).join('')}
+                </select>
+            </div>
+            ${field('pack-legend', 'legend', 'Page legend (printed at the foot of every statement page)', 'maxlength="200"')}
+        </div>
+        <div id="pack-letter-fields" ${p.report === 'compilation' ? '' : 'hidden'}>
+            <p class="hint" style="margin:8px 0;">The wording of the report is the accountant&#39;s responsibility; SlowBooks Pro prints what is entered.</p>
+            <div class="form-grid">
+                ${field('pack-firm-name', 'firm_name', 'Firm name', 'maxlength="120" data-admin')}
+                ${field('pack-firm-location', 'firm_location', 'City and state', 'maxlength="120" data-admin')}
+                ${field('pack-signature', 'signature', 'Signature line', 'maxlength="120" data-admin placeholder="Name, credentials"')}
+                <div class="form-group">
+                    <label for="pack-report-date">Report date (blank: the day it prints)</label>
+                    <input type="date" id="pack-report-date" data-pack="report_date" value="${escapeHtml(p.report_date)}" ${set} data-admin>
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="pack-report-text">Report text</label>
+                <textarea id="pack-report-text" data-pack="report_text" rows="12" maxlength="8000" aria-describedby="pack-placeholders" ${typed} data-admin>${escapeHtml(p.report_text)}</textarea>
+                <p id="pack-placeholders" class="hint" style="margin:4px 0 0;">Filled in when the pack prints: {company} the company's name, {statements} the statements in the pack with their dates, {as_of} the end date, {period} the period, {basis} the basis wording. A blank line starts a new paragraph. The report prints as saved: use Save choices before Print or Save PDF. With no text, the pack prints no report page.</p>
+            </div>
+            <fieldset style="border:0; padding:0; margin:6px 0;">
+                <legend style="font-weight:600;">Paragraphs for the standard wording</legend>
+                ${box('pack-omit-disclosures', 'omit_disclosures', 'Management elected to omit substantially all disclosures', 'data-admin')}
+                ${box('pack-other-basis', 'other_basis', 'The statements are on a cash or income tax basis', 'data-admin')}
+                ${box('pack-not-independent', 'not_independent', 'The accountant is not independent', 'data-admin')}
+            </fieldset>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packStandardWording()" data-admin>Use standard wording</button>
+        </div>
+        <div class="form-actions" style="justify-content:flex-start;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="ReportsPage.packSave(this)" data-admin>Save choices</button>
+            <span class="hint hidden" data-admin-note>Only an administrator saves these choices. Print and Save PDF use the choices shown here, with the report text as saved.</span>
+        </div>
+    </details>`;
+};
+
+// "Use standard wording": the report's text for a compilation, with the
+// placeholders the pack fills in, and the optional paragraphs ticked. It
+// replaces the text in the box (asked first when there is some); nothing
+// is saved until Save choices.
+ReportsPage.packStandardWording = function () {
+    const p = ReportsPage._pack;
+    const box = document.getElementById('pack-report-text');
+    if (box && box.value.trim() && !confirm("Replace the report's text with the standard wording?")) return;
+    const gaap = 'accounting principles generally accepted in the United States of America';
+    const named = (p.basis_wording || 'income tax basis').trim().toLowerCase().replace(/\s+of accounting$/, '');
+    const framework = p.other_basis ? `the ${named} of accounting` : gaap;
+    const flows = p.cash_flows && !p.cashBasis;
+    const parts = [
+        'To Management\n{company}',
+        'Management is responsible for the accompanying financial statements of {company}, which comprise {statements}, '
+            + `in accordance with ${framework}. We have performed a compilation engagement in accordance with Statements on Standards `
+            + 'for Accounting and Review Services promulgated by the Accounting and Review Services Committee of the AICPA. '
+            + 'We did not audit or review the financial statements nor were we required to perform any procedures to verify '
+            + 'the accuracy or completeness of the information provided by management. Accordingly, we do not express an '
+            + 'opinion, a conclusion, nor provide any form of assurance on these financial statements.',
+    ];
+    if (p.other_basis) {
+        parts.push(`The financial statements are prepared in accordance with ${framework}, which is a basis of accounting other than ${gaap}.`);
+    }
+    if (p.omit_disclosures) {
+        const what = flows ? 'the disclosures' : 'the disclosures and the statement of cash flows';
+        parts.push(`Management has elected to omit substantially all of ${what} ordinarily included in financial statements prepared in accordance with ${framework}. `
+            + `If the omitted ${what.replace(/^the /, '')} were included in the financial statements, they might influence the user's conclusions about `
+            + "the company's financial position, results of operations, and cash flows. Accordingly, the financial statements are not designed for "
+            + 'those who are not informed about such matters.');
+    }
+    if (p.not_independent) parts.push('We are not independent with respect to {company}.');
+    p.report_text = parts.join('\n\n');
+    if (box) { box.value = p.report_text; box.focus(); }
+};
+
+// Save choices: the panel's choices and report as the company's settings
+// (PUT /settings, an administrator's), so the pack opens with them next time.
+ReportsPage.packSave = async function (button) {
+    const p = ReportsPage._pack;
+    const str = (b) => (b ? 'true' : 'false');
+    if (button) button.disabled = true;
+    try {
+        await API.put('/settings', {
+            statements_pack_cash_flows: str(p.cash_flows),
+            statements_pack_trial_balance: str(p.trial_balance),
+            statements_pack_cover: str(p.cover),
+            statements_pack_report: p.report,
+            statements_pack_legend: p.legend,
+            statements_pack_basis_wording: p.basis_wording,
+            statements_pack_report_text: p.report_text,
+            statements_pack_firm_name: p.firm_name,
+            statements_pack_firm_location: p.firm_location,
+            statements_pack_signature: p.signature,
+            statements_pack_report_date: p.report_date,
+            statements_pack_omit_disclosures: str(p.omit_disclosures),
+            statements_pack_other_basis: str(p.other_basis),
+            statements_pack_not_independent: str(p.not_independent),
+        });
+        toast('Pack choices saved for this company');
+    } catch (err) {
+        toast(err.message, 'error');
+    } finally {
+        if (button) button.disabled = false;
+    }
 };
 
 // With customer_id (from the customer's page, #238) the API keeps that

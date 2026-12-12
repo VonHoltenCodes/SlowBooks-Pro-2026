@@ -5,6 +5,7 @@
 from sqlalchemy import Column, Integer, String, Text, DateTime, func
 
 from app.database import Base
+from app.services.statements_pack import PACK_SETTINGS
 
 
 class Settings(Base):
@@ -402,4 +403,9 @@ DEFAULT_SETTINGS = {
     # billed with its property): property, tenant or both. The property,
     # whose A/R the invoice sits on, unless chosen otherwise.
     "invoice_reminders_billed_sub_to": "property",
+    # The Financial Statements Pack's choices (#1446): cash flows, trial
+    # balance, cover page, the accountant's report and its letter, the page
+    # legend and the basis wording (app/services/statements_pack.py). The
+    # defaults print the pack as it printed before.
+    **PACK_SETTINGS,
 }

@@ -2323,7 +2323,7 @@ def generate_checks_pdf(checks: list, company_settings: dict) -> bytes:
 
 
 def generate_report_pdf(
-    sections: list, company_settings: dict, landscape: bool = False
+    sections: list, company_settings: dict, landscape: bool = False, pack=None
 ) -> bytes:
     """Render one or more financial-report sections into a single PDF.
 
@@ -2331,18 +2331,34 @@ def generate_report_pdf(
     Paper size comes from the pdf_paper_size setting (letter | a4) so US
     and international installs both print natively; `landscape` turns the
     page on its side for a grid with a column per class or job (#232).
+    `pack` is the Financial Statements Pack's front matter and legend
+    (render_report_html); every other report leaves it out.
     """
-    return render_pdf(render_report_html(sections, company_settings, landscape))
+    return render_pdf(
+        render_report_html(sections, company_settings, landscape, pack=pack)
+    )
 
 
 def render_report_html(
-    sections: list, company_settings: dict, landscape: bool = False
+    sections: list, company_settings: dict, landscape: bool = False, pack=None
 ) -> str:
     """The page a report PDF is rendered from (report_pdf.html), for a
     print page that has no PDF route of its own to run (the Budgets sheet
-    and Budget vs Actual, NEW-208)."""
+    and Budget vs Actual, NEW-208).
+
+    `pack` (the Financial Statements Pack only, #1446): a dict with any of
+    `cover` ({period, contents, basis_wording}), `letter`
+    (statements_pack.letter), `legend` (a line printed at the foot of every
+    statement page, beside the page number) and `basis_wording` (a line
+    under each statement's title). Without it the page is as it always was.
+    """
     from datetime import date
 
+    from markupsafe import Markup
+
+    from app.services.statements_pack import css_string
+
+    legend = ((pack or {}).get("legend") or "").strip()
     return _render(
         "report_pdf.html",
         company_settings,
@@ -2350,4 +2366,8 @@ def render_report_html(
         paper_size=paper_size_of(company_settings),
         landscape=landscape,
         generated_on=date.today().isoformat(),
+        pack=pack or None,
+        # the legend as a CSS string for the margin box: every character
+        # but a letter, digit or space hex-escaped (statements_pack.css_string)
+        pack_legend_css=Markup(css_string(legend)) if legend else None,
     )
