@@ -4136,7 +4136,7 @@ ReportsPage.packOptionsHtml = function () {
             <div class="form-group">
                 <label for="pack-report-text">Report text</label>
                 <textarea id="pack-report-text" data-pack="report_text" rows="12" maxlength="8000" aria-describedby="pack-placeholders" ${typed} data-admin>${escapeHtml(p.report_text)}</textarea>
-                <p id="pack-placeholders" class="hint" style="margin:4px 0 0;">Filled in when the pack prints: {company} the company's name, {statements} the statements in the pack with their dates, {as_of} the end date, {period} the period, {basis} the basis wording. A blank line starts a new paragraph.</p>
+                <p id="pack-placeholders" class="hint" style="margin:4px 0 0;">Filled in when the pack prints: {company} the company's name, {statements} the statements in the pack with their dates, {as_of} the end date, {period} the period, {basis} the basis wording. A blank line starts a new paragraph. The report prints as saved: use Save choices before Print or Save PDF. With no text, the pack prints no report page.</p>
             </div>
             <fieldset style="border:0; padding:0; margin:6px 0;">
                 <legend style="font-weight:600;">Paragraphs for the standard wording</legend>

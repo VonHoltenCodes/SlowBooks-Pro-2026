@@ -3609,7 +3609,11 @@ def financial_statements_pdf(
             "period": sp.period_words(start, end),
             "basis": chosen["basis_wording"],
         }
-        pack["letter"] = sp.letter(settings, values)
+        # a report with no text yet is no page: a signature under nothing
+        # is not a report (the legend still prints)
+        written = sp.letter(settings, values)
+        if written["paragraphs"]:
+            pack["letter"] = written
     if chosen["cover"]:
         contents = [s["title"] for s in sections]
         if pack.get("letter"):

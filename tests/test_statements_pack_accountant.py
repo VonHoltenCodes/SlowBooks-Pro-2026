@@ -280,6 +280,16 @@ def test_preparation_prints_the_no_assurance_legend_and_no_letter(client, books,
     assert sp.css_string(sp.DEFAULT_LEGENDS["preparation"]) not in page
 
 
+def test_a_compilation_with_no_text_prints_no_report_page(client, books, pages):
+    _compilation(client, "")
+    page = _get(client, pages)
+    assert 'class="pack-front pack-letter"' not in page
+    # the legend is the compilation's all the same
+    assert sp.css_string(sp.DEFAULT_LEGENDS["compilation"]) in page
+    page = _get(client, pages, PACK + "&cover=true")
+    assert "Compilation Report" not in page
+
+
 def test_the_cover_page(client, books, pages):
     _save(client, company_name="Bluebird Workshop")
     _compilation(client, "Text")

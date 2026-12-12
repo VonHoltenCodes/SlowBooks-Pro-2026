@@ -36,7 +36,6 @@
         </div>
         {% endif %}
         <h2 class="pack-letter-title">Accountant's Compilation Report</h2>
-        <p class="pack-letter-date">{{ pack.letter.date }}</p>
         <div class="pack-letter-body">
             {% for paragraph in pack.letter.paragraphs %}<p>{{ paragraph }}</p>
             {% endfor %}
