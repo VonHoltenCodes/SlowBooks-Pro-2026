@@ -678,7 +678,12 @@ const App = {
             const link = e.target.closest('.recent-screens__link');
             if (btn && btn.dataset.recent === 'toggle') App.setRecentOpen(!App._recentOpen);
             else if (btn && btn.dataset.recent === 'clear') App.closeAllTabs();
-            else if (link) App._recentOpen = false;
+            // a screen picked: the list closes now, not once the screen it
+            // opens is drawn (#1445: it stayed open over the sidebar for as
+            // long as the page took to load). The link that had the
+            // keyboard is about to be hidden, so the button takes it, as the
+            // redraw keeps it there; the link still opens its screen.
+            else if (link) App.setRecentOpen(false, group.contains(document.activeElement) ? 'toggle' : null);
         });
         group.addEventListener('keydown', (e) => {
             if (!App._recentOpen && e.target.id === 'recent-toggle' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {

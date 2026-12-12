@@ -236,13 +236,24 @@ def test_the_dropdown_by_keyboard(browser, company, books):
         page.keyboard.press("ArrowDown")
         assert page.evaluate(STATE)["expanded"] == "true"
         assert page.evaluate(FOCUSED) == "/invoices"
-        # Enter on a screen opens it
+        # Enter on a screen opens it, and the list closes at once (#1445: it
+        # used to close only when the new screen was drawn, so a quiet
+        # stretch could end with it still open). Wait for what is asserted.
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
+        page.wait_for_function("() => document.getElementById('recent-menu').hidden")
+        # the list closed under the keyboard: the button has it, not <body>
+        assert page.evaluate(FOCUSED) == "recent-toggle"
         page.wait_for_function("() => location.hash === '#/vendors'")
+        # the screen drawn: listed first and marked, the list still closed
+        # and the button still has the keyboard after the redraw
+        page.wait_for_function(
+            """() => { const a = document.querySelector('#recent-menu .recent-screens__link');
+                return !!a && a.dataset.key === '/vendors' && a.getAttribute('aria-current') === 'page'; }"""
+        )
+        # and the page finished loading before the next steps use the keyboard
         settle(page, handled)
         assert page.evaluate(STATE)["hidden"]
-        # the list closed under the keyboard: the button has it, not <body>
         assert page.evaluate(FOCUSED) == "recent-toggle"
         assert _tabs(page)[0] == {"label": "Vendors", "key": "/vendors", "here": True}
         # Tab out of the open list moves on and closes it behind
