@@ -38,7 +38,7 @@ const BatchPaymentsPage = {
             <div class="page-header">
                 <h2>Batch Payment Application</h2>
             </div>
-            <form onsubmit="BatchPaymentsPage.save(event)">
+            <form onsubmit="BatchPaymentsPage.save(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Payment Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
@@ -67,7 +67,7 @@ const BatchPaymentsPage = {
                         <td>${escapeHtml(cname)}</td>
                         <td>${formatDate(inv.due_date)}</td>
                         <td class="amount">${formatCurrency(inv.balance_due)}</td>
-                        <td><input type="number" step="0.01" class="batch-amt money" data-inv="${inv.id}" data-cust="${inv.customer_id}" value="0" style="width:80px;"></td>
+                        <td><input type="number" step="any" class="batch-amt money" data-inv="${inv.id}" data-cust="${inv.customer_id}" value="0" style="width:80px;"></td>
                     </tr>`;
                 }
             }
@@ -130,7 +130,7 @@ const BatchPaymentsPage = {
             });
             toastPosted(`${result.payments_created} payment(s) created`);
             App.navigate('#/batch-payments');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 };
 

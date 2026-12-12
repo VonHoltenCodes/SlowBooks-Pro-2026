@@ -1283,12 +1283,12 @@ const BillsPage = {
         ]);
         const cents = PaymentTerms.suggestedCents(bill, p.date);
         openModal(`Take a discount on bill ${escapeHtml(bill.bill_number)}`, `
-            <form id="take-bill-discount-form" onsubmit="BillsPage.saveTakeDiscount(event, ${paymentId}, ${billId})">
+            <form id="take-bill-discount-form" onsubmit="BillsPage.saveTakeDiscount(event, ${paymentId}, ${billId})" data-amount-form>
                 <p style="font-size:13px; margin:0 0 8px;">${escapeHtml(PaymentTerms.dueSentence(bill.discount_line))}
                     ${formatCurrency(bill.balance_due)} is still due on it; the discount is dated ${formatDate(p.date)}, as the payment is.</p>
                 <div class="form-grid">
                     <div class="form-group"><label for="take-bill-discount-amount">Discount</label>
-                        <input id="take-bill-discount-amount" name="discount" class="money" type="number" step="0.01" min="0.01" required value="${cents > 0 ? (cents / 100).toFixed(2) : ''}"></div>
+                        <input id="take-bill-discount-amount" name="discount" class="money" type="number" step="any" required value="${cents > 0 ? (cents / 100).toFixed(2) : ''}"></div>
                     <div class="form-group"><label for="take-bill-discount-account">Discount account</label>
                         <select id="take-bill-discount-account" name="account" data-no-search required>${PaymentTerms.discountAccountOptions(accounts, 'purchases')}</select></div>
                 </div>
@@ -1304,7 +1304,7 @@ const BillsPage = {
         const form = e.target;
         const body = {
             bill_id: billId,
-            discount: Math.round((parseFloat(form.discount.value) || 0) * 100) / 100,
+            discount: parseFloat(form.discount.value) || 0,
             discount_account_id: parseInt(form.account.value) || null,
         };
         const send = () => API.post(`/bill-payments/${paymentId}/discount`, body);
@@ -1317,7 +1317,7 @@ const BillsPage = {
             PaymentTerms.rememberDiscountAccount('purchases', body.discount_account_id);
             toastPosted('Discount taken');
             BillsPage.viewPayment(paymentId);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { discount: ['A discount'] }); toast(err.message, 'error'); }
     },
 
     // From the bill's view: the payment is reversed and every bill it paid

@@ -884,22 +884,22 @@ const JobsPage = {
             .map(([k, v]) => `<option value="${k}" ${c.contract_type === k ? 'selected' : ''}>${v}</option>`).join('');
         const v = x => (x === null || x === undefined) ? '' : x;
         const src = c.contract_estimate_id ? `<div class="form-group"><label>Source estimate</label><div style="padding-top:6px;font-size:12px;color:var(--text-muted)">#${c.contract_estimate_id}</div></div>` : '';
-        return `<form id="contract-terms" data-write onsubmit="JobsPage.saveContract(event)">
+        return `<form id="contract-terms" data-write onsubmit="JobsPage.saveContract(event)" data-amount-form>
             <div class="form-grid">
                 <div class="form-group"><label for="c-type">Contract type</label>
                     <select id="c-type" name="contract_type"><option value="">— none —</option>${typeOpts}</select></div>
                 <div class="form-group"><label for="c-amount">Contract sum</label>
-                    <input id="c-amount" name="contract_amount" type="number" step="0.01" min="0" value="${v(c.contract_amount)}"></div>
+                    <input id="c-amount" name="contract_amount" class="money" type="number" step="any" value="${v(c.contract_amount)}"></div>
                 <div class="form-group"><label for="c-date">Contract date</label>
                     <input id="c-date" name="contract_date" type="date" value="${v(c.contract_date)}"></div>
                 <div class="form-group"><label for="c-feepct">Fee %</label>
                     <input id="c-feepct" name="fee_pct" type="number" step="0.0001" min="0" value="${v(c.fee_pct)}"></div>
                 <div class="form-group"><label for="c-feeamt">Fixed fee</label>
-                    <input id="c-feeamt" name="fee_amount" type="number" step="0.01" min="0" value="${v(c.fee_amount)}" placeholder="wins over fee %"></div>
+                    <input id="c-feeamt" name="fee_amount" class="money" type="number" step="any" value="${v(c.fee_amount)}" placeholder="wins over fee %"></div>
                 <div class="form-group"><label for="c-cap">Cap / GMP max</label>
-                    <input id="c-cap" name="cap_amount" type="number" step="0.01" min="0" value="${v(c.cap_amount)}"></div>
+                    <input id="c-cap" name="cap_amount" class="money" type="number" step="any" value="${v(c.cap_amount)}"></div>
                 <div class="form-group"><label for="c-cont">Contingency</label>
-                    <input id="c-cont" name="contingency_amount" type="number" step="0.01" min="0" value="${v(c.contingency_amount)}"></div>
+                    <input id="c-cont" name="contingency_amount" class="money" type="number" step="any" value="${v(c.contingency_amount)}"></div>
                 <div class="form-group"><label for="c-ret">Retainage %</label>
                     <input id="c-ret" name="retainage_pct" type="number" step="0.01" min="0" max="100" value="${v(c.retainage_pct)}"></div>
                 <div class="form-group"><label for="c-comarkup">Markup on change orders (%)</label>
@@ -1100,7 +1100,7 @@ const JobsPage = {
             toast('Contract terms saved');
             for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
             await JobsPage.setTab('contract');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async saveSov() {
@@ -1531,11 +1531,11 @@ const JobsPage = {
         const contractDate = ((JobsPage._contract && JobsPage._contract.contract) || {}).contract_date || '';
         const spentWarning = (costPosted !== null && costPosted !== undefined && costPosted > (used || 0))
             ? `<p id="co-return-cost-warning" class="report-warning" style="color:var(--text-danger)">${formatCurrency(costPosted)} of cost has posted on this allowance's cost code, but its allowance-funded change orders record only ${formatCurrency(used || 0)} as used. Returning ${formatCurrency(remaining)} may give the owner back money that was spent. Enter only what is really unspent, or record the owner's selections as allowance-funded change orders first.</p>` : '';
-        openModal('Return unspent allowance', `<form id="co-return-form" onsubmit="JobsPage.coReturnAllowanceSubmit(event, ${sovLineId})">
+        openModal('Return unspent allowance', `<form id="co-return-form" onsubmit="JobsPage.coReturnAllowanceSubmit(event, ${sovLineId})" data-amount-form>
             <p>Return unspent allowance to the owner: up to the ${formatCurrency(remaining)} left on it. This makes a draft change order for minus the amount, with no markup.</p>
             ${spentWarning}
             <div class="form-group"><label for="co-return-amount">Amount to return</label>
-                <input id="co-return-amount" type="number" required step="0.01" min="0.01" max="${remaining}" value="${remaining}"></div>
+                <input id="co-return-amount" class="money" data-field="amount" type="number" required step="any" value="${remaining}"></div>
             <div class="form-group"><label for="co-return-date">Change order date ${hint('Approving it cannot take effect before this date, so use the day the allowance closed out (for a month-end return, a date in that month). It cannot be before the contract date or in a closed period.', 'Change order date')}</label>
                 <input id="co-return-date" type="date" required value="${iso}"${contractDate ? ` min="${escapeHtml(contractDate)}"` : ''}></div>
             <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -1551,7 +1551,7 @@ const JobsPage = {
             toast('Draft change order made: submit and approve it to take effect');
             closeModal();
             await JobsPage.setTab('changeorders');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show($('#co-return-form'), err, { amount: ['Return an amount'] }); toast(err.message, 'error'); }
     },
     coReject(id) { JobsPage._coAction(id, 'reject', 'Reject this change order?'); },
     coVoid(id) { JobsPage._coAction(id, 'void', 'Void this change order? Every effect is reversed.'); },
@@ -1749,7 +1749,7 @@ const JobsPage = {
         const ro = !(a.status === 'draft' || a.status === 'submitted');
         if (!ro && !(a.lines || []).length) return JobsPage.paEmptyHtml(a);
         const d = ro ? 'disabled' : '';
-        return `<form id="pa-form" data-write onsubmit="JobsPage.paSave(event, ${a.id})">
+        return `<form id="pa-form" data-write onsubmit="JobsPage.paSave(event, ${a.id})" data-amount-form>
             <h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 6px 0">Pay application ${escapeHtml(a.number)}</h4>
             ${JobsPage.paGridHtml(a.lines, a.totals, { pct: a.retainage_pct, disabled: ro })}
             <div class="form-grid" style="margin-top:10px">
@@ -1759,9 +1759,9 @@ const JobsPage = {
                 <div class="form-group"><label>Sales tax</label>
                     <label style="font-weight:normal"><input id="pa-tax-on" ${d} type="checkbox" ${a.charge_tax !== false && !a.contractor_pays_tax ? 'checked' : ''} ${a.tax_exempt || a.contractor_pays_tax ? 'disabled' : ''} onchange="JobsPage.paRecalc()"> Charge tax${a.tax_exempt ? ' (owner is tax-exempt)' : (a.contractor_pays_tax ? ' (off: the contractor pays tax on materials on this job)' : '')}</label></div>
                 <div class="form-group"><label>Tax rate %</label><input id="pa-tax-rate" ${d} type="number" step="0.0001" min="0" value="${Math.round(Number(a.tax_rate || 0) * 1000000) / 10000}" oninput="JobsPage.paRecalc()"></div>
-                <div class="form-group"><label>Release retainage</label><input id="pa-release" ${d} type="number" step="0.01" min="0" value="${a.release_retainage ?? 0}" oninput="JobsPage.paRecalc()"></div>
+                <div class="form-group"><label>Release retainage</label><input id="pa-release" ${d} class="money" data-field="release_retainage" type="number" step="any" value="${a.release_retainage ?? 0}" oninput="JobsPage.paRecalc()"></div>
                 <div class="form-group"><label>Deposit applied <span style="color:var(--text-muted)">(${formatCurrency(a.unapplied_deposits)} unapplied)</span></label>
-                    <input id="pa-deposit" ${d} type="number" step="0.01" min="0" value="${a.deposit_applied ?? 0}" oninput="JobsPage.paRecalc()"></div>
+                    <input id="pa-deposit" ${d} class="money" data-field="deposit_applied" type="number" step="any" value="${a.deposit_applied ?? 0}" oninput="JobsPage.paRecalc()"></div>
                 <div class="form-group"><label>Lien waiver</label><select id="pa-lien" ${d}>
                     <option value="">—</option>
                     ${Object.entries(JobsPage.LIEN_WAIVERS).map(([k, v]) => `<option value="${k}" ${a.lien_waiver_status === k ? 'selected' : ''}>${v}</option>`).join('')}
@@ -1917,7 +1917,7 @@ const JobsPage = {
             for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
             await JobsPage.setTab('payapps');
             JobsPage.paEdit(id);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show($('#pa-form'), err, { release_retainage: ['Retainage to date would be'], deposit_applied: ['Deposit applied'] }); toast(err.message, 'error'); }
     },
 
     async paSubmit(id) {
@@ -2015,9 +2015,9 @@ const JobsPage = {
         const bankOpts = (banks.length ? banks : accounts.filter(a => a.account_type === 'asset'))
             .map(a => `<option value="${a.id}">${escapeHtml(a.account_number || '')} ${escapeHtml(a.name)}</option>`).join('');
         openModal('Record deposit', `
-            <form id="pa-dep-form" data-write onsubmit="JobsPage.paSaveDeposit(event)">
+            <form id="pa-dep-form" data-write onsubmit="JobsPage.paSaveDeposit(event)" data-amount-form>
                 <div class="form-group"><label>Date</label><input name="date" type="date" value="${todayISO()}" required></div>
-                <div class="form-group"><label>Amount</label><input name="amount" type="number" step="0.01" min="0.01" required></div>
+                <div class="form-group"><label>Amount</label><input name="amount" class="money" type="number" step="any" required></div>
                 <div class="form-group"><label>Deposit to</label><select name="account" required>${bankOpts}</select></div>
                 <div class="form-group"><label>Memo</label><input name="memo" maxlength="200"></div>
                 <div class="form-actions">
@@ -2040,7 +2040,7 @@ const JobsPage = {
             toast('Deposit recorded');
             closeModal();
             await JobsPage.setTab('payapps');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(f, err); toast(err.message, 'error'); }
     },
 
     async paVoidDeposit(id) {
@@ -2113,7 +2113,7 @@ const JobsPage = {
         const statusOpts = Object.entries(JobsPage.STATUS_LABELS)
             .map(([k, v]) => `<option value="${k}" ${job.status === k ? 'selected' : ''}>${v}</option>`).join('');
         const html = `
-            <form id="job-form" onsubmit="JobsPage.save(event, ${id})">
+            <form id="job-form" onsubmit="JobsPage.save(event, ${id})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" required><option value="">Select...</option>${custOpts}</select></div>
@@ -2126,7 +2126,7 @@ const JobsPage = {
                     <div class="form-group"><label>${T('Job')} type</label>
                         <input name="job_type" maxlength="100" value="${escapeHtml(job.job_type || '')}" placeholder="${Terms.isNonprofit() ? 'Operating, Program, Capital…' : 'Remodel, New build, Service…'}"></div>
                     <div class="form-group"><label>${Terms.isNonprofit() ? 'Award amount' : 'Contract amount'}</label>
-                        <input name="contract_amount" type="number" step="0.01" min="0" value="${job.contract_amount ?? ''}"></div>
+                        <input name="contract_amount" class="money" type="number" step="any" value="${job.contract_amount ?? ''}"></div>
                     ${JobsPage.salesTaxGroupHtml(job)}
                     <div class="form-group"><label>Start date</label>
                         <input name="start_date" type="date" value="${job.start_date || ''}"></div>
@@ -2269,7 +2269,7 @@ const JobsPage = {
             toast(id ? `${T('Job')} saved` : `${T('Job')} created`);
             closeModal();
             App.navigate(`#/jobs/${id || saved.id}`);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async remove(id) {

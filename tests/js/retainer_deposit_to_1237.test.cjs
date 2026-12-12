@@ -196,7 +196,10 @@ test('an empty list renders the form the code before #1237 rendered', async (t) 
             .replace('>Record Payment</button>', '>Save Payment</button>')
             .replace(' onkeydown="PaymentsPage._keys(event)"', '')
             .replace('title="Record this payment and start the next one (Ctrl+Enter)" aria-keyshortcuts="Control+Enter"',
-                'title="Save this payment and start the next one"');
+                'title="Save this payment and start the next one"')
+            // and the amount box, #1442's: the app's own sentence, not the browser's
+            .replace('onsubmit="PaymentsPage.save(event)">', 'onsubmit="PaymentsPage.save(event)" data-amount-form>')
+            .replace('class="money" type="number" step="0.01" min="0.01" required', 'class="money" type="number" step="any" required');
         assert.equal(await html(keep, null), was, String(keep));
     }
 });
@@ -269,6 +272,7 @@ function saving({ settings = LISTED, depositTo, remaining = 0, amount = '300.00'
         PaymentTerms: { asksOverride: () => false, rememberDiscountAccount() {} },
         Replace: { suffix: () => '', replacing: () => false },
         toastPosted() {}, classIdFromForm: () => null,
+        AmountProblem: { show: () => false, say() {}, clear() {} },
     });
     p.context.App.refresh = () => {};
     let post = null;

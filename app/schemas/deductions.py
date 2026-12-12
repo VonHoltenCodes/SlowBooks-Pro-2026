@@ -1,6 +1,25 @@
-from typing import Optional
-from pydantic import BaseModel
-from app.schemas.common import StrictModel
+from decimal import Decimal
+from typing import Annotated, Optional
+
+from pydantic import BaseModel, BeforeValidator, field_validator
+
+from app.schemas.common import StrictModel, _finer_than_cents, _plain
+
+
+def _two_places(value):
+    """A garnishment's amount is dollars or a percent, kept to two decimal
+    places (#1442: the form's box no longer stops a finer figure itself)."""
+    if value is None or isinstance(value, bool):
+        return value
+    try:
+        exact = Decimal(str(value).strip())
+    except (ArithmeticError, ValueError, TypeError):
+        return value
+    if _finer_than_cents(exact):
+        raise ValueError(
+            f"A garnishment amount is kept to two decimal places; {_plain(exact)} isn't."
+        )
+    return value
 
 
 # --- Garnishment orders ----------------------------------------------------
@@ -8,11 +27,18 @@ class GarnishmentOrderCreate(StrictModel):
     employee_id: int
     garnishment_type: str = "creditor"
     calc_method: str = "fixed"
-    amount: float = 0
+    amount: Annotated[float, BeforeValidator(_two_places)] = 0
     priority: int = 0
     case_number: Optional[str] = None
     supports_secondary_family: bool = False
     in_arrears_12_weeks: bool = False
+
+    @field_validator("amount")
+    @classmethod
+    def _not_negative(cls, v):
+        if v is not None and v < 0:
+            raise ValueError("A garnishment amount can't be negative.")
+        return v
 
 
 class GarnishmentOrderResponse(BaseModel):

@@ -4,7 +4,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.schemas.common import NewTaxRate, StrictModel
+from app.schemas.common import NewTaxRate, StrictModel, WholeCents
 
 from app.schemas.invoices import InvoiceLineCreate, InvoiceResponse
 from app.schemas.payments import PaymentResponse
@@ -38,7 +38,7 @@ class SalesReceiptCreate(StrictModel):
     currency: Optional[str] = None
     exchange_rate: Optional[Decimal] = None
     # Nonprofit donation receipt: what the donor got back, if anything
-    fair_value_amount: Optional[Decimal] = None
+    fair_value_amount: Optional[WholeCents("The fair value")] = None
     fair_value_description: Optional[str] = None
     lines: list[InvoiceLineCreate] = []
     # Files attached on the form before this first save (#881, as #796):

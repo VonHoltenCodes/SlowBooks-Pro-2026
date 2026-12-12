@@ -15,6 +15,7 @@ from app.schemas.common import (
     NonBlankName,
     StrictModel,
     _blank_to_none,
+    whole_cents,
 )
 
 
@@ -28,7 +29,11 @@ def _check_credit_limit(value):
     return value
 
 
-CreditLimit = Annotated[Optional[Decimal], AfterValidator(_check_credit_limit)]
+CreditLimit = Annotated[
+    Optional[Decimal],
+    BeforeValidator(whole_cents("A credit limit")),
+    AfterValidator(_check_credit_limit),
+]
 
 
 # ---------------------------------------------------------------------------

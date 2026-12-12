@@ -1053,7 +1053,7 @@ const BankingPage = {
         const free = bankAccts.filter(a => !taken.has(a.id) && (!bankOnly || a.bank_kind === 'bank'));
         const opts = free.map(a => `<option value="${a.id}">${accountLabel(a)} (${BankingPage._kindLabel(a.bank_kind)})</option>`).join('');
         openModal('New Bank Account', `
-            <form onsubmit="BankingPage.saveAccount(event)">
+            <form onsubmit="BankingPage.saveAccount(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group full-width"><label>Ledger account *</label>
                         <select name="account_id" onchange="BankingPage._toggleNewAcct(this); BankingPage._showLedgerBalance(this.form)">
@@ -1074,7 +1074,7 @@ const BankingPage = {
                     <div class="form-group"><label>Last 4 digits</label>
                         <input name="last_four" maxlength="4"></div>
                     <div class="form-group"><label>Statement balance ${hint('What the statement says on the As-of date: cash in the bank, or the amount owed on a card. Posted against the opening-balance offset account (3900) — unless the books already carry this account, when only a difference you confirm is posted.', 'Statement balance')}</label>
-                        <input name="opening_balance" class="money" type="number" step="0.01" value="0" oninput="this.dataset.touched = '1'">
+                        <input name="opening_balance" class="money" type="number" step="any" value="0" oninput="this.dataset.touched = '1'">
                         <div id="acct-ledger-note" style="font-size:11px; margin-top:4px;" role="status"></div></div>
                     <div class="form-group"><label>As of</label>
                         <input name="opening_date" type="date" value="${todayISO()}" onchange="BankingPage._showLedgerBalance(this.form)"></div>
@@ -1176,7 +1176,7 @@ const BankingPage = {
             // from a feed row, the setup is where it was asked (#1322)
             if (feedRow) BankingPage._feedsChanged();
             else BankingPage.go('#/banking');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     // ------------------------------------------------------------------
@@ -2454,13 +2454,13 @@ const BankingPage = {
         const name = t.suggested_payout.display_name;
         const gross = net;
         openModal(`Record ${escapeHtml(name)} payout`, `
-            <form onsubmit="BankingPage.submitPayout(event, ${lineId}, ${accountId})">
+            <form onsubmit="BankingPage.submitPayout(event, ${lineId}, ${accountId})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Gross cleared ${hint(`This ${escapeHtml(formatCurrency(net))} deposit clears the ${escapeHtml(name)} clearing
                     account, which holds ${escapeHtml(formatCurrency(bal))} awaiting payout. Leave the gross
                     at the net unless the processor took a fee that was not booked when the payment came in:
                     the gross less the net is booked as fee.`, 'Gross cleared')}</label>
-                        <input id="payout-gross" type="number" step="0.01" min="${net.toFixed(2)}" value="${gross.toFixed(2)}"
+                        <input id="payout-gross" class="money" data-field="gross" type="number" step="any" value="${gross.toFixed(2)}"
                             oninput="BankingPage._payoutFee()"></div>
                     <div class="form-group"><label>Fee</label>
                         <input id="payout-fee" type="number" step="0.01" min="0" value="${Math.max(0, gross - net).toFixed(2)}" readonly></div>
@@ -2490,18 +2490,22 @@ const BankingPage = {
         if (!sp) return;
         const gross = parseFloat($('#payout-gross').value) || 0;
         const net = parseFloat($('#payout-net').value) || 0;
-        if (gross < net) { toast('The gross cannot be less than the net', 'error'); return; }
+        if (gross < net) {
+            AmountProblem.say(e.target, $('#payout-gross'), 'The gross cannot be less than the net');
+            toast('The gross cannot be less than the net', 'error');
+            return;
+        }
         try {
             // The server builds the split from the gross, so the clearing and
             // fee account ids never touch the client.
             const paid = await API.post(`/banking/transactions/${lineId}/payout`, {
-                provider: sp.provider, gross: gross.toFixed(2),
+                provider: sp.provider, gross: String(gross),
             });
             closeModal();
             const outside = BankingPage._outsideFilter(BankingPage._lineDate(paid, lineId));
             toast(outside ? `Payout recorded. ${outside}` : 'Payout recorded');
             BankingPage._backToRegister(accountId);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(e.target, err, { gross: ['The gross cleared'] }); toast(err.message, 'error'); }
     },
 
     // A feed line added with a payee no vendor has (#491): the entry
@@ -3179,12 +3183,12 @@ const BankingPage = {
         const carried = (!entry && BankingPage._lastDate[accountId]) || '';
         PendingFiles.reset();  // files attached before the first save (#881)
         openModal('New Register Entry', `
-            <form onsubmit="BankingPage.saveEntry(event, ${accountId})">
+            <form onsubmit="BankingPage.saveEntry(event, ${accountId})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${carried || todayISO()}" data-carried="${carried}"></div>
                     <div class="form-group"><label>Amount * ${hint(isCard ? 'Negative = a charge (owe more). Positive = a payment to the card.' : 'Negative = money out (a payment). Positive = money in (a deposit).', 'Amount')}</label>
-                        <input name="amount" class="money" type="number" step="0.01" required></div>
+                        <input name="amount" class="money" type="number" step="any" required></div>
                     <div class="form-group"><label>Payee</label>
                         <input name="payee" id="entry-payee" list="entry-payee-vendors" autocomplete="off" onblur="BankingPage.payeeTyped(this.value, BankingPage._formMoneyIn(), 'entry-payee')">
                         ${BankingPage._vendorDatalist('entry-payee-vendors')}</div>
@@ -3651,7 +3655,7 @@ const BankingPage = {
             toastPosted(outside ? `Entry posted. ${outside}` : 'Entry posted');
             BankingPage.payeeTyped(data.payee, parseFloat(data.amount) > 0, 'qe-payee');
             await BankingPage._showSaved(accountId, posted.id, outside);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { amount: ['Amount must'] }); toast(err.message, 'error'); }
     },
 
     // The edit's save (#388). A change of category on an entry a completed
@@ -3676,6 +3680,7 @@ const BankingPage = {
                 BankingPage._askReconciled(entryId, accountId, err.detail.message);
                 return;
             }
+            AmountProblem.show(form, err, { amount: ['Amount must'] });
             toast(err.message, 'error');
         }
     },
@@ -3890,10 +3895,10 @@ const BankingPage = {
         const firstCard = accounts.find(a => a.bank_kind === 'credit_card' && a.id !== fromId);
         const toOpts = accounts.map(a => opt(a, firstCard ? a.id === firstCard.id : a.id !== fromId)).join('');
         openModal('New Transfer', `
-            <form onsubmit="BankingPage.saveTransfer(event)">
+            <form onsubmit="BankingPage.saveTransfer(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Date *</label><input name="date" type="date" required value="${todayISO()}"></div>
-                    <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="0.01" min="0.01" required></div>
+                    <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="any" required></div>
                     <div class="form-group"><label>From *</label><select name="from_account_id" required>${fromOpts}</select></div>
                     <div class="form-group"><label>To * ${hint('Move money between bank and card accounts. Paying a card is a transfer from the bank to the card.', 'To')}</label><select name="to_account_id" required>${toOpts}</select></div>
                     <div class="form-group"><label>Reference</label><input name="reference"></div>
@@ -3948,7 +3953,7 @@ const BankingPage = {
             if (here) { await BankingPage._showSaved(t.from_account_id, t.id, outside); return; }
             closeModal();
             BankingPage.go(`#/banking/${t.from_account_id}`);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { amount: ['Transfer amount'] }); toast(err.message, 'error'); }
     },
 
     async showTransfers() {
@@ -3990,13 +3995,13 @@ const BankingPage = {
         }
         const defaultDate = minDate && todayISO() < minDate ? minDate : todayISO();
         openModal('Begin Reconciliation', `
-            <form onsubmit="BankingPage.createReconciliation(event, ${accountId})">
+            <form onsubmit="BankingPage.createReconciliation(event, ${accountId})" data-amount-form>
                 ${last ? `<p style="margin-bottom:12px; font-size:11px; color:var(--gray-500);">This account is reconciled through ${formatDate(last)}; the statement date comes after that.</p>` : ''}
                 <div class="form-grid">
                     <div class="form-group"><label>Statement Date *</label>
                         <input name="statement_date" type="date" required value="${defaultDate}" ${minDate ? `min="${minDate}"` : ''}></div>
                     <div class="form-group"><label>Statement Ending Balance * ${hint('Enter the ending date and balance from your statement. For a card, the balance is the amount owed.', 'Statement Ending Balance')}</label>
-                        <input name="statement_balance" class="money" type="number" step="0.01" required></div>
+                        <input name="statement_balance" class="money" type="number" step="any" required></div>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -4020,7 +4025,7 @@ const BankingPage = {
             BankingPage.showReconcileView(recon.id);
         } catch (err) {
             const existing = err && err.detail && err.detail.existing_id;
-            if (!existing) { toast(err.message, 'error'); return; }
+            if (!existing) { AmountProblem.show(form, err); toast(err.message, 'error'); return; }
             closeModal();
             // One session per account (409). Rather than drop the date and
             // balance just typed and reopen the old figures (#497), offer to
@@ -4223,12 +4228,12 @@ const BankingPage = {
     // start. The ticks stay; the view re-renders with the new difference.
     changeStatement(reconId, statementDate, statementBalance) {
         openModal('Change Statement', `
-            <form onsubmit="BankingPage.saveStatement(event, ${reconId})">
+            <form onsubmit="BankingPage.saveStatement(event, ${reconId})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Statement Date *</label>
                         <input name="statement_date" type="date" required value="${escapeHtml(statementDate)}"></div>
                     <div class="form-group"><label>Statement Ending Balance * ${hint('Correct the ending date or balance from your statement. The lines you have ticked stay ticked; the difference is refigured.', 'Statement Ending Balance')}</label>
-                        <input name="statement_balance" class="money" type="number" step="0.01" required value="${Number(statementBalance).toFixed(2)}"></div>
+                        <input name="statement_balance" class="money" type="number" step="any" required value="${Number(statementBalance).toFixed(2)}"></div>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -4257,7 +4262,7 @@ const BankingPage = {
                 ? `Statement changed. ${n} ticked line${n === 1 ? '' : 's'} ${n === 1 ? 'falls' : 'fall'} after the new date; ${n === 1 ? 'it carries' : 'they carry'} to the next reconciliation, still ticked.`
                 : 'Statement changed');
             BankingPage.showReconcileView(reconId);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     // Every line at once (#258): ticked, ticked through a date, or all

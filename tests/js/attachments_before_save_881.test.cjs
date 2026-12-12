@@ -61,6 +61,7 @@ function journal({ accountant = false, post } = {}) {
         ClassWarn: { ok: async () => true },
         toast: (...args) => calls.toast.push(args),
         toastPosted: () => {},
+        AmountProblem: { show: () => false, say() {}, clear() {} },
         closeModal: () => { calls.closed++; },
         CostCodes: { headHtml: () => '', cellHtml: () => '', load: async () => {}, fromRow: () => null },
         CostTypes: { headHtml: () => '', cellHtml: () => '', load: async () => {}, fromRow: () => null },

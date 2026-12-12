@@ -200,7 +200,10 @@ def test_the_return_dialog_asks_for_the_amount_and_warns_of_cost_posted():
     out = _dialog(12000, 0, 11650)
     html = out["html"]
     assert 'id="co-return-amount"' in html
-    assert 'value="12000"' in html and 'max="12000"' in html
+    assert 'value="12000"' in html
+    # no browser limit (#1442): more than the remaining is refused by the
+    # server's sentence naming the unspent figure, shown at the box
+    assert 'max="' not in html
     assert 'id="co-return-cost-warning"' in html
     assert "$11650.00 of cost has posted" in html
     assert "record only $0.00 as used" in html

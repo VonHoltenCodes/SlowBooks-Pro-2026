@@ -62,7 +62,7 @@ const EmployeesPage = {
         const stateList = '<datalist id="state-codes">' + states.map(x => `<option value="${x.code}">${escapeHtml(x.name)} — ${escapeHtml(x.summary)}</option>`).join('') + '</datalist>';
         const groupOpts = '<option value="">— none —</option>' + groups.map(g => `<option value="${g.id}" ${String(g.id) === String(emp.employee_group_id || '') ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('');
         openModal(id ? 'Edit Employee' : 'Add Employee', `
-            <form onsubmit="EmployeesPage.save(event, ${id})">
+            <form onsubmit="EmployeesPage.save(event, ${id})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>First Name *</label>
                         <input name="first_name" required value="${escapeHtml(emp.first_name)}"></div>
@@ -78,9 +78,9 @@ const EmployeesPage = {
                             <option value="salary" ${emp.pay_type==='salary'?'selected':''}>Salary</option>
                         </select></div>
                     <div class="form-group"><label>Pay Rate</label>
-                        <input name="pay_rate" type="number" step="0.01" min="0" value="${emp.pay_rate}"></div>
+                        <input name="pay_rate" class="money" type="number" step="any" value="${emp.pay_rate}"></div>
                     <div class="form-group"><label>${Terms.text('Job cost rate ($/hr)')}</label>
-                        <input name="cost_rate" type="number" step="0.01" value="${emp.cost_rate ?? ''}" placeholder="blank = pay rate (salary ÷ 2080)" title="${Terms.text('Loaded hourly cost used when time posts to a job')}"></div>
+                        <input name="cost_rate" class="money" type="number" step="any" value="${emp.cost_rate ?? ''}" placeholder="blank = pay rate (salary ÷ 2080)" title="${Terms.text('Loaded hourly cost used when time posts to a job')}"></div>
                     <div class="form-group"><label>Burden %</label>
                         <input name="burden_pct" type="number" step="0.01" value="${emp.burden_pct ?? ''}" placeholder="blank = Labor cost type's" title="Overrides the labor cost type's burden % for this employee"></div>
                     <div class="form-group"><label>Benefit group</label>
@@ -108,7 +108,7 @@ const EmployeesPage = {
                     <div class="form-group"><label>State W-4 allowances</label>
                         <input name="state_allowances" type="number" min="0" step="1" value="${emp.state_allowances ?? 0}" title="Exemptions claimed on the state certificate (IL-W-4 line 1, MI-W4, VA-4 …)"></div>
                     <div class="form-group"><label>Extra state withholding ($/period)</label>
-                        <input name="state_extra_withholding" type="number" step="0.01" value="${emp.state_extra_withholding ?? 0}"></div>
+                        <input name="state_extra_withholding" class="money" type="number" step="any" value="${emp.state_extra_withholding ?? 0}"></div>
                     <div class="form-group"><label>Elected state rate (%)</label>
                         <input name="state_rate_override" type="number" step="0.1" value="${emp.state_rate_override ?? ''}" placeholder="Arizona A-4 only" title="Percentage-election states (Arizona): the rate the employee chose"></div>
                     <div class="form-group"><label>Local tax rate (%)</label>
@@ -132,13 +132,13 @@ const EmployeesPage = {
                         <label><input name="multiple_jobs" type="checkbox" ${emp.multiple_jobs ? 'checked' : ''}> Multiple Jobs / Spouse Works</label>
                     </div>
                     <div class="form-group"><label>Dependents Amount ($)</label>
-                        <input name="dependents_amount" type="number" step="0.01" value="${emp.dependents_amount || 0}"></div>
+                        <input name="dependents_amount" class="money" type="number" step="any" value="${emp.dependents_amount || 0}"></div>
                     <div class="form-group"><label>Other Income Annual ($)</label>
-                        <input name="other_income_annual" type="number" step="0.01" value="${emp.other_income_annual || 0}"></div>
+                        <input name="other_income_annual" class="money" type="number" step="any" value="${emp.other_income_annual || 0}"></div>
                     <div class="form-group"><label>Deductions Annual ($)</label>
-                        <input name="deductions_annual" type="number" step="0.01" value="${emp.deductions_annual || 0}"></div>
+                        <input name="deductions_annual" class="money" type="number" step="any" value="${emp.deductions_annual || 0}"></div>
                     <div class="form-group"><label>Extra Withholding ($)</label>
-                        <input name="extra_withholding" type="number" step="0.01" value="${emp.extra_withholding || 0}"></div>
+                        <input name="extra_withholding" class="money" type="number" step="any" value="${emp.extra_withholding || 0}"></div>
                 </div>
 
                 <h4>Address</h4>
@@ -191,7 +191,7 @@ const EmployeesPage = {
             else { await API.post('/employees', data); toast('Employee added'); }
             closeModal();
             App.navigate('#/employees');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
     },
 
     // The dialog's teaching lines, behind one tortoise beside its first

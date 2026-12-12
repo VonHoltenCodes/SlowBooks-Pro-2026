@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 
 from app.models.job_costing import ALLOCATION_METHODS
 
@@ -225,7 +225,7 @@ class AllocationTarget(StrictModel):
 
 class AllocationCreate(StrictModel):
     date: dt_date
-    amount: Decimal
+    amount: WholeCents("An amount to allocate")
     method: str = "equal"
     memo: Optional[str] = None
     cost_code_id: Optional[int] = None

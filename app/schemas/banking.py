@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 
 from app.models.banking import ReconciliationStatus
 from app.schemas.attachments import PendingAttachmentIds
@@ -21,7 +21,7 @@ class BankAccountCreate(StrictModel):
     account_id: int
     bank_name: Optional[str] = None
     last_four: Optional[str] = None
-    opening_balance: Decimal = Decimal("0")
+    opening_balance: WholeCents("A statement balance") = Decimal("0")
     opening_date: Optional[dt_date] = None
     post_difference: bool = False
 
@@ -96,7 +96,7 @@ class BankTransactionCreate(StrictModel):
     account_id: Optional[int] = None
     bank_account_id: Optional[int] = None
     date: dt_date
-    amount: Decimal
+    amount: WholeCents("An entry's amount")
     category_account_id: Optional[int] = None
     payee: Optional[str] = None
     description: Optional[str] = None
@@ -331,7 +331,7 @@ class StatementPayout(StrictModel):
     statement net, which must not be negative."""
 
     provider: str
-    gross: Decimal
+    gross: WholeCents("The gross cleared")
 
 
 class StatementVendors(StrictModel):
@@ -368,7 +368,7 @@ class ReconciliationCreate(StrictModel):
     account_id: Optional[int] = None
     bank_account_id: Optional[int] = None
     statement_date: dt_date
-    statement_balance: Decimal
+    statement_balance: WholeCents("A statement balance")
 
 
 class ReconciliationUpdate(StrictModel):
@@ -377,7 +377,7 @@ class ReconciliationUpdate(StrictModel):
     start. Both optional; an omitted field is left as it was."""
 
     statement_date: Optional[dt_date] = None
-    statement_balance: Optional[Decimal] = None
+    statement_balance: Optional[WholeCents("A statement balance")] = None
 
 
 class ReconciliationResponse(BaseModel):
