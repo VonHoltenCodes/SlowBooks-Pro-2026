@@ -183,7 +183,7 @@ def test_validation_422s(client, seed_customer):
     assert client.put(base, json={"fee_amount": -1}).status_code == 422
 
 
-def test_fee_pct_is_bounded_0_to_100_and_amounts_are_cent_rounded(
+def test_fee_pct_is_bounded_0_to_100_and_amounts_are_in_whole_cents(
     client, seed_customer
 ):
     job = _job(client, seed_customer.id)
@@ -193,6 +193,8 @@ def test_fee_pct_is_bounded_0_to_100_and_amounts_are_cent_rounded(
     assert client.put(base, json={"fee_pct": 100.01}).status_code == 422
     assert client.put(base, json={"fee_pct": -0.01}).status_code == 422
     assert client.put(base, json={"fee_pct": 0}).status_code == 200
+    # A figure finer than a cent was rounded half-up to 1000.01; it is
+    # refused in words now, and nothing of that request is kept (#1442).
     r = client.put(
         base,
         json={
@@ -201,10 +203,24 @@ def test_fee_pct_is_bounded_0_to_100_and_amounts_are_cent_rounded(
             "contract_amount": 1000.005,
         },
     )
+    assert r.status_code == 422, r.text
+    assert (
+        r.json()["detail"][0]["message"]
+        == "A contract amount is in whole cents; 1000.005 isn't."
+    )
+    assert client.get(base).json()["contract"]["fee_pct"] == 0.0
+    r = client.put(
+        base,
+        json={
+            "fee_pct": 100,
+            "contract_type": "cost_plus",
+            "contract_amount": 1000.01,
+        },
+    )
     assert r.status_code == 200, r.text
     c = r.json()["contract"]
     assert c["fee_pct"] == 100.0
-    assert c["contract_amount"] == 1000.01  # money goes through _q (half-up)
+    assert c["contract_amount"] == 1000.01
     assert c["original_contract_amount"] == 1000.01
 
 
