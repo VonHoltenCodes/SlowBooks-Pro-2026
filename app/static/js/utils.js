@@ -900,8 +900,16 @@ const AmountProblem = {
         if (group && form.contains(group)) {
             group.appendChild(line);
         } else {
+            // its own line above the buttons. Where the buttons sit in a
+            // footer row beside the totals (a flex row: the journal entry
+            // form, Quick Entry, Edit Deposit), the line goes above that row:
+            // inside it, it took a place in the row and squeezed Save Journal
+            // Entry onto three lines (#1455)
             const actions = form.querySelector('.form-actions');
-            if (actions && actions.parentNode) actions.parentNode.insertBefore(line, actions);
+            const row = actions ? actions.parentNode : null;
+            const inRow = row && row !== form && row.style && /flex/.test(row.style.display || '');
+            const before = inRow ? row : actions;
+            if (before && before.parentNode) before.parentNode.insertBefore(line, before);
             else form.appendChild(line);
         }
         const kept = box ? box.getAttribute('aria-describedby') : null;
