@@ -723,12 +723,7 @@ def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
             if target.name != r.name:
                 changes.append(f"rename '{target.name}' → '{r.name}'")
             if r.type and r.type != target.account_type.value:
-                if control_accounts.is_control(
-                    target.account_number,
-                    target.account_type,
-                    target.name,
-                    nonprofit,
-                ):
+                if control_accounts.is_control_account(target, nonprofit):
                     entry["note"] = (
                         f"type stays {target.account_type.value}: control account "
                         f"(the software posts to it)"
@@ -857,9 +852,7 @@ def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
         for a in existing:
             if a.id in matched or not a.is_active:
                 continue
-            if control_accounts.is_control(
-                a.account_number, a.account_type, a.name, nonprofit
-            ):
+            if control_accounts.is_control_account(a, nonprofit):
                 plan.rows.append(
                     {
                         "row": None,
@@ -1427,6 +1420,8 @@ def _apply_order(plan: Plan) -> list[int]:
 def apply_chart_import(db: Session, plan: Plan) -> None:
     created: dict[int, Account] = {}  # row index -> account
     declared: dict[int, Account] = {}  # rows whose file named a detail type
+    nonprofit = control_accounts.also_name_ok(db)
+    seeded = control_accounts.seeded_numbers()
     for i, entry in enumerate(plan.rows):
         if entry["action"] != "create":
             continue
@@ -1441,6 +1436,14 @@ def apply_chart_import(db: Session, plan: Plan) -> None:
             is_active=r.active is not False,
             is_system=False,
         )
+        # A row restoring a seeded control account (its registry name and
+        # type, as the plan let through) comes back is_system=True, as the
+        # Chart of Accounts window restores it: the software's own account,
+        # which a later rename leaves the control account (#1369).
+        if a.account_number in seeded and control_accounts.is_control_account(
+            a, nonprofit
+        ):
+            a.is_system = True
         db.add(a)
         created[i] = a
     db.flush()  # ids for the parent links

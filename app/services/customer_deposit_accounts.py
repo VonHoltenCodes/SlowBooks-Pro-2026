@@ -121,10 +121,8 @@ def not_usable_because(
         return "is not a liability account"
     if acct.bank_kind:
         return "is a bank or credit card account"
-    if control_accounts.is_control(
-        acct.account_number,
-        acct.account_type,
-        acct.name,
+    if control_accounts.is_control_account(
+        acct,
         control_accounts.also_name_ok(db),
     ):
         return "is a control account, which the app posts to on its own"

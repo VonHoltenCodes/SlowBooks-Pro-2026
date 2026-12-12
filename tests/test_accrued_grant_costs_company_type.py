@@ -1,10 +1,11 @@
 """2010 under the name "Accrued Grant Costs" is the accrual control account on
-a nonprofit only. On a business or construction company that name makes the
-account an ordinary one, as in 2.32.1: not flagged, deletable, and an accrual
-is refused naming it rather than posted to an account nothing protects. On a
-nonprofit the account the posting code credits is the one that is protected,
-whichever way the name got there (a chart import, the Chart of Accounts
-window, or the account added by hand)."""
+a nonprofit only. On a business or construction company that name makes a
+2010 of the chart's own an ordinary one, as in 2.32.1: not flagged,
+deletable, and an accrual is refused naming it rather than posted to an
+account nothing protects. (The software's own 2010 stays the accrual account
+under any name, #1369.) On a nonprofit the account the posting code credits
+is the one that is protected, whichever way the name got there (a chart
+import, the Chart of Accounts window, or the account added by hand)."""
 
 import io
 
@@ -113,6 +114,12 @@ def test_the_grant_name_on_a_business_2010_is_an_ordinary_account(
     client, db_session, seed_accounts, mode, how
 ):
     job_id = _company(client, db_session, mode)
+    # a 2010 of the chart's own, not the software's: the software's own 2010
+    # stays the accrual account under any name (#1369,
+    # test_accrual_account_rename_1369.py)
+    own = _account_2010(db_session)
+    own.is_system = False
+    db_session.commit()
     if how == "import":
         _import_rename(client)
     else:
