@@ -720,7 +720,10 @@ jobs:
           # 501 with the tax rate made NOT NULL (#1366): the PostgreSQL walk in
           # test_tax_rate_not_null_1366.py, which runs only where
           # SLOWBOOKS_TEST_POSTGRES_URL names a server (the suite's convention).
-          MAX_SKIPS: "501"
+          # 502 with the portal's own pay stub download (#1426):
+          # test_portal_paystub_pdf_1426.py::test_the_download_is_a_real_pdf
+          # renders the PDF, WeasyPrint again; the file's other tests run here.
+          MAX_SKIPS: "502"
         run: |
           total=0
           for f in shards/*/skips.txt; do

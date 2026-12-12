@@ -23,8 +23,6 @@ from app.models.payroll import (
 @router.get("/{run_id}/paystub/{stub_id}")
 def download_paystub(run_id: int, stub_id: int, db: Session = Depends(get_db)):
     """Generate the PDF pay stub for one employee on a pay run."""
-    from app.services.paystub_pdf import generate_paystub_pdf
-
     stub = (
         db.query(PayStub)
         .filter(PayStub.id == stub_id, PayStub.pay_run_id == run_id)
@@ -32,13 +30,21 @@ def download_paystub(run_id: int, stub_id: int, db: Session = Depends(get_db)):
     )
     if not stub:
         raise HTTPException(status_code=404, detail="Pay stub not found")
-    run = db.query(PayRun).filter(PayRun.id == run_id).first()
+    return paystub_pdf_response(db, stub)
+
+
+def paystub_pdf_response(db: Session, stub: PayStub) -> Response:
+    """The pay stub's PDF, named for the person and the pay date. Shared by
+    the payroll office's route above and the employee portal's own download
+    (routes/portal.py), which each decide first who may have the stub."""
+    from app.services.paystub_pdf import generate_paystub_pdf
+
+    run = db.query(PayRun).filter(PayRun.id == stub.pay_run_id).first()
     emp = db.query(Employee).filter(Employee.id == stub.employee_id).first()
 
     # Year to date means up to this pay date: the stubs of processed runs
     # this year dated on or before it, and this stub (a later run, or a
     # draft, is not part of what this stub reports).
-    from app.models.payroll import PayRunStatus
     from app.routes.payroll.ytd import _ytd_stubs
 
     ytd_stubs = [
