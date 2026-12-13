@@ -104,7 +104,7 @@ test('Make Deposits offers the other lines and Add line even with no payment wai
     const { page } = load();
     const html = await page.render();
     assert.match(html, /No payments waiting to be deposited/);
-    assert.match(html, /<div id="dep-other" data-write>/);
+    assert.match(html, /<div id="dep-other" data-write data-amount-form>/);
     assert.match(html, />Other deposits</);
     assert.match(html, /data-write onclick="DepositsPage.addOtherLine\('dep-other-rows'\)"[^>]*>Add line</);
     assert.match(html, /DepositsPage.makeDeposit\(\)">Make Deposit</);

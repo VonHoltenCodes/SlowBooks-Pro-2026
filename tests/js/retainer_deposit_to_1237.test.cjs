@@ -272,7 +272,7 @@ function saving({ settings = LISTED, depositTo, remaining = 0, amount = '300.00'
         PaymentTerms: { asksOverride: () => false, rememberDiscountAccount() {} },
         Replace: { suffix: () => '', replacing: () => false },
         toastPosted() {}, classIdFromForm: () => null,
-        AmountProblem: { show: () => false, say() {}, clear() {} },
+        AmountProblem: { show: () => false, say() {}, clear() {}, rows: () => false },
     });
     p.context.App.refresh = () => {};
     let post = null;

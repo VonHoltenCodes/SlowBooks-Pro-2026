@@ -421,23 +421,28 @@ const PurchaseOrdersPage = {
         catch (err) { toast(err.message, 'error'); return; }
         const outstanding = sched.retainage_outstanding || 0;
         if (outstanding <= 0) { toast('No retainage outstanding to release.'); return; }
-        openModal(`Release retainage on ${sched.po_number}`, `
+        openModal(`Release retainage on ${sched.po_number}`, `<div data-amount-form>
             <p style="margin:0 0 12px;">Retainage outstanding is ${formatCurrency(outstanding)}.</p>
             <div class="form-group" style="max-width:200px;"><label for="po-ret-amount">Amount to release</label>
-                <input type="number" step="0.01" min="0.01" id="po-ret-amount" value="${outstanding.toFixed(2)}"></div>
+                <input type="number" step="any" class="money" id="po-ret-amount" data-field="amount" value="${outstanding.toFixed(2)}"></div>
             <div class="form-group" style="max-width:200px;"><label for="po-ret-date">Release date</label>
                 <input type="date" id="po-ret-date" value="${todayISO()}"></div>
             <div class="form-actions">
                 <button type="button" class="btn btn-secondary" onclick="${fromView ? `PurchaseOrdersPage.view(${Number(id)})` : 'closeModal()'}">Cancel</button>
                 <button type="button" class="btn btn-primary" onclick="PurchaseOrdersPage.doReleaseRetainage(${id})">Release</button>
-            </div>`);
+            </div></div>`);
     },
 
     async doReleaseRetainage(id) {
         const amountEl = $('#po-ret-amount');
         const dateEl = $('#po-ret-date');
+        // the dialog's own line, the shared refusal (#1442): a figure finer
+        // than a cent or a minus is said at the box in the server's words
+        const host = amountEl && amountEl.closest ? amountEl.closest('[data-amount-form]') : null;
+        if (amountEl && AmountProblem.rows(host, [amountEl])) return;
         const amount = parseFloat(amountEl?.value);
         if (isNaN(amount) || amount <= 0) {
+            if (host) AmountProblem.say(host, amountEl, 'Enter an amount to release.');
             toast('Enter an amount to release.', 'error');
             amountEl?.focus();
             return;
@@ -456,7 +461,7 @@ const PurchaseOrdersPage = {
             toast(r.message);
             closeModal();
             if (location.hash === '#/bills') App.navigate('#/bills'); else location.hash = '#/bills';
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(host, err, { amount: ['Release', 'A release'] }); toast(err.message, 'error'); }
     },
 
     // To Bill asks where each line goes before anything posts: an item's
@@ -511,7 +516,7 @@ const PurchaseOrdersPage = {
             const retThis = remaining * (Number(po.retainage_pct) || 0) / 100;
             const amtCols = partial
                 ? `<td class="amount">${formatCurrency(remaining)}</td>`
-                + `<td class="amount"><input type="number" step="0.01" min="0" class="po-conv-amount" data-line="${l.id}" value="${remaining.toFixed(2)}" style="width:90px" aria-label="Amount this period for line ${n + 1}" oninput="PurchaseOrdersPage.convReceivedWarn()">`
+                + `<td class="amount"><input type="number" step="any" class="po-conv-amount money" data-line="${l.id}" value="${remaining.toFixed(2)}" style="width:90px" aria-label="Amount this period for line ${n + 1}" oninput="PurchaseOrdersPage.convReceivedWarn()">`
                 + `<div class="po-conv-warn form-hint" data-line="${l.id}" style="color:var(--text-danger)"></div></td>`
                 + `<td class="amount">${formatCurrency(retThis)}</td>`
                 : '';
@@ -525,7 +530,7 @@ const PurchaseOrdersPage = {
         const retNote = partial && Number(po.retainage_pct)
             ? ' ' + hint(`${po.retainage_pct}% retainage is held back on this bill and posted to Retainage Payable.`, 'Retainage')
             : '';
-        openModal(`Turn ${po.po_number} into a bill`, `
+        openModal(`Turn ${po.po_number} into a bill`, `<div id="po-conv" data-amount-form>
             <div class="form-group" style="max-width:200px;"><label for="po-conv-date">Bill date</label>
                 <input type="date" id="po-conv-date" value="${todayISO()}"></div>
             <h3 style="margin:12px 0 8px; font-size:14px;">Lines ${hint(`Choose where each line is recorded. The bill takes ${escapeHtml(vendor.name)}'s terms (${escapeHtml(vendor.terms || 'Net 30')}) from the date above.`, 'Lines')}</h3>
@@ -536,7 +541,7 @@ const PurchaseOrdersPage = {
             <div class="form-actions">
                 <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                 <button type="button" class="btn btn-primary" onclick="PurchaseOrdersPage.doConvert(${po.id})">Create Bill</button>
-            </div>`);
+            </div></div>`);
         PurchaseOrdersPage.convReceivedWarn();
     },
 
@@ -560,6 +565,9 @@ const PurchaseOrdersPage = {
     async doConvert(id) {
         let lines;
         const amtInputs = $$('.po-conv-amount');
+        // a This period figure finer than a cent, or a minus, at its box (#1442)
+        const host = $('#po-conv');
+        if (amtInputs.length && AmountProblem.rows(host, amtInputs)) return;
         if (amtInputs.length) {
             // Construction partial billing: send {line_id, amount} for every
             // line, zeros included, so the server knows this is a partial
@@ -604,7 +612,7 @@ const PurchaseOrdersPage = {
             // Through the hash, so the address (and a refresh) shows Bills.
             if (location.hash === '#/bills') App.navigate('#/bills');
             else location.hash = '#/bills';
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(host, err); toast(err.message, 'error'); }
     },
 };
 

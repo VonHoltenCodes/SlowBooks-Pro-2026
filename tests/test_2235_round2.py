@@ -144,7 +144,7 @@ def test_a_split_line_half_filled_is_refused_not_dropped():
     # split lines; a refusal there stops the save with its sentence
     data = js[js.index("_entryData(form, accountId) {") :][:300]
     assert "const splits = BankingPage._splitLines(form);" in data
-    save = js[js.index("async saveEntry(e, accountId) {") :][:400]
+    save = js[js.index("async saveEntry(e, accountId) {") :][:800]
     assert (
         "try { data = BankingPage._entryData(form, accountId); } catch (err) { toast(err.message, 'error'); return; }"
         in save
