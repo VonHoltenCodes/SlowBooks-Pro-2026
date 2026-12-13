@@ -13,6 +13,9 @@ table scrolls only where the window is too narrow for it. Where it scrolls,
 engine that draws the bar below the box rather than inside it (WebKit,
 NEW-104). Skipped, as one module, where playwright or its Chromium is not
 installed.
+
+Edit deposit's other lines (#1487) are measured here too: the same kind of
+line table in a dialog, at the same windows.
 """
 
 import pytest
@@ -257,5 +260,80 @@ def test_a_construction_bill_keeps_its_use_tax_column_inside_the_window(
                         assert u["rows"] == 1, (form, width, u)
                 finally:
                     page.close()
+    finally:
+        client.put("/api/settings", json={"company_type": before})
+
+
+DEPOSIT = """() => {
+    const row = document.querySelector('#dep-edit-other-rows tr');
+    const amt = row.querySelector('.dep-other-amount').getBoundingClientRect();
+    const c = row.closest('.table-container');
+    const cr = c.getBoundingClientRect();
+    const body = document.getElementById('modal-body');
+    const br = body.getBoundingClientRect();
+    const cs = getComputedStyle(body);
+    const modal = document.getElementById('modal');
+    return {
+        wide: modal.classList.contains('modal--wide'),
+        modalLeft: Math.round(modal.getBoundingClientRect().left),
+        modalRight: Math.round(modal.getBoundingClientRect().right),
+        window: window.innerWidth,
+        amountRight: Math.round(amt.right),
+        lastCellRight: Math.round(row.lastElementChild.getBoundingClientRect().right),
+        boxRight: Math.round(cr.left + c.clientLeft + c.clientWidth),
+        contentRight: Math.round(br.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)),
+        scrollable: c.scrollWidth > c.clientWidth,
+        job: !!row.querySelector('.dep-other-job'),
+        cls: !!row.querySelector('.dep-other-class'),
+    };
+}"""
+
+
+def test_edit_deposit_shows_the_other_lines_amount_inside_the_dialog(
+    browser, company, books, classed, client
+):
+    """2.33.0 release candidate 4 gate (#1487): in Edit deposit at a 1280px
+    window the other lines' Amount column sat past the dialog's right edge,
+    so the table had to be scrolled sideways. The dialog opens wide, as the
+    other dialogs with a line table do, so the whole line, Amount and its
+    Remove included, shows in the dialog's content box; measured on a
+    construction company with classes, the most columns the lines take, at
+    1280px and at the agents' 1264px window. In a narrow window the dialog
+    stays inside it and the table scrolls."""
+    before = client.get("/api/settings").json().get("company_type") or "business"
+    r = client.put("/api/settings", json={"company_type": "construction"})
+    assert r.status_code == 200, r.text
+    try:
+        for width in (1264, 1280, 1440, 900):
+            page, handled = _open(browser, company)
+            page.set_viewport_size({"width": width, "height": 821})
+            _visit(page, handled, "#/deposits")
+            page.evaluate(
+                "async (id) => { DepositsPage._ctx = null;"
+                " await DepositsPage.editDeposit(id);"
+                " DepositsPage.addOtherLine('dep-edit-other-rows'); }",
+                books["deposit"],
+            )
+            page.wait_for_function(OPEN, timeout=5000)
+            page.wait_for_selector("#dep-edit-other-rows tr .dep-other-amount")
+            settle(page, handled)
+            try:
+                m = page.evaluate(DEPOSIT)
+                assert m["wide"] and m["job"] and m["cls"], (width, m)
+                assert 0 <= m["modalLeft"] and m["modalRight"] <= m["window"], (
+                    width,
+                    m,
+                )
+                if width == 900:
+                    # too narrow for every column: the table scrolls inside
+                    # the dialog, never the dialog past the window
+                    assert m["scrollable"], (width, m)
+                    continue
+                assert not m["scrollable"], (width, m)
+                assert m["amountRight"] <= m["boxRight"], (width, m)
+                assert m["lastCellRight"] <= m["boxRight"], (width, m)
+                assert m["boxRight"] <= m["contentRight"], (width, m)
+            finally:
+                page.close()
     finally:
         client.put("/api/settings", json={"company_type": before})

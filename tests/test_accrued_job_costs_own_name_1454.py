@@ -4,8 +4,9 @@ After #1369 a rename leaves 2010 the accrual account, and the offset column
 and the Books Check rows read its new name. Three places still printed the
 default name: the control-account refusals in the Chart of Accounts, the job
 cost entry's accrual sentence (tests/js/nonprofit_grant_empty_words.test.cjs)
-and Books Check's sentences about the account. Each now reads the name the
-company gave it, a nonprofit's "Accrued Grant Costs" and its renames too.
+and Books Check's sentences about the account, and (#1488) its open-accruals
+row's title. Each now reads the name the company gave it, a nonprofit's
+"Accrued Grant Costs" and its renames too.
 """
 
 from datetime import date
@@ -130,6 +131,40 @@ def test_the_sentences_that_name_the_accrual_account_read_its_new_name(
     for default in DEFAULTS:
         assert not any(default in w for w in whys), whys
         assert default not in row["sentence"], row["sentence"]
+    # the row's own title and its account column read the new name too
+    # (#1488: the title kept "Open accruals = Accrued Job Costs")
+    assert row["name"] == f"Open accruals = {NEW_NAME}", row["name"]
+    assert row["control_label"] == NEW_NAME, row["control_label"]
+    # and an item pointed at it is told the row by that name (the tied
+    # accounts are read from the rows' labels)
+    r = client.post(
+        "/api/items",
+        json={
+            "name": "Sample service",
+            "item_type": "service",
+            "is_taxable": False,
+            "expense_account_id": acct.id,
+        },
+    )
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert f"would put its {NEW_NAME} row out" in detail, detail
+    for default in DEFAULTS:
+        assert default not in detail, detail
+
+
+@pytest.mark.parametrize("mode", ["business", "nonprofit"])
+def test_the_open_accruals_title_reads_the_charts_name_before_any_rename(
+    client, db_session, seed_accounts, mode
+):
+    # unrenamed, each company type's row reads the name its chart has
+    _accrued(client, db_session, seed_accounts, mode)
+    db_session.expire_all()
+    name = _account_2010(db_session).name
+    rows = {c["key"]: c for c in books_check(db_session, ACCRUED_ON)["rows"]}
+    row = rows["accrued_job_costs"]
+    assert row["name"] == f"Open accruals = {name}", row["name"]
+    assert row["control_label"] == name, row["control_label"]
 
 
 def test_with_no_2010_yet_the_words_are_the_name_the_first_accrual_makes(
