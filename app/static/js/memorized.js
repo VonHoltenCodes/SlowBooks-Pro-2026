@@ -539,7 +539,7 @@ const MemorizedPage = {
                     </div>
                 </div>
                 <h3 style="margin:12px 0 8px; font-size:14px;">Lines</h3>
-                <table class="line-items-table">
+                <table class="line-items-table je-lines-table">
                     <thead><tr><th scope="col">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${JournalPage.jobHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-rate">Debit</th><th scope="col" class="col-rate">Credit</th><th scope="col" class="col-actions"></th></tr></thead>
                     <tbody id="je-lines"></tbody>
                 </table>
@@ -554,7 +554,7 @@ const MemorizedPage = {
                         <button type="submit" class="btn btn-primary">Save Memorized Journal Entry</button>
                     </div>
                 </div>
-            </form>`);
+            </form>`, { wide: JournalPage.wideLines() });
         const body = $('#je-lines');
         const lines = m.lines.length ? m.lines : [null, null];
         lines.forEach(l => {

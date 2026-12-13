@@ -15,7 +15,9 @@ NEW-104). Skipped, as one module, where playwright or its Chromium is not
 installed.
 
 Edit deposit's other lines (#1487) are measured here too: the same kind of
-line table in a dialog, at the same windows.
+line table in a dialog, at the same windows. So are the journal entry's and
+the memorized journal entry's lines (#1502): with Job and Class columns
+their Account box was about 112px in the 700px dialog.
 """
 
 import pytest
@@ -337,3 +339,113 @@ def test_edit_deposit_shows_the_other_lines_amount_inside_the_dialog(
                 page.close()
     finally:
         client.put("/api/settings", json={"company_type": before})
+
+
+JOURNAL = """() => {
+    const row = document.querySelector('#je-lines tr');
+    const box = row.querySelector('.cbx--je-account');
+    const input = box.querySelector('input');
+    const table = row.closest('table');
+    const body = document.getElementById('modal-body');
+    const br = body.getBoundingClientRect();
+    const cs = getComputedStyle(body);
+    const modal = document.getElementById('modal');
+    return {
+        account: Math.round(box.getBoundingClientRect().width),
+        job: !!row.querySelector('.je-job'),
+        cls: !!row.querySelector('.je-function-fund'),
+        wide: modal.classList.contains('modal--wide'),
+        modal: Math.round(modal.getBoundingClientRect().width),
+        tableRight: Math.round(table.getBoundingClientRect().right),
+        contentRight: Math.round(br.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)),
+        text: input.value,
+        title: input.getAttribute('title') || '',
+        cut: input.scrollWidth > input.clientWidth,
+    };
+}"""
+
+
+def _rental_accounts(client):
+    """Rental One and its Hazard Cover, active, and its Old Hazard Cover, made
+    inactive: a path name and an inactive one's mark to show (#1502)."""
+    have = {a["name"]: a for a in client.get("/api/accounts").json()}
+
+    def made(name, parent=None):
+        if name in have:
+            return have[name]
+        body = {"name": name, "account_type": "expense"}
+        if parent:
+            body["parent_id"] = parent
+        r = client.post("/api/accounts", json=body)
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    parent = made("Rental One")
+    insurance = made("Hazard Cover", parent["id"])
+    old = made("Old Hazard Cover", parent["id"])
+    r = client.put(f"/api/accounts/{old['id']}", json={"is_active": False})
+    assert r.status_code == 200, r.text
+    return insurance["id"], old["id"]
+
+
+def test_a_journal_line_shows_its_account_with_job_and_class_columns(
+    browser, company, books, classed, client
+):
+    """2.33.0 release candidate 4 gate (#1502): on a journal entry and a
+    memorized journal entry of a company with a job and a class, a line's
+    closed Account box was about 112px in the 700px dialog, "Rental One:
+    Ins…", an inactive account's "(inactive)" mark cut off and no tooltip.
+    Such a grid opens wide, the Account box at least 240px, the whole line
+    inside the dialog; a chosen account's whole name is the box's tooltip,
+    following the choice, and an inactive one reads whole, its mark shown."""
+    insurance, old = _rental_accounts(client)
+    for form, route in (
+        ("JournalPage.showForm()", "#/journal"),
+        ("MemorizedPage.showJournalForm()", "#/memorized"),
+    ):
+        page, handled = _open(browser, company)
+        page.set_viewport_size({"width": 1264, "height": 821})
+        _visit(page, handled, route)
+        page.evaluate(f"async () => {{ await {form}; }}")
+        page.wait_for_function(OPEN, timeout=5000)
+        page.wait_for_selector("#je-lines tr .cbx--je-account")
+        settle(page, handled)
+        try:
+            m = page.evaluate(JOURNAL)
+            assert m["job"] and m["cls"], (form, m)  # Job and Class showing
+            assert m["wide"] and m["modal"] >= 1000, (form, m)
+            assert m["account"] >= 240, (form, m)
+            assert m["tableRight"] <= m["contentRight"], (form, m)
+
+            # a choice in the list: its whole name is the box's tooltip
+            page.evaluate(
+                """(id) => { const sel = document.querySelector('#je-lines tr select.je-account');
+                             sel.value = String(id);
+                             sel.dispatchEvent(new Event('change', { bubbles: true })); }""",
+                insurance,
+            )
+            page.wait_for_function(
+                """() => document.querySelector('#je-lines tr .cbx--je-account input')
+                            .getAttribute('title') === 'Rental One: Hazard Cover'""",
+                timeout=5000,
+            )
+            m = page.evaluate(JOURNAL)
+            assert m["text"] == "Rental One: Hazard Cover" and not m["cut"], (form, m)
+
+            # a line on an inactive account (an edit, a memorized entry):
+            # named, marked, and the mark in sight
+            page.evaluate(
+                """(id) => JournalPage.fillLine(document.querySelector('#je-lines tr'),
+                                                { account_id: id, debit: 10, credit: 0 })""",
+                old,
+            )
+            page.wait_for_function(
+                """() => document.querySelector('#je-lines tr .cbx--je-account input')
+                            .getAttribute('title') === 'Rental One: Old Hazard Cover (inactive)'""",
+                timeout=5000,
+            )
+            m = page.evaluate(JOURNAL)
+            assert m["text"] == "Rental One: Old Hazard Cover (inactive)", (form, m)
+            assert not m["cut"], (form, m)
+        finally:
+            page.close()
