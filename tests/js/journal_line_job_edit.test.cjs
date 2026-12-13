@@ -40,7 +40,7 @@ function page({ jobs = JOBS, entries = [], entry = null, accountant = false, row
             put: put || (async (url, body) => { calls.put.push({ url, body }); return {}; }),
             post: async (url, body) => { calls.post.push({ url, body }); return {}; },
         },
-        App: { isAccountant: () => accountant, navigate: () => {} },
+        App: { _accountTree: () => ({ path: a => a.name }), _accountTreeOrder: accts => accts.map(a => ({ a, depth: 0 })), isAccountant: () => accountant, navigate: () => {} },
         location: { hash: '#/journal' },
         T: word => word,
         Terms: { text: word => word },
@@ -111,7 +111,7 @@ test("each line sends its job as job_id; blank is null (the header's); no column
 test("an entry's line opens on its job, an inactive one kept", () => {
     const f = page();
     const make = () => ({
-        'je-account': {}, 'je-desc': {}, 'je-debit': {}, 'je-credit': {},
+        'je-account': fakeSelect('', ['', '1']), 'je-desc': {}, 'je-debit': {}, 'je-credit': {},
         'je-job': fakeSelect('', ['', '5', '6']),
     });
     const a = make();
