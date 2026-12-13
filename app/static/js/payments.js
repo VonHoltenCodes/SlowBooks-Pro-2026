@@ -464,12 +464,12 @@ const PaymentsPage = {
                 <td class="amount">${PaymentsPage._fmt(inv.balance_due)}</td>
                 <td>${inv.discount_date ? formatDate(inv.discount_date) : ''}</td>
                 <td><input class="alloc-discount money" data-invoice="${inv.id}"
-                    type="number" step="0.01" min="0" max="${inv.balance_due}"
+                    type="number" step="any"
                     aria-label="Discount on ${escapeHtml(inv.invoice_number)}"
                     oninput="PaymentsPage._discountChanged(this)"
                     style="width:80px;"></td>
                 <td><input class="alloc-amount money" data-invoice="${inv.id}" data-max="${inv.balance_due}"
-                    type="number" step="0.01" min="0" max="${inv.balance_due}"
+                    type="number" step="any"
                     aria-label="Apply to ${escapeHtml(inv.invoice_number)}"
                     oninput="PaymentsPage._updateAllocStatus()"
                     style="width:100px;"></td>
@@ -756,13 +756,13 @@ const PaymentsPage = {
                 <td>#${escapeHtml(i.invoice_number)}</td>
                 <td>${formatDate(i.date)}</td>
                 <td class="amount">${formatCurrency(i.balance_due)}</td>
-                <td><input class="credit-alloc money" data-invoice="${i.id}" data-number="${escapeHtml(i.invoice_number)}" data-noun="${escapeHtml(invoiceDocName(i))}" data-max="${i.balance_due}" type="number" step="0.01" min="0" max="${i.balance_due}"
+                <td><input class="credit-alloc money" data-invoice="${i.id}" data-number="${escapeHtml(i.invoice_number)}" data-noun="${escapeHtml(invoiceDocName(i))}" data-max="${i.balance_due}" type="number" step="any"
                     value="${take > 0 ? (take / 100).toFixed(2) : ''}" aria-label="Apply to ${escapeHtml(i.invoice_number)}"
                     oninput="PaymentsPage._creditStatus(${PaymentsPage._cents(credit.available)})" style="width:100px;"></td>
             </tr>`;
         }).join('');
         openModal(`Apply Credit — ${credits.customer_name}`, `
-            <form onsubmit="PaymentsPage.saveApplyCredit(event, '${kind}', ${creditId}, ${customerId}, ${backToForm ? 'true' : 'false'})">
+            <form onsubmit="PaymentsPage.saveApplyCredit(event, '${kind}', ${creditId}, ${customerId}, ${backToForm ? 'true' : 'false'})" data-amount-form>
                 <p style="margin-bottom:8px;">${escapeHtml(PaymentsPage._creditLabel(credit))}: <strong>${formatCurrency(credit.available)}</strong> available.</p>
                 ${open.length ? `<div class="table-container"><table><thead><tr>
                     <th scope="col">${T('Invoice')}</th><th scope="col">Date</th><th scope="col" class="amount">Balance</th><th scope="col" class="amount">Apply</th>
@@ -847,6 +847,9 @@ const PaymentsPage = {
     // was applied before it and opens the dialog again on what remains.
     async saveApplyCredit(e, kind, creditId, customerId, backToForm) {
         e.preventDefault();
+        const form = e.target;
+        // a figure finer than a cent or a minus, at its box (#1442)
+        if (AmountProblem.rows(form, $$('.credit-alloc'))) return;
         const allocations = [], numbers = [], nouns = [];
         let total = 0;
         for (const input of $$('.credit-alloc')) {
@@ -855,7 +858,9 @@ const PaymentsPage = {
             const number = input.dataset.number || input.dataset.invoice;
             const noun = PaymentsPage._rowNoun(input);
             if (input.dataset.max !== undefined && cents > PaymentsPage._cents(input.dataset.max)) {
-                toast(`${noun} #${number}: ${formatCurrency(cents / 100)} is more than its ${formatCurrency(input.dataset.max)} balance. Nothing was applied.`, 'error');
+                const said = `${noun} #${number}: ${formatCurrency(cents / 100)} is more than its ${formatCurrency(input.dataset.max)} balance. Nothing was applied.`;
+                AmountProblem.say(form, input, said);
+                toast(said, 'error');
                 return;
             }
             total += cents;
@@ -872,7 +877,7 @@ const PaymentsPage = {
         try {
             await PaymentsPage.applyCredit(kind, creditId, allocations);
         } catch (err) {
-            if (err.row === undefined) { toast(err.message, 'error'); return; }
+            if (err.row === undefined) { AmountProblem.show(form, err); toast(err.message, 'error'); return; }
             const before = err.applied.map((a, i) => `${formatCurrency(a.amount)} to ${nouns[i].toLowerCase()} #${numbers[i]}`);
             toast(PaymentsPage._stoppedAt(`${nouns[err.row]} #${numbers[err.row]}`, err, before), 'error');
             if (err.applied.length) {
@@ -900,6 +905,9 @@ const PaymentsPage = {
             toast(said, 'error');
             return;
         }
+        // the Discount and Apply rows: a figure finer than a cent or a minus
+        // is refused at its box before the rows are added up in cents (#1442)
+        if (AmountProblem.rows(form, $$('#payment-invoices .alloc-discount, #payment-invoices .alloc-amount'))) return;
         const { remaining } = PaymentsPage._remainingCents();
         if (remaining < 0) {
             toast('The Apply amounts add up to more than the payment. Lower one of them or raise the amount.', 'error');
@@ -941,7 +949,9 @@ const PaymentsPage = {
         });
         if (over) {
             const inv = (PaymentsPage._invoices || []).find(i => String(i.id) === String(over.input.dataset.invoice));
-            toast(`${inv ? invoiceDocName(inv) : T('Invoice')} #${inv ? inv.invoice_number : over.input.dataset.invoice}: ${PaymentsPage._fmt(over.cents / 100)} is more than its ${PaymentsPage._fmt(over.input.dataset.max)} balance. Nothing was recorded.`, 'error');
+            const said = `${inv ? invoiceDocName(inv) : T('Invoice')} #${inv ? inv.invoice_number : over.input.dataset.invoice}: ${PaymentsPage._fmt(over.cents / 100)} is more than its ${PaymentsPage._fmt(over.input.dataset.max)} balance. Nothing was recorded.`;
+            AmountProblem.say(form, over.input, said);
+            toast(said, 'error');
             return;
         }
         // a discount comes with a payment on its invoice (#664)

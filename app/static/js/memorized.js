@@ -387,7 +387,7 @@ const MemorizedPage = {
         await PaymentTerms.load();
 
         openModal(id ? `Edit Memorized Bill: ${escapeHtml(m.name)}` : 'New Memorized Bill', `
-            <form id="mem-form" aria-labelledby="modal-title" data-skip-to="#bill-lines" data-skip-text="Skip to the line items" onsubmit="MemorizedPage.saveBill(event, ${id ? Number(id) : 'null'})">
+            <form id="mem-form" aria-labelledby="modal-title" data-skip-to="#bill-lines" data-skip-text="Skip to the line items" onsubmit="MemorizedPage.saveBill(event, ${id ? Number(id) : 'null'})" data-amount-form>
                 <div class="form-grid">
                     ${MemorizedPage.scheduleFieldsHtml(m, !id)}
                     <div class="form-group"><label>Vendor *</label>
@@ -435,6 +435,9 @@ const MemorizedPage = {
     async saveBill(e, id) {
         e.preventDefault();
         const form = e.target;
+        // a line's amount finer than a cent, at its box, as on the bill
+        // form (#1442)
+        if (AmountProblem.rows(form, $$('#bill-lines .line-amt'), { negative: true })) return;
         const { lines, missing } = BillsPage.collectLines();
         // a commitment link is a converted bill's, never a template's; nor
         // is a line id (the grid draws one from a bill's line, or from the
@@ -473,7 +476,7 @@ const MemorizedPage = {
             else { await API.post('/memorized', { kind: 'bill', ...body }); toast('Bill memorized'); }
             closeModal();
             App.navigate('#/memorized');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     // From a bill's page: the same form, filled from the bill.
@@ -512,7 +515,7 @@ const MemorizedPage = {
         JournalPage._lineCount = 0;
 
         openModal(id ? `Edit Memorized Journal Entry: ${escapeHtml(m.name)}` : 'New Memorized Journal Entry', `
-            <form id="mem-form" aria-labelledby="modal-title" data-accountant-ok data-skip-to="#je-lines" data-skip-text="Skip to the lines" onsubmit="MemorizedPage.saveJournal(event, ${id ? Number(id) : 'null'})">
+            <form id="mem-form" aria-labelledby="modal-title" data-accountant-ok data-skip-to="#je-lines" data-skip-text="Skip to the lines" onsubmit="MemorizedPage.saveJournal(event, ${id ? Number(id) : 'null'})" data-amount-form>
                 <div class="form-grid">
                     ${MemorizedPage.scheduleFieldsHtml(m, !id)}
                     <div class="form-group"><label>Reference</label>
@@ -583,7 +586,7 @@ const MemorizedPage = {
             else { await API.post('/memorized', { kind: 'journal', ...body }); toast('Journal entry memorized'); }
             closeModal();
             App.navigate('#/memorized');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     // From a journal entry's page: the same form, filled from the entry.

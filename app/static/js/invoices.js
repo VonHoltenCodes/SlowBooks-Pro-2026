@@ -518,12 +518,12 @@ const InvoicesPage = {
                 <td>${escapeHtml(label)}</td>
                 <td class="amount">${money(c.available)}</td>
                 <td><input class="credit-take money" data-kind="${escapeHtml(c.kind)}" data-id="${c.id}" data-max="${c.available}" data-label="${escapeHtml(label)}"
-                    type="number" step="0.01" min="0" max="${c.available}" value="${take > 0 ? (take / 100).toFixed(2) : ''}"
+                    type="number" step="any" value="${take > 0 ? (take / 100).toFixed(2) : ''}"
                     aria-label="Apply from ${escapeHtml(label)}" oninput="InvoicesPage._applyCreditStatus()" style="width:100px;"></td>
             </tr>`;
         }).join('');
         openModal(`Apply Credit to ${InvoicesPage.viewNoun(inv)} #${inv.invoice_number}`, `
-            <form onsubmit="InvoicesPage.saveApplyCredit(event, ${inv.id})">
+            <form onsubmit="InvoicesPage.saveApplyCredit(event, ${inv.id})" data-amount-form>
                 <p style="margin-bottom:8px;">${escapeHtml(inv.customer_name || '')} owes <strong>${money(inv.balance_due)}</strong> on this ${InvoicesPage.viewWord(inv)}.</p>
                 ${usable.length ? `<div class="table-container"><table><thead><tr>
                     <th scope="col">Credit</th><th scope="col" class="amount">Available</th><th scope="col" class="amount">Apply</th>
@@ -567,6 +567,9 @@ const InvoicesPage = {
     // second Apply never sends a credit the server already took.
     async saveApplyCredit(e, invoiceId) {
         e.preventDefault();
+        const form = e.target;
+        // a figure finer than a cent, or a minus, at its box (#1442)
+        if (AmountProblem.rows(form, $$('.credit-take'))) return;
         const state = InvoicesPage._applying || {};
         const money = (v) => SalesLines.money(v, state.currency);
         const picks = [];
@@ -576,7 +579,9 @@ const InvoicesPage = {
             if (c <= 0) continue;
             const label = input.dataset.label || `Credit ${input.dataset.id}`;
             if (input.dataset.max !== undefined && c > PaymentsPage._cents(input.dataset.max)) {
-                toast(`${label}: ${money(c / 100)} is more than the ${money(input.dataset.max)} it has left. Nothing was applied.`, 'error');
+                const said = `${label}: ${money(c / 100)} is more than the ${money(input.dataset.max)} it has left. Nothing was applied.`;
+                AmountProblem.say(form, input, said);
+                toast(said, 'error');
                 return;
             }
             total += c;
@@ -1220,7 +1225,7 @@ const InvoicesPage = {
                         <td>${escapeHtml(c.description || '')}</td>
                         <td class="amount">${formatCurrency(c.amount)}</td>
                         <td class="amount">${formatCurrency(SalesLines.cents(c.amount - c.left))}</td>
-                        <td><input class="jc-now money" type="number" step="0.01" min="0.01" max="${c.left.toFixed(2)}" value="${c.left.toFixed(2)}" aria-label="Bill now for ${label}" style="width:100px"></td>
+                        <td><input class="jc-now money" type="number" step="any" value="${c.left.toFixed(2)}" aria-label="Bill now for ${label}" style="width:100px"></td>
                     </tr>`;
                 }).join('');
         }).join('');

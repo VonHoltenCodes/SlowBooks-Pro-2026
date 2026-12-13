@@ -733,7 +733,11 @@ jobs:
           # (#1446): test_statements_pack_accountant.py::
           # test_the_whole_pack_renders_as_a_pdf renders the PDF, WeasyPrint
           # again; the file's other tests run here.
-          MAX_SKIPS: "505"
+          # 506 with the Retainage report's rows (#1453):
+          # test_retainage_report_hand_entered_1453.py::
+          # test_the_pdf_renders_for_a_bill_with_its_job_on_the_lines renders
+          # the PDF, WeasyPrint again; the file's other tests run here.
+          MAX_SKIPS: "506"
         run: |
           total=0
           for f in shards/*/skips.txt; do

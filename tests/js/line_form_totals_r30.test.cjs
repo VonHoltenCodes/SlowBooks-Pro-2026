@@ -130,6 +130,7 @@ function inKind(rows, answer = true) {
         classIdFromForm: () => null, jobIdFromForm: () => null,
         API: { post: async (url, body) => { posts.push(body); return { number: 'IK-0001' }; } },
         toastPosted() {}, toast() {}, closeModal() {}, App: { navigate() {} },
+        AmountProblem: { show: () => false, say() {}, clear() {}, rows: () => false },
     };
     const u = utils();
     u.confirmWith = (q) => { asked.push(q); return answer; };

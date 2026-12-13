@@ -31,8 +31,9 @@ class PayApplicationLineIn(StrictModel):
     # scheduled line); the route's direction-aware guard checks the sign
     # against the line's scheduled value (#555).
     sov_line_id: int
-    this_period: Decimal = Decimal("0")
-    stored: Decimal = Decimal("0")
+    # in whole cents: the application adds them up to the cent (#1442)
+    this_period: WholeCents("This period's amount") = Decimal("0")
+    stored: WholeCents("Stored materials") = Decimal("0")
 
 
 class PayApplicationUpdate(StrictModel):
@@ -188,7 +189,9 @@ class JobDepositsResponse(BaseModel):
 
 
 class ReleaseRetainageRequest(StrictModel):
-    amount: Optional[Decimal] = None  # default: the whole outstanding
+    # default: the whole outstanding; in whole cents, as 10.005 was
+    # released as 10.01 without a word (#1442)
+    amount: Optional[WholeCents("A release")] = None
     date: Optional[dt_date] = None
 
     @field_validator("amount")

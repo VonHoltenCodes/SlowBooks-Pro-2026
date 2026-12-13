@@ -42,7 +42,7 @@ const InKindPage = {
         const custOpts = customers.map(c => `<option value="${c.id}">${escapeHtml(customerLabel(c))}</option>`).join('');
         InKindPage._lineCount = 0;
         openModal('In-Kind Gift', `
-            <form onsubmit="InKindPage.save(event)">
+            <form onsubmit="InKindPage.save(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" id="ik-customer" required><option value="">Select...</option>${custOpts}</select></div>
@@ -73,7 +73,7 @@ const InKindPage = {
         return `<tr data-ikline="${idx}">
             <td><input class="ik-desc" placeholder="Yamaha U1 upright piano" required style="min-width:180px"></td>
             <td><input class="ik-qty" type="number" step="0.01" min="0.01" value="1" oninput="InKindPage.recalc()"></td>
-            <td><input class="ik-fv money" type="number" step="0.01" min="0" value="0" oninput="InKindPage.recalc()"></td>
+            <td><input class="ik-fv money" type="number" step="any" value="0" oninput="InKindPage.recalc()"></td>
             <td class="col-amount ik-amount">$0.00</td>
             <td><select class="ik-debit" required>${opts}</select></td>
             <td><button type="button" class="btn btn-sm btn-danger" aria-label="Remove line" onclick="this.closest('tr').remove();InKindPage.recalc()">X</button></td>
@@ -108,6 +108,8 @@ const InKindPage = {
     async save(e) {
         e.preventDefault();
         const form = e.target;
+        // a fair value finer than a cent, or a minus, at its box (#1442)
+        if (AmountProblem.rows(form, $$('#ik-lines .ik-fv'))) return;
         const lines = [];
         $$('#ik-lines tr').forEach(row => {
             lines.push({
@@ -132,7 +134,7 @@ const InKindPage = {
             toastPosted(`${g.number} posted`);
             closeModal();
             App.navigate('#/in-kind-gifts');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async view(id) {

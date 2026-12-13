@@ -60,7 +60,9 @@ class BillLineCreate(StrictModel):
     description: Optional[str] = None
     quantity: Optional[float] = None
     rate: Optional[float] = None
-    amount: Optional[float] = None
+    # in whole cents: the bill's total is added up in cents, and a line of
+    # 10.005 was stored as 10.01 without a word (#1442)
+    amount: Optional[WholeCents("The amount", float)] = None
     line_order: int = 0
 
     _cost_type = field_validator("cost_type")(clean_line_cost_type)

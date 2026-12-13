@@ -945,7 +945,7 @@ const JobsPage = {
         const balance = (contract.contract_amount || 0) - total;
         const balColor = Math.abs(balance) > 0.005 ? 'var(--text-danger)' : 'var(--text-success)';
         return `<h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 6px 0">Schedule of values</h4>
-            <div class="table-container"><table class="data-table" id="sov-grid" style="font-size:12px">
+            <div id="sov-area" data-amount-form><div class="table-container"><table class="data-table" id="sov-grid" style="font-size:12px">
                 <thead><tr>
                     <th scope="col" style="width:52px">Item #</th>
                     <th scope="col">Description</th>
@@ -967,7 +967,7 @@ const JobsPage = {
                 <button class="btn btn-sm btn-secondary" onclick="JobsPage.addSovRow()">+ Add row</button>
                 <button class="btn btn-primary" onclick="JobsPage.saveSov()">Save Schedule of Values</button>
                 <button class="btn btn-secondary" ${hasAccepted ? '' : 'disabled title="Accept an estimate on this job first"'} onclick="JobsPage.buildSov()">Build from accepted estimate</button>
-            </div>`;
+            </div></div>`;
     },
 
     sovRowHtml(line, i, packages, codes, usage) {
@@ -1010,7 +1010,7 @@ const JobsPage = {
             <td><select class="sov-acct" data-write aria-label="Revenue account">${acctOpts}</select></td>
             <td><input class="sov-tax" data-write type="checkbox" aria-label="Taxable" ${line.is_taxable === false ? '' : 'checked'}></td>
             <td><select class="sov-kind" data-write>${kindOpts}</select></td>
-            <td><input class="sov-value money" data-write type="number" step="0.01" value="${line.scheduled_value ?? ''}" style="width:110px;text-align:right" oninput="JobsPage.retotalSov()" title="A deduct alternate may be negative"></td>
+            <td><input class="sov-value money" data-write type="number" step="any" value="${line.scheduled_value ?? ''}" style="width:110px;text-align:right" oninput="JobsPage.retotalSov()" title="A deduct alternate may be negative"></td>
             <td style="white-space:nowrap">
                 <button class="btn btn-sm btn-secondary" data-write title="Move up" onclick="JobsPage.moveSovRow(this,-1)">↑</button>
                 <button class="btn btn-sm btn-secondary" data-write title="Move down" onclick="JobsPage.moveSovRow(this,1)">↓</button>
@@ -1104,12 +1104,16 @@ const JobsPage = {
     },
 
     async saveSov() {
+        // a scheduled value finer than a cent, at its box (#1442); a deduct
+        // alternate may be a minus
+        const area = $('#sov-area');
+        if (AmountProblem.rows(area, $$('#sov-body .sov-value'), { negative: true })) return;
         try {
             const saved = await API.put(`/jobs/${JobsPage._job.id}/sov`, { lines: JobsPage._readSov() });
             toast('Schedule of values saved');
             for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
             await JobsPage.setTab('contract');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(area, err); toast(err.message, 'error'); }
     },
 
     async buildSov() {
@@ -1794,8 +1798,8 @@ const JobsPage = {
                 <td>${escapeHtml(l.description || '')}</td>
                 <td class="amount">${formatCurrency(l.scheduled_value)}</td>
                 <td class="amount">${formatCurrency(l.previous)}</td>
-                <td><input class="pa-tp" ${d} type="number" step="0.01" min="0" value="${l.this_period ?? 0}" style="width:96px;text-align:right" oninput="JobsPage.paRecalc()"></td>
-                <td><input class="pa-st" ${d} type="number" step="0.01" min="0" value="${l.stored ?? 0}" style="width:90px;text-align:right" oninput="JobsPage.paRecalc()"></td>
+                <td><input class="pa-tp money" ${d} type="number" step="any" value="${l.this_period ?? 0}" style="width:96px;text-align:right" oninput="JobsPage.paRecalc()"></td>
+                <td><input class="pa-st money" ${d} type="number" step="any" value="${l.stored ?? 0}" style="width:90px;text-align:right" oninput="JobsPage.paRecalc()"></td>
                 <td class="amount pa-completed">${formatCurrency(r.completed)}</td>
                 <td class="amount pa-pct">${r.pct_complete}%</td>
                 <td class="amount pa-balance">${formatCurrency(r.balance)}</td>
@@ -1909,8 +1913,17 @@ const JobsPage = {
         };
     },
 
+    // The lines' This period and Stored boxes (#1442): a figure finer than
+    // a cent is said at its box before the form is sent. A minus is the
+    // server's to weigh against the line (a deduct line bills one, #555).
+    paRowsRefused() {
+        const form = $('#pa-form');
+        return !!form && AmountProblem.rows(form, $$('#pa-body .pa-tp, #pa-body .pa-st'), { negative: true });
+    },
+
     async paSave(e, id) {
         if (e) e.preventDefault();
+        if (JobsPage.paRowsRefused()) return;
         try {
             const saved = await API.put(`/pay-applications/${id}`, JobsPage.paReadForm());
             toast('Pay application saved');
@@ -1921,23 +1934,25 @@ const JobsPage = {
     },
 
     async paSubmit(id) {
+        if (JobsPage.paRowsRefused()) return;
         try {
             if ($('#pa-form')) await API.put(`/pay-applications/${id}`, JobsPage.paReadForm());
             await API.post(`/pay-applications/${id}/submit`, {});
             toast('Pay application submitted');
             await JobsPage.setTab('payapps');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show($('#pa-form'), err); toast(err.message, 'error'); }
     },
 
     async paApprove(id) {
         if (!confirm('Approve this pay application? Creates the invoice for the job\'s customer.')) return;
+        if (JobsPage.paRowsRefused()) return;
         try {
             if ($('#pa-form')) await API.put(`/pay-applications/${id}`, JobsPage.paReadForm());
             const approved = await API.post(`/pay-applications/${id}/approve`, {});
             toast('Pay application approved — invoice created');
             for (const w of (approved && approved.warnings) || []) toast(w, 'warning');
             await JobsPage.setTab('payapps');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show($('#pa-form'), err); toast(err.message, 'error'); }
     },
 
     // Lien waivers (#555): one per payment, job and type, made here and printed.

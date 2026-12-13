@@ -950,6 +950,53 @@ const AmountProblem = {
         const named = label ? clean(words(label)) : '';
         return named || QuickMath.boxName(el);
     },
+    // The amount boxes in the rows of a table (a bill's lines, a payment's
+    // Apply column, a deposit's other lines): their form adds them up in
+    // cents before it sends them, so a figure finer than a cent would be
+    // rounded there and never reach the server's refusal. The save hands its
+    // row boxes here first, before its own sums: the first one finer than a
+    // cent, or with a minus where the rows take none, is said at that box in
+    // the server's words ("Apply to 1001 is in whole cents; 10.005 isn't.")
+    // and as a toast. True when one was refused (the save stops there).
+    rows(form, boxes, { negative = false } = {}) {
+        for (const box of boxes || []) {
+            const message = AmountProblem.rowProblem(box, negative);
+            if (!message) continue;
+            AmountProblem.say(form, box, message);
+            toast(message, 'error');
+            return true;
+        }
+        return false;
+    },
+    // What is wrong with one row's figure, or null.
+    rowProblem(box, negative) {
+        if (!box || box.disabled || box.readOnly) return null;
+        const raw = String(box.value == null ? '' : box.value).trim();
+        if (raw === '') {
+            return box.validity && box.validity.badInput ? `${AmountProblem.label(box)} must be a number.` : null;
+        }
+        const n = Number(raw);
+        if (!Number.isFinite(n)) return `${AmountProblem.label(box)} must be a number.`;
+        if (AmountProblem.finerThanCents(raw, n)) {
+            return `${AmountProblem.label(box)} is in whole cents; ${AmountProblem.plain(raw, n)} isn't.`;
+        }
+        if (!negative && n < 0) return `${AmountProblem.label(box)} can't be negative.`;
+        return null;
+    },
+    // Whether a figure has a digit other than 0 past the cents, judged on
+    // the digits typed (as the server judges them), not on a float.
+    finerThanCents(raw, n) {
+        const m = /^[+-]?\d*(?:\.(\d*))?$/.exec(raw);
+        if (m) return /[1-9]/.test((m[1] || '').slice(2));
+        const c = n * 100;
+        return Math.abs(c - Math.round(c)) > 1e-9 * Math.max(1, Math.abs(c));
+    },
+    // The figure as the server's sentence writes it: no trailing zeros.
+    plain(raw, n) {
+        if (!/^[+-]?\d*(?:\.\d*)?$/.test(raw)) return String(n);
+        const s = raw.replace(/^\+/, '');
+        return s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s;
+    },
     // The browser's own check, said in the app's words: only for an amount
     // box that is the first field the browser would stop on.
     invalid(e) {
@@ -975,7 +1022,8 @@ const AmountProblem = {
 // invalid does not bubble: caught on the way down
 document.addEventListener('invalid', (e) => { AmountProblem.invalid(e); }, true);
 document.addEventListener('input', (e) => {
-    const form = e.target && (e.target.form || (e.target.closest && e.target.closest('form')));
+    // a form, or a dialog of rows saved by a button (data-amount-form)
+    const form = e.target && (e.target.form || (e.target.closest && e.target.closest('form, [data-amount-form]')));
     const p = form && form._amountProblem;
     if (p && (!p.box || p.box === e.target)) AmountProblem.clear(form);
 }, true);

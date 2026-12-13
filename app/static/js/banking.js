@@ -2792,7 +2792,7 @@ const BankingPage = {
         if (BankingPage._feedPayCtx !== ctx || document.getElementById('feed-pay-panel') !== panel) return;  // closed or reopened meanwhile
         options = parties.map(p => `<option value="${p.id}"${String(p.id) === picked ? ' selected' : ''}>${escapeHtml(moneyIn ? customerLabel(p) : p.name)}</option>`).join('');
         const who = moneyIn ? T('Customer') : 'Vendor';
-        panel.innerHTML = `<form id="feed-pay-form" onsubmit="BankingPage.submitFeedPay(event)">
+        panel.innerHTML = `<form id="feed-pay-form" onsubmit="BankingPage.submitFeedPay(event)" data-amount-form>
                 <div class="form-group" style="margin-bottom:6px;"><label for="feed-pay-party">${who}</label>
                     <select id="feed-pay-party" onchange="BankingPage.loadFeedPayDocs()"><option value="">Pick the ${who.toLowerCase()}…</option>${options}</select></div>
                 <div id="feed-pay-docs"></div>
@@ -2887,7 +2887,7 @@ const BankingPage = {
                 <td>${escapeHtml(String(num || ''))}</td>
                 <td>${formatDate(d.date)}</td>
                 <td class="amount">${formatCurrency(d.balance_due)}</td>
-                <td><input type="number" class="feed-pay-amount" data-doc="${d.id}" data-due="${(due / 100).toFixed(2)}" step="0.01" min="0" max="${(due / 100).toFixed(2)}" value="${put ? (put / 100).toFixed(2) : ''}" aria-label="Amount to apply to ${escapeHtml((ctx.moneyIn ? invoiceDocName(d) : word).toLowerCase())} ${escapeHtml(String(num || ''))}" oninput="BankingPage._feedPaySum()" style="width:110px;"></td>
+                <td><input type="number" class="feed-pay-amount money" data-doc="${d.id}" data-due="${(due / 100).toFixed(2)}" step="any" value="${put ? (put / 100).toFixed(2) : ''}" aria-label="Amount to apply to ${escapeHtml((ctx.moneyIn ? invoiceDocName(d) : word).toLowerCase())} ${escapeHtml(String(num || ''))}" oninput="BankingPage._feedPaySum()" style="width:110px;"></td>
             </tr>`;
         }).join('');
         box.innerHTML = `<div class="table-container"><table><thead><tr><th scope="col">${escapeHtml(word)}</th><th scope="col">Date</th><th scope="col" class="amount">Still due</th><th scope="col">Apply</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -2925,6 +2925,18 @@ const BankingPage = {
         const party = document.getElementById('feed-pay-party');
         if (!ctx || !party) return;
         if (!party.value) { toast(`Pick the ${ctx.moneyIn ? T('customer').toLowerCase() : 'vendor'} first.`, 'error'); party.focus(); return; }
+        // an Apply figure finer than a cent, a minus, or more than its
+        // document still owes, at its box (#1442)
+        const form = e.target;
+        const boxes = [...document.querySelectorAll('#feed-pay-docs input.feed-pay-amount')];
+        if (AmountProblem.rows(form, boxes)) return;
+        const over = boxes.find(i => Math.round((parseFloat(i.value) || 0) * 100) > Math.round((parseFloat(i.dataset.due) || 0) * 100));
+        if (over) {
+            const said = `${AmountProblem.label(over)}: ${formatCurrency(parseFloat(over.value))} is more than the ${formatCurrency(parseFloat(over.dataset.due))} still due.`;
+            AmountProblem.say(form, over, said);
+            toast(said, 'error');
+            return;
+        }
         const amounts = BankingPage._feedPayAmounts();
         if (!amounts.length) { toast(`Enter an amount to apply to at least one ${ctx.moneyIn ? T('invoice').toLowerCase() : 'bill'}.`, 'error'); return; }
         const { lineId, accountId, moneyIn } = ctx;
@@ -2944,7 +2956,7 @@ const BankingPage = {
             toast(outside ? `${said}. ${outside}` : said);
             BankingPage._feedPayCtx = null;
             BankingPage._dropReviewRow(lineId, accountId);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async matchLine(lineId, ledgerLineId, accountId) {
@@ -3536,7 +3548,7 @@ const BankingPage = {
         const n = body.querySelectorAll('tr').length + 1;
         body.insertAdjacentHTML('beforeend', `<tr>
             <td><select class="split-cat" aria-label="Split line ${n} account" data-no-search><option value="">Select…</option>${BankingPage._splitCats || ''}</select></td>
-            <td class="amount"><input class="split-amt money" type="number" step="0.01" aria-label="Split line ${n} amount" oninput="BankingPage.splitNote()" style="text-align:right;"></td>
+            <td class="amount"><input class="split-amt money" type="number" step="any" aria-label="Split line ${n} amount" oninput="BankingPage.splitNote()" style="text-align:right;"></td>
             <td style="text-align:center;"><input class="split-fee" type="checkbox" style="width:auto;" aria-label="Split line ${n} taken out" title="A fee the processor kept, or a refund netted against a check: this line goes the other way from the entry" onchange="BankingPage.splitNote()"></td>
             ${BankingPage.nameCellHtml('split-name', null, `${T('Customer')}, line ${n}`)}${Nonprofit.classCellHtml('split', null)}
             <td><input class="split-memo" type="text" aria-label="Split line ${n} memo"></td>
@@ -3638,6 +3650,10 @@ const BankingPage = {
     async saveEntry(e, accountId) {
         e.preventDefault();
         const form = e.target;
+        // a split line's amount finer than a cent, at its box (#1442): the
+        // lines are sent to the cent; either sign is taken (Taken out sets
+        // the side)
+        if (BankingPage._splitsOpen() && AmountProblem.rows(form, form.querySelectorAll('#entry-split-rows .split-amt'), { negative: true })) return;
         let data;
         try { data = BankingPage._entryData(form, accountId); } catch (err) { toast(err.message, 'error'); return; }
         const entryId = form.dataset.entryId ? parseInt(form.dataset.entryId, 10) : null;

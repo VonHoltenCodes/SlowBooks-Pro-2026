@@ -30,7 +30,7 @@ function page() {
         closeModal: () => calls.push('close'),
         toast: (m) => calls.push('toast:' + m),
         toastPosted: (m) => calls.push('posted:' + m),
-        AmountProblem: { show: () => false, say() {}, clear() {} },
+        AmountProblem: { show: () => false, say() {}, clear() {}, rows: () => false },
         TxnWarn: { ok: async () => true },
         ClassWarn: { ok: async () => true },
         PaymentTerms: { rememberDiscountAccount() {}, asksOverride: () => false },

@@ -3,13 +3,14 @@ from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, field_validator, model_validator
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 
 
 class InKindLineCreate(StrictModel):
     description: str
     quantity: Decimal = Decimal("1")
-    fair_value: Decimal = Decimal("0")  # per unit, the donor's estimate
+    # per unit, the donor's estimate, in whole cents (#1442)
+    fair_value: WholeCents("A fair value") = Decimal("0")
     debit_account_id: int  # the asset or expense the gift is
     credit_account_id: Optional[int] = None  # default: In-Kind Contributions
     class_id: Optional[int] = None
