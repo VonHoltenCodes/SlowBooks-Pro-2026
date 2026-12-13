@@ -55,10 +55,10 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
-**v2.33.0 release candidate 4 — contacts on customers and vendors, billing
+**v2.33.0 release candidate 5 — contacts on customers and vendors, billing
 schedules, bill job costs, a Bank Accounts overview, and lists and forms that
 work from the keyboard.** A pre-release for trying the next version,
-published from the `release-candidate` branch as `v2.33.0-rc.4`; SlowBooks
+published from the `release-candidate` branch as `v2.33.0-rc.5`; SlowBooks
 Pro's update check does not offer it, and a company file it has opened may
 not open in 2.32 again, so try it on a copy or on the sample company. It
 carries everything in 2.32.1 through 2.32.4. A customer or vendor holds any
@@ -91,7 +91,15 @@ Pro's own sentence when a figure is refused (#1442); and renaming an account
 the app posts to on its own no longer splits it in two (#1432). The
 Financial Statements Pack takes an accountant's choices: the Statement of
 Cash Flows, a cover page, a legend on each page and a preparation legend or
-compilation report (#1446). Settings → Closing Date can warn instead
+compilation report (#1446). A company can keep a fiscal calendar of periods,
+13 four-week periods or 4-4-5, 4-5-4 and 5-4-4, with the Profit & Loss, report
+dates, last year's comparison, the dashboard, Analytics and budgets by period
+(#1504). A bank entry, a line in the bank feed's To review and a bank rule
+carry a cost code and cost type for a job, and Job Cost Detail puts a cost on
+a cost type's default account under that type (#1501). A bill's due date can
+be set on the form, and stays when set by hand (#1496). Settings chooses the
+installed app's icon and has an Install app button (#1495, #1498,
+contributed by joshidell). Settings → Closing Date can warn instead
 of refusing a change in a closed period, and only a signed-in person can
 confirm it (#1277). A printed invoice shows its discount on a row of its own
 (#1009). An invoice paid by check or some other way can be kept off online
