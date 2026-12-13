@@ -395,7 +395,10 @@ def test_dashboard_and_nonprofit_follow_the_period_year(
     assert client.put("/api/settings", json=PERIOD_RULE).status_code == 200
     data = dashboard_widgets.pnl_ytd(db_session)
     assert data["year"] == "FY2026"
-    assert data["months"][0]["month"] == "Dec"  # Dec 28-31, 2025
-    assert data["months"][-1]["month"] == "Dec"
+    # one point per fiscal period so far (#1504, part 5): Period 1 starts
+    # Dec 28, 2025 and today is in Period 13
+    assert data["months"][0]["month"] == "P1"
+    assert data["months"][0]["start"] == "2025-12-28"
+    assert data["months"][-1]["month"] == "P13"
     assert len(data["months"]) == 13
     assert nonprofit.default_period(db_session) == (D(2025, 12, 28), TODAY)

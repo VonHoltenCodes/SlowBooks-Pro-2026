@@ -247,7 +247,7 @@ const DashboardPage = {
         monthly_revenue(d) {
             const max = Math.max(...d.months.map(m => m.amount), 1);
             // the figure above each bar (#265); the bar keeps 80% of the height
-            return `<div style="display:flex;align-items:flex-end;gap:4px;height:132px">${d.months.map(m => `<div style="flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:flex-end" title="${m.month} ${m.year}: ${formatCurrency(m.amount)}">
+            return `<div style="display:flex;align-items:flex-end;gap:4px;height:132px">${d.months.map(m => `<div style="flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:flex-end" title="${escapeHtml(m.label || `${m.month} ${m.year}`)}: ${formatCurrency(m.amount)}">
                 <div style="font-size:9px;color:var(--gray-500);line-height:12px">${m.amount ? compactMoney(m.amount) : ''}</div>
                 <div style="width:80%;margin:0 auto;background:var(--qb-blue);height:${Math.max(2, m.amount / max * 80)}%;border-radius:2px 2px 0 0"></div>
                 <div style="font-size:9px;color:var(--gray-500);margin-top:2px">${m.month}</div></div>`).join('')}</div>${d.note ? `
@@ -275,6 +275,7 @@ const DashboardPage = {
                 <tbody>${d.items.map(p => `<tr><td>${escapeHtml(p.date)}</td><td>${escapeHtml(p.customer)}</td><td>${escapeHtml(p.method || '')}</td><td class="amount">${formatCurrency(p.amount)}</td></tr>`).join('')}</tbody></table>`;
         },
         pnl_month(d) {
+            if (d.unit === 'period') return DashboardPage._pnlPeriod(d);
             const row = (m) => `<tr><td>${escapeHtml(m.label)}</td><td class="amount">${formatCurrency(m.income)}</td><td class="amount">${formatCurrency(m.expenses)}</td><td class="amount" style="font-weight:700;color:${m.net < 0 ? 'var(--text-danger)' : 'var(--text-success)'}">${formatCurrency(m.net)}</td></tr>`;
             return `<table class="data-table" style="font-size:12px"><thead><tr><th scope="col"></th><th scope="col" class="amount">${T('Income')}</th><th scope="col" class="amount">Expenses</th><th scope="col" class="amount">Net</th></tr></thead>
                 <tbody>${row(d.this_month)}${row(d.last_month)}</tbody></table>
@@ -282,7 +283,7 @@ const DashboardPage = {
         },
         pnl_ytd(d) {
             const max = Math.max(...d.months.map(m => Math.abs(m.cumulative)), 1);
-            const bars = d.months.map(m => `<div style="flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:flex-end" title="${m.month} cumulative: ${formatCurrency(m.cumulative)}">
+            const bars = d.months.map(m => `<div style="flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:flex-end" title="${escapeHtml(m.label || m.month)} cumulative: ${formatCurrency(m.cumulative)}">
                 <div style="width:80%;margin:0 auto;background:${m.cumulative < 0 ? '#a4242b' : 'var(--qb-blue)'};height:${Math.max(2, Math.abs(m.cumulative) / max * 100)}%;border-radius:2px 2px 0 0"></div>
                 <div style="font-size:9px;color:var(--gray-500);margin-top:2px">${m.month}</div></div>`).join('');
             return `<div class="card-value" style="color:${d.net < 0 ? 'var(--text-danger)' : 'var(--text-success)'}">${formatCurrency(d.net)}</div>
@@ -292,7 +293,7 @@ const DashboardPage = {
                     <tr><td>Expenses</td><td class="amount">${formatCurrency(d.expenses)}</td></tr>
                 </tbody></table>
                 <div style="display:flex;align-items:flex-end;gap:4px;height:70px;margin-top:8px">${bars}</div>
-                <div style="font-size:10px;color:var(--gray-500);margin-top:2px">cumulative net by month · <a href="${DashboardPage._reportLink('pnl', ReportsPage.defaultPeriod())}">Full ${T('P&L')}</a></div>`;
+                <div style="font-size:10px;color:var(--gray-500);margin-top:2px">cumulative net by ${d.unit === 'period' ? 'period' : 'month'} · <a href="${DashboardPage._reportLink('pnl', ReportsPage.defaultPeriod())}">Full ${T('P&L')}</a></div>`;
         },
         cash_position(d) {
             return `<div class="card-value">${formatCurrency(d.cash)}</div>
@@ -386,8 +387,20 @@ const DashboardPage = {
                     <span>${chip('var(--chart-green)')} ${T('Equity')} ${formatCurrency(last.equity)}</span>
                 </div>
                 <div style="position:relative;height:200px"><canvas id="chart-bs-trend"></canvas></div>
-                <div style="font-size:10px;color:var(--gray-500);margin-top:2px">Month-end balances, last 12 months (this month to date) · <a href="${DashboardPage._reportLink('bs')}">Full ${T('Balance Sheet')}</a></div>`;
+                <div style="font-size:10px;color:var(--gray-500);margin-top:2px">${d.unit === 'period' ? `Period-end balances, last ${d.months.length} periods (this period to date)` : 'Month-end balances, last 12 months (this month to date)'} · <a href="${DashboardPage._reportLink('bs')}">Full ${T('Balance Sheet')}</a></div>`;
         },
+    },
+
+    // The P&L card on a period calendar (#1504): this fiscal period, the one
+    // before it and the same period of the prior fiscal year, each labeled
+    // "Period 6, FY2026"; the change is against last period and last year.
+    _pnlPeriod(d) {
+        const row = (m) => `<tr><td>${escapeHtml(m.label)}</td><td class="amount">${formatCurrency(m.income)}</td><td class="amount">${formatCurrency(m.expenses)}</td><td class="amount" style="font-weight:700;color:${m.net < 0 ? 'var(--text-danger)' : 'var(--text-success)'}">${formatCurrency(m.net)}</td></tr>`;
+        const change = (v, words) => `<span style="color:${v < 0 ? 'var(--text-danger)' : 'var(--text-success)'}">${v >= 0 ? '▲' : '▼'} ${formatCurrency(Math.abs(v))} ${words}</span>`;
+        const cur = d.this_period;
+        return `<table class="data-table" style="font-size:12px"><thead><tr><th scope="col"></th><th scope="col" class="amount">${T('Income')}</th><th scope="col" class="amount">Expenses</th><th scope="col" class="amount">Net</th></tr></thead>
+                <tbody>${row(cur)}${row(d.last_period)}${row(d.same_period_last_year)}</tbody></table>
+                <div style="font-size:11px;margin-top:4px">${change(d.net_change, 'vs last period')} · ${change(d.net_change_from_last_year, 'vs the same period last year')} · <a href="${DashboardPage._reportLink('pnl', 'custom', { start: cur.start, end: cur.end })}">Full ${T('P&L')}</a></div>`;
     },
 
     // A contractor tile's report, as of today
@@ -412,12 +425,14 @@ const DashboardPage = {
     // Activities / of Financial Position for a nonprofit. The period rides
     // with the dates, so a bookmark of the link is "this month" next month
     // too.
-    _reportLink(which, period) {
+    // A fiscal period's card passes its own dates (`range`, #1504): the link
+    // is that period's P&L, whatever presets the report offers.
+    _reportLink(which, period, range) {
         const np = Terms.isNonprofit();
         if (which === 'bs') {
             return ReportsPage.viewUrl(np ? 'statement-of-financial-position' : 'balance-sheet', { as_of_date: todayISO() });
         }
-        const range = ReportsPage.getDateRange(period);
+        range = range || ReportsPage.getDateRange(period);
         return ReportsPage.viewUrl(np ? 'statement-of-activities' : 'profit-loss', { period, start_date: range.start, end_date: range.end });
     },
 
@@ -438,7 +453,8 @@ const DashboardPage = {
             grid: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)',
         };
         const blue = (getComputedStyle(document.documentElement).getPropertyValue('--qb-blue') || '').trim() || '#4a7ebb';
-        const labels = d.months.map(m => `${m.month} ${String(m.year).slice(2)}`);
+        // a period point's year is its fiscal year's name ("FY2026", #1504)
+        const labels = d.months.map(m => d.unit === 'period' ? `${m.month} ${m.year}` : `${m.month} ${String(m.year).slice(2)}`);
         DashboardPage._bsChart = new Chart(canvas, {
             type: 'line',
             plugins: [chartFigures()],
