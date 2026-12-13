@@ -3632,6 +3632,8 @@ const App = {
             if (auth.ok) {
                 const a = await auth.json();
                 if (a.user) App.setRole(a.user.role, a.user.username);
+                // the installed app's icon: the company logo's, or the turtle's (pwa.js)
+                if (window.SlowBooksAppIcon) window.SlowBooksAppIcon(a.app_manifest_url, a.app_touch_icon_url);
                 if (a.user && a.user.must_change_password) {
                     // the first page (init awaits this) draws the form
                     App.mustChangePassword = true;

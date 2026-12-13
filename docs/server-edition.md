@@ -460,6 +460,19 @@ The browser's own cache works as it does for any website, so what it has
 fetched can stay in it as it would in a browser tab; treat a shared phone or
 computer the same way.
 
+With **Settings → Company → App icon** (an administrator's) the installed app's
+icon can be the turtle (the default), a dark turtle, a turtle silhouette, the
+company logo or one of up to 10 images uploaded there, drawn on a white, black
+or dark square. On a server with several companies the icon follows the company
+the page is signed in to. A phone or a computer keeps one installed app per
+server address, so it shows one icon for that address, and an app installed
+before the change may need removing and installing again to show the new one.
+Installing as an app needs https:// (or the computer's own address).
+The icons are fetched by the browser, often without the sign-in cookie. With
+one company that is enough. With several, the page asks for the manifest with
+the cookie, so it names the company signed in to; an icon fetched without it
+is the started company's, or the turtle, never another company's picture.
+
 ## Honest limits (current release)
 
 - **Plain HTTP** — run this on a network you trust (an office LAN behind

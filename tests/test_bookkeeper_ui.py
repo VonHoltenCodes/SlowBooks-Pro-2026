@@ -237,6 +237,7 @@ SETTINGS_TAKEN = {
     ),
     "Company Logo › #logo-upload": ("POST", "/api/uploads/logo", UPLOAD),
     "Company Logo › Remove logo": ("DELETE", "/api/uploads/logo", None),
+    "App icon › Upload your icon": ("POST", "/api/uploads/app-icons", UPLOAD),
     # loading a deposit slip layout file (#1010) fills the administrator's
     # settings form, so the server reads one for an administrator only
     "Check Printing › #deposit-slip-layout-load": (

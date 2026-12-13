@@ -537,6 +537,162 @@ const SettingsPage = {
         return text ? `<div id="company-logo-note" style="font-size:10px; color:var(--text-muted); margin-bottom:6px;">${escapeHtml(text)}</div>` : '';
     },
 
+    // The app icon picker (the App icon section): the picture SlowBooks Pro
+    // shows on the home screen, dock, taskbar or app list when it is
+    // installed as an app. The three stock turtles, the company logo when it
+    // can be one (there is one, it is not missing and it is not an SVG), and
+    // the icons an administrator uploaded. An administrator also gets the
+    // upload cell and the delete buttons; everyone sees the picker locked
+    // (data-admin) with the background choice. The logo's and the uploaded
+    // icons' previews carry data-bg-preview so choosing a background
+    // recolours them (appIconBackgroundChanged).
+    _appIconPickerHtml(s, logo, list) {
+        const icons = list && Array.isArray(list.icons) ? list.icons : [];
+        const admin = SettingsPage._isAdmin();
+        // the colour the see-through previews are filled with
+        const bgs = { white: '#ffffff', black: '#000000', dark: '#161e30' };
+        const bg = bgs[s.app_icon_background] ? s.app_icon_background : 'white';
+        const bgColor = bgs[bg];
+        // the logo can be the icon only when there is one, it is not missing
+        // and it is not an SVG (the app icon cannot carry one)
+        const logoUsable = !!(s.company_logo_path && !(logo && logo.missing)
+            && !(logo && logo.content_type === 'image/svg+xml'));
+        // the current choice: a custom icon that is no longer in the list, or
+        // the logo without a usable picture, falls back to the turtle
+        let current = s.app_icon || 'turtle';
+        if (current === 'company_logo' && !logoUsable) current = 'turtle';
+        if (current.indexOf('custom:') === 0 && !icons.some(i => 'custom:' + i.id === current)) current = 'turtle';
+        // one cell: the radio, the preview and the caption. previewBg fills
+        // the see-through parts and marks the span for
+        // appIconBackgroundChanged; imgStyle gives the padded pictures room.
+        const cell = (value, caption, imgSrc, previewBg, imgStyle, del) => `
+            <div class="app-icon-cell" style="position:relative;">
+                <label class="app-icon-tile" style="display:block; cursor:pointer; text-align:center; font-size:10px;">
+                    <input type="radio" name="app_icon" value="${value}" data-admin data-write${current === value ? ' checked' : ''} style="width:auto; margin:0 0 4px;">
+                    <span class="app-icon-preview"${previewBg ? ' data-bg-preview' : ''} style="display:block; width:64px; height:64px; border-radius:14px; overflow:hidden; border:1px solid var(--border, #c8ccd4); background:${previewBg || 'transparent'};">
+                        <img alt="" src="${imgSrc}" style="width:100%; height:100%; object-fit:contain;${imgStyle || ''}">
+                    </span>
+                    ${caption}
+                </label>
+                ${del || ''}
+            </div>`;
+        let h = '<div class="app-icon-tiles" role="radiogroup" aria-label="App icon" aria-describedby="app-icon-help" style="display:flex; flex-wrap:wrap; gap:10px;">';
+        h += cell('turtle', 'Turtle', '/static/img/pwa-icon-192.png', null, '');
+        h += cell('turtle_dark', 'Turtle on dark', '/static/img/pwa-icon-192-dark.png', null, '');
+        h += cell('turtle_silhouette', 'Turtle silhouette', '/static/img/pwa-icon-192-silhouette.png', null, '');
+        if (logoUsable) h += cell('company_logo', 'Company logo', escapeHtml(s.company_logo_path), bgColor, 'padding:8%;');
+        for (const icon of icons) {
+            const name = String(icon.filename || '');
+            const short = name.length > 14 ? name.slice(0, 14) + '…' : name;
+            h += cell('custom:' + Number(icon.id), escapeHtml(short), escapeHtml(icon.url), bgColor, 'padding:8%;',
+                `<button type="button" class="btn btn-sm btn-secondary" data-destructive data-admin data-write aria-label="Delete icon ${escapeHtml(name)}" onclick="SettingsPage.deleteAppIcon(${Number(icon.id)})" style="position:absolute; top:22px; right:2px;">&times;</button>`);
+        }
+        if (admin) {
+            // the list is full: no more uploads until one is deleted
+            const full = list && list.limit && icons.length >= list.limit;
+            h += `<div class="app-icon-cell" style="flex-basis:100%;">
+                <button type="button" class="btn btn-sm btn-secondary" id="app-icon-upload-btn" data-admin data-write${full ? ' disabled' : ''} onclick="document.getElementById('app-icon-upload').click()">Upload your icon</button>
+                <input type="file" id="app-icon-upload" hidden accept="image/png,image/jpeg,image/webp,image/gif" aria-describedby="app-icon-upload-help" onchange="SettingsPage.uploadAppIcon(this)">
+            </div>`;
+            if (full) {
+                h += `<div style="flex-basis:100%; font-size:10px; color:var(--text-muted);">The list holds ${list.limit} icons; delete one to upload another.</div>`;
+            }
+        }
+        h += '</div>';
+        // the upload rules, always visible for an administrator (not only in
+        // the note); the numbers come from the list when it is set
+        if (admin) {
+            const minPx = list && list.min_px ? list.min_px : 192;
+            const mb = list && list.max_bytes ? Math.round(list.max_bytes / 1048576) : 5;
+            const limit = list && list.limit ? list.limit : 10;
+            h += `<div id="app-icon-upload-help" style="font-size:10px; color:var(--text-muted); margin-top:6px;">PNG, JPG, WebP or a still GIF &middot; at least ${minPx} px &middot; square looks best &middot; up to ${mb} MB &middot; up to ${limit} icons.</div>`;
+        }
+        h += '<div id="app-icon-reinstall-note" style="font-size:10px; color:var(--text-muted); margin-top:6px;">Already installed? iPhone, iPad and Mac Safari keep the old icon until you remove the app and add it again; Chrome, Edge and Android update it on their own, usually within a day.</div>';
+        // the background of the see-through parts, for everyone
+        h += `<div class="form-group" style="margin-top:14px;"><label for="app-icon-background">Icon background</label>
+            <select id="app-icon-background" name="app_icon_background" data-admin data-write aria-describedby="app-icon-background-help" onchange="SettingsPage.appIconBackgroundChanged(this)">
+                <option value="white"${bg === 'white' ? ' selected' : ''}>White</option>
+                <option value="black"${bg === 'black' ? ' selected' : ''}>Black</option>
+                <option value="dark"${bg === 'dark' ? ' selected' : ''}>Dark</option>
+            </select>
+            <div id="app-icon-background-help" style="font-size:10px; color:var(--text-muted);">Fills the see-through parts of the company logo or your own icon, and is used even when the image has none.</div></div>`;
+        return h;
+    },
+
+    // The background choice recolours every preview marked data-bg-preview
+    // (the company logo's and the uploaded icons'): the colour of the chosen
+    // background, filling the see-through parts.
+    appIconBackgroundChanged(sel) {
+        const colors = { white: '#ffffff', black: '#000000', dark: '#161e30' };
+        const color = colors[sel.value] || colors.white;
+        document.querySelectorAll('[data-bg-preview]').forEach(el => {
+            el.style.background = color;
+        });
+    },
+
+    // Redraw the picker after an upload or a delete: remember what is chosen
+    // in the DOM, fetch the list afresh, and rebuild from the settings and
+    // the logo render() kept (SettingsPage._appIconSettings and
+    // _appIconLogo), with the remembered choice. A custom icon that is no
+    // longer in the list falls back to the turtle in the picker. The dirty
+    // mark is left as it was: a rebuild over unsaved edits keeps them.
+    async refreshAppIcons() {
+        const checked = document.querySelector('input[name="app_icon"]:checked');
+        const choice = checked ? checked.value : 'turtle';
+        const sel = document.getElementById('app-icon-background');
+        const bg = sel ? sel.value : 'white';
+        const wasClean = !SettingsPage.isDirty();
+        const list = await API.get('/uploads/app-icons').catch(() => null);
+        const s = Object.assign({}, SettingsPage._appIconSettings || {}, {
+            app_icon: choice,
+            app_icon_background: bg,
+        });
+        const picker = document.getElementById('app-icon-picker');
+        if (picker) picker.innerHTML = SettingsPage._appIconPickerHtml(s, SettingsPage._appIconLogo, list);
+        if (wasClean) SettingsPage._markClean();
+        else SettingsPage._updateDirty();
+    },
+
+    // Upload an icon, like uploadLogo: the file goes to
+    // POST /api/uploads/app-icons and the picker is drawn afresh with it.
+    async uploadAppIcon(input) {
+        if (!input.files[0]) return;
+        const formData = new FormData();
+        formData.append('file', input.files[0]);
+        try {
+            const resp = await fetch('/api/uploads/app-icons', { method: 'POST', body: formData });
+            // Parse JSON defensively — a reverse-proxy or framework error can
+            // return a non-JSON body, and the raw SyntaxError ("Unexpected
+            // token <") confuses end users worse than the actual problem.
+            let data = null;
+            try { data = await resp.json(); }
+            catch (_) { data = null; }
+            if (!resp.ok) {
+                const fallback = `Upload failed (HTTP ${resp.status}). The file may be too large or the server returned an unexpected response.`;
+                // a 422 is a list of entries: API.errorMessage makes sentences of it
+                const msg = data && data.detail ? API.errorMessage(data.detail, fallback) : fallback;
+                throw new Error(msg);
+            }
+            toast((data && data.message) || 'Icon uploaded');
+            if (data && data.warning) toast(data.warning, 'info');
+            input.value = '';
+            await SettingsPage.refreshAppIcons();
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // Delete an uploaded icon. The server says which setting the delete left
+    // (app_icon): when the deleted one was in use that is the turtle, and
+    // the picker's checked radio follows it.
+    async deleteAppIcon(id) {
+        if (!confirm('Delete this icon? If it is the one in use, the app goes back to the turtle.')) return;
+        try {
+            const res = await API.del('/uploads/app-icons/' + id);
+            toast('Icon deleted');
+            if (res && res.app_icon) SettingsPage._appIconSettings.app_icon = res.app_icon;
+            await SettingsPage.refreshAppIcons();
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
     // My Preferences (#480, #482): what each person sets for themselves,
     // kept per sign-in (the preferences store: /api/preferences/data_entry
     // and /api/preferences/reports), so it follows them to another computer
@@ -678,6 +834,13 @@ const SettingsPage = {
         // Default Terms offers the terms list (#664)
         await PaymentTerms.load(true);
         const logo = s.company_logo_path ? await API.get('/uploads/logo').catch(() => null) : null;
+        // The app icon list (the App icon section); a failed load leaves it
+        // null, which shows only the built-in tiles, the logo and the chosen
+        // one. The settings and the logo are kept for refreshAppIcons to
+        // redraw the picker with.
+        const appIcons = SettingsPage._isAdmin() ? await API.get('/uploads/app-icons').catch(() => null) : null;
+        SettingsPage._appIconSettings = s;
+        SettingsPage._appIconLogo = logo;
         // The clearing-account pickers (#583) list the chart; a failed load
         // leaves them empty rather than breaking the whole settings page.
         const accounts = await API.get('/accounts').catch(() => []);
@@ -837,7 +1000,7 @@ const SettingsPage = {
 
                 <div class="settings-section" data-group="company" role="group" aria-labelledby="settings-h-company-logo">
                     <div class="settings-h-row"><h3 id="settings-h-company-logo">Company Logo</h3>${hintList('Company Logo', [
-                        SettingsPage._isAdmin() ? { name: 'Logo image', id: 'logo-upload-help', admin: true, text: 'PNG, JPG, GIF, WebP, or SVG &middot; max 5 MB &middot; 200&times;80 px recommended.' } : null,
+                        SettingsPage._isAdmin() ? { name: 'Logo image', id: 'logo-upload-help', admin: true, text: 'PNG, JPG, WebP, a still GIF or SVG &middot; up to 5 MB &middot; 200&times;80 px recommended.' } : null,
                         s.company_logo_path ? { name: 'Show company logo on invoices', id: 'invoice-show-logo-help', text: 'Applies to PDF, Print, and emailed invoice attachments.' } : null,
                         s.company_logo_path ? { name: 'Logo only', id: 'invoice-logo-only-help', text: 'Print the logo without the company name heading on invoices, estimates, statements and receipts. Only applies when a logo is set.' } : null,
                         s.company_logo_path && SettingsPage._isAdmin() ? { name: 'Show the company logo in SlowBooks Pro', id: 'company-logo-in-app-help', admin: true, text: 'Shows this logo in the top bar, on the sign-in screen and beside the company in the list of companies. Off by default.' } : null,
@@ -865,6 +1028,13 @@ const SettingsPage = {
                             </div>` : ''}
                         </div>
                     </div>
+                </div>
+
+                <div class="settings-section" data-group="company" role="group" aria-labelledby="settings-h-app-icon">
+                    <div class="settings-h-row"><h3 id="settings-h-app-icon">App icon</h3>${hintList('App icon', [
+                        { name: 'App icon', id: 'app-icon-help', admin: true, text: 'The picture on the home screen, dock, taskbar or app list when SlowBooks Pro is installed as an app (Install app in Chrome or Edge, Add to Home Screen on an iPhone or iPad, Add to Dock on a Mac). A phone or computer shows one icon for each server address, and an app installed before the change may need installing again to show it. Installing as an app needs https:// (or this computer), not plain http://. An SVG logo cannot be used.' },
+                    ])}</div>
+                    <div id="app-icon-picker">${SettingsPage._appIconPickerHtml(s, logo, appIcons)}</div>
                 </div>
 
                 <div class="settings-section" data-group="sales" role="group" aria-labelledby="settings-h-invoice-defaults">
@@ -2831,6 +3001,11 @@ const SettingsPage = {
                 App.showCompany(saved);
             }
             toast('Settings saved');
+            // the page's own manifest and touch icon follow the new choice at once
+            try {
+                const st = await API.get('/auth/status');
+                if (window.SlowBooksAppIcon) window.SlowBooksAppIcon(st.app_manifest_url || '', st.app_touch_icon_url || '');
+            } catch (err) { /* keep the links */ }
             // A newly chosen entity type reseeds the equity accounts only
             // while the chart is untouched and nothing has posted (#488):
             // say what happened either way.
@@ -2962,6 +3137,15 @@ const SettingsPage = {
             // The server turned "Show the company logo in SlowBooks Pro" off
             // with the logo; drop its box so Save Settings never sends it on.
             document.querySelector('label[for="company-logo-in-app"]')?.remove();
+            // The App icon picker's company logo cell goes with the logo; when
+            // it was the chosen icon, the turtle takes its place.
+            const logoRadio = document.querySelector('input[name="app_icon"][value="company_logo"]');
+            const logoChosen = logoRadio && logoRadio.checked;
+            logoRadio?.closest('.app-icon-cell')?.remove();
+            if (logoChosen) {
+                const turtle = document.querySelector('input[name="app_icon"][value="turtle"]');
+                if (turtle) turtle.checked = true;
+            }
         } catch (err) { toast(err.message, 'error'); }
     },
 

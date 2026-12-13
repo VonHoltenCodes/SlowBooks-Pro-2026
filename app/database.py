@@ -251,21 +251,29 @@ def current_url() -> str:
 def forget_company_engines() -> None:
     """Close and drop every other company's engine; the next request to one
     opens it again (tests start each case clean)."""
+    from app.services import app_icon
+
     with _company_engines_lock:
         for found in _company_engines.values():
             found.dispose()
         _company_engines.clear()
+    app_icon.forget_company(None)
 
 
 def drop_company_engines(filenames) -> None:
     """Close and drop the engines of companies no longer on the served list:
     a request naming one again is refused by the list, or opens it afresh if
     it comes back."""
+    from app.services import app_icon
+
+    names = list(filenames)
     with _company_engines_lock:
-        for name in list(filenames):
+        for name in names:
             found = _company_engines.pop(name, None)
             if found is not None:
                 found.dispose()
+    for name in names:
+        app_icon.forget_company(str(name))
 
 
 class CompanySession(Session):
