@@ -23,7 +23,7 @@ and job-cost tables are described in their own sections below the table.
 | `transaction_lines` | Journal entry splits (debit OR credit); `cleared` / `reconciliation_id` on bank-account lines |
 | `accounts.bank_kind` | `bank` / `credit_card` — which chart accounts the register, pickers and transfers use |
 | `bank_accounts` | A bank feed: the statement identity of a ledger account (`account_id`); `legacy_balance` = the pre-2.10 register balance until posted or dismissed |
-| `bank_transactions` | Statement lines (feeds, OFX/CSV imports) with `match_status` and the ledger line they match (`transaction_line_id`); `pick_*` hold what the To review row picked until the line is added (#904), `pick_memo` its memo (#1049, migration `f1049c2a7e5b`) |
+| `bank_transactions` | Statement lines (feeds, OFX/CSV imports) with `match_status` and the ledger line they match (`transaction_line_id`); `pick_*` hold what the To review row picked until the line is added (#904), `pick_memo` its memo (#1049, migration `f1049c2a7e5b`), `pick_cost_code_id` and `pick_cost_type` the cost code and cost type picked beside its job (#1501, migration `c1501d7a4e2b`; plain ids, no foreign key, as the other picks) |
 | `reconciliations` | Reconciliation sessions over a ledger account's lines (`account_id`, `beginning_balance`, `cleared_total`) |
 | `settings` | Company settings key-value store |
 | `audit_log` | Automatic change tracking for all entities |
@@ -50,7 +50,7 @@ and job-cost tables are described in their own sections below the table.
 | `pay_stubs` | Individual pay stubs with withholding breakdowns |
 | `qbo_mappings` | Which local record a QuickBooks Online record became, written by the connector retired in 2.23.2; read so those documents still void and edit right |
 | `attachments` | File attachments linked to invoices, bills, etc. |
-| `bank_rules` | Pattern-matching rules for auto-categorizing bank imports; a rule may name a category, vendor, class and job (#675), and a customer for money in and a memo (`customer_id`, `memo`, #1075, migration `a1075c4d8e2f`), and the amount a matched line has (`amount_min`, `amount_max` Numeric(15,2), compared without the sign; `amount_direction` `in`/`out`; all nullable = any amount; #1351, migration `b1351d4e7a2c`); a star the bank prints is written `\*` in a pattern, `*` alone is the wildcard (migration `c1064a5e7b2d` escaped the stars of rules made before it, NEW-259) |
+| `bank_rules` | Pattern-matching rules for auto-categorizing bank imports; a rule may name a category, vendor, class and job (#675), and a customer for money in and a memo (`customer_id`, `memo`, #1075, migration `a1075c4d8e2f`), the cost code and cost type a line goes on the rule's job with (`cost_code_id` FK cost_codes, `cost_type`, #1501, migration `c1501d7a4e2b`), and the amount a matched line has (`amount_min`, `amount_max` Numeric(15,2), compared without the sign; `amount_direction` `in`/`out`; all nullable = any amount; #1351, migration `b1351d4e7a2c`); a star the bank prints is written `\*` in a pattern, `*` alone is the wildcard (migration `c1064a5e7b2d` escaped the stars of rules made before it, NEW-259) |
 | `budgets` | Budget amounts by account and period |
 | `email_templates` | Customizable email templates |
 | `inventory_movements` | Per-item qty/cost ledger (purchases, sales, adjustments) |
@@ -178,7 +178,9 @@ its files.
 | notes, is_active | inactive = hidden from pickers |
 
 `cost_code_id` (nullable FK) on transaction_lines, bill_lines, invoice_lines,
-estimate_lines, purchase_order_lines, vendor_credit_lines, time_entries. A
+estimate_lines, purchase_order_lines, vendor_credit_lines, time_entries,
+bank_rules (#1501; a bank feed line's picked one, `pick_cost_code_id`, is a
+plain id). A
 nullable `cost_type` (String(20)) rides every costable line —
 transaction_lines, bill_lines, estimate_lines, purchase_order_lines,
 vendor_credit_lines — chosen per line, falling back to the code's default when

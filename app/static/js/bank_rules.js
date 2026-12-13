@@ -71,7 +71,7 @@ const BankRulesPage = {
     // new_vendor, a name that is no vendor's (a statement line's Name box),
     // opens the Vendor box on "+ New Vendor" with it filled in (#1221).
     async showForm(id = null, prefill = null) {
-        let rule = { name: '', pattern: '', account_id: '', vendor_id: '', class_id: '', job_id: '', customer_id: '', memo: '', amount_min: '', amount_max: '', amount_direction: '', rule_type: 'contains', priority: 0, is_active: true };
+        let rule = { name: '', pattern: '', account_id: '', vendor_id: '', class_id: '', job_id: '', cost_code_id: '', cost_type: '', customer_id: '', memo: '', amount_min: '', amount_max: '', amount_direction: '', rule_type: 'contains', priority: 0, is_active: true };
         if (id) rule = await API.get(`/bank-rules/${id}`);
         let newVendor = '';
         if (prefill) {
@@ -89,6 +89,8 @@ const BankRulesPage = {
             API.get('/classes?include_archived=true').catch(() => []),
             API.get('/jobs?include_inactive=true').catch(() => []),
             API.get('/customers?tree=1').catch(() => []),
+            // the Cost Code and Cost Type beside the Job (#1501)
+            BankRulesPage._loadCosts(),
         ]);
         BankRulesPage._accounts = accounts;
         // the vendor a matched line is posted for (#493): active vendors,
@@ -113,7 +115,9 @@ const BankRulesPage = {
         const classGroup = classOpts ? `<div class="form-group"><label for="bank-rule-class">${T('Class')}</label>
                         <select id="bank-rule-class" name="class_id"><option value="">-- None --</option>${classOpts}</select></div>` : '';
         const jobGroup = jobOpts ? `<div class="form-group"><label for="bank-rule-job">${T('Job')}</label>
-                        <select id="bank-rule-job" name="job_id"><option value="">-- None --</option>${jobOpts}</select></div>` : '';
+                        <select id="bank-rule-job" name="job_id" onchange="BankRulesPage.syncCosts()"><option value="">-- None --</option>${jobOpts}</select></div>` : '';
+        const costGroups = jobOpts ? BankRulesPage.costGroupsHtml(rule) : '';
+        BankRulesPage._ruleCosts = { costCodeId: rule.cost_code_id ? String(rule.cost_code_id) : '', costType: rule.cost_type || '' };
         // "+ New Vendor", for a sign-in that can add one
         const vqa = BankRulesPage._vqa();
         const addVendor = !!(vqa && vqa.canAdd());
@@ -156,6 +160,7 @@ const BankRulesPage = {
                         <select id="bank-rule-customer" name="customer_id" aria-describedby="bank-rule-customer-hint"><option value="">-- None --</option>${customerOpts}</select></div>
                     ${classGroup}
                     ${jobGroup}
+                    ${costGroups}
                     <div class="form-group full-width"><label for="bank-rule-memo">Memo ${hint('The memo a line this rule matches is added with, unless one is typed on the line.', 'Memo', 'bank-rule-memo-hint')}</label>
                         <input id="bank-rule-memo" name="memo" maxlength="500" autocomplete="off" value="${escapeHtml(rule.memo || '')}" aria-describedby="bank-rule-memo-hint"></div>
                     <div class="form-group"><label>Priority</label>
@@ -182,6 +187,61 @@ const BankRulesPage = {
                 BankRulesPage.vendorPicked();
             }
         }
+    },
+
+    // A rule's cost code and cost type (#1501): where on its job a matched
+    // line's cost belongs. Beside the Job box under the register form's
+    // gate (the Cost Code box once the company has cost codes, the Cost Type
+    // box beside it in construction mode), shown while a job is chosen: with
+    // no job the rule saves none, and the server refuses them.
+    async _loadCosts() {
+        if (typeof CostCodes === 'undefined') return;
+        try { await Promise.all([CostCodes.load(), CostTypes.load()]); } catch (e) { /* no boxes */ }
+    },
+    _costsOn() { return typeof CostCodes !== 'undefined' && CostCodes.any(); },
+    _typesOn() { return BankRulesPage._costsOn() && CostTypes.any(); },
+    costGroupsHtml(rule) {
+        if (!BankRulesPage._costsOn()) return '';
+        const shown = rule.job_id ? '' : ' style="display:none;"';
+        const code = rule.cost_code_id ? Number(rule.cost_code_id) : null;
+        let codeOpts = CostCodes.optionsHtml(code);
+        // the rule's own code, archived since, stays a choice
+        if (code && !(CostCodes._list || []).some(c => c.id === code)) {
+            codeOpts += `<option value="${code}" selected>${escapeHtml(rule.cost_code_name || `Cost code ${code}`)} (archived)</option>`;
+        }
+        let html = `<div class="form-group bank-rule-cost-group"${shown}><label for="bank-rule-cost-code">Cost Code ${hint("Where on the job a line this rule matches is costed. A cost code or type picked on the line wins.", 'Cost Code', 'bank-rule-cost-hint')}</label>
+                        <select id="bank-rule-cost-code" name="cost_code_id" aria-describedby="bank-rule-cost-hint">${codeOpts}</select></div>`;
+        if (BankRulesPage._typesOn()) {
+            html += `<div class="form-group bank-rule-cost-group"${shown}><label for="bank-rule-cost-type">Cost Type ${hint("(blank uses the cost code's own type)", 'Cost Type')}</label>
+                        <select id="bank-rule-cost-type" name="cost_type">${CostTypes.optionsHtml(rule.cost_type || null)}</select></div>`;
+        }
+        return html;
+    },
+    syncCosts() {
+        const job = document.getElementById('bank-rule-job');
+        const on = !!(job && job.value);
+        document.querySelectorAll('.bank-rule-cost-group').forEach(el => { el.style.display = on ? '' : 'none'; });
+    },
+    // The pair a save sends, from the form's fields (FormData): none with
+    // no job; with no Cost Code box, nothing (the rule keeps its own); with
+    // no Cost Type box, the type the rule had stays while its code does.
+    costsData(data, carried) {
+        if (!('cost_code_id' in data)) {
+            delete data.cost_type;
+            return data;
+        }
+        if (!data.job_id) {
+            data.cost_code_id = null;
+            data.cost_type = null;
+            return data;
+        }
+        const code = data.cost_code_id ? parseInt(data.cost_code_id, 10) : null;
+        let type;
+        if ('cost_type' in data) type = data.cost_type || null;
+        else type = String(code || '') === String((carried || {}).costCodeId || '') ? ((carried || {}).costType || null) : null;
+        data.cost_code_id = code;
+        data.cost_type = type;
+        return data;
     },
 
     // The Vendor box changed: the name box shows for "+ New Vendor" and
@@ -426,6 +486,8 @@ const BankRulesPage = {
         // rule's own as it is
         if ('class_id' in data) data.class_id = data.class_id ? parseInt(data.class_id) : null;
         if ('job_id' in data) data.job_id = data.job_id ? parseInt(data.job_id) : null;
+        // where on that job the cost belongs (#1501)
+        BankRulesPage.costsData(data, BankRulesPage._ruleCosts);
         data.priority = parseInt(data.priority) || 0;
         data.is_active = data.is_active === 'true';
         const made = vendor && vendor.added ? `; vendor "${vendor.name}" added` : '';

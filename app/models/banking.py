@@ -95,6 +95,10 @@ class BankTransaction(Base):
     pick_payee = Column(String(200), nullable=True)
     # the memo typed on the row (#1049), posted as the entry's memo
     pick_memo = Column(String(500), nullable=True)
+    # the cost code and cost type picked beside the row's job (#1501): where
+    # on the job the entry's cost belongs; a blank type is the code's own
+    pick_cost_code_id = Column(Integer, nullable=True)
+    pick_cost_type = Column(String(20), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

@@ -341,6 +341,9 @@ def add(
     if not splits:
         from app.services.job_costing import job_line_costs
 
+        # the cost code and cost type sent, else the row's kept picks, else
+        # the rule's when the line goes on the rule's job (#1501)
+        cost_code_id, cost_type = _entry_costs(db, bt, job_id, cost_code_id, cost_type)
         costs = job_line_costs(db, cost_code_id, cost_type, job_id)
     txn = post_bank_entry(
         db,
@@ -401,7 +404,11 @@ PICKS = {
     "customer_id": "pick_customer_id",
     "payee": "pick_payee",
     "memo": "pick_memo",
+    # where on the job the cost belongs (#1501)
+    "cost_code_id": "pick_cost_code_id",
+    "cost_type": "pick_cost_type",
 }
+COST_PICKS = ("cost_code_id", "cost_type")
 
 
 def clear_picks(bt: BankTransaction) -> None:
@@ -416,7 +423,10 @@ def set_picks(db: Session, bt: BankTransaction, picks: dict) -> BankTransaction:
     another line's Add, Exclude, Match or Rule…, which draw the list again,
     and a reload keep them. Each key given is saved (None clears it); a key
     left out is left as it was. Each is checked as Add checks it: a live
-    class and job, a vendor or an active customer that exists."""
+    class and job, a vendor or an active customer that exists. A cost code
+    and cost type (#1501) are checked as an entry's are (job_line_costs)
+    against the job the line goes on: the one picked, else its rule's; a
+    job cleared with no job left takes the kept ones off too."""
     from app.services.dimensions import require_dimensions
 
     if bt.transaction_line_id or bt.match_status == "added":
@@ -438,11 +448,68 @@ def set_picks(db: Session, bt: BankTransaction, picks: dict) -> BankTransaction:
                 status_code=422,
                 detail=f"{customer.name} is inactive; pick another name",
             )
+    _check_cost_picks(db, bt, picks)
     for key, value in picks.items():
         if key in ("payee", "memo"):
             value = (value or "").strip() or None
         setattr(bt, PICKS[key], value)
     return bt
+
+
+def _check_cost_picks(db: Session, bt: BankTransaction, picks: dict) -> None:
+    """The row's cost code and cost type (#1501) as the line will keep them,
+    checked through job_line_costs against the job it goes on: the job
+    picked (now or before), else the one its rule gives. A job taken off
+    the row with no rule's job behind it takes them off too, as taking an
+    entry off its job does. Changes `picks` in place for that."""
+    sent = any(key in picks for key in COST_PICKS)
+    job_sent = "job_id" in picks
+    if not sent and not job_sent:
+        return
+    code = picks["cost_code_id"] if "cost_code_id" in picks else bt.pick_cost_code_id
+    kind = picks["cost_type"] if "cost_type" in picks else bt.pick_cost_type
+    if code is None and kind is None:
+        return
+    job_id = picks["job_id"] if job_sent else bt.pick_job_id
+    if job_id is None:
+        from app.services.bank_rules_engine import rule_dimensions
+
+        job_id = rule_dimensions(db, bt.payee, bt.amount)[1]
+    if not sent:
+        # the job changed alone: the kept pair stays while there is a job
+        if job_id is None:
+            picks["cost_code_id"] = picks["cost_type"] = None
+        return
+    from app.services.job_costing import job_line_costs
+
+    job_line_costs(db, code, kind, job_id)
+
+
+def _entry_costs(db, bt, job_id, cost_code_id, cost_type):
+    """The cost code and cost type a line added from the feed posts with
+    (#1501): the ones sent (either one sets both), else the row's kept
+    picks, else the rule's when the line goes on the rule's job
+    (rule_costs): the row's pick wins, as it does for the job. A kept pick
+    on a line with no job, or whose code or type is gone since, is passed
+    over, as a kept job that is gone is (_with_picks)."""
+    if cost_code_id is not None or cost_type is not None:
+        return cost_code_id, cost_type
+    if job_id is None:
+        return None, None
+    if bt.pick_cost_code_id is not None or bt.pick_cost_type is not None:
+        from app.models.cost_codes import CostCode
+        from app.services.job_costing import read_cost_type_map
+
+        code, kind = bt.pick_cost_code_id, bt.pick_cost_type
+        if code is not None and db.get(CostCode, code) is None:
+            code = None
+        if kind is not None and kind not in read_cost_type_map(db):
+            kind = None
+        if code is not None or kind is not None:
+            return code, kind
+    from app.services.bank_rules_engine import rule_costs, rule_for
+
+    return rule_costs(db, rule_for(db, bt.payee, bt.amount), job_id)
 
 
 def _with_picks(db, bt, class_id, job_id, vendor_id, customer_id, payee):
@@ -601,8 +668,8 @@ def add_all(
     """Add every unmatched line that already carries a category (from a
     rule or the user). Lines that cannot post are reported, not fatal.
     `picks` ({line id: {"class_id", "job_id", "vendor_id", "customer_id",
-    "payee", "memo"}}, #671) is what each review row chose besides its
-    category. With `only` (Add selected, #1053) just those lines are
+    "payee", "memo", "cost_code_id", "cost_type"}}, #671, #1501) is what
+    each review row chose besides its category. With `only` (Add selected, #1053) just those lines are
     added; one of them with no category, or no longer waiting, is reported
     with the reason instead of being passed over in silence."""
     picks = picks or {}

@@ -1684,6 +1684,8 @@ const BankingPage = {
             API.get('/vendors?active_only=true').catch(() => null),
             API.get('/customers?active_only=true&tree=1').catch(() => null),
             API.get('/jobs').catch(() => []),
+            // the review rows' Cost Code and Cost Type (#1501)
+            BankingPage._loadCosts().catch(() => null),
         ]);
         // the whole chart names a sub-account by its path; the active
         // accounts are the ones offered
@@ -1999,7 +2001,7 @@ const BankingPage = {
         setTimeout(() => BankingPage._fillCategorySelects(kind), 0);
         // one column for the row's picks (NEW-197: three columns pushed
         // Match / Exclude / Rule… past the right edge at 1280)
-        const dimHeads = `<th scope="col">${[BankingPage._lineClassShown() ? T('Class') : '', (BankingPage._jobs || []).length ? T('Job') : '', 'Name', 'Memo'].filter(Boolean).join(' / ')}</th>`;
+        const dimHeads = `<th scope="col">${[BankingPage._lineClassShown() ? T('Class') : '', (BankingPage._jobs || []).length ? T('Job') : '', (BankingPage._jobs || []).length && BankingPage._costsOn() ? (BankingPage._typesOn() ? 'Cost code and type' : 'Cost code') : '', 'Name', 'Memo'].filter(Boolean).join(' / ')}</th>`;
         return `<div class="card" id="reg-review" data-review-panel tabindex="-1" role="region" aria-label="To review" style="margin-bottom:16px; border-left:4px solid var(--qb-gold);">
             <div class="card-header">To review — ${review.length} statement line${review.length === 1 ? '' : 's'} not in the books ${hint(`What you pick on a line is kept on it until it is added. <strong>Add</strong> posts the line with its category and the ${BankingPage._lineClassShown() ? `${T('class').toLowerCase()}, ` : ''}${(BankingPage._jobs || []).length ? `${T('job').toLowerCase()}, ` : ''}vendor or ${T('customer').toLowerCase()} and the memo chosen beside it; <strong>Add all categorised</strong> posts every line that has one, each with its own.
                 Tick lines to set a category, ${BankingPage._lineClassShown() ? `${T('class').toLowerCase()}, ` : ''}${(BankingPage._jobs || []).length ? `${T('job').toLowerCase()}, ` : ''}or name on all of them from the bar above the list; <strong>Add selected</strong> sets what the bar holds on them and adds them.
@@ -2154,6 +2156,7 @@ const BankingPage = {
             const opts = jobs.map(j => `<option value="${j.id}" data-customer="${j.customer_id}"${sel(j.id, or(t.pick_job_id, t.rule_job_id))}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
             const bind = moneyIn ? ` data-customer-select="rv-customer-${t.id}"` : '';
             html += `<select id="rv-job-${t.id}" class="review-job" data-write data-no-search${bind} aria-label="${T('Job')}, line ${t.id}" style="${small}" ${save}><option value="">${Terms.text('— No job —')}</option>${opts}</select>`;
+            html += BankingPage._reviewCostHtml(t, or(t.pick_job_id, t.rule_job_id), small, save);
         }
         if (moneyIn) {
             const opts = (BankingPage._customers || [])
@@ -2171,6 +2174,51 @@ const BankingPage = {
         html += `<input type="text" id="rv-memo-${t.id}" class="review-memo" data-write maxlength="${BankingPage.MEMO_MAX}" autocomplete="off" aria-label="Memo, line ${t.id}" aria-describedby="rv-memo-count-${t.id}" placeholder="Memo" value="${escapeHtml(memo)}" style="${small}" ${save} oninput="BankingPage.memoCount(this, ${t.id})">`;
         html += `<span id="rv-memo-count-${t.id}" class="review-memo-count" aria-live="polite">${BankingPage.memoCountText(memo.length)}</span>`;
         return `<td><div style="display:grid; gap:2px;">${html}</div></td>`;
+    },
+
+    // The row's Cost Code and Cost Type (#1501), beside its Job box under
+    // the register form's gate (_costsOn, _typesOn): shown while a job is
+    // chosen, hidden (and sent as none) while it is not. Drawn with what
+    // was picked, else what the line's rule gives it on the rule's own job
+    // (_rowCosts); a code the list no longer holds (archived) stays a choice.
+    _reviewCostHtml(t, jobId, style, save) {
+        if (!BankingPage._costsOn()) return '';
+        const { code, type } = BankingPage._rowCosts(t);
+        // the row's boxes are display:block, which the hidden attribute
+        // does not beat: none is said in the style
+        if (!jobId) style += ' display:none;';
+        let codeOpts = CostCodes.optionsHtml(code == null ? null : Number(code));
+        if (code != null && !(CostCodes._list || []).some(c => String(c.id) === String(code))) {
+            codeOpts += `<option value="${escapeHtml(String(code))}" selected>Cost code ${escapeHtml(String(code))} (archived)</option>`;
+        }
+        let html = `<select id="rv-cost-code-${t.id}" class="review-cost-code" data-write data-no-search aria-label="Cost code, line ${t.id}" style="${style}" ${save}>${codeOpts}</select>`;
+        if (BankingPage._typesOn()) {
+            html += `<select id="rv-cost-type-${t.id}" class="review-cost-type" data-write data-no-search aria-label="Cost type, line ${t.id}" title="Blank uses the cost code's own type" style="${style}" ${save}>${CostTypes.optionsHtml(type || null)}</select>`;
+        }
+        return html;
+    },
+    // The pair a row starts with: its own picks when it has either; else
+    // its rule's, while the row's job is the rule's (a job picked instead
+    // takes none of the rule's, as the server adds it).
+    _rowCosts(t) {
+        if (!t) return { code: null, type: null };
+        if (t.pick_cost_code_id != null || t.pick_cost_type != null) {
+            return { code: t.pick_cost_code_id != null ? t.pick_cost_code_id : null, type: t.pick_cost_type || null };
+        }
+        const job = t.pick_job_id != null ? t.pick_job_id : t.rule_job_id;
+        if (job != null && String(job) === String(t.rule_job_id)) {
+            return { code: t.rule_cost_code_id != null ? t.rule_cost_code_id : null, type: t.rule_cost_type || null };
+        }
+        return { code: null, type: null };
+    },
+    // Show the row's cost boxes while its Job box holds a job.
+    _syncReviewCosts(lineId) {
+        const job = document.getElementById(`rv-job-${lineId}`);
+        const on = !!(job && job.value);
+        for (const id of [`rv-cost-code-${lineId}`, `rv-cost-type-${lineId}`]) {
+            const el = document.getElementById(id);
+            if (el) el.style.display = on ? 'block' : 'none';
+        }
     },
 
     // The most a To review memo holds: the server's MEMO_MAX (W-191).
@@ -2361,6 +2409,17 @@ const BankingPage = {
         }
         const memo = val(`rv-memo-${lineId}`).trim();
         if (memo) picks.memo = memo;
+        // where on the job the cost belongs (#1501): only with a job; with
+        // no Cost Type box, the type the row carried stays while its code does
+        if (picks.job_id) {
+            const t = (BankingPage._reviewLines || {})[lineId];
+            const kept = BankingPage._rowCosts(t);
+            const costs = BankingPage._costsFrom(document.getElementById(`rv-cost-code-${lineId}`),
+                document.getElementById(`rv-cost-type-${lineId}`),
+                { costCodeId: kept.code != null ? String(kept.code) : '', costType: kept.type || '' }, true);
+            if (costs.cost_code_id != null) picks.cost_code_id = costs.cost_code_id;
+            if (costs.cost_type) picks.cost_type = costs.cost_type;
+        }
         return picks;
     },
 
@@ -2372,10 +2431,15 @@ const BankingPage = {
     // saves, which Add, Add all, Rule… and the rest wait for.
     setPicks(lineId) {
         const saving = new Promise(resolve => setTimeout(resolve, 0))
-            .then(() => API.request('PATCH', `/banking/transactions/${lineId}`, {
-                class_id: null, job_id: null, customer_id: null, vendor_id: null, payee: null, memo: null,
-                ...BankingPage._reviewPicks(lineId),
-            }))
+            .then(() => {
+                // the cost boxes show while a job is chosen (#1501)
+                BankingPage._syncReviewCosts(lineId);
+                return API.request('PATCH', `/banking/transactions/${lineId}`, {
+                    class_id: null, job_id: null, customer_id: null, vendor_id: null, payee: null, memo: null,
+                    cost_code_id: null, cost_type: null,
+                    ...BankingPage._reviewPicks(lineId),
+                });
+            })
             .then(saved => {
                 const t = (BankingPage._reviewLines || {})[lineId];
                 if (t && saved) Object.assign(t, saved);
@@ -2611,6 +2675,9 @@ const BankingPage = {
             vendor_id: picks.vendor_id || '',
             class_id: picks.class_id || '',
             job_id: picks.job_id || '',
+            // where on that job the cost belongs (#1501)
+            cost_code_id: picks.cost_code_id || '',
+            cost_type: picks.cost_type || '',
             customer_id: picks.customer_id || '',
             memo: picks.memo || '',
             // a Name that is no vendor's: the form offers it as a new
