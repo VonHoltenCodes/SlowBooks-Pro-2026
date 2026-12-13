@@ -286,7 +286,9 @@ def profit_loss(
         Optional[str],
         Query(
             description="month, quarter or week: one column per month, quarter "
-            "or Sunday-to-Saturday week of the period, and a Total column (#478)"
+            "or Sunday-to-Saturday week of the period, and a Total column (#478); "
+            "period on a period fiscal calendar, one column per fiscal period "
+            "(#1504), where quarter means the fiscal quarters"
         ),
     ] = None,
     basis: str = _BASIS_QUERY,
@@ -300,6 +302,8 @@ def profit_loss(
         raise HTTPException(
             status_code=422, detail="columns must be month, quarter, week or left out"
         )
+    if columns:
+        _check_columns_on_calendar(db, columns)
     if columns and compare:
         raise HTTPException(
             status_code=400,
@@ -332,7 +336,7 @@ def profit_loss(
         return _pl_columns(db, start_date, end_date, columns, period, sort, chart)
     if compare == "prior_year":
         current = period(start_date, end_date)
-        prior = period(_year_earlier(start_date), _year_earlier(end_date))
+        prior = period(*_prior_year_range(db, start_date, end_date))
         return _pl_layout(db, _pl_with_prior(db, current, prior, sort, chart), chart)
     return _pl_layout(db, period(start_date, end_date), chart)
 
@@ -341,7 +345,13 @@ def profit_loss(
 # years of months. Past it the request is refused, not a grid nobody reads.
 MAX_PERIOD_COLUMNS = 60
 # what each columns= choice is called on the page, the PDF and the CSV
-COLUMNS_BY = {"month": "Month", "quarter": "Quarter", "week": "Week"}
+# (period only on a period fiscal calendar, #1504)
+COLUMNS_BY = {
+    "month": "Month",
+    "quarter": "Quarter",
+    "week": "Week",
+    "period": "Period",
+}
 # the grid's column keys (P&L by Class's, _pl_pivot) and the P&L's own
 _COLUMN_KEYS = {
     "income": "total_income",
@@ -397,17 +407,79 @@ def _week_columns(start: date, end: date) -> list[dict]:
     return out
 
 
+def _check_columns_on_calendar(db, columns: str) -> None:
+    """Refuse a column choice the company's fiscal calendar does not have
+    (#1504): Period columns need a period calendar, and Quarter columns a
+    scheme with quarters (13 four-week periods have none)."""
+    from app.services.fiscal_year import fiscal_calendar
+
+    cal = fiscal_calendar(db)
+    if columns == "period" and not cal.is_weeks:
+        raise HTTPException(
+            status_code=422,
+            detail="Period columns need a period fiscal calendar, and this "
+            "company's fiscal year is in months. Choose Month, Quarter or Week.",
+        )
+    if columns == "quarter" and cal.is_weeks and not cal.has_quarters:
+        raise HTTPException(
+            status_code=422,
+            detail="Quarter columns are not available: this company's fiscal "
+            "calendar is 13 four-week periods, which has no quarters. Choose "
+            "Period, Month or Week.",
+        )
+
+
+def _fiscal_columns(cal, start: date, end: date, columns: str) -> list[dict]:
+    """On a period fiscal calendar (#1504): one column per fiscal period, or
+    per fiscal quarter, that overlaps the range, the first and last clipped
+    to it like weeks, each named by its period or quarter and its own
+    dates: "Period 3: Mar 1–28, 2026", "Q2: Mar 29–Jun 27, 2026"."""
+    from app.services import fiscal_ranges
+
+    if columns == "period":
+        spans = [
+            (p.name, lo, hi)
+            for p, lo, hi in fiscal_ranges.period_spans(cal, start, end)
+        ]
+    else:
+        spans = [
+            (f"Q{n}", lo, hi)
+            for n, _qs, _qe, lo, hi in fiscal_ranges.quarter_spans(cal, start, end)
+        ]
+    if len(spans) > MAX_PERIOD_COLUMNS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {MAX_PERIOD_COLUMNS} columns: choose a shorter period",
+        )
+    return [
+        {
+            "key": f"{lo.isoformat()}_{hi.isoformat()}",
+            "name": f"{name}: {_span_name(lo, hi)}",
+            "start_date": lo.isoformat(),
+            "end_date": hi.isoformat(),
+        }
+        for name, lo, hi in spans
+    ]
+
+
 def _period_columns(db, start: date, end: date, columns: str) -> list[dict]:
     """The period cut into months, or quarters of the fiscal year (#444),
     the first and last clipped to the dates asked: [{key, name, start_date,
     end_date}]. A whole month reads "Jan 2026", a whole quarter "Jan–Mar
-    2026", a clipped one by its own dates."""
+    2026", a clipped one by its own dates. On a period fiscal calendar
+    (#1504) Period columns are its fiscal periods and Quarter columns its
+    fiscal quarters (_fiscal_columns); Month stays calendar months, which
+    are still dates a person can ask about."""
     import calendar
 
-    from app.services.fiscal_year import start_month
+    from app.services.fiscal_year import fiscal_calendar, start_month
 
     if columns == "week":
         return _week_columns(start, end)
+    if columns in ("period", "quarter"):
+        cal = fiscal_calendar(db)
+        if cal.is_weeks:
+            return _fiscal_columns(cal, start, end, columns)
     step = 1 if columns == "month" else 3
     first_month = start_month(db) if columns == "quarter" else 1
     # the column the start date falls in: its month, or the fiscal quarter
@@ -735,6 +807,30 @@ def _pl_layout(db, data: dict, chart: dict) -> dict:
     return data
 
 
+def _prior_year_range(db, start: date, end: date) -> tuple[date, date]:
+    """The dates a prior-year comparison reads: on a period fiscal calendar
+    a range starting on a period's first day compares with the same periods
+    of the prior fiscal year (fiscal_ranges.prior_year_range, #1504); any
+    other range, and every range on months, the same dates one year
+    earlier."""
+    from app.services import fiscal_ranges
+    from app.services.fiscal_year import fiscal_calendar
+
+    prior = fiscal_ranges.prior_year_range(fiscal_calendar(db), start, end)
+    return prior or (_year_earlier(start), _year_earlier(end))
+
+
+def _prior_year_as_of(db, as_of: date) -> date:
+    """The Balance Sheet's comparison date: on a period fiscal calendar the
+    same day of the same period of the prior fiscal year (#1504); on months
+    the same date one year earlier."""
+    from app.services import fiscal_ranges
+    from app.services.fiscal_year import fiscal_calendar
+
+    prior = fiscal_ranges.prior_year_as_of(fiscal_calendar(db), as_of)
+    return prior or _year_earlier(as_of)
+
+
 def _year_earlier(d: date) -> date:
     """The same day one year earlier. A month's last day maps to that
     month's last day a year earlier (Feb 28 2025 -> Feb 29 2024, Feb 29
@@ -919,7 +1015,7 @@ def balance_sheet(
         data = _bs_with_prior(
             db,
             period(as_of_date),
-            period(_year_earlier(as_of_date)),
+            period(_prior_year_as_of(db, as_of_date)),
             sort,
             chart,
         )
@@ -3599,11 +3695,16 @@ def financial_statements_pdf(
     sections = [section for section, _ in parts]
 
     pack = {"legend": chosen["legend"], "basis_wording": chosen["basis_wording"]}
+    # on a period calendar a range that is exactly a fiscal period, quarter
+    # or year is named as one ("For the 52 weeks ended ...", #1504)
+    from app.services.fiscal_year import fiscal_calendar
+
+    cal = fiscal_calendar(db)
     if chosen["report"] == "compilation":
         values = {
             "company": settings.get("company_name") or "",
             "statements": sp.statements_phrase(
-                [(s["title"], kind) for s, kind in parts if kind], start, end
+                [(s["title"], kind) for s, kind in parts if kind], start, end, cal
             ),
             "as_of": sp.long_date(end),
             "period": sp.period_words(start, end),
@@ -3619,7 +3720,7 @@ def financial_statements_pdf(
         if pack.get("letter"):
             contents.insert(0, "Accountant's Compilation Report")
         pack["cover"] = {
-            "period": sp.period_words(start, end),
+            "period": sp.cover_period(start, end, cal),
             "contents": contents,
         }
     plain = not (pack.get("letter") or pack.get("cover") or pack["legend"])

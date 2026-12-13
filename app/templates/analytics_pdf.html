@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>SlowBooks Analytics — {{ period.name|upper }}</title>
+    <title>SlowBooks Analytics — {{ period.name|replace("_", " ")|upper }}</title>
     <style>
 {% include '_print_text.html' %}
         @page {
@@ -205,7 +205,7 @@
                 <span class="sb-brand-tag">2026</span>
             </span>
             <div class="pdf-period">
-                <strong>{{ period.name|upper }}</strong>
+                <strong>{{ period.name|replace("_", " ")|upper }}</strong>
                 {{ period.start }} &rarr; {{ period.end }}
             </div>
         </div>
@@ -243,9 +243,13 @@
     {# The basis, as the screen says it (W-L12, #281). #}
     <p style="font-size:7.5pt; color:#7a7a9a; margin:4pt 0 0;">{{ terms.text("Revenue, expenses, net income and the margin count every posting in the ledger dated in the period (accrual), as the Profit & Loss report does. Revenue by customer counts invoices and sales receipts dated in the period and paid in full — a paid basis — so its total can be less than the revenue above.") }}</p>
 
+    {% if dashboard.revenue_trend_unit == 'period' %}
+    <h2 class="section">Revenue Trend — Last {{ dashboard.revenue_trend | length }} Periods</h2>
+    {% else %}
     <h2 class="section">Revenue Trend — Last 12 Months</h2>
+    {% endif %}
     <table class="data">
-        <thead><tr><th>Month</th><th class="num">Revenue (ledger)</th></tr></thead>
+        <thead><tr><th>{{ 'Period' if dashboard.revenue_trend_unit == 'period' else 'Month' }}</th><th class="num">Revenue (ledger)</th></tr></thead>
         <tbody>
             {% for month, total in dashboard.revenue_trend.items() %}
                 <tr><td>{{ month }}</td><td class="num green">{{ total | currency }}</td></tr>

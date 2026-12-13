@@ -7,6 +7,8 @@
 #   POST /api/auth/logout  → clear session
 #   POST /api/auth/company → work in another company this server serves (#358)
 #   GET  /api/auth/company-logo → a company's own logo, when it opted in
+#   GET  /api/auth/app-manifest → the installed app's manifest (company logo icons when opted in)
+#   GET  /api/auth/app-icon/{kind} → one installed-app icon, or the turtle's
 #
 # These routes are deliberately NOT protected by require_auth — they're
 # how you become authenticated in the first place.
@@ -233,6 +235,42 @@ def _sign_in_logo_url(db: Session) -> str:
     return company_logo.public_url(row, filename)
 
 
+def _app_icon_urls(db: Session, signed_in: bool) -> dict:
+    """The installed app's manifest and apple-touch-icon addresses when the
+    company chose an icon other than the turtle, else {} (the page keeps the
+    turtle's). A visitor who is not signed in on a server of several
+    companies is told of the company the server was started for: that is
+    what the public icon routes will actually serve them."""
+    import app.database as db_module
+    from app.services import app_icon
+
+    if not signed_in and served_companies.enabled():
+        try:
+            with use_company(None):
+                sdb = db_module.SessionLocal()
+                try:
+                    c = app_icon.choice(sdb)
+                finally:
+                    sdb.close()
+            if c.style == "turtle":
+                return {}
+            filename = db_module.started_company_file()
+        except Exception:
+            return {}
+    else:
+        c = app_icon.choice(db)
+        if c.style == "turtle":
+            return {}
+        filename = (
+            served_companies.current_file() if served_companies.enabled() else None
+        )
+    t = app_icon.token(c)
+    return {
+        "app_manifest_url": app_icon.manifest_url(t, filename),
+        "app_touch_icon_url": app_icon.touch_icon_url(t, filename),
+    }
+
+
 # The company's own logo before a sign-in (2.32.0): the image and nothing
 # else, for a company that turned "Show the company logo in SlowBooks Pro"
 # on, the way the employee portal serves its logo (routes/portal.py): the
@@ -292,6 +330,134 @@ def company_logo_image(request: Request, file: Optional[str] = None):
         return _no_company_logo()
     response.headers.update(_COMPANY_LOGO_HEADERS)
     return response
+
+
+_APP_ICON_HEADERS = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-cache"}
+
+
+# what _app_icon_target answers for a request it refuses (None is a real target:
+# the one company a single-company server serves)
+_NO_COMPANY = object()
+
+
+def _app_icon_target(request, file):
+    """The company a manifest or icon request is for: the one a signed-in
+    session chose (db_module.served_company(), as the gate sets it), else the
+    company the server was started for. A request with no sign-in never chooses
+    a company, whatever header or cookie it carries. A ?file= naming any other
+    company, or a company not open now, is refused (_NO_COMPANY), and every
+    refused case answers as a company that has not opted in: the stock
+    manifest and the turtle."""
+    import app.database as db_module
+
+    signed_in = request.session.get("authenticated") is True
+    target = db_module.served_company() if signed_in else None
+    # Before a sign-in the request has no company of its own, and the sign-in
+    # screen's addresses name the company the server was started for: that
+    # one file name is the same company, any other is refused.
+    started = target is None and file == db_module.started_company_file()
+    if file is not None and file != target and not started:
+        return _NO_COMPANY
+    if not db_module.company_engine_is_open(target):
+        return _NO_COMPANY
+    return target
+
+
+def _app_icon_pick(target):
+    """The pick as (token, style, source id, content type, background) or None
+    for the turtle; never raises; no image bytes are read here."""
+    import app.database as db_module
+    from app.services import app_icon
+
+    if target is _NO_COMPANY:
+        return None
+    try:
+        with use_company(target):
+            db = db_module.SessionLocal()
+            try:
+                c = app_icon.choice(db)
+                if c.style == "turtle":
+                    return None
+                t = app_icon.token(c)
+                if c.row is None:
+                    return (t, c.style, None, None, c.background)
+                return (t, c.style, c.row.id, c.row.content_type, c.background)
+            finally:
+                db.close()
+    except Exception:
+        return None
+
+
+def _app_icon_bytes(target, source_id):
+    """The stored image's bytes or None; never raises."""
+    import app.database as db_module
+    from app.services import file_store
+
+    if target is _NO_COMPANY:
+        return None
+    try:
+        with use_company(target):
+            db = db_module.SessionLocal()
+            try:
+                return file_store.read_data(db, source_id)
+            finally:
+                db.close()
+    except Exception:
+        return None
+
+
+@router.get("/app-manifest")
+@limiter.limit("60/minute")
+def app_manifest(request: Request, file: Optional[str] = None):
+    """The installed app's manifest: the stock manifest unless the company
+    chose another icon.
+    """
+    from fastapi.responses import JSONResponse
+    from app.services import app_icon
+
+    target = _app_icon_target(request, file)
+    found = _app_icon_pick(target)
+    if found is None:
+        body = app_icon.stock_manifest()
+    else:
+        body = app_icon.manifest_with_style(found[0], file)
+    return JSONResponse(
+        body, media_type="application/manifest+json", headers=_APP_ICON_HEADERS
+    )
+
+
+@router.get("/app-icon/{kind}")
+@limiter.limit("120/minute")
+def app_icon_image(request: Request, kind: str, file: Optional[str] = None):
+    """One icon (192, 512, 512-maskable or 180): drawn from the chosen
+    picture, or the turtle's when the company chose the turtle or the picture
+    cannot be drawn, so an installed icon is never a broken image.
+    """
+    from fastapi.responses import Response
+    from app.services import app_icon, file_store
+
+    if kind not in app_icon.KINDS:
+        raise HTTPException(status_code=404, detail="Not Found")
+    target = _app_icon_target(request, file)
+    found = _app_icon_pick(target)
+    if found is None:
+        png = app_icon.stock_icon(kind)
+    elif found[2] is None:  # a built-in style: no bytes to draw
+        png = app_icon.stock_icon(kind, found[1])
+    else:
+        png = app_icon.cached_icon(str(target), found[2], kind, found[4])
+    if png is None:
+        data = _app_icon_bytes(target, found[2])
+        png = (
+            app_icon.stock_icon(kind)
+            if not data
+            else app_icon.icon_png(
+                str(target), found[2], data, found[3], kind, found[4]
+            )
+        )
+    headers = dict(_APP_ICON_HEADERS)
+    headers["Content-Security-Policy"] = file_store.SERVED_FILE_CSP
+    return Response(content=png, media_type="image/png", headers=headers)
 
 
 def _status_while_company_unavailable(request: Request, sentence: str) -> dict:
@@ -396,6 +562,9 @@ def _auth_status(request: Request, db: Session) -> dict:
         logo_url = _sign_in_logo_url(db)
         if logo_url:
             out["company_logo_url"] = logo_url
+        icon_urls = _app_icon_urls(db, authenticated)
+        if icon_urls:
+            out.update(icon_urls)
     # an accountant's copy says so on every page (#346)
     from app.services.accountants_copy import mode_of
 

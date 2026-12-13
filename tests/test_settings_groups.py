@@ -24,6 +24,7 @@ EXPECTED = {
         # the company's optional areas (#1320)
         "settings-h-features",
         "settings-h-company-logo",
+        "settings-h-app-icon",
         "settings-h-closing-date",
     ],
     "sales": [
@@ -69,6 +70,7 @@ EXPECTED = {
         "settings-h-my-preferences",
         "settings-h-menu",
         "settings-h-sounds",
+        "settings-h-install-app",
         "settings-h-warnings",
     ],
     "security": [
@@ -110,7 +112,7 @@ def test_the_groups_are_the_nine_in_order_with_their_names():
 def test_every_section_carries_a_known_group():
     known = {key for key, _ in _groups()}
     tags = _section_tags()
-    assert len(tags) == 40  # every section of the page, the conditional ones too
+    assert len(tags) == 42  # every section of the page, the conditional ones too
     missing = [t for t in tags if 'data-group="' not in t]
     assert missing == [], "a section with no data-group: " + "; ".join(missing)
     unknown = [

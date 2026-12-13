@@ -122,7 +122,10 @@ def test_apple_touch_icon_is_180_and_has_no_transparency():
 
 def test_index_html_names_the_manifest_the_icon_and_the_ios_tags():
     head = _head()
-    assert '<link rel="manifest" href="/static/manifest.webmanifest">' in head
+    assert (
+        '<link rel="manifest" href="/static/manifest.webmanifest" '
+        'crossorigin="use-credentials">'
+    ) in head
     assert 'rel="apple-touch-icon"' in head
     assert "/static/img/apple-touch-icon.png" in head
     assert 'name="apple-mobile-web-app-capable" content="yes"' in head

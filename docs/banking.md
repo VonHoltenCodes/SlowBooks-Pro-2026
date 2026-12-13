@@ -122,6 +122,22 @@ scanned check or deposit slip to a register entry as you would to a journal
 entry (`/api/attachments/bank_entry/{id}`). The files stay with the entry if
 it is voided.
 
+**Cost code and cost type** (#1501): while a job is chosen, the form shows
+**Cost Code** beside the Job box (once the company has cost codes) and, in
+construction mode, **Cost Type**, as a bill line has them; a split entry's
+lines have a pair each. They say where on the job the entry's cost belongs
+when its account alone does not: the job's Cost Detail reads the entry under
+the type and code chosen, ahead of the cost type whose default account it
+posted to, and an entry that names neither still reads by its account. A
+blank type is the cost code's own. They only go with a job: an entry on no
+job that names either is refused with a sentence saying to choose the job,
+a transfer takes neither, and taking the entry off its job takes them off.
+A code that is not on the chart or a type the company does not have is
+refused as on a bill. A void carries them. A line waiting in To review takes
+them on its row, beside its Job, and a bank rule that sets a job can set
+them too (see Bank feeds below), so a feed line need not be added and then
+edited.
+
 An entry a completed reconciliation holds says so when it opens: its
 amount and date stay as the statement has them (refused, as its void is;
 correct the difference with a new entry). Its payee, memo, check number,
@@ -266,15 +282,19 @@ selects it.
 
 `POST /api/banking/transactions {account_id, date, amount,
 category_account_id, payee?, description?, check_number?, class_id?,
-job_id?, splits?: [{category_account_id, amount, description?, class_id?,
-job_id?}]}` → the
+job_id?, cost_code_id?, cost_type?, splits?: [{category_account_id, amount,
+description?, class_id?, job_id?, cost_code_id?, cost_type?}]}` → the
 journal entry (the split lines add up to `amount`; none is zero; no bank or
-card account among them; a split line may name its own `class_id` and
-`job_id`). `GET /api/banking/entries/{id}` is a register entry in that
-shape (plus `class_id`, `class_name`, `job_id`, each split's own class and
-job, `reconciled_on` and `reconciled_note`); `PUT
+card account among them; a split line may name its own `class_id`, `job_id`,
+`cost_code_id` and `cost_type`, the entry's pair being the default for a
+line that names neither; a cost code or type needs a job, the line's or the
+entry's, #1501). `GET /api/banking/entries/{id}` is a register entry in that
+shape (plus `class_id`, `class_name`, `job_id`, a plain entry's
+`cost_code_id` and `cost_type`, each split's own class, job, cost code and
+cost type, `reconciled_on` and `reconciled_note`); `PUT
 /api/banking/entries/{id}` takes the same fields, any left out keeping what
-the entry has, and rewrites it (on a reconciled entry: 400 for a new amount
+the entry has (the cost code and cost type go together: either one sent sets
+both), and rewrites it (on a reconciled entry: 400 for a new amount
 or date, 409 with the statement date for a new category or split until
 `confirm_reconciled` is true; the answer's `uncleared` names the lines that
 lost their mark). `GET
@@ -674,7 +694,16 @@ uncategorised and is categorised in the review queue.
    content-derived id for CSV).
 2. **Bank rules suggest a category** for lines whose payee matches a rule,
    and a rule can carry a vendor, a class and a job (v2.31.4), which the
-   line comes in with unless the row names its own.
+   line comes in with unless the row names its own. A rule that sets a job
+   can also set a **Cost Code** and, in construction mode, a **Cost Type**
+   (#1501; the boxes show beside its Job once the company has cost codes,
+   while a job is chosen), which a line comes in with when it goes on the
+   rule's job: a job picked on the row instead takes none of them, and a
+   cost code or type picked on the row wins over the rule's. A rule's cost
+   code or type with no job, a code not on the chart or a type the company
+   does not have is refused when the rule is saved (422); taking the rule
+   off its job takes them off too, and a cost code a rule names cannot be
+   deleted (mark it inactive, or change the rule).
    Rules never post. A rule can also ask for an amount: the form's
    **Amount from** and **Amount to** (`amount_min`, `amount_max`), each
    included, either left blank for no limit that way and the same figure in
@@ -696,12 +725,22 @@ uncategorised and is categorised in the review queue.
    row takes a **Class** (once the company has a class of its own), a
    **Job** (once it has a job) and a **Name**: a vendor for money out, a
    customer for money in (v2.31.4); left blank, the line posts as before,
-   and a bank rule's class and job fill in where the row names none.
+   and a bank rule's class and job fill in where the row names none. While
+   the row's Job holds a job, a **Cost Code** (once the company has cost
+   codes) and, in construction mode, a **Cost Type** show under it (#1501),
+   kept on the line like its other picks (`PATCH
+   /api/banking/transactions/{id} {cost_code_id, cost_type}`, checked as an
+   entry's are against the row's job, else its rule's; the row's job taken
+   off with no rule's job behind it takes them off) and posted with it. A
+   kept cost code deleted since, or kept with no job left, is passed over
+   when the line is added, as a kept job that is gone is.
    - **Add** — posts it as a register entry with the category (a bank or card
      category → a transfer; a positive card line with the paying bank as
      category is a card payment), the class, job and name, and links it
      (`POST …/transactions/{id}/add {category_account_id, class_id, job_id,
-     vendor_id | payee, customer_id}`; a class or job must exist).
+     vendor_id | payee, customer_id, cost_code_id?, cost_type?}`; a class or
+     job must exist; a cost code or cost type, #1501, needs the job the entry
+     ends up on, the one named, picked or given by the rule).
    - **Match** — pick from the ledger lines within 30 days with that amount.
    - **Exclude** — drop it (Restore brings it back).
    - **Add all categorised** — adds every line that carries a category and
@@ -710,7 +749,9 @@ uncategorised and is categorised in the review queue.
      (`PATCH /api/banking/transactions/{id} {category_account_id}`), so
      Add all posts it and a reload keeps it; the rows' class, job and name
      picks go with the call (`POST …/feed/add-all {lines: [{id, class_id,
-     job_id, vendor_id, customer_id, payee}]}`).
+     job_id, vendor_id, customer_id, payee, cost_code_id, cost_type}]}`); a
+     line whose cost code or type cannot post (no job) is reported, not
+     added.
    - **Find matches** — re-runs auto-match for the feed.
    - **Rule…** — makes a bank rule from the line, for the next one like it.
      The rule form opens with the line's payee as the pattern and its

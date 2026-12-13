@@ -472,10 +472,14 @@ def build_insights_prompt(dashboard: Dict[str, Any], company_name: str = "") -> 
         f"  {month}: ${float(val or 0):,.0f}"
         for month, val in list(revenue_trend.items())[-6:]  # last 6 months
     ]
+    # on a period fiscal calendar the trend is by fiscal period (#1504)
+    trend_unit = (
+        "periods" if dashboard.get("revenue_trend_unit") == "period" else "months"
+    )
 
     period = dashboard.get("period", {}) or {}
     period_label = (
-        f"{period.get('name', 'month').upper()} "
+        f"{period.get('name', 'month').replace('_', ' ').upper()} "
         f"({period.get('start', '?')} → {period.get('end', '?')})"
         if period
         else "(unspecified window)"
@@ -508,7 +512,7 @@ def build_insights_prompt(dashboard: Dict[str, Any], company_name: str = "") -> 
         "  (none)"
     ]
 
-    lines += ["", "=== RECENT REVENUE TREND (last 6 months) ==="]
+    lines += ["", f"=== RECENT REVENUE TREND (last 6 {trend_unit}) ==="]
     lines += trend_lines or ["  (no data)"]
 
     lines += ["", "=== ACCOUNTS RECEIVABLE (worst outstanding balances) ==="]

@@ -328,7 +328,7 @@ def test_the_migration_adds_the_column_and_walks_back(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision(REVISION).down_revision == BELOW
-    assert script.get_heads() == ["7e2a47052486"]  # rates NOT NULL (#1366) is the head
+    assert script.get_heads() == ["c1501d7a4e2b"]  # row and rule cost fields (#1501)
     command.upgrade(cfg, BELOW)  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute("INSERT INTO vendors (id, name, is_active) VALUES (1, 'V', 1)")

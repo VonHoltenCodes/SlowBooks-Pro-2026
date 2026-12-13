@@ -156,7 +156,7 @@ class ComboBox {
         sel.addEventListener('invalid', e => e.preventDefault());
         new MutationObserver(recs => this._changed(recs)).observe(sel, {
             childList: true, subtree: true, characterData: true, attributes: true,
-            attributeFilter: ['disabled', 'required', 'hidden', 'style', 'class', 'label'],
+            attributeFilter: ['disabled', 'required', 'hidden', 'style', 'class', 'label', 'title'],
         });
     }
 
@@ -219,12 +219,21 @@ class ComboBox {
         this.wrap.hidden = _cbxHidden(this.sel);
     }
 
+    // A tooltip set on the select after the box was made (the chosen
+    // account's whole name, #1502) is the box's: the select is out of sight.
+    _mirrorTitle() {
+        const t = this.sel.getAttribute('title');
+        if (t) this.box.setAttribute('title', t);
+        else this.box.removeAttribute('title');
+    }
+
     _changed(recs) {
         let options = false;
         for (const r of recs) {
             if (r.type !== 'attributes' || r.target !== this.sel) { options = true; continue; }
             if (r.attributeName === 'disabled') this.box.disabled = this.sel.disabled;
             else if (r.attributeName === 'required') this.box.required = this.sel.required;
+            else if (r.attributeName === 'title') this._mirrorTitle();
             else if (r.attributeName !== 'label') this._mirrorHidden();
         }
         if (options) this._items = null;

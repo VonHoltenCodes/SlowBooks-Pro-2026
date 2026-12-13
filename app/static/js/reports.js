@@ -1166,6 +1166,22 @@ const ReportsPage = {
         // calendar presets already cover it.
         // A period calendar's year (#1504) never is the calendar year.
         const fym = App.settings && App.settings.fiscal_year_start_month;
+        // A period calendar's periods and fiscal quarters (#1504), the
+        // quarters only where the scheme has them (13 four-week periods
+        // have none); the dates come from fiscal_calendar.js.
+        if (ReportsPage._weeksCalendar()) {
+            options.push(
+                ["this_period", "This Period"],
+                ["last_period", "Last Period"],
+                ["period_to_date", "Period to Date"],
+            );
+            if (ReportsPage._fiscalQuarters()) {
+                options.push(
+                    ["this_fiscal_quarter", "This Fiscal Quarter"],
+                    ["last_fiscal_quarter", "Last Fiscal Quarter"],
+                );
+            }
+        }
         if ((fym && String(fym) !== "1") || ReportsPage._weeksCalendar()) {
             options.push(
                 ["this_fiscal_year", "This Fiscal Year"],
@@ -1212,6 +1228,13 @@ const ReportsPage = {
     _weeksCalendar() {
         const cal = ReportsPage._fiscalCal();
         return !!(cal && FiscalCalendar.isWeeks(cal));
+    },
+
+    // True on a period calendar whose year has fiscal quarters (4-4-5,
+    // 4-5-4, 5-4-4); false on 13 four-week periods and on months (#1504).
+    _fiscalQuarters() {
+        const cal = ReportsPage._fiscalCal();
+        return !!(cal && FiscalCalendar.isWeeks(cal) && FiscalCalendar.PERIOD_WEEKS[cal.scheme].length === 12);
     },
 
     // [first day, last day] of the fiscal year containing `on` (a Date).
@@ -1274,10 +1297,25 @@ const ReportsPage = {
         return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + 1).getDate() === 1;
     },
 
+    // The step of a period preset on a period calendar (#1504): a period,
+    // or a fiscal quarter; null for any other choice.
+    _FISCAL_UNIT_STEPS: {
+        this_period: { fiscalPeriods: 1 }, last_period: { fiscalPeriods: 1 }, period_to_date: { fiscalPeriods: 1 },
+        this_fiscal_quarter: { fiscalQuarters: 1 }, last_fiscal_quarter: { fiscalQuarters: 1 },
+    },
+
     // A custom range's own step: whole months (first of a month to the end
     // of one) step by their count of months, any other range by its days.
+    // On a period calendar (#1504) a range of whole fiscal years, quarters
+    // or periods steps by them first: a period is not a month.
     _rangeStep(range) {
         const s = ReportsPage._parseIso(range.start), e = ReportsPage._parseIso(range.end);
+        if (ReportsPage._weeksCalendar()) {
+            const whole = FiscalCalendar.wholeUnits(ReportsPage._fiscalCal(), s, e);
+            if (whole && whole.unit === 'year') return { fiscalYears: whole.count };
+            if (whole && whole.unit === 'quarter') return { fiscalQuarters: whole.count };
+            if (whole && whole.unit === 'period') return { fiscalPeriods: whole.count };
+        }
         if (s.getDate() === 1 && ReportsPage._isMonthEnd(e)) {
             return { months: (e.getFullYear() - s.getFullYear()) * 12 + e.getMonth() - s.getMonth() + 1 };
         }
@@ -1289,7 +1327,11 @@ const ReportsPage = {
     // Jul 31, Mar 31 back is Feb 28).
     _shiftDate(iso, step, dir) {
         const dt = ReportsPage._parseIso(iso);
+        if (step.fiscalYears > 1) return ReportsPage._isoDate(FiscalCalendar.shift(ReportsPage._fiscalCal(), dt, 'year', dir * step.fiscalYears));
         if (step.fiscalYears) return ReportsPage._isoDate(ReportsPage._shiftFiscalYear(dt, dir));
+        // a period or fiscal quarter on a period calendar (#1504)
+        if (step.fiscalPeriods) return ReportsPage._isoDate(FiscalCalendar.shift(ReportsPage._fiscalCal(), dt, 'period', dir * step.fiscalPeriods));
+        if (step.fiscalQuarters) return ReportsPage._isoDate(FiscalCalendar.shift(ReportsPage._fiscalCal(), dt, 'quarter', dir * step.fiscalQuarters));
         if (step.days) return ReportsPage._isoDate(new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + dir * step.days));
         const first = new Date(dt.getFullYear(), dt.getMonth() + dir * step.months, 1);
         const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
@@ -1389,6 +1431,26 @@ const ReportsPage = {
                 start = new Date(s.getFullYear() - 1, s.getMonth(), 1);
                 // the same point one year earlier, as Last Year to Date does
                 end = new Date(year - 1, month, Math.min(day, new Date(year - 1, month + 1, 0).getDate()));
+                break;
+            }
+            // a period calendar's periods and fiscal quarters (#1504)
+            case "this_period":
+            case "last_period":
+            case "period_to_date": {
+                const cal = ReportsPage._fiscalCal();
+                let p = FiscalCalendar.periodOf(cal, today);
+                if (period === "last_period") p = FiscalCalendar.periodOf(cal, FiscalCalendar._addDays(p.start, -1));
+                start = p.start;
+                end = period === "period_to_date" ? today : p.end;
+                break;
+            }
+            case "this_fiscal_quarter":
+            case "last_fiscal_quarter": {
+                const cal = ReportsPage._fiscalCal();
+                let q = FiscalCalendar.unitBounds(cal, today, 'quarter');
+                if (q && period === "last_fiscal_quarter") q = FiscalCalendar.unitBounds(cal, FiscalCalendar._addDays(q[0], -1), 'quarter');
+                if (!q) { start = ReportsPage._fiscalYearStart(today); end = today; break; }
+                [start, end] = q;
                 break;
             }
             case "all_dates":
@@ -1627,6 +1689,9 @@ const ReportsPage = {
             const months = ReportsPage._PERIOD_MONTHS[select.value];
             // a fiscal preset on a period calendar steps a period year (#1504)
             if (months) stepUnit = (/fiscal_year/.test(select.value) && ReportsPage._weeksCalendar()) ? { fiscalYears: 1 } : { months };
+            // and a period preset a period, a fiscal quarter's a quarter
+            const fiscalUnit = ReportsPage._FISCAL_UNIT_STEPS[select.value];
+            if (fiscalUnit && ReportsPage._weeksCalendar()) stepUnit = fiscalUnit;
             if (useAsOfOnly) {
                 const asOf = ReportsPage.getAsOfDate(select.value, endInput.value || todayISO());
                 endInput.value = ReportsPage._shiftDate(asOf, stepUnit || { months: 12 }, dir);
@@ -1730,15 +1795,19 @@ const ReportsPage = {
         const plParams = { ...opts.params, ...ReportsPage._compareParams(prefill) };
         // One column per month or quarter (#478): a param like the others,
         // and the grid of P&L by Class in place of the statement's table.
-        const by = prefill && ['month', 'quarter', 'week'].includes(prefill.columns) ? prefill.columns : '';
+        // On a period calendar (#1504) a column per fiscal Period too, and
+        // Quarter is the fiscal quarter, left out where the year has none.
+        const choices = ReportsPage._plColumnChoices();
+        const by = prefill && choices.includes(prefill.columns) ? prefill.columns : '';
         if (by) { plParams.columns = by; delete plParams.compare; delete plParams.hide_changes; }
         const columnsBox = `<div class="form-group">
                     <label for="report-columns-select">Columns</label>
                     <select id="report-columns-select" data-no-search onchange="ReportsPage.setParam('columns', this.value)">
                         <option value="" ${by ? '' : 'selected'}>Total only</option>
-                        <option value="month" ${by === 'month' ? 'selected' : ''}>Month</option>
-                        <option value="quarter" ${by === 'quarter' ? 'selected' : ''}>Quarter</option>
-                        <option value="week" ${by === 'week' ? 'selected' : ''}>Week (Sunday–Saturday)</option>
+                        ${choices.includes('period') ? `<option value="period" ${by === 'period' ? 'selected' : ''}>Period</option>
+                        ` : ''}<option value="month" ${by === 'month' ? 'selected' : ''}>Month</option>
+                        ${choices.includes('quarter') ? `<option value="quarter" ${by === 'quarter' ? 'selected' : ''}>${ReportsPage._weeksCalendar() ? 'Fiscal quarter' : 'Quarter'}</option>
+                        ` : ''}<option value="week" ${by === 'week' ? 'selected' : ''}>Week (Sunday–Saturday)</option>
                     </select>
                 </div>`;
         await ReportsPage.openPeriodModal(T("Profit & Loss"), ReportsPage.defaultPeriod(), async (_period, range, params) => {
@@ -1803,6 +1872,14 @@ const ReportsPage = {
         }, "Dates", false, { reportType: 'profit_loss', view: 'profit-loss', prefill, params: plParams, toolbar: opts.toolbar + columnsBox + ReportsPage._compareToolbar(plParams, 'Compare to same period last year'), wide: plParams.compare === 'prior_year' || !!plParams.columns, afterRender: () => { if (plParams.columns) ReportsPage._gridFit(); } });
     },
 
+    // The P&L's column choices: month, quarter and week; on a period
+    // calendar (#1504) period too, and quarter only where its year has
+    // fiscal quarters. The server refuses the others in a sentence.
+    _plColumnChoices() {
+        if (!ReportsPage._weeksCalendar()) return ['month', 'quarter', 'week'];
+        return ReportsPage._fiscalQuarters() ? ['period', 'month', 'quarter', 'week'] : ['period', 'month', 'week'];
+    },
+
     // The P&L by month or quarter (#478): the period run once per column
     // and once for the Total, on P&L by Class's grid (frozen Account column,
     // Go to, ‹ Prev / Next ›, ←/→). An amount opens that account's lines
@@ -1815,7 +1892,8 @@ const ReportsPage = {
         delete params.hide_changes;
         ReportsPage._cmpSync(params);
         const box = $('#cmp-prior');
-        if (box) { box.checked = false; box.disabled = true; box.title = `Off while the ${T('P&L')} has a column per month, quarter or week`; }
+        const per = ReportsPage._weeksCalendar() ? 'period, month, quarter or week' : 'month, quarter or week';
+        if (box) { box.checked = false; box.disabled = true; box.title = `Off while the ${T('P&L')} has a column per ${per}`; }
         const modal = $('#modal');
         if (modal) modal.classList.add('modal--wide');
         // _cmpSync measured the dialog narrow and raised the sidebar over
@@ -1826,7 +1904,7 @@ const ReportsPage = {
         ReportsPage._viewReturn['profit-loss'] = { ...ReportsPage._cmpKeep(params), start_date: range.start, end_date: range.end };
         const args = (...xs) => xs.map(x => JSON.stringify(x)).join(',');
         const scope = params.exclude_adjusting ? { exclude_adjusting: 'true' } : {};
-        const noun = { month: 'month', quarter: 'quarter', week: 'week' }[by] || 'quarter';
+        const noun = { month: 'month', quarter: 'quarter', week: 'week', period: 'period' }[by] || 'quarter';
         const byName = noun.charAt(0).toUpperCase() + noun.slice(1);
         const set = (section, c) => `ReportsPage.openSetDrillDown(${args({ section }, null, c.start_date, c.end_date, null, null, 'profit-loss', scope)})`;
         return `${ReportsPage._exportButtons('profit-loss', qs)}

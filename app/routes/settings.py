@@ -95,6 +95,7 @@ ENUM_SETTINGS = {
     # the Amount Due box beside Bill To (#680): shown unless turned off
     "invoice_show_amount_due": frozenset({"true", "false"}),
     "company_logo_in_app": frozenset({"true", "false"}),
+    "app_icon_background": frozenset({"white", "black", "dark"}),
     "class_warn_blank": frozenset({"true", "false"}),
     "new_lines_taxable": frozenset({"true", "false"}),
     "use_account_numbers": frozenset({"true", "false"}),
@@ -795,24 +796,71 @@ def _logo_option_needs_its_logo(db: Session, cleaned: dict) -> None:
     """Show the company logo in SlowBooks Pro never stands on with no logo
     (2.32.0): a save that would leave it on with none (a form drawn before
     the logo was removed, a second window, a script, or one that clears the
-    logo's path) stores it off, so a logo uploaded later shows in the app
-    only once an administrator turns it on again. Stored off rather than
-    refused, so a page drawn before the removal still saves its other edits."""
+    logo's path) stores it off, so a logo uploaded later shows only once an
+    administrator turns it on again. Stored off rather than refused, so a
+    page drawn before the removal still saves its other edits."""
     from app.services import company_logo, file_store
 
     path_key = "company_logo_path"
-    if company_logo.SETTING not in cleaned and path_key not in cleaned:
+    for key in (company_logo.SETTING,):
+        if key not in cleaned and path_key not in cleaned:
+            continue
+        on = cleaned.get(key)
+        if on is None:
+            on = get_setting_raw(db, key) or ""
+        if on.strip() != "true":
+            continue
+        path = cleaned.get(path_key)
+        if path is None:
+            path = get_setting_raw(db, path_key)
+        if file_store.logo_row(db, file_store.logo_id(path)) is None:
+            cleaned[key] = "false"
+
+
+def _app_icon_needs_its_picture(db: Session, cleaned: dict) -> None:
+    """The app's icon never stands on a picture that is not there (2.33.0).
+
+    A value that is empty stores the turtle, the default. A value the
+    service does not recognise is refused with a 422 before any setting is
+    written. A value that names a picture the company no longer has — a
+    logo removed, an uploaded icon deleted — is stored as the turtle rather
+    than refused, like the logo option, so a page drawn before the picture
+    was removed still saves its other edits."""
+    from app.services import app_icon, file_store
+
+    if app_icon.SETTING not in cleaned and "company_logo_path" not in cleaned:
         return
-    on = cleaned.get(company_logo.SETTING)
-    if on is None:
-        on = get_setting_raw(db, company_logo.SETTING) or ""
-    if on.strip() != "true":
+    value = cleaned.get(app_icon.SETTING)
+    if value is None:
+        value = get_setting_raw(db, app_icon.SETTING) or ""
+    value = value.strip()
+    if value == "":
+        cleaned[app_icon.SETTING] = app_icon.DEFAULT_CHOICE
         return
-    path = cleaned.get(path_key)
-    if path is None:
-        path = get_setting_raw(db, path_key)
-    if file_store.logo_row(db, file_store.logo_id(path)) is None:
-        cleaned[company_logo.SETTING] = "false"
+    if (
+        app_icon.SETTING in cleaned
+        and value not in app_icon.BUILTIN_STYLES
+        and value != app_icon.COMPANY_LOGO
+        and app_icon._CHOICE_RE.fullmatch(value) is None
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "app_icon must be turtle, turtle_dark, turtle_silhouette, "
+                "company_logo or an uploaded icon (custom:<id>). "
+                "Nothing was saved."
+            ),
+        )
+    style, file_id = app_icon.parse_choice(value)
+    if style == app_icon.COMPANY_LOGO:
+        path = cleaned.get("company_logo_path")
+        if path is None:
+            path = get_setting_raw(db, "company_logo_path")
+        if file_store.logo_row(db, file_store.logo_id(path)) is None:
+            cleaned[app_icon.SETTING] = app_icon.DEFAULT_CHOICE
+    elif style == "custom":
+        if file_store.app_icon_row(db, file_id) is None:
+            cleaned[app_icon.SETTING] = app_icon.DEFAULT_CHOICE
 
 
 @router.put("")
@@ -903,6 +951,7 @@ def update_settings(
         if effective_type != "llc":
             cleaned["llc_tax_election"] = ""
     _logo_option_needs_its_logo(db, cleaned)
+    _app_icon_needs_its_picture(db, cleaned)
     clearing_warnings = _clearing_off_warnings(db, cleaned)
     # The open window's words and sidebar follow the company type at the
     # next start (the window that changes it reloads itself): a save from
