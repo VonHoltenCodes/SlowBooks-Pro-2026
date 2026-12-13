@@ -44,7 +44,7 @@ function journal({ accountant = false, post } = {}) {
             get: async (url) => (url === '/accounts' ? [{ id: 1, name: 'Cash' }] : []),
             post: post || (async (url, body) => { calls.post.push({ url, body }); return {}; }),
         },
-        App: { isAccountant: () => accountant, navigate: () => {} },
+        App: { _accountTree: () => ({ path: a => a.name }), _accountTreeOrder: accts => accts.map(a => ({ a, depth: 0 })), isAccountant: () => accountant, navigate: () => {} },
         location: { hash: '#/journal' },
         T: (w) => w,
         Terms: { text: (w) => w },

@@ -426,9 +426,7 @@ const JournalPage = {
         JournalPage._accounts = accounts;
         JournalPage._lineCount = 2;
 
-        const acctOpts = accounts.map(a =>
-            `<option value="${a.id}">${accountLabel(a)}</option>`
-        ).join('');
+        const acctOpts = JournalPage._accountOptions();
 
         PendingFiles.reset();  // files attached before the first save (#881)
         openModal(entry ? `Edit Journal Entry #${entry.id}` : 'New Journal Entry', `
@@ -525,7 +523,15 @@ const JournalPage = {
     // One row of the grid filled from a stored line: an entry's (the edit
     // above) or a memorized journal entry's (#605).
     fillLine(row, l) {
-        row.querySelector('.je-account').value = l.account_id;
+        const acct = row.querySelector('.je-account');
+        // an inactive account the picker doesn't list stays the line's
+        if (l.account_id != null && !Array.from(acct.options).some(o => o.value === String(l.account_id))) {
+            const all = JournalPage._accounts || [];
+            const a = all.find(x => x.id === l.account_id);
+            const name = a ? `${accountLabel(a, App._accountTree(all).path(a))} (inactive)` : escapeHtml(`Account ${l.account_id}`);
+            acct.insertAdjacentHTML('beforeend', `<option value="${Number(l.account_id)}">${name}</option>`);
+        }
+        acct.value = l.account_id;
         row.querySelector('.je-desc').value = l.description || '';
         row.querySelector('.je-debit').value = Number(l.debit || 0).toFixed(2);
         row.querySelector('.je-credit').value = Number(l.credit || 0).toFixed(2);
@@ -586,11 +592,24 @@ const JournalPage = {
         if (!LineOrder.removeLine(btn, () => JournalPage.recalc())) JournalPage.recalc();
     },
 
+    // The accounts a line's picker offers: the active ones, in the chart's
+    // tree order, each named by its path ("Accounts Payable: Insurance"), as
+    // Budgets and the bank review name them. A QuickBooks import names a
+    // sub-account by its leaf, so a chart's same-named sub-accounts looked
+    // alike, and retired accounts were offered too. _accounts keeps every
+    // account, so a line that uses an inactive one still names it (fillLine).
+    _accountOptions() {
+        const all = JournalPage._accounts || [];
+        const path = App._accountTree(all).path;
+        return App._accountTreeOrder(all, false)
+            .filter(({ a }) => a.is_active !== false)
+            .map(({ a }) => `<option value="${a.id}">${accountLabel(a, path(a))}</option>`)
+            .join('');
+    },
+
     addLine() {
         const idx = JournalPage._lineCount++;
-        const acctOpts = JournalPage._accounts.map(a =>
-            `<option value="${a.id}">${accountLabel(a)}</option>`
-        ).join('');
+        const acctOpts = JournalPage._accountOptions();
         $('#je-lines').insertAdjacentHTML('beforeend', `
             <tr data-jeline="${idx}">
                 <td><select class="je-account"><option value="">--</option>${acctOpts}</select></td>
