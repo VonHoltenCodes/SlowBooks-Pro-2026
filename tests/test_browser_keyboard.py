@@ -4011,6 +4011,12 @@ def test_every_field_keeps_a_fields_focus_style_on_every_page_and_dialog(
         for route, sel in FIELD_KINDS:
             _visit(page, handled, route)
             if route == "#/settings":  # the field's group, shown (#720)
+                # the field in the page first: the AI panel's are drawn
+                # when /analytics/ai-config answers, which can be after the
+                # page settles; asked for before that, showSetting has
+                # nothing to open, and the group the last step opened (a
+                # list's) stays on with the field drawn hidden in another
+                page.wait_for_selector(sel, state="attached")
                 page.evaluate(
                     "(s) => SettingsPage.showSetting(document.querySelector(s), { focus: false })",
                     sel,
