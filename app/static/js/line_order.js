@@ -205,15 +205,21 @@ const LineOrder = {
     // The insert keys, from any control on a line of an attached grid. A key
     // does what the line's button does, and only where that button can be
     // pressed: never on a read-only sign-in's or a locked document's lines,
-    // whose buttons are hidden or disabled. An open picker list keeps its
-    // own keys, and the amount calculator's tape its own.
+    // whose buttons are hidden or disabled. The amount calculator's tape
+    // keeps its own keys, and so does anything else open on the line (a
+    // Split chooser's button). A line's type-ahead picker is the exception
+    // (#1486): a click in it opens its list, and the keys did nothing from
+    // it after a click; its list has no Alt+Enter of its own, so the list
+    // closes as Tab closes it (the highlighted name taken, else the box goes
+    // back to what was chosen), and the line goes in.
     onKey(e) {
-        if (!e || e.key !== 'Enter' || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return false;
+        if (!e || !LineOrder._isEnter(e) || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return false;
         if (e.defaultPrevented) return false;
         const el = e.target;
         if (!el || !el.closest) return false;
         if (typeof QuickMath !== 'undefined' && QuickMath && QuickMath._open && el === QuickMath._open.input) return false;
-        if (el.getAttribute && el.getAttribute('aria-expanded') === 'true') return false;
+        const list = LineOrder._openList(el);
+        if (!list && el.getAttribute && el.getAttribute('aria-expanded') === 'true') return false;
         const tr = el.closest('tr');
         const tbody = tr && tr.parentNode;
         if (!tbody || !LineOrder._opts.has(tbody)) return false;
@@ -222,8 +228,29 @@ const LineOrder = {
         if (!btn || btn.disabled || btn.offsetParent === null) return false;
         e.preventDefault();
         e.stopPropagation();
-        if (!e.repeat) LineOrder.insert(tbody, row, e.shiftKey);
+        if (e.repeat) return true;
+        if (list) LineOrder._closeList(list);
+        LineOrder.insert(tbody, row, e.shiftKey);
         return true;
+    },
+
+    // The Return key, by the key it is (e.code) as well as by what it types
+    // (e.key): with Option and Shift held on a Mac, what a key types is the
+    // keyboard layout's to say, and the key itself is the same key.
+    _isEnter(e) {
+        return e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+    },
+
+    // The type-ahead picker (combobox.js) whose list is open from `el`, if any
+    _openList(el) {
+        if (typeof Combobox === 'undefined' || !Combobox || !Combobox._open) return null;
+        const open = Combobox._open;
+        return open.box === el && typeof open._accept === 'function' ? open : null;
+    },
+
+    _closeList(list) {
+        if (list.active >= 0) list._accept(list.shown[list.active]);
+        else list._revert();
     },
 
     // The keyboard goes to the new row's first control. A picker's <select>
@@ -477,7 +504,9 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
  * it, wrapped to the column's width, and follows the typing; the row's
  * other fields stay level with it at the top of the row. The copy is for
  * the eye alone (a screen reader reads the box's value in full already),
- * and a click on it goes back to the box. A pointer resting on a box whose
+ * and a click on it goes back to the box. A mouse press that takes the
+ * keyboard elsewhere leaves the copy in place until the press is over, so
+ * nothing moves under the pointer (#1485). A pointer resting on a box whose
  * words run past it gets them as the box's tooltip; the tooltip is taken
  * off once the box has the keyboard, so a screen reader does not hear the
  * text twice.
@@ -514,6 +543,43 @@ const LineDesc = {
             if (row) row.classList.add('line-desc-open');
         }
         full.textContent = box.value;
+    },
+
+    // A mouse press under way (#1485). A press that takes the keyboard out
+    // of the box (Insert line above on its line, Remove line, Split,
+    // another field) moves the focus on mousedown; taking the copy away
+    // then shrank the row, the button moved out from under the pointer, and
+    // the release, and so the click, landed beside it. The copy now stays
+    // until the press is over, its click included, and then goes, unless
+    // the box has the keyboard again. Leaving the box from the keyboard
+    // takes the copy away at once, as before.
+    _pressing: false,
+    _held: [],
+
+    // The box lost the keyboard.
+    leave(box) {
+        if (!LineDesc._pressing) {
+            LineDesc.hide(box);
+            return;
+        }
+        if (!LineDesc._held.includes(box)) LineDesc._held.push(box);
+    },
+
+    pressed() {
+        LineDesc._pressing = true;
+    },
+
+    // The press is over: once its click has been handled, the copies held
+    // for it go (a new press by then holds them on to its own end).
+    released() {
+        if (!LineDesc._pressing) return;
+        LineDesc._pressing = false;
+        setTimeout(() => {
+            if (LineDesc._pressing) return;
+            LineDesc._held.splice(0).forEach((box) => {
+                if (box !== document.activeElement) LineDesc.hide(box);
+            });
+        }, 0);
     },
 
     hide(box) {
@@ -563,7 +629,15 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
         }
     });
     document.addEventListener('focusout', (e) => {
-        if (e.target && e.target.matches && e.target.matches(LineDesc.SEL)) LineDesc.hide(e.target);
+        if (e.target && e.target.matches && e.target.matches(LineDesc.SEL)) LineDesc.leave(e.target);
     });
+    // a press, from before its mousedown moves the focus to its end (a
+    // drag ends without a mouseup, and so may a press the window loses)
+    document.addEventListener('mousedown', () => LineDesc.pressed(), true);
+    document.addEventListener('mouseup', () => LineDesc.released(), true);
+    document.addEventListener('dragend', () => LineDesc.released(), true);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('blur', () => LineDesc.released());
+    }
     document.addEventListener('mouseover', (e) => LineDesc.tip(LineDesc._box(e.target)));
 }
