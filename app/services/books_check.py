@@ -824,6 +824,15 @@ def _accrual_strays(db: Session, acct_id: int, as_of: date) -> list[dict]:
     ]
 
 
+def _accrued_name(db: Session, acct_id: int) -> str:
+    """2010's name as the chart has it now, without its number, as the other
+    rows name their account ("Accrued Job Costs", "Accrued Grant Costs" on a
+    nonprofit, or whatever it was renamed to: #1454, #1488)."""
+    acct = db.get(Account, acct_id)
+    name = str(acct.name or "").strip() if acct is not None else ""
+    return name or "Accrued Job Costs"
+
+
 def check_accrued_job_costs(db: Session, as_of: date, t) -> Optional[Check]:
     """Open accruals (job cost entries crediting 2010 not yet reversed) =
     2010 Accrued Job Costs (#897). No row for a chart without 2010: nothing
@@ -837,6 +846,9 @@ def check_accrued_job_costs(db: Session, as_of: date, t) -> Optional[Check]:
     sub = sum((amount for _, amount in accruals), ZERO)
     ctl = _balance(db, [acct_id], as_of, False)
     words = _account_words(db, acct_id)
+    # the row is titled with the account as the chart names it, as its
+    # sentence is (#1488: a renamed 2010 kept "Accrued Job Costs" there)
+    name = _accrued_name(db, acct_id)
 
     def documents():
         out = []
@@ -860,9 +872,9 @@ def check_accrued_job_costs(db: Session, as_of: date, t) -> Optional[Check]:
 
     return _row(
         "accrued_job_costs",
-        "Open accruals = Accrued Job Costs",
+        f"Open accruals = {name}",
         "Open accruals",
-        "Accrued Job Costs",
+        name,
         sub,
         ctl,
         f"The open accrued job costs add up to {words} as of {as_of.isoformat()}.",
@@ -2197,7 +2209,10 @@ def tied_accounts(db: Session) -> dict[int, tuple[str, str]]:
         "Sales Tax Payable",
         "the sales tax the invoices charge and the tax payments",
     )
-    put(accrued_id(db), "Accrued Job Costs", "the job cost accruals")
+    # the row's control label: the account as the chart names it (#1488)
+    accrued = accrued_id(db)
+    if accrued is not None:
+        put(accrued, _accrued_name(db, accrued), "the job cost accruals")
     for name, keeper in (
         (RECEIVABLE_ACCOUNT, "the retainage held on pay applications"),
         (PAYABLE_ACCOUNT, "the retainage held from subcontractors' bills"),
