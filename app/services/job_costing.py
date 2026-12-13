@@ -192,6 +192,19 @@ def read_cost_type_map(db: Session) -> dict[str, CostType]:
     return {r.code: r for r in rows}
 
 
+def account_cost_types(types: dict[str, CostType]) -> dict[int, str]:
+    """{account id: cost type code} for each account exactly one cost type
+    names as its default account (#1501). A job cost line with no cost type
+    of its own and no cost code reads under that type in the job's cost
+    reports; an account two or more types share names no type, so its lines
+    stay under Other. A read: the line keeps no type of its own."""
+    owners: dict[int, list[str]] = {}
+    for t in types.values():
+        if t.default_account_id:
+            owners.setdefault(t.default_account_id, []).append(t.code)
+    return {acct: codes[0] for acct, codes in owners.items() if len(codes) == 1}
+
+
 def line_cost_type(
     db: Session, cost_code_id: Optional[int], cost_type: Optional[str]
 ) -> Optional[str]:
@@ -1724,10 +1737,15 @@ def job_cost_tree(
     billed_states = journal_line_states(
         db, [(ln, txn) for ln, txn, _ in lines], terms_from_db(db)
     )
+    # a cost line with no cost type of its own and no cost code reads under
+    # the one cost type whose default account it posted to (#1501)
+    type_by_account = account_cost_types(types)
     for ln, txn, acct in lines:
         code_id, line_ct = void_dims.get(ln.id, (ln.cost_code_id, ln.cost_type))
-        k = key_for(code_id, line_ct)
         is_income = acct.account_type == AccountType.INCOME
+        if not is_income and eff_type(code_id, line_ct) is None:
+            line_ct = type_by_account.get(ln.account_id)
+        k = key_for(code_id, line_ct)
         if is_income and k == ("uncoded", "other") and not ln.cost_type:
             # revenue with no cost code and no cost type has a row of its
             # own (#1066), not Other's "No cost code"

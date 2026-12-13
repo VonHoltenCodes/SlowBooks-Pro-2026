@@ -1492,6 +1492,11 @@ before markup), scaled so the sections take exactly what was billed. A
 section billed in full then reads its budgeted revenue, markups and all. Because each
 cost type has a default account, the P&L's cost lines (5100–5500) and the job
 reports' cost types agree for a costed line that names no account of its own.
+The other way round, a cost line that names no cost type and no cost code (a
+bank entry categorized to 5100 and put on a job, say) reads under the cost type
+whose default account it posted to, so it shows under Material rather than
+Other. The line itself is not changed. When two cost types share the account,
+or none has it as its default, the line stays under Other (#1501).
 
 ### Accruing a cost before the bill
 
