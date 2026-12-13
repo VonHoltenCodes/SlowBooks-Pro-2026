@@ -232,7 +232,8 @@ def test_the_dashboard_cards_link_to_the_dated_report():
     assert (
         'href="#/reports"' not in src
     ), "a card links to its report, not the Report Center"
-    assert src.count("DashboardPage._reportLink(") == 3
+    # the three cards, and the P&L card's fiscal-period face (#1504)
+    assert src.count("DashboardPage._reportLink(") == 4
     assert "ReportsPage.viewUrl(" in src
 
 

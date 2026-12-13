@@ -48,6 +48,7 @@ const TERMS_NONPROFIT = {
     "P&L": "Activities",
     "P&L by Class": "Activities by Fund",
     "P&L: This Month vs Last": "Activities: This Month vs Last",
+    "P&L: This Period vs Last": "Activities: This Period vs Last",
     "P&L: Year to Date": "Activities: Year to Date",
     "Balance Sheet": "Statement of Financial Position",
     "Balance Sheet Trend": "Statement of Financial Position Trend",
@@ -71,6 +72,7 @@ const TERMS_NONPROFIT = {
     "Accounts Receivable Aging": "Pledges Receivable Aging",
     "Monthly Revenue": "Monthly Revenue & Support",
     "Weekly Revenue": "Weekly Revenue & Support",
+    "Revenue by Period": "Revenue & Support by Period",
     "Receivables": "Pledges & Invoices Receivable",
     "Revenue by Customer": "Revenue & Support by Donor"
 };
