@@ -367,12 +367,15 @@ const BillsPage = {
 
     // Under Terms: the due date the terms give the bill, the discount they
     // offer, or the sentence saying they aren't understood (#664), from the
-    // server's one parser.
-    async termsHint() {
+    // server's one parser. The Due Date box takes that date too while the
+    // person has not set their own (#1496); `opening` when the form has just
+    // been drawn, so an Edit's stored date that its terms don't give stays.
+    async termsHint(opening = false) {
         const form = $('#bill-form');
         const hint = $('#bill-terms-hint');
         if (!form || !hint) return;
-        const d = await PaymentTerms.dates(form.date.value, form.terms.value, 'bill', BillsPage._formBillId);
+        const d = await PaymentTerms.followDue(form.querySelector('[name="due_date"]'),
+            form.date.value, form.terms.value, 'bill', BillsPage._formBillId, opening);
         if (!d) { hint.innerHTML = ''; return; }
         const extra = PaymentTerms.hintHtml(d);
         hint.innerHTML = `Due ${escapeHtml(formatDate(d.due_date))}${extra ? ` &middot; ${extra}` : ''}`;
@@ -512,6 +515,7 @@ const BillsPage = {
                             ${PaymentTerms.optionsHtml(terms, null, !bill || bill.payment_term_id != null)}
                         </select>
                         <div class="hint" id="bill-terms-hint"></div></div>
+                    ${PaymentTerms.dueHtml('bill-due-date', bill ? bill.due_date : '', 'BillsPage.termsHint()')}
                     ${classGroup}${jobGroup}
                     ${currencyFormGroupsHtml(bill ? bill.currency : undefined, bill ? bill.exchange_rate : undefined)}
                 </div>
@@ -538,7 +542,7 @@ const BillsPage = {
             <aside id="bill-vendor-summary" class="bill-vendor-summary" aria-label="Vendor summary" aria-live="polite" hidden></aside></div>`, { wide: true, onClose: () => PendingFiles.discard() });
         BillsPage._summaryFor = null;
         typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
-        BillsPage.termsHint();
+        BillsPage.termsHint(true);
         if (bill) {
             const vendorSel = document.getElementById('bill-vendor');
             if (vendorSel) vendorSel.value = bill.vendor_id;
@@ -671,6 +675,8 @@ const BillsPage = {
         const row = document.querySelector('#bill-lines tr');
         if (fieldKey === 'date') {
             form.querySelector('[name="date"]').value = value;
+            // set here, not typed: the due date follows it (#1496)
+            BillsPage.termsHint();
         } else if (fieldKey === 'merchant') {
             const match = VendorQuickAdd.prefill('bill-vendor', value, BillsPage._vendors);
             if (match) BillsPage.vendorSelected(match.id);
@@ -697,7 +703,10 @@ const BillsPage = {
     _applyScan(result) {
         const form = document.querySelector('#modal-body form');
         if (!form) return;
-        if (result.date) form.querySelector('[name="date"]').value = result.date;
+        if (result.date) {
+            form.querySelector('[name="date"]').value = result.date;
+            BillsPage.termsHint();  // the due date follows it (#1496)
+        }
         // The vendor's invoice number; left blank, the server generates one.
         const num = form.querySelector('[name="bill_number"]');
         if (result.reference && num && !num.value) num.value = result.reference;
@@ -942,6 +951,9 @@ const BillsPage = {
                 vendor_id: vendorId,
                 bill_number: form.bill_number.value.trim() || null,
                 date: form.date.value,
+                // the Due Date box as it stands: the terms' date, or the
+                // person's own (#1496); blank leaves it to the terms
+                due_date: form.due_date ? (form.due_date.value || null) : null,
                 terms: termSel.terms,
                 payment_term_id: termSel.payment_term_id,
                 notes: form.notes.value || null,

@@ -3055,6 +3055,9 @@ tr.clickable { cursor: pointer; }
     text-shadow: none; cursor: auto;
 }
 .hint-pop[hidden] { display: none; }
+/* the Due Date box's "Use terms date" shows only while the date is set by hand (#1496) */
+.due-reset[hidden] { display: none; }
+.due-reset { margin-left: 4px; }
 /* a field's note takes focus as it opens (NEW-263): the ring shows it from the keyboard */
 .hint-pop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .hint-pop-mark { flex: 0 0 auto; }
