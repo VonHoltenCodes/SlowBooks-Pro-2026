@@ -31,7 +31,7 @@ test('the browser gives the server\'s periods and quarters on every case of the 
 });
 
 // reports.js in a sandbox, with `now` as today
-function loadReports(settings, now) {
+function loadReports(settings, now, extra = {}) {
     const RealDate = Date;
     class FixedDate extends RealDate {
         constructor(...args) { if (args.length) super(...args); else super(now.getTime()); }
@@ -46,6 +46,7 @@ function loadReports(settings, now) {
         Terms: { text: (s) => s, isNonprofit: () => false, isConstruction: () => false },
         App: { settings },
         API: { get: async () => ({}) },
+        ...extra,
     };
     vm.createContext(context);
     const src = fs.readFileSync(path.join(__dirname, '../../app/static/js/reports.js'), 'utf8');
@@ -132,5 +133,33 @@ test('a company on months sees none of it', () => {
         assert.deepEqual({ ...R._rangeStep({ start: '2022-11-01', end: '2022-11-30' }) }, { months: 1 });
         assert.deepEqual({ ...R._rangeStep({ start: '2022-01-01', end: '2022-12-31' }) }, { months: 12 });
         assert.deepEqual({ ...R._rangeStep({ start: '2022-11-02', end: '2022-11-08' }) }, { days: 7 });
+    }
+});
+
+test('Columns: Fiscal quarter is titled by Fiscal Quarter; a months company\'s stays by Quarter', async () => {
+    const data = { start_date: '2022-01-01', end_date: '2022-12-31', columns: [], accounts: {}, tree: {} };
+    const title = async (settings) => {
+        const R = loadReports(settings, DEC_10_2022, {
+            $: () => null,
+            hint: (_text, label) => `<hint ${label}>`,
+            API: { get: async () => data },
+        });
+        R._exportButtons = () => '';
+        R._basisNote = () => '';
+        R._cmpSync = () => {};
+        R._cmpKeep = () => ({});
+        R._gridTotals = () => ({});
+        R._sortQs = () => '';
+        R._pivotGrid = (o) => `<grid ${o.title}>`;
+        return R._plByPeriod({ start: '2022-01-01', end: '2022-12-31' }, { columns: 'quarter' });
+    };
+    const fiscal = await title(Q445);
+    assert.match(fiscal, /<grid Profit & Loss by Fiscal Quarter>/);
+    assert.match(fiscal, /<hint Profit & Loss by Fiscal Quarter>/);
+    for (const settings of [{ fiscal_year_start_month: '1' }, { ...RULE, fiscal_calendar: 'months' }]) {
+        const months = await title(settings);
+        assert.match(months, /<grid Profit & Loss by Quarter>/);
+        assert.match(months, /<hint Profit & Loss by Quarter>/);
+        assert.doesNotMatch(months, /Fiscal/);
     }
 });

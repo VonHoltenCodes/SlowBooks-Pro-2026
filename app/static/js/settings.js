@@ -63,20 +63,21 @@ const SettingsPage = {
     // The fiscal calendar (#1504). Built with string concatenation, like
     // _monthOptions, so no backtick-returning statement comes ahead of the
     // page's render function.
-    FISCAL_SCHEMES: [
-        ['months', 'Months'],
-        ['periods_13', '13 four-week periods'],
-        ['445', '4-4-5 (12 periods in quarters of 13 weeks)'],
-        ['454', '4-5-4 (12 periods in quarters of 13 weeks)'],
-        ['544', '5-4-4 (12 periods in quarters of 13 weeks)'],
-    ],
+    // The choices, [value, name], named by FiscalCalendar.SCHEME_NAMES
+    // (fiscal_calendar.js), the server's words.
+    _fiscalSchemes() {
+        const names = typeof FiscalCalendar !== 'undefined' ? FiscalCalendar.SCHEME_NAMES : { months: 'Months' };
+        return ['months', 'periods_13', '445', '454', '544']
+            .filter(function (k) { return names[k]; })
+            .map(function (k) { return [k, names[k]]; });
+    },
 
     _isPeriodScheme(scheme) {
         return ['periods_13', '445', '454', '544'].indexOf(String(scheme || '')) >= 0;
     },
 
     _schemeName(scheme) {
-        const found = SettingsPage.FISCAL_SCHEMES.filter(function (o) { return o[0] === scheme; })[0];
+        const found = SettingsPage._fiscalSchemes().filter(function (o) { return o[0] === scheme; })[0];
         return found ? found[1] : 'Months';
     },
 
@@ -109,7 +110,7 @@ const SettingsPage = {
         return '<div class="form-group full-width"><label for="fiscal-calendar">Fiscal calendar</label>'
             + '<select id="fiscal-calendar" name="fiscal_calendar" data-no-search data-saved="' + scheme + '"'
             + ' aria-describedby="fiscal-calendar-help fiscal-calendar-state" onchange="SettingsPage._onFiscalCalendarChange()"' + off + '>'
-            + SettingsPage._options(SettingsPage.FISCAL_SCHEMES, scheme) + '</select>'
+            + SettingsPage._options(SettingsPage._fiscalSchemes(), scheme) + '</select>'
             + '<div id="fiscal-calendar-state" class="hint"' + (locked ? '' : ' hidden') + '>'
             + 'The fiscal calendar is set to ' + escapeHtml(SettingsPage._schemeName(scheme)) + ' and cannot be changed.</div></div>'
             + '<div class="form-group full-width" id="fiscal-period-rule-group"' + (locked ? '' : ' hidden') + '>'

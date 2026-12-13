@@ -23,6 +23,16 @@ const FiscalCalendar = {
         '454': [4, 5, 4, 4, 5, 4, 4, 5, 4, 4, 5, 4],
         '544': [5, 4, 4, 5, 4, 4, 5, 4, 4, 5, 4, 4],
     },
+    // Each scheme's name: fiscal_calendar.SCHEME_NAMES word for word
+    // (tests/test_fiscal_periods_1504.py pins the two equal). Settings'
+    // choices and its locked sentence read them.
+    SCHEME_NAMES: {
+        months: 'Months',
+        periods_13: '13 four-week periods',
+        '445': '4-4-5 (12 periods, quarters of 4, 4 and 5 weeks)',
+        '454': '4-5-4 (12 periods, quarters of 4, 5 and 4 weeks)',
+        '544': '5-4-4 (12 periods, quarters of 5, 4 and 4 weeks)',
+    },
     MONTH_NAMES: ['January', 'February', 'March', 'April', 'May', 'June',
         'July', 'August', 'September', 'October', 'November', 'December'],
     DAY_NAMES: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],

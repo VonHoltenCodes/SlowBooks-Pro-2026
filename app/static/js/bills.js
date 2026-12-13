@@ -374,11 +374,25 @@ const BillsPage = {
         const form = $('#bill-form');
         const hint = $('#bill-terms-hint');
         if (!form || !hint) return;
-        const d = await PaymentTerms.followDue(form.querySelector('[name="due_date"]'),
+        BillsPage._termsDates = await PaymentTerms.followDue(form.querySelector('[name="due_date"]'),
             form.date.value, form.terms.value, 'bill', BillsPage._formBillId, opening);
+        BillsPage.drawTermsHint();
+    },
+    _termsDates: null,
+    // The line under Terms from what the terms gave: "Due <date>" while the
+    // Due Date box follows them; once the box is set by hand (its own line
+    // says so, beside "Use terms date") the bill is due on the box's date,
+    // so the line says what the terms give instead of a second due date.
+    drawTermsHint() {
+        const form = $('#bill-form');
+        const hint = $('#bill-terms-hint');
+        if (!form || !hint) return;
+        const d = BillsPage._termsDates;
         if (!d) { hint.innerHTML = ''; return; }
+        const box = form.querySelector('[name="due_date"]');
+        const lead = box && box.dataset.byHand ? 'Terms give' : 'Due';
         const extra = PaymentTerms.hintHtml(d);
-        hint.innerHTML = `Due ${escapeHtml(formatDate(d.due_date))}${extra ? ` &middot; ${extra}` : ''}`;
+        hint.innerHTML = `${lead} ${escapeHtml(formatDate(d.due_date))}${extra ? ` &middot; ${extra}` : ''}`;
     },
 
     // A vendor brings its terms (Enter Bill always said Net 30, so a Net 15
@@ -495,6 +509,7 @@ const BillsPage = {
         BillsPage._vendors = vendors;
         // the bill being edited, whose own terms answer by its own rule
         BillsPage._formBillId = bill ? bill.id : null;
+        BillsPage._termsDates = null;
         const terms = bill && bill.terms ? bill.terms : 'Net 30';
         await PaymentTerms.load();
         PendingFiles.reset();  // files attached before the first save (#796)
@@ -542,6 +557,9 @@ const BillsPage = {
             <aside id="bill-vendor-summary" class="bill-vendor-summary" aria-label="Vendor summary" aria-live="polite" hidden></aside></div>`, { wide: true, onClose: () => PendingFiles.discard() });
         BillsPage._summaryFor = null;
         typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
+        // a date typed in the Due Date box changes what the line under Terms says
+        const dueBox = document.getElementById('bill-due-date');
+        if (dueBox && typeof dueBox.addEventListener === 'function') dueBox.addEventListener('input', () => BillsPage.drawTermsHint());
         BillsPage.termsHint(true);
         if (bill) {
             const vendorSel = document.getElementById('bill-vendor');

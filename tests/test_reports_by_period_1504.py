@@ -396,3 +396,42 @@ def test_period_columns_pdf(client, weekly, monkeypatch):
     assert pdf.status_code == 200, pdf.text[:300]
     assert "by-period" in pdf.headers["content-disposition"]
     assert len(pages) == 1 and "Profit &amp; Loss by Period" in pages[0]
+
+
+def test_fiscal_quarter_columns_say_so_and_months_say_quarter(
+    client, weekly, monkeypatch
+):
+    # Columns: Fiscal quarter is titled "Profit & Loss by Fiscal Quarter" on
+    # a period calendar (PDF and CSV); a months company's stays "Profit &
+    # Loss by Quarter" exactly, and the file names stay -by-quarter
+    from app.services import pdf_service
+
+    pages = []
+    monkeypatch.setattr(
+        pdf_service,
+        "_write_pdf",
+        lambda html: pages.append(html) or b"%PDF-1.7 stand-in",
+    )
+    months = "start_date=2022-01-01&end_date=2022-12-31&columns=quarter"
+    pdf = client.get(f"/api/reports/profit-loss/pdf?{months}")
+    assert pdf.status_code == 200, pdf.text[:300]
+    assert "by-quarter" in pdf.headers["content-disposition"]
+    assert "Profit &amp; Loss by Quarter" in pages[-1]
+    assert "Fiscal Quarter" not in pages[-1]
+    csv = client.get(f"/api/reports/profit-loss/csv?{months}")
+    assert csv.status_code == 200, csv.text[:300]
+    assert "by-quarter" in csv.headers["content-disposition"]
+    assert "Profit & Loss by Quarter" in csv.text
+    assert "Fiscal Quarter" not in csv.text
+
+    _calendar(client, Q445_RULE)
+    pdf = client.get(f"/api/reports/profit-loss/pdf?{FY2022}&columns=quarter")
+    assert pdf.status_code == 200, pdf.text[:300]
+    assert "by-quarter" in pdf.headers["content-disposition"]
+    assert "Profit &amp; Loss by Fiscal Quarter" in pages[-1]
+    csv = client.get(f"/api/reports/profit-loss/csv?{FY2022}&columns=quarter")
+    assert csv.status_code == 200, csv.text[:300]
+    assert "Profit & Loss by Fiscal Quarter" in csv.text
+    # Period columns keep their title
+    csv = client.get(f"/api/reports/profit-loss/csv?{FY2022}&columns=period")
+    assert "Profit & Loss by Period" in csv.text

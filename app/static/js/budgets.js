@@ -339,12 +339,15 @@ const BudgetsPage = {
         // one at a normal window, and scroll under the account column below
         await ReportsPage.openPeriodModal(`Budget vs Actual — ${year}`, 'this_year', async () => {
             const data = await API.get(`/budgets/variance?year=${year}${BudgetsPage.byPeriod() ? '&basis=month' : ''}`);
+            // on a period calendar, the kept monthly budgets' note says what
+            // they are (#1504); a months calendar's has none
+            const note = data.note ? `<p class="budget-variance-note" style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">${escapeHtml(data.note)}</p>` : '';
             if (data.accounts.length === 0) {
-                return BudgetsPage._variancePrintButton() + '<div class="empty-state"><p>No budgets set for this year. Enter budgets first.</p></div>';
+                return BudgetsPage._variancePrintButton() + note + '<div class="empty-state"><p>No budgets set for this year. Enter budgets first.</p></div>';
             }
             const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
             // the same frozen account column and month row as the budget grid
-            let html = BudgetsPage._variancePrintButton() + '<div class="table-container table-container--frozen budget-variance"><div class="budget-variance__sheet">';
+            let html = BudgetsPage._variancePrintButton() + note + '<div class="table-container table-container--frozen budget-variance"><div class="budget-variance__sheet">';
             for (const acct of data.accounts) {
                 html += `<h3 class="budget-variance__acct">${accountLabel(acct, acct.account_path || acct.account_name, ' — ')}</h3>`;
                 html += `<table class="table--frozen budget-variance__table"><thead><tr><th scope="col"></th>`;

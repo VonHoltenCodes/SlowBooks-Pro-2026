@@ -55,7 +55,7 @@ function load(info, answers = {}, cells = []) {
     };
     vm.createContext(context);
     vm.runInContext(SRC + '\nthis.BudgetsPage = BudgetsPage;', context);
-    return { B: context.BudgetsPage, calls, posted };
+    return { B: context.BudgetsPage, calls, posted, ctx: context };
 }
 
 const ACCOUNTS = [
@@ -180,4 +180,34 @@ test('Budget vs Actual prints by quarter when it shows quarters', () => {
     B._columns = 'quarter';
     assert.equal(B.printUrl(true), '/api/budgets/variance/print?year=2026&columns=quarter');
     assert.equal(B.printUrl(), '/api/budgets/print?year=2026');
+});
+
+test('Budget vs Actual for the kept monthly budgets shows its note; a months company\'s shows none', async () => {
+    const NOTE = 'Monthly budgets for January to December 2026, entered before this company\'s fiscal calendar changed to <13 four-week periods>.';
+    const acct = {
+        account_id: 7, account_name: 'Supplies',
+        months: Array.from({ length: 12 }, () => ({ budget: 1, actual: 0, variance: 1 })),
+        total_budget: 12, total_actual: 0, total_variance: 12,
+    };
+    const open = (B, ctx) => {
+        let html = null;
+        ctx.ReportsPage.openPeriodModal = async (_t, _p, render) => { html = await render(); };
+        return B.showVariance().then(() => html);
+    };
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    for (const accounts of [[acct], []]) {
+        const kept = load(P13_INFO, { '/budgets/variance': { year: 2026, basis: 'month', note: NOTE, accounts } });
+        kept.ctx.escapeHtml = esc;
+        kept.B._year = 2026; kept.B._fyChosen = true; kept.B._showMonthly = true;
+        const html = await open(kept.B, kept.ctx);
+        assert.deepEqual(kept.calls, ['/budgets/variance?year=2026&basis=month']);
+        assert.ok(html.includes(`<p class="budget-variance-note" style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">${esc(NOTE)}</p>`));
+        assert.doesNotMatch(html, /<13 four-week/);  // escaped
+    }
+    const months = load(MONTHS_INFO, { '/budgets/variance': { year: 2026, accounts: [acct] } });
+    months.B._year = 2026;
+    const html = await open(months.B, months.ctx);
+    assert.deepEqual(months.calls, ['/budgets/variance?year=2026']);
+    assert.doesNotMatch(html, /budget-variance-note/);
+    assert.ok(html.startsWith(months.B._variancePrintButton() + '<div class="table-container'));
 });

@@ -523,3 +523,40 @@ def test_reclassify_sets_them_on_lines_on_a_job(
     )
     assert r.status_code == 422
     assert "Unknown cost type 'masonry'" in r.json()["detail"]
+
+
+def test_an_archived_code_reads_by_its_code_and_name_on_edit(
+    client, seed_accounts, job, framing, lumber
+):
+    # the Edit dialog's box and its split lines name a code made inactive
+    # since, which the cost code list leaves out, by its code and name: the
+    # form never shows its id
+    plain = _ok(
+        _entry(client, seed_accounts, job_id=job["id"], cost_code_id=framing["id"])
+    )
+    split = _ok(
+        _entry(
+            client,
+            seed_accounts,
+            job_id=job["id"],
+            splits=[
+                {
+                    "category_account_id": seed_accounts["5100"].id,
+                    "amount": "-150.00",
+                    "cost_code_id": lumber["id"],
+                },
+                {"category_account_id": seed_accounts["5200"].id, "amount": "-50.00"},
+            ],
+        )
+    )
+    for code in (framing, lumber):
+        _ok(client.put(f"/api/cost-codes/{code['id']}", json={"is_active": False}))
+    listed = {c["id"] for c in _ok(client.get("/api/cost-codes"))}
+    assert framing["id"] not in listed and lumber["id"] not in listed
+
+    got = _ok(client.get(f"/api/banking/entries/{plain['id']}"))
+    assert got["cost_code_id"] == framing["id"]
+    assert got["cost_code_names"] == {str(framing["id"]): "06-100 Framing labor"}
+    got = _ok(client.get(f"/api/banking/entries/{split['id']}"))
+    assert [s["cost_code_id"] for s in got["splits"]] == [lumber["id"], None]
+    assert got["cost_code_names"] == {str(lumber["id"]): "06-200 Lumber"}

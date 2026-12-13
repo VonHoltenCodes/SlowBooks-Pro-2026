@@ -325,6 +325,17 @@ def post_legacy_balance(
     return _feeds_out(db, [ba])[0]
 
 
+def _cost_code_labels(db: Session, ids) -> dict:
+    """Each cost code's own code and name by id (#1501), an inactive one's
+    too: the form shows it by them, never by its id."""
+    from app.models.cost_codes import CostCode
+
+    wanted = {i for i in ids if i}
+    if not wanted:
+        return {}
+    return {c.id: c.label for c in db.query(CostCode).filter(CostCode.id.in_(wanted))}
+
+
 # Bank Transactions
 def _statement_out(rows: list, db: Session) -> list[dict]:
     from app.services.bank_matching import entry_vendors
@@ -353,6 +364,13 @@ def _statement_out(rows: list, db: Session) -> list[dict]:
     from app.services.bank_rules_engine import rule_picks
 
     by_rule = rule_picks(db, rows)
+    # the names of the cost codes picked or given (#1501), so a code made
+    # inactive since, which the cost code list leaves out, is shown by name
+    codes = _cost_code_labels(
+        db,
+        [r.pick_cost_code_id for r in rows]
+        + [p.get("cost_code_id") for p in by_rule.values()],
+    )
 
     def _payout(r):
         if r.match_status != "unmatched" or not r.amount or r.amount <= 0:
@@ -397,6 +415,8 @@ def _statement_out(rows: list, db: Session) -> list[dict]:
             "rule_memo": by_rule.get(r.id, {}).get("memo"),
             "rule_cost_code_id": by_rule.get(r.id, {}).get("cost_code_id"),
             "rule_cost_type": by_rule.get(r.id, {}).get("cost_type"),
+            "pick_cost_code_name": codes.get(r.pick_cost_code_id),
+            "rule_cost_code_name": codes.get(by_rule.get(r.id, {}).get("cost_code_id")),
         }
         for r in rows
     ]
@@ -1181,6 +1201,9 @@ def _entry_detail(
     plain = others[0] if len(others) == 1 else None
     out["cost_code_id"] = plain.cost_code_id if plain is not None else None
     out["cost_type"] = plain.cost_type if plain is not None else None
+    # each code's own code and name, an inactive code's too, which the cost
+    # code list leaves out: the form shows it by them, never by its id
+    out["cost_code_names"] = _cost_code_labels(db, [ln.cost_code_id for ln in others])
 
     out["splits"] = (
         [

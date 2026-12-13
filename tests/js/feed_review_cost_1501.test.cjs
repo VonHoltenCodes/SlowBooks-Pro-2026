@@ -36,7 +36,7 @@ function loadBanking(els) {
     vm.runInContext(JS('banking.js') + '\nthis.BankingPage = BankingPage;', context);
     const BP = context.BankingPage;
     BP._payeeVendorId = () => null;
-    return { BP, calls };
+    return { BP, calls, context };
 }
 
 function rowEls(id, { job = '', code, type } = {}) {
@@ -109,6 +109,27 @@ test('the row starts from its own pair, else the rule\'s on the rule\'s job', ()
     assert.deepEqual(plain(BP._rowCosts({ ...rule, pick_job_id: 9 })), { code: null, type: null });
     // its own pick wins
     assert.deepEqual(plain(BP._rowCosts({ ...rule, pick_cost_code_id: 15, pick_cost_type: null })), { code: 15, type: null });
+});
+
+test('an archived code on the row, the entry and its split lines reads by its code and name, never its id', () => {
+    const { BP, context } = loadBanking({});
+    BP._costsOn = () => true;
+    BP._typesOn = () => false;
+    // the cost code list holds the active codes only
+    context.CostCodes = { _list: [{ id: 12 }], optionsHtml: () => '<option value="">—</option>' };
+    context.escapeHtml = (x) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const own = BP._reviewCostHtml({ id: 7, pick_cost_code_id: 30, pick_cost_code_name: '09-900 Paint' }, 4, '', '');
+    assert.match(own, /<option value="30" selected>09-900 Paint \(archived\)<\/option>/);
+    const ruled = BP._reviewCostHtml({ id: 8, rule_job_id: 4, rule_cost_code_id: 31, rule_cost_code_name: '02-200 Demo' }, 4, '', '');
+    assert.match(ruled, /<option value="31" selected>02-200 Demo \(archived\)<\/option>/);
+    assert.doesNotMatch(own + ruled, /Cost code 3[01]/);
+    // the entry's and a split line's box: the label the Edit dialog adds
+    assert.equal(BP._archivedCode('09-900 Paint'), '09-900 Paint (archived)');
+    assert.equal(BP._archivedCode(null), 'Cost code (archived)');
+    const src = JS('banking.js');
+    assert.ok(src.includes("_setCostBox(form.cost_code_id, entry.cost_code_id, BankingPage._archivedCode((entry.cost_code_names || {})[entry.cost_code_id]))"));
+    assert.ok(src.includes("_setCostBox(row.querySelector('.split-cost-code'), sp.cost_code_id, BankingPage._archivedCode((entry.cost_code_names || {})[sp.cost_code_id]))"));
+    assert.doesNotMatch(src, /Cost code \$\{/);
 });
 
 // ---- the bank rule dialog ------------------------------------------------
