@@ -380,8 +380,19 @@ def test_months_company_reads_as_before(client, weekly):
     assert r.json()["detail"] == "columns must be month, quarter, week or left out"
 
 
-def test_period_columns_pdf(client, weekly):
+def test_period_columns_pdf(client, weekly, monkeypatch):
+    # the page is made and handed to a stand-in writer, so this runs where
+    # the PDF engine is not installed too
+    from app.services import pdf_service
+
+    pages = []
+    monkeypatch.setattr(
+        pdf_service,
+        "_write_pdf",
+        lambda html: pages.append(html) or b"%PDF-1.7 stand-in",
+    )
     _calendar(client, P13_RULE)
     pdf = client.get(f"/api/reports/profit-loss/pdf?{FY2022}&columns=period")
     assert pdf.status_code == 200, pdf.text[:300]
     assert "by-period" in pdf.headers["content-disposition"]
+    assert len(pages) == 1 and "Profit &amp; Loss by Period" in pages[0]

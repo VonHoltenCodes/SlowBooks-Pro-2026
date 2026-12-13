@@ -3695,11 +3695,16 @@ def financial_statements_pdf(
     sections = [section for section, _ in parts]
 
     pack = {"legend": chosen["legend"], "basis_wording": chosen["basis_wording"]}
+    # on a period calendar a range that is exactly a fiscal period, quarter
+    # or year is named as one ("For the 52 weeks ended ...", #1504)
+    from app.services.fiscal_year import fiscal_calendar
+
+    cal = fiscal_calendar(db)
     if chosen["report"] == "compilation":
         values = {
             "company": settings.get("company_name") or "",
             "statements": sp.statements_phrase(
-                [(s["title"], kind) for s, kind in parts if kind], start, end
+                [(s["title"], kind) for s, kind in parts if kind], start, end, cal
             ),
             "as_of": sp.long_date(end),
             "period": sp.period_words(start, end),
@@ -3715,7 +3720,7 @@ def financial_statements_pdf(
         if pack.get("letter"):
             contents.insert(0, "Accountant's Compilation Report")
         pack["cover"] = {
-            "period": sp.period_words(start, end),
+            "period": sp.cover_period(start, end, cal),
             "contents": contents,
         }
     plain = not (pack.get("letter") or pack.get("cover") or pack["legend"])
