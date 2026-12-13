@@ -2189,7 +2189,8 @@ const BankingPage = {
         if (!jobId) style += ' display:none;';
         let codeOpts = CostCodes.optionsHtml(code == null ? null : Number(code));
         if (code != null && !(CostCodes._list || []).some(c => String(c.id) === String(code))) {
-            codeOpts += `<option value="${escapeHtml(String(code))}" selected>Cost code ${escapeHtml(String(code))} (archived)</option>`;
+            const name = t.pick_cost_code_id != null && String(t.pick_cost_code_id) === String(code) ? t.pick_cost_code_name : t.rule_cost_code_name;
+            codeOpts += `<option value="${escapeHtml(String(code))}" selected>${escapeHtml(BankingPage._archivedCode(name))}</option>`;
         }
         let html = `<select id="rv-cost-code-${t.id}" class="review-cost-code" data-write data-no-search aria-label="Cost code, line ${t.id}" style="${style}" ${save}>${codeOpts}</select>`;
         if (BankingPage._typesOn()) {
@@ -3351,6 +3352,11 @@ const BankingPage = {
         return `<td class="split-cost-col"><select class="split-cost-code" aria-label="Split line ${n} cost code" data-no-search>${CostCodes.optionsHtml(null)}</select></td>`
             + (BankingPage._typesOn() ? `<td class="split-cost-col"><select class="split-cost-type" aria-label="Split line ${n} cost type" data-no-search>${CostTypes.optionsHtml(null)}</select></td>` : '');
     },
+    // An archived (inactive) cost code by its own code and name, as the bank
+    // rule dialog shows one: the server sends its name, so no id is shown.
+    _archivedCode(name) {
+        return `${name || 'Cost code'} (archived)`;
+    },
     // a code or type the lists no longer hold (an archived code) stays a choice
     _setCostBox(sel, value, label) {
         if (!sel) return;
@@ -3502,7 +3508,7 @@ const BankingPage = {
         // the plain entry's cost code and cost type (#1501)
         form.dataset.costCodeId = entry.cost_code_id || '';
         form.dataset.costType = entry.cost_type || '';
-        BankingPage._setCostBox(form.cost_code_id, entry.cost_code_id, `Cost code ${entry.cost_code_id} (archived)`);
+        BankingPage._setCostBox(form.cost_code_id, entry.cost_code_id, BankingPage._archivedCode((entry.cost_code_names || {})[entry.cost_code_id]));
         BankingPage._setCostBox(form.cost_type, entry.cost_type, entry.cost_type);
         // a gift on a named donor's line gets the thank-you letter (#606)
         if (Terms.isNonprofit() && entry.gift_letters && entry.gift_letters.length) {
@@ -3539,7 +3545,7 @@ const BankingPage = {
                 // the line's cost code and cost type (#1501)
                 row.dataset.costCodeId = sp.cost_code_id || '';
                 row.dataset.costType = sp.cost_type || '';
-                BankingPage._setCostBox(row.querySelector('.split-cost-code'), sp.cost_code_id, `Cost code ${sp.cost_code_id} (archived)`);
+                BankingPage._setCostBox(row.querySelector('.split-cost-code'), sp.cost_code_id, BankingPage._archivedCode((entry.cost_code_names || {})[sp.cost_code_id]));
                 BankingPage._setCostBox(row.querySelector('.split-cost-type'), sp.cost_type, sp.cost_type);
             });
             BankingPage.splitNote();

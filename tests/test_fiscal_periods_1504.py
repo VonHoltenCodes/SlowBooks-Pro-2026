@@ -402,3 +402,32 @@ def test_dashboard_and_nonprofit_follow_the_period_year(
     assert data["months"][-1]["month"] == "P13"
     assert len(data["months"]) == 13
     assert nonprofit.default_period(db_session) == (D(2025, 12, 28), TODAY)
+
+
+# ── one wording for each scheme ──────────────────────────────────────────
+
+
+def test_each_scheme_has_one_name_in_python_and_in_the_browser():
+    """fiscal_calendar.SCHEME_NAMES names each scheme for the server's
+    refusal, the budgets note and Budget vs Actual; the browser's
+    FiscalCalendar.SCHEME_NAMES (Settings' choices and its locked
+    sentence) says the same words, and each tells the schemes apart."""
+    import re
+
+    root = Path(__file__).resolve().parent.parent / "app/static/js"
+    js = (root / "fiscal_calendar.js").read_text(encoding="utf-8")
+    block = re.search(r"SCHEME_NAMES: \{(.*?)\n    \},", js, re.S).group(1)
+    browser = {k: v for k, v in re.findall(r"'?(\w+)'?: '([^']*)',", block)}
+    assert browser == fc.SCHEME_NAMES
+    assert fc.SCHEME_NAMES["445"] == (
+        "4-4-5 (12 periods, quarters of 4, 4 and 5 weeks)"
+    )
+    assert len(set(fc.SCHEME_NAMES.values())) == len(fc.SCHEME_NAMES)
+    # Settings names them from there, with no words of its own
+    settings = (root / "settings.js").read_text(encoding="utf-8")
+    assert "FiscalCalendar.SCHEME_NAMES" in settings
+    assert "quarters of" not in settings.split("_fiscalSchemes() {")[1].split("},")[0]
+    for words in fc.SCHEME_NAMES.values():
+        if words != "Months":
+            assert f"'{words}'" not in settings
+    assert "quarters of 13 weeks)" not in settings

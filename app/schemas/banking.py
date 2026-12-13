@@ -198,9 +198,11 @@ class BankEntryDetail(BankEntryResponse):
     job_id: Optional[int] = None
     job_name: Optional[str] = None
     # a plain entry's cost code and cost type (#1501); a split's lines say
-    # their own
+    # their own; `cost_code_names` gives each code's code and name by id, an
+    # inactive code's too, which the cost code list leaves out
     cost_code_id: Optional[int] = None
     cost_type: Optional[str] = None
+    cost_code_names: dict[int, str] = {}
     splits: Optional[list[BankSplitOut]] = None
     # the lines that are gifts from a named donor (#606), each of which can
     # get an acknowledgment letter: [{line_id, customer_name, amount}]
@@ -263,6 +265,10 @@ class BankTransactionResponse(BaseModel):
     # job (#1501); none when the row's job is not the rule's
     rule_cost_code_id: Optional[int] = None
     rule_cost_type: Optional[str] = None
+    # the picked and the rule's cost code by its code and name, an inactive
+    # code's too, which the cost code list leaves out
+    pick_cost_code_name: Optional[str] = None
+    rule_cost_code_name: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

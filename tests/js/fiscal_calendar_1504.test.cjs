@@ -83,3 +83,27 @@ test('on months the reports read exactly as before', () => {
     assert.equal(July.defaultPeriod(), 'this_fiscal_year_to_date');
     assert.equal(iso(July._fiscalYearStart(parse('2026-03-01'))), '2025-07-01');
 });
+
+test('Settings names each scheme by FiscalCalendar.SCHEME_NAMES, choices and locked sentence alike', () => {
+    const context = {
+        console, FiscalCalendar, window: {}, T: (s) => s,
+        Terms: { text: (s) => s, isNonprofit: () => false, isConstruction: () => false },
+        escapeHtml: (s) => String(s ?? ''),
+        document: { getElementById: () => null },
+        setTimeout() {},
+    };
+    vm.createContext(context);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/settings.js'), 'utf8') + '\nthis.page = SettingsPage;', context);
+    const page = context.page;
+    assert.deepEqual(JSON.parse(JSON.stringify(page._fiscalSchemes())), [
+        ['months', 'Months'],
+        ['periods_13', '13 four-week periods'],
+        ['445', '4-4-5 (12 periods, quarters of 4, 4 and 5 weeks)'],
+        ['454', '4-5-4 (12 periods, quarters of 4, 5 and 4 weeks)'],
+        ['544', '5-4-4 (12 periods, quarters of 5, 4 and 4 weeks)'],
+    ]);
+    const html = page._fiscalCalendarFields({ fiscal_calendar: '445' });
+    assert.match(html, /The fiscal calendar is set to 4-4-5 \(12 periods, quarters of 4, 4 and 5 weeks\) and cannot be changed\./);
+    // a months company: the same choices, nothing locked
+    assert.match(page._fiscalCalendarFields({ fiscal_calendar: 'months' }), /<option value="months" selected>Months<\/option>/);
+});

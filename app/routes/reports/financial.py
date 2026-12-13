@@ -2756,9 +2756,16 @@ def _grid_sections(data: dict, title: str, columns: list, t=None) -> list[dict]:
     return sections
 
 
-def _pl_columns_title(data: dict, t) -> str:
-    """ "Profit & Loss by Month", one class's with its name (#478)."""
+def _pl_columns_title(data: dict, t, db: Session) -> str:
+    """ "Profit & Loss by Month", one class's with its name (#478). On a
+    period fiscal calendar the quarters are fiscal quarters, and the title
+    says so: "Profit & Loss by Fiscal Quarter" (#1504)."""
     by = COLUMNS_BY.get(data.get("columns_by"), "Quarter")
+    if data.get("columns_by") == "quarter":
+        from app.services.fiscal_year import fiscal_calendar
+
+        if fiscal_calendar(db).is_weeks:
+            by = "Fiscal Quarter"
     cls = data.get("class_name")
     return f"{t('Profit & Loss')} by {by}" + (f" — {cls}" if cls else "")
 
@@ -3093,7 +3100,7 @@ def profit_loss_pdf(
     if data.get("columns_by"):
         # by month or quarter (#478): the by-class grid's landscape pages
         return _pdf_response(
-            _grid_sections(data, _pl_columns_title(data, t), data["columns"], t),
+            _grid_sections(data, _pl_columns_title(data, t, db), data["columns"], t),
             db,
             _pl_filename(data, t, "pdf", data["columns_by"]),
             landscape=True,
@@ -3528,7 +3535,7 @@ def profit_loss_csv_route(
     t = terms_from_db(db)
     if data.get("columns_by"):
         # by month or quarter (#478): the by-class grid's spreadsheet
-        data["report_name"] = _pl_columns_title(data, t)
+        data["report_name"] = _pl_columns_title(data, t, db)
         data["dimension"] = COLUMNS_BY.get(data["columns_by"], "Quarter")
         return _csv_download(
             profit_loss_by_class_csv(

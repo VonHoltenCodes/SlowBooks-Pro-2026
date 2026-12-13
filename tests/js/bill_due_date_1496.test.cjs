@@ -119,8 +119,31 @@ test('a date typed in the box stays through a new date, terms or vendor', async 
     f.form.date.value = '2026-10-05';
     await f.B.termsHint();
     assert.equal(f.box.value, '2026-11-14');
-    // the hint under Terms says what the terms would give
-    assert.match(f.hint.innerHTML, /Due 2026-12-04/);
+    // the hint under Terms says what the terms would give, never as a
+    // second due date: the bill is due on the box's date
+    assert.equal(f.hint.innerHTML, 'Terms give 2026-12-04');
+    assert.doesNotMatch(f.hint.innerHTML, /Due /);
+});
+
+test('the line under Terms follows the box: set by hand it says what the terms give', async () => {
+    const f = billForm();
+    await f.B.termsHint(true);
+    assert.equal(f.hint.innerHTML, 'Due 2026-10-31');
+    // a date typed: the box's input redraws the line, with no new question
+    f.box.value = '2026-11-14';
+    f.PT.dueTyped(f.box, f.refill);
+    f.B.drawTermsHint();
+    assert.equal(f.hint.innerHTML, 'Terms give 2026-10-31');
+    assert.equal(f.asked.length, 1);
+    // "Use terms date": the box is the terms' again, and so is the line
+    f.PT.dueReset('bill-due-date', f.refill);
+    await settle();
+    assert.equal(f.hint.innerHTML, 'Due 2026-10-31');
+    // an Edit opening with a stored date its terms don't give
+    const e = billForm({ due: '2026-11-06', billId: 7 });
+    await e.B.termsHint(true);
+    assert.equal(e.hint.innerHTML, 'Terms give 2026-10-31');
+    assert.match(read('bills.js'), /addEventListener\('input', \(\) => BillsPage\.drawTermsHint\(\)\)/);
 });
 
 test('"Use terms date" hands the box back to the terms', async () => {

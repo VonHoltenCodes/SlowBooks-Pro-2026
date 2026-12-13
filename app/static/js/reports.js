@@ -1905,7 +1905,8 @@ const ReportsPage = {
         const args = (...xs) => xs.map(x => JSON.stringify(x)).join(',');
         const scope = params.exclude_adjusting ? { exclude_adjusting: 'true' } : {};
         const noun = { month: 'month', quarter: 'quarter', week: 'week', period: 'period' }[by] || 'quarter';
-        const byName = noun.charAt(0).toUpperCase() + noun.slice(1);
+        // on a period calendar the quarters are fiscal quarters (#1504)
+        const byName = by === 'quarter' && ReportsPage._weeksCalendar() ? 'Fiscal Quarter' : noun.charAt(0).toUpperCase() + noun.slice(1);
         const set = (section, c) => `ReportsPage.openSetDrillDown(${args({ section }, null, c.start_date, c.end_date, null, null, 'profit-loss', scope)})`;
         return `${ReportsPage._exportButtons('profit-loss', qs)}
             <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">

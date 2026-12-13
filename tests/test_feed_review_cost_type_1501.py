@@ -438,6 +438,42 @@ def _rule(client, seed_accounts, **extra):
     return client.post("/api/bank-rules", json=body)
 
 
+def test_an_archived_code_on_the_row_reads_by_its_code_and_name(
+    client, db_session, seed_accounts, feed, jobs, codes
+):
+    # the To review row names its picked code, and its rule's, made inactive
+    # since (the cost code list leaves it out) by its code and name, never
+    # its id
+    _ok(
+        _rule(
+            client,
+            seed_accounts,
+            job_id=jobs["Deck"]["id"],
+            cost_code_id=codes["framing"]["id"],
+        )
+    )
+    _import(db_session, feed, ("SAWMILL 1", "-40.00"), ("PICKED", "-16.00"))
+    rows = _review(client, feed)
+    _ok(
+        _patch(
+            client,
+            rows["PICKED"],
+            category_account_id=seed_accounts["5100"].id,
+            job_id=jobs["Deck"]["id"],
+            cost_code_id=codes["lumber"]["id"],
+        )
+    )
+    for code in codes.values():
+        _ok(client.put(f"/api/cost-codes/{code['id']}", json={"is_active": False}))
+    rows = _review(client, feed)
+    assert rows["PICKED"]["pick_cost_code_id"] == codes["lumber"]["id"]
+    assert rows["PICKED"]["pick_cost_code_name"] == "06-200 Lumber"
+    ruled = rows["SAWMILL 1"]
+    assert ruled["rule_cost_code_id"] == codes["framing"]["id"]
+    assert ruled["rule_cost_code_name"] == "06-100 Framing labor"
+    assert ruled["pick_cost_code_name"] is None
+
+
 def test_a_rule_sets_them_with_its_job_and_the_row_shows_and_posts_them(
     client, db_session, seed_accounts, feed, jobs, codes
 ):
