@@ -51,7 +51,7 @@ and job-cost tables are described in their own sections below the table.
 | `qbo_mappings` | Which local record a QuickBooks Online record became, written by the connector retired in 2.23.2; read so those documents still void and edit right |
 | `attachments` | File attachments linked to invoices, bills, etc. |
 | `bank_rules` | Pattern-matching rules for auto-categorizing bank imports; a rule may name a category, vendor, class and job (#675), and a customer for money in and a memo (`customer_id`, `memo`, #1075, migration `a1075c4d8e2f`), the cost code and cost type a line goes on the rule's job with (`cost_code_id` FK cost_codes, `cost_type`, #1501, migration `c1501d7a4e2b`), and the amount a matched line has (`amount_min`, `amount_max` Numeric(15,2), compared without the sign; `amount_direction` `in`/`out`; all nullable = any amount; #1351, migration `b1351d4e7a2c`); a star the bank prints is written `\*` in a pattern, `*` alone is the wildcard (migration `c1064a5e7b2d` escaped the stars of rules made before it, NEW-259) |
-| `budgets` | Budget amounts by account and period |
+| `budgets` | Budget amounts by account and period: a monthly row has `month` (1-12) of calendar `year`; on a period fiscal calendar a row has `period` (1 to the year's period count) of the fiscal year named `year` (FY2026 is 2026) and no month; unique on account, year and month, and on account, year and period (#1504, migration `b1504a7c3e91`; monthly rows from before kept as entered) |
 | `email_templates` | Customizable email templates |
 | `inventory_movements` | Per-item qty/cost ledger (purchases, sales, adjustments) |
 | `saved_reports` | Named (report_type + parameters) tuples |
