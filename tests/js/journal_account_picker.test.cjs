@@ -66,8 +66,9 @@ test('inactive accounts are left out, a sub-account of an inactive parent too', 
 
 // a <select> as fillLine uses it: setting its value chooses the option,
 // and its title is an attribute
-const decode = text => text.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+// &amp; last, so "&amp;lt;" reads "&lt;" and is not unescaped twice
+const decode = text => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 function row(html) {
     const option = ([id, label]) => ({ value: String(id), label, text: decode(label) });
     const select = {
