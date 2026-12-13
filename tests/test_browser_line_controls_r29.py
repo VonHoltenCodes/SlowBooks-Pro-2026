@@ -754,7 +754,16 @@ COVERED = """(sel) => {
                 hi = Math.min(hi, b.right);
             }
             if (hi - lo < 4) out.push(`${what}: out of sight`);
-            for (let x = lo + 1; x < hi; x += 3) {
+            // whole pixels strictly inside what shows, a pixel in from each
+            // edge: on a fractional right edge (871.1) the point at it is the
+            // parent's, not the control's. The first sample, at the left
+            // edge, still finds a neighbour drawn over the control's left
+            // part (#1451), and the last one any over its right part.
+            const first = Math.ceil(lo) + 1, last = Math.floor(hi) - 1;
+            const xs = [];
+            for (let x = first; x < last; x += 3) xs.push(x);
+            xs.push(last);
+            for (const x of xs) {
                 const hit = document.elementFromPoint(x, r.top + r.height / 2);
                 if (hit !== el && !el.contains(hit)) {
                     out.push(`${what}: under ${hit ? (hit.className || hit.tagName) : 'nothing'} at ${Math.round(x)}`);
