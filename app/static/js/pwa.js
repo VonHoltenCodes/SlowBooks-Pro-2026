@@ -78,3 +78,80 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
+
+// The Install button in Settings (Settings > Install app). A browser that can
+// install SlowBooks Pro (Chrome, Edge, Android) fires beforeinstallprompt; it is
+// kept here from the first paint, because it can fire before Settings is open,
+// and Settings asks for it through window.SlowBooksInstall. Safari on an iPhone
+// or iPad has no such event, so Settings shows the Add to Home Screen steps
+// instead. Nothing is offered in the desktop app's window, in an app already
+// installed (display-mode standalone, or the appinstalled event), or on a page
+// that is not a secure context (an app cannot be installed from a plain http
+// address). This code adds no class and no style: the iPhone and iPad
+// home-screen band stays as html.pwa-ios sets it.
+(function () {
+  var nav = window.navigator;
+  var deferred = null;
+  var installed = false;
+  function desktopApp() {
+    return typeof window.pywebview !== 'undefined' || /WebView2/.test(nav.userAgent || '');
+  }
+  function standalone() {
+    try {
+      return !!(nav.standalone ||
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+    } catch (e) { return false; }
+  }
+  // Safari on an iPhone or iPad (an iPad asks for pages as a Mac, so a 'Mac'
+  // with a touch screen is an iPad). Other browsers on iOS are left out.
+  function iosSafari() {
+    var ua = nav.userAgent || '';
+    var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (nav.maxTouchPoints || 0) > 1);
+    return ios && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/.test(ua);
+  }
+  function changed() {
+    try { window.dispatchEvent(new CustomEvent('slowbooks-install-change')); } catch (e) { /* nothing listens */ }
+  }
+  window.SlowBooksInstall = {
+    // { kind: 'prompt' } the browser can show its install question;
+    // { kind: 'ios' } show the Add to Home Screen steps; { kind: 'none' } show nothing
+    state: function () {
+      if (desktopApp() || installed || standalone() || !window.isSecureContext) return { kind: 'none' };
+      if (deferred) return { kind: 'prompt' };
+      if (iosSafari()) return { kind: 'ios' };
+      return { kind: 'none' };
+    },
+    // the browser's own install question; resolves 'accepted', 'dismissed' or 'unavailable'
+    prompt: function () {
+      var ev = deferred;
+      if (!ev || desktopApp()) return Promise.resolve('unavailable');
+      deferred = null; // the browser allows one prompt for each event
+      changed();
+      var asked;
+      try {
+        asked = ev.prompt();
+      } catch (err) {
+        return Promise.resolve('unavailable'); // a prompt() that throws at once
+      }
+      return Promise.resolve(asked)
+        .then(function () { return ev.userChoice; })
+        .then(function (c) { return (c && c.outcome) || 'dismissed'; })
+        .catch(function () { return 'dismissed'; });
+    }
+  };
+  if (desktopApp()) return;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); // no mini-infobar: Settings offers the button
+    deferred = e;
+    changed();
+  });
+  window.addEventListener('appinstalled', function () {
+    installed = true;
+    deferred = null;
+    changed();
+  });
+  try {
+    var mq = window.matchMedia('(display-mode: standalone)');
+    if (mq.addEventListener) mq.addEventListener('change', changed);
+  } catch (e) { /* an older browser */ }
+})();
