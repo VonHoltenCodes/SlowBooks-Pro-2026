@@ -148,8 +148,8 @@ def test_the_line_cell_is_for_every_company_and_the_function_cell_for_nonprofits
     assert "Nonprofit.classCellHtml(cls, fundSelected) + (Nonprofit.enabled()" in both
     # the Function picker: no name of its own (nameFields names it by its
     # column and line), sized to share its cell with Split, not to push it
-    # out over the next column
-    assert '<select class="${cls}" style="flex:1 1 5em;min-width:5em;">' in both
+    # out over the next column; its width is the stylesheet's (#1451)
+    assert '<span class="np-function"><select class="${cls}">' in both
     assert '">${Nonprofit.optionsHtml(selected' in both
     assert "aria-label" not in both
     head = np[np.index("    headHtml() {") :]

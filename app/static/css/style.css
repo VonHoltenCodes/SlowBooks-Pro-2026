@@ -3216,6 +3216,16 @@ td > select[class$="-fund"] { min-width: 124px; }
 /* 80px, the Amount column's own width (.col-amount), since #1411 (84px
    before): "99,999.99" still shows whole at every text size */
 .bill-lines-table .line-amt { min-width: 80px; text-align: right; }
+/* A nonprofit's Function cell (Nonprofit.cellHtml, on the bill and the
+   journal entry): the Function picker and Split side by side, the picker
+   taking the room Split leaves. The picker's width is set here, in px, so
+   the column the table gives the cell and the room the picker takes in it
+   are the same sum in every engine: with a share of the cell left to the
+   browser's measure of the picker's words, Chromium on a Mac drew the
+   picker a few px wider than its column and over Split (#1451). */
+.np-function { display: flex; align-items: center; gap: 4px; }
+.line-items-table .np-function > select { flex: 1 0 auto; width: 60px; min-width: 60px; }
+.np-function > .np-split { flex: none; white-space: nowrap; }
 
 /* A picker with an Add button beside it, and the new-account panel the
    button opens (#485, the register's #386 panel shared): in a line's cell
@@ -4295,6 +4305,14 @@ tbody tr.row--dim > td.amount { color: var(--text-muted); }
 .bill-vendor-summary__table td { padding: 2px 4px 2px 0; }
 .bill-vendor-summary__none { margin: 0; color: var(--text-muted); }
 .bill-vendor-summary__notes { white-space: pre-wrap; margin: 0; }
+/* The summary gives way, below the form, wherever the line table would
+   not fit beside it (#1452: at a 1280px window the bill's line table
+   needs about 1,110px and had 970 beside the summary, so Amount and the
+   line buttons sat past the edge). Measured, not a window width: the
+   table's least width differs by company (cost codes, Fund and Function,
+   Use tax) and by font (BillsPage.fitSummary). */
+.bill-with-summary.bill-with-summary--stacked { flex-direction: column; align-items: stretch; }
+.bill-with-summary--stacked .bill-vendor-summary { flex-basis: auto; width: 100%; border-left: 0; border-top: 1px solid var(--border, #ccc); padding: 8px 0 0; }
 @media (max-width: 900px) {
     /* stacked, the form takes the dialog's width (stretch), not its lines'
        table's: at flex-start it grew to the table and the whole dialog

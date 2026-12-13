@@ -410,6 +410,7 @@ const BillsPage = {
         BillsPage._summaryFor = id;
         box.hidden = true;
         box.innerHTML = '';
+        BillsPage.fitSummary();
         if (!id) return;
         let s;
         try { s = await API.get(`/vendors/${id}/summary`); } catch (e) { return; }
@@ -427,8 +428,27 @@ const BillsPage = {
             ${s.notes ? `<h4>Notes</h4><p class="bill-vendor-summary__notes">${escapeHtml(s.notes)}</p>` : ''}
             <p><a href="#/vendors/${s.vendor_id}">Open ${escapeHtml(s.name)}'s page</a></p>`;
         box.hidden = false;
+        BillsPage.fitSummary();
     },
     _summaryFor: null,
+
+    // The summary beside the form, or below it where the line table would
+    // not fit beside it (#1452). Measured with the summary beside the form:
+    // a line table that scrolls sideways there puts the summary below, and
+    // the lines take the dialog's width. Run when the summary is shown or
+    // hidden and when the window is resized (app.js).
+    fitSummary() {
+        const wrap = document.querySelector('#modal-body .bill-with-summary');
+        if (!wrap) return;
+        const box = wrap.querySelector('.bill-vendor-summary');
+        wrap.classList.remove('bill-with-summary--stacked');
+        if (!box || box.hidden) return;
+        const lines = wrap.querySelector('.bill-lines-table');
+        const scroller = lines && lines.closest('.table-container');
+        if (scroller && scroller.scrollWidth > scroller.clientWidth + 1) {
+            wrap.classList.add('bill-with-summary--stacked');
+        }
+    },
 
     // Enter Bill, or with an id the same form filled from the bill, to
     // edit it (#225): a posted bill can be changed the way an invoice can,
@@ -557,9 +577,15 @@ const BillsPage = {
         const rate = line && !amountOnly ? Number(l.rate) : '';
         const amount = line ? Number(l.amount).toFixed(2) : '';
         const acctOpts = PurchaseAccounts.options(BillsPage._accounts, stock ? null : (l.account_id || BillsPage._defaultExpenseAccountId));
+        // The Account picker takes its cell's width (the type-ahead box keeps
+        // a select's own width: style.css's 200px least width and the room
+        // the table gives it), not the width of its longest account name as
+        // the browser measures it, which made the column 313px wide, wider on
+        // a Mac's fonts, and the lines too wide for the dialog beside the
+        // vendor summary (#1452).
         return `<tr data-billline="${idx}" data-line-id="${l.id || ''}" data-po-line="${l.purchase_order_line_id || ''}">
                 <td><select class="line-item" onchange="BillsPage.itemSelected(this)">${ItemQuickAdd.options(BillsPage._items, l.item_id)}</select></td>
-                <td>${AccountQuickAdd.picker(`<select class="line-account"${stock ? ' disabled title="Stock items are recorded in Inventory"' : ''}><option value="">Choose...</option>${acctOpts}</select>`, 'bill', { disabled: stock })}</td>
+                <td>${AccountQuickAdd.picker(`<select class="line-account" style="width:100%;"${stock ? ' disabled title="Stock items are recorded in Inventory"' : ''}><option value="">Choose...</option>${acctOpts}</select>`, 'bill', { disabled: stock })}</td>
                 <td><input class="line-desc" value="${escapeHtml(l.description || '')}"></td>
                 ${CostCodes.cellHtml('line-cost-code', l.cost_code_id)}${CostTypes.cellHtml('line-cost-type', l.cost_type)}${BillsPage.useTaxCellHtml(l)}${Nonprofit.cellHtml('line-function', l.function, l.class_id)}
                 <td style="text-align:center;"><input type="checkbox" class="line-billable" title="Billable"${l.is_billable ? ' checked' : ''}></td>
