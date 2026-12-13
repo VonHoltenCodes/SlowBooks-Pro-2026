@@ -95,6 +95,7 @@ def test_the_show_in_folder_bridge_accepts_the_documents_folders(home, monkeypat
 
 def test_the_statements_pack_does_not_promise_a_new_tab():
     js = REPORTS_JS.read_text(encoding="utf-8")
-    pack = js[js.index("ReportsPage.financialStatementsPdf = ") :][:1200]
+    start = js.index("ReportsPage.financialStatementsPdf = ")
+    pack = js[start : js.index("ReportsPage.PACK_LEGENDS = ", start)]
     assert "new tab" not in pack
     assert "The statements pack has opened as a PDF" in pack
