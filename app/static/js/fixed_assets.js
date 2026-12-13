@@ -134,7 +134,7 @@ const FixedAssetsPage = {
             <div class="form-group acq acq-opening_balance hidden"><label>The day your books began</label>
                 <input name="acq_as_of" type="date"></div>
             <div class="form-group acq acq-opening_balance hidden"><label>Depreciation already taken by then</label>
-                <input name="acq_taken" type="number" step="0.01" min="0" value="0"></div>
+                <input name="acq_taken" data-field="accumulated_depreciation" class="money" type="number" step="any" value="0"></div>
             <div class="form-group full-width acq acq-opening_balance hidden" style="font-size:10px; color:var(--gray-500);">
                 Posts the cost to the asset account against Opening Balance Equity (3900), less what was already depreciated.</div>
             <div class="form-group full-width acq acq-in_books hidden" style="font-size:10px; color:var(--gray-500);">
@@ -212,7 +212,7 @@ const FixedAssetsPage = {
             toastPosted(acquisition.method === 'in_books' ? 'Asset registered' : 'Asset registered and its purchase posted');
             closeModal();
             App.navigate('#/fixed-assets');
-        } catch (err) { AmountProblem.show(form, err, { purchase_price: ['Enter the purchase price'], salvage_value: ['Salvage value'] }); toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { purchase_price: ['Enter the purchase price'], salvage_value: ['Salvage value'], accumulated_depreciation: ['Depreciation already taken'] }); toast(err.message, 'error'); }
     },
 
     async showPostPurchaseForm(assetId) {

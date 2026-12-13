@@ -173,6 +173,11 @@ const FORMS = {
       ${group('Amount ($ or %) *', tag('deductions.js', '<input name="amount"'))}
       ${group('Priority', '<input name="priority" type="number" value="1">')}
     </div><input type="checkbox" name="supports_secondary_family"><input type="checkbox" name="in_arrears_12_weeks">${actions}</form>`,
+  // Record Payment with one open invoice in its Apply table (#1442's rows)
+  payment_rows: () => FORMS.payment().replace('<div id="payment-invoices"></div>',
+    `<div id="payment-invoices"><table><thead><tr><th>Discount</th><th>Apply</th></tr></thead><tbody><tr>
+      <td>${tag('payments.js', 'class="alloc-discount money"')}</td>
+      <td>${tag('payments.js', 'class="alloc-amount money"')}</td></tr></tbody></table></div>`),
   expense: () => `<form id="expense-form" data-amount-form><div class="form-grid">
       ${group('Date *', '<input name="date" type="date" value="2026-09-02">')}
       ${group('Paid From *', '<select name="paid_from_account_id"><option value="11" selected>11</option></select>')}
@@ -195,8 +200,16 @@ async function run(c) {
   }
   doc.appendChild(el);
   const form = asForm(el);
+  // the row boxes' names, as the page fills them in for invoice 1001
+  for (const b of form.querySelectorAll('.alloc-discount')) b.setAttribute('aria-label', 'Discount on 1001');
+  for (const b of form.querySelectorAll('.alloc-amount')) {
+    b.setAttribute('aria-label', 'Apply to 1001');
+    b.setAttribute('data-invoice', '1001');
+    b.setAttribute('data-max', '300.00');
+  }
+  const ROW = { line: '.line-amt', alloc: '.alloc-amount', discount: '.alloc-discount' };
   for (const [k, v] of Object.entries(c.values || {})) {
-    const box = k === 'line' ? form.querySelector('.line-amt') : form.querySelector(`[name="${k}"]`);
+    const box = ROW[k] ? form.querySelector(ROW[k]) : form.querySelector(`[name="${k}"]`);
     box.value = v;
   }
   El.focused = null;
@@ -248,7 +261,7 @@ async function run(c) {
   const last = "document.addEventListener('submit', (e) => { AmountProblem.clear(e.target); }, true);";
   const to = utils.indexOf(last, from) + last.length;
   vm.runInContext(utils.slice(from, to) + '\nthis.AmountProblem = AmountProblem;', ctx);
-  const PAGES = { payment: ['payments.js', 'PaymentsPage'], writeoff: ['invoices.js', 'InvoicesPage'],
+  const PAGES = { payment: ['payments.js', 'PaymentsPage'], payment_rows: ['payments.js', 'PaymentsPage'], writeoff: ['invoices.js', 'InvoicesPage'],
     garnishment: ['deductions.js', 'DeductionsPage'], expense: ['expenses.js', 'ExpensesPage'] };
   const [file, page] = PAGES[c.form];
   vm.runInContext(JS(file) + `\nthis.${page} = ${page};`, ctx);
@@ -261,7 +274,7 @@ async function run(c) {
     let prevented = false;
     ctx.AmountProblem.invalid({ target: box, preventDefault() { prevented = true; } });
     out.prevented = prevented;
-  } else if (c.form === 'payment') await P.save(ev);
+  } else if (c.form === 'payment' || c.form === 'payment_rows') await P.save(ev);
   else if (c.form === 'writeoff') await P.saveWriteOff(ev, 21);
   else if (c.form === 'garnishment') await P.saveGarnishment(ev);
   else if (c.form === 'expense') await P.save(ev);

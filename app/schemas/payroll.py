@@ -259,21 +259,23 @@ class YTDResponse(BaseModel):
 # ---------------------------------------------------------------------------
 class OpeningStateInput(StrictModel):
     """One state's figures for one quarter. SUTA is a state's own: its
-    wage base fills from its own wages."""
+    wage base fills from its own wages. Every figure here and in a
+    quarter or a benefit is in whole cents: 10.005 was stored as 10.01
+    without a word (#1442)."""
 
     state: str
-    wages: Decimal = Decimal("0")
-    withholding: Decimal = Decimal("0")
-    suta_wages: Decimal = Decimal("0")
-    suta_tax: Decimal = Decimal("0")
-    other_employee: Decimal = Decimal("0")
-    other_employer: Decimal = Decimal("0")
+    wages: WholeCents("State wages") = Decimal("0")
+    withholding: WholeCents("State withholding") = Decimal("0")
+    suta_wages: WholeCents("SUTA wages") = Decimal("0")
+    suta_tax: WholeCents("SUTA tax") = Decimal("0")
+    other_employee: WholeCents("Other (employee)") = Decimal("0")
+    other_employer: WholeCents("Other (employer)") = Decimal("0")
 
 
 class OpeningBenefitInput(StrictModel):
     benefit_code_id: int
-    employee_amount: Decimal = Decimal("0")
-    employer_amount: Decimal = Decimal("0")
+    employee_amount: WholeCents("A benefit's employee amount") = Decimal("0")
+    employer_amount: WholeCents("A benefit's employer amount") = Decimal("0")
 
 
 class OpeningQuarterInput(StrictModel):
@@ -281,20 +283,20 @@ class OpeningQuarterInput(StrictModel):
     payroll reports show it: the 941 for the quarter carries these."""
 
     quarter: int
-    gross: Decimal = Decimal("0")
-    federal_tax: Decimal = Decimal("0")
-    ss_wages: Decimal = Decimal("0")
-    ss_tax: Decimal = Decimal("0")
-    employer_ss_tax: Decimal = Decimal("0")
-    medicare_wages: Decimal = Decimal("0")
-    medicare_tax: Decimal = Decimal("0")
-    employer_medicare_tax: Decimal = Decimal("0")
-    futa_wages: Decimal = Decimal("0")
-    futa_tax: Decimal = Decimal("0")
-    pretax_deductions: Decimal = Decimal("0")
-    posttax_deductions: Decimal = Decimal("0")
-    garnishments: Decimal = Decimal("0")
-    net: Decimal = Decimal("0")
+    gross: WholeCents("Gross") = Decimal("0")
+    federal_tax: WholeCents("Federal withholding") = Decimal("0")
+    ss_wages: WholeCents("SS wages") = Decimal("0")
+    ss_tax: WholeCents("SS tax") = Decimal("0")
+    employer_ss_tax: WholeCents("Employer SS tax") = Decimal("0")
+    medicare_wages: WholeCents("Medicare wages") = Decimal("0")
+    medicare_tax: WholeCents("Medicare tax") = Decimal("0")
+    employer_medicare_tax: WholeCents("Employer Medicare tax") = Decimal("0")
+    futa_wages: WholeCents("FUTA wages") = Decimal("0")
+    futa_tax: WholeCents("FUTA tax") = Decimal("0")
+    pretax_deductions: WholeCents("Pre-tax deductions") = Decimal("0")
+    posttax_deductions: WholeCents("Post-tax deductions") = Decimal("0")
+    garnishments: WholeCents("Garnishments") = Decimal("0")
+    net: WholeCents("Net") = Decimal("0")
     states: list[OpeningStateInput] = []
 
 

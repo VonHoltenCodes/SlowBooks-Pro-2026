@@ -478,7 +478,7 @@ const BillsPage = {
 
         openModal(bill ? `Edit Bill ${bill.bill_number}` : 'Enter Bill', `
             <div class="bill-with-summary"><div class="bill-with-summary__form">
-            <form id="bill-form" aria-labelledby="modal-title" data-skip-to="#bill-lines" data-skip-text="Skip to the line items" onsubmit="BillsPage.save(event, ${bill ? bill.id : 'null'})">
+            <form id="bill-form" aria-labelledby="modal-title" data-skip-to="#bill-lines" data-skip-text="Skip to the line items" onsubmit="BillsPage.save(event, ${bill ? bill.id : 'null'})" data-amount-form>
                 ${bill ? '' : ScanHelper.scanRowHtml()}
                 <div class="form-grid">
                     <div class="form-group"><label>Vendor *</label>
@@ -565,7 +565,7 @@ const BillsPage = {
                 <td style="text-align:center;"><input type="checkbox" class="line-billable" title="Billable"${l.is_billable ? ' checked' : ''}></td>
                 <td><input class="line-qty" type="number" step="0.0001" value="${qty}" oninput="BillsPage.qtyChanged(this)"></td>
                 <td><input class="line-rate money" type="number" step="0.0001" value="${rate}" oninput="BillsPage.recalc()"></td>
-                <td class="col-amount line-amount"><input class="line-amt money" type="number" step="0.01" value="${amount}" title="The line's amount; type a quantity and rate instead to price it" oninput="BillsPage.recalc()" onchange="BillsPage.amtChanged(this)"></td>
+                <td class="col-amount line-amount"><input class="line-amt money" type="number" step="any" value="${amount}" title="The line's amount; type a quantity and rate instead to price it" oninput="BillsPage.recalc()" onchange="BillsPage.amtChanged(this)"></td>
             </tr>`;
     },
 
@@ -887,6 +887,10 @@ const BillsPage = {
         const form = e.target;
         // Save & New (#1316): a new bill only
         const andNew = !id && typeof SaveAndNew !== 'undefined' && SaveAndNew.asked(e);
+        // a line's amount finer than a cent, at its box (#1442): the total
+        // is added up in cents. A minus is the server's to refuse, in its
+        // own words (a vendor credit is the way to take money off)
+        if (AmountProblem.rows(form, $$('#bill-lines .line-amt'), { negative: true })) return;
         const { lines, missing } = BillsPage.collectLines();
         // A bill for $0.00 is asked about like every document's, and then
         // refused (item picks used to leave the rate at 0 and save one
@@ -941,7 +945,7 @@ const BillsPage = {
                 BillsPage._startDate = body.date || null;
                 await BillsPage.showForm();
             } else App.navigate('#/bills');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async void(id) {
@@ -1063,8 +1067,8 @@ const BillsPage = {
                 <td>${formatDate(b.due_date)}</td>
                 <td class="amount">${formatCurrency(b.balance_due)}</td>
                 <td>${b.discount_date ? formatDate(b.discount_date) : ''}</td>
-                <td><input type="number" step="0.01" min="0" class="pay-discount money" data-bill="${b.id}" value="" aria-label="Discount on bill ${escapeHtml(b.bill_number)}" oninput="BillsPage.payDiscountChanged()" style="width:70px;"></td>
-                <td><input type="number" step="0.01" class="pay-amount money" data-bill="${b.id}" data-vendor="${b.vendor_id}" data-vendor-name="${escapeHtml(b.vendor_name || '')}" data-coi-expires="${con && b.vendor_compliance && b.vendor_compliance.is_sub && b.vendor_compliance.coi_expires ? b.vendor_compliance.coi_expires : ''}" value="0" style="width:80px;"></td>
+                <td><input type="number" step="any" class="pay-discount money" data-bill="${b.id}" value="" aria-label="Discount on bill ${escapeHtml(b.bill_number)}" oninput="BillsPage.payDiscountChanged()" style="width:70px;"></td>
+                <td><input type="number" step="any" class="pay-amount money" data-bill="${b.id}" data-vendor="${b.vendor_id}" data-vendor-name="${escapeHtml(b.vendor_name || '')}" data-coi-expires="${con && b.vendor_compliance && b.vendor_compliance.is_sub && b.vendor_compliance.coi_expires ? b.vendor_compliance.coi_expires : ''}" value="0" style="width:80px;"></td>
                 ${con ? `<td>${BillsPage.lienWaiverSelectHtml(b)}</td>` : ''}
             </tr>`).join('');
 
@@ -1074,7 +1078,7 @@ const BillsPage = {
             : '';
 
         openModal('Pay Bills', `
-            <form onsubmit="BillsPage.savePay(event)">
+            <form onsubmit="BillsPage.savePay(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Pay From Account</label>
                         <select name="pay_from_account_id"><option value="">Select...</option>${acctOpts}</select></div>
@@ -1154,6 +1158,9 @@ const BillsPage = {
     async savePay(e) {
         e.preventDefault();
         const form = e.target;
+        // a Discount or Payment figure finer than a cent, or a minus, at its
+        // box (#1442): each vendor's total is added up from them
+        if (AmountProblem.rows(form, $$('.pay-discount, .pay-amount'))) return;
         // One payment per vendor, as one check per vendor: a payment to one
         // vendor cannot pay another vendor's bill (the server refuses it).
         const byVendor = new Map();
@@ -1265,6 +1272,7 @@ const BillsPage = {
                 closeModal();
                 App.navigate('#/bills');
             } else {
+                AmountProblem.show(form, err);
                 toast(err.message, 'error');
             }
         } finally {

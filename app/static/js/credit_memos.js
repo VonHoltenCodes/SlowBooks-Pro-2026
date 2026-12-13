@@ -368,11 +368,11 @@ const CreditMemosPage = {
             <tr>
                 <td>${escapeHtml(inv.invoice_number)}</td>
                 <td class="amount">${formatCurrency(inv.balance_due)}</td>
-                <td><input type="number" step="0.01" class="apply-amt money" data-inv="${inv.id}" data-label="${escapeHtml(inv.invoice_number)}" data-noun="${escapeHtml(invoiceDocName(inv))}" data-balance="${inv.balance_due}" value="0" style="width:80px;"></td>
+                <td><input type="number" step="any" class="apply-amt money" data-inv="${inv.id}" data-label="${escapeHtml(inv.invoice_number)}" data-noun="${escapeHtml(invoiceDocName(inv))}" data-balance="${inv.balance_due}" value="0" style="width:80px;"></td>
             </tr>`).join('');
         if (!rows) rows = '<tr><td colspan="3">No open invoices for this customer</td></tr>';
 
-        openModal(`Apply Credit ${cm.memo_number}`, `
+        openModal(`Apply Credit ${cm.memo_number}`, `<div data-amount-form>
             <p style="margin-bottom:8px;">Credit remaining: <strong id="cm-apply-remaining" data-remaining="${cm.balance_remaining}">${formatCurrency(cm.balance_remaining)}</strong></p>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">${T('Invoice')}</th><th scope="col" class="amount">Balance</th><th scope="col" class="amount">Apply</th></tr></thead>
@@ -381,7 +381,7 @@ const CreditMemosPage = {
             <div class="form-actions">
                 <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                 <button class="btn btn-primary" onclick="CreditMemosPage.doApply(${cmId})">Apply Credit</button>
-            </div>`);
+            </div></div>`);
     },
 
     // Every row is checked before anything is sent, so a bad row does not
@@ -428,12 +428,12 @@ const CreditApply = {
             // pledge is a Pledge, its program-fee invoice an Invoice)
             const rowNoun = input.dataset.noun || noun;
             if (Math.abs(Math.round(amt * 100) - amt * 100) > 1e-6) {
-                toast(`${rowNoun} ${label}: an amount is in whole cents; ${raw} isn't. Nothing was applied.`, 'error');
+                CreditApply.refuse(input, `${rowNoun} ${label}: an amount is in whole cents; ${raw} isn't. Nothing was applied.`);
                 return null;
             }
             const balance = parseFloat(input.dataset.balance);
             if (!isNaN(balance) && amt > balance + 1e-9) {
-                toast(`${rowNoun} ${label}: ${formatCurrency(amt)} is more than its ${formatCurrency(balance)} balance. Nothing was applied.`, 'error');
+                CreditApply.refuse(input, `${rowNoun} ${label}: ${formatCurrency(amt)} is more than its ${formatCurrency(balance)} balance. Nothing was applied.`);
                 return null;
             }
             rows.push({ id: parseInt(input.dataset.inv || input.dataset.bill), amount: Math.round(amt * 100) / 100, label, noun: rowNoun });
@@ -446,6 +446,14 @@ const CreditApply = {
             return null;
         }
         return rows;
+    },
+    // A row refused before anything is sent: the sentence as a toast, and
+    // on the dialog's own line tied to the row's box, which takes the
+    // keyboard (#1442, the shared AmountProblem).
+    refuse(input, message) {
+        toast(message, 'error');
+        const host = input && input.closest ? input.closest('[data-amount-form]') : null;
+        if (host) AmountProblem.say(host, input, message);
     },
     // The server refused a row: its sentence, and what was applied before it.
     failed(row, err, applied, noun) {

@@ -50,7 +50,7 @@ const BillQuickEntry = {
                     ${hint(`Enter the bill and press <strong>Save &amp; Next</strong> (or ${saveKey}) to save it and start the next one. Each line is an account and an amount.`, 'Bill Quick Entry')}
                 </div>
             </div>
-            <form id="bqe-form" aria-label="Bill Quick Entry" onsubmit="BillQuickEntry.save(event)">
+            <form id="bqe-form" aria-label="Bill Quick Entry" onsubmit="BillQuickEntry.save(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Vendor *</label>
                         ${VendorQuickAdd.html(vendors, { id: 'bqe-vendor', onchange: 'BillQuickEntry.vendorSelected(this.value)' })}</div>
@@ -114,7 +114,7 @@ const BillQuickEntry = {
                 <td>${AccountQuickAdd.picker(`<select class="line-account"><option value="">Choose...</option>${acctOpts}</select>`, 'bill-entry')}</td>
                 <td><input class="line-desc"></td>
                 ${BillQuickEntry.lineClasses() ? Nonprofit.classCellNoHeaderHtml('line-class', BillQuickEntry._classId) : ''}
-                <td class="col-amount"><input class="line-amt money" type="number" step="0.01" min="0" oninput="BillQuickEntry.recalc()"></td>
+                <td class="col-amount"><input class="line-amt money" type="number" step="any" oninput="BillQuickEntry.recalc()"></td>
             </tr>`;
     },
 
@@ -199,6 +199,9 @@ const BillQuickEntry = {
         e.preventDefault();
         const form = e.target;
         if (form.dataset.saving) return;
+        // a line's amount finer than a cent, or a minus, at its box (#1442):
+        // the lines are added up in cents
+        if (AmountProblem.rows(form, $$('#bqe-lines .line-amt'))) return;
         const { lines, missing } = BillQuickEntry._lines();
         // $0.00 is asked about first, as the bill form asks (ZeroTotal); a
         // bill is never saved for nothing, so Yes is answered in a sentence
@@ -232,6 +235,7 @@ const BillQuickEntry = {
             toastPosted(`Bill ${bill.bill_number} saved`);
             BillQuickEntry._next(form);
         } catch (err) {
+            AmountProblem.show(form, err);
             toast(err.message, 'error');
         } finally {
             delete form.dataset.saving;
