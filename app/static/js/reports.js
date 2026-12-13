@@ -4007,8 +4007,8 @@ ReportsPage.financialStatementsPdf = async function (prefill) {
                 <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('pdf')">Save PDF</button>
             </div>
             <div style="font-size:12px;">The statements pack has opened as a PDF —
-            ${T('P&L')} and Trial Balance for ${escapeHtml(range.start)} — ${escapeHtml(range.end)},
-            ${T('Balance Sheet')} as of ${escapeHtml(range.end)}. Paper size follows
+            its pages, as chosen below, for ${escapeHtml(range.start)} — ${escapeHtml(range.end)},
+            the ${T('Balance Sheet')} as of ${escapeHtml(range.end)}. Paper size follows
             Settings → PDF Paper Size.</div>
             ${ReportsPage.packOptionsHtml()}`;
     }, "Dates", false, { view: 'financial-statements', prefill, fileOnly: true });
