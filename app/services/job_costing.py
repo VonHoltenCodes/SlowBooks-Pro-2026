@@ -243,6 +243,42 @@ def refuse_unknown_line_costs(db: Session, lines) -> None:
         line_cost_type(db, code_id, getattr(ln, "cost_type", None))
 
 
+NO_JOB_FOR_COSTS = (
+    "A cost code or cost type says where a job's cost belongs, so it needs "
+    "a job. Choose the job, or leave the cost code and cost type blank."
+)
+
+
+def job_line_costs(
+    db: Session,
+    cost_code_id: Optional[int],
+    cost_type: Optional[str],
+    job_id: Optional[int],
+    label: str = "",
+) -> dict:
+    """The cost code and cost type a bank entry's line carries (#1501), as
+    the journal line takes them: {"cost_code_id", "cost_type"}. Checked the
+    way a bill line's are (refuse_unknown_line_costs, line_cost_type): a
+    code that is not on the chart or a type the company does not have is
+    refused, and a blank type is the code's own. They only mean something on
+    a job, so either one on a line with no job is refused with a 422 that
+    says so (`label` names the line: "Split line 2: "). Neither given: both
+    None, and the job cost reports read the line by its account (#1501)."""
+    if cost_code_id is None and cost_type is None:
+        return {"cost_code_id": None, "cost_type": None}
+    if job_id is None:
+        raise HTTPException(status_code=422, detail=label + NO_JOB_FOR_COSTS)
+    from types import SimpleNamespace
+
+    refuse_unknown_line_costs(
+        db, [SimpleNamespace(cost_code_id=cost_code_id, cost_type=cost_type)]
+    )
+    return {
+        "cost_code_id": cost_code_id,
+        "cost_type": line_cost_type(db, cost_code_id, cost_type),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Cost-code tree
 # ---------------------------------------------------------------------------
