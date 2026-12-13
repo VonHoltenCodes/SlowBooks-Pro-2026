@@ -11,13 +11,16 @@ import base64
 import hashlib
 import logging
 import re
+import threading
 
 from fastapi import HTTPException
 from fastapi.responses import Response
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.attachments import Attachment
 from app.models.stored_files import (
+    KIND_APP_ICON,
     KIND_ATTACHMENT,
     KIND_EMPLOYEE_DOCUMENT,
     KIND_LOGO,
@@ -335,3 +338,112 @@ def logo_data_uri(company_settings: dict) -> str:
     return (
         f"data:{row.content_type};base64,{base64.b64encode(row.data).decode('ascii')}"
     )
+
+
+# --- Uploaded app icons -----------------------------------------------------
+
+# The icons an administrator has uploaded to be the installed app's icon:
+# the image types one may be (with the extension its name takes), how many
+# are kept at once, and the most bytes one may be.
+APP_ICON_TYPES = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+    "image/gif": "gif",
+}
+APP_ICON_LIMIT = 10
+# One upload at a time counts and adds, so two at once cannot both pass
+# the count.
+APP_ICON_LOCK = threading.Lock()
+APP_ICON_MAX_BYTES = 5 * 1024 * 1024
+APP_ICON_URL_PREFIX = "/api/uploads/app-icons/"
+
+# The advisory-lock key every uploading worker shares (PostgreSQL only).
+APP_ICON_ADVISORY_KEY = 0x53425F49
+
+
+def lock_app_icon_slots(db: Session) -> None:
+    """Take a lock every uploading worker shares, so the count and the add
+    of one upload finish before another's count begins; it is held until the
+    caller commits or rolls back. SQLite: the database's write lock (BEGIN
+    IMMEDIATE, as the other read-check-write routes take it). PostgreSQL: a
+    transaction-scoped advisory lock. Any other database: nothing more than
+    the in-process lock."""
+    from app.database import begin_write
+
+    name = db.get_bind().dialect.name
+    if name == "sqlite":
+        begin_write(db)
+    elif name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:k)"), {"k": APP_ICON_ADVISORY_KEY}
+        )
+
+
+def app_icon_url(row: StoredFile) -> str:
+    """The icon's address, which is also what the app_icon setting names."""
+    return f"{APP_ICON_URL_PREFIX}{row.id}"
+
+
+def app_icon_row(db: Session, file_id: int | None) -> StoredFile | None:
+    """An icon by id (never another kind of file), or None."""
+    if file_id is None:
+        return None
+    return (
+        db.query(StoredFile)
+        .filter(StoredFile.id == file_id, StoredFile.kind == KIND_APP_ICON)
+        .first()
+    )
+
+
+def app_icon_rows(db: Session) -> list[StoredFile]:
+    """Every uploaded icon, oldest first."""
+    return (
+        db.query(StoredFile)
+        .filter(StoredFile.kind == KIND_APP_ICON)
+        .order_by(StoredFile.id.asc())
+        .all()
+    )
+
+
+def add_app_icon(
+    db: Session, data: bytes, content_type: str, original_name: str
+) -> StoredFile:
+    """Keep a new icon. Caller commits (and checks the count and the image)."""
+    return store(db, KIND_APP_ICON, data, original_name or "icon", content_type)
+
+
+def delete_app_icon(db: Session, file_id: int) -> bool:
+    """One icon and its bytes, gone. Caller commits and fixes the setting."""
+    row = app_icon_row(db, file_id)
+    if row is None:
+        return False
+    db.delete(row)
+    db.flush()
+    return True
+
+
+def app_icon_response(db: Session, row: StoredFile | None) -> Response:
+    """The icon's bytes. Not a page: same sandbox as every served file."""
+    data = None if row is None or row.missing else read_data(db, row.id)
+    if data is None or row.content_type not in APP_ICON_TYPES:
+        raise HTTPException(status_code=404, detail="No such icon.")
+    return Response(
+        content=data,
+        media_type=row.content_type,
+        headers={
+            "Content-Security-Policy": SERVED_FILE_CSP,
+            "Cache-Control": "private, max-age=0, must-revalidate",
+        },
+    )
+
+
+def app_icon_info(row: StoredFile) -> dict:
+    """What a list of icons shows about one."""
+    return {
+        "id": row.id,
+        "url": app_icon_url(row),
+        "filename": row.original_name,
+        "content_type": row.content_type,
+        "size": row.size,
+    }

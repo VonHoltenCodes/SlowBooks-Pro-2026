@@ -129,7 +129,10 @@ MOVED = {
     ),
     15: ("business", "On, the chart has a Number column, accounts list by number"),
     16: ("business", "Reports' This/Last Fiscal Year presets, the dashboard's profit"),
-    17: ("business", "PNG, JPG, GIF, WebP, or SVG · max 5 MB · 200×80 px recommended."),
+    17: (
+        "business",
+        "PNG, JPG, WebP, a still GIF or SVG · up to 5 MB · 200×80 px recommended.",
+    ),
     19: ("business", "Applies to PDF, Print, and emailed invoice attachments."),
     20: ("business", "Print the logo without the company name heading on invoices"),
     21: ("business", "Prevent modifications to transactions before this date."),
@@ -583,8 +586,8 @@ def test_one_tortoise_per_section_and_none_per_row():
         assert count <= sections.count(group), group
     # the densest tab: four sections, four tortoises
     assert p.list_buttons["payroll"] == 4
-    # Company Information, Features (#1320), Company Logo, Closing Date
-    assert p.list_buttons["company"] == 4
+    # Company Information, Features (#1320), Company Logo, App icon, Closing Date
+    assert p.list_buttons["company"] == 5
     # every heading's tortoise sits beside it, in the heading's row
     rows = re.findall(
         r'<div class="settings-h-row">\s*<h3[^>]*>[^<]*</h3>(.{0,80})',

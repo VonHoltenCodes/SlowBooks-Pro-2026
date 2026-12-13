@@ -1082,6 +1082,7 @@
                 // password?" has its answer by the time it is pressed
                 if (forgotOffersReset()) windowCanReset();
                 companyLogo = typeof status.company_logo_url === "string" ? status.company_logo_url : "";
+                if (window.SlowBooksAppIcon) window.SlowBooksAppIcon(status.app_manifest_url, status.app_touch_icon_url);
                 existingCompany = {
                     name: status.company_name || "",
                     hasData: status.has_data === true,

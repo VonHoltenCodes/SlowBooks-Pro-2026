@@ -17,7 +17,8 @@
       Chrome or Edge) the top bar's own top color, light or dark; in the
       iPhone and iPad app the band's, the sidebar's navy or the dark bar's
       dark. In the iPhone and iPad app it also keeps --pwa-header-h at the
-      top bar's measured height (for the find bar, which sits just below it). */
+      top bar's measured height (for the find bar, which sits just below it).
+   4) window.SlowBooksAppIcon(manifestUrl, touchIconUrl) points the manifest and apple-touch-icon links at the company logo's (app.js and auth.js call it with what /api/auth/status says). */
 (function () {
   var root = document.documentElement;
   var nav = window.navigator;
@@ -63,6 +64,31 @@
   if (window.MutationObserver) {
     new MutationObserver(syncThemeColor).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   }
+
+  // The company's logo as the app's icon (2.33.0): /api/auth/status names a
+  // manifest and an apple-touch-icon drawn from the logo when the company
+  // turned 'Use the company logo as the app icon' on. Only those two
+  // addresses are taken; anything else, or none, puts the turtle's back.
+  // Chrome and Edge read a changed manifest link again; Safari reads the
+  // apple-touch-icon when Add to Home Screen is pressed.
+  var STOCK_MANIFEST = '/static/manifest.webmanifest';
+  var STOCK_TOUCH_ICON = '/static/img/apple-touch-icon.png';
+  function setHref(selector, href) {
+    var link = document.querySelector(selector);
+    if (link && link.getAttribute('href') !== href) link.setAttribute('href', href);
+  }
+  window.SlowBooksAppIcon = function (manifestUrl, touchIconUrl) {
+    var m = typeof manifestUrl === 'string' && /^\/api\/auth\/app-manifest\?[\w.%=&-]*$/.test(manifestUrl) ? manifestUrl : '';
+    var t = typeof touchIconUrl === 'string' && /^\/api\/auth\/app-icon\/180\?[\w.%=&-]*$/.test(touchIconUrl) ? touchIconUrl : '';
+    if (!m || !t) { m = STOCK_MANIFEST; t = STOCK_TOUCH_ICON; }
+    // a server with several companies names the company in the address, and
+    // the manifest is that of the company this browser signed in to: ask for
+    // it with the session cookie (same origin, so the policy allows it)
+    var link = document.querySelector("link[rel='manifest']");
+    if (link) link.setAttribute('crossorigin', 'use-credentials');
+    setHref("link[rel='manifest']", m);
+    setHref("link[rel='apple-touch-icon']", t);
+  };
 
   if (!ios) return;
 

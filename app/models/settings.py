@@ -165,6 +165,14 @@ DEFAULT_SETTINGS = {
     # the company in the lists of companies (app/services/company_logo.py).
     # Off by default; an administrator's, offered only once a logo is set.
     "company_logo_in_app": "false",
+    # The installed app's icon (2.33.0): which picture the manifest's icons
+    # and the apple-touch-icon are drawn from (app/services/app_icon.py):
+    # the turtle, a dark turtle, a turtle silhouette, the company logo
+    # (company_logo) or an icon an administrator uploaded (custom:<id>), and
+    # the colour transparent parts are drawn on (white, black or dark). An
+    # administrator's.
+    "app_icon": "turtle",
+    "app_icon_background": "white",
     # Report PDF paper size: letter | a4
     "pdf_paper_size": "letter",
     # Pre-printed check stock (#440, from discussion #354). "plain" prints
