@@ -94,7 +94,67 @@ def _ledger_by_job(
     for job_id, dr, cr in rows:
         dr, cr = Decimal(str(dr)), Decimal(str(cr))
         out[job_id] = _q(dr - cr if debit_normal else cr - dr)
+    if not debit_normal:
+        _place_jobless_bill_lines(db, acct.id, as_of, out)
     return out
+
+
+# A bill's own postings and their reversal: the journals that carry its 2050
+# hold or release (an edit re-posts the same journal).
+_BILL_SOURCES = ("bill", "bill_void")
+
+
+def _place_jobless_bill_lines(
+    db: Session, account_id: int, as_of: date, out: dict[Optional[int], Decimal]
+) -> None:
+    """Move a bill's 2050 amount that posted with no job onto the jobs the
+    bill's own lines carry (#1453). A bill whose job is on its lines, not its
+    header, posts its retainage with no job; the report lists the bill's
+    retainage on its lines' jobs, so the ledger amount is read the same way
+    (the share each job has of the bill, as `_sub_side` splits it) instead of
+    showing as "No job" with a matching release on the job. The part on lines
+    with no job stays under "No job". Nothing in the ledger changes, and the
+    total is the same."""
+    rows = (
+        db.query(
+            Transaction.source_id,
+            sqlfunc.coalesce(sqlfunc.sum(TransactionLine.credit), 0),
+            sqlfunc.coalesce(sqlfunc.sum(TransactionLine.debit), 0),
+        )
+        .select_from(TransactionLine)
+        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+        .filter(
+            TransactionLine.account_id == account_id,
+            Transaction.date <= as_of,
+            Transaction.source_type.in_(_BILL_SOURCES),
+            Transaction.source_id.isnot(None),
+            job_attribution().is_(None),
+        )
+        .group_by(Transaction.source_id)
+        .all()
+    )
+    amounts = {
+        bill_id: _q(Decimal(str(cr)) - Decimal(str(dr)))
+        for bill_id, cr, dr in rows
+        if _q(Decimal(str(cr)) - Decimal(str(dr))) != _ZERO
+    }
+    if not amounts:
+        return
+    for b in db.query(Bill).filter(Bill.id.in_(amounts)).all():
+        job_ids = {ln.job_id for ln in b.lines if ln.job_id is not None}
+        if b.job_id is not None or not job_ids:
+            continue
+        amount = amounts[b.id]
+        placed = _ZERO
+        for jid in sorted(job_ids):
+            part = _q(amount * _bill_job_share(b, jid))
+            out[jid] = _q(out.get(jid, _ZERO) + part)
+            placed += part
+        rest = _q(out.get(None, _ZERO) - placed)
+        if rest == _ZERO:
+            out.pop(None, None)
+        else:
+            out[None] = rest
 
 
 def _owner_side(db: Session, as_of: date) -> dict[Optional[int], dict]:
