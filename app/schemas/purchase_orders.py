@@ -6,6 +6,7 @@ from pydantic import BaseModel, field_validator, model_validator, field_serializ
 from app.schemas.common import (
     AmountOut,
     StrictModel,
+    WholeCents,
     TaxRateFloat,
     TaxRateOut,
     clean_line_cost_type,
@@ -159,8 +160,9 @@ class POConvertLineAccount(StrictModel):
     line_id: int  # a line of the purchase order being converted
     account_id: Optional[int] = None  # where that line posts on the bill
     # This period's amount for the line (#553 partial billing). None/absent =
-    # bill the line's full remaining (amount - billed_amount).
-    amount: Optional[Decimal] = None
+    # bill the line's full remaining (amount - billed_amount). In whole
+    # cents (#1442).
+    amount: Optional[WholeCents("This period's amount")] = None
 
 
 class POConvertToBill(StrictModel):

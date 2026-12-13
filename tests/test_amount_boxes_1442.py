@@ -930,6 +930,7 @@ AMOUNT_FORMS = {
         "BankingPage.saveTransfer(event)",
         "BankingPage.createReconciliation(event,",
         "BankingPage.saveStatement(event,",
+        "BankingPage.submitFeedPay(event)",
     ],
     "batch_payments.js": ["BatchPaymentsPage.save(event)"],
     "benefits.js": [
@@ -938,11 +939,21 @@ AMOUNT_FORMS = {
         "BenefitsPage.saveEnrollment(event",
     ],
     "billing_schedule.js": ["BillingSchedulePage.save(event)"],
-    "bills.js": ["BillsPage.saveTakeDiscount(event,"],
+    "bills.js": [
+        "BillsPage.saveTakeDiscount(event,",
+        "BillsPage.save(event,",
+        "BillsPage.savePay(event)",
+    ],
+    "bill_quick_entry.js": ["BillQuickEntry.save(event)"],
+    "in_kind.js": ["InKindPage.save(event)"],
+    "memorized.js": [
+        "MemorizedPage.saveBill(event,",
+        "MemorizedPage.saveJournal(event,",
+    ],
     "cc_charges.js": ["CCChargesPage.save(event)"],
     "customers.js": ["CustomersPage.save(event,"],
     "deductions.js": ["DeductionsPage.saveGarnishment(event)"],
-    "employees.js": ["EmployeesPage.save(event,"],
+    "employees.js": ["EmployeesPage.save(event,", "EmployeesPage.saveOpening(event,"],
     "expenses.js": ["ExpensesPage.save(event)"],
     "fixed_assets.js": [
         "FixedAssetsPage.saveAsset(event)",
@@ -959,7 +970,11 @@ AMOUNT_FORMS = {
     ],
     "journal.js": ["JournalPage.save(event)"],
     "nonprofit.js": ["ReleasesPage.save(event)"],
-    "payments.js": ["PaymentsPage.saveTakeDiscount(event,", "PaymentsPage.save(event)"],
+    "payments.js": [
+        "PaymentsPage.saveTakeDiscount(event,",
+        "PaymentsPage.save(event)",
+        "PaymentsPage.saveApplyCredit(event,",
+    ],
     "sales_receipts.js": ["SalesReceiptsPage.save(event)"],
     "settings.js": ["SettingsPage.submitProviderPayout(event,"],
     "tax.js": ["TaxPage.submitPaySalesTax(event)"],
@@ -1030,38 +1045,10 @@ LEFT = {
     ("reports.js", 'id="write-off-under"'): "a report's filter, read by a button",
     ("reports.js", 'id="pc-min"'): "a report's filter",
     ("banking.js", 'id="payout-fee"'): "read-only: figured from the gross",
-    # money in a table of rows whose form adds them up in cents before it
-    # sends them: without the browser's step a figure finer than a cent
-    # would be rounded, not refused, until the form's own checks refuse it
-    # in the server's words (left for a follow-up, #1442)
-    ("banking.js", 'class="feed-pay-amount"'): "rows summed in cents",
-    ("banking.js", 'class="split-amt money"'): "rows summed in cents",
-    ("bill_quick_entry.js", 'class="line-amt money"'): "rows summed in cents",
-    ("bills.js", 'class="line-amt money"'): "rows summed in cents",
-    ("bills.js", 'class="pay-discount money"'): "rows summed in cents",
-    ("bills.js", 'class="pay-amount money"'): "rows summed in cents",
-    ("credit_memos.js", 'class="apply-amt money"'): "rows summed in cents",
-    ("deposits.js", 'class="dep-other-amount money"'): "rows summed in cents",
-    ("in_kind.js", 'class="ik-fv money"'): "rows summed in cents",
-    ("invoices.js", 'class="credit-take money"'): "rows summed in cents",
-    ("invoices.js", 'class="jc-now money"'): "rows summed in cents",
-    ("jobs.js", 'class="sov-value money"'): "rows summed in cents",
-    ("jobs.js", 'class="pa-tp"'): "rows summed in cents",
-    ("jobs.js", 'class="pa-st"'): "rows summed in cents",
-    ("payments.js", 'class="alloc-discount money"'): "rows summed in cents",
-    ("payments.js", 'class="alloc-amount money"'): "rows summed in cents",
-    ("payments.js", 'class="credit-alloc money"'): "rows summed in cents",
-    ("purchase_orders.js", 'id="po-ret-amount"'): "rows summed in cents",
-    ("purchase_orders.js", 'class="po-conv-amount"'): "rows summed in cents",
-    ("vendor_credits.js", 'class="vc-apply-amt money"'): "rows summed in cents",
-    (
-        "employees.js",
-        'data-k="${k}"',
-    ): "the opening year-to-date grid, rows summed by quarter",
-    (
-        "fixed_assets.js",
-        'name="acq_taken"',
-    ): "depreciation taken before, a grid of the asset's purchase",
+    # the amount boxes in a table's rows (a bill's lines, a payment's Apply
+    # column) are the app's amount boxes since the follow-up: their forms
+    # refuse a figure finer than a cent at the box before adding the rows up
+    # (tests/test_amount_rows_1442.py)
 }
 
 

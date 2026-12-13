@@ -68,7 +68,8 @@ class AssetAcquisition(StrictModel):
     account_id: Optional[int] = None
     reference: Optional[str] = Field(None, max_length=100)
     as_of: Optional[date] = None
-    accumulated_depreciation: Decimal = Decimal("0")
+    # in whole cents: 10.005 was posted as 10.01 without a word (#1442)
+    accumulated_depreciation: WholeCents("Depreciation already taken") = Decimal("0")
     bill_id: Optional[int] = None
     expense_id: Optional[int] = None
 

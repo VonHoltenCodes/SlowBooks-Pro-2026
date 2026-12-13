@@ -32,6 +32,8 @@ function page({ amount = '1000.00', date = '2026-11-24', refuse = null } = {}) {
         closeModal: () => { seen.closed += 1; },
         $: (sel) => fields[sel] || null,
         $$: () => [],
+        // the shared refusal (#1442): the probe's fields have no dialog
+        AmountProblem: { show: () => false, say() {}, clear() {}, rows: () => false },
     };
     vm.createContext(context);
     vm.runInContext(SRC + '\nthis.PurchaseOrdersPage = PurchaseOrdersPage;', context);
@@ -44,7 +46,7 @@ test('the release opens a dialog with an amount and a date input, defaulting to 
     assert.equal(seen.prompts, 0);
     assert.equal(seen.modal.title, 'Release retainage on PO-7');
     assert.match(seen.modal.html, /Retainage outstanding is \$1000\.00\./);
-    assert.match(seen.modal.html, /<label for="po-ret-amount">Amount to release<\/label>\s*<input type="number"[^>]*id="po-ret-amount" value="1000\.00">/);
+    assert.match(seen.modal.html, /<label for="po-ret-amount">Amount to release<\/label>\s*<input type="number"[^>]*id="po-ret-amount"[^>]*value="1000\.00">/);
     assert.match(seen.modal.html, /<label for="po-ret-date">Release date<\/label>\s*<input type="date" id="po-ret-date" value="2026-11-27">/);
     assert.match(seen.modal.html, /PurchaseOrdersPage\.doReleaseRetainage\(7\)/);
 });

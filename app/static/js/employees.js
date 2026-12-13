@@ -583,7 +583,7 @@ const EmployeesPage = {
         const q = n ? `Q${n} ` : '';
         // the inputs size to their cells (.opening-states): seven fixed
         // 90px ones made the quarter wider than the dialog (W-36)
-        const num = (k, label) => `<input type="number" step="0.01" min="0" data-k="${k}" value="${st[k] ?? ''}" aria-label="${escapeHtml(q + (st.state ? st.state + ' ' : '') + label)}">`;
+        const num = (k, label) => `<input type="number" class="money" step="any" data-k="${k}" value="${st[k] ?? ''}" aria-label="${escapeHtml(q + (st.state ? st.state + ' ' : '') + label)}">`;
         return `<tr data-opening-state>
             <td><input data-k="state" maxlength="2" value="${escapeHtml(st.state || '')}" style="text-transform:uppercase" aria-label="${q}State"></td>
             ${EmployeesPage.OPENING_STATE_FIELDS.map(([k, label]) => `<td>${num(k, label)}</td>`).join('')}
@@ -595,7 +595,7 @@ const EmployeesPage = {
         b = b || {};
         const opts = (EmployeesPage._openingCodes || []).map(c =>
             `<option value="${c.id}"${c.id === b.benefit_code_id ? ' selected' : ''}>${escapeHtml(c.code)} — ${escapeHtml(c.name)}</option>`).join('');
-        const num = (k) => `<input type="number" step="0.01" min="0" data-k="${k}" value="${b[k] ?? ''}" style="width:90px">`;
+        const num = (k) => `<input type="number" class="money" step="any" data-k="${k}" value="${b[k] ?? ''}" style="width:90px">`;
         return `<tr data-opening-benefit>
             <td><select data-k="benefit_code_id" aria-label="Benefit code">${opts}</select></td>
             <td>${num('employee_amount')}</td><td>${num('employer_amount')}</td>
@@ -623,7 +623,7 @@ const EmployeesPage = {
         const hidden = `<span class="visually-hidden">Q${n} </span>`;
         const fields = EmployeesPage.OPENING_FIELDS.map(([k, label]) => `
             <div class="form-group"><label for="emp-opening-${id}-q${n}-${k}">${hidden}${escapeHtml(label)}</label>
-                <input id="emp-opening-${id}-q${n}-${k}" type="number" step="0.01" min="0" data-k="${k}" value="${q[k] ?? ''}"></div>`).join('');
+                <input id="emp-opening-${id}-q${n}-${k}" type="number" class="money" step="any" data-k="${k}" value="${q[k] ?? ''}"></div>`).join('');
         const heads = EmployeesPage.OPENING_STATE_FIELDS.map(([, label]) => `<th scope="col">${escapeHtml(label)}</th>`).join('');
         return `<fieldset data-opening-quarter="${n}" style="margin:6px 0;border:1px solid var(--panel-border);border-radius:4px;padding:6px 10px">
             <legend style="font-size:12px;font-weight:600">Q${n} (${months})</legend>
@@ -648,7 +648,7 @@ const EmployeesPage = {
             ? `<p id="emp-opening-lock-${id}" style="color:var(--text-warning);font-size:12px;margin:0 0 6px 0">Locked: a pay run dated ${escapeHtml(data.first_pay_date)} is processed; changes are corrections with a reason, and As of stays before that run.</p>`
             : '';
         return `
-            <form onsubmit="EmployeesPage.saveOpening(event, ${id})" data-opening-form="${id}">
+            <form onsubmit="EmployeesPage.saveOpening(event, ${id})" data-opening-form="${id}" data-amount-form>
                 ${lock}
                 <div class="form-grid">
                     <div class="form-group"><label>Year</label>
@@ -698,6 +698,8 @@ const EmployeesPage = {
     async saveOpening(e, id) {
         e.preventDefault();
         const f = e.target;
+        // a figure finer than a cent, or a minus, at its box (#1442)
+        if (AmountProblem.rows(f, f.querySelectorAll('input.money[data-k]'))) return;
         const r = EmployeesPage._openingReason(id);
         if (!r.ok) return;
         const body = { year: parseInt(f.year.value), as_of: f.as_of.value, quarters: [], benefits: [] };
@@ -736,8 +738,11 @@ const EmployeesPage = {
             EmployeesPage._loadOpening(id, body.year);
             EmployeesPage._loadYTD(id);
         } catch (err) {
+            // a refused figure is said by the shared AmountProblem (#1442),
+            // at its box or on the form's own line; anything else here
+            const shown = AmountProblem.show(f, err);
             const el = document.getElementById(`emp-opening-error-${id}`);
-            if (el) el.textContent = err.message;
+            if (el) el.textContent = shown ? '' : err.message;
             toast(err.message, 'error');
         }
     },

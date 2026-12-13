@@ -73,7 +73,9 @@ class BankSplit(StrictModel):
     (an imported check's lines can); left out, it takes the entry's."""
 
     category_account_id: int
-    amount: Decimal
+    # in whole cents: a line of 10.005 left the entry a cent out of
+    # balance, a 500 (#1442)
+    amount: WholeCents("A split line's amount")
     description: Optional[str] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
@@ -288,14 +290,16 @@ class FeedExcludeAll(StrictModel):
     line_ids: list[int] = Field(default_factory=list, max_length=10000)
 
 
+# An amount applied from a statement line, in whole cents: 10.005 was a
+# 500 when the payment's own allocation refused it (#1442).
 class FeedInvoiceApplied(StrictModel):
     invoice_id: int
-    amount: Decimal
+    amount: WholeCents("An amount applied")
 
 
 class FeedBillApplied(StrictModel):
     bill_id: int
-    amount: Decimal
+    amount: WholeCents("An amount applied")
 
 
 class StatementReceivePayment(StrictModel):
