@@ -504,7 +504,9 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
  * it, wrapped to the column's width, and follows the typing; the row's
  * other fields stay level with it at the top of the row. The copy is for
  * the eye alone (a screen reader reads the box's value in full already),
- * and a click on it goes back to the box. A pointer resting on a box whose
+ * and a click on it goes back to the box. A mouse press that takes the
+ * keyboard elsewhere leaves the copy in place until the press is over, so
+ * nothing moves under the pointer (#1485). A pointer resting on a box whose
  * words run past it gets them as the box's tooltip; the tooltip is taken
  * off once the box has the keyboard, so a screen reader does not hear the
  * text twice.
@@ -541,6 +543,43 @@ const LineDesc = {
             if (row) row.classList.add('line-desc-open');
         }
         full.textContent = box.value;
+    },
+
+    // A mouse press under way (#1485). A press that takes the keyboard out
+    // of the box (Insert line above on its line, Remove line, Split,
+    // another field) moves the focus on mousedown; taking the copy away
+    // then shrank the row, the button moved out from under the pointer, and
+    // the release, and so the click, landed beside it. The copy now stays
+    // until the press is over, its click included, and then goes, unless
+    // the box has the keyboard again. Leaving the box from the keyboard
+    // takes the copy away at once, as before.
+    _pressing: false,
+    _held: [],
+
+    // The box lost the keyboard.
+    leave(box) {
+        if (!LineDesc._pressing) {
+            LineDesc.hide(box);
+            return;
+        }
+        if (!LineDesc._held.includes(box)) LineDesc._held.push(box);
+    },
+
+    pressed() {
+        LineDesc._pressing = true;
+    },
+
+    // The press is over: once its click has been handled, the copies held
+    // for it go (a new press by then holds them on to its own end).
+    released() {
+        if (!LineDesc._pressing) return;
+        LineDesc._pressing = false;
+        setTimeout(() => {
+            if (LineDesc._pressing) return;
+            LineDesc._held.splice(0).forEach((box) => {
+                if (box !== document.activeElement) LineDesc.hide(box);
+            });
+        }, 0);
     },
 
     hide(box) {
@@ -590,7 +629,15 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
         }
     });
     document.addEventListener('focusout', (e) => {
-        if (e.target && e.target.matches && e.target.matches(LineDesc.SEL)) LineDesc.hide(e.target);
+        if (e.target && e.target.matches && e.target.matches(LineDesc.SEL)) LineDesc.leave(e.target);
     });
+    // a press, from before its mousedown moves the focus to its end (a
+    // drag ends without a mouseup, and so may a press the window loses)
+    document.addEventListener('mousedown', () => LineDesc.pressed(), true);
+    document.addEventListener('mouseup', () => LineDesc.released(), true);
+    document.addEventListener('dragend', () => LineDesc.released(), true);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('blur', () => LineDesc.released());
+    }
     document.addEventListener('mouseover', (e) => LineDesc.tip(LineDesc._box(e.target)));
 }

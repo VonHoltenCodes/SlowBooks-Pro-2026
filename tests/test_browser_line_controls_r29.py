@@ -887,3 +887,107 @@ def test_a_kept_markup_is_named_by_its_line_on_a_commercial_bid(browser, company
         assert errors == [], (name, errors)
     finally:
         page.close()
+
+
+# ---- a press on a line's button is not lost when its long description closes ----
+
+LONG_WORDS = (
+    "Remove and replace the forty-gallon water heater in the basement utility "
+    "room, haul away the old unit, new shutoff valve and expansion tank, "
+    "permit and inspection included, then flush the lines and test every "
+    "fixture on the floor before the walkthrough"
+)
+
+# The line's row, its insert-above button and its description copy, measured
+ROW_BOX = """([sel, i]) => {
+    const row = document.querySelector(sel).querySelectorAll(':scope > tr')[i];
+    const b = row.querySelector('[data-line-order="insert-above"]').getBoundingClientRect();
+    const full = row.querySelector('.line-desc-full');
+    return {
+        rowH: row.getBoundingClientRect().height,
+        x: b.left + b.width / 2, y: b.top + b.height / 2, h: b.height,
+        full: full ? full.getBoundingClientRect().height : 0,
+    };
+}"""
+
+
+# Every scrolling box around the grid scrolled to its end; how far the
+# farthest one went
+SCROLL_TO_END = """(sel) => {
+    let most = 0;
+    for (let el = document.querySelector(sel); el; el = el.parentElement) {
+        if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
+        el.scrollTop = el.scrollHeight;
+        most = Math.max(most, el.scrollTop);
+    }
+    return most;
+}"""
+
+
+def test_the_first_press_on_a_line_button_lands_while_its_long_description_shows(
+    browser, company
+):
+    """#1485: with the keyboard in a long Description its whole text shows
+    under the box and the row is taller. A real mouse press on that row's
+    Insert line above moves the focus on mousedown; the copy must not close
+    and move the row under the pointer before the release, or the click
+    lands beside the button and no line goes in."""
+    form = next(f for f in FORMS if f[0] == "invoice")
+    sel = form[3]
+    page, _handled = _open_form(browser, company, form)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        while page.evaluate(ROW_COUNT, sel) < 2:
+            _add_line(page, sel)
+        page.evaluate(MARK, sel)
+        desc = page.locator(f"{sel} > tr").nth(1).locator("input.line-desc")
+        desc.fill(LONG_WORDS)
+        desc.focus()
+        page.wait_for_function(
+            "(sel) => !!document.querySelector(sel).querySelectorAll(':scope > tr')[1]"
+            ".querySelector('.line-desc-full')",
+            arg=sel,
+        )
+        # the dialog scrolled to its end, as it is when a job cost line has
+        # just been added at the bottom: closing the copy shortens the
+        # dialog, the scroll comes back by up to the copy's height, and the
+        # row moves down under the pointer
+        scrolled = page.evaluate(SCROLL_TO_END, sel)
+        before = page.evaluate(ROW_BOX, [sel, 1])
+        assert before["full"] > before["h"] and scrolled > before["h"], (
+            before,
+            scrolled,
+        )
+        page.mouse.move(before["x"], before["y"])
+        page.mouse.down()
+        page.mouse.up()
+        # the click inserts at once; the new line's pickers settle after it
+        _pickers_settled(page)
+        assert page.evaluate(ROW_COUNT, sel) == 3, "the first press inserted no line"
+        order = page.evaluate(
+            "(sel) => [...document.querySelector(sel).querySelectorAll(':scope > tr')]"
+            ".map(r => r.dataset.r29 || '+').join('')",
+            sel,
+        )
+        assert order == "A+B", order
+        # once the press is over the copy goes, the box having lost the keyboard
+        page.wait_for_function(
+            "(sel) => !document.querySelector(sel).querySelector('.line-desc-full')",
+            arg=sel,
+        )
+        # and from the keyboard it still shows and goes as before
+        desc = page.locator(f"{sel} > tr[data-r29='B'] input.line-desc")
+        desc.focus()
+        page.wait_for_function(
+            "(sel) => !!document.querySelector(sel).querySelector('.line-desc-full')",
+            arg=sel,
+        )
+        page.keyboard.press("Tab")
+        assert not page.evaluate(
+            "(sel) => !!document.querySelector(sel).querySelector('.line-desc-full')",
+            sel,
+        )
+        assert errors == [], errors
+    finally:
+        page.close()
