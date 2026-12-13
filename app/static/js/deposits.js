@@ -366,6 +366,9 @@ const DepositsPage = {
     // holds now, ticked, plus any still waiting). Save sends a PUT that
     // reposts the deposit and moves the payments. A deposit on a reconciled
     // bank statement keeps its amount and date; only its reference changes.
+    // The dialog opens wide, as the other dialogs with a line table do: in
+    // the 700px one the other lines' Amount sat past its right edge at a
+    // 1280px window (#1487).
     async editDeposit(id) {
         const [d, pending] = await Promise.all([
             API.get(`/deposits/${id}`),
@@ -420,7 +423,7 @@ const DepositsPage = {
                         <button type="submit" class="btn btn-primary">Save Deposit</button>
                     </div>
                 </div>
-            </form>`);
+            </form>`, { wide: true });
     },
 
     recalcEdit() {
