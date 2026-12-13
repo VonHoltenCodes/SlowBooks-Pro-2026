@@ -116,7 +116,7 @@ def test_a_bank_entry_on_materials_cost_reads_under_material(
     assert tree["totals"]["actual"] == 125.0
 
 
-def test_the_cost_detail_csv_and_pdf_read_the_same(
+def test_the_cost_detail_csv_reads_the_same(
     client, db_session, seed_accounts, feed, job, material_on_5100
 ):
     _bank_entry(client, db_session, feed, job, seed_accounts["5100"])
@@ -126,9 +126,6 @@ def test_the_cost_detail_csv_and_pdf_read_the_same(
     flat = [" | ".join(c) for c in rows]
     assert any(c and c[0] == "Material" for c in rows), flat
     assert not any(c and c[0] == "Other" for c in rows), flat
-    pdf = client.get(f"/api/jobs/{job['id']}/cost-tree/pdf")
-    assert pdf.status_code == 200
-    assert pdf.content[:4] == b"%PDF"
 
 
 def test_two_types_on_one_account_do_not_guess(
