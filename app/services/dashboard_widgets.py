@@ -433,8 +433,9 @@ def pnl_month(db: Session) -> dict:
 def pnl_ytd(db: Session) -> dict:
     """Fiscal-year-to-date income, expenses and net, plus the cumulative net
     by month within the fiscal year (current month is month-to-date). Follows
-    the first-month-of-fiscal-year setting (#444); a January start is the
-    calendar year and reads exactly as before."""
+    the first-month-of-fiscal-year setting (#444) and a period calendar's
+    year (#1504); a January start is the calendar year and reads exactly as
+    before."""
     from app.services.fiscal_year import fiscal_year_bounds, fiscal_year_label
 
     today = date.today()
@@ -448,6 +449,11 @@ def pnl_ytd(db: Session) -> dict:
         start, end = _month_bounds(year, month)
         if start > today:
             break
+        # a period calendar's year starts on a day, not the 1st (#1504):
+        # its first month counts from that day, so the months add up to
+        # the card's total
+        if start < fy_start:
+            start = fy_start
         if end > today:
             end = today
         net = _pl_for(db, start, end)["net"]

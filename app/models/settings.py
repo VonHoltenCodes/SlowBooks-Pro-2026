@@ -43,6 +43,20 @@ DEFAULT_SETTINGS = {
     # presets and default periods, the dashboard's profit card and nonprofit
     # FY-to-date; payroll forms (W-2, 941) stay on the calendar year by law.
     "fiscal_year_start_month": "1",
+    # The fiscal calendar (#1504, app/services/fiscal_calendar.py): months
+    # (the default, as above) | periods_13 (13 four-week periods) | 445 |
+    # 454 | 544 (12 periods in quarters of 13 weeks). A period calendar's
+    # 52/53-week year ends on fiscal_year_end_weekday (monday..sunday), the
+    # last one in fiscal_year_end_month ("1"-"12") or the one nearest that
+    # month's end (fiscal_year_end_rule: last | nearest); the 53rd week goes
+    # to fiscal_extra_week_period ("last" or a period number). A company on
+    # months may move to a period calendar once; after that none of these
+    # change (fiscal_year.calendar_refusals). No stored data changes.
+    "fiscal_calendar": "months",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last",
     # Which basis the Profit & Loss and Balance Sheet run on unless the
     # report says otherwise (#483, docs/design/cash-basis.md): accrual |
     # cash. Every other report reads accrual until it takes the switch.
