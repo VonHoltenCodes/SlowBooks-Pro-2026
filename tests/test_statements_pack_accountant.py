@@ -8,6 +8,8 @@ _write_pdf captured), not by reading PDFs."""
 
 import re
 import secrets
+import shutil
+import subprocess
 from pathlib import Path
 from urllib.parse import quote
 
@@ -386,11 +388,48 @@ def test_saving_the_choices_is_the_administrators_printing_is_everyones(
     not __import__("tests.conftest", fromlist=["x"]).WEASYPRINT_AVAILABLE,
     reason="WeasyPrint is not installed",
 )
-def test_the_whole_pack_renders_as_a_pdf(client, books):
+def test_the_whole_pack_renders_as_a_pdf(client, books, tmp_path):
+    _save(client, company_name=FOOTER_NAME)
     _compilation(client, "To Management\n{company}\n\n{statements}.")
     r = client.get(PACK + "&cash_flows=true&cover=true&basis_wording=Income+Tax+Basis")
     assert r.status_code == 200, r.text
     assert r.content[:5] == b"%PDF-"
+    # the footer as Save PDF draws it (#1483): none on the cover and the
+    # report, the legend and "<company> — page N of M" on every statement
+    if not shutil.which("pdftotext"):
+        return
+    path = tmp_path / "pack.pdf"
+    path.write_bytes(r.content)
+    text = subprocess.run(
+        ["pdftotext", str(path), "-"], capture_output=True, text=True, check=True
+    ).stdout
+    assert footer_problems(text) == []
+
+
+# a company name with what could end a CSS string or the style block
+FOOTER_NAME = 'Signs & "Co" \\ Works </style> 100%'
+LEGEND = "See accountant's compilation report."
+
+
+def footer_problems(text: str) -> list[str]:
+    """What is wrong with a printed pack's page footers (pdftotext's text,
+    pages split at form feeds), cover and accountant's report first: the
+    PDF here and Chromium's print (tests/test_browser_report_print.py)."""
+    pages = [p for p in text.split("\f") if p.strip()]
+    total, wrong = len(pages), []
+    if total < 3:
+        return [f"{total} pages, expected a cover, a report and statements"]
+    for n, page in enumerate(pages, 1):
+        if n <= 2:
+            if " — page " in page or LEGEND in page:
+                wrong.append(f"page {n} (cover or report) has a footer")
+            continue
+        foot = f"{FOOTER_NAME} — page {n} of {total}"
+        if page.count(foot) != 1 or page.count(" — page ") != 1:
+            wrong.append(f"page {n}: no single {foot!r}")
+        if page.count(LEGEND) != 1:
+            wrong.append(f"page {n}: no single legend")
+    return wrong
 
 
 # ── the screen ──────────────────────────────────────────────────────────

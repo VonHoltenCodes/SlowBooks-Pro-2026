@@ -230,6 +230,11 @@ def test_a_report_that_only_opens_a_file_is_not_run_again(browser, company, book
         page.evaluate("() => ReportsPage.financialStatementsPdf()")
         page.wait_for_function("() => window._opened.length === 1")
         settle(page, handled)
+        # window.open answered null: a browser held the pop-up, and the
+        # dialog says so rather than that it opened (#1489)
+        said = page.inner_text("#pack-opened")
+        assert "held the statements pack's PDF as a pop-up" in said, said
+        assert "Save PDF above opens it" in said and "has opened" not in said
         # the viewer closed: a while away, then back to the window
         page.evaluate("() => window.dispatchEvent(new Event('blur'))")
         page.wait_for_timeout(1100)
@@ -242,9 +247,25 @@ def test_a_report_that_only_opens_a_file_is_not_run_again(browser, company, book
         page.wait_for_timeout(600)
         settle(page, handled)
         opened = page.evaluate("() => window._opened.length")
-        # Refresh, pressed, still makes it again
+        # Refresh, pressed, still makes it again; opened, it says so
+        page.evaluate(
+            "() => { window.open = (u) => { window._opened.push(u); return {}; }; }"
+        )
         page.click("#report-refresh-btn")
         page.wait_for_function(f"() => window._opened.length > {opened}")
+        settle(page, handled)
+        said = page.inner_text("#pack-opened")
+        assert "The statements pack has opened as a PDF" in said, said
+        # the desktop window's open answers null and always opens
+        page.evaluate(
+            "() => { window.open = (u) => { window._opened.push(u); return null; };"
+            " App.inDesktopShell = () => true; }"
+        )
+        page.click("#report-refresh-btn")
+        page.wait_for_function(f"() => window._opened.length > {opened + 1}")
+        settle(page, handled)
+        said = page.inner_text("#pack-opened")
+        assert "The statements pack has opened as a PDF" in said, said
     finally:
         page.close()
 
