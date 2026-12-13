@@ -527,6 +527,9 @@ const App = {
             all_dates: 'all dates', this_month: 'this month', this_quarter: 'this quarter', this_year: 'this year',
             this_year_to_date: 'this year to date', last_month: 'last month',
             last_quarter: 'last quarter', last_year: 'last year', last_year_to_date: 'last year to date',
+            // a period calendar's presets (#1504)
+            this_period: 'this period', last_period: 'last period', period_to_date: 'period to date',
+            this_fiscal_quarter: 'this fiscal quarter', last_fiscal_quarter: 'last fiscal quarter',
         };
         if (query.period && names[query.period]) return names[query.period];
         if (query.as_of_date) return `as of ${formatDate(query.as_of_date)}`;
