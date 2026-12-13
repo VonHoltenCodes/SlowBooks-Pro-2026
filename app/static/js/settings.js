@@ -880,6 +880,7 @@ const SettingsPage = {
             SettingsPage.loadBankFeeds();
             SettingsPage.loadOcrEnginePref();
             SettingsPage.loadPostSoundPref();
+            SettingsPage.loadInstallApp();
             SettingsPage.loadMyPreferences();
             SettingsPage.loadUnreadableSecrets();
             SettingsPage.loadEmailLog(true);
@@ -1474,6 +1475,16 @@ const SettingsPage = {
                             onchange="SettingsPage.savePostSound(this.checked)">
                         Play a sound when a transaction posts
                     </label>
+                </div>
+
+                <div class="settings-section" data-group="preferences" id="settings-install-app" hidden role="group" aria-labelledby="settings-h-install-app">
+                    <div class="settings-h-row"><h3 id="settings-h-install-app">Install app</h3>${hintList('Install app', [
+                        { id: 'settings-install-app-help', text: 'Installs SlowBooks Pro on this computer, phone or tablet as an app, in its own window or with an icon on the home screen. It shows here only in a browser that can install it, and goes away once it is installed. It is about this browser, not your sign-in.' },
+                    ])}</div>
+                    <div id="install-app-prompt" hidden>
+                        <button type="button" class="btn btn-secondary" id="install-app-btn" aria-describedby="settings-install-app-help" onclick="SettingsPage.installApp()">Install SlowBooks Pro</button>
+                    </div>
+                    <div id="install-app-ios" hidden style="font-size:11px; color:var(--text-muted);">To install on this iPhone or iPad: Tap Share, then View More, then Add to Home Screen.</div>
                 </div>
 
                 <div class="settings-section" data-group="sales" role="group" aria-labelledby="settings-h-late-fees">
@@ -3314,6 +3325,35 @@ const SettingsPage = {
             toast('OCR engine preference saved');
             this.loadOcrStatus();
         } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // The Install app section shows only when this browser can install the app (pwa.js
+    // keeps what the browser said): the browser's install question, or on Safari on an
+    // iPhone or iPad the Add to Home Screen steps. It hides again once installed.
+    loadInstallApp() {
+        const section = $('#settings-install-app');
+        if (!section) return;
+        let st = { kind: 'none' };
+        try {
+            if (window.SlowBooksInstall) st = window.SlowBooksInstall.state() || { kind: 'none' };
+        } catch (e) {
+            st = { kind: 'none' }; // a replaced or broken helper must not stop Settings loading
+        }
+        const ask = $('#install-app-prompt');
+        const steps = $('#install-app-ios');
+        if (ask) ask.hidden = st.kind !== 'prompt';
+        if (steps) steps.hidden = st.kind !== 'ios';
+        SettingsPage._showSection(section, st.kind !== 'none');
+        if (!SettingsPage._installWatch && typeof window !== 'undefined' && window.addEventListener) {
+            SettingsPage._installWatch = true;
+            window.addEventListener('slowbooks-install-change', () => SettingsPage.loadInstallApp());
+        }
+    },
+
+    async installApp() {
+        if (!window.SlowBooksInstall) return;
+        await window.SlowBooksInstall.prompt();
+        SettingsPage.loadInstallApp();
     },
 
     // #476: the per-user "sound when a transaction posts" toggle. Stored in

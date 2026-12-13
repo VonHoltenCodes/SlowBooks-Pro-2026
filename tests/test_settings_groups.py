@@ -70,6 +70,7 @@ EXPECTED = {
         "settings-h-my-preferences",
         "settings-h-menu",
         "settings-h-sounds",
+        "settings-h-install-app",
         "settings-h-warnings",
     ],
     "security": [

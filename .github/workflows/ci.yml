@@ -740,7 +740,9 @@ jobs:
           # 507 with the bill form's line layout (#1451, #1452):
           # test_browser_bill_line_layout_1451_1452.py is a browser test file,
           # and Playwright is not on this image, so the file skips as one.
-          MAX_SKIPS: "507"
+          # 508 with the Settings Install app button: tests/test_install_app_button_browser.py
+          # is a browser test file and skips as one module where Playwright is not installed.
+          MAX_SKIPS: "508"
         run: |
           total=0
           for f in shards/*/skips.txt; do

@@ -448,7 +448,8 @@ whoever reaches it, and the session cookie travels unencrypted.
 
 **Installing it as an app on a phone.** A phone or a computer can install
 SlowBooks Pro as an app (its own window and the turtle for an icon: Chrome and
-Edge offer Install app, Safari offers Share → Add to Home Screen), but only
+Edge offer Install app, Safari offers Share → Add to Home Screen; Settings →
+Preferences → Install app has the button or the steps), but only
 for an address that starts with `https://` or is `localhost`. Plain
 `http://` at the server's name on the office network is not offered it, and
 works as before. For a phone, give the server an HTTPS address first (a TLS
