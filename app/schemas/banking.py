@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
-from app.schemas.common import StrictModel, WholeCents
+from app.schemas.common import StrictModel, WholeCents, clean_line_cost_type
 
 from app.models.banking import ReconciliationStatus
 from app.schemas.attachments import PendingAttachmentIds
@@ -82,6 +82,13 @@ class BankSplit(StrictModel):
     # The name on the line (#606): the donor or customer a deposit line came
     # from. Left out, it takes the entry's `customer_id`.
     customer_id: Optional[int] = None
+    # Where on the job the line's cost belongs (#1501), checked as a bill
+    # line's are; only on a line with a job (its own or the entry's).
+    # Neither given: the entry's, when it names them.
+    cost_code_id: Optional[int] = None
+    cost_type: Optional[str] = None
+
+    _cost_type = field_validator("cost_type")(clean_line_cost_type)
 
 
 class BankTransactionCreate(StrictModel):
@@ -113,9 +120,18 @@ class BankTransactionCreate(StrictModel):
     # is the name on the income line; with `splits` it is the default for
     # the lines that name none.
     customer_id: Optional[int] = None
+    # The cost code and cost type of the entry's cost (#1501): where on the
+    # job it belongs when its account alone does not say. Only with a job;
+    # checked as a bill line's are (a code on the chart, a type the company
+    # has; a blank type is the code's own). With `splits`, the default for
+    # the lines that name neither.
+    cost_code_id: Optional[int] = None
+    cost_type: Optional[str] = None
     # Files attached on the form before this first save (#881, as #796):
     # the ids POST /api/attachments/pending gave.
     pending_attachments: PendingAttachmentIds = []
+
+    _cost_type = field_validator("cost_type")(clean_line_cost_type)
 
 
 class BankEntryUpdate(BankTransactionCreate):
@@ -125,7 +141,10 @@ class BankEntryUpdate(BankTransactionCreate):
     entry's own) but may not name another account. On an entry a
     completed reconciliation holds, the amount and date stay as they are
     (400 otherwise), and a change of category or split lines is refused
-    with 409 until `confirm_reconciled` is true."""
+    with 409 until `confirm_reconciled` is true. The cost code and cost
+    type (#1501) go together: either one sent sets both (the other one
+    blank); neither sent keeps the entry's, unless the entry comes off its
+    job, which takes them off too."""
 
     date: Optional[dt_date] = None
     amount: Optional[Decimal] = None
@@ -159,6 +178,8 @@ class BankSplitOut(BaseModel):
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     customer_id: Optional[int] = None
+    cost_code_id: Optional[int] = None
+    cost_type: Optional[str] = None
 
 
 class BankEntryDetail(BankEntryResponse):
@@ -176,6 +197,10 @@ class BankEntryDetail(BankEntryResponse):
     class_name: Optional[str] = None
     job_id: Optional[int] = None
     job_name: Optional[str] = None
+    # a plain entry's cost code and cost type (#1501); a split's lines say
+    # their own
+    cost_code_id: Optional[int] = None
+    cost_type: Optional[str] = None
     splits: Optional[list[BankSplitOut]] = None
     # the lines that are gifts from a named donor (#606), each of which can
     # get an acknowledgment letter: [{line_id, customer_name, amount}]
@@ -250,11 +275,17 @@ class StatementAdd(StrictModel):
     # the customer (donor) the entry names (#606): the income line's name, or
     # the default for split lines that name none
     customer_id: Optional[int] = None
+    # where on the job the cost belongs (#1501): only with a job (the one
+    # named, picked on the row or given by the line's rule)
+    cost_code_id: Optional[int] = None
+    cost_type: Optional[str] = None
     # split the line across several accounts instead of one category (#584):
     # a provider payout clears its clearing account and books the fee. Signed
     # like a register split; mutually exclusive with category_account_id,
     # and the parts must add up to the statement amount.
     splits: Optional[list[BankSplit]] = None
+
+    _cost_type = field_validator("cost_type")(clean_line_cost_type)
 
 
 class FeedLinePicks(StrictModel):

@@ -255,6 +255,8 @@ def add(
     vendor_id: int | None = None,
     splits: list | None = None,
     customer_id: int | None = None,
+    cost_code_id: int | None = None,
+    cost_type: str | None = None,
 ) -> BankTransaction:
     """Post the statement line as a register entry and link it. The entry
     names the vendor asked for, or the one whose name is the payee (#491);
@@ -264,7 +266,12 @@ def add(
     With `splits` ([(account, amount, memo[, dims]), …] adding up to the
     statement amount, #584) the other side is several accounts — a provider
     payout clears its clearing account and books the fee. Splits replace the
-    single category; the two are mutually exclusive."""
+    single category; the two are mutually exclusive.
+
+    `cost_code_id` / `cost_type` (#1501): where on the job the cost belongs,
+    checked against the job the entry ends up on (the one named, picked on
+    the row or given by the rule), as a bill line's are; a split's lines
+    carry their own."""
     acct = _feed_account(db, bt)
     if bt.transaction_line_id or bt.match_status == "added":
         raise HTTPException(
@@ -330,6 +337,11 @@ def add(
         rule_class, rule_job = rule_dimensions(db, bt.payee, bt.amount)
         class_id = class_id if class_id is not None else rule_class
         job_id = job_id if job_id is not None else rule_job
+    costs = None
+    if not splits:
+        from app.services.job_costing import job_line_costs
+
+        costs = job_line_costs(db, cost_code_id, cost_type, job_id)
     txn = post_bank_entry(
         db,
         acct,
@@ -344,6 +356,7 @@ def add(
         source_id=bt.id,
         splits=splits,
         customer_id=None if splits else customer_id,
+        costs=costs,
     )
     if vendor is not None and txn.source_type == "bank_entry":
         # a transfer between two bank or card accounts has no vendor

@@ -1496,7 +1496,10 @@ The other way round, a cost line that names no cost type and no cost code (a
 bank entry categorized to 5100 and put on a job, say) reads under the cost type
 whose default account it posted to, so it shows under Material rather than
 Other. The line itself is not changed. When two cost types share the account,
-or none has it as its default, the line stays under Other (#1501).
+or none has it as its default, the line stays under Other (#1501). Where the
+account alone does not say, the bank entry names its own: its form has Cost
+Code and Cost Type beside the Job box (each split line a pair), and the type
+it names wins over the account's.
 
 ### Accruing a cost before the bill
 

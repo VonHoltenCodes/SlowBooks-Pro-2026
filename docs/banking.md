@@ -122,6 +122,20 @@ scanned check or deposit slip to a register entry as you would to a journal
 entry (`/api/attachments/bank_entry/{id}`). The files stay with the entry if
 it is voided.
 
+**Cost code and cost type** (#1501): while a job is chosen, the form shows
+**Cost Code** beside the Job box (once the company has cost codes) and, in
+construction mode, **Cost Type**, as a bill line has them; a split entry's
+lines have a pair each. They say where on the job the entry's cost belongs
+when its account alone does not: the job's Cost Detail reads the entry under
+the type and code chosen, ahead of the cost type whose default account it
+posted to, and an entry that names neither still reads by its account. A
+blank type is the cost code's own. They only go with a job: an entry on no
+job that names either is refused with a sentence saying to choose the job,
+a transfer takes neither, and taking the entry off its job takes them off.
+A code that is not on the chart or a type the company does not have is
+refused as on a bill. A void carries them. The review row's picks and bank
+rules do not carry them yet; add the line, then Edit it.
+
 An entry a completed reconciliation holds says so when it opens: its
 amount and date stay as the statement has them (refused, as its void is;
 correct the difference with a new entry). Its payee, memo, check number,
@@ -266,15 +280,19 @@ selects it.
 
 `POST /api/banking/transactions {account_id, date, amount,
 category_account_id, payee?, description?, check_number?, class_id?,
-job_id?, splits?: [{category_account_id, amount, description?, class_id?,
-job_id?}]}` → the
+job_id?, cost_code_id?, cost_type?, splits?: [{category_account_id, amount,
+description?, class_id?, job_id?, cost_code_id?, cost_type?}]}` → the
 journal entry (the split lines add up to `amount`; none is zero; no bank or
-card account among them; a split line may name its own `class_id` and
-`job_id`). `GET /api/banking/entries/{id}` is a register entry in that
-shape (plus `class_id`, `class_name`, `job_id`, each split's own class and
-job, `reconciled_on` and `reconciled_note`); `PUT
+card account among them; a split line may name its own `class_id`, `job_id`,
+`cost_code_id` and `cost_type`, the entry's pair being the default for a
+line that names neither; a cost code or type needs a job, the line's or the
+entry's, #1501). `GET /api/banking/entries/{id}` is a register entry in that
+shape (plus `class_id`, `class_name`, `job_id`, a plain entry's
+`cost_code_id` and `cost_type`, each split's own class, job, cost code and
+cost type, `reconciled_on` and `reconciled_note`); `PUT
 /api/banking/entries/{id}` takes the same fields, any left out keeping what
-the entry has, and rewrites it (on a reconciled entry: 400 for a new amount
+the entry has (the cost code and cost type go together: either one sent sets
+both), and rewrites it (on a reconciled entry: 400 for a new amount
 or date, 409 with the statement date for a new category or split until
 `confirm_reconciled` is true; the answer's `uncleared` names the lines that
 lost their mark). `GET
@@ -701,7 +719,9 @@ uncategorised and is categorised in the review queue.
      category → a transfer; a positive card line with the paying bank as
      category is a card payment), the class, job and name, and links it
      (`POST …/transactions/{id}/add {category_account_id, class_id, job_id,
-     vendor_id | payee, customer_id}`; a class or job must exist).
+     vendor_id | payee, customer_id, cost_code_id?, cost_type?}`; a class or
+     job must exist; a cost code or cost type, #1501, needs the job the entry
+     ends up on, the one named, picked or given by the rule).
    - **Match** — pick from the ledger lines within 30 days with that amount.
    - **Exclude** — drop it (Restore brings it back).
    - **Add all categorised** — adds every line that carries a category and

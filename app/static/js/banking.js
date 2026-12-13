@@ -3190,6 +3190,9 @@ const BankingPage = {
         const classGroup = await classFormGroupHtml(shownFor || undefined);
         // the entry's job beside its class (#671 put one on the review row)
         const jobGroup = await jobFormGroupHtml(entry ? entry.job_id : null);
+        // and where on the job its cost belongs (#1501), as a bill line says
+        await BankingPage._loadCosts();
+        const costGroups = jobGroup ? BankingPage._costGroupsHtml() : '';
         // a new entry opens on the register's last posted date (#566); an
         // edit fills in its own
         const carried = (!entry && BankingPage._lastDate[accountId]) || '';
@@ -3212,11 +3215,12 @@ const BankingPage = {
                         <input name="description"></div>
                     ${classGroup}
                     ${jobGroup}
+                    ${costGroups}
                     <div class="form-group" id="entry-name-group"><label>${T('Customer')} <span style="font-weight:normal; color:var(--gray-500);">(who the money came from or went to)</span></label>
                         ${BankingPage.nameSelectHtml('entry-name', 'customer_id', null, `${T('Customer')}`)}</div>
                     <div class="form-group full-width" id="entry-splits" style="display:none;">
                         <label>Split across accounts ${hint("(each line's share of the amount; a loan payment's principal and interest, a check that pays several things, a card processor's deposit as the gross with the fee taken out)", 'Split across accounts')}</label>
-                        <table class="data-table" style="font-size:12px;"><thead><tr><th scope="col">Account</th><th scope="col" class="amount">Amount</th><th scope="col">Taken out</th><th scope="col">${T('Customer')}</th>${Nonprofit.classHeadHtml()}<th scope="col">Memo</th><th scope="col"></th></tr></thead>
+                        <table class="data-table" style="font-size:12px;"><thead><tr><th scope="col">Account</th><th scope="col" class="amount">Amount</th><th scope="col">Taken out</th><th scope="col">${T('Customer')}</th>${Nonprofit.classHeadHtml()}${BankingPage._splitCostHeadHtml()}<th scope="col">Memo</th><th scope="col"></th></tr></thead>
                         <tbody id="entry-split-rows"></tbody></table>
                         ${BankingPage.newNameBoxHtml()}
                         <div style="display:flex; gap:8px; align-items:center; margin-top:4px;">
@@ -3238,6 +3242,87 @@ const BankingPage = {
         BankingPage._splitCats = catOpts;
         if (entry) BankingPage._fillEntryForm(entry);
         if (entry) BankingPage.loadAttachments(entry.id);
+        const form = document.querySelector('#modal-body form');
+        if (form && form.job_id) form.job_id.addEventListener('change', () => BankingPage._syncCosts(form));
+        BankingPage._syncCosts(form);
+    },
+
+    // ------------------------------------------------------------------
+    // Cost code and cost type (#1501): where on the job an entry's cost
+    // belongs when its account alone does not say. The bill form's pickers
+    // (CostCodes, CostTypes in utils.js) and its gate: the Cost Code box
+    // once the company has cost codes, the Cost Type box beside it in
+    // construction mode. Shown while a job is chosen, as the sales lines'
+    // are (SalesCost): with no job the entry sends none, and the server
+    // refuses them. A plain entry has the two boxes beside the Job box; a
+    // split's lines have a pair each. What the form has no box for rides
+    // along on it (data-cost-code-id / data-cost-type), so an edit keeps it.
+    // ------------------------------------------------------------------
+    async _loadCosts() {
+        if (typeof CostCodes === 'undefined') return;
+        await Promise.all([CostCodes.load(), CostTypes.load()]);
+    },
+    _costsOn() { return typeof CostCodes !== 'undefined' && CostCodes.any(); },
+    _typesOn() { return BankingPage._costsOn() && CostTypes.any(); },
+    _costGroupsHtml() {
+        if (!BankingPage._costsOn()) return '';
+        let html = `<div class="form-group entry-cost-group"><label for="entry-cost-code">Cost Code</label>
+            <select name="cost_code_id" id="entry-cost-code" class="entry-cost-code">${CostCodes.optionsHtml(null)}</select></div>`;
+        if (BankingPage._typesOn()) {
+            html += `<div class="form-group entry-cost-group"><label for="entry-cost-type">Cost Type ${hint("(blank uses the cost code's own type)", 'Cost Type')}</label>
+                <select name="cost_type" id="entry-cost-type" class="entry-cost-type">${CostTypes.optionsHtml(null)}</select></div>`;
+        }
+        return html;
+    },
+    _splitCostHeadHtml() {
+        if (!BankingPage._costsOn()) return '';
+        return '<th scope="col" class="split-cost-col">Cost Code</th>'
+            + (BankingPage._typesOn() ? '<th scope="col" class="split-cost-col" title="Blank uses the cost code\'s own type">Cost Type</th>' : '');
+    },
+    _splitCostCellsHtml(n) {
+        if (!BankingPage._costsOn()) return '';
+        return `<td class="split-cost-col"><select class="split-cost-code" aria-label="Split line ${n} cost code" data-no-search>${CostCodes.optionsHtml(null)}</select></td>`
+            + (BankingPage._typesOn() ? `<td class="split-cost-col"><select class="split-cost-type" aria-label="Split line ${n} cost type" data-no-search>${CostTypes.optionsHtml(null)}</select></td>` : '');
+    },
+    // a code or type the lists no longer hold (an archived code) stays a choice
+    _setCostBox(sel, value, label) {
+        if (!sel) return;
+        const want = value == null ? '' : String(value);
+        if (want && sel.options && ![...sel.options].some(o => o.value === want) && typeof document.createElement === 'function') {
+            const opt = document.createElement('option');
+            opt.value = want;
+            opt.textContent = label || want;
+            sel.appendChild(opt);
+        }
+        sel.value = want;
+    },
+    // Show the boxes while a job is chosen: the entry's pair on a plain
+    // entry, the lines' columns while the split shows.
+    _syncCosts(form) {
+        if (!form || typeof form.querySelectorAll !== 'function') return;
+        const job = !!(form.job_id && form.job_id.value);
+        const split = BankingPage._splitsOpen();
+        form.querySelectorAll('.entry-cost-group').forEach(el => { el.style.display = job && !split ? '' : 'none'; });
+        const lineJob = [...form.querySelectorAll('#entry-split-rows tr')].some(r => r.dataset.jobId);
+        form.querySelectorAll('.split-cost-col').forEach(el => { el.hidden = !(job || lineJob); });
+    },
+    // The pair to send for a line: from its boxes when the form has them
+    // (none while the line is on no job), else what it carried in.
+    _costsFrom(codeSel, typeSel, carried, onJob) {
+        if (!codeSel) {
+            return {
+                cost_code_id: carried.costCodeId ? parseInt(carried.costCodeId, 10) : null,
+                cost_type: carried.costType || null,
+            };
+        }
+        if (!onJob) return { cost_code_id: null, cost_type: null };
+        const code = codeSel.value ? parseInt(codeSel.value, 10) : null;
+        let type;
+        if (typeSel) type = typeSel.value || null;
+        // no Cost Type box (outside construction): a type the line carried
+        // stays while its code does; a new code brings its own
+        else type = String(code || '') === String(carried.costCodeId || '') ? (carried.costType || null) : null;
+        return { cost_code_id: code, cost_type: type };
     },
 
     // The receipt behind a register entry (#600): the same panel, files and
@@ -3347,6 +3432,11 @@ const BankingPage = {
             form.job_id.appendChild(opt);
             form.job_id.value = String(entry.job_id);
         }
+        // the plain entry's cost code and cost type (#1501)
+        form.dataset.costCodeId = entry.cost_code_id || '';
+        form.dataset.costType = entry.cost_type || '';
+        BankingPage._setCostBox(form.cost_code_id, entry.cost_code_id, `Cost code ${entry.cost_code_id} (archived)`);
+        BankingPage._setCostBox(form.cost_type, entry.cost_type, entry.cost_type);
         // a gift on a named donor's line gets the thank-you letter (#606)
         if (Terms.isNonprofit() && entry.gift_letters && entry.gift_letters.length) {
             const box = document.createElement('div');
@@ -3379,6 +3469,11 @@ const BankingPage = {
                 BankingPage._setSplitClass(row, sp.class_id);
                 row.dataset.classId = sp.class_id || '';
                 row.dataset.jobId = sp.job_id || '';
+                // the line's cost code and cost type (#1501)
+                row.dataset.costCodeId = sp.cost_code_id || '';
+                row.dataset.costType = sp.cost_type || '';
+                BankingPage._setCostBox(row.querySelector('.split-cost-code'), sp.cost_code_id, `Cost code ${sp.cost_code_id} (archived)`);
+                BankingPage._setCostBox(row.querySelector('.split-cost-type'), sp.cost_type, sp.cost_type);
             });
             BankingPage.splitNote();
         }
@@ -3445,6 +3540,7 @@ const BankingPage = {
         if (open && cat && first && cat.value) first.value = cat.value;
         if (!open && cat && first && first.value) cat.value = first.value;
         BankingPage.splitNote();
+        BankingPage._syncCosts(box.closest ? box.closest('form') : null);
     },
     // The Name (customer, a donor in a nonprofit) on a deposit line (#606):
     // a select of active customers with "+ New Customer" at the top, as the
@@ -3550,10 +3646,11 @@ const BankingPage = {
             <td><select class="split-cat" aria-label="Split line ${n} account" data-no-search><option value="">Select…</option>${BankingPage._splitCats || ''}</select></td>
             <td class="amount"><input class="split-amt money" type="number" step="any" aria-label="Split line ${n} amount" oninput="BankingPage.splitNote()" style="text-align:right;"></td>
             <td style="text-align:center;"><input class="split-fee" type="checkbox" style="width:auto;" aria-label="Split line ${n} taken out" title="A fee the processor kept, or a refund netted against a check: this line goes the other way from the entry" onchange="BankingPage.splitNote()"></td>
-            ${BankingPage.nameCellHtml('split-name', null, `${T('Customer')}, line ${n}`)}${Nonprofit.classCellHtml('split', null)}
+            ${BankingPage.nameCellHtml('split-name', null, `${T('Customer')}, line ${n}`)}${Nonprofit.classCellHtml('split', null)}${BankingPage._splitCostCellsHtml(n)}
             <td><input class="split-memo" type="text" aria-label="Split line ${n} memo"></td>
             <td><button type="button" class="btn btn-sm btn-secondary" aria-label="Remove split line ${n}" onclick="this.closest('tr').remove(); BankingPage.splitNote();">×</button></td>
         </tr>`);
+        if (typeof body.closest === 'function') BankingPage._syncCosts(body.closest('form'));
     },
     // The entry's direction: +1 for money in (a deposit), −1 for money out
     // (a check). Nothing typed yet counts as +1. A split line follows this
@@ -3612,6 +3709,9 @@ const BankingPage = {
                     ? (Nonprofit.fundFromRow(r, 'split') ? { class_id: Nonprofit.fundFromRow(r, 'split') } : {})
                     : (r.dataset.classId ? { class_id: parseInt(r.dataset.classId, 10) } : {})),
                 ...(r.dataset.jobId ? { job_id: parseInt(r.dataset.jobId, 10) } : {}),
+                // where on its job the line's cost belongs (#1501)
+                ...BankingPage._costsFrom(r.querySelector('.split-cost-code'), r.querySelector('.split-cost-type'),
+                    r.dataset, !!(r.dataset.jobId || jobIdFromForm(form))),
             });
         });
         return splits.length ? splits : null;
@@ -3644,6 +3744,11 @@ const BankingPage = {
         // an edit with no Job box (the company has no active job) sends the
         // entry's own job back; with a box, what the box holds is sent
         if (form.dataset.entryId && !form.job_id) data.job_id = form.dataset.jobId ? parseInt(form.dataset.jobId, 10) : null;
+        // a plain entry's cost code and cost type (#1501), when the form has
+        // the boxes; with none, an edit keeps the entry's (nothing is sent)
+        if (!splits && form.cost_code_id) {
+            Object.assign(data, BankingPage._costsFrom(form.cost_code_id, form.cost_type || null, form.dataset, data.job_id != null));
+        }
         return data;
     },
 
