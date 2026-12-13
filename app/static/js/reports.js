@@ -3997,16 +3997,24 @@ ReportsPage.financialStatementsPdf = async function (prefill) {
     await ReportsPage.openPeriodModal("Financial Statements Pack", ReportsPage.defaultPeriod(), async (_period, range) => {
         ReportsPage._pack.range = range;
         const qs = ReportsPage.packQuery();
-        window.open(`/api/reports/financial-statements/pdf?${qs}`, '_blank');
+        const tab = window.open(`/api/reports/financial-statements/pdf?${qs}`, '_blank');
         // Said for both: a browser opens a tab, the desktop app saves the PDF,
         // opens it in a window of its own and says where it saved it (F24).
+        // This open runs after the settings are read, not in the click, so a
+        // browser may hold it as a pop-up (Safari does, #1489); window.open
+        // then answers null and the sentence says so: Save PDF, a click of
+        // its own, opens it. The desktop window's open always answers null
+        // (desktop_shim.js) and always opens.
+        const opened = !!tab || App.inDesktopShell();
         // Print (#683) beside Save PDF: the pack as a page to print, with
         // the choices as the panel below has them.
         return `<div style="text-align:right; margin-bottom:6px;">
                 <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('print')">Print</button>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('pdf')">Save PDF</button>
             </div>
-            <div style="font-size:12px;">The statements pack has opened as a PDF —
+            <div style="font-size:12px;" id="pack-opened">${opened
+                ? 'The statements pack has opened as a PDF —'
+                : 'Your browser held the statements pack&#39;s PDF as a pop-up: Save PDF above opens it —'}
             its pages, as chosen below, for ${escapeHtml(range.start)} — ${escapeHtml(range.end)},
             the ${T('Balance Sheet')} as of ${escapeHtml(range.end)}. Paper size follows
             Settings → PDF Paper Size.</div>
