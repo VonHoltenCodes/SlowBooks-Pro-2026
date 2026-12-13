@@ -2489,7 +2489,7 @@ const App = {
                     <div class="form-group"><label>PO #</label>
                         <input name="po_number" id="qe-po"></div>
                     <div class="form-group"><label for="qe-tax-rate">Tax Rate (%)</label>
-                        <input name="tax_rate" id="qe-tax-rate" type="number" step="0.0001" min="0" value="${taxPct}" oninput="App.qeRecalc()"></div>
+                        <input name="tax_rate" id="qe-tax-rate" type="number" step="0.0001" value="${taxPct}" oninput="App.qeRecalc()"></div>
                 </div>
                 <h3 style="margin:12px 0 8px; font-size:14px;">Line Items</h3>
                 <table class="line-items-table">
@@ -2617,8 +2617,8 @@ const App = {
                 <td><select class="line-item" onchange="App.qeItemSelected(${idx})">${ItemQuickAdd.options(App._qeItems)}</select></td>
                 <td><input class="line-desc" value=""></td>
                 ${App.qeLineClasses() ? Nonprofit.classCellNoHeaderHtml('line-class', App._qeClassId) : ''}
-                <td><input class="line-qty" type="number" step="0.01" value="1" oninput="App.qeRecalc()"></td>
-                <td><input class="line-rate money" type="number" step="0.01" value="0" oninput="App.qeRecalc()"></td>
+                <td><input class="line-qty" type="number" step="0.0001" value="1" oninput="App.qeRecalc()"></td>
+                <td><input class="line-rate money" type="number" step="0.0001" min="0" value="0" oninput="App.qeRecalc()"></td>
                 <td class="col-amount line-amount">$0.00</td>
                 <td style="text-align:center"><input type="checkbox" class="line-taxable" title="Sales tax applies to this line" aria-label="Sales tax applies to this line" ${taxed} onchange="App.qeRecalc()"></td>
                 <td class="col-amount line-tax">${taxText}</td>

@@ -602,6 +602,74 @@ def test_the_dialogs_of_rows_saved_by_a_button_are_marked_for_the_sentence():
     assert 'DepositsPage.saveEdit(${d.id})" data-amount-form>' in deposits
 
 
+def _attrs(tag):
+    """A number box's declared limits: step, min and max, and whether it is
+    the app's amount box."""
+    got = {k: re.search(rf'\s{k}="([^"]*)"', tag) for k in ("step", "min", "max")}
+    return {
+        **{k: m.group(1) if m else None for k, m in got.items()},
+        "money": bool(re.search(r'class="[^"]*\bmoney\b', tag)),
+    }
+
+
+def test_quick_entrys_qty_and_rate_are_declared_as_the_invoice_forms():
+    # Quick Entry's line was the one #1442 missed (#1484): its Qty and Rate
+    # were step="0.01", so 10.005 in Rate met the browser's own bubble where
+    # the invoice form's Rate takes four places. Now each box carries the
+    # invoice form's own step, floor and amount-box class.
+    app = dict(_number_boxes((JS / "app.js").read_text(encoding="utf-8")))
+    inv = dict(_number_boxes((JS / "invoices.js").read_text(encoding="utf-8")))
+
+    def tag(boxes, marker):
+        found = [t for t in boxes.values() if marker in t]
+        assert len(found) == 1, (marker, found)
+        return found[0]
+
+    qe_qty = tag(app, 'class="line-qty"')
+    qe_rate = tag(app, 'class="line-rate money"')
+    inv_qty = tag(inv, 'class="line-qty"')
+    # the invoice form's floor is lifted for a line already negative or a
+    # Discount item; a new line (all Quick Entry draws) has it
+    inv_rate = tag(inv, 'class="line-rate money"').replace(
+        "${Number(line.rate) < 0 || items.some(i => i.is_discount && "
+        "i.id == line.item_id) ? '' : 'min=\"0\" '}",
+        'min="0" ',
+    )
+    assert (
+        _attrs(qe_qty)
+        == _attrs(inv_qty)
+        == {
+            "step": "0.0001",
+            "min": None,
+            "max": None,
+            "money": False,
+        }
+    )
+    assert (
+        _attrs(qe_rate)
+        == _attrs(inv_rate)
+        == {
+            "step": "0.0001",
+            "min": "0",
+            "max": None,
+            "money": True,
+        }
+    )
+    # and a Discount item picked lifts the floor there as on the invoice
+    # form: both fill the line through SalesLines.fillFromItem
+    assert "SalesLines.fillFromItem(row, App._qeItems)" in (JS / "app.js").read_text(
+        encoding="utf-8"
+    )
+    # nothing else on the form keeps a browser limit the invoice form lacks:
+    # the tax rate is the invoice form's (four places, no floor; the
+    # server's sentence answers a minus)
+    assert (
+        _attrs(tag(app, 'id="qe-tax-rate"'))
+        == _attrs(tag(inv, 'name="tax_rate"'))
+        == {"step": "0.0001", "min": None, "max": None, "money": False}
+    )
+
+
 # ---------------------------------------------------------------------------
 # The forms: the real save (the shared helper's own rules are
 # tests/js/amount_rows_1442.test.cjs)
