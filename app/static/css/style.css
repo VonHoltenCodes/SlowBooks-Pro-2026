@@ -3195,6 +3195,16 @@ td > select[class$="-fund"] { min-width: 124px; }
    ninth/tenth column doesn't push the line table into a scrollbar at the
    agent's window width. It truncates a long type name rather than widen. */
 .line-items-table .line-cost-type { width: 84px; min-width: 84px; max-width: 84px; }
+/* The journal entry's and the memorized journal entry's lines (#1502): with
+   Job and Class columns the 700px dialog left a line's Account box about
+   112px, "Rental One: Ins…", its "(inactive)" mark out of sight. Such a
+   grid opens wide (JournalPage.wideLines), and the Account column takes
+   30% of it, the box never under 240px (on the visible type-ahead box,
+   cbx--je-account, not the hidden select); a name longer still is the
+   box's tooltip (JournalPage.titleAccount). The plain four-column grid
+   keeps the 700px dialog, where the box was already about 243px. */
+.modal--wide .je-lines-table th:first-child { width: 30%; }
+.modal--wide .je-lines-table .cbx--je-account { min-width: 240px; }
 /* The per-line Use tax box (#731) is a construction company's twelfth column
    and put its bill's line table 11px past the 1264px window: a header that
    stays on one line made the column 53px wide for a 13px checkbox. Its

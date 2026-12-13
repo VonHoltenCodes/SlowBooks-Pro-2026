@@ -37,6 +37,9 @@ class JournalLineResponse(BaseModel):
     id: int
     account_id: int
     account_name: str = ""
+    # the account by its path ("Rental One: Insurance"), as the journal
+    # form's account list names it, for the entry's view (#1502)
+    account_path: str = ""
     account_number: str = ""
     job_id: Optional[int] = None
     # the line's job by its "Customer: Job" name, for the entry's view (#672)
