@@ -1164,6 +1164,22 @@ def _css_string(value):
 _jinja_env.filters["css_string"] = _css_string
 
 
+def _css_line(value):
+    """A value as a CSS string on one line, for a report's page footer
+    (#1483): runs of white space are one space and every character but a
+    letter, digit or space is a hex escape (statements_pack.css_string),
+    so nothing in it can end the string or the style block. Marked safe:
+    autoescape would print an entity as itself inside <style>."""
+    from markupsafe import Markup
+
+    from app.services.statements_pack import css_string
+
+    return Markup(css_string("" if value is None else str(value)))
+
+
+_jinja_env.filters["css_line"] = _css_line
+
+
 def _format_pct_label(value):
     """A markup percent as it reads on a label: 8, 1.5, 10 — the stored value
     (8 = 8%) with any trailing zeros dropped (#551)."""
