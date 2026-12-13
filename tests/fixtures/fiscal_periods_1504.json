@@ -1,0 +1,929 @@
+{
+ "_about": "#1504: the fiscal year bounds app/services/fiscal_calendar.py and app/static/js/fiscal_calendar.js must both give. tests/test_fiscal_periods_1504.py and tests/js/fiscal_calendar_1504.test.cjs read it.",
+ "cases": [
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2020-06-15",
+   "start": "2019-12-29",
+   "end": "2020-12-26",
+   "weeks": 52,
+   "label": "FY2020",
+   "sentence": "Fiscal year FY2020 runs from Sunday, December 29, 2019 through Saturday, December 26, 2020: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2021-01-01",
+   "start": "2020-12-27",
+   "end": "2021-12-25",
+   "weeks": 52,
+   "label": "FY2021",
+   "sentence": "Fiscal year FY2021 runs from Sunday, December 27, 2020 through Saturday, December 25, 2021: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2021-01-03",
+   "start": "2020-12-27",
+   "end": "2021-12-25",
+   "weeks": 52,
+   "label": "FY2021",
+   "sentence": "Fiscal year FY2021 runs from Sunday, December 27, 2020 through Saturday, December 25, 2021: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2022-12-31",
+   "start": "2021-12-26",
+   "end": "2022-12-31",
+   "weeks": 53,
+   "label": "FY2022",
+   "sentence": "Fiscal year FY2022 runs from Sunday, December 26, 2021 through Saturday, December 31, 2022: 53 weeks in 13 four-week periods. Period 13 has the 53rd week."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2023-01-01",
+   "start": "2023-01-01",
+   "end": "2023-12-30",
+   "weeks": 52,
+   "label": "FY2023",
+   "sentence": "Fiscal year FY2023 runs from Sunday, January 1, 2023 through Saturday, December 30, 2023: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2025-12-30",
+   "start": "2025-12-28",
+   "end": "2026-12-26",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Sunday, December 28, 2025 through Saturday, December 26, 2026: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2026-01-03",
+   "start": "2025-12-28",
+   "end": "2026-12-26",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Sunday, December 28, 2025 through Saturday, December 26, 2026: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2026-01-04",
+   "start": "2025-12-28",
+   "end": "2026-12-26",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Sunday, December 28, 2025 through Saturday, December 26, 2026: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2026-12-13",
+   "start": "2025-12-28",
+   "end": "2026-12-26",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Sunday, December 28, 2025 through Saturday, December 26, 2026: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2027-06-27",
+   "start": "2026-12-27",
+   "end": "2027-12-25",
+   "weeks": 52,
+   "label": "FY2027",
+   "sentence": "Fiscal year FY2027 runs from Sunday, December 27, 2026 through Saturday, December 25, 2027: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2028-02-29",
+   "start": "2027-12-26",
+   "end": "2028-12-30",
+   "weeks": 53,
+   "label": "FY2028",
+   "sentence": "Fiscal year FY2028 runs from Sunday, December 26, 2027 through Saturday, December 30, 2028: 53 weeks in 13 four-week periods. Period 13 has the 53rd week."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "4"
+   },
+   "on": "2020-06-15",
+   "start": "2019-12-29",
+   "end": "2021-01-02",
+   "weeks": 53,
+   "label": "FY2020",
+   "sentence": "Fiscal year FY2020 runs from Sunday, December 29, 2019 through Saturday, January 2, 2021: 53 weeks in 13 four-week periods. Period 4 has the 53rd week."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "4"
+   },
+   "on": "2021-01-01",
+   "start": "2019-12-29",
+   "end": "2021-01-02",
+   "weeks": 53,
+   "label": "FY2020",
+   "sentence": "Fiscal year FY2020 runs from Sunday, December 29, 2019 through Saturday, January 2, 2021: 53 weeks in 13 four-week periods. Period 4 has the 53rd week."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "4"
+   },
+   "on": "2021-01-03",
+   "start": "2021-01-03",
+   "end": "2022-01-01",
+   "weeks": 52,
+   "label": "FY2021",
+   "sentence": "Fiscal year FY2021 runs from Sunday, January 3, 2021 through Saturday, January 1, 2022: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "4"
+   },
+   "on": "2022-12-31",
+   "start": "2022-01-02",
+   "end": "2022-12-31",
+   "weeks": 52,
+   "label": "FY2022",
+   "sentence": "Fiscal year FY2022 runs from Sunday, January 2, 2022 through Saturday, December 31, 2022: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "4"
+   },
+   "on": "2023-01-01",
+   "start": "2023-01-01",
+   "end": "2023-12-30",
+   "weeks": 52,
+   "label": "FY2023",
+   "sentence": "Fiscal year FY2023 runs from Sunday, January 1, 2023 through Saturday, December 30, 2023: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "4"
+   },
+   "on": "2025-12-30",
+   "start": "2024-12-29",
+   "end": "2026-01-03",
+   "weeks": 53,
+   "label": "FY2025",
+   "sentence": "Fiscal year FY2025 runs from Sunday, December 29, 2024 through Saturday, January 3, 2026: 53 weeks in 13 four-week periods. Period 4 has the 53rd week."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "4"
+   },
+   "on": "2026-01-03",
+   "start": "2024-12-29",
+   "end": "2026-01-03",
+   "weeks": 53,
+   "label": "FY2025",
+   "sentence": "Fiscal year FY2025 runs from Sunday, December 29, 2024 through Saturday, January 3, 2026: 53 weeks in 13 four-week periods. Period 4 has the 53rd week."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "4"
+   },
+   "on": "2026-01-04",
+   "start": "2026-01-04",
+   "end": "2027-01-02",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Sunday, January 4, 2026 through Saturday, January 2, 2027: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "4"
+   },
+   "on": "2026-12-13",
+   "start": "2026-01-04",
+   "end": "2027-01-02",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Sunday, January 4, 2026 through Saturday, January 2, 2027: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "4"
+   },
+   "on": "2027-06-27",
+   "start": "2027-01-03",
+   "end": "2028-01-01",
+   "weeks": 52,
+   "label": "FY2027",
+   "sentence": "Fiscal year FY2027 runs from Sunday, January 3, 2027 through Saturday, January 1, 2028: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "periods_13",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "4"
+   },
+   "on": "2028-02-29",
+   "start": "2028-01-02",
+   "end": "2028-12-30",
+   "weeks": 52,
+   "label": "FY2028",
+   "sentence": "Fiscal year FY2028 runs from Sunday, January 2, 2028 through Saturday, December 30, 2028: 52 weeks in 13 four-week periods."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "445",
+    "fiscal_year_end_weekday": "sunday",
+    "fiscal_year_end_month": "6",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2020-06-15",
+   "start": "2019-07-01",
+   "end": "2020-06-28",
+   "weeks": 52,
+   "label": "FY2020",
+   "sentence": "Fiscal year FY2020 runs from Monday, July 1, 2019 through Sunday, June 28, 2020: 52 weeks in 12 periods (4-4-5) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "445",
+    "fiscal_year_end_weekday": "sunday",
+    "fiscal_year_end_month": "6",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2021-01-01",
+   "start": "2020-06-29",
+   "end": "2021-06-27",
+   "weeks": 52,
+   "label": "FY2021",
+   "sentence": "Fiscal year FY2021 runs from Monday, June 29, 2020 through Sunday, June 27, 2021: 52 weeks in 12 periods (4-4-5) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "445",
+    "fiscal_year_end_weekday": "sunday",
+    "fiscal_year_end_month": "6",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2021-01-03",
+   "start": "2020-06-29",
+   "end": "2021-06-27",
+   "weeks": 52,
+   "label": "FY2021",
+   "sentence": "Fiscal year FY2021 runs from Monday, June 29, 2020 through Sunday, June 27, 2021: 52 weeks in 12 periods (4-4-5) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "445",
+    "fiscal_year_end_weekday": "sunday",
+    "fiscal_year_end_month": "6",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2022-12-31",
+   "start": "2022-07-04",
+   "end": "2023-07-02",
+   "weeks": 52,
+   "label": "FY2023",
+   "sentence": "Fiscal year FY2023 runs from Monday, July 4, 2022 through Sunday, July 2, 2023: 52 weeks in 12 periods (4-4-5) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "445",
+    "fiscal_year_end_weekday": "sunday",
+    "fiscal_year_end_month": "6",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2023-01-01",
+   "start": "2022-07-04",
+   "end": "2023-07-02",
+   "weeks": 52,
+   "label": "FY2023",
+   "sentence": "Fiscal year FY2023 runs from Monday, July 4, 2022 through Sunday, July 2, 2023: 52 weeks in 12 periods (4-4-5) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "445",
+    "fiscal_year_end_weekday": "sunday",
+    "fiscal_year_end_month": "6",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2025-12-30",
+   "start": "2025-06-30",
+   "end": "2026-06-28",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Monday, June 30, 2025 through Sunday, June 28, 2026: 52 weeks in 12 periods (4-4-5) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "445",
+    "fiscal_year_end_weekday": "sunday",
+    "fiscal_year_end_month": "6",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2026-01-03",
+   "start": "2025-06-30",
+   "end": "2026-06-28",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Monday, June 30, 2025 through Sunday, June 28, 2026: 52 weeks in 12 periods (4-4-5) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "445",
+    "fiscal_year_end_weekday": "sunday",
+    "fiscal_year_end_month": "6",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2026-01-04",
+   "start": "2025-06-30",
+   "end": "2026-06-28",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Monday, June 30, 2025 through Sunday, June 28, 2026: 52 weeks in 12 periods (4-4-5) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "445",
+    "fiscal_year_end_weekday": "sunday",
+    "fiscal_year_end_month": "6",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2026-12-13",
+   "start": "2026-06-29",
+   "end": "2027-06-27",
+   "weeks": 52,
+   "label": "FY2027",
+   "sentence": "Fiscal year FY2027 runs from Monday, June 29, 2026 through Sunday, June 27, 2027: 52 weeks in 12 periods (4-4-5) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "445",
+    "fiscal_year_end_weekday": "sunday",
+    "fiscal_year_end_month": "6",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2027-06-27",
+   "start": "2026-06-29",
+   "end": "2027-06-27",
+   "weeks": 52,
+   "label": "FY2027",
+   "sentence": "Fiscal year FY2027 runs from Monday, June 29, 2026 through Sunday, June 27, 2027: 52 weeks in 12 periods (4-4-5) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "445",
+    "fiscal_year_end_weekday": "sunday",
+    "fiscal_year_end_month": "6",
+    "fiscal_year_end_rule": "nearest",
+    "fiscal_extra_week_period": "last"
+   },
+   "on": "2028-02-29",
+   "start": "2027-06-28",
+   "end": "2028-07-02",
+   "weeks": 53,
+   "label": "FY2028",
+   "sentence": "Fiscal year FY2028 runs from Monday, June 28, 2027 through Sunday, July 2, 2028: 53 weeks in 12 periods (4-4-5) in four quarters. Period 12 has the 53rd week."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "544",
+    "fiscal_year_end_weekday": "friday",
+    "fiscal_year_end_month": "9",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "2"
+   },
+   "on": "2020-06-15",
+   "start": "2019-09-28",
+   "end": "2020-09-25",
+   "weeks": 52,
+   "label": "FY2020",
+   "sentence": "Fiscal year FY2020 runs from Saturday, September 28, 2019 through Friday, September 25, 2020: 52 weeks in 12 periods (5-4-4) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "544",
+    "fiscal_year_end_weekday": "friday",
+    "fiscal_year_end_month": "9",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "2"
+   },
+   "on": "2021-01-01",
+   "start": "2020-09-26",
+   "end": "2021-09-24",
+   "weeks": 52,
+   "label": "FY2021",
+   "sentence": "Fiscal year FY2021 runs from Saturday, September 26, 2020 through Friday, September 24, 2021: 52 weeks in 12 periods (5-4-4) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "544",
+    "fiscal_year_end_weekday": "friday",
+    "fiscal_year_end_month": "9",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "2"
+   },
+   "on": "2021-01-03",
+   "start": "2020-09-26",
+   "end": "2021-09-24",
+   "weeks": 52,
+   "label": "FY2021",
+   "sentence": "Fiscal year FY2021 runs from Saturday, September 26, 2020 through Friday, September 24, 2021: 52 weeks in 12 periods (5-4-4) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "544",
+    "fiscal_year_end_weekday": "friday",
+    "fiscal_year_end_month": "9",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "2"
+   },
+   "on": "2022-12-31",
+   "start": "2022-10-01",
+   "end": "2023-09-29",
+   "weeks": 52,
+   "label": "FY2023",
+   "sentence": "Fiscal year FY2023 runs from Saturday, October 1, 2022 through Friday, September 29, 2023: 52 weeks in 12 periods (5-4-4) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "544",
+    "fiscal_year_end_weekday": "friday",
+    "fiscal_year_end_month": "9",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "2"
+   },
+   "on": "2023-01-01",
+   "start": "2022-10-01",
+   "end": "2023-09-29",
+   "weeks": 52,
+   "label": "FY2023",
+   "sentence": "Fiscal year FY2023 runs from Saturday, October 1, 2022 through Friday, September 29, 2023: 52 weeks in 12 periods (5-4-4) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "544",
+    "fiscal_year_end_weekday": "friday",
+    "fiscal_year_end_month": "9",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "2"
+   },
+   "on": "2025-12-30",
+   "start": "2025-09-27",
+   "end": "2026-09-25",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Saturday, September 27, 2025 through Friday, September 25, 2026: 52 weeks in 12 periods (5-4-4) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "544",
+    "fiscal_year_end_weekday": "friday",
+    "fiscal_year_end_month": "9",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "2"
+   },
+   "on": "2026-01-03",
+   "start": "2025-09-27",
+   "end": "2026-09-25",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Saturday, September 27, 2025 through Friday, September 25, 2026: 52 weeks in 12 periods (5-4-4) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "544",
+    "fiscal_year_end_weekday": "friday",
+    "fiscal_year_end_month": "9",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "2"
+   },
+   "on": "2026-01-04",
+   "start": "2025-09-27",
+   "end": "2026-09-25",
+   "weeks": 52,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Saturday, September 27, 2025 through Friday, September 25, 2026: 52 weeks in 12 periods (5-4-4) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "544",
+    "fiscal_year_end_weekday": "friday",
+    "fiscal_year_end_month": "9",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "2"
+   },
+   "on": "2026-12-13",
+   "start": "2026-09-26",
+   "end": "2027-09-24",
+   "weeks": 52,
+   "label": "FY2027",
+   "sentence": "Fiscal year FY2027 runs from Saturday, September 26, 2026 through Friday, September 24, 2027: 52 weeks in 12 periods (5-4-4) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "544",
+    "fiscal_year_end_weekday": "friday",
+    "fiscal_year_end_month": "9",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "2"
+   },
+   "on": "2027-06-27",
+   "start": "2026-09-26",
+   "end": "2027-09-24",
+   "weeks": 52,
+   "label": "FY2027",
+   "sentence": "Fiscal year FY2027 runs from Saturday, September 26, 2026 through Friday, September 24, 2027: 52 weeks in 12 periods (5-4-4) in four quarters."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "544",
+    "fiscal_year_end_weekday": "friday",
+    "fiscal_year_end_month": "9",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "2"
+   },
+   "on": "2028-02-29",
+   "start": "2027-09-25",
+   "end": "2028-09-29",
+   "weeks": 53,
+   "label": "FY2028",
+   "sentence": "Fiscal year FY2028 runs from Saturday, September 25, 2027 through Friday, September 29, 2028: 53 weeks in 12 periods (5-4-4) in four quarters. Period 2 has the 53rd week."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "7"
+   },
+   "on": "2020-06-15",
+   "start": "2019-07-01",
+   "end": "2020-06-30",
+   "weeks": null,
+   "label": "FY2020",
+   "sentence": "Fiscal year FY2020 runs from Monday, July 1, 2019 through Tuesday, June 30, 2020."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "7"
+   },
+   "on": "2021-01-01",
+   "start": "2020-07-01",
+   "end": "2021-06-30",
+   "weeks": null,
+   "label": "FY2021",
+   "sentence": "Fiscal year FY2021 runs from Wednesday, July 1, 2020 through Wednesday, June 30, 2021."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "7"
+   },
+   "on": "2021-01-03",
+   "start": "2020-07-01",
+   "end": "2021-06-30",
+   "weeks": null,
+   "label": "FY2021",
+   "sentence": "Fiscal year FY2021 runs from Wednesday, July 1, 2020 through Wednesday, June 30, 2021."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "7"
+   },
+   "on": "2022-12-31",
+   "start": "2022-07-01",
+   "end": "2023-06-30",
+   "weeks": null,
+   "label": "FY2023",
+   "sentence": "Fiscal year FY2023 runs from Friday, July 1, 2022 through Friday, June 30, 2023."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "7"
+   },
+   "on": "2023-01-01",
+   "start": "2022-07-01",
+   "end": "2023-06-30",
+   "weeks": null,
+   "label": "FY2023",
+   "sentence": "Fiscal year FY2023 runs from Friday, July 1, 2022 through Friday, June 30, 2023."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "7"
+   },
+   "on": "2025-12-30",
+   "start": "2025-07-01",
+   "end": "2026-06-30",
+   "weeks": null,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Tuesday, July 1, 2025 through Tuesday, June 30, 2026."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "7"
+   },
+   "on": "2026-01-03",
+   "start": "2025-07-01",
+   "end": "2026-06-30",
+   "weeks": null,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Tuesday, July 1, 2025 through Tuesday, June 30, 2026."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "7"
+   },
+   "on": "2026-01-04",
+   "start": "2025-07-01",
+   "end": "2026-06-30",
+   "weeks": null,
+   "label": "FY2026",
+   "sentence": "Fiscal year FY2026 runs from Tuesday, July 1, 2025 through Tuesday, June 30, 2026."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "7"
+   },
+   "on": "2026-12-13",
+   "start": "2026-07-01",
+   "end": "2027-06-30",
+   "weeks": null,
+   "label": "FY2027",
+   "sentence": "Fiscal year FY2027 runs from Wednesday, July 1, 2026 through Wednesday, June 30, 2027."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "7"
+   },
+   "on": "2027-06-27",
+   "start": "2026-07-01",
+   "end": "2027-06-30",
+   "weeks": null,
+   "label": "FY2027",
+   "sentence": "Fiscal year FY2027 runs from Wednesday, July 1, 2026 through Wednesday, June 30, 2027."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "7"
+   },
+   "on": "2028-02-29",
+   "start": "2027-07-01",
+   "end": "2028-06-30",
+   "weeks": null,
+   "label": "FY2028",
+   "sentence": "Fiscal year FY2028 runs from Thursday, July 1, 2027 through Friday, June 30, 2028."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "1"
+   },
+   "on": "2020-06-15",
+   "start": "2020-01-01",
+   "end": "2020-12-31",
+   "weeks": null,
+   "label": "2020",
+   "sentence": "Fiscal year 2020 runs from Wednesday, January 1, 2020 through Thursday, December 31, 2020."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "1"
+   },
+   "on": "2021-01-01",
+   "start": "2021-01-01",
+   "end": "2021-12-31",
+   "weeks": null,
+   "label": "2021",
+   "sentence": "Fiscal year 2021 runs from Friday, January 1, 2021 through Friday, December 31, 2021."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "1"
+   },
+   "on": "2021-01-03",
+   "start": "2021-01-01",
+   "end": "2021-12-31",
+   "weeks": null,
+   "label": "2021",
+   "sentence": "Fiscal year 2021 runs from Friday, January 1, 2021 through Friday, December 31, 2021."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "1"
+   },
+   "on": "2022-12-31",
+   "start": "2022-01-01",
+   "end": "2022-12-31",
+   "weeks": null,
+   "label": "2022",
+   "sentence": "Fiscal year 2022 runs from Saturday, January 1, 2022 through Saturday, December 31, 2022."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "1"
+   },
+   "on": "2023-01-01",
+   "start": "2023-01-01",
+   "end": "2023-12-31",
+   "weeks": null,
+   "label": "2023",
+   "sentence": "Fiscal year 2023 runs from Sunday, January 1, 2023 through Sunday, December 31, 2023."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "1"
+   },
+   "on": "2025-12-30",
+   "start": "2025-01-01",
+   "end": "2025-12-31",
+   "weeks": null,
+   "label": "2025",
+   "sentence": "Fiscal year 2025 runs from Wednesday, January 1, 2025 through Wednesday, December 31, 2025."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "1"
+   },
+   "on": "2026-01-03",
+   "start": "2026-01-01",
+   "end": "2026-12-31",
+   "weeks": null,
+   "label": "2026",
+   "sentence": "Fiscal year 2026 runs from Thursday, January 1, 2026 through Thursday, December 31, 2026."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "1"
+   },
+   "on": "2026-01-04",
+   "start": "2026-01-01",
+   "end": "2026-12-31",
+   "weeks": null,
+   "label": "2026",
+   "sentence": "Fiscal year 2026 runs from Thursday, January 1, 2026 through Thursday, December 31, 2026."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "1"
+   },
+   "on": "2026-12-13",
+   "start": "2026-01-01",
+   "end": "2026-12-31",
+   "weeks": null,
+   "label": "2026",
+   "sentence": "Fiscal year 2026 runs from Thursday, January 1, 2026 through Thursday, December 31, 2026."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "1"
+   },
+   "on": "2027-06-27",
+   "start": "2027-01-01",
+   "end": "2027-12-31",
+   "weeks": null,
+   "label": "2027",
+   "sentence": "Fiscal year 2027 runs from Friday, January 1, 2027 through Friday, December 31, 2027."
+  },
+  {
+   "settings": {
+    "fiscal_calendar": "months",
+    "fiscal_year_start_month": "1"
+   },
+   "on": "2028-02-29",
+   "start": "2028-01-01",
+   "end": "2028-12-31",
+   "weeks": null,
+   "label": "2028",
+   "sentence": "Fiscal year 2028 runs from Saturday, January 1, 2028 through Sunday, December 31, 2028."
+  }
+ ]
+}

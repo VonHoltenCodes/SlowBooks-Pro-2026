@@ -938,6 +938,46 @@ def _clean_simplefin_limit(key: str, value, text: str) -> str:
     return json.dumps(ids)
 
 
+# The fiscal calendar's settings (#1504): the values each takes, and the
+# sentence a save that sends anything else is refused with.
+_FISCAL_CALENDAR_CHOICES = {
+    "fiscal_calendar": (
+        frozenset({"months", "periods_13", "445", "454", "544"}),
+        "The fiscal calendar must be months, 13 four-week periods, 4-4-5, "
+        "4-5-4 or 5-4-4.",
+    ),
+    "fiscal_year_end_weekday": (
+        frozenset(
+            {
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday",
+            }
+        ),
+        "The weekday the fiscal year ends on must be a day of the week, "
+        "Monday to Sunday.",
+    ),
+    "fiscal_year_end_month": (
+        frozenset(str(n) for n in range(1, 13)),
+        "The month the fiscal year ends in must be a month, 1 to 12.",
+    ),
+    "fiscal_year_end_rule": (
+        frozenset({"last", "nearest"}),
+        "The fiscal year must end on the last chosen weekday of its month "
+        "(last) or on the one nearest the month's end (nearest).",
+    ),
+    "fiscal_extra_week_period": (
+        frozenset({"last", *(str(n) for n in range(1, 14))}),
+        "The period that takes the 53rd week must be the last period or a "
+        "period number, 1 to 13.",
+    ),
+}
+
+
 def clean_setting_value(key: str, value) -> str:
     """The string to store for ``key``, or SettingValueError saying what to
     type instead. Settings without a rule are stored as given."""
@@ -1034,6 +1074,13 @@ def clean_setting_value(key: str, value) -> str:
                 "First month of the fiscal year must be a month, 1 to 12."
             )
         return str(number)
+    if key in _FISCAL_CALENDAR_CHOICES:
+        # the fiscal calendar (#1504); whether it may change at all is
+        # fiscal_year.calendar_refusals, which knows what is stored
+        allowed, refusal = _FISCAL_CALENDAR_CHOICES[key]
+        if text.lower() not in allowed:
+            raise SettingValueError(refusal)
+        return text.lower()
     if key in _statements_pack.TEXT_LIMITS:
         # the Financial Statements Pack's words (#1446): the legend and the
         # letterhead print on one line; the report's text keeps its lines

@@ -170,6 +170,14 @@ def _with_entity(db: Session) -> dict:
     settings = get_all_settings(db)
     result = _redact_secrets(settings)
     result["entity"] = entity_info(settings)
+    # the fiscal year the company is in, by its calendar (#1504): the
+    # browser reads its bounds, periods and the sentence Settings shows,
+    # rather than working out a 52/53-week year itself
+    from app.services import fiscal_calendar
+
+    result["fiscal_calendar_info"] = fiscal_calendar.summary(
+        fiscal_calendar.from_settings(settings), date.today()
+    )
     return result
 
 
@@ -868,6 +876,11 @@ def update_settings(
             cleaned[key] = clean_setting_value(key, value)
         except SettingValueError as exc:
             problems.append(str(exc))
+    if not problems:
+        # a period calendar, once set, stays as it was set (#1504)
+        from app.services.fiscal_year import calendar_refusals
+
+        problems += calendar_refusals(db, cleaned)
     if problems:
         raise HTTPException(
             status_code=422,

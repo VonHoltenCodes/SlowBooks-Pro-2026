@@ -60,6 +60,150 @@ const SettingsPage = {
         return names.map(opt).join('');
     },
 
+    // The fiscal calendar (#1504). Built with string concatenation, like
+    // _monthOptions, so no backtick-returning statement comes ahead of the
+    // page's render function.
+    FISCAL_SCHEMES: [
+        ['months', 'Months'],
+        ['periods_13', '13 four-week periods'],
+        ['445', '4-4-5 (12 periods in quarters of 13 weeks)'],
+        ['454', '4-5-4 (12 periods in quarters of 13 weeks)'],
+        ['544', '5-4-4 (12 periods in quarters of 13 weeks)'],
+    ],
+
+    _isPeriodScheme(scheme) {
+        return ['periods_13', '445', '454', '544'].indexOf(String(scheme || '')) >= 0;
+    },
+
+    _schemeName(scheme) {
+        const found = SettingsPage.FISCAL_SCHEMES.filter(function (o) { return o[0] === scheme; })[0];
+        return found ? found[1] : 'Months';
+    },
+
+    _options(pairs, selected) {
+        return pairs.map(function (o) {
+            return '<option value="' + o[0] + '"' + (String(o[0]) === String(selected) ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('');
+    },
+
+    // The 53rd-week choices: the last period, or periods 1 to the
+    // scheme's count (13, or 12 on the quarter schemes).
+    _extraWeekOptions(scheme, selected) {
+        const count = scheme === 'periods_13' ? 13 : 12;
+        const pairs = [['last', 'The last period']];
+        for (let n = 1; n <= count; n++) pairs.push([String(n), 'Period ' + n]);
+        return SettingsPage._options(pairs, selected);
+    },
+
+    // The calendar choice, the year-end rule (shown only for a period
+    // calendar), and the sentence saying what year the rule gives. A
+    // company already on a period calendar sees it all locked: it cannot
+    // be changed (the server refuses it too).
+    _fiscalCalendarFields(s) {
+        const scheme = SettingsPage._isPeriodScheme(s.fiscal_calendar) ? s.fiscal_calendar : 'months';
+        const locked = scheme !== 'months';
+        const off = locked ? ' disabled' : '';
+        const weekdays = [['monday', 'Monday'], ['tuesday', 'Tuesday'], ['wednesday', 'Wednesday'],
+            ['thursday', 'Thursday'], ['friday', 'Friday'], ['saturday', 'Saturday'], ['sunday', 'Sunday']];
+        const rules = [['last', 'the last one in'], ['nearest', 'the one nearest the end of']];
+        return '<div class="form-group full-width"><label for="fiscal-calendar">Fiscal calendar</label>'
+            + '<select id="fiscal-calendar" name="fiscal_calendar" data-no-search data-saved="' + scheme + '"'
+            + ' aria-describedby="fiscal-calendar-help fiscal-calendar-state" onchange="SettingsPage._onFiscalCalendarChange()"' + off + '>'
+            + SettingsPage._options(SettingsPage.FISCAL_SCHEMES, scheme) + '</select>'
+            + '<div id="fiscal-calendar-state" class="hint"' + (locked ? '' : ' hidden') + '>'
+            + 'The fiscal calendar is set to ' + escapeHtml(SettingsPage._schemeName(scheme)) + ' and cannot be changed.</div></div>'
+            + '<div class="form-group full-width" id="fiscal-period-rule-group"' + (locked ? '' : ' hidden') + '>'
+            + '<fieldset style="border:0; padding:0; margin:0;"><legend id="fiscal-year-end-legend">Year ends on</legend>'
+            + '<select id="fiscal-year-end-weekday" name="fiscal_year_end_weekday" data-no-search aria-label="Weekday the fiscal year ends on" aria-describedby="fiscal-year-end-help" onchange="SettingsPage._showFiscalYear()"' + off + '>'
+            + SettingsPage._options(weekdays, s.fiscal_year_end_weekday || 'saturday') + '</select> '
+            + '<select id="fiscal-year-end-rule" name="fiscal_year_end_rule" data-no-search aria-label="Which one: the last in the month, or the one nearest its end" aria-describedby="fiscal-year-end-help" onchange="SettingsPage._showFiscalYear()"' + off + '>'
+            + SettingsPage._options(rules, s.fiscal_year_end_rule || 'last') + '</select> '
+            + '<select id="fiscal-year-end-month" name="fiscal_year_end_month" data-no-search aria-label="Month the fiscal year ends in" aria-describedby="fiscal-year-end-help" onchange="SettingsPage._showFiscalYear()"' + off + '>'
+            + SettingsPage._monthOptions(s.fiscal_year_end_month || '12') + '</select></fieldset>'
+            + '<label for="fiscal-extra-week-period" style="margin-top:6px;">The 53rd week goes to</label>'
+            + '<select id="fiscal-extra-week-period" name="fiscal_extra_week_period" data-no-search aria-describedby="fiscal-extra-week-help" onchange="SettingsPage._showFiscalYear()"' + off + '>'
+            + SettingsPage._extraWeekOptions(scheme === 'months' ? 'periods_13' : scheme, s.fiscal_extra_week_period || 'last') + '</select>'
+            + '<p id="fiscal-calendar-preview" class="hint" aria-live="polite">' + escapeHtml(SettingsPage._fiscalYearSentence(s)) + '</p>'
+            + '</div>';
+    },
+
+    // What the chosen rule gives for today's fiscal year, in words; the
+    // server's own sentence once the calendar is saved.
+    _fiscalYearSentence(values) {
+        const info = (typeof App !== 'undefined' && App.settings && App.settings.fiscal_calendar_info) || null;
+        if (typeof FiscalCalendar === 'undefined') return info ? info.sentence : '';
+        return FiscalCalendar.describeYear(FiscalCalendar.fromSettings(values), new Date());
+    },
+
+    // The rule's values as the form has them now.
+    _fiscalFormValues() {
+        const v = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+        return {
+            fiscal_calendar: v('fiscal-calendar'),
+            fiscal_year_end_weekday: v('fiscal-year-end-weekday'),
+            fiscal_year_end_rule: v('fiscal-year-end-rule'),
+            fiscal_year_end_month: v('fiscal-year-end-month'),
+            fiscal_extra_week_period: v('fiscal-extra-week-period'),
+        };
+    },
+
+    _showFiscalYear() {
+        const p = document.getElementById('fiscal-calendar-preview');
+        if (p) p.textContent = SettingsPage._fiscalYearSentence(SettingsPage._fiscalFormValues());
+    },
+
+    // A period calendar shows its year-end rule and hides the start month
+    // (the rule's month replaces it); months shows the start month.
+    _onFiscalCalendarChange() {
+        const sel = document.getElementById('fiscal-calendar');
+        if (!sel) return;
+        const periods = SettingsPage._isPeriodScheme(sel.value);
+        const group = document.getElementById('fiscal-period-rule-group');
+        if (group) group.hidden = !periods;
+        const startGroup = document.getElementById('fiscal-year-start-month-group');
+        if (startGroup) startGroup.hidden = periods;
+        const extra = document.getElementById('fiscal-extra-week-period');
+        if (extra && periods) {
+            const keep = extra.value;
+            extra.innerHTML = SettingsPage._extraWeekOptions(sel.value, keep);
+            if (extra.value !== keep) extra.value = 'last';
+        }
+        SettingsPage._showFiscalYear();
+    },
+
+    // Before a save that moves the company onto a period calendar: the
+    // year it gives, and that it cannot be changed afterwards. False when
+    // the person says no.
+    _confirmFiscalCalendar(data) {
+        const sel = document.getElementById('fiscal-calendar');
+        if (!sel || sel.disabled || sel.getAttribute('data-saved') !== 'months') return true;
+        if (!SettingsPage._isPeriodScheme(data.fiscal_calendar)) return true;
+        return confirm('Put this company on ' + SettingsPage._schemeName(data.fiscal_calendar) + '? '
+            + SettingsPage._fiscalYearSentence(data) + ' '
+            + 'Once saved, the fiscal calendar, its year end and the 53rd-week period cannot be changed, '
+            + 'and the company cannot go back to months. Nothing already posted changes.');
+    },
+
+    // After a save that set a period calendar: the fields lock where they
+    // are, with the sentence that says so, as the page draws them next time.
+    _lockFiscalCalendar(saved) {
+        if (!saved || !SettingsPage._isPeriodScheme(saved.fiscal_calendar)) return;
+        ['fiscal-calendar', 'fiscal-year-end-weekday', 'fiscal-year-end-rule', 'fiscal-year-end-month',
+            'fiscal-extra-week-period', 'fiscal-year-start-month'].forEach(function (id) {
+            const el = document.getElementById(id);
+            if (el) el.disabled = true;
+        });
+        const sel = document.getElementById('fiscal-calendar');
+        if (sel) sel.setAttribute('data-saved', saved.fiscal_calendar);
+        const state = document.getElementById('fiscal-calendar-state');
+        if (state) {
+            state.textContent = 'The fiscal calendar is set to ' + SettingsPage._schemeName(saved.fiscal_calendar) + ' and cannot be changed.';
+            state.hidden = false;
+        }
+        const p = document.getElementById('fiscal-calendar-preview');
+        if (p && saved.fiscal_calendar_info) p.textContent = saved.fiscal_calendar_info.sentence;
+    },
+
     // The clearing-account card for one provider (#583): a toggle and, when
     // on, pickers for the clearing (asset) and fee (expense) accounts.
     // Built with string concatenation — like _monthOptions, no backtick
@@ -608,7 +752,10 @@ const SettingsPage = {
                         { name: 'Entity type', id: 'entity-type-help', text: "Your company's legal form. It decides which tax return applies and, chosen before the first posting, the equity accounts: owner's equity and draw; partner capital and distributions; or common stock, paid-in capital and shareholder distributions. Once the books have postings the chart is yours to rename under Chart of Accounts; nothing is reseeded. It never changes your books." },
                         { name: 'Taxed as', id: 'llc-tax-election-help', hidden: s.entity_type !== 'llc', text: 'How this LLC is taxed. A single-member LLC taxed as a sole proprietor files Schedule C; the others file a partnership or corporate return.' },
                         { name: 'Use account numbers', id: 'use-account-numbers-help', text: 'On, the chart has a Number column, accounts list by number, and every picker and report names an account "6100 - Name". Off, for a business that does not number its accounts: the number is left off the chart, the pickers, the reports and the PDFs, accounts list by name within their type, and an imported account without a number stays without one. A number is optional either way; an account keeps the number it has.' },
-                        { name: 'First month of fiscal year', id: 'fiscal-year-start-month-help', text: "Reports' This/Last Fiscal Year presets, the dashboard's profit and nonprofit mode's year to date follow it. Payroll forms stay on the calendar year." },
+                        { name: 'First month of fiscal year', id: 'fiscal-year-start-month-help', hidden: SettingsPage._isPeriodScheme(s.fiscal_calendar), text: "Reports' This/Last Fiscal Year presets, the dashboard's profit and nonprofit mode's year to date follow it. Payroll forms stay on the calendar year." },
+                        { name: 'Fiscal calendar', id: 'fiscal-calendar-help', text: 'Months keeps the fiscal year on the first of a month. A period calendar is a 52-week year (53 in some years) cut into 13 four-week periods, or into 12 periods in quarters of 4, 4 and 5 weeks (4-4-5, 4-5-4 or 5-4-4). Nothing posted changes; the calendar decides how dates are grouped. A company may move from months to a period calendar once, and a period calendar cannot be changed after it is saved. Payroll forms, sales tax and 1099s stay on the calendar year.' },
+                        { name: 'Year ends on', id: 'fiscal-year-end-help', hidden: !SettingsPage._isPeriodScheme(s.fiscal_calendar), text: 'The weekday the fiscal year ends on: the last one in the month, or the one nearest the month\'s last day (which can fall a few days into the next month). The next year starts the day after.' },
+                        { name: 'The 53rd week goes to', id: 'fiscal-extra-week-help', hidden: !SettingsPage._isPeriodScheme(s.fiscal_calendar), text: 'Some years have 53 weeks. The extra week makes one period a week longer: the last period, or the one you name.' },
                     ])}</div>
                     <div class="form-grid">
                         <div class="form-group full-width"><label>Company Name *</label>
@@ -669,11 +816,12 @@ const SettingsPage = {
                                 Use account numbers
                             </label>
                         </div>
-                        <div class="form-group full-width"><label for="fiscal-year-start-month">First month of fiscal year</label>
-                            <select id="fiscal-year-start-month" name="fiscal_year_start_month" aria-describedby="fiscal-year-start-month-help">
+                        <div class="form-group full-width" id="fiscal-year-start-month-group" ${SettingsPage._isPeriodScheme(s.fiscal_calendar) ? 'hidden' : ''}><label for="fiscal-year-start-month">First month of fiscal year</label>
+                            <select id="fiscal-year-start-month" name="fiscal_year_start_month" aria-describedby="fiscal-year-start-month-help" ${SettingsPage._isPeriodScheme(s.fiscal_calendar) ? 'disabled' : ''}>
                                 ${SettingsPage._monthOptions(s.fiscal_year_start_month || '1')}
                             </select>
                         </div>
+                        ${SettingsPage._fiscalCalendarFields(s)}
                     </div>
                 </div>
 
@@ -2663,6 +2811,8 @@ const SettingsPage = {
         if (customerDepositBoxes.length) {
             data.customer_deposit_account_ids = JSON.stringify(SettingsPage._customerDepositAccountsToSave(customerDepositBoxes));
         }
+        // a period calendar is for good (#1504): say so before it is saved
+        if (!SettingsPage._confirmFiscalCalendar(data)) return;
         const btn = document.getElementById('settings-save-btn');
         if (btn) btn.disabled = true;
         try {
@@ -2672,6 +2822,7 @@ const SettingsPage = {
             }
             SettingsPage._savedClosingDate = saved && typeof saved.closing_date === 'string'
                 ? saved.closing_date : (data.closing_date || '');
+            SettingsPage._lockFiscalCalendar(saved);
             SettingsPage._markClean();
             SettingsPage.showClosingState();
             // the shell's copy too: a new company name shows in the status
