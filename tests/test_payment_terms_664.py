@@ -896,15 +896,21 @@ def test_no_form_keeps_its_own_terms_or_days():
     assert "daysMap" not in inv
     # the invoice being edited answers by its own rule while its terms are
     # unchanged (#665)
+    # (through the shared due-date box since #1496, which asks the same
+    # question and fills the box only while its date is not set by hand)
     assert (
-        "PaymentTerms.dates(dateEl.value, termsEl.value, 'invoice', "
-        "InvoicesPage._formInvoiceId)" in inv
+        "PaymentTerms.followDue(dueDateEl, dateEl.value, termsEl.value, "
+        "'invoice', InvoicesPage._formInvoiceId, opening)" in inv
+    )
+    assert "await PaymentTerms.dates(date, terms, documentKind, docId)" in _js(
+        "payment_terms.js"
     )
     assert "PaymentTerms.viewHtml(inv)" in inv
     assert (
-        "PaymentTerms.dates(form.date.value, form.terms.value, 'bill', "
-        "BillsPage._formBillId)" in _js("bills.js")
+        "form.date.value, form.terms.value, 'bill', BillsPage._formBillId, opening);"
+        in _js("bills.js")
     )
+    assert "PaymentTerms.followDue(form.querySelector(" in _js("bills.js")
     for name, call in (
         ("customers.js", "PaymentTerms.optionsHtml(c.terms)"),
         ("vendors.js", "PaymentTerms.optionsHtml(v.terms)"),

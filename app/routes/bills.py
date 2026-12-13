@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.database import get_db
 from app.routes._helpers import clamp_pagination, reject_null_updates
-from app.routes.invoices.helpers import _due_date_from_terms
+from app.routes.invoices.helpers import _due_date_from_terms, refuse_due_before_date
 from app.models.bills import Bill, BillLine, BillStatus
 from app.models.contacts import Vendor
 from app.models.items import Item
@@ -545,7 +545,12 @@ def create_bill(data: BillCreate, db: Session = Depends(get_db)):
     # An explicit pick of a list entry (#664): validated before anything is
     # written.
     term_id = picked_term_id(db, terms, data.payment_term_id)
+    # A due date the person set (#1496) is the bill's; without one it
+    # follows the terms. One set before the bill date is refused, as an
+    # invoice's is.
     due_date = data.due_date or _due_date_from_terms(db, data.date, terms)
+    if data.due_date is not None:
+        refuse_due_before_date(data.date, data.due_date, "bill")
 
     # A new bill has no lines yet for an id to point at.
     if any(ln.id is not None for ln in data.lines):
@@ -689,6 +694,10 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
     # A renumbered bill: the vendor's invoice number, blank → generated, and
     # never a second copy of one the vendor already has (as on create).
     new_date = update_data.get("date") or bill.date
+    # A due date sent with the edit is kept as sent (#1496), so it may not
+    # fall before the date the bill has after the edit.
+    if update_data.get("due_date") is not None:
+        refuse_due_before_date(new_date, update_data["due_date"], "bill")
     if "bill_number" in update_data:
         number = (update_data["bill_number"] or "").strip()
         if not number:

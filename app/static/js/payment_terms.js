@@ -98,6 +98,79 @@ const PaymentTerms = {
         }
     },
 
+    // A document's Due Date box (#1496): Enter Bill, the bill's Edit form,
+    // Bill Quick Entry and the invoice form share it. While the person has
+    // not typed a date of their own it follows the date and terms
+    // (followDue); a date they type is theirs (data-by-hand on the box, said
+    // under it) until they clear the box or press "Use terms date". The save
+    // sends whatever the box holds. `refill` is the form's own call that
+    // asks for the terms' date again, as code for the handlers.
+    dueHtml(id, value, refill) {
+        return `<div class="form-group"><label for="${id}">Due Date</label>
+                        <input name="due_date" id="${id}" type="date" value="${escapeHtml(value || '')}"
+                            aria-describedby="${id}-how" oninput="PaymentTerms.dueTyped(this, () => ${refill})">
+                        <div class="hint" id="${id}-how"><span class="due-how">From the terms</span>
+                            <button type="button" class="btn btn-sm btn-secondary due-reset" hidden
+                                onclick="PaymentTerms.dueReset('${id}', () => ${refill})">Use terms date</button></div></div>`;
+    },
+
+    // The box's state, said under it: following the terms, or set by hand
+    // with the button that hands it back to them.
+    showDueHow(box) {
+        if (!box || typeof document === 'undefined') return;
+        const how = document.getElementById(`${box.id}-how`);
+        if (!how) return;
+        const byHand = !!box.dataset.byHand;
+        const text = how.querySelector('.due-how');
+        if (text) text.textContent = byHand ? 'Set by hand' : 'From the terms';
+        const reset = how.querySelector('.due-reset');
+        if (reset) reset.hidden = !byHand;
+    },
+
+    // The person typed in the box: a date is theirs; an emptied box goes
+    // back to the terms and is filled from them again.
+    dueTyped(box, refill) {
+        if (!box) return;
+        if (box.value) box.dataset.byHand = '1';
+        else delete box.dataset.byHand;
+        PaymentTerms.showDueHow(box);
+        if (!box.value && refill) refill();
+    },
+
+    // "Use terms date": the box follows the terms again, from now.
+    dueReset(id, refill) {
+        const box = typeof document === 'undefined' ? null : document.getElementById(id);
+        if (!box) return;
+        delete box.dataset.byHand;
+        PaymentTerms.showDueHow(box);
+        if (refill) refill();
+        if (typeof box.focus === 'function') box.focus();
+    },
+
+    // The terms' due date into the box, unless the person set their own.
+    fillDue(box, due) {
+        if (!box || box.dataset.byHand || !due) return false;
+        box.value = due;
+        return true;
+    },
+
+    // Ask the server's parser for the date and terms' due date and put it in
+    // the box while it follows the terms. `opening`: the form has just been
+    // drawn, so a date already in the box (an Edit's stored one) that is not
+    // the one its terms give was set by hand, and stays. Returns what dates()
+    // answered, for the form's terms hint.
+    async followDue(box, date, terms, documentKind, docId = null, opening = false) {
+        const d = await PaymentTerms.dates(date, terms, documentKind, docId);
+        if (!d || !box) return d;
+        if (opening && box.value) {
+            if (box.value !== d.due_date) box.dataset.byHand = '1';
+        } else {
+            PaymentTerms.fillDue(box, d.due_date);
+        }
+        PaymentTerms.showDueHow(box);
+        return d;
+    },
+
     // The line under a form's Terms: the discount the terms offer, or the
     // sentence saying the terms aren't understood. Empty when neither.
     hintHtml(d) {
