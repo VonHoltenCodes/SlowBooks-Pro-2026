@@ -386,6 +386,8 @@ def _statement_out(rows: list, db: Session) -> list[dict]:
             "pick_customer_id": r.pick_customer_id,
             "pick_payee": r.pick_payee,
             "pick_memo": r.pick_memo,
+            "pick_cost_code_id": r.pick_cost_code_id,
+            "pick_cost_type": r.pick_cost_type,
             "rule_class_id": by_rule.get(r.id, {}).get("class_id"),
             "rule_job_id": by_rule.get(r.id, {}).get("job_id"),
             "rule_vendor_id": by_rule.get(r.id, {}).get("vendor_id"),
@@ -393,6 +395,8 @@ def _statement_out(rows: list, db: Session) -> list[dict]:
             "rule_customer_id": by_rule.get(r.id, {}).get("customer_id"),
             "rule_customer_name": by_rule.get(r.id, {}).get("customer_name"),
             "rule_memo": by_rule.get(r.id, {}).get("memo"),
+            "rule_cost_code_id": by_rule.get(r.id, {}).get("cost_code_id"),
+            "rule_cost_type": by_rule.get(r.id, {}).get("cost_type"),
         }
         for r in rows
     ]
@@ -661,8 +665,9 @@ def statement_set_category(
     txn_id: int, data: StatementCategory, db: Session = Depends(get_db)
 ):
     """Save the category picked for a statement line in the review list,
-    and the class, job and name picked beside it (#904): each field sent is
-    saved, one left out is left as it was."""
+    and the class, job and name picked beside it (#904), and the cost code
+    and cost type beside the job (#1501): each field sent is saved, one
+    left out is left as it was."""
     from app.services import bank_matching as m
 
     bt = _statement_line(db, txn_id)
@@ -703,8 +708,10 @@ def feed_add_all(
     account_id: int, data: FeedAddAll = None, db: Session = Depends(get_db)
 ):
     """Add every unmatched line that already carries a category, each with
-    the class, job and vendor or customer its review row chose (#671)."""
+    the class, job and vendor or customer its review row chose (#671), and
+    the cost code and cost type (#1501)."""
     from app.services import bank_matching as m
+    from app.services.job_costing import refuse_unknown_line_costs
 
     ba = db.query(BankAccount).filter(BankAccount.id == account_id).first()
     if not ba:
@@ -714,6 +721,9 @@ def feed_add_all(
         # a class or job a row picked must exist and be live, as one Add
         # checks; refused before anything posts (2.31.4 gate, W-95)
         require_dimensions(db, p.class_id, p.job_id, p.customer_id)
+        # a cost code not on the chart or a type the company does not have,
+        # likewise (#1501); one with no job is that line's own refusal
+        refuse_unknown_line_costs(db, [p])
         _review_memo(p.memo)
         picks[p.id] = {
             "class_id": p.class_id,
@@ -722,6 +732,8 @@ def feed_add_all(
             "customer_id": _entry_customer(db, p.customer_id),
             "payee": p.payee or None,
             "memo": (p.memo or "").strip() or None,
+            "cost_code_id": p.cost_code_id,
+            "cost_type": p.cost_type,
         }
     out = m.add_all(db, ba, picks, only=data.line_ids if data else None)
     db.commit()

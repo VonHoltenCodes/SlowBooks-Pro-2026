@@ -133,8 +133,10 @@ blank type is the cost code's own. They only go with a job: an entry on no
 job that names either is refused with a sentence saying to choose the job,
 a transfer takes neither, and taking the entry off its job takes them off.
 A code that is not on the chart or a type the company does not have is
-refused as on a bill. A void carries them. The review row's picks and bank
-rules do not carry them yet; add the line, then Edit it.
+refused as on a bill. A void carries them. A line waiting in To review takes
+them on its row, beside its Job, and a bank rule that sets a job can set
+them too (see Bank feeds below), so a feed line need not be added and then
+edited.
 
 An entry a completed reconciliation holds says so when it opens: its
 amount and date stay as the statement has them (refused, as its void is;
@@ -692,7 +694,16 @@ uncategorised and is categorised in the review queue.
    content-derived id for CSV).
 2. **Bank rules suggest a category** for lines whose payee matches a rule,
    and a rule can carry a vendor, a class and a job (v2.31.4), which the
-   line comes in with unless the row names its own.
+   line comes in with unless the row names its own. A rule that sets a job
+   can also set a **Cost Code** and, in construction mode, a **Cost Type**
+   (#1501; the boxes show beside its Job once the company has cost codes,
+   while a job is chosen), which a line comes in with when it goes on the
+   rule's job: a job picked on the row instead takes none of them, and a
+   cost code or type picked on the row wins over the rule's. A rule's cost
+   code or type with no job, a code not on the chart or a type the company
+   does not have is refused when the rule is saved (422); taking the rule
+   off its job takes them off too, and a cost code a rule names cannot be
+   deleted (mark it inactive, or change the rule).
    Rules never post. A rule can also ask for an amount: the form's
    **Amount from** and **Amount to** (`amount_min`, `amount_max`), each
    included, either left blank for no limit that way and the same figure in
@@ -714,7 +725,15 @@ uncategorised and is categorised in the review queue.
    row takes a **Class** (once the company has a class of its own), a
    **Job** (once it has a job) and a **Name**: a vendor for money out, a
    customer for money in (v2.31.4); left blank, the line posts as before,
-   and a bank rule's class and job fill in where the row names none.
+   and a bank rule's class and job fill in where the row names none. While
+   the row's Job holds a job, a **Cost Code** (once the company has cost
+   codes) and, in construction mode, a **Cost Type** show under it (#1501),
+   kept on the line like its other picks (`PATCH
+   /api/banking/transactions/{id} {cost_code_id, cost_type}`, checked as an
+   entry's are against the row's job, else its rule's; the row's job taken
+   off with no rule's job behind it takes them off) and posted with it. A
+   kept cost code deleted since, or kept with no job left, is passed over
+   when the line is added, as a kept job that is gone is.
    - **Add** — posts it as a register entry with the category (a bank or card
      category → a transfer; a positive card line with the paying bank as
      category is a card payment), the class, job and name, and links it
@@ -730,7 +749,9 @@ uncategorised and is categorised in the review queue.
      (`PATCH /api/banking/transactions/{id} {category_account_id}`), so
      Add all posts it and a reload keeps it; the rows' class, job and name
      picks go with the call (`POST …/feed/add-all {lines: [{id, class_id,
-     job_id, vendor_id, customer_id, payee}]}`).
+     job_id, vendor_id, customer_id, payee, cost_code_id, cost_type}]}`); a
+     line whose cost code or type cannot post (no job) is reported, not
+     added.
    - **Find matches** — re-runs auto-match for the feed.
    - **Rule…** — makes a bank rule from the line, for the next one like it.
      The rule form opens with the line's payee as the pattern and its

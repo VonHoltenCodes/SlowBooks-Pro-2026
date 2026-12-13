@@ -246,6 +246,9 @@ class BankTransactionResponse(BaseModel):
     pick_customer_id: Optional[int] = None
     pick_payee: Optional[str] = None
     pick_memo: Optional[str] = None
+    # the cost code and cost type picked beside the row's job (#1501)
+    pick_cost_code_id: Optional[int] = None
+    pick_cost_type: Optional[str] = None
     # what the line's bank rule gives it besides the category: the row shows
     # them where nothing was picked, as Add posts them
     rule_class_id: Optional[int] = None
@@ -256,6 +259,10 @@ class BankTransactionResponse(BaseModel):
     rule_customer_id: Optional[int] = None
     rule_customer_name: Optional[str] = None
     rule_memo: Optional[str] = None
+    # the cost code and cost type the rule gives the line it puts on its
+    # job (#1501); none when the row's job is not the rule's
+    rule_cost_code_id: Optional[int] = None
+    rule_cost_type: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -302,6 +309,12 @@ class FeedLinePicks(StrictModel):
     # the memo typed on the row (#1049); its length is checked in words by
     # the route (W-191)
     memo: Optional[str] = None
+    # where on the job the cost belongs (#1501): only with a job (the row's,
+    # its kept pick or its rule's)
+    cost_code_id: Optional[int] = None
+    cost_type: Optional[str] = None
+
+    _cost_type = field_validator("cost_type")(clean_line_cost_type)
 
 
 class FeedAddAll(StrictModel):
@@ -394,6 +407,13 @@ class StatementCategory(StrictModel):
     # the memo typed on the row (#1049): the entry's memo; its length is
     # checked in words by the route (W-191)
     memo: Optional[str] = None
+    # the cost code and cost type picked beside the row's job (#1501): only
+    # with a job (the one picked, else the line's rule's); a blank type is
+    # the code's own
+    cost_code_id: Optional[int] = None
+    cost_type: Optional[str] = None
+
+    _cost_type = field_validator("cost_type")(clean_line_cost_type)
 
 
 class ReconciliationCreate(StrictModel):

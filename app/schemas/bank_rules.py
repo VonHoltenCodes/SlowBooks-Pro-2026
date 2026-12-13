@@ -9,6 +9,7 @@ from app.schemas.common import (
     StrictModel,
     WholeCents,
     _blank_to_none,
+    clean_line_cost_type,
 )
 
 # A rule's amount (#1351): the smallest and the largest amount a line it
@@ -49,7 +50,10 @@ def check_direction(v) -> Optional[str]:
 
 
 class _RuleAmountFields(StrictModel):
-    """The amount fields' checks, shared by create and update."""
+    """The amount fields' checks, shared by create and update, and the
+    cost type's shape (#1501)."""
+
+    _cost_type = field_validator("cost_type", check_fields=False)(clean_line_cost_type)
 
     @field_validator("amount_min", "amount_max", check_fields=False)
     @classmethod
@@ -70,6 +74,10 @@ class BankRuleCreate(_RuleAmountFields):
     # the class and job a matched line comes in with (#675)
     class_id: Optional[int] = None
     job_id: Optional[int] = None
+    # where on that job its cost belongs (#1501): only with the rule's job;
+    # a blank type is the code's own
+    cost_code_id: Optional[int] = None
+    cost_type: Optional[str] = None
     # the customer for money in and the memo a matched line posts with
     # (#1075); the memo's length is checked in words by the route
     customer_id: Optional[int] = None
@@ -90,6 +98,8 @@ class BankRuleUpdate(_RuleAmountFields):
     vendor_id: Optional[int] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
+    cost_code_id: Optional[int] = None
+    cost_type: Optional[str] = None
     customer_id: Optional[int] = None
     memo: Optional[str] = None
     amount_min: RuleAmount = None
@@ -108,6 +118,8 @@ class BankRuleResponse(BaseModel):
     vendor_id: Optional[int]
     class_id: Optional[int] = None
     job_id: Optional[int] = None
+    cost_code_id: Optional[int] = None
+    cost_type: Optional[str] = None
     customer_id: Optional[int] = None
     memo: Optional[str] = None
     amount_min: Optional[Decimal] = None
@@ -123,5 +135,7 @@ class BankRuleResponse(BaseModel):
     class_name: Optional[str] = None
     job_name: Optional[str] = None
     customer_name: Optional[str] = None
+    # the cost code's label, "03 30 00 Cast-in-Place Concrete" (#1501)
+    cost_code_name: Optional[str] = None
 
     model_config = {"from_attributes": True}

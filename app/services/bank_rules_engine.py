@@ -295,6 +295,27 @@ def rule_dimensions(
     return class_id, job_id
 
 
+def rule_costs(db: Session, rule, job_id) -> tuple[int | None, str | None]:
+    """(cost code id, cost type) `rule` gives a line it puts on its job
+    (#1501): only when `job_id`, the job the line is added on, is the
+    rule's own, so a job picked on the row instead takes none of them (the
+    row's pick wins, as it does for the job). A code since deleted, or a
+    type the company no longer has, is passed over, as a rule's inactive
+    job is. A blank type is the code's own (job_line_costs)."""
+    if rule is None or not rule.job_id or job_id is None or rule.job_id != job_id:
+        return None, None
+    from app.models.cost_codes import CostCode
+    from app.services.job_costing import read_cost_type_map
+
+    code = rule.cost_code_id
+    if code is not None and db.get(CostCode, code) is None:
+        code = None
+    kind = rule.cost_type
+    if kind is not None and kind not in read_cost_type_map(db):
+        kind = None
+    return code, kind
+
+
 def rule_customer(db: Session, rule, amount):
     """The customer `rule` gives a statement line of `amount` (#1075): the
     rule's customer on money in, None on money out (the rule's vendor is
@@ -318,7 +339,8 @@ def rule_memo(rule) -> str | None:
 def rule_picks(db: Session, rows) -> dict[int, dict]:
     """What the rule each unmatched statement line follows gives it besides
     the category, by line id: {"class_id", "job_id", "vendor_id",
-    "vendor_name", "customer_id", "customer_name", "memo"}, each None when
+    "vendor_name", "customer_id", "customer_name", "memo", "cost_code_id",
+    "cost_type"}, each None when
     the rule names none (or the class is archived, the job inactive). The
     customer is given to money in, and there the rule's vendor only when it
     names no customer (rule_customer, #1075). The review row is drawn with them, so it
@@ -349,11 +371,14 @@ def rule_picks(db: Session, rows) -> dict[int, dict]:
             if rule.vendor_id and customer is None
             else None
         )
+        job_id = job.id if job is not None and job.is_active is not False else None
+        # where on its job the cost belongs (#1501), with the job alone
+        code, kind = rule_costs(db, rule, job_id)
         out[line.id] = {
             "class_id": cls.id if cls is not None and not cls.is_archived else None,
-            "job_id": (
-                job.id if job is not None and job.is_active is not False else None
-            ),
+            "job_id": job_id,
+            "cost_code_id": code,
+            "cost_type": kind,
             "vendor_id": vendor.id if vendor is not None else None,
             "vendor_name": vendor.name if vendor is not None else None,
             "customer_id": customer.id if customer is not None else None,
