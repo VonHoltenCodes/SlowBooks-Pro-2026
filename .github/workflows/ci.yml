@@ -737,7 +737,10 @@ jobs:
           # test_retainage_report_hand_entered_1453.py::
           # test_the_pdf_renders_for_a_bill_with_its_job_on_the_lines renders
           # the PDF, WeasyPrint again; the file's other tests run here.
-          MAX_SKIPS: "506"
+          # 507 with the bill form's line layout (#1451, #1452):
+          # test_browser_bill_line_layout_1451_1452.py is a browser test file,
+          # and Playwright is not on this image, so the file skips as one.
+          MAX_SKIPS: "507"
         run: |
           total=0
           for f in shards/*/skips.txt; do
