@@ -2756,12 +2756,12 @@ def _grid_sections(data: dict, title: str, columns: list, t=None) -> list[dict]:
     return sections
 
 
-def _pl_columns_title(data: dict, t, db: Session) -> str:
+def _pl_columns_title(data: dict, t, db: Session | None = None) -> str:
     """ "Profit & Loss by Month", one class's with its name (#478). On a
     period fiscal calendar the quarters are fiscal quarters, and the title
     says so: "Profit & Loss by Fiscal Quarter" (#1504)."""
     by = COLUMNS_BY.get(data.get("columns_by"), "Quarter")
-    if data.get("columns_by") == "quarter":
+    if db is not None and data.get("columns_by") == "quarter":
         from app.services.fiscal_year import fiscal_calendar
 
         if fiscal_calendar(db).is_weeks:
