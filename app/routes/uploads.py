@@ -5,7 +5,8 @@
 # The logo is kept in the company's own database (app/services/file_store.py),
 # not in the uploads folder every company on a desktop install shared: there
 # it was one file, company_logo.<ext>, so one company's upload became every
-# company's logo (2.18.0 gate, macbase1 NEW-14 and skytech).
+# company's logo (2.18.0 gate, macbase1 NEW-14 and skytech). The app icons an
+# administrator uploads are kept the same way.
 #
 # /legacy is that shared folder: an administrator sees what it still holds
 # and removes it once every company has copied its files in
@@ -16,6 +17,7 @@ import logging
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.services.terminology import said
 from app.database import get_db
@@ -36,6 +38,19 @@ logger = logging.getLogger(__name__)
 _LOGO_EXT_BY_TYPE = file_store.LOGO_TYPES
 
 _LOGO_MAX_BYTES = 5 * 1024 * 1024  # 5 MB — generous for a logo, blocks abuse
+
+# An uploaded app icon: the pixels its shorter side needs, the pixels it
+# wants to look sharp, and the content type each image format is.
+_ICON_MIN_PX = 192
+_ICON_SOFT_PX = 512
+# The multipart framing around the file in the request body.
+_ICON_FORM_OVERHEAD = 64 * 1024
+_ICON_BY_FORMAT = {
+    "PNG": "image/png",
+    "JPEG": "image/jpeg",
+    "WEBP": "image/webp",
+    "GIF": "image/gif",
+}
 
 
 DAMAGED_IMAGE = (
@@ -114,11 +129,15 @@ def remove_logo(request: Request, db: Session = Depends(get_db)):
     # "Show the company logo in SlowBooks Pro" goes off with the logo it
     # showed (2.32.0): a logo uploaded later shows in the app only once an
     # administrator turns it on again, where Settings offers it.
-    from app.services import company_logo
+    from app.services import app_icon, company_logo
     from app.services.settings_service import get_setting_raw, set_setting
 
     if (get_setting_raw(db, company_logo.SETTING) or "").strip() == "true":
         set_setting(db, company_logo.SETTING, "false")
+    # The app icon goes back to the turtle when it was the logo: the logo
+    # is gone, so there is nothing left to draw the icon from (2.33.0).
+    if (get_setting_raw(db, app_icon.SETTING) or "").strip() == app_icon.COMPANY_LOGO:
+        set_setting(db, app_icon.SETTING, app_icon.DEFAULT_CHOICE)
     db.commit()
     return {"status": "deleted"}
 
@@ -127,6 +146,214 @@ def remove_logo(request: Request, db: Session = Depends(get_db)):
 def logo_image(file_id: int, db: Session = Depends(get_db)):
     """The logo image, from this company's own database."""
     return file_store.logo_response(db, file_store.logo_row(db, file_id))
+
+
+def _store_app_icon(db: Session, content: bytes, filename: str) -> dict:
+    """The blocking half of an icon upload (decoding the image, the shared
+    lock, the add and the commit), run in a worker thread so the event loop
+    keeps serving other requests while an image is decoded or the lock is
+    waited for."""
+    if len(file_store.app_icon_rows(db)) >= file_store.APP_ICON_LIMIT:
+        raise HTTPException(
+            status_code=400,
+            detail=f"You can keep up to {file_store.APP_ICON_LIMIT} icons. "
+            "Delete one to upload another.",
+        )
+    # the declared type said PNG but the bytes said something else: the
+    # real type is what the image itself decodes to, and the pixels are
+    # what the icon is held to
+    import io
+
+    from PIL import Image
+
+    from app.services import app_icon
+
+    try:
+        with Image.open(io.BytesIO(content)) as img:
+            fmt = img.format
+            width, height = img.size
+    except Exception:
+        raise HTTPException(status_code=400, detail=DAMAGED_IMAGE)
+    real_type = _ICON_BY_FORMAT.get(fmt)
+    if real_type is None:
+        raise HTTPException(
+            status_code=400,
+            detail="The file is not a PNG, JPG, WebP or GIF image.",
+        )
+    if width * height > app_icon.MAX_LOGO_PIXELS:
+        raise HTTPException(
+            status_code=400,
+            detail="That image has too many pixels; resize it and upload it again.",
+        )
+    if min(width, height) < _ICON_MIN_PX:
+        raise HTTPException(
+            status_code=400,
+            detail=f"That image is {width} x {height} px. An icon needs "
+            f"at least {_ICON_MIN_PX} px on its shorter side.",
+        )
+
+    # decoded whole only now that its pixel count is known to be small
+    _refuse_damaged_image(content)
+
+    # the decoding above stays outside the lock; only the count, the add,
+    # the recount and the commit are inside it. The in-process lock covers
+    # threads; lock_app_icon_slots covers other worker processes.
+    with file_store.APP_ICON_LOCK:
+        file_store.lock_app_icon_slots(db)
+        if len(file_store.app_icon_rows(db)) >= file_store.APP_ICON_LIMIT:
+            raise HTTPException(
+                status_code=400,
+                detail=f"You can keep up to {file_store.APP_ICON_LIMIT} icons. "
+                "Delete one to upload another.",
+            )
+        row = file_store.add_app_icon(db, content, real_type, filename)
+        db.flush()
+        if len(file_store.app_icon_rows(db)) > file_store.APP_ICON_LIMIT:
+            # another worker slipped in between the count and the add
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=f"You can keep up to {file_store.APP_ICON_LIMIT} icons. "
+                "Delete one to upload another.",
+            )
+        db.commit()
+    return {
+        **file_store.app_icon_info(row),
+        "width": width,
+        "height": height,
+        "warning": (
+            f"That image is under {_ICON_SOFT_PX} px on its shorter side, "
+            f"so it will look soft on large icons. {_ICON_SOFT_PX} px or "
+            "more looks best."
+            if min(width, height) < _ICON_SOFT_PX
+            else None
+        ),
+        "message": "Icon uploaded successfully",
+    }
+
+
+@router.post(
+    "/app-icons",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {"file": {"type": "string", "format": "binary"}},
+                    }
+                }
+            },
+        }
+    },
+)
+async def upload_app_icon(request: Request, db: Session = Depends(get_db)):
+    # an uploaded icon is the administrator's choice, so the writes are hers
+    require_admin(request)
+    # the body size is refused before the body is read into memory
+    declared = request.headers.get("content-length")
+    if not (declared is not None and declared.isascii() and declared.isdigit()):
+        raise HTTPException(
+            status_code=411,
+            detail="The upload did not say how large it is, so it was not accepted.",
+        )
+    # more than twelve digits is past any cap, and int() of a very long
+    # digit string would raise ValueError
+    if len(declared) > 12:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Icon is too large. "
+            f"Maximum {file_store.APP_ICON_MAX_BYTES // (1024 * 1024)} MB.",
+        )
+    if int(declared) > file_store.APP_ICON_MAX_BYTES + _ICON_FORM_OVERHEAD:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Icon is too large. "
+            f"Maximum {file_store.APP_ICON_MAX_BYTES // (1024 * 1024)} MB.",
+        )
+    form = await request.form()
+    file = form.get("file")
+    if file is None or not hasattr(file, "read"):
+        raise HTTPException(status_code=400, detail="No file was sent.")
+    content_type = (file.content_type or "").lower()
+    if content_type in (
+        "image/heic",
+        "image/heif",
+        "image/heic-sequence",
+        "image/heif-sequence",
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="HEIC and HEIF photos cannot be used here; export the "
+            "image as a PNG or JPG and upload that.",
+        )
+    if content_type not in file_store.APP_ICON_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=said(
+                "The icon must be a PNG, JPG, WebP or GIF image (got '{}').",
+                file.content_type or "unknown",
+            ),
+        )
+
+    # a declared length is required above, so the body is never larger than
+    # the cap plus the form's overhead; read at most one byte past the cap
+    # anyway
+    content = await file.read(file_store.APP_ICON_MAX_BYTES + 1)
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(content) > file_store.APP_ICON_MAX_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Icon is too large. "
+            f"Maximum {file_store.APP_ICON_MAX_BYTES // (1024 * 1024)} MB.",
+        )
+    return await run_in_threadpool(
+        _store_app_icon, db, content, (file.filename or "icon")[:255]
+    )
+
+
+@router.get("/app-icons")
+def list_app_icons(request: Request, db: Session = Depends(get_db)):
+    """For the administrator's picker: the icons uploaded, oldest
+    first, with the limits an upload is held to."""
+    require_admin(request)
+    return {
+        "icons": [file_store.app_icon_info(r) for r in file_store.app_icon_rows(db)],
+        "limit": file_store.APP_ICON_LIMIT,
+        "min_px": _ICON_MIN_PX,
+        "soft_px": _ICON_SOFT_PX,
+        "max_bytes": file_store.APP_ICON_MAX_BYTES,
+    }
+
+
+@router.get("/app-icons/{file_id}")
+def app_icon_image(request: Request, file_id: int, db: Session = Depends(get_db)):
+    """For the administrator's picker: one icon's bytes, from this company's
+    own database."""
+    require_admin(request)
+    return file_store.app_icon_response(db, file_store.app_icon_row(db, file_id))
+
+
+@router.delete("/app-icons/{file_id}")
+def remove_app_icon(request: Request, file_id: int, db: Session = Depends(get_db)):
+    """One icon is gone. When it was the chosen app icon the choice goes
+    back to the turtle, so the app never points at a missing icon."""
+    require_admin(request)
+    if not file_store.delete_app_icon(db, file_id):
+        raise HTTPException(status_code=404, detail="No such icon.")
+    from app.services import app_icon
+    from app.services.settings_service import get_setting_raw, set_setting
+
+    if (get_setting_raw(db, app_icon.SETTING) or "").strip() == f"custom:{file_id}":
+        set_setting(db, app_icon.SETTING, app_icon.DEFAULT_CHOICE)
+    db.commit()
+    return {
+        "status": "deleted",
+        "app_icon": get_setting_raw(db, app_icon.SETTING) or app_icon.DEFAULT_CHOICE,
+    }
 
 
 @router.get("/legacy")

@@ -414,9 +414,11 @@ def test_the_trend_card_has_its_table():
     card had no table (NEW-81 / W-5): it has one now, as the PDF does."""
     js = (ROOT / "app" / "static" / "js" / "analytics.js").read_text(encoding="utf-8")
     assert "${this._trendTable(data.revenue_trend)}" in js
+    # the first column is the month, or the fiscal period on a period
+    # calendar (#1504)
     assert (
-        '<th scope="col">Month</th><th scope="col" class="amount">Revenue (ledger)</th>'
-        in js
+        '<th scope="col">${this._byPeriod() ? "Period" : "Month"}</th>'
+        '<th scope="col" class="amount">Revenue (ledger)</th>' in js
     )
 
 

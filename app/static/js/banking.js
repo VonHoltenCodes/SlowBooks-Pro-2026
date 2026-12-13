@@ -1684,6 +1684,8 @@ const BankingPage = {
             API.get('/vendors?active_only=true').catch(() => null),
             API.get('/customers?active_only=true&tree=1').catch(() => null),
             API.get('/jobs').catch(() => []),
+            // the review rows' Cost Code and Cost Type (#1501)
+            BankingPage._loadCosts().catch(() => null),
         ]);
         // the whole chart names a sub-account by its path; the active
         // accounts are the ones offered
@@ -1999,7 +2001,7 @@ const BankingPage = {
         setTimeout(() => BankingPage._fillCategorySelects(kind), 0);
         // one column for the row's picks (NEW-197: three columns pushed
         // Match / Exclude / Rule… past the right edge at 1280)
-        const dimHeads = `<th scope="col">${[BankingPage._lineClassShown() ? T('Class') : '', (BankingPage._jobs || []).length ? T('Job') : '', 'Name', 'Memo'].filter(Boolean).join(' / ')}</th>`;
+        const dimHeads = `<th scope="col">${[BankingPage._lineClassShown() ? T('Class') : '', (BankingPage._jobs || []).length ? T('Job') : '', (BankingPage._jobs || []).length && BankingPage._costsOn() ? (BankingPage._typesOn() ? 'Cost code and type' : 'Cost code') : '', 'Name', 'Memo'].filter(Boolean).join(' / ')}</th>`;
         return `<div class="card" id="reg-review" data-review-panel tabindex="-1" role="region" aria-label="To review" style="margin-bottom:16px; border-left:4px solid var(--qb-gold);">
             <div class="card-header">To review — ${review.length} statement line${review.length === 1 ? '' : 's'} not in the books ${hint(`What you pick on a line is kept on it until it is added. <strong>Add</strong> posts the line with its category and the ${BankingPage._lineClassShown() ? `${T('class').toLowerCase()}, ` : ''}${(BankingPage._jobs || []).length ? `${T('job').toLowerCase()}, ` : ''}vendor or ${T('customer').toLowerCase()} and the memo chosen beside it; <strong>Add all categorised</strong> posts every line that has one, each with its own.
                 Tick lines to set a category, ${BankingPage._lineClassShown() ? `${T('class').toLowerCase()}, ` : ''}${(BankingPage._jobs || []).length ? `${T('job').toLowerCase()}, ` : ''}or name on all of them from the bar above the list; <strong>Add selected</strong> sets what the bar holds on them and adds them.
@@ -2154,6 +2156,7 @@ const BankingPage = {
             const opts = jobs.map(j => `<option value="${j.id}" data-customer="${j.customer_id}"${sel(j.id, or(t.pick_job_id, t.rule_job_id))}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
             const bind = moneyIn ? ` data-customer-select="rv-customer-${t.id}"` : '';
             html += `<select id="rv-job-${t.id}" class="review-job" data-write data-no-search${bind} aria-label="${T('Job')}, line ${t.id}" style="${small}" ${save}><option value="">${Terms.text('— No job —')}</option>${opts}</select>`;
+            html += BankingPage._reviewCostHtml(t, or(t.pick_job_id, t.rule_job_id), small, save);
         }
         if (moneyIn) {
             const opts = (BankingPage._customers || [])
@@ -2171,6 +2174,51 @@ const BankingPage = {
         html += `<input type="text" id="rv-memo-${t.id}" class="review-memo" data-write maxlength="${BankingPage.MEMO_MAX}" autocomplete="off" aria-label="Memo, line ${t.id}" aria-describedby="rv-memo-count-${t.id}" placeholder="Memo" value="${escapeHtml(memo)}" style="${small}" ${save} oninput="BankingPage.memoCount(this, ${t.id})">`;
         html += `<span id="rv-memo-count-${t.id}" class="review-memo-count" aria-live="polite">${BankingPage.memoCountText(memo.length)}</span>`;
         return `<td><div style="display:grid; gap:2px;">${html}</div></td>`;
+    },
+
+    // The row's Cost Code and Cost Type (#1501), beside its Job box under
+    // the register form's gate (_costsOn, _typesOn): shown while a job is
+    // chosen, hidden (and sent as none) while it is not. Drawn with what
+    // was picked, else what the line's rule gives it on the rule's own job
+    // (_rowCosts); a code the list no longer holds (archived) stays a choice.
+    _reviewCostHtml(t, jobId, style, save) {
+        if (!BankingPage._costsOn()) return '';
+        const { code, type } = BankingPage._rowCosts(t);
+        // the row's boxes are display:block, which the hidden attribute
+        // does not beat: none is said in the style
+        if (!jobId) style += ' display:none;';
+        let codeOpts = CostCodes.optionsHtml(code == null ? null : Number(code));
+        if (code != null && !(CostCodes._list || []).some(c => String(c.id) === String(code))) {
+            codeOpts += `<option value="${escapeHtml(String(code))}" selected>Cost code ${escapeHtml(String(code))} (archived)</option>`;
+        }
+        let html = `<select id="rv-cost-code-${t.id}" class="review-cost-code" data-write data-no-search aria-label="Cost code, line ${t.id}" style="${style}" ${save}>${codeOpts}</select>`;
+        if (BankingPage._typesOn()) {
+            html += `<select id="rv-cost-type-${t.id}" class="review-cost-type" data-write data-no-search aria-label="Cost type, line ${t.id}" title="Blank uses the cost code's own type" style="${style}" ${save}>${CostTypes.optionsHtml(type || null)}</select>`;
+        }
+        return html;
+    },
+    // The pair a row starts with: its own picks when it has either; else
+    // its rule's, while the row's job is the rule's (a job picked instead
+    // takes none of the rule's, as the server adds it).
+    _rowCosts(t) {
+        if (!t) return { code: null, type: null };
+        if (t.pick_cost_code_id != null || t.pick_cost_type != null) {
+            return { code: t.pick_cost_code_id != null ? t.pick_cost_code_id : null, type: t.pick_cost_type || null };
+        }
+        const job = t.pick_job_id != null ? t.pick_job_id : t.rule_job_id;
+        if (job != null && String(job) === String(t.rule_job_id)) {
+            return { code: t.rule_cost_code_id != null ? t.rule_cost_code_id : null, type: t.rule_cost_type || null };
+        }
+        return { code: null, type: null };
+    },
+    // Show the row's cost boxes while its Job box holds a job.
+    _syncReviewCosts(lineId) {
+        const job = document.getElementById(`rv-job-${lineId}`);
+        const on = !!(job && job.value);
+        for (const id of [`rv-cost-code-${lineId}`, `rv-cost-type-${lineId}`]) {
+            const el = document.getElementById(id);
+            if (el) el.style.display = on ? 'block' : 'none';
+        }
     },
 
     // The most a To review memo holds: the server's MEMO_MAX (W-191).
@@ -2361,6 +2409,17 @@ const BankingPage = {
         }
         const memo = val(`rv-memo-${lineId}`).trim();
         if (memo) picks.memo = memo;
+        // where on the job the cost belongs (#1501): only with a job; with
+        // no Cost Type box, the type the row carried stays while its code does
+        if (picks.job_id) {
+            const t = (BankingPage._reviewLines || {})[lineId];
+            const kept = BankingPage._rowCosts(t);
+            const costs = BankingPage._costsFrom(document.getElementById(`rv-cost-code-${lineId}`),
+                document.getElementById(`rv-cost-type-${lineId}`),
+                { costCodeId: kept.code != null ? String(kept.code) : '', costType: kept.type || '' }, true);
+            if (costs.cost_code_id != null) picks.cost_code_id = costs.cost_code_id;
+            if (costs.cost_type) picks.cost_type = costs.cost_type;
+        }
         return picks;
     },
 
@@ -2372,10 +2431,15 @@ const BankingPage = {
     // saves, which Add, Add all, Rule… and the rest wait for.
     setPicks(lineId) {
         const saving = new Promise(resolve => setTimeout(resolve, 0))
-            .then(() => API.request('PATCH', `/banking/transactions/${lineId}`, {
-                class_id: null, job_id: null, customer_id: null, vendor_id: null, payee: null, memo: null,
-                ...BankingPage._reviewPicks(lineId),
-            }))
+            .then(() => {
+                // the cost boxes show while a job is chosen (#1501)
+                BankingPage._syncReviewCosts(lineId);
+                return API.request('PATCH', `/banking/transactions/${lineId}`, {
+                    class_id: null, job_id: null, customer_id: null, vendor_id: null, payee: null, memo: null,
+                    cost_code_id: null, cost_type: null,
+                    ...BankingPage._reviewPicks(lineId),
+                });
+            })
             .then(saved => {
                 const t = (BankingPage._reviewLines || {})[lineId];
                 if (t && saved) Object.assign(t, saved);
@@ -2611,6 +2675,9 @@ const BankingPage = {
             vendor_id: picks.vendor_id || '',
             class_id: picks.class_id || '',
             job_id: picks.job_id || '',
+            // where on that job the cost belongs (#1501)
+            cost_code_id: picks.cost_code_id || '',
+            cost_type: picks.cost_type || '',
             customer_id: picks.customer_id || '',
             memo: picks.memo || '',
             // a Name that is no vendor's: the form offers it as a new
@@ -3190,6 +3257,9 @@ const BankingPage = {
         const classGroup = await classFormGroupHtml(shownFor || undefined);
         // the entry's job beside its class (#671 put one on the review row)
         const jobGroup = await jobFormGroupHtml(entry ? entry.job_id : null);
+        // and where on the job its cost belongs (#1501), as a bill line says
+        await BankingPage._loadCosts();
+        const costGroups = jobGroup ? BankingPage._costGroupsHtml() : '';
         // a new entry opens on the register's last posted date (#566); an
         // edit fills in its own
         const carried = (!entry && BankingPage._lastDate[accountId]) || '';
@@ -3212,11 +3282,12 @@ const BankingPage = {
                         <input name="description"></div>
                     ${classGroup}
                     ${jobGroup}
+                    ${costGroups}
                     <div class="form-group" id="entry-name-group"><label>${T('Customer')} <span style="font-weight:normal; color:var(--gray-500);">(who the money came from or went to)</span></label>
                         ${BankingPage.nameSelectHtml('entry-name', 'customer_id', null, `${T('Customer')}`)}</div>
                     <div class="form-group full-width" id="entry-splits" style="display:none;">
                         <label>Split across accounts ${hint("(each line's share of the amount; a loan payment's principal and interest, a check that pays several things, a card processor's deposit as the gross with the fee taken out)", 'Split across accounts')}</label>
-                        <table class="data-table" style="font-size:12px;"><thead><tr><th scope="col">Account</th><th scope="col" class="amount">Amount</th><th scope="col">Taken out</th><th scope="col">${T('Customer')}</th>${Nonprofit.classHeadHtml()}<th scope="col">Memo</th><th scope="col"></th></tr></thead>
+                        <table class="data-table" style="font-size:12px;"><thead><tr><th scope="col">Account</th><th scope="col" class="amount">Amount</th><th scope="col">Taken out</th><th scope="col">${T('Customer')}</th>${Nonprofit.classHeadHtml()}${BankingPage._splitCostHeadHtml()}<th scope="col">Memo</th><th scope="col"></th></tr></thead>
                         <tbody id="entry-split-rows"></tbody></table>
                         ${BankingPage.newNameBoxHtml()}
                         <div style="display:flex; gap:8px; align-items:center; margin-top:4px;">
@@ -3238,6 +3309,87 @@ const BankingPage = {
         BankingPage._splitCats = catOpts;
         if (entry) BankingPage._fillEntryForm(entry);
         if (entry) BankingPage.loadAttachments(entry.id);
+        const form = document.querySelector('#modal-body form');
+        if (form && form.job_id) form.job_id.addEventListener('change', () => BankingPage._syncCosts(form));
+        BankingPage._syncCosts(form);
+    },
+
+    // ------------------------------------------------------------------
+    // Cost code and cost type (#1501): where on the job an entry's cost
+    // belongs when its account alone does not say. The bill form's pickers
+    // (CostCodes, CostTypes in utils.js) and its gate: the Cost Code box
+    // once the company has cost codes, the Cost Type box beside it in
+    // construction mode. Shown while a job is chosen, as the sales lines'
+    // are (SalesCost): with no job the entry sends none, and the server
+    // refuses them. A plain entry has the two boxes beside the Job box; a
+    // split's lines have a pair each. What the form has no box for rides
+    // along on it (data-cost-code-id / data-cost-type), so an edit keeps it.
+    // ------------------------------------------------------------------
+    async _loadCosts() {
+        if (typeof CostCodes === 'undefined') return;
+        await Promise.all([CostCodes.load(), CostTypes.load()]);
+    },
+    _costsOn() { return typeof CostCodes !== 'undefined' && CostCodes.any(); },
+    _typesOn() { return BankingPage._costsOn() && CostTypes.any(); },
+    _costGroupsHtml() {
+        if (!BankingPage._costsOn()) return '';
+        let html = `<div class="form-group entry-cost-group"><label for="entry-cost-code">Cost Code</label>
+            <select name="cost_code_id" id="entry-cost-code" class="entry-cost-code">${CostCodes.optionsHtml(null)}</select></div>`;
+        if (BankingPage._typesOn()) {
+            html += `<div class="form-group entry-cost-group"><label for="entry-cost-type">Cost Type ${hint("(blank uses the cost code's own type)", 'Cost Type')}</label>
+                <select name="cost_type" id="entry-cost-type" class="entry-cost-type">${CostTypes.optionsHtml(null)}</select></div>`;
+        }
+        return html;
+    },
+    _splitCostHeadHtml() {
+        if (!BankingPage._costsOn()) return '';
+        return '<th scope="col" class="split-cost-col">Cost Code</th>'
+            + (BankingPage._typesOn() ? '<th scope="col" class="split-cost-col" title="Blank uses the cost code\'s own type">Cost Type</th>' : '');
+    },
+    _splitCostCellsHtml(n) {
+        if (!BankingPage._costsOn()) return '';
+        return `<td class="split-cost-col"><select class="split-cost-code" aria-label="Split line ${n} cost code" data-no-search>${CostCodes.optionsHtml(null)}</select></td>`
+            + (BankingPage._typesOn() ? `<td class="split-cost-col"><select class="split-cost-type" aria-label="Split line ${n} cost type" data-no-search>${CostTypes.optionsHtml(null)}</select></td>` : '');
+    },
+    // a code or type the lists no longer hold (an archived code) stays a choice
+    _setCostBox(sel, value, label) {
+        if (!sel) return;
+        const want = value == null ? '' : String(value);
+        if (want && sel.options && ![...sel.options].some(o => o.value === want) && typeof document.createElement === 'function') {
+            const opt = document.createElement('option');
+            opt.value = want;
+            opt.textContent = label || want;
+            sel.appendChild(opt);
+        }
+        sel.value = want;
+    },
+    // Show the boxes while a job is chosen: the entry's pair on a plain
+    // entry, the lines' columns while the split shows.
+    _syncCosts(form) {
+        if (!form || typeof form.querySelectorAll !== 'function') return;
+        const job = !!(form.job_id && form.job_id.value);
+        const split = BankingPage._splitsOpen();
+        form.querySelectorAll('.entry-cost-group').forEach(el => { el.style.display = job && !split ? '' : 'none'; });
+        const lineJob = [...form.querySelectorAll('#entry-split-rows tr')].some(r => r.dataset.jobId);
+        form.querySelectorAll('.split-cost-col').forEach(el => { el.hidden = !(job || lineJob); });
+    },
+    // The pair to send for a line: from its boxes when the form has them
+    // (none while the line is on no job), else what it carried in.
+    _costsFrom(codeSel, typeSel, carried, onJob) {
+        if (!codeSel) {
+            return {
+                cost_code_id: carried.costCodeId ? parseInt(carried.costCodeId, 10) : null,
+                cost_type: carried.costType || null,
+            };
+        }
+        if (!onJob) return { cost_code_id: null, cost_type: null };
+        const code = codeSel.value ? parseInt(codeSel.value, 10) : null;
+        let type;
+        if (typeSel) type = typeSel.value || null;
+        // no Cost Type box (outside construction): a type the line carried
+        // stays while its code does; a new code brings its own
+        else type = String(code || '') === String(carried.costCodeId || '') ? (carried.costType || null) : null;
+        return { cost_code_id: code, cost_type: type };
     },
 
     // The receipt behind a register entry (#600): the same panel, files and
@@ -3347,6 +3499,11 @@ const BankingPage = {
             form.job_id.appendChild(opt);
             form.job_id.value = String(entry.job_id);
         }
+        // the plain entry's cost code and cost type (#1501)
+        form.dataset.costCodeId = entry.cost_code_id || '';
+        form.dataset.costType = entry.cost_type || '';
+        BankingPage._setCostBox(form.cost_code_id, entry.cost_code_id, `Cost code ${entry.cost_code_id} (archived)`);
+        BankingPage._setCostBox(form.cost_type, entry.cost_type, entry.cost_type);
         // a gift on a named donor's line gets the thank-you letter (#606)
         if (Terms.isNonprofit() && entry.gift_letters && entry.gift_letters.length) {
             const box = document.createElement('div');
@@ -3379,6 +3536,11 @@ const BankingPage = {
                 BankingPage._setSplitClass(row, sp.class_id);
                 row.dataset.classId = sp.class_id || '';
                 row.dataset.jobId = sp.job_id || '';
+                // the line's cost code and cost type (#1501)
+                row.dataset.costCodeId = sp.cost_code_id || '';
+                row.dataset.costType = sp.cost_type || '';
+                BankingPage._setCostBox(row.querySelector('.split-cost-code'), sp.cost_code_id, `Cost code ${sp.cost_code_id} (archived)`);
+                BankingPage._setCostBox(row.querySelector('.split-cost-type'), sp.cost_type, sp.cost_type);
             });
             BankingPage.splitNote();
         }
@@ -3445,6 +3607,7 @@ const BankingPage = {
         if (open && cat && first && cat.value) first.value = cat.value;
         if (!open && cat && first && first.value) cat.value = first.value;
         BankingPage.splitNote();
+        BankingPage._syncCosts(box.closest ? box.closest('form') : null);
     },
     // The Name (customer, a donor in a nonprofit) on a deposit line (#606):
     // a select of active customers with "+ New Customer" at the top, as the
@@ -3550,10 +3713,11 @@ const BankingPage = {
             <td><select class="split-cat" aria-label="Split line ${n} account" data-no-search><option value="">Select…</option>${BankingPage._splitCats || ''}</select></td>
             <td class="amount"><input class="split-amt money" type="number" step="any" aria-label="Split line ${n} amount" oninput="BankingPage.splitNote()" style="text-align:right;"></td>
             <td style="text-align:center;"><input class="split-fee" type="checkbox" style="width:auto;" aria-label="Split line ${n} taken out" title="A fee the processor kept, or a refund netted against a check: this line goes the other way from the entry" onchange="BankingPage.splitNote()"></td>
-            ${BankingPage.nameCellHtml('split-name', null, `${T('Customer')}, line ${n}`)}${Nonprofit.classCellHtml('split', null)}
+            ${BankingPage.nameCellHtml('split-name', null, `${T('Customer')}, line ${n}`)}${Nonprofit.classCellHtml('split', null)}${BankingPage._splitCostCellsHtml(n)}
             <td><input class="split-memo" type="text" aria-label="Split line ${n} memo"></td>
             <td><button type="button" class="btn btn-sm btn-secondary" aria-label="Remove split line ${n}" onclick="this.closest('tr').remove(); BankingPage.splitNote();">×</button></td>
         </tr>`);
+        if (typeof body.closest === 'function') BankingPage._syncCosts(body.closest('form'));
     },
     // The entry's direction: +1 for money in (a deposit), −1 for money out
     // (a check). Nothing typed yet counts as +1. A split line follows this
@@ -3612,6 +3776,9 @@ const BankingPage = {
                     ? (Nonprofit.fundFromRow(r, 'split') ? { class_id: Nonprofit.fundFromRow(r, 'split') } : {})
                     : (r.dataset.classId ? { class_id: parseInt(r.dataset.classId, 10) } : {})),
                 ...(r.dataset.jobId ? { job_id: parseInt(r.dataset.jobId, 10) } : {}),
+                // where on its job the line's cost belongs (#1501)
+                ...BankingPage._costsFrom(r.querySelector('.split-cost-code'), r.querySelector('.split-cost-type'),
+                    r.dataset, !!(r.dataset.jobId || jobIdFromForm(form))),
             });
         });
         return splits.length ? splits : null;
@@ -3644,6 +3811,11 @@ const BankingPage = {
         // an edit with no Job box (the company has no active job) sends the
         // entry's own job back; with a box, what the box holds is sent
         if (form.dataset.entryId && !form.job_id) data.job_id = form.dataset.jobId ? parseInt(form.dataset.jobId, 10) : null;
+        // a plain entry's cost code and cost type (#1501), when the form has
+        // the boxes; with none, an edit keeps the entry's (nothing is sent)
+        if (!splits && form.cost_code_id) {
+            Object.assign(data, BankingPage._costsFrom(form.cost_code_id, form.cost_type || null, form.dataset, data.job_id != null));
+        }
         return data;
     },
 

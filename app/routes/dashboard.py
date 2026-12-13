@@ -23,6 +23,7 @@ from app.services.dashboard_widgets import (
     default_layout,
     weekly_revenue,
 )
+from app.services.fiscal_year import fiscal_calendar
 from app.services.terminology import terms_from_db
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
@@ -31,7 +32,10 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 @router.get("/widgets")
 def list_widgets(db: Session = Depends(get_db)):
     t = terms_from_db(db)
-    return {"widgets": catalog(t), "default_order": default_layout(t)}
+    return {
+        "widgets": catalog(t, fiscal_calendar(db)),
+        "default_order": default_layout(t),
+    }
 
 
 @router.get("/data")

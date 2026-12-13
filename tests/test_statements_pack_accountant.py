@@ -476,3 +476,27 @@ def test_the_dialog_offers_the_choices_with_labels():
         assert f'for="{i}"' in pack, i
     # Print beside Save PDF (#683), with the choices shown
     assert "/api/reports/financial-statements/print?${qs}" in pack
+
+
+def test_the_cover_names_a_fiscal_year_of_weeks_on_a_period_calendar(
+    client, books, pages
+):
+    """#1504: on a period calendar a pack for exactly the fiscal year says
+    so in weeks; any other range keeps the dates."""
+    _save(
+        client,
+        company_name="Bluebird Workshop",
+        fiscal_calendar="periods_13",
+        fiscal_year_end_weekday="saturday",
+        fiscal_year_end_month="12",
+        fiscal_year_end_rule="last",
+        fiscal_extra_week_period="last",
+    )
+    url = "/api/reports/financial-statements/pdf?start_date={}&end_date={}&cover=true"
+    page = _get(client, pages, url.format("2025-12-28", "2026-12-26"))
+    cover = page[page.index('class="pack-front pack-cover"') :]
+    assert "For the 52 weeks ended December 26, 2026 (FY2026)" in cover
+    page = _get(client, pages, url.format("2026-01-01", "2026-12-31"))
+    cover = page[page.index('class="pack-front pack-cover"') :]
+    assert "January 1, 2026 through December 31, 2026" in cover
+    assert "weeks ended" not in cover

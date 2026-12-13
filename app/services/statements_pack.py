@@ -119,6 +119,57 @@ def period_words(start: date, end: date) -> str:
     return f"{long_date(start)} through {long_date(end)}"
 
 
+# ── a period calendar's ranges in words (#1504) ──────────────────────────
+
+_SMALL = (
+    "zero one two three four five six seven eight nine ten eleven twelve "
+    "thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
+).split()
+
+
+def _weeks_words(weeks: int) -> str:
+    """ "four weeks", "thirteen weeks"; a whole year by its figure, as a
+    52/53-week year is named on a statement: "52 weeks"."""
+    return f"{_SMALL[weeks] if weeks < 20 else weeks} weeks"
+
+
+def fiscal_range_words(cal, start: date, end: date) -> str | None:
+    """On a period calendar (``cal``, a fiscal_calendar.FiscalCalendar), the
+    range in a statement's words when it is exactly one fiscal period,
+    quarter or year: "the four weeks ended June 13, 2026 (Period 6,
+    FY2026)", "the thirteen weeks ended March 28, 2026 (Quarter 1,
+    FY2026)", "the 52 weeks ended December 26, 2026 (FY2026)". None on
+    months, and for any other range: the caller keeps its own words."""
+    from app.services import fiscal_calendar as fc
+
+    if cal is None or not cal.is_weeks or start > end:
+        return None
+    y_start, y_end = fc.year_bounds(cal, start)
+    if end > y_end:
+        return None
+    fy = fc.year_label(y_start, y_end)
+    weeks = ((end - start).days + 1) // 7
+    ended = f"the {_weeks_words(weeks)} ended {long_date(end)}"
+    if (start, end) == (y_start, y_end):
+        return f"{ended} ({fy})"
+    for number, q_start, q_end in fc.quarters(cal, start) or ():
+        if (start, end) == (q_start, q_end):
+            return f"{ended} (Quarter {number}, {fy})"
+    for p in fc.periods(cal, start):
+        if (start, end) == (p.start, p.end):
+            return f"{ended} ({p.label})"
+    return None
+
+
+def cover_period(start: date, end: date, cal=None) -> str:
+    """The period line on the pack's cover: "For the four weeks ended June
+    13, 2026 (Period 6, FY2026)" when the range is one fiscal period,
+    quarter or year of a period calendar, and otherwise (always on months)
+    "January 1, 2026 through December 31, 2026", as it always printed."""
+    words = fiscal_range_words(cal, start, end)
+    return f"For {words}" if words else period_words(start, end)
+
+
 def _true(value) -> bool:
     return str(value).strip().lower() == "true"
 
@@ -165,15 +216,20 @@ def _join(titles: list[str]) -> str:
     return ", ".join(titles[:-1]) + f", and {titles[-1]}"
 
 
-def statements_phrase(statements: list[tuple[str, str]], start: date, end: date):
+def statements_phrase(
+    statements: list[tuple[str, str]], start: date, end: date, cal=None
+):
     """The statements in the pack, in a sentence's words: each is (title,
     "position" | "period"). "the Balance Sheet as of December 31, 2026, and
     the related Profit & Loss and Statement of Cash Flows for the period
-    January 1, 2026 through December 31, 2026"."""
+    January 1, 2026 through December 31, 2026". On a period calendar
+    (``cal``, #1504) a range that is exactly one fiscal period, quarter or
+    year reads "for the 52 weeks ended December 26, 2026 (FY2026)"."""
     positions = [t for t, kind in statements if kind == "position"]
     periods = [t for t, kind in statements if kind == "period"]
     as_of = f"as of {long_date(end)}"
-    during = f"for the period {period_words(start, end)}"
+    fiscal = fiscal_range_words(cal, start, end)
+    during = f"for {fiscal}" if fiscal else f"for the period {period_words(start, end)}"
     if positions and periods:
         return (
             f"the {_join(positions)} {as_of}, and the related "

@@ -334,6 +334,9 @@ def _restore_sqlite_backup(
         if staged is not None:
             staged.unlink(missing_ok=True)
 
+    from app.services import app_icon
+
+    app_icon.forget_company(None)
     return {"success": True, "message": f"Restored from {safe_name}"}
 
 
@@ -448,6 +451,9 @@ def restore_backup(db: Session, filename: str, recovery_key: str | None = None) 
         if result.returncode != 0 and "error" in result.stderr.lower():
             return {"success": False, "error": result.stderr[:500]}
 
+        from app.services import app_icon
+
+        app_icon.forget_company(None)
         return {"success": True, "message": f"Restored from {filename}"}
 
     except subprocess.TimeoutExpired:
@@ -963,6 +969,8 @@ def bring_restored_books_up_to_date() -> dict:
             "error": "The restored books could not be brought up to this version.",
         }
     import app.database as db_module
+    from app.services import app_icon
 
     db_module.current_engine().dispose()
+    app_icon.forget_company(None)
     return {"success": True}

@@ -14,7 +14,8 @@
  * event listeners, and builds the charts.
  *
  * Chart types used (all from self-hosted /static/js/chart.umd.js — no CDN):
- *   * Revenue trend ........ line chart (12 calendar months)
+ *   * Revenue trend ........ line chart (12 calendar months; a year of
+ *                            fiscal periods on a period calendar, #1504)
  *   * Expenses ............. doughnut chart (by account)
  *   * A/R + A/P aging ...... stacked horizontal bar chart
  *   * Cash forecast ........ dual-line (collections vs payments) + net bar
@@ -45,7 +46,9 @@ const AnalyticsPage = {
   // Persistent state — survives route navigation so users return to their
   // last-selected period.
   state: {
-    period: "month",
+    // null until the first render picks the company's default: month to
+    // date, or the fiscal period to date on a period calendar (#1504)
+    period: null,
     data: null,
     charts: {},
     // Phase 9.5: AI insights are generated on demand (not on every
@@ -67,6 +70,7 @@ const AnalyticsPage = {
   // finish wiring up the page in a post-render microtask.
   // ------------------------------------------------------------------
   async render() {
+    if (!this.state.period) this.state.period = this._weeksCalendar() ? "period" : "month";
     let data;
     let errMsg = null;
     try {
@@ -100,7 +104,7 @@ const AnalyticsPage = {
 
     const period = (data && data.period) || {};
     const periodLabel = period.name
-      ? `${period.name.toUpperCase()} &middot; ${period.start} &rarr; ${period.end}`
+      ? `${period.name.replace(/_/g, " ").toUpperCase()} &middot; ${period.start} &rarr; ${period.end}`
       : "";
 
     // the server's totals: one basis for all four, and the PDF and the AI
@@ -128,9 +132,7 @@ const AnalyticsPage = {
                 <div class="analytics-controls">
                     <label for="analytics-period">Period</label>
                     <select id="analytics-period">
-                        <option value="month"${this.state.period === "month" ? " selected" : ""}>Month to Date</option>
-                        <option value="quarter"${this.state.period === "quarter" ? " selected" : ""}>Quarter to Date</option>
-                        <option value="year"${this.state.period === "year" ? " selected" : ""}>Year to Date</option>
+                        ${this._periodOptions(this.state.period)}
                     </select>
                     <button class="btn btn-secondary btn-sm" id="analytics-refresh" title="Refresh (R)">&#x21bb; Refresh</button>
                     <button class="btn btn-secondary btn-sm" id="analytics-csv" title="Export CSV">Export CSV</button>
@@ -154,7 +156,7 @@ const AnalyticsPage = {
 
             <div class="analytics-meta">${escapeHtml(Terms.text(this.BASIS_NOTE))}</div>
 
-            <div class="analytics-section-title">Revenue Trend &mdash; Last 12 Months</div>
+            <div class="analytics-section-title">Revenue Trend &mdash; ${this._trendSpan(data)}</div>
             <div class="analytics-card">
                 <div class="chart-wrap"><canvas id="chart-revenue-trend"></canvas></div>
                 ${data.revenue_trend_note ? `<div class="analytics-meta">${escapeHtml(data.revenue_trend_note)}</div>` : ''}
@@ -339,6 +341,50 @@ const AnalyticsPage = {
         `;
   },
 
+  // ------------------------------------------------------------------
+  // A period fiscal calendar (#1504)
+  // ------------------------------------------------------------------
+  // True when the company is on a 52/53-week period calendar.
+  _weeksCalendar() {
+    const info = (typeof App !== "undefined" && App.settings && App.settings.fiscal_calendar_info) || null;
+    return !!(info && info.is_weeks);
+  },
+
+  // The Period choices: on months as they always were; on a period
+  // calendar the fiscal period and (with quarters) the fiscal quarter
+  // first, the fiscal year, then the calendar month and quarter named so.
+  _periodOptions(current) {
+    const info = (typeof App !== "undefined" && App.settings && App.settings.fiscal_calendar_info) || null;
+    const choices = info && info.is_weeks
+      ? [
+          ["period", "Period to Date"],
+          ...(info.has_quarters ? [["fiscal_quarter", "Fiscal Quarter to Date"]] : []),
+          ["year", "Fiscal Year to Date"],
+          ["month", "Calendar Month to Date"],
+          ["quarter", "Calendar Quarter to Date"],
+        ]
+      : [
+          ["month", "Month to Date"],
+          ["quarter", "Quarter to Date"],
+          ["year", "Year to Date"],
+        ];
+    return choices
+      .map(([v, label]) => `<option value="${v}"${current === v ? " selected" : ""}>${label}</option>`)
+      .join("\n                        ");
+  },
+
+  // True when the loaded snapshot's trend is by fiscal period.
+  _byPeriod() {
+    return !!(this.state.data && this.state.data.revenue_trend_unit === "period");
+  },
+
+  _trendSpan(data) {
+    if (data && data.revenue_trend_unit === "period") {
+      return `Last ${Object.keys(data.revenue_trend || {}).length} Periods`;
+    }
+    return "Last 12 Months";
+  },
+
   // Every month's figure in text, under the chart (NEW-81 / W-5: a point at
   // the chart's edge or top could not carry its figure, and the card had no
   // table to fall back on; the PDF always had this one)
@@ -357,7 +403,7 @@ const AnalyticsPage = {
     return `
             <div class="table-container">
                 <table>
-                    <thead><tr><th scope="col">Month</th><th scope="col" class="amount">Revenue (ledger)</th></tr></thead>
+                    <thead><tr><th scope="col">${this._byPeriod() ? "Period" : "Month"}</th><th scope="col" class="amount">Revenue (ledger)</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
             </div>
@@ -516,7 +562,7 @@ const AnalyticsPage = {
         labels,
         datasets: [
           {
-            label: "Monthly Revenue (ledger)",
+            label: this._byPeriod() ? "Revenue by Period (ledger)" : "Monthly Revenue (ledger)",
             data: values,
             borderColor: chartColor("green"),
             backgroundColor: "rgba(0,196,143,0.15)",

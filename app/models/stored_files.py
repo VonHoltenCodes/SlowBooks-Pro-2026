@@ -27,6 +27,9 @@ from sqlalchemy.orm import deferred
 from app.database import Base
 
 KIND_LOGO = "logo"
+# An image an administrator uploaded to be the installed app's icon (2.33.0).
+# Up to file_store.APP_ICON_LIMIT of them; one is chosen by the app_icon setting.
+KIND_APP_ICON = "app_icon"
 KIND_ATTACHMENT = "attachment"
 KIND_EMPLOYEE_DOCUMENT = "employee_document"
 # A scanned receipt the person has not saved a document for yet. It becomes
