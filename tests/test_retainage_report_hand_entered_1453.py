@@ -111,6 +111,19 @@ def test_hand_entered_retainage_is_one_row_on_its_job(
     assert csv.status_code == 200
     assert "No job" not in csv.text
     assert "Journal entries and other" not in csv.text
+
+
+def test_the_pdf_renders_for_a_bill_with_its_job_on_the_lines(
+    client, db_session, seed_accounts, seed_customer
+):
+    """Its own test: the PDF needs WeasyPrint, which the Windows CI image
+    does not carry, and the row checks above must still run there."""
+    _construction(client)
+    job = _job(client, seed_customer.id)
+    v = _vendor(client)
+    _bill(
+        client, v["id"], seed_accounts["5100"].id, header_job=None, line_job=job["id"]
+    )
     pdf = client.get("/api/reports/retainage/pdf?as_of=2026-09-30")
     assert pdf.status_code == 200
 
