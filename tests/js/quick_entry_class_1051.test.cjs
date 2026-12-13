@@ -53,7 +53,7 @@ function context(classes, state) {
         focusFor() {},
         T: (s) => s,
         Terms: { text: (s) => s, isNonprofit: () => false, isConstruction: () => false },
-        PaymentTerms: { load: async () => [], optionsHtml: () => '' },
+        PaymentTerms: { load: async () => [], optionsHtml: () => '', dueHtml: () => '', followDue: async () => null },
         API: {
             get: async (url) => (url.startsWith('/classes') ? classes : url === '/settings' ? {} : []),
         },

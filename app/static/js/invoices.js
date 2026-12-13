@@ -939,9 +939,7 @@ const InvoicesPage = {
                             ${PaymentTerms.optionsHtml(inv.terms, null, !id || inv.payment_term_id != null)}
                         </select>
                         <div class="hint" id="invoice-terms-hint">${PaymentTerms.hintHtml({ note: inv.terms_note, discount_line: inv.discount_line })}</div></div>
-                    <div class="form-group"><label>Due Date</label>
-                        <input name="due_date" type="date" value="${inv.due_date || ''}"
-                            title="Auto-calculated from Date + Terms. Edit to override."></div>
+                    ${PaymentTerms.dueHtml('invoice-due-date', inv.due_date, 'InvoicesPage._recomputeDueDate()')}
                     <div class="form-group"><label>${Terms.isNonprofit() ? 'PO / Award #' : 'PO #'}</label>
                         <input name="po_number" value="${escapeHtml(inv.po_number || '')}"></div>
                     ${classGroup}${jobGroup}${TaxExempt.switchHtml(!!inv.tax_exempt, 'InvoicesPage.recalc()')}${pledgeGroup}${onlineGroup}
@@ -997,8 +995,10 @@ const InvoicesPage = {
         }
         typeof LineOrder !== 'undefined' && LineOrder.attach('#inv-lines', { add: () => InvoicesPage.addLine(), changed: () => InvoicesPage.recalc() });
         InvoicesPage.recalc();
-        // Populate due_date for fresh invoices that don't already have one.
-        if (!inv.due_date) InvoicesPage._recomputeDueDate();
+        // Populate due_date for fresh invoices that don't already have one;
+        // one the form opens with that its terms don't give was set by hand
+        // and stays (#1496).
+        InvoicesPage._recomputeDueDate(true);
         // A pay application's invoice is changed on the application, not here:
         // only the notes and No online payment are editable (the server
         // refuses the rest, #576, #1295).
@@ -1417,8 +1417,10 @@ const InvoicesPage = {
     // Auto-fill due_date from date + terms when either changes, by the
     // server's one terms parser (#664): the terms list's rule, the discount
     // the terms offer, or a sentence when the terms aren't understood. The
-    // save makes the same date when due_date arrives null.
-    async _recomputeDueDate() {
+    // save makes the same date when due_date arrives null. A due date the
+    // person typed stays theirs until cleared or reset (#1496, the bill
+    // form's rule too); `opening` when the form has just been drawn.
+    async _recomputeDueDate(opening = false) {
         // Scope to the invoice form — a backced report page or another modal
         // could also have a [name="date"] input, and a bare document-level
         // query would grab whichever appears first in the DOM.
@@ -1428,9 +1430,8 @@ const InvoicesPage = {
         const termsEl = form.querySelector('[name="terms"]');
         const dueDateEl = form.querySelector('[name="due_date"]');
         if (!dateEl || !termsEl || !dueDateEl || !dateEl.value) return;
-        const d = await PaymentTerms.dates(dateEl.value, termsEl.value, 'invoice', InvoicesPage._formInvoiceId);
+        const d = await PaymentTerms.followDue(dueDateEl, dateEl.value, termsEl.value, 'invoice', InvoicesPage._formInvoiceId, opening);
         if (!d) return;
-        dueDateEl.value = d.due_date;
         const hint = $('#invoice-terms-hint');
         if (hint) hint.innerHTML = PaymentTerms.hintHtml(d);
     },
