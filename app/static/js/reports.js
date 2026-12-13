@@ -1164,8 +1164,9 @@ const ReportsPage = {
         // Fiscal-year presets only when the company has a non-January fiscal
         // year set (#444); a January start IS the calendar year, so the
         // calendar presets already cover it.
+        // A period calendar's year (#1504) never is the calendar year.
         const fym = App.settings && App.settings.fiscal_year_start_month;
-        if (fym && String(fym) !== "1") {
+        if ((fym && String(fym) !== "1") || ReportsPage._weeksCalendar()) {
             options.push(
                 ["this_fiscal_year", "This Fiscal Year"],
                 ["this_fiscal_year_to_date", "This Fiscal Year to Date"],
@@ -1198,18 +1199,58 @@ const ReportsPage = {
         return ReportsPage._firstDate;
     },
 
-    // Most recent first-of-start-month on or before `today` (a Date).
-    // Mirrors app/services/fiscal_year._fy_start (#444).
-    _fiscalYearStart(today) {
+    // The company's fiscal calendar (#1504), read from its settings by
+    // fiscal_calendar.js; null where that file is not loaded (a page probe),
+    // which then reads the start month alone, as before.
+    _fiscalCal() {
+        return typeof FiscalCalendar !== 'undefined'
+            ? FiscalCalendar.fromSettings((typeof App !== 'undefined' && App.settings) || {})
+            : null;
+    },
+
+    // True when the company is on a 52/53-week period calendar (#1504).
+    _weeksCalendar() {
+        const cal = ReportsPage._fiscalCal();
+        return !!(cal && FiscalCalendar.isWeeks(cal));
+    },
+
+    // [first day, last day] of the fiscal year containing `on` (a Date).
+    // Mirrors app/services/fiscal_calendar.year_bounds (#444, #1504).
+    _fiscalYearBounds(on) {
+        const cal = ReportsPage._fiscalCal();
+        if (cal) return FiscalCalendar.yearBounds(cal, on);
         const m0 = ReportsPage._fiscalYearStartMonth() - 1;  // JS 0-based month
-        const year = today.getMonth() >= m0 ? today.getFullYear() : today.getFullYear() - 1;
-        return new Date(year, m0, 1);
+        const year = on.getMonth() >= m0 ? on.getFullYear() : on.getFullYear() - 1;
+        return [new Date(year, m0, 1), new Date(year + 1, m0, 0)];
+    },
+
+    // First day of the fiscal year containing `today` (a Date): the most
+    // recent first-of-start-month on months, the day after the last year
+    // end on a period calendar. Mirrors app/services/fiscal_year (#444).
+    _fiscalYearStart(today) {
+        return ReportsPage._fiscalYearBounds(today)[0];
+    },
+
+    // A fiscal year back (dir -1) or on (1) from `dt`, on a period
+    // calendar (#1504): the same day of the year, a year's last day staying
+    // its last (a 52-week year next to a 53-week one differs by a week).
+    _shiftFiscalYear(dt, dir) {
+        const [s, e] = ReportsPage._fiscalYearBounds(dt);
+        const [ts, te] = ReportsPage._fiscalYearBounds(
+            dir > 0 ? new Date(e.getFullYear(), e.getMonth(), e.getDate() + 1)
+                : new Date(s.getFullYear(), s.getMonth(), s.getDate() - 1));
+        if (dt.getTime() === e.getTime()) return te;
+        const offset = Math.round((Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()) - Date.UTC(s.getFullYear(), s.getMonth(), s.getDate())) / 86400000);
+        const moved = new Date(ts.getFullYear(), ts.getMonth(), ts.getDate() + offset);
+        return moved > te ? te : moved;
     },
 
     // The period a report opens on: the fiscal year to date (#444). A
-    // January start is the calendar year, whose own preset says so.
+    // January start on months is the calendar year, whose own preset says
+    // so; a period calendar's year never is (#1504).
     defaultPeriod() {
-        return ReportsPage._fiscalYearStartMonth() === 1 ? "this_year_to_date" : "this_fiscal_year_to_date";
+        return ReportsPage._fiscalYearStartMonth() === 1 && !ReportsPage._weeksCalendar()
+            ? "this_year_to_date" : "this_fiscal_year_to_date";
     },
 
     // How far Previous / Next period move a preset, in months: a month, a
@@ -1248,6 +1289,7 @@ const ReportsPage = {
     // Jul 31, Mar 31 back is Feb 28).
     _shiftDate(iso, step, dir) {
         const dt = ReportsPage._parseIso(iso);
+        if (step.fiscalYears) return ReportsPage._isoDate(ReportsPage._shiftFiscalYear(dt, dir));
         if (step.days) return ReportsPage._isoDate(new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + dir * step.days));
         const first = new Date(dt.getFullYear(), dt.getMonth() + dir * step.months, 1);
         const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
@@ -1324,24 +1366,26 @@ const ReportsPage = {
                 start = new Date(year - 1, 0, 1);
                 end = new Date(year - 1, month, Math.min(day, new Date(year - 1, month + 1, 0).getDate()));
                 break;
-            case "this_fiscal_year": {
-                const s = ReportsPage._fiscalYearStart(today);
-                start = s;
-                end = new Date(s.getFullYear() + 1, s.getMonth(), 0);  // day before next FY
+            case "this_fiscal_year":
+                [start, end] = ReportsPage._fiscalYearBounds(today);
                 break;
-            }
             case "this_fiscal_year_to_date":
                 start = ReportsPage._fiscalYearStart(today);
                 end = today;
                 break;
             case "last_fiscal_year": {
                 const s = ReportsPage._fiscalYearStart(today);
-                start = new Date(s.getFullYear() - 1, s.getMonth(), 1);
-                end = new Date(s.getFullYear(), s.getMonth(), 0);  // day before this FY
+                [start, end] = ReportsPage._fiscalYearBounds(new Date(s.getFullYear(), s.getMonth(), s.getDate() - 1));
                 break;
             }
             case "last_fiscal_year_to_date": {
                 const s = ReportsPage._fiscalYearStart(today);
+                if (ReportsPage._weeksCalendar()) {
+                    // the same day of last year's period year (#1504)
+                    start = ReportsPage._shiftFiscalYear(s, -1);
+                    end = ReportsPage._shiftFiscalYear(today, -1);
+                    break;
+                }
                 start = new Date(s.getFullYear() - 1, s.getMonth(), 1);
                 // the same point one year earlier, as Last Year to Date does
                 end = new Date(year - 1, month, Math.min(day, new Date(year - 1, month + 1, 0).getDate()));
@@ -1581,7 +1625,8 @@ const ReportsPage = {
             // All dates is every date there is: no earlier or later one
             if (select.value === 'all_dates') return;
             const months = ReportsPage._PERIOD_MONTHS[select.value];
-            if (months) stepUnit = { months };
+            // a fiscal preset on a period calendar steps a period year (#1504)
+            if (months) stepUnit = (/fiscal_year/.test(select.value) && ReportsPage._weeksCalendar()) ? { fiscalYears: 1 } : { months };
             if (useAsOfOnly) {
                 const asOf = ReportsPage.getAsOfDate(select.value, endInput.value || todayISO());
                 endInput.value = ReportsPage._shiftDate(asOf, stepUnit || { months: 12 }, dir);
