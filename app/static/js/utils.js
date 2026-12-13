@@ -2640,11 +2640,14 @@ const Nonprofit = {
     // The Function picker and Split share the cell side by side, the picker
     // taking what room Split leaves: a picker as wide as the cell (the line
     // tables' rule for a field) pushed Split out over the next column's
-    // control, where the mouse could not reach it.
+    // control, where the mouse could not reach it. The picker's least width
+    // is set in the stylesheet (.np-function), not left to the browser's
+    // measure of its words, which a Mac's fonts made wider than the room
+    // the column gave it, over Split (#1451).
     cellHtml(cls, selected, fundSelected) {
-        const split = Nonprofit.enabled() && (Nonprofit._rules || []).length ? `<button type="button" class="btn btn-sm btn-secondary np-split" style="flex:none;" title="Split this line by an allocation rule" onclick="Nonprofit.splitRow(this)">Split</button>` : '';
+        const split = Nonprofit.enabled() && (Nonprofit._rules || []).length ? `<button type="button" class="btn btn-sm btn-secondary np-split" title="Split this line by an allocation rule" onclick="Nonprofit.splitRow(this)">Split</button>` : '';
         return Nonprofit.classCellHtml(cls, fundSelected) + (Nonprofit.enabled()
-            ? `<td><span class="np-function" style="display:flex;align-items:center;gap:4px;"><select class="${cls}" style="flex:1 1 5em;min-width:5em;">${Nonprofit.optionsHtml(selected, '—')}</select>${split}</span></td>`
+            ? `<td><span class="np-function"><select class="${cls}">${Nonprofit.optionsHtml(selected, '—')}</select>${split}</span></td>`
             : '');
     },
     fromRow(row, cls) { return row.querySelector(`.${cls}`)?.value || null; },

@@ -3384,6 +3384,8 @@ const App = {
         window.addEventListener('resize', mark);
         window.addEventListener('resize', () => ReportsPage._gridFit());
         window.addEventListener('resize', () => ReportsPage._resizeSticky());
+        // a bill's vendor summary beside the form, or below it (#1452)
+        window.addEventListener('resize', () => typeof BillsPage !== 'undefined' && BillsPage.fitSummary());
 
         // Load saved theme
         App.loadTheme();

@@ -283,7 +283,7 @@ def test_the_line_class_and_function_cells_leave_their_names_to_the_grid_rule():
     # the Function picker shares its cell with Split (side by side, so the
     # mouse can reach Split); it still carries no name of its own
     assert (
-        '<select class="${cls}" style="flex:1 1 5em;min-width:5em;">'
+        '<span class="np-function"><select class="${cls}">'
         "${Nonprofit.optionsHtml(selected" in utils
     )
     # the rule that names them: the column heading and "line N", N being the
