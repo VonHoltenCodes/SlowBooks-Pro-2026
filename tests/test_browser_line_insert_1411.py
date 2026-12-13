@@ -148,6 +148,48 @@ def test_the_insert_keys_put_a_line_above_or_below_on_every_grid(browser, compan
             page.close()
 
 
+def test_the_insert_keys_work_from_an_item_picker_a_click_has_opened(browser, company):
+    """#1486: a click in a line's Item type-ahead opens its list, and the
+    insert keys did nothing from it then. Both work, the list closes, and
+    the line keeps the item it had."""
+    form = next(f for f in GRID_FORMS if f[0] == "invoice")
+    sel = form[3]
+    page, _handled = _open_form(browser, company, form)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        while page.evaluate(ROW_COUNT, sel) < 2:
+            _add_line(page, sel)
+        page.evaluate(MARK, sel)
+
+        def click_item(tag):
+            box = page.locator(f"{sel} > tr[data-r29='{tag}'] input.cbx-input").first
+            box.click()
+            assert box.get_attribute("aria-expanded") == "true", tag
+            return box
+
+        box = click_item("B")
+        page.keyboard.press("Alt+Shift+Enter")
+        _wait_rows(page, sel, 3)
+        got = _where(page, sel)
+        assert got["order"] == "A+B", got
+        assert (got["row"], got["tag"]) == (1, ""), got
+        assert box.get_attribute("aria-expanded") == "false"
+        assert page.evaluate("() => Combobox._open") is None
+
+        box = click_item("A")
+        page.keyboard.press("Alt+Enter")
+        _wait_rows(page, sel, 4)
+        got = _where(page, sel)
+        assert got["order"] == "A++B", got
+        assert (got["row"], got["tag"]) == (1, ""), got
+        assert box.get_attribute("aria-expanded") == "false"
+        _named("invoice", got)
+        assert errors == [], errors
+    finally:
+        page.close()
+
+
 def test_a_read_only_sign_in_has_no_insert_and_the_keys_insert_nothing(
     browser, company
 ):

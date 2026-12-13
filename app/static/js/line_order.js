@@ -205,15 +205,21 @@ const LineOrder = {
     // The insert keys, from any control on a line of an attached grid. A key
     // does what the line's button does, and only where that button can be
     // pressed: never on a read-only sign-in's or a locked document's lines,
-    // whose buttons are hidden or disabled. An open picker list keeps its
-    // own keys, and the amount calculator's tape its own.
+    // whose buttons are hidden or disabled. The amount calculator's tape
+    // keeps its own keys, and so does anything else open on the line (a
+    // Split chooser's button). A line's type-ahead picker is the exception
+    // (#1486): a click in it opens its list, and the keys did nothing from
+    // it after a click; its list has no Alt+Enter of its own, so the list
+    // closes as Tab closes it (the highlighted name taken, else the box goes
+    // back to what was chosen), and the line goes in.
     onKey(e) {
-        if (!e || e.key !== 'Enter' || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return false;
+        if (!e || !LineOrder._isEnter(e) || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return false;
         if (e.defaultPrevented) return false;
         const el = e.target;
         if (!el || !el.closest) return false;
         if (typeof QuickMath !== 'undefined' && QuickMath && QuickMath._open && el === QuickMath._open.input) return false;
-        if (el.getAttribute && el.getAttribute('aria-expanded') === 'true') return false;
+        const list = LineOrder._openList(el);
+        if (!list && el.getAttribute && el.getAttribute('aria-expanded') === 'true') return false;
         const tr = el.closest('tr');
         const tbody = tr && tr.parentNode;
         if (!tbody || !LineOrder._opts.has(tbody)) return false;
@@ -222,8 +228,29 @@ const LineOrder = {
         if (!btn || btn.disabled || btn.offsetParent === null) return false;
         e.preventDefault();
         e.stopPropagation();
-        if (!e.repeat) LineOrder.insert(tbody, row, e.shiftKey);
+        if (e.repeat) return true;
+        if (list) LineOrder._closeList(list);
+        LineOrder.insert(tbody, row, e.shiftKey);
         return true;
+    },
+
+    // The Return key, by the key it is (e.code) as well as by what it types
+    // (e.key): with Option and Shift held on a Mac, what a key types is the
+    // keyboard layout's to say, and the key itself is the same key.
+    _isEnter(e) {
+        return e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+    },
+
+    // The type-ahead picker (combobox.js) whose list is open from `el`, if any
+    _openList(el) {
+        if (typeof Combobox === 'undefined' || !Combobox || !Combobox._open) return null;
+        const open = Combobox._open;
+        return open.box === el && typeof open._accept === 'function' ? open : null;
+    },
+
+    _closeList(list) {
+        if (list.active >= 0) list._accept(list.shown[list.active]);
+        else list._revert();
     },
 
     // The keyboard goes to the new row's first control. A picker's <select>

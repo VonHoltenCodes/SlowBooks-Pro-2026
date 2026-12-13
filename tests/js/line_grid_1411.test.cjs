@@ -185,15 +185,75 @@ test('the insert keys do nothing where the line\'s button cannot be pressed, or 
     untouched(key(t.children[0], { key: 'ArrowDown' }), 'Alt+↓ opens a picker');
     untouched(key(t.children[0], { isComposing: true }), 'an input method at work');
     untouched(key(t.children[0], { defaultPrevented: true }), 'taken already');
-    // an open picker list keeps its keys
+    // something else open on the line (a Split chooser's button) keeps its keys
     const open = key(t.children[0]);
     open.target = { closest: () => t.children[0], getAttribute: n => (n === 'aria-expanded' ? 'true' : null) };
-    untouched(open, 'open list');
+    untouched(open, 'open control');
+    // a key that is neither Return nor Enter, whatever it types
+    untouched(key(t.children[0], { key: 'Dead', code: 'KeyE' }), 'Option+E');
     // a grid the module was not attached to (an expense's lines)
     const other = body(['x']);
     const e = key(other.children[0]);
     assert.equal(LineOrder.onKey(e), false);
     assert.deepEqual(names(other), ['x']);
+});
+
+test('#1486: both insert keys work from a line\'s type-ahead, its list open or not', () => {
+    // a click in the Item box opens its list (combobox.js); the keys used to
+    // do nothing from it then
+    const calls = [];
+    const box = { closest: () => null, getAttribute: n => (n === 'aria-expanded' ? 'true' : null) };
+    const picker = {
+        box, active: -1, shown: [{ name: 'Labor' }],
+        _accept(it) { calls.push(['accept', it.name]); box.getAttribute = () => null; },
+        _revert() { calls.push(['revert']); box.getAttribute = () => null; },
+    };
+    const Combobox = { _open: picker };
+    const { LineOrder } = module_({ Combobox });
+    const t = body(['a', 'b']);
+    box.closest = sel => (sel === 'tr' ? t.children[1] : null);
+    LineOrder._opts.set(t, { add: () => t.children.push(t.make('new')) });
+    LineOrder._changed = () => {};
+    LineOrder.focusFirst = () => {};
+    // Alt+Shift+Enter (⌥⇧Return) with the list open: the list closes as Tab
+    // closes it, going back to what was chosen, and a line goes in above
+    const above = key(t.children[1], { shiftKey: true, target: box });
+    assert.equal(LineOrder.onKey(above), true);
+    assert.ok(above.prevented && above.stopped);
+    assert.deepEqual(names(t), ['a', 'new', 'b']);
+    assert.deepEqual(calls, [['revert']]);
+    // a name highlighted in the list is taken, as Tab takes it
+    box.getAttribute = n => (n === 'aria-expanded' ? 'true' : null);
+    picker.active = 0;
+    const below = key(t.children[2], { target: box });
+    box.closest = sel => (sel === 'tr' ? t.children[2] : null);
+    assert.equal(LineOrder.onKey(below), true);
+    assert.deepEqual(names(t), ['a', 'new', 'b', 'new']);
+    assert.deepEqual(calls, [['revert'], ['accept', 'Labor']]);
+    // the list closed (no Combobox._open): the keys work as from any field
+    Combobox._open = null;
+    assert.equal(LineOrder.onKey(key(t.children[2], { shiftKey: true, target: box })), true);
+    assert.deepEqual(names(t), ['a', 'new', 'new', 'b', 'new']);
+    // a key held down closes nothing and inserts nothing more
+    Combobox._open = picker;
+    box.getAttribute = n => (n === 'aria-expanded' ? 'true' : null);
+    assert.equal(LineOrder.onKey(key(t.children[3], { shiftKey: true, target: box, repeat: true })), true);
+    assert.equal(t.children.length, 5);
+    assert.equal(calls.length, 2);
+});
+
+test('#1486: the insert keys are known by the Return key itself, whatever Option and Shift make it type', () => {
+    const { LineOrder } = module_();
+    const t = body(['a', 'b']);
+    LineOrder._opts.set(t, { add: () => t.children.push(t.make('new')) });
+    LineOrder._changed = () => {};
+    LineOrder.focusFirst = () => {};
+    // the key reports the Return key by its code, not as "Enter"
+    assert.equal(LineOrder.onKey(key(t.children[1], { shiftKey: true, key: 'Unidentified', code: 'Enter' })), true);
+    assert.deepEqual(names(t), ['a', 'new', 'b']);
+    // the keypad's Enter is the same key
+    assert.equal(LineOrder.onKey(key(t.children[0], { key: 'Unidentified', code: 'NumpadEnter' })), true);
+    assert.deepEqual(names(t), ['a', 'new', 'new', 'b']);
 });
 
 test('the amount calculator\'s tape keeps Alt+Enter', () => {
