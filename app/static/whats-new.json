@@ -1,8 +1,7 @@
 {
   "2.33.0": {
-    "title": "Contacts on customers and vendors, billing schedules, bill job costs, a Bank Accounts overview, and lists and forms that work from the keyboard",
+    "title": "Contacts on customers and vendors, billing schedules, bill job costs, a fiscal calendar of periods, a Bank Accounts overview, and lists and forms that work from the keyboard",
     "items": [
-      "Release candidate 5 of 2.33.0, for trying the next version: work on a copy of your company file or on the sample company, since a file it has opened may not open in 2.32 again.",
       "Contacts on customers and vendors: the Contacts section of a customer's or vendor's page holds any number of people or desks, one of them primary. A customer's contact says what it receives (invoices and estimates, statements, reminders and collection letters) and gets a copy when one is emailed; the search boxes find a customer or vendor by its contacts.",
       "A billing schedule on a job: the job's Billing schedule tab holds the customer's PO and the milestones it is invoiced in, each a percent or a fixed amount. Mark complete when a milestone's event happens, then Invoice makes an invoice for that milestone alone; the new Ready to Invoice dashboard card lists every milestone waiting.",
       "On a nonprofit, a grant's Billing schedule holds the grant agreement, with its award number, date and amount, and the milestone's invoice prints the award number as Award #. The grant's Overview shows Award remaining in place of Margin, and Bill grant costs makes an invoice, not a pledge.",

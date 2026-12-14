@@ -174,6 +174,38 @@ test('Save All sends each period cell by period', async () => {
     ]);
 });
 
+test('an amount cleared after Save All on the same visit is saved as cleared (#1522)', async () => {
+    const cells = [
+        { value: '12', dataset: { acct: '7', period: '1', was: '' } },
+        { value: '30', dataset: { acct: '7', period: '2', was: '' } },
+    ];
+    const { B, posted } = load(P13_INFO, {}, cells);
+    B._year = 2026;
+    await B.saveAll();
+    assert.deepEqual(JSON.parse(JSON.stringify(posted[0][1])), [
+        { account_id: 7, year: 2026, period: 1, amount: 12 },
+        { account_id: 7, year: 2026, period: 2, amount: 30 },
+    ]);
+    // without leaving the page, clear one amount and save again
+    cells[1].value = '';
+    await B.saveAll();
+    assert.deepEqual(JSON.parse(JSON.stringify(posted[1][1])), [
+        { account_id: 7, year: 2026, period: 1, amount: 12 },
+        { account_id: 7, year: 2026, period: 2, amount: 0 },
+    ]);
+    // once the clear is saved, the empty cell sends nothing more
+    await B.saveAll();
+    assert.deepEqual(JSON.parse(JSON.stringify(posted[2][1])), [
+        { account_id: 7, year: 2026, period: 1, amount: 12 },
+    ]);
+    // a failed save leaves the cells as they were, so the next one retries
+    const failing = load(P13_INFO, {}, [{ value: '', dataset: { acct: '7', period: '1', was: '5.00' } }]);
+    failing.ctx.API.post = async () => { throw new Error('offline'); };
+    failing.B._year = 2026;
+    await failing.B.saveAll();
+    assert.equal(failing.ctx.$$()[0].dataset.was, '5.00');
+});
+
 test('Budget vs Actual prints by quarter when it shows quarters', () => {
     const { B } = load({ ...P13_INFO, scheme: '445', period_count: 12, has_quarters: true });
     B._year = 2026;
