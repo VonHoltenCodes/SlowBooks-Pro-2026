@@ -1,0 +1,944 @@
+"""Sign in with Google or Microsoft for outgoing email.
+
+Every HTTP call goes through httpx.MockTransport; nothing here reaches a
+real provider or a real account. The autouse `no_network` fixture makes
+any client the service builds on its own fail the test, so a test that
+expects a call installs one with `fake_http(handler)` or passes
+`client=mock_client(handler)` explicitly.
+"""
+
+import asyncio
+import base64
+import hashlib
+import json
+import time
+import urllib.parse
+
+import httpx
+import pytest
+
+from app.models.settings import Settings
+from app.services import email_oauth, email_oauth_keepalive
+from app.services.settings_service import (
+    SECRET_PLACEHOLDER,
+    get_setting_raw,
+    set_setting,
+)
+
+# Captured before anything patches httpx.Client, so the fakes below always
+# build a real client (with a mock transport) no matter what the test does.
+REAL_CLIENT = httpx.Client
+
+GOOGLE_CLIENT_ID = (
+    "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com"
+)
+MS_CLIENT_ID = "11111111-2222-3333-4444-555555555555"
+GOOGLE_SECRET = "GOCSPX-" + "x" * 28
+ACCOUNT = "books@example.test"
+
+
+def mock_client(handler):
+    return REAL_CLIENT(transport=httpx.MockTransport(handler))
+
+
+def form(request):
+    return dict(urllib.parse.parse_qsl(request.content.decode()))
+
+
+def fake_id_token(email=ACCOUNT):
+    payload = (
+        base64.urlsafe_b64encode(json.dumps({"email": email}).encode("utf-8"))
+        .decode("ascii")
+        .rstrip("=")
+    )
+    return "e30." + payload + ".sig"
+
+
+def device_answer():
+    return {
+        "device_code": "dc-test-1",
+        "user_code": "ABCD-EFGH",
+        "verification_uri": "https://microsoft.com/devicelogin",
+        "expires_in": 900,
+        "interval": 5,
+    }
+
+
+def token_answer():
+    return {
+        "access_token": "at-test-1",
+        "refresh_token": "rt-test-1",
+        "expires_in": 3600,
+        "id_token": fake_id_token(),
+    }
+
+
+def ms_client(answer, status=200):
+    """A client that answers the device-code start, then `answer` to polls."""
+
+    def handler(request):
+        if request.url.path.endswith("/devicecode"):
+            return httpx.Response(200, json=device_answer())
+        return httpx.Response(status, json=answer)
+
+    return mock_client(handler)
+
+
+def connect_settings(
+    db, provider="google", refresh="rt-test-1", client_id=GOOGLE_CLIENT_ID
+):
+    """A sign-in already finished, as the settings would hold it."""
+    set_setting(db, email_oauth.K_METHOD, provider)
+    set_setting(db, email_oauth.K_REFRESH, refresh)
+    set_setting(db, email_oauth.K_ACCOUNT, ACCOUNT)
+    set_setting(db, email_oauth.K_CLIENT_ID, client_id)
+    db.commit()
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """No test may open a real connection: the service's own client factory
+    fails the test unless one installs `fake_http` or passes a client."""
+
+    def blocked(*args, **kwargs):
+        raise AssertionError("network")
+
+    monkeypatch.setattr(email_oauth.httpx, "Client", blocked)
+    email_oauth.forget()
+    yield
+    email_oauth.forget()
+
+
+@pytest.fixture
+def fake_http(monkeypatch):
+    """`fake_http(handler)` routes every client the service builds on its
+    own through httpx.MockTransport(handler)."""
+
+    def install(handler):
+        monkeypatch.setattr(
+            email_oauth.httpx,
+            "Client",
+            lambda *a, **kw: REAL_CLIENT(transport=httpx.MockTransport(handler)),
+        )
+
+    return install
+
+
+# -- pure helpers ----------------------------------------------------------------
+
+
+def test_smtp_host_for_picks_the_provider_s_server():
+    assert email_oauth.smtp_host_for("google") == "smtp.gmail.com"
+    assert (
+        email_oauth.smtp_host_for("microsoft", "organizations") == "smtp.office365.com"
+    )
+    assert (
+        email_oauth.smtp_host_for("microsoft", "consumers") == "smtp-mail.outlook.com"
+    )
+
+
+def test_host_allowed_only_the_providers_servers():
+    assert email_oauth.host_allowed("smtp.gmail.com")
+    assert email_oauth.host_allowed("SMTP.Office365.com.")
+    assert email_oauth.host_allowed("smtp-mail.outlook.com")
+    assert not email_oauth.host_allowed("smtp.gmail.com.attacker.example")
+    assert not email_oauth.host_allowed("")
+    assert "nothing was sent" in email_oauth.OAuthError("host", "google").sentence()
+
+
+def test_xoauth2_string_is_the_exact_bytes():
+    assert (
+        email_oauth.xoauth2_string("books@example.test", "at-test-1")
+        == "user=books@example.test\x01auth=Bearer at-test-1\x01\x01"
+    )
+
+
+def test_xoauth2_answers_once_then_silence():
+    auth = email_oauth.XOAuth2("books@example.test", "at-test-1")
+    assert auth() == email_oauth.xoauth2_string("books@example.test", "at-test-1")
+    assert auth() == ""
+
+
+def test_xoauth2_repr_hides_the_token():
+    auth = email_oauth.XOAuth2("books@example.test", "at-test-1")
+    assert "at-test-1" not in repr(auth)
+    assert "redacted" in repr(auth)
+
+
+def test_parse_pasted_reads_a_full_redirect_url():
+    code, state = email_oauth.parse_pasted(
+        "http://127.0.0.1:53682/?state=st-1&code=4/test-code&scope=x"
+    )
+    assert (code, state) == ("4/test-code", "st-1")
+
+
+def test_parse_pasted_reads_a_bare_code():
+    code, state = email_oauth.parse_pasted("4/test-code")
+    assert (code, state) == ("4/test-code", None)
+
+
+def test_parse_pasted_refuses_a_cancelled_sign_in():
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.parse_pasted("http://127.0.0.1:53682/?error=access_denied")
+    assert exc.value.kind == "denied"
+
+
+def test_parse_pasted_refuses_random_text():
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.parse_pasted("hello world")
+    assert exc.value.kind == "paste"
+
+
+def test_id_token_email_reads_the_email():
+    assert email_oauth.id_token_email(fake_id_token()) == "books@example.test"
+
+
+def test_id_token_email_returns_empty_on_junk():
+    assert email_oauth.id_token_email("not a token") == ""
+    assert email_oauth.id_token_email("e30.!!!.sig") == ""
+    assert email_oauth.id_token_email("") == ""
+
+
+def test_id_token_email_refuses_an_address_with_line_breaks():
+    token = fake_id_token("a@b.example\r\nBcc: x@y.example")
+    assert email_oauth.id_token_email(token) == ""
+
+
+def test_the_other_sentence_never_shows_the_detail():
+    exc = email_oauth.OAuthError("other", "google", "secret-text")
+    assert "secret-text" not in exc.sentence()
+    assert "secret-text" not in str(exc)
+
+
+def test_pkce_pair_matches_sha256_of_the_verifier():
+    verifier, challenge = email_oauth.pkce_pair()
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    expected = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+    assert challenge == expected
+    assert "=" not in challenge
+
+
+def test_check_client_id_accepts_and_refuses():
+    assert email_oauth.check_client_id("google", GOOGLE_CLIENT_ID) is None
+    assert email_oauth.check_client_id("microsoft", MS_CLIENT_ID) is None
+    assert email_oauth.check_client_id("google", "not-a-client-id")
+    assert email_oauth.check_client_id("microsoft", "not-a-guid")
+
+
+def test_check_tenant_accepts_and_refuses():
+    assert email_oauth.check_tenant("organizations") is None
+    assert email_oauth.check_tenant("consumers") is None
+    assert email_oauth.check_tenant(MS_CLIENT_ID) is None
+    assert email_oauth.check_tenant("example.test") is None
+    assert email_oauth.check_tenant("not valid!")
+
+
+def test_ms_base_refuses_a_bad_tenant():
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.ms_base("bad/tenant")
+    assert exc.value.kind == "client"
+
+
+def test_check_client_secret_accepts_and_refuses():
+    assert email_oauth.check_client_secret(GOOGLE_SECRET) is None
+    assert email_oauth.check_client_secret("")
+    assert email_oauth.check_client_secret("has a space")
+
+
+def test_int_helper_falls_back_on_junk():
+    assert email_oauth._int("120", 5) == 120
+    assert email_oauth._int(None, 5) == 5
+    assert email_oauth._int("soon", 900) == 900
+    assert email_oauth._int(3.0, 1) == 3
+
+
+# -- the Google flow ----------------------------------------------------------------
+
+
+def test_start_google_returns_a_pkce_auth_url(db_session):
+    result = email_oauth.start(db_session, "google", GOOGLE_CLIENT_ID, GOOGLE_SECRET)
+    url = result["auth_url"]
+    assert url.startswith(email_oauth.GOOGLE_AUTH_URL + "?")
+    assert "code_challenge_method=S256" in url
+    assert "access_type=offline" in url
+    assert "scope=https%3A%2F%2Fmail.google.com%2F+openid+email" in url
+    params = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+    assert params["scope"] == [email_oauth.GOOGLE_SCOPE]
+    assert params["code_challenge_method"] == ["S256"]
+    assert params["access_type"] == ["offline"]
+    assert result["redirect"] == "http://127.0.0.1:53682/"
+
+
+def test_start_google_stores_the_pending_sign_in_encrypted(db_session):
+    result = email_oauth.start(db_session, "google", GOOGLE_CLIENT_ID, GOOGLE_SECRET)
+    pending = json.loads(get_setting_raw(db_session, email_oauth.K_PENDING))
+    row = (
+        db_session.query(Settings).filter(Settings.key == email_oauth.K_PENDING).first()
+    )
+    raw = row.value
+    assert raw
+    assert pending["verifier"] not in raw
+    assert pending["state"] not in raw
+    params = urllib.parse.parse_qs(urllib.parse.urlparse(result["auth_url"]).query)
+    assert params["state"] == [pending["state"]]
+
+
+def test_finish_google_exchanges_the_code_and_connects(db_session):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json=token_answer())
+
+    email_oauth.start(db_session, "google", GOOGLE_CLIENT_ID, GOOGLE_SECRET)
+    pending = json.loads(get_setting_raw(db_session, email_oauth.K_PENDING))
+    pasted = (
+        f"http://127.0.0.1:53682/?state={pending['state']}&code=4/test-code&scope=x"
+    )
+    done = email_oauth.finish_google(db_session, pasted, client=mock_client(handler))
+    assert done["connected"] is True
+    assert done["account"] == "books@example.test"
+
+    assert len(calls) == 1
+    assert calls[0].url == email_oauth.GOOGLE_TOKEN_URL
+    data = form(calls[0])
+    assert data["grant_type"] == "authorization_code"
+    assert data["code"] == "4/test-code"
+    assert data["code_verifier"] == pending["verifier"]
+    assert data["redirect_uri"] == "http://127.0.0.1:53682/"
+    assert data["client_id"] == GOOGLE_CLIENT_ID
+    assert data["client_secret"] == GOOGLE_SECRET
+
+    standing = email_oauth.status(db_session)
+    assert standing["connected"] is True
+    assert standing["account"] == "books@example.test"
+    assert standing["provider"] == "google"
+    dumped = json.dumps(standing)
+    assert "rt-test-1" not in dumped
+    assert GOOGLE_SECRET not in dumped
+    assert get_setting_raw(db_session, "smtp_host") == "smtp.gmail.com"
+    raw_refresh = (
+        db_session.query(Settings).filter(Settings.key == email_oauth.K_REFRESH).first()
+    )
+    assert raw_refresh.value and raw_refresh.value != "rt-test-1"
+
+
+def test_finish_google_refuses_a_wrong_state(db_session):
+    email_oauth.start(db_session, "google", GOOGLE_CLIENT_ID, GOOGLE_SECRET)
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.finish_google(
+            db_session, "http://127.0.0.1:53682/?state=wrong&code=4/test-code"
+        )
+    assert exc.value.kind == "state"
+
+
+def test_finish_google_refuses_a_non_ascii_state(db_session):
+    email_oauth.start(db_session, "google", GOOGLE_CLIENT_ID, GOOGLE_SECRET)
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.finish_google(
+            db_session, "http://127.0.0.1:53682/?state=caf%C3%A9&code=x"
+        )
+    assert exc.value.kind in ("paste", "state")
+
+
+def test_finish_google_refuses_a_bare_code(db_session):
+    email_oauth.start(db_session, "google", GOOGLE_CLIENT_ID, GOOGLE_SECRET)
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.finish_google(db_session, "4/test-code")
+    assert exc.value.kind == "state"
+
+
+def test_finish_google_refuses_an_id_token_that_names_no_account(db_session):
+    def handler(request):
+        answer = token_answer()
+        answer["id_token"] = fake_id_token("a@b.example\r\nBcc: x@y.example")
+        return httpx.Response(200, json=answer)
+
+    email_oauth.start(db_session, "google", GOOGLE_CLIENT_ID, GOOGLE_SECRET)
+    pending = json.loads(get_setting_raw(db_session, email_oauth.K_PENDING))
+    pasted = (
+        f"http://127.0.0.1:53682/?state={pending['state']}&code=4/test-code&scope=x"
+    )
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.finish_google(db_session, pasted, client=mock_client(handler))
+    assert exc.value.kind == "other"
+
+
+def test_finish_google_refuses_an_expired_pending_sign_in(db_session):
+    real = time.time()
+    email_oauth.start(
+        db_session, "google", GOOGLE_CLIENT_ID, GOOGLE_SECRET, now=lambda: real
+    )
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.finish_google(
+            db_session,
+            "http://127.0.0.1:53682/?state=whatever&code=4/test-code",
+            now=lambda: real + 700,
+        )
+    assert exc.value.kind == "pending_expired"
+
+
+# -- the Microsoft device-code flow ---------------------------------------------------
+
+
+def test_start_microsoft_returns_the_user_code(db_session):
+    result = email_oauth.start(
+        db_session,
+        "microsoft",
+        MS_CLIENT_ID,
+        tenant="organizations",
+        client=ms_client({}),
+    )
+    assert result["provider"] == "microsoft"
+    assert result["user_code"] == "ABCD-EFGH"
+    assert "device_code" not in result
+
+
+def test_start_microsoft_clamps_the_device_interval(db_session):
+    def handler_for(interval):
+        def handler(request):
+            if request.url.path.endswith("/devicecode"):
+                body = device_answer()
+                body["interval"] = interval
+                return httpx.Response(200, json=body)
+            return httpx.Response(200, json={})
+
+        return handler
+
+    email_oauth.start(
+        db_session, "microsoft", MS_CLIENT_ID, client=mock_client(handler_for(0))
+    )
+    pending = json.loads(get_setting_raw(db_session, email_oauth.K_PENDING))
+    assert pending["interval"] == 5
+
+    email_oauth.start(
+        db_session, "microsoft", MS_CLIENT_ID, client=mock_client(handler_for(999))
+    )
+    pending = json.loads(get_setting_raw(db_session, email_oauth.K_PENDING))
+    assert pending["interval"] == 60
+
+
+def test_poll_microsoft_waits_while_the_user_has_not_finished(db_session):
+    calls = []
+
+    def handler(request):
+        if request.url.path.endswith("/devicecode"):
+            return httpx.Response(
+                200,
+                json={
+                    "device_code": "dc-test-1",
+                    "user_code": "FJ8RZ3NQX",
+                    "verification_uri": "https://microsoft.com/devicelogin",
+                    "expires_in": 900,
+                    "interval": 5,
+                },
+            )
+        calls.append(request)
+        return httpx.Response(400, json={"error": "authorization_pending"})
+
+    email_oauth.start(
+        db_session, "microsoft", MS_CLIENT_ID, client=mock_client(handler)
+    )
+    out = email_oauth.poll_microsoft(db_session, client=mock_client(handler))
+    assert out == {"status": "waiting"}
+    assert len(calls) == 1
+
+
+def test_a_second_poll_makes_no_http_call(db_session):
+    calls = []
+
+    def handler(request):
+        if request.url.path.endswith("/devicecode"):
+            return httpx.Response(
+                200,
+                json={
+                    "device_code": "dc-test-1",
+                    "user_code": "FJ8RZ3NQX",
+                    "verification_uri": "https://microsoft.com/devicelogin",
+                    "expires_in": 900,
+                    "interval": 5,
+                },
+            )
+        calls.append(request)
+        return httpx.Response(400, json={"error": "authorization_pending"})
+
+    email_oauth.start(
+        db_session, "microsoft", MS_CLIENT_ID, client=mock_client(handler)
+    )
+    assert len(calls) == 0
+    first = email_oauth.poll_microsoft(db_session, client=mock_client(handler))
+    assert first == {"status": "waiting"}
+    assert len(calls) == 1
+    second = email_oauth.poll_microsoft(db_session, client=mock_client(handler))
+    assert second == {"status": "waiting"}
+    assert len(calls) == 1
+
+
+def test_slow_down_raises_the_poll_interval(db_session):
+    email_oauth.start(
+        db_session,
+        "microsoft",
+        MS_CLIENT_ID,
+        client=ms_client({"error": "slow_down"}, status=400),
+    )
+    out = email_oauth.poll_microsoft(
+        db_session, client=ms_client({"error": "slow_down"}, status=400)
+    )
+    assert out == {"status": "waiting"}
+    pending = json.loads(get_setting_raw(db_session, email_oauth.K_PENDING))
+    assert pending["interval"] == 10
+
+
+def test_poll_microsoft_connects_and_sets_the_host(db_session):
+    email_oauth.start(
+        db_session,
+        "microsoft",
+        MS_CLIENT_ID,
+        tenant="organizations",
+        client=ms_client(token_answer()),
+    )
+    out = email_oauth.poll_microsoft(db_session, client=ms_client(token_answer()))
+    assert out["status"] == "connected"
+    assert out["account"] == "books@example.test"
+    assert get_setting_raw(db_session, "smtp_host") == "smtp.office365.com"
+
+
+def test_consumers_tenant_uses_the_outlook_smtp_host(db_session):
+    email_oauth.start(
+        db_session,
+        "microsoft",
+        MS_CLIENT_ID,
+        tenant="consumers",
+        client=ms_client(token_answer()),
+    )
+    out = email_oauth.poll_microsoft(db_session, client=ms_client(token_answer()))
+    assert out["status"] == "connected"
+    assert get_setting_raw(db_session, "smtp_host") == "smtp-mail.outlook.com"
+
+
+def test_an_expired_device_code_refuses(db_session):
+    email_oauth.start(
+        db_session,
+        "microsoft",
+        MS_CLIENT_ID,
+        client=ms_client({"error": "expired_token"}, status=400),
+    )
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.poll_microsoft(
+            db_session, client=ms_client({"error": "expired_token"}, status=400)
+        )
+    assert exc.value.kind == "pending_expired"
+
+
+def test_a_declined_device_code_refuses(db_session):
+    email_oauth.start(
+        db_session,
+        "microsoft",
+        MS_CLIENT_ID,
+        client=ms_client({"error": "authorization_declined"}, status=400),
+    )
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.poll_microsoft(
+            db_session,
+            client=ms_client({"error": "authorization_declined"}, status=400),
+        )
+    assert exc.value.kind == "denied"
+
+
+# -- tokens ------------------------------------------------------------------------
+
+
+def test_access_token_refreshes_once_and_caches(db_session):
+    connect_settings(db_session)
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(
+            200, json={"access_token": "at-test-1", "expires_in": 3600}
+        )
+
+    account, token = email_oauth.access_token(db_session, client=mock_client(handler))
+    assert (account, token) == ("books@example.test", "at-test-1")
+    account, token = email_oauth.access_token(db_session, client=mock_client(handler))
+    assert token == "at-test-1"
+    assert len(calls) == 1
+
+
+def test_a_rotated_refresh_token_is_saved(db_session):
+    connect_settings(db_session)
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "access_token": "at-test-2",
+                "refresh_token": "rt-test-2",
+                "expires_in": 3600,
+            },
+        )
+
+    email_oauth.access_token(db_session, client=mock_client(handler))
+    assert get_setting_raw(db_session, email_oauth.K_REFRESH) == "rt-test-2"
+
+
+def test_access_token_retries_once_when_the_stored_token_rotated(db_session):
+    connect_settings(db_session, refresh="rt-old")
+    calls = []
+
+    def handler(request):
+        sent = form(request)["refresh_token"]
+        calls.append(sent)
+        if sent == "rt-old":
+            set_setting(db_session, email_oauth.K_REFRESH, "rt-new")
+            db_session.commit()
+            return httpx.Response(400, json={"error": "invalid_grant"})
+        return httpx.Response(
+            200,
+            json={
+                "access_token": "at-test-1",
+                "refresh_token": "rt-new",
+                "expires_in": 3600,
+            },
+        )
+
+    account, token = email_oauth.access_token(db_session, client=mock_client(handler))
+    assert (account, token) == ("books@example.test", "at-test-1")
+    assert calls == ["rt-old", "rt-new"]
+
+
+def test_an_invalid_grant_reads_as_expired(db_session):
+    connect_settings(db_session)
+
+    def handler(request):
+        return httpx.Response(400, json={"error": "invalid_grant"})
+
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.access_token(db_session, client=mock_client(handler))
+    assert exc.value.kind == "expired"
+
+
+def test_a_network_failure_says_nothing_of_the_token(db_session):
+    connect_settings(db_session)
+
+    def handler(request):
+        raise httpx.ConnectError("cannot reach the server")
+
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.access_token(db_session, client=mock_client(handler))
+    assert exc.value.kind == "network"
+    sentence = exc.value.sentence()
+    assert "rt-test-1" not in sentence
+    assert GOOGLE_SECRET not in sentence
+
+
+def test_access_token_says_not_connected_after_a_disconnect(db_session):
+    set_setting(db_session, "email_auth", "password")
+    db_session.commit()
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.access_token(db_session, "")
+    assert exc.value.kind == "not_connected"
+    assert "nothing was sent" in exc.value.sentence()
+
+
+def test_connected_does_not_cache_an_empty_token(db_session):
+    email_oauth._cache.clear()
+    tokens = {
+        "refresh_token": "rt-x",
+        "expires_in": 3600,
+        "id_token": fake_id_token(),
+    }
+    email_oauth._connected(db_session, "google", tokens, time.time, "")
+    assert not any(k[1] == "books@example.test" for k in email_oauth._cache)
+
+
+# -- the weekly keep-alive of the saved sign-in --------------------------------------
+
+
+def test_keep_alive_does_nothing_when_not_due(db_session):
+    now = time.time()
+    set_setting(db_session, email_oauth.K_METHOD, "google")
+    set_setting(db_session, email_oauth.K_REFRESH, "rt-test-1")
+    set_setting(db_session, email_oauth.K_REFRESHED, str(int(now)))
+    db_session.commit()
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"access_token": "at-test-1"})
+
+    assert (
+        email_oauth.keep_alive(db_session, client=mock_client(handler), now=lambda: now)
+        is False
+    )
+    assert calls == []
+
+
+def test_keep_alive_refreshes_when_a_week_old(db_session):
+    now = time.time()
+    set_setting(db_session, email_oauth.K_METHOD, "google")
+    set_setting(db_session, email_oauth.K_REFRESH, "rt-test-1")
+    set_setting(db_session, email_oauth.K_REFRESHED, str(int(now - 8 * 24 * 3600)))
+    db_session.commit()
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(
+            200, json={"access_token": "at-test-2", "expires_in": 3600}
+        )
+
+    assert (
+        email_oauth.keep_alive(db_session, client=mock_client(handler), now=lambda: now)
+        is True
+    )
+    assert len(calls) == 1
+
+
+def test_keep_alive_does_nothing_when_another_worker_refreshed(db_session, TestSession):
+    now = time.time()
+    set_setting(db_session, email_oauth.K_METHOD, "google")
+    set_setting(db_session, email_oauth.K_REFRESH, "rt-test-1")
+    set_setting(db_session, email_oauth.K_REFRESHED, str(int(now - 8 * 24 * 3600)))
+    db_session.commit()
+    assert get_setting_raw(db_session, email_oauth.K_REFRESHED)
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"access_token": "at-test-2"})
+
+    other = TestSession()
+    try:
+        set_setting(other, email_oauth.K_REFRESHED, str(int(now)))
+        other.commit()
+    finally:
+        other.close()
+    assert (
+        email_oauth.keep_alive(db_session, client=mock_client(handler), now=lambda: now)
+        is False
+    )
+    assert calls == []
+
+
+def test_keepalive_start_is_off_when_the_switch_says_so(monkeypatch):
+    monkeypatch.setenv("SLOWBOOKS_EMAIL_KEEPALIVE", "0")
+
+    async def go():
+        return email_oauth_keepalive.start()
+
+    assert asyncio.run(go()) is None
+
+
+def test_refresh_open_companies_passes_a_company_key(db_session, monkeypatch):
+    import app.database as database
+
+    recorded = []
+
+    def recorder(db, company_key, client, now):
+        recorded.append(company_key)
+        return True
+
+    key = "second-company.sbk"
+    monkeypatch.setattr(email_oauth, "keep_alive", recorder)
+    monkeypatch.setattr(database, "company_engine_is_open", lambda filename: True)
+    monkeypatch.setattr(email_oauth_keepalive, "open_companies", lambda: [key])
+    monkeypatch.setattr(database, "SessionLocal", lambda: db_session)
+    monkeypatch.setattr(db_session, "close", lambda: None)
+    assert email_oauth_keepalive.refresh_open_companies() == 1
+    assert recorded == [key]
+
+
+def test_a_failed_refresh_is_logged_and_not_raised(db_session, monkeypatch, caplog):
+    import app.database as database
+
+    def recorder(db, company_key, client, now):
+        raise email_oauth.OAuthError("expired", "google")
+
+    monkeypatch.setattr(email_oauth, "keep_alive", recorder)
+    monkeypatch.setattr(database, "company_engine_is_open", lambda filename: True)
+    monkeypatch.setattr(database, "_company_engines", {})
+    with caplog.at_level("WARNING", logger="app.services.email_oauth_keepalive"):
+        assert email_oauth_keepalive.refresh_open_companies() == 0
+    assert "weekly email sign-in refresh failed" in caplog.text
+
+
+def test_keep_signed_in_runs_refresh_once_and_stops_on_cancel(monkeypatch):
+    calls = []
+    sleeps = []
+    monkeypatch.setattr(
+        email_oauth_keepalive, "refresh_open_companies", lambda: calls.append(1)
+    )
+
+    async def fake_sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) >= 2:
+            raise asyncio.CancelledError()
+
+    async def fake_to_thread(fn):
+        return fn()
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            email_oauth_keepalive.keep_signed_in(
+                sleep=fake_sleep,
+                to_thread=fake_to_thread,
+                first_delay=0,
+                check_seconds=0,
+                jitter=0,
+            )
+        )
+    assert len(calls) == 1
+    assert sleeps == [0, 0]
+
+
+# -- disconnecting --------------------------------------------------------------------
+
+
+def test_disconnect_google_revokes_and_clears(db_session):
+    connect_settings(db_session)
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={})
+
+    email_oauth.disconnect(db_session, client=mock_client(handler))
+    assert len(calls) == 1
+    assert calls[0].url == email_oauth.GOOGLE_REVOKE_URL
+    assert form(calls[0])["token"] == "rt-test-1"
+    assert not get_setting_raw(db_session, email_oauth.K_REFRESH)
+    assert not get_setting_raw(db_session, email_oauth.K_ACCOUNT)
+    assert get_setting_raw(db_session, email_oauth.K_METHOD) == "password"
+    assert get_setting_raw(db_session, email_oauth.K_CLIENT_ID) == GOOGLE_CLIENT_ID
+
+
+# -- the routes ------------------------------------------------------------------------
+
+
+def test_status_route_says_password(client):
+    r = client.get("/api/settings/email-oauth/status")
+    assert r.status_code == 200
+    assert r.json()["method"] == "password"
+
+
+def test_check_route_answers_each_field(client):
+    r = client.post(
+        "/api/settings/email-oauth/check",
+        json={"provider": "google", "client_id": "not-a-client-id"},
+    )
+    assert r.status_code == 200
+    assert isinstance(r.json()["client_id"], str) and r.json()["client_id"]
+
+    r = client.post(
+        "/api/settings/email-oauth/check",
+        json={"provider": "google", "client_id": GOOGLE_CLIENT_ID},
+    )
+    assert r.status_code == 200
+    assert r.json()["client_id"] is None
+
+
+def test_start_google_route_never_shows_the_verifier(client):
+    r = client.post(
+        "/api/settings/email-oauth/start",
+        json={
+            "provider": "google",
+            "client_id": GOOGLE_CLIENT_ID,
+            "client_secret": GOOGLE_SECRET,
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert "auth_url" in body
+    for key in ("verifier", "state", "device_code"):
+        assert key not in body
+
+
+def test_start_microsoft_route_never_shows_the_device_code(client, fake_http):
+    def handler(request):
+        assert request.url.path.endswith("/devicecode")
+        return httpx.Response(200, json=device_answer())
+
+    fake_http(handler)
+    r = client.post(
+        "/api/settings/email-oauth/start",
+        json={
+            "provider": "microsoft",
+            "client_id": MS_CLIENT_ID,
+            "tenant": "organizations",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["user_code"] == "ABCD-EFGH"
+    for key in ("device_code", "verifier", "state"):
+        assert key not in body
+
+
+def test_finish_route_refuses_garbage(client):
+    r = client.post("/api/settings/email-oauth/finish", json={"pasted": "hello world"})
+    assert r.status_code == 400
+    assert r.json()["detail"]["kind"] == "paste"
+
+
+def test_cancel_route_drops_the_pending_sign_in(client):
+    r = client.post(
+        "/api/settings/email-oauth/start",
+        json={
+            "provider": "google",
+            "client_id": GOOGLE_CLIENT_ID,
+            "client_secret": GOOGLE_SECRET,
+        },
+    )
+    assert r.status_code == 200
+    r = client.post("/api/settings/email-oauth/cancel")
+    assert r.status_code == 200
+    assert r.json() == {"ok": True}
+    got = client.get("/api/settings/email-oauth/status").json()
+    assert got["pending"] == ""
+
+
+def test_put_cannot_write_the_sign_in_settings(client, db_session):
+    r = client.put(
+        "/api/settings",
+        json={"email_oauth_refresh_token": "evil", "email_auth": "google"},
+    )
+    assert r.status_code == 200
+    db_session.expire_all()
+    assert not get_setting_raw(db_session, "email_oauth_refresh_token")
+    assert not get_setting_raw(db_session, "email_auth")
+
+    r = client.put("/api/settings", json={"email_auth": "password"})
+    assert r.status_code == 200
+    db_session.expire_all()
+    assert get_setting_raw(db_session, "email_auth") == "password"
+
+
+def test_put_cannot_write_the_client_secret(client, db_session):
+    r = client.put(
+        "/api/settings", json={"email_oauth_client_secret": "GOCSPX-evil-not-real"}
+    )
+    assert r.status_code == 200
+    db_session.expire_all()
+    assert not get_setting_raw(db_session, "email_oauth_client_secret")
+
+
+def test_put_cannot_write_the_tenant_or_the_client_id(client, db_session):
+    set_setting(db_session, email_oauth.K_TENANT, "organizations")
+    set_setting(db_session, email_oauth.K_CLIENT_ID, GOOGLE_CLIENT_ID)
+    db_session.commit()
+    r = client.put(
+        "/api/settings",
+        json={"email_oauth_tenant": "evil/../x", "email_oauth_client_id": "x"},
+    )
+    assert r.status_code == 200
+    db_session.expire_all()
+    assert get_setting_raw(db_session, email_oauth.K_TENANT) == "organizations"
+    assert get_setting_raw(db_session, email_oauth.K_CLIENT_ID) == GOOGLE_CLIENT_ID
+
+
+def test_get_settings_shows_the_refresh_token_as_a_placeholder(client, db_session):
+    set_setting(db_session, "email_oauth_refresh_token", "rt-test-1")
+    db_session.commit()
+    got = client.get("/api/settings").json()
+    assert got["email_oauth_refresh_token"] == SECRET_PLACEHOLDER

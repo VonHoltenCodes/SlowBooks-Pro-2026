@@ -806,6 +806,11 @@ async def lifespan(app: FastAPI):
     from app.services import scheduler as _scheduler
 
     _auto_enter = _scheduler.start()
+    # Sign in with Google or Microsoft: a weekly refresh keeps the saved
+    # sign-in from expiring while email goes unsent
+    from app.services import email_oauth_keepalive as _email_keepalive
+
+    _email_keepalive_task = _email_keepalive.start()
     # Connect to AI assistant (#1087): a kept link opens its line in a thread of its
     # own once the app is up; the relay being down never holds the start.
     from app.services import switchboard_link as _claude_line
@@ -818,6 +823,7 @@ async def lifespan(app: FastAPI):
         _claude_line.stop_retry(timeout=1.0)
         _claude_line.stop_owed_retry(timeout=1.0)
         await _scheduler.stop(_auto_enter)
+        await _email_keepalive.stop(_email_keepalive_task)
 
 
 # FastAPI 0.121+ serializes return values to JSON bytes directly via Pydantic

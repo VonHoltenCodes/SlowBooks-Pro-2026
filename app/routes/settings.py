@@ -21,12 +21,15 @@ from app.services.terminology import Sentence, said
 from app import PRODUCT_NAME
 from app.database import get_db
 from app.models.settings import DEFAULT_SETTINGS
+from app.routes._roles import require_admin
 from app.schemas.common import StrictModel
 from app.services import bank_check_details
 from app.services import check_memo as _check_memo
+from app.services import email_oauth
 from app.services import features as _features
 from app.services import statements_pack as _statements_pack
 from app.services.nacha_export import validate_routing_number
+from app.services.rate_limit import limiter
 from app.services.state_tax.employer_share import (
     SETTING_KEYS as EMPLOYER_SHARE_KEYS,
     SHARE_VALUES,
@@ -63,6 +66,19 @@ _set = set_setting
 # in plaintext by an email template (GHSA-c3v4-f43f-4wqm).
 SECRET_KEYS = ENCRYPTED_SETTINGS_KEYS
 _redact_secrets = redact_secrets
+
+_OAUTH_MANAGED_KEYS = frozenset(
+    {
+        "email_oauth_refresh_token",
+        "email_oauth_pending",
+        "email_oauth_account",
+        "email_oauth_connected_at",
+        "email_oauth_refreshed_at",
+        "email_oauth_client_id",
+        "email_oauth_tenant",
+        "email_oauth_client_secret",
+    }
+)
 
 
 # Settings whose value is one of a fixed set. The SPA renders a <select>;
@@ -908,6 +924,13 @@ def update_settings(
     for key, value in data.model_dump().items():
         if key not in DEFAULT_SETTINGS:
             continue
+        if key in _OAUTH_MANAGED_KEYS:
+            # set only by the sign-in routes above, never by a Save
+            continue
+        if key == "email_auth" and value != "password":
+            # a Save may switch back to the password; only a finished
+            # sign-in sets Google or Microsoft
+            continue
         allowed = ENUM_SETTINGS.get(key)
         if allowed is not None and value not in allowed:
             if key in EMPLOYER_SHARE_KEYS:
@@ -1039,6 +1062,160 @@ def test_email(request: Request, db: Session = Depends(get_db)):
                 "for the reason."
             ),
         )
+
+
+# ----- Sign in with Google or Microsoft for outgoing email -------------------
+
+
+def _oauth_company_key() -> str:
+    from app import database
+
+    return database.served_company() or database.started_company_file() or ""
+
+
+def _oauth_refusal(exc):
+    # our own sentence only; never the provider's words
+    code = 502 if exc.kind in ("network", "other") else 400
+    return HTTPException(
+        status_code=code, detail={"kind": exc.kind, "message": exc.sentence()}
+    )
+
+
+class EmailOAuthStart(StrictModel):
+    provider: str = Field(max_length=20)
+    client_id: str = Field("", max_length=300)
+    client_secret: str = Field("", max_length=300)
+    tenant: str = Field("", max_length=255)
+    login_hint: str = Field("", max_length=254)
+
+
+class EmailOAuthFinish(StrictModel):
+    pasted: str = Field(max_length=4000)
+
+
+class EmailOAuthCheck(StrictModel):
+    provider: str = Field(max_length=20)
+    client_id: str = Field("", max_length=300)
+    client_secret: str = Field("", max_length=300)
+    tenant: str = Field("", max_length=255)
+
+
+@router.get("/email-oauth/status", dependencies=[Depends(require_admin)])
+def email_oauth_status(db: Session = Depends(get_db)):
+    """Where the outgoing-email sign-in stands for Settings → Email. A safe
+    summary: no token, code, verifier, state or secret is ever in it."""
+    return email_oauth.status(db)
+
+
+@router.get("/email-oauth/detect", dependencies=[Depends(require_admin)])
+@limiter.limit("30/minute")
+def email_oauth_detect(request: Request, domain: str = ""):
+    """Which sign-in the wizard offers for the From address's domain. The
+    browser splits the typed address and sends only the domain (the part
+    after the last '@'), never the full address (SR6-2); only that domain
+    is looked up (DNS-over-HTTPS MX), and answers are cached for an hour;
+    a failed lookup offers the password method."""
+    return email_oauth.detect(domain[:254])
+
+
+@router.post("/email-oauth/check", dependencies=[Depends(require_admin)])
+def email_oauth_check(body: EmailOAuthCheck):
+    """Check a client ID, tenant or secret against the provider's shape
+    before a sign-in is started. Each answer is a plain sentence or None;
+    only the fields the request fills in are checked."""
+    provider = body.provider
+    if provider not in (email_oauth.GOOGLE, email_oauth.MICROSOFT):
+        raise HTTPException(
+            status_code=422, detail="provider must be google or microsoft"
+        )
+    client_id = (
+        email_oauth.check_client_id(provider, body.client_id)
+        if body.client_id
+        else None
+    )
+    tenant = (
+        email_oauth.check_tenant(body.tenant)
+        if provider == email_oauth.MICROSOFT and body.tenant
+        else None
+    )
+    client_secret = (
+        email_oauth.check_client_secret(body.client_secret)
+        if provider == email_oauth.GOOGLE
+        and body.client_secret
+        and body.client_secret != SECRET_PLACEHOLDER
+        else None
+    )
+    return {
+        "client_id": client_id,
+        "tenant": tenant,
+        "client_secret": client_secret,
+    }
+
+
+@router.post("/email-oauth/start", dependencies=[Depends(require_admin)])
+def email_oauth_start(body: EmailOAuthStart, db: Session = Depends(get_db)):
+    """Begin a sign-in: the answer says what the user must do — open Google's
+    address, or type Microsoft's code at microsoft.com/devicelogin. A secret
+    sent back as the placeholder keeps the saved one."""
+    client_secret = body.client_secret
+    if client_secret == SECRET_PLACEHOLDER:
+        client_secret = ""
+    try:
+        result = email_oauth.start(
+            db,
+            body.provider,
+            body.client_id,
+            client_secret,
+            body.tenant,
+            body.login_hint,
+        )
+    except email_oauth.OAuthError as exc:
+        raise _oauth_refusal(exc) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    for key in ("device_code", "verifier", "state"):
+        result.pop(key, None)
+    return result
+
+
+@router.post("/email-oauth/finish", dependencies=[Depends(require_admin)])
+def email_oauth_finish(body: EmailOAuthFinish, db: Session = Depends(get_db)):
+    """Finish a Google sign-in from the redirect address the user pasted
+    back from the browser."""
+    try:
+        return email_oauth.finish_google(db, body.pasted, _oauth_company_key())
+    except email_oauth.OAuthError as exc:
+        raise _oauth_refusal(exc) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@router.post("/email-oauth/poll", dependencies=[Depends(require_admin)])
+def email_oauth_poll(db: Session = Depends(get_db)):
+    """Ask Microsoft whether a device-code sign-in is finished; called
+    between the user typing the code and Microsoft accepting it."""
+    try:
+        return email_oauth.poll_microsoft(db, _oauth_company_key())
+    except email_oauth.OAuthError as exc:
+        raise _oauth_refusal(exc) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@router.post("/email-oauth/cancel", dependencies=[Depends(require_admin)])
+def email_oauth_cancel(db: Session = Depends(get_db)):
+    """Drop a sign-in that was started and not finished."""
+    set_setting(db, email_oauth.K_PENDING, "")
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/email-oauth/disconnect", dependencies=[Depends(require_admin)])
+def email_oauth_disconnect(db: Session = Depends(get_db)):
+    """Forget the sign-in; the client ID, tenant and secret stay for the
+    next one."""
+    email_oauth.disconnect(db, _oauth_company_key())
+    return email_oauth.status(db)
 
 
 # ----- a bank account's check details (#739) --------------------------------

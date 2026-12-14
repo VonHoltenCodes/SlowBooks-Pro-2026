@@ -1,0 +1,32 @@
+# Registering the built-in Microsoft app (maintainers)
+
+When a release carries a built-in Microsoft client ID, Microsoft setup in the wizard is one step for your users: they press **Get my sign-in code**, enter the code at microsoft.com/devicelogin with the mailbox they send from, and they are done — no app registration and no IDs to copy. This page is for you, the maintainer: you register that app once, and every user skips the six-step registration. The client ID is not a secret: a public client has no secret, and the ID ships in the source.
+
+## Steps
+
+Do these once, in the Microsoft Entra admin center (<https://entra.microsoft.com>):
+
+1. Sign in with the account that will own the app (ideally a dedicated tenant for the project).
+2. Go to **Identity** > **Applications** > **App registrations** > **New registration**.
+3. Name: **SlowBooks Pro**.
+4. Supported account types: **Accounts in any organizational directory (Any Microsoft Entra ID tenant - Multitenant) and personal Microsoft accounts (e.g. Skype, Xbox)**.
+5. Redirect URI: platform **Public client/native (mobile & desktop)**, value `https://login.microsoftonline.com/common/oauth2/nativeclient`. Press **Register**.
+6. **Authentication**: Advanced settings > **Allow public client flows**: **Yes**. Save.
+7. Add the permissions:
+   - **API permissions** > **Add a permission** > APIs my organization uses > Office 365 Exchange Online > Delegated permissions > **SMTP.Send** > **Add permissions**.
+   - Then **Add a permission** > Microsoft Graph > Delegated permissions > `offline_access`, `openid`, `email` > **Add permissions**.
+   - Leave **Grant admin consent** alone; it only affects your own tenant. Each customer's administrator consents in their tenant if their tenant requires it.
+8. **Certificates & secrets**: create nothing. The app has no secret.
+9. **Overview**: copy the **Application (client) ID**.
+10. Put it in `app/services/email_oauth.py` as `BUILTIN_MS_CLIENT_ID = "<the ID>"` (the marked block near the top) and release.
+11. Optional: **Branding & properties** > **Publisher verification** (needs a Microsoft Partner Network ID). A verified publisher shows the project's name instead of "unverified" on the consent screen, and some organizations only allow verified apps.
+
+## What users see
+
+- Microsoft setup is one step: **Get my sign-in code**, then the code is entered at microsoft.com/devicelogin with the mailbox you send from.
+- **Use my own Entra app** always leads to the bring-your-own steps (register an app, allow public client flows, SMTP.Send, Authenticated SMTP, paste the IDs, sign in).
+- If the organization lets only administrators approve apps, the wizard says so: an administrator opens the Entra admin center, **Enterprise applications**, **SlowBooks Pro**, **Permissions**, **Grant admin consent**.
+
+## Testing
+
+Set the ID locally, pick **Sign in with Microsoft**, and the wizard shows one step. Empty the ID and it shows the six-step path.

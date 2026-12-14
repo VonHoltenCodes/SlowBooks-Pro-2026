@@ -493,6 +493,9 @@ const SettingsPage = {
     // Where each encrypted setting is entered again, for the notice below.
     _SECRET_PLACES: {
         smtp_password: 'the email password, under Email (SMTP)',
+        email_oauth_client_secret: 'the Google client secret, under Email (SMTP)',
+        email_oauth_refresh_token: 'the Google or Microsoft sign-in, under Email (SMTP): sign in again',
+        email_oauth_pending: 'a sign-in that was under way, under Email (SMTP): start it again',
         stripe_secret_key: 'the Stripe secret key, under Online Payments',
         stripe_webhook_secret: 'the Stripe webhook secret, under Online Payments',
         paypal_client_secret: 'the PayPal client secret, under Online Payments',
@@ -886,6 +889,7 @@ const SettingsPage = {
             SettingsPage.loadMyPreferences();
             SettingsPage.loadUnreadableSecrets();
             SettingsPage.loadEmailLog(true);
+            if (typeof EmailSignIn !== 'undefined') EmailSignIn.mount(s);
             SettingsPage.loadFeatures();
             // the groups down the left, from the sections now on the page
             // (before scrollToFocus: a jump opens its section's group)
@@ -1178,6 +1182,7 @@ const SettingsPage = {
                         { name: 'Always CC', id: 'smtp-always-cc-help', text: 'Copied on every email sent. Separate addresses with commas.' },
                         { name: 'Always BCC', id: 'smtp-always-bcc-help', text: "Blind-copied on every email sent; recipients don't see it." },
                     ])}</div>
+                    ${typeof EmailSignIn !== 'undefined' ? EmailSignIn.sectionHtml(s, SettingsPage._isAdmin()) : ''}
                     <div class="form-grid">
                         <div class="form-group"><label>SMTP Host</label>
                             <input name="smtp_host" value="${escapeHtml(s.smtp_host || '')}" placeholder="smtp.gmail.com"></div>
