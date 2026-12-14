@@ -298,7 +298,7 @@
         const address = window.location.origin + '/print/' + encodeURIComponent(data.token);
         let result;
         try {
-            result = await api.open_document_url('SlowBooks Pro 2027', address);
+            result = await api.open_document_url('SlowBooks Pro 2026', address);
         } catch (e) {
             return false;
         }
@@ -434,7 +434,7 @@
         // openPrintAddress), shown from the HTML in hand
         const html = await response.text();
         if (window.pywebview && window.pywebview.api && window.pywebview.api.open_document_html) {
-            await window.pywebview.api.open_document_html('SlowBooks Pro 2027', html);
+            await window.pywebview.api.open_document_html('SlowBooks Pro 2026', html);
         } else {
             bridgeMissing('open the document');
         }

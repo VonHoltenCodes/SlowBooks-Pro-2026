@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 from jinja2 import Environment, Template, pass_context
 
-from app import EDITION_YEAR, PRODUCT_NAME
+from app import EDITION_NAME, EDITION_YEAR
 from app.services import local_templates
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
@@ -362,8 +362,9 @@ _jinja_env = Environment(
 )
 _jinja_env.template_class = _PrintedTemplate
 _jinja_env.globals["_sb_local_template"] = _mark_local_drawn
-# The product's name with its edition year, for every footer (app/__init__.py).
-_jinja_env.globals["product_name"] = PRODUCT_NAME
+# What a printed document calls the product: the name with this edition's
+# year, for every footer (app/__init__.py).
+_jinja_env.globals["product_name"] = EDITION_NAME
 _jinja_env.globals["edition_year"] = EDITION_YEAR
 
 

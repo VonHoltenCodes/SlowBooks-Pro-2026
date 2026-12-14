@@ -10,11 +10,11 @@
   #define AppVersion "0.0.0"
 #endif
 
-; The product's name with its edition year: what Setup's pages, its messages
-; and Windows' list of installed apps show. EDITION_YEAR in app/__init__.py
-; is the definition; tests/test_edition_year.py keeps this line equal to it.
-#define EditionYear "2027"
-#define ProductName "SlowBooks Pro " + EditionYear
+; The product's name: what Setup's pages, its messages and Windows' list of
+; installed apps show. It does not change with an edition. PRODUCT_NAME in
+; app/__init__.py is the definition; tests/test_edition_year.py keeps this
+; line equal to it.
+#define ProductName "SlowBooks Pro 2026"
 
 ; What is on disk keeps the name every copy since the first was installed
 ; under: the install folder and the Start-menu group. They are paths, not

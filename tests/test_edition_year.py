@@ -1,21 +1,22 @@
-"""The edition year is set once, at a release, and never read from the clock.
+"""The product's name is fixed; the edition year is set once, at a release.
 
-app/__init__.py holds it (EDITION_YEAR, and PRODUCT_NAME built from it).
-Python reads it from there: the print templates through the template
-environments, the launcher, the API's title, the test email, the exe's
-version resource. index.html, the scripts beside it and the Windows
-installer script are static text, so these tests keep each of them equal to
-the definition and name the file that is not.
+app/__init__.py holds both. PRODUCT_NAME is the product's name and does not
+change with an edition: the window's title, the picker, the sign-in pages,
+the pay page and the portal, the launcher's dialogs, the exe's version
+resource and the Windows installer say it. EDITION_YEAR is never read from
+the clock; it goes beside the version number (the splash, the sidebar) and
+into EDITION_NAME, the name printed at the foot of every document and PDF.
 
-The Windows install folder and Start-menu names are not the product's name:
-they are where every copy since the first was installed, and they stay.
+index.html, the scripts beside it and the Windows installer script are
+static text, so these tests keep each of them equal to the definitions and
+name the file that is not.
 """
 
 import re
 from pathlib import Path
 
 import app as app_pkg
-from app import EDITION_YEAR, PRODUCT_NAME
+from app import EDITION_NAME, EDITION_YEAR, PRODUCT_NAME
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMED_YEAR = re.compile(r"SlowBooks Pro (20\d\d)")
@@ -30,7 +31,9 @@ def _read(rel):
 
 def test_the_definition():
     assert re.fullmatch(r"20\d\d", EDITION_YEAR), EDITION_YEAR
-    assert PRODUCT_NAME == f"SlowBooks Pro {EDITION_YEAR}"
+    assert EDITION_NAME == f"SlowBooks Pro {EDITION_YEAR}"
+    # the name is the product's own and no edition moves it
+    assert PRODUCT_NAME == "SlowBooks Pro 2026"
 
 
 def test_nothing_reads_the_year_from_the_clock():
@@ -42,11 +45,13 @@ def test_nothing_reads_the_year_from_the_clock():
 
 
 def test_python_and_the_templates_do_not_spell_the_year_out():
-    """Code and templates take the name from the definition, so a new
+    """Code and templates take the names from the definitions, so a new
     edition is one line. A literal year here would be left behind."""
     left = []
     files = [ROOT / "desktop_launcher.py", ROOT / "packaging/windows/version_info.py"]
-    files += sorted((ROOT / "app").rglob("*.py"))
+    files += sorted(
+        p for p in (ROOT / "app").rglob("*.py") if p != ROOT / "app/__init__.py"
+    )
     files += sorted((ROOT / "app/templates").rglob("*.html"))
     for p in files:
         for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
@@ -57,22 +62,25 @@ def test_python_and_the_templates_do_not_spell_the_year_out():
     assert not left, "\n".join(left)
 
 
-def test_the_static_page_and_scripts_carry_this_edition():
-    wrong, seen = [], 0
+def test_the_static_page_and_scripts_carry_the_name_and_this_edition():
+    wrong, names, editions = [], 0, 0
     files = [ROOT / "index.html"] + sorted((ROOT / "app/static/js").glob("*.js"))
     for p in files:
         rel = p.relative_to(ROOT).as_posix()
         if rel in VENDORED:
             continue
         for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
-            for m in list(NAMED_YEAR.finditer(line)) + list(
-                EDITION_LINE.finditer(line)
-            ):
-                seen += 1
+            for m in NAMED_YEAR.finditer(line):
+                names += 1
+                if m.group(0) != PRODUCT_NAME:
+                    wrong.append(f"{rel}:{n}: {line.strip()[:90]}")
+            for m in EDITION_LINE.finditer(line):
+                editions += 1
                 if m.group(1) != EDITION_YEAR:
                     wrong.append(f"{rel}:{n}: {line.strip()[:90]}")
-    assert not wrong, "not this edition:\n" + "\n".join(wrong)
-    assert seen >= 8, seen  # the title, splash, sidebar, footer, and the scripts' own
+    assert not wrong, "not the name, or not this edition:\n" + "\n".join(wrong)
+    assert names >= 6, names  # the title, the footer, and the scripts' own
+    assert editions == 2, editions  # the splash and the sidebar
 
 
 def test_the_page_says_the_edition_where_a_person_looks():
@@ -102,12 +110,15 @@ def test_the_launcher_takes_the_name_from_the_definition():
 
 
 def test_every_template_environment_knows_the_name():
+    """A printed document says the edition; the pay page and the portal are
+    pages on a screen and say the product's name."""
     from app.routes import portal, public
     from app.services import pdf_service
 
-    for env in (pdf_service._jinja_env, public._jinja_env, portal._jinja_env):
-        assert env.globals["product_name"] == PRODUCT_NAME
+    assert pdf_service._jinja_env.globals["product_name"] == EDITION_NAME
     assert pdf_service._jinja_env.globals["edition_year"] == EDITION_YEAR
+    for env in (public._jinja_env, portal._jinja_env):
+        assert env.globals["product_name"] == PRODUCT_NAME
 
 
 def test_every_template_that_names_the_product_is_rendered_by_such_an_environment():
@@ -140,12 +151,14 @@ def test_the_name_renders_in_each_environment():
     from app.routes import portal, public
     from app.services import pdf_service
 
-    for env in (pdf_service._jinja_env, public._jinja_env, portal._jinja_env):
-        out = env.from_string("Generated by {{ product_name }}").render()
-        assert out == f"Generated by {PRODUCT_NAME}"
+    out = pdf_service._jinja_env.from_string("Generated by {{ product_name }}").render()
+    assert out == f"Generated by {EDITION_NAME}"
+    for env in (public._jinja_env, portal._jinja_env):
+        out = env.from_string("Powered by {{ product_name }}").render()
+        assert out == f"Powered by {PRODUCT_NAME}"
 
 
-def test_the_exe_properties_say_the_edition():
+def test_the_exe_properties_say_the_name():
     import sys
 
     sys.path.insert(0, str(ROOT / "packaging/windows"))
@@ -153,17 +166,20 @@ def test_the_exe_properties_say_the_edition():
         import version_info
     finally:
         sys.path.pop(0)
-    assert version_info.read_edition_year(Path(app_pkg.__file__)) == EDITION_YEAR
+    assert version_info.read_product_name(Path(app_pkg.__file__)) == PRODUCT_NAME
     assert version_info.PRODUCT_NAME == PRODUCT_NAME
     assert f"StringStruct('ProductName', '{PRODUCT_NAME}')" in version_info.render(
         "1.2.3"
     )
 
 
-def test_the_installer_shows_the_edition():
+def test_the_installer_shows_the_name_and_no_edition():
+    """Setup's pages, its messages and Windows' list of installed apps say
+    the product's name, as every Setup before this one did."""
     iss = ISS.read_text(encoding="utf-8")
-    assert f'#define EditionYear "{EDITION_YEAR}"' in iss
-    assert '#define ProductName "SlowBooks Pro " + EditionYear' in iss
+    assert f'#define ProductName "{PRODUCT_NAME}"' in iss
+    assert "EditionYear" not in iss
+    assert EDITION_NAME not in iss
     assert "\nAppName={#ProductName}\n" in iss
     assert 'Description: "Launch {#ProductName}"' in iss
 
@@ -199,6 +215,8 @@ def test_the_installer_keeps_what_is_on_disk_where_it_was():
         line
         for line in iss.splitlines()
         if NAMED_YEAR.search(line)
-        and not line.startswith(("#define InstallName", "Type: files; Name: "))
+        and not line.startswith(
+            ("#define InstallName", "#define ProductName", "Type: files; Name: ")
+        )
     ]
     assert not rest, rest

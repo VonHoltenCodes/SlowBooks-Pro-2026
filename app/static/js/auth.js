@@ -753,8 +753,8 @@
             // The setup's teaching lines sit behind one tortoise beside its
             // heading (#977): the lead, the Settings line and Legal entity.
             '<div style="display:flex;align-items:center;gap:4px;margin:0 0 8px;">' +
-            '<h2 style="margin:0;font-size:22px;">Set up SlowBooks Pro 2027</h2>' +
-            hintList("Set up SlowBooks Pro 2027", [
+            '<h2 style="margin:0;font-size:22px;">Set up SlowBooks Pro 2026</h2>' +
+            hintList("Set up SlowBooks Pro 2026", [
                 { text: "Just enough to get you in. You can configure everything else later." },
                 {
                     text:

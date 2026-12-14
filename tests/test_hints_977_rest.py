@@ -23,12 +23,12 @@ MOVED = [
     (
         "auth.js",
         "Just enough to get you in. You can configure everything else later.",
-        '"Set up SlowBooks Pro 2027"',
+        '"Set up SlowBooks Pro 2026"',
     ),
     (
         "auth.js",
         '"You can add your address, phone, tax ID, payment defaults, " +',
-        '"Set up SlowBooks Pro 2027"',
+        '"Set up SlowBooks Pro 2026"',
     ),
     (
         "auth.js",
