@@ -1,4 +1,4 @@
-# SlowBooks Pro 2026 — Cloudflare Worker AI Gateway
+# SlowBooks Pro — Cloudflare Worker AI Gateway
 #
 # Per-installation deploy config. Each LAN owner gets their own Worker,
 # their own secret, their own quota.

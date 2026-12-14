@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.services.terminology import Sentence, said
+from app import PRODUCT_NAME
 from app.database import get_db
 from app.models.settings import DEFAULT_SETTINGS
 from app.schemas.common import StrictModel
@@ -1003,8 +1004,8 @@ def test_email(request: Request, db: Session = Depends(get_db)):
         sent = send_email(
             db=db,
             to_email=settings.get("smtp_from_email") or settings.get("smtp_user", ""),
-            subject="SlowBooks Pro 2026 — Test Email",
-            html_body="<p>This is a test email from SlowBooks Pro 2026. SMTP is configured correctly.</p>",
+            subject=f"{PRODUCT_NAME} — Test Email",
+            html_body=f"<p>This is a test email from {PRODUCT_NAME}. SMTP is configured correctly.</p>",
             entity_type="settings_test",
         )
         if not sent:

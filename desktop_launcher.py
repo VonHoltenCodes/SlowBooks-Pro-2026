@@ -1,4 +1,4 @@
-"""SlowBooks Pro 2026 — native desktop launcher.
+"""SlowBooks Pro — native desktop launcher.
 
 Entry point for the no-Docker desktop install (Windows and macOS, but runs
 anywhere Python does). What it does, in order:
@@ -50,6 +50,13 @@ from datetime import datetime
 from html import escape as _html_escape
 from pathlib import Path
 from string import Template
+
+# The product's name with its edition year (app/__init__.py). A bundle too
+# broken to import it must still be able to say so in a dialog.
+try:
+    from app import PRODUCT_NAME
+except Exception:  # pragma: no cover - a damaged install
+    PRODUCT_NAME = "SlowBooks Pro"
 
 # PyInstaller: the read-only application files (app/, migrations/,
 # alembic.ini, .env.example) live in the bundle; everything writable
@@ -838,7 +845,7 @@ PICKER_HTML = """<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>SlowBooks Pro 2026</title>
+<title>@PRODUCT_NAME@</title>
 <style>
   body { font-family: "Segoe UI", system-ui, sans-serif; background: #f4f6f8;
          margin: 0; display: flex; justify-content: center; }
@@ -910,7 +917,7 @@ PICKER_HTML = """<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <h1>SlowBooks Pro 2026</h1>
+  <h1>@PRODUCT_NAME@</h1>
   <div class="sub">Choose a company to open, create a new one, or open a backup.</div>
   <div id="list"></div>
   <div class="newco">
@@ -1247,7 +1254,7 @@ window.addEventListener('pywebviewready', waitForClose);
 </script>
 </body>
 </html>
-"""
+""".replace("@PRODUCT_NAME@", _html_escape(PRODUCT_NAME))
 
 
 def _documents_dir() -> Path:
@@ -1639,14 +1646,14 @@ class DocumentViewerApi:
 
 
 # The window's title (W-206): the product's name on the picker, and
-# "<company> — SlowBooks Pro 2026" while a company is open, as the page's
+# "<company> — <product name>" while a company is open, as the page's
 # own document.title reads (app.js showCompany). WebView2 and macOS's
 # WebKit window never take a page's title, so the page hands the company's
 # name over (set_window_title) and the picker puts the plain one back.
 # Nothing finds the window by its title: a second launch is caught by the
 # port (_server_already_running), the gate's tools find it by its process
 # (Windows) or owner name (macOS), and DevTools targets by the page's title.
-WINDOW_TITLE = "SlowBooks Pro 2026"
+WINDOW_TITLE = PRODUCT_NAME
 
 
 # Switch company and an AI assistant's call (#1401): how long the switch
@@ -1765,7 +1772,7 @@ class PickerApi:
             import webview
 
             webview.create_window(
-                title or "SlowBooks Pro 2026",
+                title or PRODUCT_NAME,
                 html=html,
                 zoomable=True,
                 text_select=True,
@@ -1799,7 +1806,7 @@ class PickerApi:
             import webview
 
             webview.create_window(
-                title or "SlowBooks Pro 2026", url, zoomable=True, text_select=True
+                title or PRODUCT_NAME, url, zoomable=True, text_select=True
             )
         except Exception as exc:
             return {"success": False, "error": str(exc)}
@@ -1905,7 +1912,7 @@ class PickerApi:
             except OSError:
                 url, api = dest.as_uri(), None
             webview.create_window(
-                title or "SlowBooks Pro 2026",
+                title or PRODUCT_NAME,
                 url,
                 js_api=api,
                 zoomable=True,
@@ -2672,7 +2679,7 @@ def _no_webview2_message() -> str:
     )
 
 
-def _ask_yes_no(message: str, title: str = "SlowBooks Pro 2026") -> bool:
+def _ask_yes_no(message: str, title: str = PRODUCT_NAME) -> bool:
     """A native Yes/No box (Windows only; False anywhere it cannot ask)."""
     if sys.platform != "win32":
         return False
@@ -2690,7 +2697,7 @@ def _ask_yes_no(message: str, title: str = "SlowBooks Pro 2026") -> bool:
         return False
 
 
-def _hold_until_dismissed(message: str, title: str = "SlowBooks Pro 2026") -> None:
+def _hold_until_dismissed(message: str, title: str = PRODUCT_NAME) -> None:
     """Block on a native OK box (Windows); elsewhere, wait for Ctrl+C."""
     if sys.platform == "win32":
         try:
@@ -2791,7 +2798,7 @@ def _show_error_box(message: str, mailto: str | None = None) -> None:
                     "-e",
                     "on run argv",
                     "-e",
-                    'display alert "SlowBooks Pro 2026" message (item 1 of argv) '
+                    f'display alert "{PRODUCT_NAME}" message (item 1 of argv) '
                     "as critical" + buttons,
                     "-e",
                     "end run",
@@ -2816,16 +2823,14 @@ def _show_error_box(message: str, mailto: str | None = None) -> None:
                 clicked = ctypes.windll.user32.MessageBoxW(
                     0,
                     message + "\n\nEmail support about this now?",
-                    "SlowBooks Pro 2026",
+                    PRODUCT_NAME,
                     MB_YESNO | MB_ICONERROR,
                 )
                 if clicked == IDYES:
                     os.startfile(mailto)  # noqa: S606 — a mailto we built
                 return
             MB_ICONERROR = 0x10
-            ctypes.windll.user32.MessageBoxW(
-                0, message, "SlowBooks Pro 2026", MB_ICONERROR
-            )
+            ctypes.windll.user32.MessageBoxW(0, message, PRODUCT_NAME, MB_ICONERROR)
     except Exception:
         pass
 
@@ -4266,7 +4271,7 @@ def mac_print_pdf(data: bytes, title: str) -> None:
             operation = document.printOperationForPrintInfo_scalingMode_autoRotate_(
                 info, Quartz.kPDFPrintPageScaleNone, True
             )
-            operation.setJobTitle_(title or "SlowBooks Pro 2026")
+            operation.setJobTitle_(title or PRODUCT_NAME)
             panel = operation.printPanel()
             panel.setOptions_(
                 panel.options()

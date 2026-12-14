@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader
 from sqlalchemy.orm import Session
 
+from app import PRODUCT_NAME
 from app.database import get_db
 from app.models.invoices import Invoice
 from app.services.payments import enabled_providers, get_provider, provider_settings
@@ -21,6 +22,7 @@ router = APIRouter(tags=["public"])
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
 _jinja_env = Environment(autoescape=True, loader=FileSystemLoader(str(TEMPLATE_DIR)))
+_jinja_env.globals["product_name"] = PRODUCT_NAME
 # The page prints an invoice's amounts the way its PDF does: in the
 # invoice's currency, with thousands separators, and plain dollars when that
 # is the home currency. It used to hard-code "$" (#761).

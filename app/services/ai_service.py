@@ -1,5 +1,5 @@
 # ============================================================================
-# SlowBooks Pro 2026 — AI Insights service (Phase 9.5)
+# SlowBooks Pro — AI Insights service (Phase 9.5)
 #
 # Runs the analytics dashboard through an LLM and returns a structured
 # "3 observations / 3 risks / 3 recommendations" report. Six providers

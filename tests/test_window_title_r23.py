@@ -1,8 +1,8 @@
 """W-206: the desktop window's title names the open company.
 
-The page's document.title was "<company> — SlowBooks Pro 2026", but WebView2
+The page's document.title was "<company> — SlowBooks Pro 2027", but WebView2
 (and macOS's WebKit window) never take a page's title, so the title bar read
-"SlowBooks Pro 2026" on every company. The page now hands the company's name
+"SlowBooks Pro 2027" on every company. The page now hands the company's name
 to the launcher, which titles the window the same way; the picker puts the
 plain name back. Nothing finds the window by its title (a second launch is
 caught by the port), so no reader breaks.
@@ -28,20 +28,20 @@ class _Window:
 
 def test_the_title_reads_as_the_pages_does():
     assert dl.window_title_for("Harbor Light Bakery") == (
-        "Harbor Light Bakery — SlowBooks Pro 2026"
+        "Harbor Light Bakery — SlowBooks Pro 2027"
     )
-    assert dl.window_title_for("") == "SlowBooks Pro 2026"
-    assert dl.window_title_for("  ") == "SlowBooks Pro 2026"
+    assert dl.window_title_for("") == "SlowBooks Pro 2027"
+    assert dl.window_title_for("  ") == "SlowBooks Pro 2027"
     # no control characters reach the title bar, and a long name is cut
-    assert dl.window_title_for("A\nB\tC") == "A B C — SlowBooks Pro 2026"
-    assert len(dl.window_title_for("x" * 500)) == 100 + len(" — SlowBooks Pro 2026")
+    assert dl.window_title_for("A\nB\tC") == "A B C — SlowBooks Pro 2027"
+    assert len(dl.window_title_for("x" * 500)) == 100 + len(" — SlowBooks Pro 2027")
 
 
 def test_the_page_sets_it_and_the_picker_puts_the_plain_one_back(monkeypatch):
     api = dl.PickerApi(0)
     api._window = _Window()
     assert api.set_window_title("Harbor Light Bakery")["success"] is True
-    assert api._window.titles == ["Harbor Light Bakery — SlowBooks Pro 2026"]
+    assert api._window.titles == ["Harbor Light Bakery — SlowBooks Pro 2027"]
     monkeypatch.setattr(dl, "stop_server", lambda server: None)
     monkeypatch.setattr(dl.time, "sleep", lambda s: None)
     api.show_picker()
@@ -50,7 +50,7 @@ def test_the_page_sets_it_and_the_picker_puts_the_plain_one_back(monkeypatch):
     deadline = time.monotonic() + 5
     while not hasattr(api._window, "loaded") and time.monotonic() < deadline:
         time.sleep(0.02)
-    assert api._window.titles[-1] == "SlowBooks Pro 2026"
+    assert api._window.titles[-1] == "SlowBooks Pro 2027"
 
 
 def test_a_window_that_cannot_take_it_is_no_error():
@@ -72,6 +72,6 @@ def test_the_window_starts_with_the_plain_name_and_the_page_hands_it_over():
     js = (ROOT / "app/static/js/app.js").read_text(encoding="utf-8")
     show = js[js.index("    showCompany(s) {") :]
     show = show[: show.index("\n    },")]
-    assert "document.title = `${name} — SlowBooks Pro 2026`;" in show
+    assert "document.title = `${name} — SlowBooks Pro 2027`;" in show
     assert "App.setWindowTitle(name);" in show
     assert "api.set_window_title(name)" in js

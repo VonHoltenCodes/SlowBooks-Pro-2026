@@ -1,5 +1,5 @@
 # ============================================================================
-# SlowBooks Pro 2026 — Analytics API
+# SlowBooks Pro — Analytics API
 # Built 2026-04-14; integrated 2026-04-15; enhanced 2026-04-15 (Phase 1).
 #
 # Read-only endpoints powered by AnalyticsEngine. Every endpoint accepts a
@@ -28,6 +28,7 @@ from app.services.terminology import said
 from app.schemas.common import StrictModel
 from sqlalchemy.orm import Session
 
+from app import PRODUCT_NAME
 from app.database import get_db
 from app.services import fiscal_calendar as fc
 from app.services.fiscal_year import fiscal_calendar, fiscal_year_start
@@ -297,7 +298,7 @@ def export_csv(
     # Branded header — written as comment-style rows above the data table.
     # Excel/Sheets will treat them as text rows above the headerline. The
     # _csv_safe wrapping prevents formula-injection on company_name.
-    writer.writerow(["# SlowBooks Pro 2026 — Analytics Snapshot"])
+    writer.writerow([f"# {PRODUCT_NAME} — Analytics Snapshot"])
     writer.writerow([f"# Company: {_csv_safe(company_name)}"])
     writer.writerow([f"# Period: {label} ({s.isoformat()} to {e.isoformat()})"])
     writer.writerow([f"# Generated: {datetime.now(timezone.utc).isoformat()}"])

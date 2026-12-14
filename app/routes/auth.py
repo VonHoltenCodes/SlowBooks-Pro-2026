@@ -1,5 +1,5 @@
 # ============================================================================
-# SlowBooks Pro 2026 — Auth routes
+# SlowBooks Pro — Auth routes
 #
 #   GET  /api/auth/status  → {setup_needed, authenticated, multi_user, desktop, user?}
 #   POST /api/auth/setup   → first-time password set (409 if already set)
