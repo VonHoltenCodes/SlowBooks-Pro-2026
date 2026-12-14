@@ -80,6 +80,14 @@ PrivilegesRequiredOverrideCurrentUserRecommended=Install for &me only (no admini
 ; under {app} (see the header), so clearing it is safe.
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+; The shortcuts were named with the year through 2.32.
+; They are now named for the product alone. Setup makes a shortcut by its
+; name, so a new name is made beside the old one; removing the old files
+; first leaves one Start-menu entry and one desktop icon after an upgrade.
+; On an upgrade {group} is the group of the copy that is there.
+Type: files; Name: "{group}\SlowBooks Pro 2026.lnk"
+Type: files; Name: "{group}\Uninstall SlowBooks Pro 2026.lnk"
+Type: files; Name: "{autodesktop}\SlowBooks Pro 2026.lnk"
 
 [Files]
 ; ignoreversion: every build is stamped x.y.z.0 (version_info.py), so a
@@ -95,9 +103,11 @@ Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
 Source: "MicrosoftEdgeWebView2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
-Name: "{group}\SlowBooks Pro 2026"; Filename: "{app}\SlowBooksPro.exe"
-Name: "{group}\Uninstall SlowBooks Pro 2026"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\SlowBooks Pro 2026"; Filename: "{app}\SlowBooksPro.exe"; Tasks: desktopicon
+; Named for the product alone, with no year: a shortcut's name is a file
+; on disk, and it should not need changing at an edition.
+Name: "{group}\SlowBooks Pro"; Filename: "{app}\SlowBooksPro.exe"
+Name: "{group}\Uninstall SlowBooks Pro"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\SlowBooks Pro"; Filename: "{app}\SlowBooksPro.exe"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
