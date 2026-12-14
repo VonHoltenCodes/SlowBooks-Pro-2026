@@ -581,6 +581,7 @@ const SettingsPage = {
         h += cell('turtle', 'Turtle', '/static/img/pwa-icon-192.png', null, '');
         h += cell('turtle_dark', 'Turtle on dark', '/static/img/pwa-icon-192-dark.png', null, '');
         h += cell('turtle_silhouette', 'Turtle silhouette', '/static/img/pwa-icon-192-silhouette.png', null, '');
+        h += cell('turtle_santa', 'Turtle in a Santa hat', '/static/img/pwa-icon-192-santa.png', null, '');
         if (logoUsable) h += cell('company_logo', 'Company logo', escapeHtml(s.company_logo_path), bgColor, 'padding:8%;');
         for (const icon of icons) {
             const name = String(icon.filename || '');

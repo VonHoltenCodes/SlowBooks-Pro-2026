@@ -181,7 +181,8 @@ DEFAULT_SETTINGS = {
     "company_logo_in_app": "false",
     # The installed app's icon (2.33.0): which picture the manifest's icons
     # and the apple-touch-icon are drawn from (app/services/app_icon.py):
-    # the turtle, a dark turtle, a turtle silhouette, the company logo
+    # the turtle, a dark turtle, a turtle silhouette, the turtle in a
+    # Santa hat, the company logo
     # (company_logo) or an icon an administrator uploaded (custom:<id>), and
     # the colour transparent parts are drawn on (white, black or dark). An
     # administrator's.
