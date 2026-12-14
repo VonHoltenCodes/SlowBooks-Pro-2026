@@ -2212,6 +2212,39 @@ const BankingPage = {
         }
         return { code: null, type: null };
     },
+    // The rule's cost code and cost type go with the rule's job (#1521):
+    // when the row's Job changes, a box still holding what the rule gave
+    // is emptied for any other job, so the row keeps none of the rule's
+    // (as the server adds it); back on the rule's job with both boxes
+    // empty, the rule's pair shows again. A code or type picked by hand
+    // stays, and so does one picked on another job. The job the boxes
+    // were for is the last one seen here (no job hides them and changes
+    // nothing), else the one the row was drawn with.
+    _ruleCostsFollowJob(lineId) {
+        const t = (BankingPage._reviewLines || {})[lineId];
+        const jobBox = document.getElementById(`rv-job-${lineId}`);
+        if (!t || !jobBox || !jobBox.value || t.rule_job_id == null) return;
+        const now = jobBox.value;
+        const drawn = t.pick_job_id != null ? t.pick_job_id : t.rule_job_id;
+        const was = t._shownJob !== undefined ? t._shownJob : String(drawn);
+        t._shownJob = now;
+        const ruleJob = String(t.rule_job_id);
+        if (now === was || (now !== ruleJob && was !== ruleJob)) return;
+        const onRule = now === ruleJob;
+        const boxes = [
+            [document.getElementById(`rv-cost-code-${lineId}`), t.rule_cost_code_id],
+            [document.getElementById(`rv-cost-type-${lineId}`), t.rule_cost_type],
+        ].filter(([box]) => box);
+        if (onRule) {
+            if (boxes.every(([box]) => !box.value)) {
+                for (const [box, rule] of boxes) box.value = rule != null ? String(rule) : '';
+            }
+            return;
+        }
+        for (const [box, rule] of boxes) {
+            if (rule != null && box.value === String(rule)) box.value = '';
+        }
+    },
     // Show the row's cost boxes while its Job box holds a job.
     _syncReviewCosts(lineId) {
         const job = document.getElementById(`rv-job-${lineId}`);
@@ -2433,7 +2466,9 @@ const BankingPage = {
     setPicks(lineId) {
         const saving = new Promise(resolve => setTimeout(resolve, 0))
             .then(() => {
-                // the cost boxes show while a job is chosen (#1501)
+                // the cost boxes show while a job is chosen (#1501), and
+                // the rule's pair goes with the rule's job (#1521)
+                BankingPage._ruleCostsFollowJob(lineId);
                 BankingPage._syncReviewCosts(lineId);
                 return API.request('PATCH', `/banking/transactions/${lineId}`, {
                     class_id: null, job_id: null, customer_id: null, vendor_id: null, payee: null, memo: null,
