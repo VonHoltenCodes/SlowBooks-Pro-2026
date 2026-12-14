@@ -223,7 +223,7 @@ def test_an_untitled_pdf_prints_as_the_app(mac):
     dl.PickerApi(port=1).print_document_pdf("", _b64(PDF))
     fn, args = mac[0]
     fn(*args)
-    assert _Document.made[0].operation.title == "SlowBooks Pro 2027"
+    assert _Document.made[0].operation.title == "SlowBooks Pro 2026"
 
 
 def test_what_is_not_a_pdf_is_refused_before_any_panel(mac):
