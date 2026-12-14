@@ -169,9 +169,11 @@ def test_the_installer_shows_the_edition():
 
 
 def test_the_installer_keeps_what_is_on_disk_where_it_was():
-    """An upgrade is the same AppId, in the same folder, with the same
-    shortcuts. A shortcut given a new name is made beside the old one: two
-    Start-menu entries and two desktop icons after an upgrade."""
+    """An upgrade is the same AppId, in the same folder and Start-menu
+    group. The shortcuts are named for the product alone, with no year; a
+    shortcut given a new name is made beside the old one, so the script
+    removes the old files first: one Start-menu entry and one desktop icon
+    after an upgrade, not two."""
     iss = ISS.read_text(encoding="utf-8")
     assert "AppId={{f67ccf1c-2072-4f4a-9102-4e3897758a97}" in iss
     assert '#define InstallName "SlowBooks Pro 2026"' in iss
@@ -180,15 +182,23 @@ def test_the_installer_keeps_what_is_on_disk_where_it_was():
     icons = iss.split("[Icons]", 1)[1].split("\n[", 1)[0]
     names = re.findall(r'^Name: "([^"]+)"', icons, re.M)
     assert names == [
-        r"{group}\SlowBooks Pro 2026",
-        r"{group}\Uninstall SlowBooks Pro 2026",
-        r"{autodesktop}\SlowBooks Pro 2026",
+        r"{group}\SlowBooks Pro",
+        r"{group}\Uninstall SlowBooks Pro",
+        r"{autodesktop}\SlowBooks Pro",
     ], names
+    # every shortcut an earlier Setup made is removed before the new ones
+    deletes = iss.split("[InstallDelete]", 1)[1].split("\n[", 1)[0]
+    old = re.findall(r'^Type: files; Name: "([^"]+)"', deletes, re.M)
+    assert old == [
+        r"{group}\SlowBooks Pro 2026.lnk",
+        r"{group}\Uninstall SlowBooks Pro 2026.lnk",
+        r"{autodesktop}\SlowBooks Pro 2026.lnk",
+    ], old
     # the year is spelled out nowhere else in the script
     rest = [
         line
         for line in iss.splitlines()
         if NAMED_YEAR.search(line)
-        and not line.startswith(("#define InstallName", "Name: "))
+        and not line.startswith(("#define InstallName", "Type: files; Name: "))
     ]
     assert not rest, rest
