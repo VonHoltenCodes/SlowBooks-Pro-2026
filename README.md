@@ -55,13 +55,11 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
-**v2.33.0 release candidate 5 — contacts on customers and vendors, billing
-schedules, bill job costs, a Bank Accounts overview, and lists and forms that
-work from the keyboard.** A pre-release for trying the next version,
-published from the `release-candidate` branch as `v2.33.0-rc.5`; SlowBooks
-Pro's update check does not offer it, and a company file it has opened may
-not open in 2.32 again, so try it on a copy or on the sample company. It
-carries everything in 2.32.1 through 2.32.4. A customer or vendor holds any
+**v2.33.0 — contacts on customers and vendors, billing schedules, bill job
+costs, a fiscal calendar of periods, a Bank Accounts overview, and lists and
+forms that work from the keyboard.** It carries everything in 2.32.1 through
+2.32.4, and a company file it has opened does not open in 2.32 again, so make
+a backup before you update. A customer or vendor holds any
 number of contacts, and a customer's contacts are copied on the invoices,
 statements or reminders they receive (#1231). A job's Billing schedule tab
 invoices a customer's purchase order in milestones, one invoice a milestone,
@@ -357,9 +355,9 @@ Maintainers by platform are in [CONTRIBUTING.md](CONTRIBUTING.md). Everyone
 who has contributed is credited in the [CHANGELOG](CHANGELOG.md) entry that
 shipped their work and in the git history.
 
-Building something? `main` is the stable 2.32 line and takes bug and
+Building something? `main` is the stable 2.33 line and takes bug and
 security fixes only; new work goes to the
 [`release-candidate`](https://github.com/VonHoltenCodes/SlowBooks-Pro-2026/tree/release-candidate)
-branch, where the next version, 2.33.0, is built.
+branch, where the next version is built.
 [CONTRIBUTING.md](CONTRIBUTING.md#two-lines-stable-and-release-candidate)
 says which branch a pull request belongs on.
