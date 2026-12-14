@@ -308,11 +308,12 @@ const BudgetsPage = {
 
     async saveAll() {
         const items = [];
+        const sent = [];
         $$('.budget-cell').forEach(input => {
             // a cell of the budget by period (#1504)
             if (input.dataset.period) {
                 const item = BudgetsPage.periodItem(input, BudgetsPage._year);
-                if (item) items.push(item);
+                if (item) { items.push(item); sent.push([input, item]); }
                 return;
             }
             const val = parseFloat(input.value);
@@ -327,6 +328,11 @@ const BudgetsPage = {
         });
         try {
             const result = await API.post('/budgets/bulk', items);
+            // each saved cell now holds what was saved, so a cell cleared
+            // later on the same visit is sent as a clear (#1522)
+            for (const [input, item] of sent) {
+                input.dataset.was = item.amount === 0 ? '' : String(item.amount);
+            }
             toast(`Saved ${result.saved} budget entries`);
         } catch (err) { toast(err.message, 'error'); }
     },
