@@ -215,6 +215,7 @@ def test_the_stock_styles(client):
     for style, suffix in (
         ("turtle_dark", "-dark"),
         ("turtle_silhouette", "-silhouette"),
+        ("turtle_santa", "-santa"),
     ):
         assert app_icon.STYLE_SUFFIX[style] == suffix
         _choose(client, style)
@@ -852,3 +853,21 @@ def test_the_status_of_a_visitor_not_signed_in_names_the_started_company(
     icon = visitor.get(manifest["icons"][0]["src"])
     assert icon.status_code == 200
     assert icon.content != app_icon.stock_icon("192")
+
+
+# The turtle in a Santa hat: a stock style with its own four files, each the
+# size its kind says, and a cell of its own in the picker.
+def test_the_santa_turtle_has_its_files_and_its_cell():
+    from io import BytesIO
+
+    from PIL import Image
+
+    for kind, (pixels, _maskable, _stem) in app_icon.KINDS.items():
+        data = app_icon.stock_icon(kind, "turtle_santa")
+        assert Image.open(BytesIO(data)).size == (pixels, pixels), kind
+        assert data != app_icon.stock_icon(kind), kind
+    js = (app_icon.STATIC_DIR / "js" / "settings.js").read_text(encoding="utf-8")
+    assert (
+        "cell('turtle_santa', 'Turtle in a Santa hat', "
+        "'/static/img/pwa-icon-192-santa.png'"
+    ) in js

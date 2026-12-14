@@ -463,7 +463,7 @@ computer the same way.
 
 With **Settings → Company → App icon** (an administrator's) the installed app's
 icon can be the turtle (the default), a dark turtle, a turtle silhouette, the
-company logo or one of up to 10 images uploaded there, drawn on a white, black
+turtle in a Santa hat, the company logo or one of up to 10 images uploaded there, drawn on a white, black
 or dark square. On a server with several companies the icon follows the company
 the page is signed in to. A phone or a computer keeps one installed app per
 server address, so it shows one icon for that address, and an app installed

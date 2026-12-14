@@ -2,7 +2,7 @@
 # The installed app's icon as a choice (2.34.0).
 #
 # Two settings, both an administrator's. 'app_icon' picks the icon: one of the
-# stock turtles (turtle, turtle_dark, turtle_silhouette), the company_logo the
+# stock turtles (turtle, turtle_dark, turtle_silhouette, turtle_santa), the company_logo the
 # company uploaded in Settings, or custom:<id> of one of the company's uploaded
 # icons; the default is the turtle. 'app_icon_background' picks the square the
 # logo or an uploaded icon is drawn on (white, black or dark); the default is
@@ -25,13 +25,14 @@ from PIL import Image, ImageOps
 SETTING = "app_icon"
 BACKGROUND_SETTING = "app_icon_background"
 DEFAULT_CHOICE = "turtle"
-BUILTIN_STYLES = ("turtle", "turtle_dark", "turtle_silhouette")
+BUILTIN_STYLES = ("turtle", "turtle_dark", "turtle_silhouette", "turtle_santa")
 COMPANY_LOGO = "company_logo"
 CUSTOM_PREFIX = "custom:"
 STYLE_SUFFIX = {
     "turtle": "",
     "turtle_dark": "-dark",
     "turtle_silhouette": "-silhouette",
+    "turtle_santa": "-santa",
 }
 BACKGROUNDS = {
     "white": (255, 255, 255),

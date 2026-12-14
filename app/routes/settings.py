@@ -847,6 +847,7 @@ def _app_icon_needs_its_picture(db: Session, cleaned: dict) -> None:
             status_code=422,
             detail=(
                 "app_icon must be turtle, turtle_dark, turtle_silhouette, "
+                "turtle_santa, "
                 "company_logo or an uploaded icon (custom:<id>). "
                 "Nothing was saved."
             ),
