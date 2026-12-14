@@ -320,7 +320,7 @@ def test_the_brand_is_the_logo_in_the_sidebar(browser, company, books, theme, si
         assert abs(logo["width"] / logo["height"] - 160 / 46) < 0.05, got
         assert side["left"] < logo["left"] and logo["right"] < side["right"], got
         assert logo["bottom"] <= got["edition"]["box"]["top"] + 0.5, got
-        assert got["edition"]["text"].startswith("2026 EDITION · V"), got
+        assert got["edition"]["text"].startswith("2027 EDITION · V"), got
         assert "slowbooks" not in got["barText"].lower(), got["barText"]
         assert not got["sideways"]
     finally:

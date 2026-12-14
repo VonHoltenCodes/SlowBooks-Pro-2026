@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader
 from sqlalchemy.orm import Session
 
+from app import PRODUCT_NAME
 from app.config import FORCE_HTTPS
 from app.database import get_db
 from app.models.bank_accounts import BankAccountKind, DepositType, EmployeeBankAccount
@@ -42,6 +43,7 @@ router = APIRouter(tags=["portal"])
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
 _jinja_env = Environment(autoescape=True, loader=FileSystemLoader(str(TEMPLATE_DIR)))
+_jinja_env.globals["product_name"] = PRODUCT_NAME
 
 # Idle window: a token unused for this long is treated as revoked. Sliding
 # window — every authenticated request rolls last_used forward.

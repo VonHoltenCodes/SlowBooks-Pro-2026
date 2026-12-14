@@ -99,7 +99,7 @@ test('a print-preview opens at its one-time localhost address, not from HTML', a
     const shell = load();
     await shell.open('/api/invoices/7/print-preview');
     assert.deepEqual(shell.calls, [
-        ['open_document_url', 'SlowBooks Pro 2026', ORIGIN + '/print/tok1_abcdefghijklmnop'],
+        ['open_document_url', 'SlowBooks Pro 2027', ORIGIN + '/print/tok1_abcdefghijklmnop'],
     ]);
     // one request: the token; the sheet itself is drawn by the server
     assert.equal(shell.fetched.length, 1);
@@ -126,7 +126,7 @@ test('a Print link clicked (target=_blank) takes the same address', async () => 
     const e = await shell.click(ORIGIN + '/api/banking/reconciliations/3/print');
     assert.equal(e.prevented, true);
     assert.deepEqual(shell.calls, [
-        ['open_document_url', 'SlowBooks Pro 2026', ORIGIN + '/print/tok1_abcdefghijklmnop'],
+        ['open_document_url', 'SlowBooks Pro 2027', ORIGIN + '/print/tok1_abcdefghijklmnop'],
     ]);
     assert.deepEqual(JSON.parse(shell.fetched[0][1].body), {
         path: '/api/banking/reconciliations/3/print', query: '',

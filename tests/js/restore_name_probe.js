@@ -24,7 +24,7 @@ const ctx = {
   location: { hash: '#/settings' },
   history: { pushState() {}, replaceState() {} },
   document: {
-    title: 'Harbor Light Bakery — SlowBooks Pro 2026',
+    title: 'Harbor Light Bakery — SlowBooks Pro 2027',
     addEventListener() {},
     getElementById: () => null,
     querySelectorAll: () => [],

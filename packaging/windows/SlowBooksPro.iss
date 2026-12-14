@@ -1,4 +1,4 @@
-; Inno Setup script for SlowBooks Pro 2026 (Windows installer).
+; Inno Setup script for SlowBooks Pro (Windows installer).
 ; Built in CI: iscc /DAppVersion=<x.y.z> SlowBooksPro.iss
 ; Paths are relative to this .iss file (packaging/windows).
 ;
@@ -10,14 +10,29 @@
   #define AppVersion "0.0.0"
 #endif
 
+; The product's name with its edition year: what Setup's pages, its messages
+; and Windows' list of installed apps show. EDITION_YEAR in app/__init__.py
+; is the definition; tests/test_edition_year.py keeps this line equal to it.
+#define EditionYear "2027"
+#define ProductName "SlowBooks Pro " + EditionYear
+
+; What is on disk keeps the name every copy since the first was installed
+; under: the install folder and the Start-menu group. They are paths, not
+; the product's name. An upgrade reuses the folder and group of the copy
+; that is there whatever this says, so a new name would only split new
+; installs from upgraded ones, and the Server Edition guide, its scripts'
+; examples and the support notes all give this folder. AppId, below, is
+; what makes an upgrade an upgrade, and it never changes.
+#define InstallName "SlowBooks Pro 2026"
+
 [Setup]
 AppId={{f67ccf1c-2072-4f4a-9102-4e3897758a97}
-AppName=SlowBooks Pro 2026
+AppName={#ProductName}
 AppVersion={#AppVersion}
 AppPublisher=VonHoltenCodes
 AppPublisherURL=https://github.com/VonHoltenCodes/SlowBooks-Pro-2026
-DefaultDirName={autopf}\SlowBooks Pro 2026
-DefaultGroupName=SlowBooks Pro 2026
+DefaultDirName={autopf}\{#InstallName}
+DefaultGroupName={#InstallName}
 UninstallDisplayIcon={app}\SlowBooksPro.exe
 ; The installer and the uninstaller show the app icon (the .ico the CI build writes beside this file).
 SetupIconFile=slowbookspro.ico
@@ -100,7 +115,7 @@ Filename: "{tmp}\MicrosoftEdgeWebView2Setup.exe"; Parameters: "/silent /install"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Run /TN SlowBooksProServer"; \
   StatusMsg: "Starting the Server Edition task..."; \
   Check: IsAdminInstallMode and ServerTaskExists; Flags: runhidden waituntilterminated
-Filename: "{app}\SlowBooksPro.exe"; Description: "Launch SlowBooks Pro 2026"; Flags: nowait postinstall skipifsilent; \
+Filename: "{app}\SlowBooksPro.exe"; Description: "Launch {#ProductName}"; Flags: nowait postinstall skipifsilent; \
   Check: not ServerTaskExists
 
 [Code]
@@ -249,7 +264,7 @@ begin
   else
     Why := 'Installing or updating it for everyone on this computer needs an administrator, ' +
       'and this install is for you only.';
-  SuppressibleMsgBox('SlowBooks Pro 2026 is installed, but its window needs the Microsoft Edge ' +
+  SuppressibleMsgBox('{#ProductName} is installed, but its window needs the Microsoft Edge ' +
     'WebView2 runtime version ' + MinWebView2 + ' or later, and this computer has ' + Found + '.' + #13#10#13#10 +
     Why + #13#10#13#10 +
     'Install or update it from Microsoft: ' + WebView2Page + ' (the Evergreen Bootstrapper), ' +
@@ -272,9 +287,9 @@ begin
   Result := True;
   if (not IsAdminInstallMode) and AllUsersInstallExists() then
   begin
-    SuppressibleMsgBox('SlowBooks Pro 2026 is already installed for all users on this computer ' +
+    SuppressibleMsgBox('{#ProductName} is already installed for all users on this computer ' +
       '(in Program Files), and only an administrator can update that copy.' + #13#10#13#10 +
-      'Ask an administrator to run this installer, or to uninstall SlowBooks Pro 2026 so you can ' +
+      'Ask an administrator to run this installer, or to uninstall {#ProductName} so you can ' +
       'install it for you only. Nothing has been changed, and your books are not touched either way.',
       mbError, MB_OK, IDOK);
     Result := False;

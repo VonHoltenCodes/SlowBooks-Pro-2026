@@ -1,5 +1,5 @@
 # ============================================================================
-# SlowBooks Pro 2026 — "It's like QuickBooks, but we own the source code"
+# SlowBooks Pro — "It's like QuickBooks, but we own the source code"
 # An independent, from-scratch replacement for Intuit QuickBooks Pro 2003.
 # No Intuit source code or binaries were decompiled, disassembled, or used.
 # Everything derives from published SDK documentation (QBFC 5.0, qbXML 4.0),
@@ -161,7 +161,7 @@ from app.services.auth import (
     end_sign_in_keeping_company as _end_sign_in_keeping_company,
 )
 
-from app import __version__
+from app import PRODUCT_NAME, __version__
 from app.config import (
     CORS_ALLOW_ORIGINS,
     FORCE_HTTPS,
@@ -824,7 +824,7 @@ async def lifespan(app: FastAPI):
 # (fast, and the reason ORJSONResponse was deprecated in 0.136). We let it use
 # its default response class rather than pinning the now-deprecated ORJSON one.
 app = FastAPI(
-    title="SlowBooks Pro 2026",
+    title=PRODUCT_NAME,
     version=__version__,
     lifespan=lifespan,
     # every write that names a class names one of this company's (W-199)

@@ -15,11 +15,24 @@ import re
 import subprocess
 from pathlib import Path
 
-PRODUCT_NAME = "SlowBooks Pro 2026"
+_APP_INIT = Path(__file__).resolve().parents[2] / "app" / "__init__.py"
+
+
+def read_edition_year(app_init: Path = _APP_INIT) -> str:
+    """The edition year app/__init__.py sets, read as text like the version."""
+    m = re.search(
+        r'^EDITION_YEAR\s*=\s*"(\d{4})"', app_init.read_text(encoding="utf-8"), re.M
+    )
+    if not m:
+        raise ValueError(f"no EDITION_YEAR in {app_init}")
+    return m.group(1)
+
+
+PRODUCT_NAME = f"SlowBooks Pro {read_edition_year()}"
 COMPANY_NAME = "VonHoltenCodes"
 INTERNAL_NAME = "SlowBooksPro"
 ORIGINAL_FILENAME = "SlowBooksPro.exe"
-DESCRIPTION = "SlowBooks Pro 2026 — bookkeeping"
+DESCRIPTION = f"{PRODUCT_NAME} — bookkeeping"
 COPYRIGHT = "Copyright © VonHoltenCodes. MIT License."
 
 

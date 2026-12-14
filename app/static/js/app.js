@@ -3065,7 +3065,7 @@ const App = {
 
     // The desktop window's own title bar (W-206): WebView2 and macOS's
     // WebKit never take document.title, so the launcher is handed the
-    // company's name (it builds "<company> — SlowBooks Pro 2026" the same
+    // company's name (it builds "<company> — SlowBooks Pro 2027" the same
     // way). In a browser there is no bridge, and the tab shows
     // document.title already.
     setWindowTitle(name) {
@@ -3094,7 +3094,7 @@ const App = {
         const companyEl = $('#status-company');
         if (companyEl) companyEl.textContent = `Company: ${name}`;
         // the window / tab title and the topbar brand say whose books these are
-        document.title = `${name} — SlowBooks Pro 2026`;
+        document.title = `${name} — SlowBooks Pro 2027`;
         App.setWindowTitle(name);
         const brand = $('#topbar-company');
         if (brand) brand.textContent = name;
