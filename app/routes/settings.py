@@ -837,7 +837,7 @@ def _app_icon_needs_its_picture(db: Session, cleaned: dict) -> None:
     """The app's icon never stands on a picture that is not there (2.33.0).
 
     A value that is empty stores the turtle, the default. A value the
-    service does not recognise is refused with a 422 before any setting is
+    service does not recognize is refused with a 422 before any setting is
     written. A value that names a picture the company no longer has — a
     logo removed, an uploaded icon deleted — is stored as the turtle rather
     than refused, like the logo option, so a page drawn before the picture
@@ -926,10 +926,17 @@ def update_settings(
         if key in _OAUTH_MANAGED_KEYS:
             # set only by the sign-in routes above, never by a Save
             continue
-        if key == "email_auth" and value != "password":
-            # a Save may switch back to the password; only a finished
-            # sign-in sets Google or Microsoft
-            continue
+        if key == "email_auth":
+            # any capitalization of a known method; anything else is refused
+            try:
+                value = clean_setting_value(key, value)
+            except SettingValueError as exc:
+                problems.append(str(exc))
+                continue
+            if value != "password":
+                # a Save may switch back to the password; only a finished
+                # sign-in sets Google or Microsoft
+                continue
         allowed = ENUM_SETTINGS.get(key)
         if allowed is not None and value not in allowed:
             if key in EMPLOYER_SHARE_KEYS:

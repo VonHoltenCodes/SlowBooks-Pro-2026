@@ -554,18 +554,21 @@
                 '</div>' +
                 '</div>';
         }
-        if (st && st.connected) {
+        if (st && (st.connected || st.signed_in)) {
             var name = providerName(st.provider || '');
             var account = st.account ? ' as ' + st.account : '';
+            var line = st.connected
+                ? "You're still connected to " +
+                  name +
+                  account +
+                  '. Save Settings to send with the password instead; the sign-in stays saved until you press Disconnect.'
+                : 'A sign-in' +
+                  (st.account ? ' for ' + st.account : '') +
+                  ' is still saved, but email goes out with the password. Press Disconnect to remove it.';
             html +=
                 '<div class="eo-card">' +
                 '<p>' +
-                esc(
-                    "You're still connected to " +
-                        name +
-                        account +
-                        '. Save Settings to send with the password instead; the sign-in stays saved until you press Disconnect.'
-                ) +
+                esc(line) +
                 '</p>' +
                 '<button type="button" class="btn btn-sm btn-secondary eo-btn" data-admin data-write data-eo-action="disconnect">Disconnect</button>' +
                 '</div>';
@@ -1104,14 +1107,14 @@
 
     function doDisconnect(btn) {
         var st = state.status || {};
-        var name = providerName(st.provider || state.method);
-        if (
-            !window.confirm(
-                'Disconnect ' +
-                    name +
-                    '? SlowBooks Pro will stop sending email until you sign in again or switch back to a password.'
-            )
-        ) {
+        var key = PROVIDERS[st.provider] ? st.provider : state.method;
+        var name = PROVIDERS[key] ? providerName(key) : 'the saved sign-in';
+        var question = st.connected
+            ? 'Disconnect ' +
+              name +
+              '? SlowBooks Pro will stop sending email until you sign in again or switch back to a password.'
+            : 'Remove the saved sign-in? Email keeps going out with the password.';
+        if (!window.confirm(question)) {
             return;
         }
         btn.disabled = true;
@@ -1121,7 +1124,10 @@
                 state.forcedWizard = '';
                 state.alert = null;
                 stopPolling();
-                toast('Disconnected from ' + name + '.', 'success');
+                toast(
+                    st.connected ? 'Disconnected from ' + name + '.' : 'The saved sign-in was removed.',
+                    'success'
+                );
                 setSavedMethod('password');
                 renderBody();
             })

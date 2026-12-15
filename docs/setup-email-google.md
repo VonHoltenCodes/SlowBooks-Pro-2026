@@ -76,7 +76,7 @@ provider's raw reply.
 - "The sign-in with Google has expired or was withdrawn, so nothing was sent. An administrator opens Settings, Email and presses Sign in again." — the sign-in ended: you changed your Google password, 6 months passed without use, or a personal app left in Testing ends after 7 days. Press **Sign in again**.
 - "Google did not accept the client ID or secret saved under Settings, Email. Check them against the setup steps, then sign in again." — re-copy the client ID and secret from the Google Cloud client's page; the live checks say which value does not fit.
 - "SlowBooks Pro could not reach Google's sign-in server. Check this computer's internet connection and try again; nothing was sent." — a network problem between this computer and Google; check the connection and try again.
-- "The sign-in was cancelled at Google, so nothing changed. Start again when you are ready." — the sign-in was cancelled; nothing changed, so start again when you are ready.
+- "The sign-in was canceled at Google, so nothing changed. Start again when you are ready." — the sign-in was canceled; nothing changed, so start again when you are ready.
 - "That is not the address Google showed. After you press Continue at Google, copy the whole address from the browser's address bar (it starts with http://127.0.0.1) and paste it here." — paste the whole address from the address bar, not part of it.
 - "That address is from an earlier sign-in. Press Start again and paste the new address." — the address is from a sign-in you did not finish; press **Start** again and paste the new address.
 - Google shows an "unverified app" notice at sign-in — it is your own app: choose **Advanced**, then **Continue**.

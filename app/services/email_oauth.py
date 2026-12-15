@@ -123,7 +123,7 @@ def ms_base(tenant: str) -> str:
 
 
 def smtp_host_for(provider: str, tenant: str = "") -> str:
-    """SMTP host matching the provider (and the Microsoft tenant flavour)."""
+    """SMTP host matching the provider (and the Microsoft tenant flavor)."""
     if provider == GOOGLE:
         return "smtp.gmail.com"
     if (tenant or "").lower() == "consumers":
@@ -182,7 +182,7 @@ class OAuthError(Exception):
             )
         if kind == "denied":
             return (
-                f"The sign-in was cancelled at {p}, so nothing changed. Start "
+                f"The sign-in was canceled at {p}, so nothing changed. Start "
                 "again when you are ready."
             )
         if kind == "paste":
@@ -637,7 +637,7 @@ def _carried_secret(db, client_id: str) -> str:
 
 def _pending_client_id(db, provider: str, pending: dict) -> str:
     """The client ID a pending sign-in was started with ('' for the built-in
-    Microsoft app); a record from before the ID travelled in it reads the
+    Microsoft app); a record from before the ID traveled in it reads the
     saved setting."""
     from app.services.settings_service import get_setting_raw
 
@@ -795,9 +795,97 @@ def poll_microsoft(db, company_key: str = "", client=None, now=time.time) -> dic
     }
 
 
+def _refresh_exchange(db, client, method, client_id, secret, tenant, refresh):
+    """Trade the refresh token for an access token; return (answer, the
+    refresh token used). Retries once when another worker rotated the
+    stored token in the meantime."""
+    from app.services.settings_service import get_setting_raw
+
+    try:
+        body = _post(
+            client,
+            build_refresh(method, client_id, secret, tenant, refresh),
+            method,
+        )
+    except OAuthError as exc:
+        if exc.kind != "expired":
+            raise
+        db.expire_all()
+        fresh = get_setting_raw(db, K_REFRESH) or ""
+        if not fresh or fresh == refresh:
+            raise
+        body = _post(
+            client,
+            build_refresh(method, client_id, secret, tenant, fresh),
+            method,
+        )
+        refresh = fresh
+    if not body.get("access_token"):
+        raise OAuthError("other", method, "no token")
+    return body, refresh
+
+
+def _set_quietly(db, key: str, value: str) -> None:
+    """Write a setting that already exists without an audit-log row (the
+    ORM hook that writes those rows never sees a Core UPDATE). Only for the
+    routine bookkeeping of a token refresh; a missing row is written the
+    usual way."""
+    from sqlalchemy import update
+
+    from app.models.settings import Settings
+    from app.services.settings_service import (
+        ENCRYPTED_SETTINGS_KEYS,
+        encrypt_value,
+        is_encrypted,
+        set_setting,
+    )
+
+    stored = value
+    if key in ENCRYPTED_SETTINGS_KEYS and value and not is_encrypted(value):
+        stored = encrypt_value(value)
+    done = db.execute(
+        update(Settings)
+        .where(Settings.key == key)
+        .values(value=stored)
+        .execution_options(synchronize_session="fetch")
+    )
+    if not done.rowcount:
+        set_setting(db, key, value)
+
+
+# Refresh failures that end the sign-in until an administrator signs in
+# again; each leaves one audit-log row. A network failure does not.
+_LOGGED_FAILURES = frozenset({"expired", "client", "consent", "denied"})
+
+
+def _log_failure(db, method: str, kind: str) -> None:
+    """One audit-log row for a refresh the provider refused for good. It
+    names the provider and the reason, never a token or secret, and a
+    failure to write it never hides the sign-in error."""
+    if kind not in _LOGGED_FAILURES:
+        return
+    from app.services.audit import log_event
+
+    try:
+        log_event(
+            db,
+            table_name="settings",
+            record_id=0,
+            action="FAILED",
+            new_values={
+                "email_sign_in": PROVIDER_NAMES.get(method, method),
+                "reason": kind,
+            },
+            source="email_sign_in",
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 def access_token(db, company_key: str = "", client=None, now=time.time):
     """Return (account, access_token), refreshing in memory as needed."""
-    from app.services.settings_service import get_setting_raw, set_setting
+    from app.services.settings_service import get_setting_raw
 
     method = get_setting_raw(db, K_METHOD)
     if method not in (GOOGLE, MICROSOFT):
@@ -823,31 +911,19 @@ def access_token(db, company_key: str = "", client=None, now=time.time):
         secret = get_setting_raw(db, K_SECRET) or ""
         tenant = (get_setting_raw(db, K_TENANT) or "").lower()
         try:
-            body = _post(
-                client,
-                build_refresh(method, client_id, secret, tenant, refresh),
-                method,
+            body, refresh = _refresh_exchange(
+                db, client, method, client_id, secret, tenant, refresh
             )
         except OAuthError as exc:
-            if exc.kind != "expired":
-                raise
-            db.expire_all()
-            fresh = get_setting_raw(db, K_REFRESH) or ""
-            if not fresh or fresh == refresh:
-                raise
-            body = _post(
-                client,
-                build_refresh(method, client_id, secret, tenant, fresh),
-                method,
-            )
-            refresh = fresh
-        token = body.get("access_token") or ""
-        if not token:
-            raise OAuthError("other", method, "no token")
+            _log_failure(db, method, exc.kind)
+            raise
+        token = body["access_token"]
+        # A routine refresh is no event for the audit log: the rotated
+        # refresh token and the time are written without an audit row.
         new_refresh = body.get("refresh_token")
         if new_refresh and new_refresh != refresh:
-            set_setting(db, K_REFRESH, new_refresh)
-        set_setting(db, K_REFRESHED, str(int(now())))
+            _set_quietly(db, K_REFRESH, new_refresh)
+        _set_quietly(db, K_REFRESHED, str(int(now())))
         db.commit()
         with _lock:
             _cache[(company_key, account)] = (
@@ -923,7 +999,11 @@ def status(db) -> dict:
     return {
         "method": method,
         "provider": method if method in (GOOGLE, MICROSOFT) else "",
-        "connected": bool(refresh and account),
+        # connected: a sign-in is saved AND is the method mail is sent with;
+        # signed_in: a sign-in is saved, in use or not (a Save can switch
+        # back to the password and keep it until Disconnect)
+        "connected": bool(refresh and account) and method in (GOOGLE, MICROSOFT),
+        "signed_in": bool(refresh and account),
         "account": account,
         "connected_at": get_setting_raw(db, K_CONNECTED) or "",
         "client_id": get_setting_raw(db, K_CLIENT_ID) or "",

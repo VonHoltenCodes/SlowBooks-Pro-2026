@@ -211,7 +211,7 @@ def test_parse_pasted_reads_a_bare_code():
     assert (code, state) == (AUTH_CODE, None)
 
 
-def test_parse_pasted_refuses_a_cancelled_sign_in():
+def test_parse_pasted_refuses_a_canceled_sign_in():
     with pytest.raises(email_oauth.OAuthError) as exc:
         email_oauth.parse_pasted("http://127.0.0.1:53682/?error=access_denied")
     assert exc.value.kind == "denied"
@@ -627,7 +627,7 @@ def refresh_request(db):
     return sent[0]
 
 
-def test_a_cancelled_microsoft_sign_in_leaves_the_old_one_working(client, db_session):
+def test_a_canceled_microsoft_sign_in_leaves_the_old_one_working(client, db_session):
     ms_connected(db_session, tenant="contoso.example")
     before = saved_details(db_session)
     email_oauth.start(
@@ -649,7 +649,7 @@ def test_a_cancelled_microsoft_sign_in_leaves_the_old_one_working(client, db_ses
     assert "/contoso.example/" in url
 
 
-def test_a_cancelled_google_sign_in_leaves_the_old_one_working(client, db_session):
+def test_a_canceled_google_sign_in_leaves_the_old_one_working(client, db_session):
     connect_settings(db_session)
     set_setting(db_session, email_oauth.K_SECRET, GOOGLE_SECRET)
     db_session.commit()
@@ -1174,3 +1174,127 @@ def test_get_settings_shows_the_refresh_token_as_a_placeholder(client, db_sessio
     db_session.commit()
     got = client.get("/api/settings").json()
     assert got["email_oauth_refresh_token"] == SECRET_PLACEHOLDER
+
+
+# -- the audit log, the method on a Save, and the status -----------------------------
+
+
+def audit_rows(db):
+    from app.models.audit import AuditLog
+
+    db.flush()
+    return db.query(AuditLog).order_by(AuditLog.id).all()
+
+
+def test_a_routine_refresh_writes_no_audit_row(db_session):
+    connect_settings(db_session)
+    set_setting(db_session, email_oauth.K_REFRESHED, "1")
+    db_session.commit()
+    before = len(audit_rows(db_session))
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "access_token": ACCESS_TOKEN,
+                "refresh_token": REFRESH_TOKEN_2,
+                "expires_in": 3600,
+            },
+        )
+
+    email_oauth.access_token(db_session, client=mock_client(handler))
+    assert len(audit_rows(db_session)) == before
+    # the rotated token and the time are still saved, the token encrypted
+    db_session.expire_all()
+    assert get_setting_raw(db_session, email_oauth.K_REFRESH) == REFRESH_TOKEN_2
+    assert get_setting_raw(db_session, email_oauth.K_REFRESHED) != "1"
+    row = (
+        db_session.query(Settings).filter(Settings.key == email_oauth.K_REFRESH).first()
+    )
+    assert row.value and REFRESH_TOKEN_2 not in row.value
+
+
+def test_connect_and_disconnect_are_in_the_audit_log(db_session):
+    before = len(audit_rows(db_session))
+    email_oauth._connected(
+        db_session, "google", token_answer(), time.time, "", {"client_id": ""}
+    )
+    after_connect = audit_rows(db_session)
+    assert len(after_connect) > before
+    email_oauth.disconnect(
+        db_session, client=mock_client(lambda r: httpx.Response(200, json={}))
+    )
+    assert len(audit_rows(db_session)) > len(after_connect)
+    dumped = json.dumps([r.new_values for r in audit_rows(db_session)])
+    assert REFRESH_TOKEN not in dumped
+
+
+def test_a_refused_refresh_leaves_one_audit_row_without_the_token(db_session):
+    connect_settings(db_session)
+    before = len(audit_rows(db_session))
+
+    def handler(request):
+        return httpx.Response(400, json={"error": "invalid_grant"})
+
+    with pytest.raises(email_oauth.OAuthError):
+        email_oauth.access_token(db_session, client=mock_client(handler))
+    rows = audit_rows(db_session)[before:]
+    assert len(rows) == 1
+    assert rows[0].action == "FAILED"
+    assert rows[0].new_values == {"email_sign_in": "Google", "reason": "expired"}
+    assert REFRESH_TOKEN not in json.dumps(rows[0].new_values)
+
+
+def test_a_network_failure_leaves_no_audit_row(db_session):
+    connect_settings(db_session)
+    before = len(audit_rows(db_session))
+
+    def handler(request):
+        raise httpx.ConnectError("cannot reach the server")
+
+    with pytest.raises(email_oauth.OAuthError):
+        email_oauth.access_token(db_session, client=mock_client(handler))
+    assert len(audit_rows(db_session)) == before
+
+
+@pytest.mark.parametrize("typed", ["Password", "PASSWORD", " password "])
+def test_a_save_takes_the_password_method_in_any_case(client, db_session, typed):
+    connect_settings(db_session)
+    r = client.put("/api/settings", json={"email_auth": typed})
+    assert r.status_code == 200
+    db_session.expire_all()
+    assert get_setting_raw(db_session, "email_auth") == "password"
+
+
+def test_a_save_refuses_an_unknown_method(client, db_session):
+    connect_settings(db_session)
+    r = client.put(
+        "/api/settings", json={"email_auth": "carrier-pigeon", "smtp_port": "25"}
+    )
+    assert r.status_code == 422
+    assert "Password, Google or Microsoft" in r.json()["detail"]
+    db_session.expire_all()
+    assert get_setting_raw(db_session, "email_auth") == "google"
+    assert get_setting_raw(db_session, "smtp_port") != "25"
+
+
+def test_a_save_still_cannot_switch_to_google_in_any_case(client, db_session):
+    for typed in ("Google", "MICROSOFT"):
+        r = client.put("/api/settings", json={"email_auth": typed})
+        assert r.status_code == 200
+        db_session.expire_all()
+        assert get_setting_raw(db_session, "email_auth") in (None, "", "password")
+
+
+def test_status_follows_the_method_in_use(client, db_session):
+    connect_settings(db_session)
+    got = client.get("/api/settings/email-oauth/status").json()
+    assert got["connected"] is True
+    assert got["signed_in"] is True
+    r = client.put("/api/settings", json={"email_auth": "password"})
+    assert r.status_code == 200
+    got = client.get("/api/settings/email-oauth/status").json()
+    assert got["method"] == "password"
+    assert got["connected"] is False
+    assert got["signed_in"] is True
+    assert got["account"] == ACCOUNT
