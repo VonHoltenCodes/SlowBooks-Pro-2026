@@ -238,7 +238,7 @@ _LAST_RESPONSE = re.compile(r"Last response: (\(.*\))\s*$", re.S)
 # "[Errno 111] Connection refused". They are read as well as that allows.
 _TAGGED = re.compile(
     r"^\[(recipients|sender|connect|helo|starttls|auth|data|response"
-    r"|disconnected|socket|local|address|other)"
+    r"|disconnected|socket|local|address|oauth|other)"
     r"(?: ([^\]\n]*))?\] ?(.*)$",
     re.S,
 )
@@ -820,9 +820,26 @@ def _is_google(host: str, text: str) -> bool:
     )
 
 
+_MICROSOFT_PASSWORD_SENTENCE = (
+    "Microsoft turned down the username and password. Microsoft is "
+    "turning off password sign-in for Office 365 mail: in Settings, "
+    "Email (SMTP), an administrator switches to Sign in with Microsoft "
+    "to keep email working."
+)
+
+
+def _is_microsoft(host: str) -> bool:
+    return (host or "").strip().lower().rstrip(".") in (
+        "smtp.office365.com",
+        "smtp-mail.outlook.com",
+    )
+
+
 def _credentials_sentence(host: str, text: str) -> str:
     if _is_google(host, text):
         return _GOOGLE_SENTENCE
+    if _is_microsoft(host):
+        return _MICROSOFT_PASSWORD_SENTENCE
     return "The server rejected the username or password — check both."
 
 
@@ -1216,6 +1233,11 @@ def _reading(error, host: str = ""):
         # an exception reads as the row it would be stored as: one path
         error = stored_text(error)
     text = error or ""
+    tagged = _tag(text)
+    if tagged and tagged[0] == "oauth":
+        # Sign in with Google or Microsoft: the words are our own sentence
+        # (email_oauth.OAuthError.sentence()), never the provider's
+        return "oauth", (tagged[2] or "").strip() or _FALLBACK_SENTENCE
     tls = tls_sentence(text)
     if tls:
         return "tls", tls

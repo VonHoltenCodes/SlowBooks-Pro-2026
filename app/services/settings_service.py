@@ -48,6 +48,10 @@ ENCRYPTED_SETTINGS_KEYS = frozenset(
         "mercury_webhook_secret",
         # the bank account an ACH file debits (discussion #211)
         "ach_company_account",
+        # Sign in with Google or Microsoft for outgoing email (email_oauth.py)
+        "email_oauth_client_secret",
+        "email_oauth_refresh_token",
+        "email_oauth_pending",
     }
 )
 
@@ -982,6 +986,10 @@ def clean_setting_value(key: str, value) -> str:
     """The string to store for ``key``, or SettingValueError saying what to
     type instead. Settings without a rule are stored as given."""
     text = "" if value is None else str(value).strip()
+    if key == "email_auth":
+        if text.lower() not in ("password", "google", "microsoft"):
+            raise SettingValueError("Sign-in method is Password, Google or Microsoft.")
+        return text.lower()
     if key == "deposit_account_ids":
         return _clean_deposit_account_ids(value, text)
     if key == "customer_deposit_account_ids":

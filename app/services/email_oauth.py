@@ -1,0 +1,1032 @@
+# SlowBooks Pro outgoing-email OAuth service for SMTP XOAUTH2.
+#
+# What it does: signs an administrator in with Google or Microsoft so SlowBooks
+# Pro can send mail through the provider's SMTP server with XOAUTH2, keeps the
+# sign-in alive, and reports status to the Settings, Email screen.
+#
+# Flows (a hand-written OAuth client; no msal, no google-auth, no authlib):
+#   * Microsoft uses the device-code flow: a public client with no secret. The
+#     user opens microsoft.com/devicelogin, types the shown code, and this app
+#     polls the token endpoint until the user finishes.
+#   * Google uses a "desktop app" client with PKCE. The user is sent to Google,
+#     then pastes the redirect address back into the app. Nothing listens on
+#     http://127.0.0.1:53682/; the address is only pasted, never fetched.
+#
+# Storage: only the refresh token and the Google client secret are stored,
+# Fernet-encrypted through settings_service (ENCRYPTED_SETTINGS_KEYS). Access
+# tokens live in memory only and are refreshed from the refresh token.
+#
+# Provider quirks (Microsoft's consumers authority, device-code polling
+# answers, refresh-token rotation) checked against simonrob/email-oauth2-proxy
+# (Apache-2.0); no code copied.
+
+import base64
+import hashlib
+import json
+import logging
+import re
+import secrets
+import threading
+import time
+import urllib.parse
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+PASSWORD = "password"
+GOOGLE = "google"
+MICROSOFT = "microsoft"
+METHODS = (PASSWORD, GOOGLE, MICROSOFT)
+
+PROVIDER_NAMES = {GOOGLE: "Google", MICROSOFT: "Microsoft"}
+
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+GOOGLE_SCOPE = "https://mail.google.com/ openid email"
+GOOGLE_REDIRECT = "http://127.0.0.1:53682/"
+MS_SCOPE = "https://outlook.office.com/SMTP.Send offline_access openid email profile"
+MS_DEVICE_LOGIN = "https://microsoft.com/devicelogin"
+PENDING_SECONDS = 600  # a started sign-in is good for 10 minutes
+KEEPALIVE_SECONDS = 7 * 24 * 3600
+EARLY_REFRESH = 60  # refresh an access token with less than this left
+HTTP_TIMEOUT = 20
+
+# ---------------------------------------------------------------------------
+# MAINTAINER: the SlowBooks Pro app registered in Microsoft Entra
+# (multi-tenant + personal accounts, public client, no secret; see
+# docs/maintainer-microsoft-app.md). Put its Application (client) ID here.
+# Empty means every install registers its own app (the six-step wizard).
+BUILTIN_MS_CLIENT_ID = ""
+# ---------------------------------------------------------------------------
+
+DNS_URL = "https://cloudflare-dns.com/dns-query"
+DNS_TIMEOUT = 4
+DETECT_CACHE_SECONDS = 3600
+GMAIL_DOMAINS = frozenset({"gmail.com", "googlemail.com"})
+# The Microsoft personal domains, exactly: matching is equality on the
+# normalised domain, never a prefix, so outlook.com.evil.example and
+# myhotmail.com are not Microsoft personal accounts (SR6-3).
+MS_CONSUMER_DOMAINS = frozenset(
+    {
+        "outlook.com",
+        "hotmail.com",
+        "hotmail.co.uk",
+        "hotmail.fr",
+        "hotmail.de",
+        "hotmail.it",
+        "hotmail.es",
+        "hotmail.ca",
+        "hotmail.com.au",
+        "hotmail.com.br",
+        "hotmail.co.jp",
+        "hotmail.nl",
+        "hotmail.be",
+        "hotmail.se",
+        "live.com",
+        "msn.com",
+    }
+)
+_DOMAIN_RE = re.compile(
+    r"^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+)
+_CONSENT_CODES = frozenset(
+    {"AADSTS65001", "AADSTS90094", "AADSTS900941", "AADSTS90099"}
+)
+
+
+def builtin_ms_client_id() -> str:
+    """The maintainer's built-in Microsoft client ID, or ''."""
+    return (BUILTIN_MS_CLIENT_ID or "").strip()
+
+
+def ms_client_id(db) -> str:
+    """The Microsoft client ID a sign-in uses: the admin's own, else the
+    built-in one."""
+    from app.services.settings_service import get_setting_raw
+
+    return (get_setting_raw(db, K_CLIENT_ID) or "").strip() or builtin_ms_client_id()
+
+
+# settings keys
+K_METHOD = "email_auth"
+K_CLIENT_ID = "email_oauth_client_id"
+K_TENANT = "email_oauth_tenant"
+K_SECRET = "email_oauth_client_secret"
+K_REFRESH = "email_oauth_refresh_token"
+K_ACCOUNT = "email_oauth_account"
+K_CONNECTED = "email_oauth_connected_at"
+K_REFRESHED = "email_oauth_refreshed_at"
+K_PENDING = "email_oauth_pending"
+SECRET_KEYS = (K_SECRET, K_REFRESH, K_PENDING)  # the ones that must be encrypted
+
+_DEVICE_POLL_ERRORS = frozenset(
+    {"authorization_pending", "slow_down", "expired_token", "authorization_declined"}
+)
+
+_GOOGLE_CLIENT_ID_RE = re.compile(
+    r"^[0-9]{6,20}-[a-z0-9]{20,40}\.apps\.googleusercontent\.com$"
+)
+_MS_GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
+_TENANT_DOMAIN_RE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+_BARE_CODE_RE = re.compile(r"^[A-Za-z0-9/._~-]{10,512}$")
+_AADSTS_RE = re.compile(r"AADSTS\d+")
+
+
+def _int(value, default: int) -> int:
+    """A provider's number, or the default when it is missing or not a
+    whole number (a malformed answer never becomes a 500 or a 422)."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def ms_base(tenant: str) -> str:
+    """Token/device endpoints for a Microsoft tenant."""
+    if check_tenant(tenant) is not None:
+        raise OAuthError("client", MICROSOFT)
+    return f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0"
+
+
+def smtp_host_for(provider: str, tenant: str = "") -> str:
+    """SMTP host matching the provider (and the Microsoft tenant flavour)."""
+    if provider == GOOGLE:
+        return "smtp.gmail.com"
+    if (tenant or "").lower() == "consumers":
+        return "smtp-mail.outlook.com"
+    return "smtp.office365.com"
+
+
+# The only servers an access token is ever sent to. A mail server changed
+# through the generic settings Save cannot receive the token.
+ALLOWED_SMTP_HOSTS = frozenset(
+    {"smtp.gmail.com", "smtp.office365.com", "smtp-mail.outlook.com"}
+)
+
+
+def host_allowed(host: str) -> bool:
+    """Whether an access token may be sent to this SMTP host."""
+    return (host or "").strip().lower().rstrip(".") in ALLOWED_SMTP_HOSTS
+
+
+class OAuthError(Exception):
+    """A sign-in problem; sentence() is plain and never shows a secret."""
+
+    def __init__(self, kind: str, provider: str = "", detail: str = "") -> None:
+        super().__init__(kind)
+        self.kind = kind
+        self.provider = provider
+        self.detail = detail
+
+    def __str__(self) -> str:
+        return self.sentence()
+
+    def sentence(self) -> str:
+        p = PROVIDER_NAMES.get(self.provider, "The provider")
+        kind = self.kind
+        if kind == "expired":
+            return (
+                f"The sign-in with {p} has expired or was withdrawn, so nothing "
+                "was sent. An administrator opens Settings, Email and presses "
+                "Sign in again."
+            )
+        if kind == "client":
+            return (
+                f"{p} did not accept the client ID or secret saved under "
+                "Settings, Email. Check them against the setup steps, then sign "
+                "in again."
+            )
+        if kind == "network":
+            return (
+                f"SlowBooks Pro could not reach {p}'s sign-in server. Check this "
+                "computer's internet connection and try again; nothing was sent."
+            )
+        if kind == "denied":
+            return (
+                f"The sign-in was cancelled at {p}, so nothing changed. Start "
+                "again when you are ready."
+            )
+        if kind == "paste":
+            return (
+                "That is not the address Google showed. After you press Continue "
+                "at Google, copy the whole address from the browser's address bar "
+                "(it starts with http://127.0.0.1) and paste it here."
+            )
+        if kind == "state":
+            return (
+                "That address is from an earlier sign-in. Press Start again and "
+                "paste the new address."
+            )
+        if kind == "pending_expired":
+            return (
+                "The sign-in took longer than 10 minutes and its code expired. "
+                "Press Start again for a new one."
+            )
+        if kind == "no_pending":
+            return "There is no sign-in waiting. Press Start to begin."
+        if kind == "not_connected":
+            return (
+                "Email is no longer set to sign in with Google or Microsoft, so "
+                "nothing was sent. Check Settings, Email, then send again."
+            )
+        if kind == "smtp_auth_off":
+            return (
+                "Microsoft refused the send because Authenticated SMTP is turned "
+                "off for this mailbox. In the Microsoft 365 admin center open "
+                "Users, Active users, pick the mailbox, then Mail, Manage email "
+                "apps, tick Authenticated SMTP and save. It can take up to an "
+                "hour to apply."
+            )
+        if kind == "refused":
+            return (
+                f"{p} did not accept the saved sign-in. Press Sign in again "
+                "under Settings, Email."
+            )
+        if kind == "needs_tls":
+            return (
+                "Signing in with Google or Microsoft needs STARTTLS. Turn on "
+                "Use TLS under Settings, Email."
+            )
+        if kind == "host":
+            return (
+                f"Sign in with {p} only sends through {p}'s own mail server, and "
+                "the server under Settings, Email was changed, so nothing was "
+                "sent. An administrator opens Settings, Email and presses Sign in "
+                "again."
+            )
+        if kind == "consent":
+            return (
+                "Your Microsoft 365 organization lets only an administrator "
+                "approve SlowBooks Pro. An administrator opens the Entra admin "
+                "center, Enterprise applications, SlowBooks Pro, Permissions, "
+                "presses Grant admin consent, and then you press Sign in again."
+            )
+        return (
+            f"{p} refused the sign-in. Try again; if it keeps happening, check "
+            "the setup steps under Settings, Email."
+        )
+
+
+def check_client_id(provider: str, value: str) -> str | None:
+    """None when the client ID fits the provider, else a plain sentence."""
+    value = (value or "").strip()
+    if provider == GOOGLE:
+        if _GOOGLE_CLIENT_ID_RE.match(value):
+            return None
+        return (
+            "A Google client ID ends in .apps.googleusercontent.com; copy it "
+            "from the Clients page."
+        )
+    if _MS_GUID_RE.match(value):
+        return None
+    return (
+        "A Microsoft Application (client) ID looks like "
+        "00000000-0000-0000-0000-000000000000; copy it from the app's Overview "
+        "page."
+    )
+
+
+def check_tenant(value: str) -> str | None:
+    """None when the tenant is a GUID, a known keyword or a domain."""
+    value = (value or "").strip().lower()
+    if (
+        _MS_GUID_RE.match(value)
+        or value in ("organizations", "consumers", "common")
+        or _TENANT_DOMAIN_RE.match(value)
+    ):
+        return None
+    return (
+        "The Directory (tenant) ID is on the app's Overview page under the "
+        "client ID, or use consumers for an Outlook.com or Hotmail address."
+    )
+
+
+def check_client_secret(value: str) -> str | None:
+    """None when the secret looks right, else a plain sentence."""
+    value = value or ""
+    if 10 <= len(value) <= 200 and not re.search(r"\s", value):
+        return None
+    return (
+        "Paste the client secret from the Google client's page (it usually "
+        "starts with GOCSPX-)."
+    )
+
+
+def pkce_pair() -> tuple[str, str]:
+    """Return a PKCE (verifier, S256 challenge) pair."""
+    verifier = secrets.token_urlsafe(64)[:96]
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+    return verifier, challenge
+
+
+def google_auth_url(
+    client_id: str, state: str, challenge: str, login_hint: str = ""
+) -> str:
+    """Build the Google consent URL for a PKCE desktop-app flow."""
+    params = {
+        "client_id": client_id,
+        "redirect_uri": GOOGLE_REDIRECT,
+        "response_type": "code",
+        "scope": GOOGLE_SCOPE,
+        "access_type": "offline",
+        "prompt": "consent",
+        "state": state,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    if login_hint:
+        params["login_hint"] = login_hint
+    return GOOGLE_AUTH_URL + "?" + urllib.parse.urlencode(params)
+
+
+def parse_pasted(text: str) -> tuple[str, str | None]:
+    """Pull (code, state) out of a pasted redirect address or bare code."""
+    text = (text or "").strip()
+    if not text or len(text) > 4096:
+        raise OAuthError("paste", GOOGLE)
+    if "?" in text or text.startswith("http"):
+        query = urllib.parse.urlparse(text).query
+        params = urllib.parse.parse_qs(query, keep_blank_values=True)
+    elif "code=" in text:
+        params = urllib.parse.parse_qs(text, keep_blank_values=True)
+    else:
+        if _BARE_CODE_RE.fullmatch(text):
+            return text, None
+        raise OAuthError("paste", GOOGLE)
+    error = (params.get("error") or [""])[0]
+    if error == "access_denied":
+        raise OAuthError("denied", GOOGLE)
+    if error:
+        raise OAuthError("other", GOOGLE, error[:40])
+    code = (params.get("code") or [""])[0]
+    if not code:
+        raise OAuthError("paste", GOOGLE)
+    state = params.get("state")
+    if state and not state[0].isascii():
+        raise OAuthError("paste", GOOGLE)
+    return code, (state[0] if state else None)
+
+
+def id_token_email(id_token: str) -> str:
+    """Best-effort email from an ID token payload; never raises. Only a bare
+    address comes back: at most 254 characters, exactly one '@', no whitespace
+    or control characters, non-empty local and domain parts, and a '.' in the
+    domain; anything else reads as no account."""
+    try:
+        parts = str(id_token or "").split(".")
+        if len(parts) != 3:
+            return ""
+        payload = parts[1] + "=" * (-len(parts[1]) % 4)
+        data = json.loads(base64.urlsafe_b64decode(payload))
+        if not isinstance(data, dict):
+            return ""
+        value = data.get("email") or data.get("preferred_username") or data.get("upn")
+        if not isinstance(value, str):
+            return ""
+        if not value or len(value) > 254 or value.count("@") != 1:
+            return ""
+        local, _, domain = value.partition("@")
+        if not local or not domain or "." not in domain:
+            return ""
+        if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            return ""
+        return value
+    except Exception:
+        return ""
+
+
+def build_google_exchange(client_id: str, secret: str, code: str, verifier: str):
+    """Token-exchange request for the Google authorization code."""
+    return {
+        "method": "POST",
+        "url": GOOGLE_TOKEN_URL,
+        "data": {
+            "grant_type": "authorization_code",
+            "code": code,
+            "client_id": client_id,
+            "client_secret": secret,
+            "redirect_uri": GOOGLE_REDIRECT,
+            "code_verifier": verifier,
+        },
+    }
+
+
+def build_ms_device_start(tenant: str, client_id: str):
+    """Microsoft device-code start request."""
+    return {
+        "method": "POST",
+        "url": ms_base(tenant) + "/devicecode",
+        "data": {"client_id": client_id, "scope": MS_SCOPE},
+    }
+
+
+def build_ms_device_poll(tenant: str, client_id: str, device_code: str):
+    """Microsoft device-code poll request."""
+    return {
+        "method": "POST",
+        "url": ms_base(tenant) + "/token",
+        "data": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+            "client_id": client_id,
+            "device_code": device_code,
+        },
+    }
+
+
+def build_refresh(
+    provider: str,
+    client_id: str,
+    secret: str,
+    tenant: str,
+    refresh_token: str,
+):
+    """Refresh-token request; Microsoft rotates tokens and needs no secret."""
+    if provider == GOOGLE:
+        return {
+            "method": "POST",
+            "url": GOOGLE_TOKEN_URL,
+            "data": {
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": client_id,
+                "client_secret": secret,
+            },
+        }
+    return {
+        "method": "POST",
+        "url": ms_base(tenant) + "/token",
+        "data": {
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+            "client_id": client_id,
+            "scope": MS_SCOPE,
+        },
+    }
+
+
+def build_google_revoke(token: str):
+    """Google token-revocation request."""
+    return {"method": "POST", "url": GOOGLE_REVOKE_URL, "data": {"token": token}}
+
+
+def _post(client, req: dict, provider: str) -> dict:
+    """Send a built request; map failures to OAuthError without leaking data."""
+    own = client is None
+    if own:
+        client = httpx.Client(timeout=HTTP_TIMEOUT)
+    try:
+        try:
+            resp = client.request(
+                req["method"],
+                req["url"],
+                data=req["data"],
+                headers={"Accept": "application/json"},
+            )
+        except httpx.HTTPError as exc:
+            raise OAuthError("network", provider) from exc
+        try:
+            body = resp.json()
+        except Exception as exc:
+            raise OAuthError("other", provider, "bad answer") from exc
+        if not isinstance(body, dict):
+            raise OAuthError("other", provider, "bad answer")
+    finally:
+        if own:
+            client.close()
+    error = body.get("error")
+    if resp.status_code >= 400 or error is not None:
+        if error in _DEVICE_POLL_ERRORS:
+            return body
+        if error == "invalid_grant":
+            raise OAuthError("expired", provider)
+        if error in ("invalid_client", "unauthorized_client"):
+            raise OAuthError("client", provider)
+        if error == "access_denied":
+            raise OAuthError("denied", provider)
+        detail = str(error if error is not None else resp.status_code)[:40]
+        aadsts = ""
+        if provider == MICROSOFT and error:
+            match = _AADSTS_RE.search(str(body.get("error_description", "")))
+            if match:
+                aadsts = match.group(0)
+                detail = f"{detail} {aadsts}"
+        logger.debug(
+            "email sign-in with %s failed: error %s%s",
+            provider,
+            error if error is not None else resp.status_code,
+            f" ({aadsts})" if aadsts else "",
+        )
+        if aadsts in _CONSENT_CODES:
+            raise OAuthError("consent", provider, aadsts)
+        raise OAuthError("other", provider, detail)
+    return body
+
+
+_cache: dict[tuple[str, str], tuple[str, float]] = {}
+_lock = threading.Lock()  # {(company_key, account): (access_token, expires_at)}
+_company_locks: dict[str, threading.Lock] = {}
+
+
+def _lock_for(company_key: str) -> threading.Lock:
+    """The one lock guarding a company's check-refresh-store sequence."""
+    with _lock:
+        lock = _company_locks.get(company_key)
+        if lock is None:
+            lock = _company_locks[company_key] = threading.Lock()
+        return lock
+
+
+def forget(company_key: str | None = None) -> None:
+    """Drop cached access tokens: all companies, or just one."""
+    with _lock:
+        if company_key is None:
+            _cache.clear()
+            return
+        for key in [key for key in _cache if key[0] == company_key]:
+            del _cache[key]
+
+
+def start(
+    db,
+    provider: str,
+    client_id: str,
+    client_secret: str = "",
+    tenant: str = "",
+    login_hint: str = "",
+    client=None,
+    now=time.time,
+) -> dict:
+    """Begin a sign-in; return what the user must do (URL or device code)."""
+    from app.services.settings_service import get_setting_raw, set_setting
+
+    if provider not in (GOOGLE, MICROSOFT):
+        raise ValueError("provider must be google or microsoft")
+    use_builtin = provider == MICROSOFT and not (client_id or "").strip()
+    if use_builtin:
+        client_id = builtin_ms_client_id()
+        if not client_id:
+            raise ValueError(check_client_id(MICROSOFT, ""))
+    problem = check_client_id(provider, client_id)
+    if problem:
+        raise ValueError(problem)
+    if provider == MICROSOFT:
+        tenant = (tenant or "organizations").strip().lower()
+        problem = check_tenant(tenant)
+        if problem:
+            raise ValueError(problem)
+    else:
+        if client_secret:
+            problem = check_client_secret(client_secret)
+            if problem:
+                raise ValueError(problem)
+        saved_secret = get_setting_raw(db, K_SECRET) or ""
+        if not client_secret and not saved_secret:
+            raise ValueError(check_client_secret(""))
+
+    set_setting(db, K_CLIENT_ID, "" if use_builtin else client_id)
+    if provider == MICROSOFT:
+        set_setting(db, K_TENANT, tenant)
+    elif client_secret:
+        set_setting(db, K_SECRET, client_secret)
+
+    if provider == MICROSOFT:
+        body = _post(client, build_ms_device_start(tenant, client_id), MICROSOFT)
+        if not body.get("device_code"):
+            raise OAuthError("other", MICROSOFT, "no device code")
+        pending = {
+            "provider": MICROSOFT,
+            "device_code": body["device_code"],
+            "interval": max(5, min(60, _int(body.get("interval"), 5))),
+            "expires_at": now() + _int(body.get("expires_in"), 900),
+            "next_poll": now(),
+        }
+        set_setting(db, K_PENDING, json.dumps(pending))
+        db.commit()
+        return {
+            "provider": MICROSOFT,
+            "user_code": body.get("user_code", ""),
+            "verification_uri": body.get("verification_uri", MS_DEVICE_LOGIN),
+            "expires_in": _int(body.get("expires_in"), 900),
+            "interval": pending["interval"],
+        }
+
+    verifier, challenge = pkce_pair()
+    state = secrets.token_urlsafe(24)
+    pending = {
+        "provider": GOOGLE,
+        "state": state,
+        "verifier": verifier,
+        "expires_at": now() + PENDING_SECONDS,
+    }
+    set_setting(db, K_PENDING, json.dumps(pending))
+    db.commit()
+    return {
+        "provider": GOOGLE,
+        "auth_url": google_auth_url(client_id, state, challenge, login_hint),
+        "redirect": GOOGLE_REDIRECT,
+        "expires_in": PENDING_SECONDS,
+    }
+
+
+def _pending(db, provider: str, now) -> dict:
+    """Load the pending sign-in for provider, or raise."""
+    from app.services.settings_service import get_setting_raw, set_setting
+
+    raw = get_setting_raw(db, K_PENDING)
+    try:
+        pending = json.loads(raw) if raw else None
+    except Exception:
+        pending = None
+    if not isinstance(pending, dict) or pending.get("provider") != provider:
+        raise OAuthError("no_pending", provider)
+    try:
+        expires_at = float(pending.get("expires_at", 0))
+    except (TypeError, ValueError):
+        expires_at = 0
+    if now() >= expires_at:
+        set_setting(db, K_PENDING, "")
+        db.commit()
+        raise OAuthError("pending_expired", provider)
+    return pending
+
+
+def _connected(db, provider: str, tokens: dict, now, company_key: str) -> dict:
+    """Store the refresh token and settings after a successful sign-in."""
+    from app.services.settings_service import get_setting_raw, set_setting
+
+    refresh = tokens.get("refresh_token")
+    if not refresh:
+        raise OAuthError("other", provider, "no refresh token")
+    account = id_token_email(tokens.get("id_token", ""))
+    if not account:
+        raise OAuthError("other", provider, "no account")
+    tenant = (get_setting_raw(db, K_TENANT) or "").lower()
+    set_setting(db, K_REFRESH, refresh)
+    set_setting(db, K_ACCOUNT, account)
+    set_setting(db, K_CONNECTED, str(int(now())))
+    set_setting(db, K_REFRESHED, str(int(now())))
+    set_setting(db, K_METHOD, provider)
+    set_setting(db, "smtp_host", smtp_host_for(provider, tenant))
+    set_setting(db, "smtp_port", "587")
+    set_setting(db, "smtp_use_tls", "true")
+    set_setting(db, "smtp_user", account)
+    if not (get_setting_raw(db, "smtp_from_email") or ""):
+        set_setting(db, "smtp_from_email", account)
+    set_setting(db, K_PENDING, "")
+    db.commit()
+    forget(company_key)
+    if tokens.get("access_token"):
+        with _lock:
+            _cache[(company_key, account)] = (
+                tokens.get("access_token", ""),
+                now() + _int(tokens.get("expires_in"), 3600),
+            )
+    return {"connected": True, "provider": provider, "account": account}
+
+
+def finish_google(
+    db, pasted: str, company_key: str = "", client=None, now=time.time
+) -> dict:
+    """Finish a Google sign-in from a pasted redirect address."""
+    from app.services.settings_service import get_setting_raw
+
+    code, state = parse_pasted(pasted)
+    pending = _pending(db, GOOGLE, now)
+    if not state or not secrets.compare_digest(
+        state.encode("utf-8"), str(pending["state"]).encode("utf-8")
+    ):
+        raise OAuthError("state", GOOGLE)
+    client_id = get_setting_raw(db, K_CLIENT_ID) or ""
+    secret = get_setting_raw(db, K_SECRET) or ""
+    tokens = _post(
+        client,
+        build_google_exchange(client_id, secret, code, pending["verifier"]),
+        GOOGLE,
+    )
+    return _connected(db, GOOGLE, tokens, now, company_key)
+
+
+def poll_microsoft(db, company_key: str = "", client=None, now=time.time) -> dict:
+    """Poll Microsoft for a device-code sign-in; wait between polls."""
+    from app.services.settings_service import get_setting_raw, set_setting
+
+    pending = _pending(db, MICROSOFT, now)
+    if now() < float(pending.get("next_poll", 0)):
+        return {"status": "waiting"}
+    client_id = ms_client_id(db)
+    tenant = (get_setting_raw(db, K_TENANT) or "organizations").lower()
+    body = _post(
+        client,
+        build_ms_device_poll(tenant, client_id, pending["device_code"]),
+        MICROSOFT,
+    )
+    error = body.get("error", "")
+    if error == "authorization_pending":
+        pending["next_poll"] = now() + _int(pending.get("interval"), 5)
+        set_setting(db, K_PENDING, json.dumps(pending))
+        db.commit()
+        return {"status": "waiting"}
+    if error == "slow_down":
+        pending["interval"] = min(60, _int(pending.get("interval"), 5) + 5)
+        pending["next_poll"] = now() + int(pending["interval"])
+        set_setting(db, K_PENDING, json.dumps(pending))
+        db.commit()
+        return {"status": "waiting"}
+    if error == "expired_token":
+        set_setting(db, K_PENDING, "")
+        db.commit()
+        raise OAuthError("pending_expired", MICROSOFT)
+    if error == "authorization_declined":
+        set_setting(db, K_PENDING, "")
+        db.commit()
+        raise OAuthError("denied", MICROSOFT)
+    return {"status": "connected", **_connected(db, MICROSOFT, body, now, company_key)}
+
+
+def access_token(db, company_key: str = "", client=None, now=time.time):
+    """Return (account, access_token), refreshing in memory as needed."""
+    from app.services.settings_service import get_setting_raw, set_setting
+
+    method = get_setting_raw(db, K_METHOD)
+    if method not in (GOOGLE, MICROSOFT):
+        raise OAuthError("not_connected", "")
+    account = get_setting_raw(db, K_ACCOUNT) or ""
+    with _lock:
+        cached = _cache.get((company_key, account))
+        if cached and cached[1] - now() > EARLY_REFRESH:
+            return account, cached[0]
+    with _lock_for(company_key):
+        with _lock:
+            cached = _cache.get((company_key, account))
+            if cached and cached[1] - now() > EARLY_REFRESH:
+                return account, cached[0]
+        refresh = get_setting_raw(db, K_REFRESH) or ""
+        if not refresh:
+            raise OAuthError("expired", method)
+        client_id = (
+            ms_client_id(db)
+            if method == MICROSOFT
+            else get_setting_raw(db, K_CLIENT_ID) or ""
+        )
+        secret = get_setting_raw(db, K_SECRET) or ""
+        tenant = (get_setting_raw(db, K_TENANT) or "").lower()
+        try:
+            body = _post(
+                client,
+                build_refresh(method, client_id, secret, tenant, refresh),
+                method,
+            )
+        except OAuthError as exc:
+            if exc.kind != "expired":
+                raise
+            db.expire_all()
+            fresh = get_setting_raw(db, K_REFRESH) or ""
+            if not fresh or fresh == refresh:
+                raise
+            body = _post(
+                client,
+                build_refresh(method, client_id, secret, tenant, fresh),
+                method,
+            )
+            refresh = fresh
+        token = body.get("access_token") or ""
+        if not token:
+            raise OAuthError("other", method, "no token")
+        new_refresh = body.get("refresh_token")
+        if new_refresh and new_refresh != refresh:
+            set_setting(db, K_REFRESH, new_refresh)
+        set_setting(db, K_REFRESHED, str(int(now())))
+        db.commit()
+        with _lock:
+            _cache[(company_key, account)] = (
+                token,
+                now() + _int(body.get("expires_in"), 3600),
+            )
+        return account, token
+
+
+def keepalive_due(db, now=time.time) -> bool:
+    """True when the access token should be refreshed proactively."""
+    from app.services.settings_service import get_setting_raw
+
+    method = get_setting_raw(db, K_METHOD)
+    if method not in (GOOGLE, MICROSOFT):
+        return False
+    if not (get_setting_raw(db, K_REFRESH) or ""):
+        return False
+    last = _int(get_setting_raw(db, K_REFRESHED), 0)
+    return now() - last >= KEEPALIVE_SECONDS
+
+
+def keep_alive(db, company_key: str = "", client=None, now=time.time) -> bool:
+    """Refresh proactively if due; False when nothing was due."""
+    if not keepalive_due(db, now):
+        return False
+    db.expire_all()
+    if not keepalive_due(db, now):
+        return False
+    forget(company_key)
+    access_token(db, company_key, client, now)
+    return True
+
+
+def disconnect(db, company_key: str = "", client=None) -> None:
+    """Forget the sign-in; keep client id, tenant and secret for next time."""
+    from app.services.settings_service import get_setting_raw, set_setting
+
+    method = get_setting_raw(db, K_METHOD)
+    if method == GOOGLE:
+        token = get_setting_raw(db, K_REFRESH) or ""
+        if token:
+            try:
+                _post(client, build_google_revoke(token), GOOGLE)
+            except OAuthError:
+                pass
+    # Microsoft has no refresh-token revocation endpoint for this client
+    # type; the setup guide explains how to revoke the app's access in
+    # the Microsoft account or Entra portal.
+    for key in (K_REFRESH, K_ACCOUNT, K_CONNECTED, K_REFRESHED, K_PENDING):
+        set_setting(db, key, "")
+    set_setting(db, K_METHOD, PASSWORD)
+    db.commit()
+    forget(company_key)
+
+
+def status(db) -> dict:
+    """Safe summary of the current sign-in; never returns secrets."""
+    from app.services.settings_service import get_setting_raw
+
+    method = get_setting_raw(db, K_METHOD) or PASSWORD
+    account = get_setting_raw(db, K_ACCOUNT) or ""
+    refresh = get_setting_raw(db, K_REFRESH) or ""
+    pending = ""
+    try:
+        raw = get_setting_raw(db, K_PENDING)
+        data = json.loads(raw) if raw else None
+        if isinstance(data, dict) and data.get("provider") in (GOOGLE, MICROSOFT):
+            if float(data.get("expires_at", 0)) > time.time():
+                pending = data["provider"]
+    except Exception:
+        pending = ""
+    return {
+        "method": method,
+        "provider": method if method in (GOOGLE, MICROSOFT) else "",
+        "connected": bool(refresh and account),
+        "account": account,
+        "connected_at": get_setting_raw(db, K_CONNECTED) or "",
+        "client_id": get_setting_raw(db, K_CLIENT_ID) or "",
+        "tenant": get_setting_raw(db, K_TENANT) or "",
+        "has_client_secret": bool(get_setting_raw(db, K_SECRET)),
+        "pending": pending,
+        "redirect": GOOGLE_REDIRECT,
+        "builtin_ms": bool(builtin_ms_client_id()),
+        "ms_builtin_in_use": method == MICROSOFT
+        and not (get_setting_raw(db, K_CLIENT_ID) or "").strip()
+        and bool(builtin_ms_client_id()),
+    }
+
+
+def xoauth2_string(user: str, token: str) -> str:
+    """The XOAUTH2 SASL response string for smtplib."""
+    return "user=" + user + "\x01auth=Bearer " + token + "\x01\x01"
+
+
+class XOAuth2:
+    """smtplib challenge callable: one answer, then silence."""
+
+    def __init__(self, user: str, token: str) -> None:
+        self._user = user
+        self._token = token
+        self._used = False
+
+    def __call__(self, challenge=None) -> str:
+        if self._used:
+            return ""
+        self._used = True
+        return xoauth2_string(self._user, self._token)
+
+    def __repr__(self) -> str:
+        return "XOAuth2(<redacted>)"
+
+
+_detect_cache: dict[str, tuple[dict, float]] = {}
+_detect_lock = threading.Lock()
+
+
+def domain_of(email: str) -> str:
+    """The lower-cased domain of an address, or '' when it is not one."""
+    email = (email or "").strip().lower()
+    if email.count("@") != 1:
+        return ""
+    domain = email.rsplit("@", 1)[1].rstrip(".")
+    return domain if _DOMAIN_RE.match(domain) else ""
+
+
+def classify_mx(hosts) -> str:
+    """'workspace', 'm365' or '' for a list of MX host names."""
+    for raw in hosts or []:
+        h = str(raw).strip().lower().rstrip(".")
+        if h in ("google.com", "googlemail.com") or h.endswith(
+            (".google.com", ".googlemail.com")
+        ):
+            return "workspace"
+        if h.endswith(".mail.protection.outlook.com"):
+            return "m365"
+    return ""
+
+
+def lookup_mx(domain: str, client=None) -> list[str] | None:
+    """MX host names for a domain over DNS-over-HTTPS (only the domain is
+    sent), or None when the lookup failed or the answer was malformed: the
+    body must be a dict, 'Answer' a list, and every kept item a dict whose
+    'data' is a string (SR6-1 — a truthy non-list 'Answer' used to raise)."""
+    own = client is None
+    if own:
+        client = httpx.Client(timeout=DNS_TIMEOUT)
+    try:
+        resp = client.get(
+            DNS_URL,
+            params={"name": domain, "type": "MX"},
+            headers={"Accept": "application/dns-json"},
+            timeout=DNS_TIMEOUT,
+        )
+        if resp.status_code != 200:
+            return None
+        body = resp.json()
+    except Exception:
+        return None
+    finally:
+        if own:
+            client.close()
+    if not isinstance(body, dict) or body.get("Status") not in (0, 3):
+        return None
+    answer = body.get("Answer")
+    if not isinstance(answer, list):
+        return None
+    hosts = []
+    for ans in answer:
+        if not isinstance(ans, dict) or ans.get("type") != 15:
+            continue
+        data = ans.get("data")
+        if not isinstance(data, str):
+            continue
+        parts = data.split()
+        if parts:
+            hosts.append(parts[-1].rstrip(".").lower())
+    return hosts
+
+
+def detect(domain: str, client=None, now=time.time) -> dict:
+    """What the wizard should offer for a domain. Keys: domain, kind
+    ('gmail', 'outlook', 'workspace', 'm365', 'other', 'unknown'),
+    provider ('google', 'microsoft' or ''), recommend ('password',
+    'google' or 'microsoft'), tenant ('consumers' or ''), looked_up.
+
+    Only the domain arrives (SR6-2): the browser splits the typed address
+    and sends the part after the last '@'; a full address or anything else
+    that is not a valid domain reads as no suggestion, the password
+    fallback, never as an error."""
+    domain = (domain or "").strip().lower().rstrip(".")
+    if not domain or not _DOMAIN_RE.match(domain):
+        domain = ""
+    result = {
+        "domain": domain,
+        "kind": "unknown",
+        "provider": "",
+        "recommend": PASSWORD,
+        "tenant": "",
+        "looked_up": False,
+    }
+    if not domain:
+        return result
+    if domain in GMAIL_DOMAINS:
+        result.update(kind="gmail", provider=GOOGLE, recommend=PASSWORD)
+        return result
+    if domain in MS_CONSUMER_DOMAINS:
+        result.update(
+            kind="outlook", provider=MICROSOFT, recommend=MICROSOFT, tenant="consumers"
+        )
+        return result
+    with _detect_lock:
+        hit = _detect_cache.get(domain)
+        if hit and hit[1] > now():
+            return dict(hit[0])
+    hosts = lookup_mx(domain, client)
+    if hosts is None:
+        return result
+    kind = classify_mx(hosts)
+    result["looked_up"] = True
+    if kind == "workspace":
+        result.update(kind="workspace", provider=GOOGLE, recommend=GOOGLE)
+    elif kind == "m365":
+        result.update(kind="m365", provider=MICROSOFT, recommend=MICROSOFT)
+    else:
+        result.update(kind="other")
+    with _detect_lock:
+        if len(_detect_cache) > 500:
+            _detect_cache.clear()
+        _detect_cache[domain] = (dict(result), now() + DETECT_CACHE_SECONDS)
+    return result

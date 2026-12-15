@@ -208,6 +208,54 @@ ciphertext under the same key.
 
 ---
 
+### Email sign-in with Google or Microsoft (OAuth)
+
+- The refresh token, the Google client secret, and a sign-in in progress are
+  stored encrypted in the company file with the same Fernet encryption as the
+  SMTP password (`ENCRYPTED_SETTINGS_KEYS`), shown as `********` to the API,
+  and left out of an accountant's copy like the other secrets.
+- Access tokens (one hour) are kept only in memory, never on disk or in logs.
+  Error messages are SlowBooks Pro's own sentences and never show a token or
+  the provider's raw reply.
+- All sign-in routes are under `/api/settings/email-oauth/` and are
+  administrator-only; there is no new unauthenticated route and nothing
+  listens on a port. A Save of the Settings page cannot write the token or
+  switch the method to Google or Microsoft (only a finished sign-in can); it
+  can switch back to Password.
+- Anyone who can read the company file AND its encryption key could send mail
+  as the account (the same as the SMTP password today). The Google scope
+  `https://mail.google.com/` also allows reading Gmail, which SlowBooks Pro
+  never does, so a Google Workspace admin may prefer a dedicated sending
+  account; Microsoft's `SMTP.Send` can only send. Revoke at any time at
+  https://myaccount.google.com/permissions or in Entra (Enterprise
+  applications).
+- Once a day the server checks companies already open and refreshes a sign-in
+  that hasn't been refreshed in 7 days, so it doesn't expire while no mail is
+  sent; it never opens or unlocks a company file
+  (`SLOWBOOKS_EMAIL_KEEPALIVE=0` turns it off).
+- Microsoft has no simple way for an app to withdraw a device-code sign-in, so
+  Disconnect only makes SlowBooks Pro forget it; to cut the sign-in off at
+  Microsoft too, remove the app's access under My Apps (myapps.microsoft.com)
+  or, as an administrator, in Microsoft Entra under Enterprise applications.
+- A pasted Google address must carry the state SlowBooks Pro sent, compared in
+  constant time; the account name from the ID token must be a bare address,
+  and the From name and address are stripped of line breaks before sending.
+- Provider detection never lets the full From address leave the browser: the
+  page splits the typed address and sends only its domain (the part after `@`)
+  to the administrator-only detect route, and the SlowBooks Pro server sends
+  only that domain to Cloudflare's DNS-over-HTTPS resolver
+  (https://cloudflare-dns.com/dns-query) to read its MX records; a malformed
+  DNS answer reads as a failed lookup, never as a server error. The route is
+  limited to 30 lookups a minute and cached for an hour per domain, with a
+  4-second timeout; a failure falls back to the password method.
+- The Google key file (`client_secret_*.json`) is read in the browser; only
+  `installed.client_id` and `installed.client_secret` go to SlowBooks Pro's own
+  settings API, where the secret is stored encrypted as before.
+- The built-in Microsoft client ID is a public client's ID, not a secret; it can
+  only start a device-code sign-in that the mailbox owner completes at
+  Microsoft, and the token it yields can only send mail (SMTP.Send) as that
+  mailbox.
+
 ## OWASP Top 10 coverage
 
 | Risk | Mitigation |

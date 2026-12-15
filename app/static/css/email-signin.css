@@ -1,0 +1,604 @@
+/* Email sign-in wizard (app/static/js/email_signin.js).
+   Only the app's CSS custom properties are used, so light and dark themes
+   (--panel-bg, --panel-border, ... set under [data-theme='dark'] in
+   css/dark.css) both work; every var() has a light-mode fallback. */
+
+.eo,
+.eo *,
+.eo *::before,
+.eo *::after {
+    box-sizing: border-box;
+}
+
+.eo [hidden],
+.eo-user-note[hidden] {
+    display: none !important;
+}
+
+.eo {
+    margin: 4px 0 12px;
+    color: var(--text-primary, #1f2328);
+}
+
+/* Method picker: three selectable cards in a row (wrapping on narrow
+   screens), the radio inside each label, checked one highlighted. */
+.eo-methods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-inline-size: 0;
+    margin: 0 0 12px;
+    border: 0;
+    padding: 0;
+}
+
+.eo-methods legend {
+    flex: 1 0 100%;
+    margin-bottom: 2px;
+    padding: 0;
+    font-weight: 600;
+    color: var(--text-primary, #1f2328);
+}
+
+.eo-radio {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 160px;
+    min-width: 0;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--panel-border, #d0d7e2);
+    border-radius: 8px;
+    background: var(--form-bg, #ffffff);
+    color: var(--text-primary, #1f2328);
+    font-size: 0.95em;
+    cursor: pointer;
+}
+
+.eo-radio:hover {
+    border-color: var(--input-focus, #0969da);
+}
+
+.eo-radio.is-checked {
+    border-color: var(--qb-blue, #336699);
+    background: rgba(51, 102, 153, 0.08);
+    box-shadow: 0 0 0 1px var(--qb-blue, #336699) inset;
+}
+
+[data-theme='dark'] .eo-radio.is-checked {
+    background: rgba(74, 127, 181, 0.08);
+}
+
+.eo-radio input {
+    flex: 0 0 auto;
+    margin: 0;
+    accent-color: var(--qb-blue, #0969da);
+}
+
+.eo-suggest {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--panel-border, #d0d7e2);
+    border-left: 3px solid var(--text-link, #0969da);
+    border-radius: 6px;
+    background: var(--content-bg, #f6f8fa);
+    font-size: 0.95em;
+}
+
+.eo-readonly {
+    margin: 4px 0;
+    color: var(--text-muted, #6e7781);
+}
+
+.eo-user-note {
+    display: block;
+    margin-top: 4px;
+    font-size: 0.85em;
+    color: var(--text-muted, #6b7280);
+}
+
+/* Wizard: progress line, then the steps as a vertical list with a
+   numbered circle (CSS counter) before each title. */
+.eo-wizard {
+    margin: 4px 0;
+}
+
+.eo-progress {
+    margin: 8px 0;
+    font-weight: 600;
+    font-size: 0.9em;
+    color: var(--text-secondary, #59636e);
+}
+
+.eo-steps {
+    list-style: none;
+    margin: 8px 0;
+    padding-left: 0;
+    counter-reset: eo-step;
+}
+
+.eo-step {
+    counter-increment: eo-step;
+    margin: 6px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--panel-border, #d0d7e2);
+    border-radius: 6px;
+    background: var(--panel-bg, #ffffff);
+}
+
+.eo-step.is-open {
+    border-left: 3px solid var(--qb-blue, #0969da);
+}
+
+.eo-step-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 1em;
+    font-weight: 600;
+    color: var(--text-primary, #1f2328);
+}
+
+.eo-step-title::before {
+    content: counter(eo-step);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 1.7em;
+    height: 1.7em;
+    border: 1px solid var(--panel-border, #d0d7e2);
+    border-radius: 50%;
+    background: var(--gray-100, #eaeef2);
+    color: var(--text-secondary, #59636e);
+    font-size: 0.8em;
+    font-weight: 600;
+}
+
+.eo-step.is-open .eo-step-title::before {
+    border-color: var(--qb-blue, #0969da);
+    background: rgba(51, 102, 153, 0.1);
+    color: var(--qb-blue, #0969da);
+}
+
+[data-theme='dark'] .eo-step.is-open .eo-step-title::before {
+    background: rgba(74, 127, 181, 0.1);
+}
+
+.eo-step.is-done .eo-step-title::before {
+    border-color: #7ca092;
+    background: rgba(22, 101, 52, 0.1);
+    color: var(--text-success, #1a7f37);
+}
+
+[data-theme='dark'] .eo-step.is-done .eo-step-title::before {
+    border-color: #3b775a;
+    background: rgba(74, 222, 128, 0.1);
+}
+
+.eo-step-body {
+    margin-top: 8px;
+}
+
+.eo-ok {
+    color: var(--text-success, #1a7f37);
+    font-weight: 700;
+}
+
+.eo-check {
+    min-height: 1.2em;
+    margin: 2px 0 8px;
+    font-size: 0.9em;
+}
+
+.eo-check.ok {
+    color: var(--text-success, #1a7f37);
+}
+
+.eo-check.bad {
+    color: var(--text-danger, #b42318);
+}
+
+/* Cards and the connected state */
+.eo-card {
+    margin: 8px 0;
+    padding: 12px;
+    border: 1px solid var(--panel-border, #d0d7e2);
+    border-radius: 8px;
+    background: var(--panel-bg, #ffffff);
+}
+
+.eo-connected {
+    border-left: 3px solid var(--text-success, #1a7f37);
+}
+
+.eo-connected-title {
+    margin: 0 0 4px;
+    font-weight: 600;
+    color: var(--text-primary, #1f2328);
+}
+
+.eo-alert {
+    margin: 8px 0;
+    padding: 8px 10px;
+    border: 1px solid rgba(164, 36, 43, 0.35);
+    border-left: 3px solid var(--text-danger, #b42318);
+    border-radius: 6px;
+    background: rgba(164, 36, 43, 0.1);
+    color: var(--text-danger, #b42318);
+}
+
+[data-theme='dark'] .eo-alert {
+    border-color: rgba(228, 105, 105, 0.35);
+    border-left-color: var(--text-danger, #e46969);
+    background: rgba(228, 105, 105, 0.1);
+}
+
+.eo-alert p {
+    margin: 0 0 6px;
+}
+
+/* Copy rows: label, readonly value, copy button */
+.eo-copy-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    max-width: 420px;
+    margin: 6px 0 8px;
+}
+
+.eo-copy-label {
+    flex: 0 0 100%;
+    font-size: 0.85em;
+    color: var(--text-secondary, #59636e);
+}
+
+.eo-copy-value {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.eo-copy-btn {
+    flex: 0 0 auto;
+}
+
+/* Inputs and the example box */
+.eo-input,
+.eo-copy-value {
+    padding: 6px 8px;
+    border: 1px solid var(--input-border, #d0d7e2);
+    border-radius: 6px;
+    background: var(--form-bg, #ffffff);
+    color: var(--text-primary, #1f2328);
+    font: inherit;
+}
+
+.eo-input {
+    display: block;
+    width: 100%;
+    max-width: 420px;
+    margin: 2px 0 8px;
+}
+
+/* The app's show-password eye wraps the input in .pw-eye-wrap; keep it the input's width. */
+.eo .pw-eye-wrap {
+    display: block;
+    max-width: 420px;
+    margin: 2px 0 8px;
+}
+
+.eo .pw-eye-wrap > .eo-input {
+    max-width: none;
+    margin: 0;
+}
+
+.eo-input:focus,
+.eo-copy-value:focus {
+    border-color: var(--input-focus, #0969da);
+}
+
+.eo :focus-visible {
+    outline: 2px solid var(--focus-ring, #0969da);
+    outline-offset: 2px;
+}
+
+.eo-example {
+    margin: 8px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--panel-border, #d0d7e2);
+    border-radius: 6px;
+    background: var(--gray-50, #f6f8fa);
+}
+
+.eo-example-url {
+    margin: 4px 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 0.9em;
+    color: var(--text-secondary, #59636e);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* The device code: big, monospaced, selected in one press, in a dashed
+   box. */
+.eo-code {
+    margin: 8px 0;
+    padding: 10px 8px;
+    border: 2px dashed var(--panel-border, #d0d7e2);
+    border-radius: 8px;
+    background: var(--gray-50, #f6f8fa);
+    color: var(--text-primary, #1f2328);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 2.2rem;
+    letter-spacing: 0.2em;
+    text-align: center;
+    overflow-wrap: anywhere;
+    user-select: all;
+    -webkit-user-select: all;
+}
+
+/* Polling status and its spinner */
+.eo-poll {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 0;
+    color: var(--text-secondary, #59636e);
+}
+
+.eo-spinner {
+    display: inline-block;
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--gray-200, #d8dee4);
+    border-top-color: transparent;
+    border-radius: 50%;
+    vertical-align: middle;
+    animation: eo-spin 1s linear infinite;
+}
+
+@keyframes eo-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .eo-spinner {
+        animation: none;
+    }
+}
+
+/* Nav and action rows */
+.eo-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.eo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.eo-actions .eo-link-btn {
+    margin: 0;
+}
+
+/* Legacy hooks; the app's own .btn classes do the real styling. */
+.eo-btn {
+    cursor: pointer;
+}
+
+.eo-primary {
+    font-weight: 600;
+}
+
+.eo-link-btn {
+    display: inline-block;
+    text-decoration: none;
+    margin: 2px 6px 8px 0;
+}
+
+.eo-text-btn {
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    color: var(--qb-blue, #336699);
+    text-decoration: underline;
+    font: inherit;
+    cursor: pointer;
+}
+
+.eo-text-btn:hover,
+.eo-text-btn:focus {
+    color: var(--qb-blue-dark, #24476b);
+}
+
+.eo-text-btn:focus-visible {
+    outline: 2px solid var(--qb-blue, #336699);
+    outline-offset: 2px;
+}
+
+[data-theme='dark'] .eo-text-btn {
+    color: #8ab4f8;
+}
+
+.eo .eo-tip,
+.eo-step-body > p.eo-tip {
+    margin-top: 10px;
+    margin-bottom: 10px;
+}
+
+.eo-step-body > p {
+    margin: 0 0 8px;
+    line-height: 1.45;
+}
+
+.eo-step-body > label {
+    display: block;
+    margin-top: 6px;
+    font-weight: 600;
+    font-size: 0.9em;
+}
+
+.eo-fields-note {
+    display: block;
+    margin: 4px 0 0;
+    font-size: 0.85em;
+    color: var(--text-secondary, #59636e);
+}
+
+/* Phone width: everything stacks, nothing overflows at 320px. */
+@media (max-width: 520px) {
+    .eo-radio {
+        flex-basis: 100%;
+    }
+
+    .eo-nav .btn {
+        min-width: 96px;
+        text-align: center;
+        justify-content: center;
+    }
+
+    .eo-code {
+        font-size: 1.6rem;
+        letter-spacing: 0.15em;
+    }
+
+    .eo-input {
+        max-width: 100%;
+    }
+
+    .eo-card {
+        padding: 10px;
+    }
+
+    .eo-alert {
+        padding: 8px;
+    }
+
+    .eo-example {
+        padding: 8px;
+    }
+
+    .eo-step {
+        padding: 8px;
+    }
+}
+
+/* Key-file drop zone (Google step 2) */
+.eo-drop {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 10px 0 4px;
+    padding: 14px;
+    border: 2px dashed var(--panel-border, #c0c8d0);
+    border-radius: 8px;
+    background: var(--form-bg, #ffffff);
+}
+
+.eo-drop.is-over,
+.eo-drop:focus {
+    border-color: var(--qb-blue, #336699);
+    outline: none;
+}
+
+.eo-drop-text {
+    margin: 0;
+    flex: 1 1 200px;
+}
+
+.eo-manual {
+    margin-top: 8px;
+}
+
+.eo-manual > summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9em;
+}
+
+/* Email-first detection */
+.eo-detect {
+    margin: 0 0 12px;
+}
+
+.eo-detect > label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.eo-detect-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.eo-detect-row .eo-input {
+    flex: 1 1 240px;
+    max-width: 420px;
+}
+
+.eo-detect-result p {
+    margin: 6px 0 0;
+}
+
+.eo-detect-result .eo-btn + .eo-text-btn {
+    margin-left: 8px;
+}
+
+.eo-muted {
+    color: var(--text-secondary, #59636e);
+}
+
+.eo-card-title {
+    font-weight: 600;
+    margin: 0 0 6px;
+}
+
+.eo-apppw .eo-link-btn {
+    margin-top: 6px;
+}
+
+.eo-apppw p.eo-alt {
+    margin-top: 10px;
+}
+
+/* Password method on a Microsoft server */
+.eo-warn {
+    margin: 8px 0;
+    padding: 10px 12px;
+    border: 1px solid #d4a72c;
+    border-left: 3px solid #bf8700;
+    border-radius: 6px;
+    background: rgba(212, 167, 44, 0.12);
+    color: var(--text-primary, #1f2328);
+}
+
+.eo-warn p {
+    margin: 0 0 8px;
+}
+
+[data-theme='dark'] .eo-warn {
+    border-color: #9e6a03;
+    border-left-color: #d29922;
+    background: rgba(210, 153, 34, 0.15);
+}

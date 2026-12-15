@@ -159,6 +159,16 @@ DEFAULT_SETTINGS = {
     "smtp_from_email": "",
     "smtp_from_name": "",
     "smtp_use_tls": "true",
+    # how the SMTP sign-in is made: "password", "google" or "microsoft"
+    "email_auth": "password",
+    "email_oauth_client_id": "",
+    "email_oauth_tenant": "",
+    "email_oauth_client_secret": "",
+    "email_oauth_refresh_token": "",
+    "email_oauth_account": "",
+    "email_oauth_connected_at": "",
+    "email_oauth_refreshed_at": "",
+    "email_oauth_pending": "",
     # Copied on every email the program sends (#611): comma-separated
     # addresses; Cc shows to the recipient, Bcc does not.
     "smtp_always_cc": "",

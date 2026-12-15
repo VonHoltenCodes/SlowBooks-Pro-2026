@@ -337,6 +337,18 @@ sentence that says to revoke it and make a bookkeeper, accountant or
 read-only token for the program; Settings, API Tokens flags it in the list
 until it is revoked. No new administrator token can be made.
 
+## Email through Google or Microsoft
+
+Email sign-in with Google or Microsoft works the same on Server Edition as on
+the desktop: the wizard runs in any browser that reaches the server, because
+nothing has to listen on the server — Google's sign-in has you copy the
+address of a page that cannot be reached and paste it, and Microsoft's shows a
+code to enter at microsoft.com/devicelogin. Each company on the server has its
+own sign-in. The weekly refresh only touches companies already open; it never
+opens or unlocks a company file, and SLOWBOOKS_EMAIL_KEEPALIVE=0 turns it off.
+See [Sign in with Google](setup-email-google.md) and
+[Sign in with Microsoft](setup-email-microsoft.md).
+
 ## Backups
 
 **Settings → Backups → Backup / Restore → Create Backup** writes the open company's

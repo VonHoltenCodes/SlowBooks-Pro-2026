@@ -90,6 +90,8 @@ if os.environ.get("SLOWBOOKS_SQLITE_FSYNC") != "1":
 # would run against a lifespan test's single shared connection from its own
 # thread. Off for the suite; the tests of the task call it directly.
 os.environ["SLOWBOOKS_AUTO_ENTER"] = "0"
+# The weekly email sign-in keep-alive task is off for the suite; its tests call it directly.
+os.environ["SLOWBOOKS_EMAIL_KEEPALIVE"] = "0"
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
