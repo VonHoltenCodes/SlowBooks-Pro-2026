@@ -37,6 +37,16 @@ on what the software does, not on what sprint shipped what.
 
 **Mac app: Open lookup on a reseller permit opens the browser.** In the Mac app, a page of another site opened by a button, such as a state's reseller-permit lookup, did not open: the app's window handed only a clicked link to the browser. Such pages now open in the default browser on every desktop platform.
 
+**Bill payments: the check number or reference is changed in place (#1549).** A saved bill payment's view has a **Check no. / reference** box with Save. A payment that went out online can be marked EFT, or a mistyped check number corrected, without voiding the payment and posting it again: the number is not in the books, so nothing posted changes and a closed period does not refuse it. A number the paying account already has is asked about, as Pay Bills asks. `PUT /api/bill-payments/{id}/number`; a void payment is refused.
+
+**Attachments on payments received and bill payments (#1547).** A customer payment's view and a bill payment's view have an Attachments box, as a bill's has: the customer's check or remittance advice, or the vendor's statement, is kept on the payment itself. The payment's Activity says when a file was attached or removed. `/api/attachments` takes `payment` and `bill_payment`.
+
+**Settings: how big the logo prints (#1548).** Settings → Company Logo has **Logo size when printed**: Small (the size it has always printed, and the default), Medium (0.9 in tall), Large (1.25 in) and Extra large (1.6 in). Every printed form with the logo follows it; a wide logo stops at its width limit first. `invoice_logo_size` on `PUT /api/settings`.
+
+**Expenses: Duplicate (#1546).** The Expenses list has a **Duplicate** button beside Edit. It opens Enter Expense filled in with the same payee, paid-from account, lines, class, job and memo, dated today with the reference blank. Nothing is saved until Save and the original is untouched; a void expense can be copied too.
+
+**Receipt scan: a scan from a cancelled form no longer fills the next one (#1546).** A receipt still being read when its form was cancelled could fill in the next form opened a moment later. A scan whose form is gone is now dropped when it comes back, and its stored image deleted.
+
 **Report CSV import: sub-accounts in a one-column Transaction Detail export post to the right account (#1471).** QuickBooks Desktop can export Transaction Detail by Account with every account heading, sub-accounts included, in the one column before Type. The import read nesting from the column a heading sat in, so `Payroll Liabilities` > `FUTA Payable` came through as plain `FUTA Payable`: it posted to a top-level account of that name when the chart had one, and was refused as not in the chart when several parents shared the name. The import now nests those headings by their `Total` rows. A report cut short, or with nothing nested, is read as before.
 
 **IIF import: inactive accounts, customers, jobs, vendors and items come in inactive (#1478).** QuickBooks Desktop marks an inactive list entry `HIDDEN=Y`. Only classes honored it; everything else came in active. Now each comes in inactive, a hidden sub-account still nests under its hidden parent, an opening balance still posts to an inactive account, and an account the chart already had is left as it is.
