@@ -76,20 +76,6 @@
     accent-color: var(--qb-blue, #0969da);
 }
 
-.eo-suggest {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin: 8px 0;
-    padding: 8px 10px;
-    border: 1px solid var(--panel-border, #d0d7e2);
-    border-left: 3px solid var(--text-link, #0969da);
-    border-radius: 6px;
-    background: var(--content-bg, #f6f8fa);
-    font-size: 0.95em;
-}
-
 .eo-readonly {
     margin: 4px 0;
     color: var(--text-muted, #6e7781);
@@ -532,41 +518,6 @@
     cursor: pointer;
     font-weight: 600;
     font-size: 0.9em;
-}
-
-/* Email-first detection */
-.eo-detect {
-    margin: 0 0 12px;
-}
-
-.eo-detect > label {
-    display: block;
-    font-weight: 600;
-    margin-bottom: 4px;
-}
-
-.eo-detect-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
-}
-
-.eo-detect-row .eo-input {
-    flex: 1 1 240px;
-    max-width: 420px;
-}
-
-.eo-detect-result p {
-    margin: 6px 0 0;
-}
-
-.eo-detect-result .eo-btn + .eo-text-btn {
-    margin-left: 8px;
-}
-
-.eo-muted {
-    color: var(--text-secondary, #59636e);
 }
 
 .eo-card-title {

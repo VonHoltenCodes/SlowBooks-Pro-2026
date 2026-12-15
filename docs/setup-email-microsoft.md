@@ -14,15 +14,12 @@ Microsoft is turning SMTP basic authentication (a username and password) off by 
 
 ---
 
-## Step 1: Open the email settings and type your address
+## Step 1: Open the email settings and say who hosts your email
 
 1. Open **Settings → Email (SMTP)** — an administrator's setting; other roles see only which method is in use (**Password** is the default and is unchanged)
-2. The wizard first asks "What address do you send email from?" and suggests a method from the address's domain:
-   - `outlook.com`, `hotmail.com`, a listed `hotmail.` country domain such as `hotmail.co.uk`, `live.com` or `msn.com` is Microsoft — a personal account, tenant `consumers`
-   - any other domain: the server looks up the domain's MX records over DNS-over-HTTPS (Cloudflare's JSON API at <https://cloudflare-dns.com/dns-query>) with a 4-second timeout. An MX at `*.mail.protection.outlook.com` is Microsoft 365 and recommends **Sign in with Microsoft**; an MX at `google.com` or `googlemail.com` is Google Workspace and recommends **Sign in with Google**; anything else, or a failed lookup, recommends the password method, with Google and Microsoft still offered by hand
-3. Only the domain (the part after `@`) leaves your browser; the SlowBooks Pro server sends only that domain to Cloudflare. The browser splits the typed address and sends the domain alone to the administrator-only route `GET /api/settings/email-oauth/detect?domain=…`, never the full address; the lookup runs on the SlowBooks Pro server, limited to 30 lookups a minute and cached for an hour per domain
-4. The suggestion is always shown with a **Not right? Choose another** link, so you can pick the method yourself
-5. The steps are numbered and link to the exact page, and every value has a **Copy** button so you can paste it there
+2. The wizard asks "Who hosts your email?" with three choices: **Google (Gmail or Google Workspace)**, **Microsoft (Outlook.com or Microsoft 365)** and **Other**. Choose **Microsoft**. **Other** keeps the username-and-password setup; for Google see [setup-email-google.md](setup-email-google.md)
+3. Nothing is looked up to guess the answer: your address never leaves SlowBooks Pro to work out who hosts it
+4. The steps are numbered and link to the exact page, and every value has a **Copy** button so you can paste it there
 
 ## Step 2 (built-in app): Sign in with the code
 
@@ -32,7 +29,7 @@ When the release carries the project's built-in Microsoft app, setup is one step
 2. Enter the code at <https://microsoft.com/devicelogin> with the mailbox you send from; the page updates by itself
 3. The wizard finishes the sign-in and shows a **Connected** card with the account and **Disconnect**
 
-The built-in app's client ID lives in `app/services/email_oauth.py` (`BUILTIN_MS_CLIENT_ID`); it is empty until the maintainer registers the app (see [maintainer-microsoft-app.md](maintainer-microsoft-app.md)), and when no built-in ID is set, the steps below are the only path. Microsoft 365 mailboxes still need Authenticated SMTP on for the mailbox (Step 3). If the organization lets only administrators approve apps, the wizard says so: an administrator opens the Entra admin center, **Enterprise applications**, **SlowBooks Pro**, **Permissions**, **Grant admin consent**. **Use my own Entra app** always leads to the bring-your-own steps below.
+The built-in app's client ID lives in `app/services/email_oauth.py` (`BUILTIN_MS_CLIENT_ID`); it is empty until the maintainer registers the app (see [maintainer-microsoft-app.md](maintainer-microsoft-app.md)), and when no built-in ID is set, the steps below are the only path. The built-in app signs in through the `organizations` authority, which takes work or school accounts; an Outlook.com, Hotmail or Live address uses **Use my own Entra app** with the tenant `consumers`. Microsoft 365 mailboxes still need Authenticated SMTP on for the mailbox (Step 3). If the organization lets only administrators approve apps, the wizard says so: an administrator opens the Entra admin center, **Enterprise applications**, **SlowBooks Pro**, **Permissions**, **Grant admin consent**. **Use my own Entra app** always leads to the bring-your-own steps below.
 
 ## Step 2 (your own app): Register an app in Microsoft Entra
 
@@ -66,7 +63,7 @@ Press **Send test email** at the end of the wizard. It sends to the address you 
 
 ## Still on a password with Microsoft?
 
-When the sign-in method is **Password** and the mail server is `smtp.office365.com` or `smtp-mail.outlook.com` — or detection says Microsoft — Settings, Email shows: "Microsoft is turning off password sign-in for Office 365 mail. Switch to Sign in with Microsoft to keep email working." A **Switch** button opens the Microsoft wizard; **Dismiss** hides the warning until you reload the page. A send or test email that Microsoft refuses with a username/password error says the same thing in one sentence.
+When the sign-in method is **Password** and the mail server is `smtp.office365.com` or `smtp-mail.outlook.com` Settings, Email shows: "Microsoft is turning off password sign-in for Office 365 mail. Switch to Sign in with Microsoft to keep email working." A **Switch** button opens the Microsoft wizard; **Dismiss** hides the warning until you reload the page. A send or test email that Microsoft refuses with a username/password error says the same thing in one sentence.
 
 Existing password setups keep working unchanged: nothing is migrated, and Password stays the default. Nothing changes until you switch.
 
@@ -76,10 +73,10 @@ Once a day the server checks companies already open and refreshes a sign-in that
 
 ## The API
 
-The wizard uses eight administrator-only operations under
-`/api/settings/email-oauth/`: `GET …/status` and `GET …/detect`, and `POST`
-to `…/check`, `…/start`, `…/finish`, `…/poll`, `…/cancel` and `…/disconnect`
-(8 operations on 8 paths). There is no new unauthenticated route, and nothing
+The wizard uses seven administrator-only operations under
+`/api/settings/email-oauth/`: `GET …/status`, and `POST` to `…/check`,
+`…/start`, `…/finish`, `…/poll`, `…/cancel` and `…/disconnect` (7 operations
+on 7 paths). There is no new unauthenticated route, and nothing
 listens on a port.
 
 ## Troubleshooting

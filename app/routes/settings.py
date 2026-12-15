@@ -29,7 +29,6 @@ from app.services import email_oauth
 from app.services import features as _features
 from app.services import statements_pack as _statements_pack
 from app.services.nacha_export import validate_routing_number
-from app.services.rate_limit import limiter
 from app.services.state_tax.employer_share import (
     SETTING_KEYS as EMPLOYER_SHARE_KEYS,
     SHARE_VALUES,
@@ -1105,17 +1104,6 @@ def email_oauth_status(db: Session = Depends(get_db)):
     """Where the outgoing-email sign-in stands for Settings → Email. A safe
     summary: no token, code, verifier, state or secret is ever in it."""
     return email_oauth.status(db)
-
-
-@router.get("/email-oauth/detect", dependencies=[Depends(require_admin)])
-@limiter.limit("30/minute")
-def email_oauth_detect(request: Request, domain: str = ""):
-    """Which sign-in the wizard offers for the From address's domain. The
-    browser splits the typed address and sends only the domain (the part
-    after the last '@'), never the full address (SR6-2); only that domain
-    is looked up (DNS-over-HTTPS MX), and answers are cached for an hour;
-    a failed lookup offers the password method."""
-    return email_oauth.detect(domain[:254])
 
 
 @router.post("/email-oauth/check", dependencies=[Depends(require_admin)])
