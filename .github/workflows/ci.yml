@@ -745,7 +745,11 @@ jobs:
           # 509 with budgets by fiscal period (#1504): its migration test has a PostgreSQL
           # run, tests/test_budgets_by_period_1504.py::test_the_migration_on_postgresql,
           # which skips where no PostgreSQL server is set up, as this image has none.
-          MAX_SKIPS: "509"
+          # 512 with a bill payment number edited in place, attachments on payments and
+          # Duplicate on an expense (#1546 #1547 #1549): test_browser_bill_payment_number.py,
+          # test_browser_payment_attachments.py and test_browser_expense_duplicate.py are
+          # browser test files, each skipping as one module where Playwright is not installed.
+          MAX_SKIPS: "512"
         run: |
           total=0
           for f in shards/*/skips.txt; do
