@@ -108,6 +108,7 @@ ENUM_SETTINGS = {
     "closing_date_no_password": frozenset({"warn", "refuse"}),
     "invoice_show_logo": frozenset({"true", "false"}),
     "invoice_logo_only": frozenset({"true", "false"}),
+    "invoice_logo_size": frozenset({"small", "medium", "large", "xlarge"}),
     # the Amount Due box beside Bill To (#680): shown unless turned off
     "invoice_show_amount_due": frozenset({"true", "false"}),
     "company_logo_in_app": frozenset({"true", "false"}),
