@@ -1200,8 +1200,7 @@ def email_oauth_poll(db: Session = Depends(get_db)):
 @router.post("/email-oauth/cancel", dependencies=[Depends(require_admin)])
 def email_oauth_cancel(db: Session = Depends(get_db)):
     """Drop a sign-in that was started and not finished."""
-    set_setting(db, email_oauth.K_PENDING, "")
-    db.commit()
+    email_oauth.cancel(db, _oauth_company_key())
     return {"ok": True}
 
 

@@ -173,9 +173,9 @@ class OAuthError(Exception):
             )
         if kind == "client":
             return (
-                f"{p} did not accept the client ID or secret saved under "
-                "Settings, Email. Check them against the setup steps, then sign "
-                "in again."
+                f"{p} did not accept the client ID or secret. Check them "
+                "against the setup steps under Settings, Email, then sign in "
+                "again."
             )
         if kind == "network":
             return (
@@ -765,8 +765,6 @@ def finish_google(
 
 def poll_microsoft(db, company_key: str = "", client=None, now=time.time) -> dict:
     """Poll Microsoft for a device-code sign-in; wait between polls."""
-    from app.services.settings_service import set_setting
-
     pending = _pending(db, MICROSOFT, now)
     if now() < float(pending.get("next_poll", 0)):
         return {"status": "waiting"}
@@ -777,6 +775,27 @@ def poll_microsoft(db, company_key: str = "", client=None, now=time.time) -> dic
         build_ms_device_poll(tenant, client_id, pending["device_code"]),
         MICROSOFT,
     )
+    # Microsoft's answer took a moment, and a Cancel (or a new start) may
+    # have landed in it: the sign-in read above is the one to act on only
+    # if it is still the one saved (2.33.0 gate NEW-297, a cancelled
+    # sign-in written back by the check-in that was in flight).
+    with _lock_for(company_key):
+        _still_pending(db, pending, now)
+        return _poll_answer(db, body, pending, now, company_key)
+
+
+def _still_pending(db, pending: dict, now) -> None:
+    """Raise unless the saved pending sign-in is still this one."""
+    db.commit()  # nothing is unsaved here; this ends the stale read
+    db.expire_all()
+    saved = _pending(db, MICROSOFT, now)
+    if saved.get("device_code") != pending.get("device_code"):
+        raise OAuthError("no_pending", MICROSOFT)
+
+
+def _poll_answer(db, body: dict, pending: dict, now, company_key: str) -> dict:
+    from app.services.settings_service import set_setting
+
     error = body.get("error", "")
     if error == "authorization_pending":
         pending["next_poll"] = now() + _int(pending.get("interval"), 5)
@@ -801,6 +820,16 @@ def poll_microsoft(db, company_key: str = "", client=None, now=time.time) -> dic
         "status": "connected",
         **_connected(db, MICROSOFT, body, now, company_key, pending),
     }
+
+
+def cancel(db, company_key: str = "") -> None:
+    """Drop a sign-in that was started and not finished. Under the
+    company's lock, so a check-in in flight cannot write it back."""
+    from app.services.settings_service import set_setting
+
+    with _lock_for(company_key):
+        set_setting(db, K_PENDING, "")
+        db.commit()
 
 
 def _refresh_exchange(db, client, method, client_id, secret, tenant, refresh):
