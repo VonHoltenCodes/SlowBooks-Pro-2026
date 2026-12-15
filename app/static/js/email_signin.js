@@ -54,11 +54,7 @@
         methodTouched: false,
         forcedWizard: '',
         alert: null,
-        suggestedProvider: '',
-        suggestedTenant: '',
-        detect: null,
         gmailApp: false,
-        showMethods: true,
         wizard: {
             google: {
                 step: 1,
@@ -76,6 +72,7 @@
                 step: 1,
                 clientId: '',
                 tenant: '',
+                personal: false,
                 ownApp: false,
                 clientIdOk: false,
                 tenantOk: false,
@@ -94,7 +91,6 @@
 
     var checkTimer = null;
     var msWarnDismissed = false; // until the page is reloaded
-    var detectSeq = 0;
 
     function esc(value) {
         return escapeHtml(String(value == null ? '' : value));
@@ -170,12 +166,6 @@
         return (value || '').trim();
     }
 
-    function isFresh() {
-        var s = state.settings || {};
-        var m = s.email_auth || 'password';
-        return m === 'password' && !String(s.smtp_host || '').trim() && !s.email_oauth_account;
-    }
-
     function setField(name, value) {
         var input = document.querySelector('[name="' + name + '"]');
         if (!input || input.value === value) return;
@@ -201,132 +191,20 @@
     function msPasswordWarn() {
         if (state.method !== 'password' || msWarnDismissed) return false;
         var host = smtpHostValue();
-        if (host === 'smtp.office365.com' || host === 'smtp-mail.outlook.com') return true;
-        var d = state.detect;
-        return !!(d && (d.kind === 'm365' || d.kind === 'outlook'));
+        return host === 'smtp.office365.com' || host === 'smtp-mail.outlook.com';
     }
 
-    // The part after the last '@', trimmed and lower-cased, or '' when the
-    // typed address holds no usable domain. Only this domain ever leaves the
-    // browser (SR6-2): the full address stays here and in the form fields.
-    function domainOfAddress(addr) {
-        var text = String(addr || '').trim();
-        var at = text.lastIndexOf('@');
-        if (at < 0) return '';
-        var domain = text.slice(at + 1).trim().toLowerCase().replace(/\.$/, '');
-        if (!domain || domain.indexOf('.') < 0 || /\s/.test(domain)) return '';
-        return domain;
-    }
-
-    function runDetect(addr, apply) {
-        var text = String(addr || '').trim();
-        var box = el('eo-detect-result');
-        if (!box) return;
-        var domain = domainOfAddress(text);
-        if (!domain) {
-            box.innerHTML = '';
-            if (text) {
-                state.showMethods = true;
-                showMethods();
-            }
-            return;
-        }
-        var seq = ++detectSeq;
-        box.innerHTML =
-            '<p class="eo-muted">' + esc('Checking ' + domain + '\u2026') + '</p>';
-        API.get('/settings/email-oauth/detect?domain=' + encodeURIComponent(domain))
-            .then(function (res) {
-                if (seq !== detectSeq) return;
-                state.detect = res || null;
-                state.suggestedProvider = (res && res.provider) || '';
-                state.suggestedTenant = (res && res.tenant) || '';
-                var m = state.wizard.microsoft;
-                if (state.suggestedTenant && !m.tenant) m.tenant = state.suggestedTenant;
-                if (apply) applyDetect(text);
-                renderDetect();
-                renderBody();
-            })
-            .catch(function () {
-                if (seq !== detectSeq) return;
-                state.detect = {
-                    domain: domain,
-                    kind: 'unknown',
-                    provider: '',
-                    recommend: 'password',
-                    tenant: '',
-                    looked_up: false
-                };
-                if (apply) applyDetect(text);
-                renderDetect();
-                renderBody();
-            });
-    }
-
-    function applyDetect(addr) {
-        var d = state.detect;
-        if (!d) return;
-        if (d.recommend === 'password') {
-            state.gmailApp = d.kind === 'gmail';
-            if (state.gmailApp) {
-                setField('smtp_host', 'smtp.gmail.com');
-                setField('smtp_port', '587');
-                setField('smtp_use_tls', 'true');
-                setField('smtp_user', addr);
-            } else {
-                state.showMethods = true;
-            }
-            selectMethod('password');
-        } else {
-            state.gmailApp = false;
-            selectMethod(d.recommend);
-        }
-        showMethods();
-    }
-
-    function showMethods() {
-        var fs = el('eo-methods');
-        if (fs) fs.hidden = !state.showMethods;
-    }
-
-    function detectLine(d) {
-        var dom = d.domain || '';
-        if (d.kind === 'gmail') {
-            return [dom, ' is a personal Gmail address. The quickest way is an app password.'];
-        }
-        if (d.kind === 'outlook') {
-            return [dom, ' is a personal Microsoft account: Sign in with Microsoft.'];
-        }
-        if (d.kind === 'workspace') {
-            return [dom, ' gets its mail through Google Workspace: Sign in with Google.'];
-        }
-        if (d.kind === 'm365') {
-            return [dom, ' gets its mail through Microsoft 365: Sign in with Microsoft.'];
-        }
-        if (d.kind === 'other') {
-            return [dom, ' uses another mail provider: use the username and password it gives you.'];
-        }
-        return [
-            dom,
-            ' could not be checked just now. Use the password your mail provider gives you, or choose Google or Microsoft.'
-        ];
-    }
-
-    function renderDetect() {
-        var box = el('eo-detect-result');
-        var d = state.detect;
-        if (!box || !d) return;
-        var line = detectLine(d);
-        var html =
-            '<p class="eo-detected"><strong>' + esc(line[0]) + '</strong>' + esc(line[1]) + '</p>';
-        html += '<p class="eo-alt">';
-        if (d.recommend && d.recommend !== state.method) {
-            html +=
-                '<button type="button" class="btn btn-sm btn-secondary eo-btn" data-admin data-write data-eo-action="detect-use">Use this</button> ';
-        }
-        html +=
-            '<button type="button" class="eo-text-btn" data-admin data-write data-eo-action="choose-another">Not right? Choose another</button></p>';
-        box.innerHTML = html;
-        attachActions(box);
+    // A personal Gmail address can send with an app password instead of
+    // the Google Cloud steps: the Password method with Gmail's server,
+    // port, TLS and the From address as the username filled in.
+    function useGmailAppPassword() {
+        state.gmailApp = true;
+        setField('smtp_host', 'smtp.gmail.com');
+        setField('smtp_port', '587');
+        setField('smtp_use_tls', 'true');
+        var from = currentFromAddress();
+        if (from) setField('smtp_user', from);
+        selectMethod('password');
     }
 
     function detailKind(err) {
@@ -441,40 +319,38 @@
             }
             return '<p class="eo-readonly">' + esc(line) + '</p>';
         }
+        // A new install has answered nothing yet: no choice is ticked, and
+        // the Password fields stay as they always were until one is.
         var fresh =
             method === 'password' &&
             !String(s.smtp_host || '').trim() &&
             !s.email_oauth_account;
         function checked(value) {
-            return value === method ? ' checked' : '';
+            return !fresh && value === method ? ' checked' : '';
+        }
+        function choice(value, text) {
+            var on = !fresh && value === method;
+            return (
+                '<label class="eo-radio' +
+                (on ? ' is-checked' : '') +
+                '"><input type="radio" data-admin data-write name="eo_method" value="' +
+                value +
+                '"' +
+                " form='eo-detached'" +
+                checked(value) +
+                '> ' +
+                esc(text) +
+                '</label>'
+            );
         }
         return (
             '<div class="eo" id="eo-root" data-method="' +
             esc(method) +
             '">' +
-            '<div class="eo-detect" id="eo-detect">' +
-            '<label for="eo-from">What address do you send email from?</label>' +
-            '<div class="eo-detect-row">' +
-            '<input type="email" class="eo-input" data-admin data-write id="eo-from" form="eo-detached" autocomplete="email" placeholder="you@yourcompany.com" value="' +
-            esc(s.smtp_from_email || s.smtp_user || '') +
-            '">' +
-            '<button type="button" class="btn btn-sm btn-primary eo-btn" data-admin data-write id="eo-detect-btn">Continue</button>' +
-            '</div>' +
-            '<div class="eo-detect-result" id="eo-detect-result" aria-live="polite"></div>' +
-            '</div>' +
-            '<fieldset class="eo-methods" id="eo-methods"' + (fresh ? ' hidden' : '') + '><legend>Sign-in method</legend>' +
-            '<label class="eo-radio' + (method === 'password' ? ' is-checked' : '') + '"><input type="radio" data-admin data-write name="eo_method" value="password"' +
-            " form='eo-detached'" +
-            checked('password') +
-            '> Password (most mail providers)</label>' +
-            '<label class="eo-radio' + (method === 'google' ? ' is-checked' : '') + '"><input type="radio" data-admin data-write name="eo_method" value="google"' +
-            " form='eo-detached'" +
-            checked('google') +
-            '> Sign in with Google</label>' +
-            '<label class="eo-radio' + (method === 'microsoft' ? ' is-checked' : '') + '"><input type="radio" data-admin data-write name="eo_method" value="microsoft"' +
-            " form='eo-detached'" +
-            checked('microsoft') +
-            '> Sign in with Microsoft</label>' +
+            '<fieldset class="eo-methods" id="eo-methods"><legend>Who hosts your email?</legend>' +
+            choice('google', 'Google (Gmail or Google Workspace)') +
+            choice('microsoft', 'Microsoft (Outlook.com or Microsoft 365)') +
+            choice('password', 'Other') +
             '</fieldset>' +
             '<input type="hidden" name="email_auth" id="eo-email-auth" value="' +
             esc(method) +
@@ -492,11 +368,8 @@
         state.status = null;
         state.alert = null;
         state.forcedWizard = '';
-        state.suggestedProvider = '';
         state.methodTouched = false;
-        state.detect = null;
         state.gmailApp = false;
-        state.showMethods = !isFresh();
         var g = state.wizard.google;
         g.step = 1;
         g.clientId = state.settings.email_oauth_client_id || '';
@@ -512,6 +385,7 @@
         m.step = 1;
         m.clientId = state.settings.email_oauth_client_id || '';
         m.tenant = state.settings.email_oauth_tenant || '';
+        m.personal = String(m.tenant).toLowerCase() === 'consumers';
         m.ownApp = state.settings.email_auth === 'microsoft' && !!state.settings.email_oauth_client_id;
         m.clientIdOk = false;
         m.tenantOk = false;
@@ -540,22 +414,6 @@
             var radios = root.querySelectorAll('input[name="eo_method"]');
             for (var i = 0; i < radios.length; i++) {
                 radios[i].addEventListener('change', onRadioChange);
-            }
-            var from = el('eo-from');
-            var go = el('eo-detect-btn');
-            var runFromInput = function () {
-                var v = from ? from.value.trim() : '';
-                if (v) setField('smtp_from_email', v);
-                runDetect(v, true);
-            };
-            if (go) go.addEventListener('click', runFromInput);
-            if (from) {
-                from.addEventListener('keydown', function (ev) {
-                    if (ev.key === 'Enter') {
-                        ev.preventDefault();
-                        runFromInput();
-                    }
-                });
             }
             var hostInput = document.querySelector('[name="smtp_host"]');
             if (hostInput && hostInput.getAttribute('data-eo-host') !== '1') {
@@ -596,7 +454,6 @@
                     state.status = null;
                     renderBody();
                 });
-            runDetect(currentFromAddress(), isFresh());
         }
     }
 
@@ -699,18 +556,21 @@
                 '</div>' +
                 '</div>';
         }
-        if (st && st.connected) {
+        if (st && (st.connected || st.signed_in)) {
             var name = providerName(st.provider || '');
             var account = st.account ? ' as ' + st.account : '';
+            var line = st.connected
+                ? "You're still connected to " +
+                  name +
+                  account +
+                  '. Save Settings to send with the password instead; the sign-in stays saved until you press Disconnect.'
+                : 'A sign-in' +
+                  (st.account ? ' for ' + st.account : '') +
+                  ' is still saved, but email goes out with the password. Press Disconnect to remove it.';
             html +=
                 '<div class="eo-card">' +
                 '<p>' +
-                esc(
-                    "You're still connected to " +
-                        name +
-                        account +
-                        '. Save Settings to send with the password instead; the sign-in stays saved until you press Disconnect.'
-                ) +
+                esc(line) +
                 '</p>' +
                 '<button type="button" class="btn btn-sm btn-secondary eo-btn" data-admin data-write data-eo-action="disconnect">Disconnect</button>' +
                 '</div>';
@@ -827,6 +687,10 @@
                     'For Audience: if your email is on Google Workspace (your own domain), pick Internal. For a personal @gmail.com, pick External, then on the Audience page press Publish app. Google will show an \u2018unverified app\u2019 notice when you sign in; that is your own app, so choose Advanced, then Continue.'
                 ) +
                 '</p>';
+            html +=
+                '<p class="eo-alt"><button type="button" class="eo-text-btn" data-admin data-write data-eo-action="gmail-app-password">' +
+                esc('Personal Gmail address? An app password is quicker') +
+                '</button></p>';
         } else if (n === 2) {
             html +=
                 '<p>' +
@@ -897,7 +761,7 @@
                 html +=
                     '<pre class="eo-example-url">' +
                     esc(
-                        'http://127.0.0.1:53682/?state=Xy12\u2026&code=4/0AeanS0Z\u2026&scope=https://mail.google.com/'
+                        'http://127.0.0.1:53682/?state=Xy12\u2026&code=\u2026&scope=https://mail.google.com/'
                     ) +
                     '</pre>';
                 html += '</div>';
@@ -913,6 +777,34 @@
         return html;
     }
 
+    // The built-in app serves both kinds of Microsoft account, and each kind
+    // signs in and sends through its own Microsoft servers, so the wizard
+    // asks which one this mailbox is.
+    function msAccountKindHtml(w) {
+        function kind(value, on, text) {
+            return (
+                '<label class="eo-radio' +
+                (on ? ' is-checked' : '') +
+                '"><input type="radio" data-admin data-write name="eo_ms_kind" value="' +
+                value +
+                '"' +
+                " form='eo-detached'" +
+                (on ? ' checked' : '') +
+                '> ' +
+                esc(text) +
+                '</label>'
+            );
+        }
+        return (
+            '<fieldset class="eo-kind"><legend>' +
+            esc('What kind of Microsoft account is it?') +
+            '</legend>' +
+            kind('work', !w.personal, 'Work or school (Microsoft 365)') +
+            kind('personal', !!w.personal, 'Personal (Outlook.com, Hotmail or Live)') +
+            '</fieldset>'
+        );
+    }
+
     function msSignInHtml(builtin) {
         var w = state.wizard.microsoft;
         var html = '';
@@ -924,6 +816,7 @@
                         'Press the button, then sign in with the mailbox you send from. No app to register.'
                     ) +
                     '</p>';
+                html += msAccountKindHtml(w);
             } else {
                 html +=
                     '<p>' +
@@ -1087,6 +980,15 @@
         }
     }
 
+    function onMsKindChange(ev) {
+        state.wizard.microsoft.personal = ev.target.value === 'personal';
+        var kinds = document.querySelectorAll('#eo-body input[name="eo_ms_kind"]');
+        for (var i = 0; i < kinds.length; i++) {
+            var label = kinds[i].closest ? kinds[i].closest('.eo-radio') : null;
+            if (label) label.classList.toggle('is-checked', !!kinds[i].checked);
+        }
+    }
+
     function wireBody() {
         var body = el('eo-body');
         if (!body) return;
@@ -1097,6 +999,10 @@
             nodes[i].addEventListener('click', onCopyBtn);
         }
         attachActions(body);
+        var kinds = body.querySelectorAll('input[name="eo_ms_kind"]');
+        for (i = 0; i < kinds.length; i++) {
+            kinds[i].addEventListener('change', onMsKindChange);
+        }
         var navBack = body.querySelector('[data-eo-nav="back"]');
         if (navBack) {
             navBack.addEventListener('click', function () {
@@ -1158,30 +1064,17 @@
             renderBody();
             return;
         }
-        if (action === 'detect-use') {
-            var input0 = el('eo-from');
-            applyDetect(input0 ? input0.value.trim() : currentFromAddress());
-            renderDetect();
-            return;
-        }
-        if (action === 'choose-another') {
-            state.showMethods = true;
-            showMethods();
-            var first =
-                document.querySelector('#eo-root input[name="eo_method"]:checked') ||
-                document.querySelector('#eo-root input[name="eo_method"]');
-            if (first) first.focus();
+        if (action === 'gmail-app-password') {
+            useGmailAppPassword();
             return;
         }
         if (action === 'use-google') {
             state.gmailApp = false;
             selectMethod('google');
-            renderDetect();
             return;
         }
         if (action === 'use-microsoft') {
             selectMethod('microsoft');
-            renderDetect();
             return;
         }
         if (action === 'dismiss-ms-warn') {
@@ -1258,14 +1151,14 @@
 
     function doDisconnect(btn) {
         var st = state.status || {};
-        var name = providerName(st.provider || state.method);
-        if (
-            !window.confirm(
-                'Disconnect ' +
-                    name +
-                    '? SlowBooks Pro will stop sending email until you sign in again or switch back to a password.'
-            )
-        ) {
+        var key = PROVIDERS[st.provider] ? st.provider : state.method;
+        var name = PROVIDERS[key] ? providerName(key) : 'the saved sign-in';
+        var question = st.connected
+            ? 'Disconnect ' +
+              name +
+              '? SlowBooks Pro will stop sending email until you sign in again or switch back to a password.'
+            : 'Remove the saved sign-in? Email keeps going out with the password.';
+        if (!window.confirm(question)) {
             return;
         }
         btn.disabled = true;
@@ -1275,7 +1168,10 @@
                 state.forcedWizard = '';
                 state.alert = null;
                 stopPolling();
-                toast('Disconnected from ' + name + '.', 'success');
+                toast(
+                    st.connected ? 'Disconnected from ' + name + '.' : 'The saved sign-in was removed.',
+                    'success'
+                );
                 setSavedMethod('password');
                 renderBody();
             })
@@ -1364,7 +1260,7 @@
         API.post('/settings/email-oauth/start', {
             provider: 'microsoft',
             client_id: msBuiltin() ? '' : (w.clientId || '').trim(),
-            tenant: msBuiltin() ? (state.suggestedTenant || '') : (w.tenant || '').trim(),
+            tenant: msBuiltin() ? (w.personal ? 'consumers' : '') : (w.tenant || '').trim(),
             login_hint: currentFromAddress()
         })
             .then(function (res) {
@@ -1718,7 +1614,6 @@
     window.EmailSignIn = {
         sectionHtml: sectionHtml,
         mount: mount,
-        parseClientFile: parseClientFile,
-        domainOfAddress: domainOfAddress
+        parseClientFile: parseClientFile
     };
 })();

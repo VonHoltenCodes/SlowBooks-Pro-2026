@@ -13,26 +13,23 @@ Microsoft is turning SMTP basic authentication (a username and password) off by 
 
 ---
 
-## Step 1: Open the email settings and type your address
+## Step 1: Open the email settings and say who hosts your email
 
 1. Open **Settings → Email (SMTP)** — an administrator's setting; other roles see only which method is in use (**Password** is the default and is unchanged)
-2. The wizard first asks "What address do you send email from?" and suggests a method from the address's domain:
-   - `gmail.com` or `googlemail.com` is a personal Gmail: it recommends the password method with an app password (the next section)
-   - `outlook.com`, `hotmail.com`, a listed `hotmail.` country domain such as `hotmail.co.uk`, `live.com` or `msn.com` is Microsoft: it points you at [setup-email-microsoft.md](setup-email-microsoft.md)
-   - any other domain: the server looks up the domain's MX records over DNS-over-HTTPS (Cloudflare's JSON API at <https://cloudflare-dns.com/dns-query>) with a 4-second timeout. An MX at `google.com` or `googlemail.com` is Google Workspace and recommends **Sign in with Google**; an MX at `*.mail.protection.outlook.com` is Microsoft 365 and recommends **Sign in with Microsoft**; anything else, or a failed lookup, recommends the password method, with Google and Microsoft still offered by hand
-3. Only the domain (the part after `@`) leaves your browser; the SlowBooks Pro server sends only that domain to Cloudflare. The browser splits the typed address and sends the domain alone to the administrator-only route `GET /api/settings/email-oauth/detect?domain=…`, never the full address; the lookup runs on the SlowBooks Pro server, limited to 30 lookups a minute and cached for an hour per domain
-4. The suggestion is always shown with a **Not right? Choose another** link, so you can pick the method yourself
+2. The wizard asks "Who hosts your email?" with three choices: **Google (Gmail or Google Workspace)**, **Microsoft (Outlook.com or Microsoft 365)** and **Other**. Choose **Google**. **Other** keeps the username-and-password setup; for Microsoft see [setup-email-microsoft.md](setup-email-microsoft.md)
+3. Nothing is looked up to guess the answer: your address never leaves SlowBooks Pro to work out who hosts it
+4. A personal Gmail address can use an app password instead of the Google Cloud steps: press **Personal Gmail address? An app password is quicker** in the first step (the next section)
 5. The steps are numbered and link to the exact Google Cloud page, and every value has a **Copy** button so you can paste it there
 
 ## Personal Gmail: use an app password
 
-If your address is a personal Gmail, the wizard recommends the password method with an app password:
+For a personal Gmail address, **Personal Gmail address? An app password is quicker** switches to the password method with an app password:
 
 1. The wizard fills in `smtp.gmail.com`, port 587, **Use TLS** Yes (STARTTLS) and the username
 2. Turn on 2-Step Verification for the Google account, then create an app password at <https://myaccount.google.com/apppasswords> (the wizard has a button for it)
 3. Paste the app password into **Password** and press **Save Settings**
 
-"Sign in with Google instead" is offered as a link if you would rather not use a password. Google Workspace domains still default to **Sign in with Google**.
+"Sign in with Google instead" is offered as a link if you would rather not use a password.
 
 ## Step 2: Create the project and its sign-in screen
 
@@ -65,10 +62,10 @@ Once a day the server checks companies already open and refreshes a sign-in that
 
 ## The API
 
-The wizard uses eight administrator-only operations under
-`/api/settings/email-oauth/`: `GET …/status` and `GET …/detect`, and `POST`
-to `…/check`, `…/start`, `…/finish`, `…/poll`, `…/cancel` and `…/disconnect`
-(8 operations on 8 paths). There is no new unauthenticated route, and nothing
+The wizard uses seven administrator-only operations under
+`/api/settings/email-oauth/`: `GET …/status`, and `POST` to `…/check`,
+`…/start`, `…/finish`, `…/poll`, `…/cancel` and `…/disconnect` (7 operations
+on 7 paths). There is no new unauthenticated route, and nothing
 listens on a port.
 
 ## Troubleshooting
@@ -79,7 +76,7 @@ provider's raw reply.
 - "The sign-in with Google has expired or was withdrawn, so nothing was sent. An administrator opens Settings, Email and presses Sign in again." — the sign-in ended: you changed your Google password, 6 months passed without use, or a personal app left in Testing ends after 7 days. Press **Sign in again**.
 - "Google did not accept the client ID or secret saved under Settings, Email. Check them against the setup steps, then sign in again." — re-copy the client ID and secret from the Google Cloud client's page; the live checks say which value does not fit.
 - "SlowBooks Pro could not reach Google's sign-in server. Check this computer's internet connection and try again; nothing was sent." — a network problem between this computer and Google; check the connection and try again.
-- "The sign-in was cancelled at Google, so nothing changed. Start again when you are ready." — the sign-in was cancelled; nothing changed, so start again when you are ready.
+- "The sign-in was canceled at Google, so nothing changed. Start again when you are ready." — the sign-in was canceled; nothing changed, so start again when you are ready.
 - "That is not the address Google showed. After you press Continue at Google, copy the whole address from the browser's address bar (it starts with http://127.0.0.1) and paste it here." — paste the whole address from the address bar, not part of it.
 - "That address is from an earlier sign-in. Press Start again and paste the new address." — the address is from a sign-in you did not finish; press **Start** again and paste the new address.
 - Google shows an "unverified app" notice at sign-in — it is your own app: choose **Advanced**, then **Continue**.

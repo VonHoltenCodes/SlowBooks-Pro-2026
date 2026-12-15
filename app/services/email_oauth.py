@@ -14,7 +14,9 @@
 #
 # Storage: only the refresh token and the Google client secret are stored,
 # Fernet-encrypted through settings_service (ENCRYPTED_SETTINGS_KEYS). Access
-# tokens live in memory only and are refreshed from the refresh token.
+# tokens live in memory only and are refreshed from the refresh token. A
+# sign-in in progress keeps its client ID, tenant and secret in the encrypted
+# pending record; they replace the saved ones only when it succeeds.
 #
 # Provider quirks (Microsoft's consumers authority, device-code polling
 # answers, refresh-token rotation) checked against simonrob/email-oauth2-proxy
@@ -61,36 +63,6 @@ HTTP_TIMEOUT = 20
 BUILTIN_MS_CLIENT_ID = ""
 # ---------------------------------------------------------------------------
 
-DNS_URL = "https://cloudflare-dns.com/dns-query"
-DNS_TIMEOUT = 4
-DETECT_CACHE_SECONDS = 3600
-GMAIL_DOMAINS = frozenset({"gmail.com", "googlemail.com"})
-# The Microsoft personal domains, exactly: matching is equality on the
-# normalised domain, never a prefix, so outlook.com.evil.example and
-# myhotmail.com are not Microsoft personal accounts (SR6-3).
-MS_CONSUMER_DOMAINS = frozenset(
-    {
-        "outlook.com",
-        "hotmail.com",
-        "hotmail.co.uk",
-        "hotmail.fr",
-        "hotmail.de",
-        "hotmail.it",
-        "hotmail.es",
-        "hotmail.ca",
-        "hotmail.com.au",
-        "hotmail.com.br",
-        "hotmail.co.jp",
-        "hotmail.nl",
-        "hotmail.be",
-        "hotmail.se",
-        "live.com",
-        "msn.com",
-    }
-)
-_DOMAIN_RE = re.compile(
-    r"^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
-)
 _CONSENT_CODES = frozenset(
     {"AADSTS65001", "AADSTS90094", "AADSTS900941", "AADSTS90099"}
 )
@@ -151,7 +123,7 @@ def ms_base(tenant: str) -> str:
 
 
 def smtp_host_for(provider: str, tenant: str = "") -> str:
-    """SMTP host matching the provider (and the Microsoft tenant flavour)."""
+    """SMTP host matching the provider (and the Microsoft tenant flavor)."""
     if provider == GOOGLE:
         return "smtp.gmail.com"
     if (tenant or "").lower() == "consumers":
@@ -159,16 +131,21 @@ def smtp_host_for(provider: str, tenant: str = "") -> str:
     return "smtp.office365.com"
 
 
-# The only servers an access token is ever sent to. A mail server changed
-# through the generic settings Save cannot receive the token.
-ALLOWED_SMTP_HOSTS = frozenset(
-    {"smtp.gmail.com", "smtp.office365.com", "smtp-mail.outlook.com"}
-)
+# The only servers an access token is ever sent to, per provider: a Google
+# token goes only to Google's server and a Microsoft token only to
+# Microsoft's. A mail server changed through the generic settings Save
+# cannot receive the token.
+ALLOWED_SMTP_HOSTS = {
+    GOOGLE: frozenset({"smtp.gmail.com"}),
+    MICROSOFT: frozenset({"smtp.office365.com", "smtp-mail.outlook.com"}),
+}
 
 
-def host_allowed(host: str) -> bool:
-    """Whether an access token may be sent to this SMTP host."""
-    return (host or "").strip().lower().rstrip(".") in ALLOWED_SMTP_HOSTS
+def host_allowed(host: str, method: str) -> bool:
+    """Whether an access token from this sign-in method may be sent to this
+    SMTP host."""
+    allowed = ALLOWED_SMTP_HOSTS.get(method) or frozenset()
+    return (host or "").strip().lower().rstrip(".") in allowed
 
 
 class OAuthError(Exception):
@@ -205,7 +182,7 @@ class OAuthError(Exception):
             )
         if kind == "denied":
             return (
-                f"The sign-in was cancelled at {p}, so nothing changed. Start "
+                f"The sign-in was canceled at {p}, so nothing changed. Start "
                 "again when you are ready."
             )
         if kind == "paste":
@@ -583,14 +560,19 @@ def start(
             if problem:
                 raise ValueError(problem)
         saved_secret = get_setting_raw(db, K_SECRET) or ""
-        if not client_secret and not saved_secret:
+        carried = "" if client_secret else _carried_secret(db, client_id)
+        if not client_secret and not carried and not saved_secret:
             raise ValueError(check_client_secret(""))
 
-    set_setting(db, K_CLIENT_ID, "" if use_builtin else client_id)
+    # The new client ID, tenant and secret travel in the encrypted pending
+    # record and reach the settings only when the sign-in succeeds
+    # (_connected), so starting and then abandoning a sign-in never touches
+    # a connection that is working.
+    details = {"client_id": "" if use_builtin else client_id}
     if provider == MICROSOFT:
-        set_setting(db, K_TENANT, tenant)
-    elif client_secret:
-        set_setting(db, K_SECRET, client_secret)
+        details["tenant"] = tenant
+    else:
+        details["secret"] = client_secret or carried
 
     if provider == MICROSOFT:
         body = _post(client, build_ms_device_start(tenant, client_id), MICROSOFT)
@@ -602,6 +584,7 @@ def start(
             "interval": max(5, min(60, _int(body.get("interval"), 5))),
             "expires_at": now() + _int(body.get("expires_in"), 900),
             "next_poll": now(),
+            **details,
         }
         set_setting(db, K_PENDING, json.dumps(pending))
         db.commit()
@@ -620,6 +603,7 @@ def start(
         "state": state,
         "verifier": verifier,
         "expires_at": now() + PENDING_SECONDS,
+        **details,
     }
     set_setting(db, K_PENDING, json.dumps(pending))
     db.commit()
@@ -629,6 +613,58 @@ def start(
         "redirect": GOOGLE_REDIRECT,
         "expires_in": PENDING_SECONDS,
     }
+
+
+def _carried_secret(db, client_id: str) -> str:
+    """The secret typed for an earlier, unfinished Google sign-in with the
+    same client ID, so pressing Start again needs no retyping; else ''."""
+    from app.services.settings_service import get_setting_raw
+
+    try:
+        raw = get_setting_raw(db, K_PENDING)
+        old = json.loads(raw) if raw else None
+    except Exception:
+        return ""
+    if (
+        isinstance(old, dict)
+        and old.get("provider") == GOOGLE
+        and old.get("client_id") == client_id
+        and isinstance(old.get("secret"), str)
+    ):
+        return old["secret"]
+    return ""
+
+
+def _pending_client_id(db, provider: str, pending: dict) -> str:
+    """The client ID a pending sign-in was started with ('' for the built-in
+    Microsoft app); a record from before the ID traveled in it reads the
+    saved setting."""
+    from app.services.settings_service import get_setting_raw
+
+    if "client_id" in pending:
+        value = str(pending.get("client_id") or "").strip()
+    else:
+        value = (get_setting_raw(db, K_CLIENT_ID) or "").strip()
+    if provider == MICROSOFT and not value:
+        return builtin_ms_client_id()
+    return value
+
+
+def _pending_tenant(db, pending: dict) -> str:
+    """The Microsoft tenant a pending sign-in was started with."""
+    from app.services.settings_service import get_setting_raw
+
+    if pending.get("tenant"):
+        return str(pending["tenant"]).lower()
+    return (get_setting_raw(db, K_TENANT) or "organizations").lower()
+
+
+def _pending_secret(db, pending: dict) -> str:
+    """The Google client secret a pending sign-in uses: the one typed for
+    it, else the saved one."""
+    from app.services.settings_service import get_setting_raw
+
+    return str(pending.get("secret") or "") or (get_setting_raw(db, K_SECRET) or "")
 
 
 def _pending(db, provider: str, now) -> dict:
@@ -653,8 +689,12 @@ def _pending(db, provider: str, now) -> dict:
     return pending
 
 
-def _connected(db, provider: str, tokens: dict, now, company_key: str) -> dict:
-    """Store the refresh token and settings after a successful sign-in."""
+def _connected(
+    db, provider: str, tokens: dict, now, company_key: str, pending=None
+) -> dict:
+    """Store the refresh token and settings after a successful sign-in.
+    The client ID, tenant and secret the sign-in was started with (carried
+    in the pending record) are saved here, and only here."""
     from app.services.settings_service import get_setting_raw, set_setting
 
     refresh = tokens.get("refresh_token")
@@ -663,7 +703,15 @@ def _connected(db, provider: str, tokens: dict, now, company_key: str) -> dict:
     account = id_token_email(tokens.get("id_token", ""))
     if not account:
         raise OAuthError("other", provider, "no account")
+    pending = pending if isinstance(pending, dict) else {}
     tenant = (get_setting_raw(db, K_TENANT) or "").lower()
+    if "client_id" in pending:
+        set_setting(db, K_CLIENT_ID, str(pending.get("client_id") or ""))
+    if provider == MICROSOFT and pending.get("tenant"):
+        tenant = str(pending["tenant"]).lower()
+        set_setting(db, K_TENANT, tenant)
+    if provider == GOOGLE and pending.get("secret"):
+        set_setting(db, K_SECRET, str(pending["secret"]))
     set_setting(db, K_REFRESH, refresh)
     set_setting(db, K_ACCOUNT, account)
     set_setting(db, K_CONNECTED, str(int(now())))
@@ -691,33 +739,31 @@ def finish_google(
     db, pasted: str, company_key: str = "", client=None, now=time.time
 ) -> dict:
     """Finish a Google sign-in from a pasted redirect address."""
-    from app.services.settings_service import get_setting_raw
-
     code, state = parse_pasted(pasted)
     pending = _pending(db, GOOGLE, now)
     if not state or not secrets.compare_digest(
         state.encode("utf-8"), str(pending["state"]).encode("utf-8")
     ):
         raise OAuthError("state", GOOGLE)
-    client_id = get_setting_raw(db, K_CLIENT_ID) or ""
-    secret = get_setting_raw(db, K_SECRET) or ""
+    client_id = _pending_client_id(db, GOOGLE, pending)
+    secret = _pending_secret(db, pending)
     tokens = _post(
         client,
         build_google_exchange(client_id, secret, code, pending["verifier"]),
         GOOGLE,
     )
-    return _connected(db, GOOGLE, tokens, now, company_key)
+    return _connected(db, GOOGLE, tokens, now, company_key, pending)
 
 
 def poll_microsoft(db, company_key: str = "", client=None, now=time.time) -> dict:
     """Poll Microsoft for a device-code sign-in; wait between polls."""
-    from app.services.settings_service import get_setting_raw, set_setting
+    from app.services.settings_service import set_setting
 
     pending = _pending(db, MICROSOFT, now)
     if now() < float(pending.get("next_poll", 0)):
         return {"status": "waiting"}
-    client_id = ms_client_id(db)
-    tenant = (get_setting_raw(db, K_TENANT) or "organizations").lower()
+    client_id = _pending_client_id(db, MICROSOFT, pending)
+    tenant = _pending_tenant(db, pending)
     body = _post(
         client,
         build_ms_device_poll(tenant, client_id, pending["device_code"]),
@@ -743,12 +789,103 @@ def poll_microsoft(db, company_key: str = "", client=None, now=time.time) -> dic
         set_setting(db, K_PENDING, "")
         db.commit()
         raise OAuthError("denied", MICROSOFT)
-    return {"status": "connected", **_connected(db, MICROSOFT, body, now, company_key)}
+    return {
+        "status": "connected",
+        **_connected(db, MICROSOFT, body, now, company_key, pending),
+    }
+
+
+def _refresh_exchange(db, client, method, client_id, secret, tenant, refresh):
+    """Trade the refresh token for an access token; return (answer, the
+    refresh token used). Retries once when another worker rotated the
+    stored token in the meantime."""
+    from app.services.settings_service import get_setting_raw
+
+    try:
+        body = _post(
+            client,
+            build_refresh(method, client_id, secret, tenant, refresh),
+            method,
+        )
+    except OAuthError as exc:
+        if exc.kind != "expired":
+            raise
+        db.expire_all()
+        fresh = get_setting_raw(db, K_REFRESH) or ""
+        if not fresh or fresh == refresh:
+            raise
+        body = _post(
+            client,
+            build_refresh(method, client_id, secret, tenant, fresh),
+            method,
+        )
+        refresh = fresh
+    if not body.get("access_token"):
+        raise OAuthError("other", method, "no token")
+    return body, refresh
+
+
+def _set_quietly(db, key: str, value: str) -> None:
+    """Write a setting that already exists without an audit-log row (the
+    ORM hook that writes those rows never sees a Core UPDATE). Only for the
+    routine bookkeeping of a token refresh; a missing row is written the
+    usual way."""
+    from sqlalchemy import update
+
+    from app.models.settings import Settings
+    from app.services.settings_service import (
+        ENCRYPTED_SETTINGS_KEYS,
+        encrypt_value,
+        is_encrypted,
+        set_setting,
+    )
+
+    stored = value
+    if key in ENCRYPTED_SETTINGS_KEYS and value and not is_encrypted(value):
+        stored = encrypt_value(value)
+    done = db.execute(
+        update(Settings)
+        .where(Settings.key == key)
+        .values(value=stored)
+        .execution_options(synchronize_session="fetch")
+    )
+    if not done.rowcount:
+        set_setting(db, key, value)
+
+
+# Refresh failures that end the sign-in until an administrator signs in
+# again; each leaves one audit-log row. A network failure does not.
+_LOGGED_FAILURES = frozenset({"expired", "client", "consent", "denied"})
+
+
+def _log_failure(db, method: str, kind: str) -> None:
+    """One audit-log row for a refresh the provider refused for good. It
+    names the provider and the reason, never a token or secret, and a
+    failure to write it never hides the sign-in error."""
+    if kind not in _LOGGED_FAILURES:
+        return
+    from app.services.audit import log_event
+
+    try:
+        log_event(
+            db,
+            table_name="settings",
+            record_id=0,
+            action="FAILED",
+            new_values={
+                "email_sign_in": PROVIDER_NAMES.get(method, method),
+                "reason": kind,
+            },
+            source="email_sign_in",
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
 
 
 def access_token(db, company_key: str = "", client=None, now=time.time):
     """Return (account, access_token), refreshing in memory as needed."""
-    from app.services.settings_service import get_setting_raw, set_setting
+    from app.services.settings_service import get_setting_raw
 
     method = get_setting_raw(db, K_METHOD)
     if method not in (GOOGLE, MICROSOFT):
@@ -774,31 +911,19 @@ def access_token(db, company_key: str = "", client=None, now=time.time):
         secret = get_setting_raw(db, K_SECRET) or ""
         tenant = (get_setting_raw(db, K_TENANT) or "").lower()
         try:
-            body = _post(
-                client,
-                build_refresh(method, client_id, secret, tenant, refresh),
-                method,
+            body, refresh = _refresh_exchange(
+                db, client, method, client_id, secret, tenant, refresh
             )
         except OAuthError as exc:
-            if exc.kind != "expired":
-                raise
-            db.expire_all()
-            fresh = get_setting_raw(db, K_REFRESH) or ""
-            if not fresh or fresh == refresh:
-                raise
-            body = _post(
-                client,
-                build_refresh(method, client_id, secret, tenant, fresh),
-                method,
-            )
-            refresh = fresh
-        token = body.get("access_token") or ""
-        if not token:
-            raise OAuthError("other", method, "no token")
+            _log_failure(db, method, exc.kind)
+            raise
+        token = body["access_token"]
+        # A routine refresh is no event for the audit log: the rotated
+        # refresh token and the time are written without an audit row.
         new_refresh = body.get("refresh_token")
         if new_refresh and new_refresh != refresh:
-            set_setting(db, K_REFRESH, new_refresh)
-        set_setting(db, K_REFRESHED, str(int(now())))
+            _set_quietly(db, K_REFRESH, new_refresh)
+        _set_quietly(db, K_REFRESHED, str(int(now())))
         db.commit()
         with _lock:
             _cache[(company_key, account)] = (
@@ -838,7 +963,14 @@ def disconnect(db, company_key: str = "", client=None) -> None:
     from app.services.settings_service import get_setting_raw, set_setting
 
     method = get_setting_raw(db, K_METHOD)
-    if method == GOOGLE:
+    # A Save can switch the method back to the password and keep the
+    # sign-in, so the saved client ID says whose token this is: a Google
+    # token is revoked at Google either way, and never sent anywhere else.
+    saved_id = (get_setting_raw(db, K_CLIENT_ID) or "").strip()
+    google_token = method == GOOGLE or (
+        method not in (GOOGLE, MICROSOFT) and check_client_id(GOOGLE, saved_id) is None
+    )
+    if google_token:
         token = get_setting_raw(db, K_REFRESH) or ""
         if token:
             try:
@@ -874,7 +1006,11 @@ def status(db) -> dict:
     return {
         "method": method,
         "provider": method if method in (GOOGLE, MICROSOFT) else "",
-        "connected": bool(refresh and account),
+        # connected: a sign-in is saved AND is the method mail is sent with;
+        # signed_in: a sign-in is saved, in use or not (a Save can switch
+        # back to the password and keep it until Disconnect)
+        "connected": bool(refresh and account) and method in (GOOGLE, MICROSOFT),
+        "signed_in": bool(refresh and account),
         "account": account,
         "connected_at": get_setting_raw(db, K_CONNECTED) or "",
         "client_id": get_setting_raw(db, K_CLIENT_ID) or "",
@@ -910,123 +1046,3 @@ class XOAuth2:
 
     def __repr__(self) -> str:
         return "XOAuth2(<redacted>)"
-
-
-_detect_cache: dict[str, tuple[dict, float]] = {}
-_detect_lock = threading.Lock()
-
-
-def domain_of(email: str) -> str:
-    """The lower-cased domain of an address, or '' when it is not one."""
-    email = (email or "").strip().lower()
-    if email.count("@") != 1:
-        return ""
-    domain = email.rsplit("@", 1)[1].rstrip(".")
-    return domain if _DOMAIN_RE.match(domain) else ""
-
-
-def classify_mx(hosts) -> str:
-    """'workspace', 'm365' or '' for a list of MX host names."""
-    for raw in hosts or []:
-        h = str(raw).strip().lower().rstrip(".")
-        if h in ("google.com", "googlemail.com") or h.endswith(
-            (".google.com", ".googlemail.com")
-        ):
-            return "workspace"
-        if h.endswith(".mail.protection.outlook.com"):
-            return "m365"
-    return ""
-
-
-def lookup_mx(domain: str, client=None) -> list[str] | None:
-    """MX host names for a domain over DNS-over-HTTPS (only the domain is
-    sent), or None when the lookup failed or the answer was malformed: the
-    body must be a dict, 'Answer' a list, and every kept item a dict whose
-    'data' is a string (SR6-1 — a truthy non-list 'Answer' used to raise)."""
-    own = client is None
-    if own:
-        client = httpx.Client(timeout=DNS_TIMEOUT)
-    try:
-        resp = client.get(
-            DNS_URL,
-            params={"name": domain, "type": "MX"},
-            headers={"Accept": "application/dns-json"},
-            timeout=DNS_TIMEOUT,
-        )
-        if resp.status_code != 200:
-            return None
-        body = resp.json()
-    except Exception:
-        return None
-    finally:
-        if own:
-            client.close()
-    if not isinstance(body, dict) or body.get("Status") not in (0, 3):
-        return None
-    answer = body.get("Answer")
-    if not isinstance(answer, list):
-        return None
-    hosts = []
-    for ans in answer:
-        if not isinstance(ans, dict) or ans.get("type") != 15:
-            continue
-        data = ans.get("data")
-        if not isinstance(data, str):
-            continue
-        parts = data.split()
-        if parts:
-            hosts.append(parts[-1].rstrip(".").lower())
-    return hosts
-
-
-def detect(domain: str, client=None, now=time.time) -> dict:
-    """What the wizard should offer for a domain. Keys: domain, kind
-    ('gmail', 'outlook', 'workspace', 'm365', 'other', 'unknown'),
-    provider ('google', 'microsoft' or ''), recommend ('password',
-    'google' or 'microsoft'), tenant ('consumers' or ''), looked_up.
-
-    Only the domain arrives (SR6-2): the browser splits the typed address
-    and sends the part after the last '@'; a full address or anything else
-    that is not a valid domain reads as no suggestion, the password
-    fallback, never as an error."""
-    domain = (domain or "").strip().lower().rstrip(".")
-    if not domain or not _DOMAIN_RE.match(domain):
-        domain = ""
-    result = {
-        "domain": domain,
-        "kind": "unknown",
-        "provider": "",
-        "recommend": PASSWORD,
-        "tenant": "",
-        "looked_up": False,
-    }
-    if not domain:
-        return result
-    if domain in GMAIL_DOMAINS:
-        result.update(kind="gmail", provider=GOOGLE, recommend=PASSWORD)
-        return result
-    if domain in MS_CONSUMER_DOMAINS:
-        result.update(
-            kind="outlook", provider=MICROSOFT, recommend=MICROSOFT, tenant="consumers"
-        )
-        return result
-    with _detect_lock:
-        hit = _detect_cache.get(domain)
-        if hit and hit[1] > now():
-            return dict(hit[0])
-    hosts = lookup_mx(domain, client)
-    if hosts is None:
-        return result
-    kind = classify_mx(hosts)
-    result["looked_up"] = True
-    if kind == "workspace":
-        result.update(kind="workspace", provider=GOOGLE, recommend=GOOGLE)
-    elif kind == "m365":
-        result.update(kind="m365", provider=MICROSOFT, recommend=MICROSOFT)
-    else:
-        result.update(kind="other")
-    with _detect_lock:
-        if len(_detect_cache) > 500:
-            _detect_cache.clear()
-        _detect_cache[domain] = (dict(result), now() + DETECT_CACHE_SECONDS)
-    return result

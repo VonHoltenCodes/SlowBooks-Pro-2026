@@ -9,6 +9,7 @@ or a sign-in that expired before the connection was even made.
 """
 
 import base64
+import secrets
 import time
 
 import httpx
@@ -20,6 +21,12 @@ from app.models.email_log import EmailLog
 from app.services import email_errors, email_oauth
 from app.services.email_service import send_email
 from app.services.settings_service import set_setting
+from tests.test_email_oauth import (
+    ACCESS_TOKEN,
+    GOOGLE_CLIENT_ID,
+    MS_CLIENT_ID,
+    REFRESH_TOKEN,
+)
 from tests.test_smtp_tls_verify import StubSMTP, _configure
 
 pki = tls_stub.pki
@@ -28,21 +35,20 @@ trust_ca = tls_stub.trust_ca
 
 @pytest.fixture(autouse=True)
 def stub_host_allowed(monkeypatch):
+    """The local stub server stands in for both providers' servers."""
     monkeypatch.setattr(
         email_oauth,
         "ALLOWED_SMTP_HOSTS",
-        email_oauth.ALLOWED_SMTP_HOSTS | {tls_stub.HOST.lower()},
+        {
+            provider: hosts | {tls_stub.HOST.lower()}
+            for provider, hosts in email_oauth.ALLOWED_SMTP_HOSTS.items()
+        },
     )
 
 
 # Captured before any monkeypatch of httpx.Client, so the fake below always
 # builds a real client with a mock transport.
 REAL_CLIENT = httpx.Client
-
-GOOGLE_CLIENT_ID = (
-    "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com"
-)
-MS_CLIENT_ID = "11111111-2222-3333-4444-555555555555"
 
 
 def company_key():
@@ -54,13 +60,13 @@ def oauth_configure(db, port, provider):
     token already cached so the send makes no HTTP call."""
     _configure(db, port, "")
     set_setting(db, "email_auth", provider)
-    set_setting(db, "email_oauth_refresh_token", "rt-test-1")
+    set_setting(db, "email_oauth_refresh_token", REFRESH_TOKEN)
     set_setting(db, "email_oauth_account", "books@example.test")
     client_id = GOOGLE_CLIENT_ID if provider == "google" else MS_CLIENT_ID
     set_setting(db, "email_oauth_client_id", client_id)
     db.commit()
     email_oauth._cache[(company_key(), "books@example.test")] = (
-        "at-test-1",
+        ACCESS_TOKEN,
         time.time() + 3600,
     )
 
@@ -88,10 +94,10 @@ def test_a_google_send_signs_in_with_xoauth2(db_session, pki, trust_ca):
     assert verbs[:4] == ["EHLO", "STARTTLS", "EHLO", "AUTH"]
     auth_line = next(c for c in stub.commands if c.upper().startswith("AUTH "))
     expected = base64.b64encode(
-        email_oauth.xoauth2_string("books@example.test", "at-test-1").encode("ascii")
+        email_oauth.xoauth2_string("books@example.test", ACCESS_TOKEN).encode("ascii")
     ).decode("ascii")
     assert expected in auth_line
-    assert "rt-test-1" not in stub.raw.decode(errors="replace")
+    assert REFRESH_TOKEN not in stub.raw.decode(errors="replace")
 
 
 def test_a_changed_mail_server_never_gets_the_token(
@@ -100,7 +106,9 @@ def test_a_changed_mail_server_never_gets_the_token(
     stub = StubSMTP(*pki["trusted"])
     try:
         monkeypatch.setattr(
-            email_oauth, "ALLOWED_SMTP_HOSTS", frozenset({"smtp.gmail.com"})
+            email_oauth,
+            "ALLOWED_SMTP_HOSTS",
+            {"google": frozenset({"smtp.gmail.com"})},
         )
         oauth_configure(db_session, stub.port, "google")
         ok = send_email(
@@ -116,6 +124,64 @@ def test_a_changed_mail_server_never_gets_the_token(
     row = last_log_row(db_session)
     assert row.status != "sent"
     sentence = email_errors.failure_sentence(row.error_message)
+    assert "own mail server" in sentence
+
+
+def test_a_microsoft_token_never_goes_to_a_google_server(
+    db_session, pki, trust_ca, monkeypatch
+):
+    # the stub's host counts as Google's server only: a Microsoft sign-in
+    # must not send its token there
+    stub = StubSMTP(*pki["trusted"])
+    try:
+        monkeypatch.setattr(
+            email_oauth,
+            "ALLOWED_SMTP_HOSTS",
+            {
+                "google": frozenset({tls_stub.HOST.lower()}),
+                "microsoft": frozenset({"smtp.office365.com"}),
+            },
+        )
+        oauth_configure(db_session, stub.port, "microsoft")
+        ok = send_email(
+            db_session,
+            to_email="client@example.test",
+            subject="Invoice 1001",
+            html_body="<p>Invoice 1001</p>",
+        )
+    finally:
+        stub.close()
+    assert not ok
+    assert not stub.commands
+    sentence = email_errors.failure_sentence(last_log_row(db_session).error_message)
+    assert "own mail server" in sentence
+
+
+def test_a_google_token_never_goes_to_a_microsoft_server(
+    db_session, pki, trust_ca, monkeypatch
+):
+    stub = StubSMTP(*pki["trusted"])
+    try:
+        monkeypatch.setattr(
+            email_oauth,
+            "ALLOWED_SMTP_HOSTS",
+            {
+                "google": frozenset({"smtp.gmail.com"}),
+                "microsoft": frozenset({tls_stub.HOST.lower()}),
+            },
+        )
+        oauth_configure(db_session, stub.port, "google")
+        ok = send_email(
+            db_session,
+            to_email="client@example.test",
+            subject="Invoice 1001",
+            html_body="<p>Invoice 1001</p>",
+        )
+    finally:
+        stub.close()
+    assert not ok
+    assert not stub.commands
+    sentence = email_errors.failure_sentence(last_log_row(db_session).error_message)
     assert "own mail server" in sentence
 
 
@@ -221,7 +287,7 @@ def test_an_expired_sign_in_fails_before_connecting(
 def test_a_password_send_still_signs_in_with_a_password(db_session, pki, trust_ca):
     stub = StubSMTP(*pki["trusted"])
     try:
-        _configure(db_session, stub.port, "pw-test-1")
+        _configure(db_session, stub.port, secrets.token_urlsafe(12))
         set_setting(db_session, "email_auth", "password")
         db_session.commit()
         ok = send_email(

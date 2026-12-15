@@ -240,14 +240,9 @@ ciphertext under the same key.
 - A pasted Google address must carry the state SlowBooks Pro sent, compared in
   constant time; the account name from the ID token must be a bare address,
   and the From name and address are stripped of line breaks before sending.
-- Provider detection never lets the full From address leave the browser: the
-  page splits the typed address and sends only its domain (the part after `@`)
-  to the administrator-only detect route, and the SlowBooks Pro server sends
-  only that domain to Cloudflare's DNS-over-HTTPS resolver
-  (https://cloudflare-dns.com/dns-query) to read its MX records; a malformed
-  DNS answer reads as a failed lookup, never as a server error. The route is
-  limited to 30 lookups a minute and cached for an hour per domain, with a
-  4-second timeout; a failure falls back to the password method.
+- Nothing is looked up to guess who hosts the mail: the wizard asks the
+  administrator (Google, Microsoft or Other), and no address or domain is
+  sent anywhere to work it out.
 - The Google key file (`client_secret_*.json`) is read in the browser; only
   `installed.client_id` and `installed.client_secret` go to SlowBooks Pro's own
   settings API, where the secret is stored encrypted as before.

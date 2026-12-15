@@ -29,7 +29,6 @@ from app.services import email_oauth
 from app.services import features as _features
 from app.services import statements_pack as _statements_pack
 from app.services.nacha_export import validate_routing_number
-from app.services.rate_limit import limiter
 from app.services.state_tax.employer_share import (
     SETTING_KEYS as EMPLOYER_SHARE_KEYS,
     SHARE_VALUES,
@@ -838,7 +837,7 @@ def _app_icon_needs_its_picture(db: Session, cleaned: dict) -> None:
     """The app's icon never stands on a picture that is not there (2.33.0).
 
     A value that is empty stores the turtle, the default. A value the
-    service does not recognise is refused with a 422 before any setting is
+    service does not recognize is refused with a 422 before any setting is
     written. A value that names a picture the company no longer has — a
     logo removed, an uploaded icon deleted — is stored as the turtle rather
     than refused, like the logo option, so a page drawn before the picture
@@ -927,10 +926,17 @@ def update_settings(
         if key in _OAUTH_MANAGED_KEYS:
             # set only by the sign-in routes above, never by a Save
             continue
-        if key == "email_auth" and value != "password":
-            # a Save may switch back to the password; only a finished
-            # sign-in sets Google or Microsoft
-            continue
+        if key == "email_auth":
+            # any capitalization of a known method; anything else is refused
+            try:
+                value = clean_setting_value(key, value)
+            except SettingValueError as exc:
+                problems.append(str(exc))
+                continue
+            if value != "password":
+                # a Save may switch back to the password; only a finished
+                # sign-in sets Google or Microsoft
+                continue
         allowed = ENUM_SETTINGS.get(key)
         if allowed is not None and value not in allowed:
             if key in EMPLOYER_SHARE_KEYS:
@@ -1105,17 +1111,6 @@ def email_oauth_status(db: Session = Depends(get_db)):
     """Where the outgoing-email sign-in stands for Settings → Email. A safe
     summary: no token, code, verifier, state or secret is ever in it."""
     return email_oauth.status(db)
-
-
-@router.get("/email-oauth/detect", dependencies=[Depends(require_admin)])
-@limiter.limit("30/minute")
-def email_oauth_detect(request: Request, domain: str = ""):
-    """Which sign-in the wizard offers for the From address's domain. The
-    browser splits the typed address and sends only the domain (the part
-    after the last '@'), never the full address (SR6-2); only that domain
-    is looked up (DNS-over-HTTPS MX), and answers are cached for an hour;
-    a failed lookup offers the password method."""
-    return email_oauth.detect(domain[:254])
 
 
 @router.post("/email-oauth/check", dependencies=[Depends(require_admin)])
