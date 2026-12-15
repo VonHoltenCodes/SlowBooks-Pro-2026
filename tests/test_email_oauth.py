@@ -482,6 +482,77 @@ def test_poll_microsoft_waits_while_the_user_has_not_finished(db_session):
     assert len(calls) == 1
 
 
+def _device_start():
+    return httpx.Response(
+        200,
+        json={
+            "device_code": DEVICE_CODE,
+            "user_code": USER_CODE,
+            "verification_uri": "https://microsoft.com/devicelogin",
+            "expires_in": 900,
+            "interval": 5,
+        },
+    )
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_a_cancel_during_a_check_in_is_not_written_back(db_session, finished):
+    """2.33.0 gate NEW-297: a Cancel pressed while a check-in was waiting on
+    Microsoft was undone by that check-in, which wrote the started sign-in
+    back (or, had the user just finished at Microsoft, connected it)."""
+
+    def handler(request):
+        if request.url.path.endswith("/devicecode"):
+            return _device_start()
+        email_oauth.cancel(db_session)  # lands while Microsoft is answering
+        if finished:
+            return httpx.Response(
+                200,
+                json={
+                    "refresh_token": secrets.token_urlsafe(24),
+                    "access_token": secrets.token_urlsafe(24),
+                    "id_token": fake_id_token(),
+                    "expires_in": 3600,
+                },
+            )
+        return httpx.Response(400, json={"error": "authorization_pending"})
+
+    email_oauth.start(
+        db_session, "microsoft", MS_CLIENT_ID, client=mock_client(handler)
+    )
+    with pytest.raises(email_oauth.OAuthError) as refused:
+        email_oauth.poll_microsoft(db_session, client=mock_client(handler))
+    assert refused.value.kind == "no_pending"
+    assert not get_setting_raw(db_session, email_oauth.K_PENDING)
+    assert not get_setting_raw(db_session, email_oauth.K_REFRESH)
+    assert email_oauth.status(db_session)["connected"] is False
+
+
+def test_a_check_in_for_a_replaced_sign_in_leaves_the_new_one(db_session):
+    """A new code asked for while the old code's check-in is in flight: the
+    old check-in does not overwrite the new sign-in."""
+    newer = secrets.token_urlsafe(24)
+    written = []
+
+    def handler(request):
+        if request.url.path.endswith("/devicecode"):
+            return _device_start()
+        pending = json.loads(get_setting_raw(db_session, email_oauth.K_PENDING))
+        pending["device_code"] = newer
+        written.append(dict(pending))
+        set_setting(db_session, email_oauth.K_PENDING, json.dumps(pending))
+        db_session.commit()
+        return httpx.Response(400, json={"error": "authorization_pending"})
+
+    email_oauth.start(
+        db_session, "microsoft", MS_CLIENT_ID, client=mock_client(handler)
+    )
+    with pytest.raises(email_oauth.OAuthError):
+        email_oauth.poll_microsoft(db_session, client=mock_client(handler))
+    saved = json.loads(get_setting_raw(db_session, email_oauth.K_PENDING))
+    assert saved == written[0]
+
+
 def test_a_second_poll_makes_no_http_call(db_session):
     calls = []
 
