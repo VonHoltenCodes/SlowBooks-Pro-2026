@@ -1117,6 +1117,28 @@ def _group_blocks(rows, cols, start, header_type, skipped=None):
     return blocks
 
 
+class _AlreadyHere:
+    """Which of an upload's look-alike blocks the books already hold.
+
+    Two deposits or checks can be alike in every column the report gives
+    (a utility drawing one payment per meter on one day, two equal
+    deposits). The books' count of a kind is taken the first time an
+    upload meets it, before the upload posts any: that many of the
+    upload's blocks of that kind are skipped as already imported, and
+    the rest post. Uploading a file again posts nothing twice; every
+    look-alike in it posts the first time."""
+
+    def __init__(self):
+        self._left = {}
+
+    def skip(self, key, count_in_books) -> bool:
+        left = self._left.get(key)
+        if left is None:
+            left = count_in_books()
+        self._left[key] = max(left - 1, 0)
+        return left > 0
+
+
 def import_deposit_report(db: Session, csv_text: str) -> dict:
     """Import a QB Deposit Detail report CSV as deposit journal entries."""
     result = {"deposits": 0, "duplicates_skipped": 0, "errors": [], "warnings": []}
@@ -1127,6 +1149,7 @@ def import_deposit_report(db: Session, csv_text: str) -> dict:
         return result
 
     skipped_types = {}
+    already_here = _AlreadyHere()
     for block in _group_blocks(rows, cols, header_idx, "Deposit", skipped_types):
         sp = db.begin_nested()
         try:
@@ -1164,21 +1187,22 @@ def import_deposit_report(db: Session, csv_text: str) -> dict:
                 )
 
             # Dedup: no document number on a deposit — match on date +
-            # bank + total among imported/manual deposits. Two identical
-            # same-day deposits to one account would collide; rare, and
-            # reported as a skip rather than silently doubled.
+            # bank + total among imported/manual deposits, by count, so
+            # two equal same-day deposits to one account both post
+            # (_AlreadyHere).
             from app.models.transactions import Transaction
 
-            existing = (
-                db.query(Transaction)
+            dep_desc = f"Deposit to {bank.name} ({total})"
+            if already_here.skip(
+                (dep_date, dep_desc),
+                lambda: db.query(Transaction)
                 .filter(
                     Transaction.source_type == "deposit",
                     Transaction.date == dep_date,
-                    Transaction.description == f"Deposit to {bank.name} ({total})",
+                    Transaction.description == dep_desc,
                 )
-                .first()
-            )
-            if existing:
+                .count(),
+            ):
                 sp.rollback()
                 result["duplicates_skipped"] += 1
                 continue
@@ -1259,6 +1283,7 @@ def import_check_report(db: Session, csv_text: str) -> dict:
         return result
 
     skipped_types = {}
+    already_here = _AlreadyHere()
     for block in _group_blocks(rows, cols, header_idx, "Check", skipped_types):
         sp = db.begin_nested()
         try:
@@ -1315,21 +1340,27 @@ def import_check_report(db: Session, csv_text: str) -> dict:
             desc = f"Check {num} - {payee}" if num else f"Check - {payee}"
             if memo:
                 desc += f" ({memo})"
-            # Dedup on (date, description, source_type). Two same-day
-            # checks to one payee with identical memo and number would
-            # collide — reported as a skip.
-            from app.models.transactions import Transaction
+            # Dedup on date, description (payee, number, memo), bank
+            # account and amount, by count: a utility's unnumbered
+            # same-day payments to one payee, one per meter, are each a
+            # check of their own, and two alike in every column both post
+            # (_AlreadyHere).
+            from app.models.transactions import Transaction, TransactionLine
 
-            existing = (
-                db.query(Transaction)
+            if already_here.skip(
+                (chk_date, desc, bank.id, total),
+                lambda: db.query(Transaction.id)
+                .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
                 .filter(
                     Transaction.source_type == "check",
                     Transaction.date == chk_date,
                     Transaction.description == desc,
+                    TransactionLine.account_id == bank.id,
+                    TransactionLine.credit == total,
                 )
-                .first()
-            )
-            if existing:
+                .distinct()
+                .count(),
+            ):
                 sp.rollback()
                 result["duplicates_skipped"] += 1
                 continue
