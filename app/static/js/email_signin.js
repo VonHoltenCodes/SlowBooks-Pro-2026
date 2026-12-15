@@ -888,11 +888,11 @@
             html +=
                 '<p>' +
                 esc(
-                    'In API permissions press Add a permission, choose \u2018APIs my organization uses\u2019, search for Office 365 Exchange Online, pick Delegated permissions, tick SMTP.Send, press Add permissions. If you\u2019re the administrator, press \u2018Grant admin consent\u2019.'
+                    'In API permissions press Add a permission, choose Microsoft Graph, pick Delegated permissions, search for SMTP, tick SMTP.Send, press Add permissions. If you\u2019re the administrator, press \u2018Grant admin consent\u2019.'
                 ) +
                 '</p>';
             html += linkHtml('Open Microsoft Entra apps', LINKS.msApps);
-            html += copyRowHtml('API', 'Office 365 Exchange Online');
+            html += copyRowHtml('API', 'Microsoft Graph');
             html += copyRowHtml('Permission', 'SMTP.Send');
         } else if (n === 4) {
             html +=
