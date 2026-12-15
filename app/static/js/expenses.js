@@ -39,6 +39,7 @@ const ExpensesPage = {
                     <td class="actions" style="text-decoration:none;">
                         <button class="btn btn-sm btn-secondary" onclick="ExpensesPage.showDetail(${x.id})">View</button>
                         ${isVoid ? '' : `<button class="btn btn-sm btn-secondary" data-write title="Edit this expense: saving voids it and posts the new one in its place" onclick="ExpensesPage.replace(${x.id})">Edit</button>`}
+                        <button class="btn btn-sm btn-secondary" data-write title="A new expense with the same details, dated today" onclick="ExpensesPage.duplicate(${x.id})">Duplicate</button>
                         ${isVoid ? '' : `<button data-destructive class="btn btn-sm btn-danger" onclick="ExpensesPage.void(${x.id})">Void</button>`}
                     </td>
                 </tr>`;
@@ -139,13 +140,30 @@ const ExpensesPage = {
     async replace(id) {
         const x = await API.get(`/expenses/${id}`);
         if (x.status === 'void') { toast('This expense is void; there is nothing to change.', 'error'); return; }
+        const form = await ExpensesPage._openFilled(x, x.date, x.reference || '');
+        if (form) Replace.mark(form, 'expense', id);
+    },
+
+    // Duplicate (QuickBooks' Edit → Duplicate Check): a new expense with the
+    // same payee, account, lines, class, job and memo, dated today with the
+    // reference left blank. The original is untouched; nothing is saved
+    // until Save. A void one copies too: its details are still good.
+    async duplicate(id) {
+        const x = await API.get(`/expenses/${id}`);
+        const form = await ExpensesPage._openFilled(x, todayISO(), '');
+        if (form) toast('A copy of the expense, dated today. Check it and save.');
+    },
+
+    // The form filled in with an expense's details; the date and reference
+    // are the caller's. The form, or null when it did not open.
+    async _openFilled(x, date, reference) {
         await ExpensesPage.showForm(x.paid_from_account_id);  // its own account stays on the list even if inactive (#1005)
         const form = $('#expense-form');
-        if (!form) return;
-        Replace.set(form, 'date', x.date);
+        if (!form) return null;
+        Replace.set(form, 'date', date);
         Replace.set(form, 'paid_from_account_id', x.paid_from_account_id);
         Replace.set(form, 'amount', Number(x.amount).toFixed(2));
-        Replace.set(form, 'reference', x.reference || '');
+        Replace.set(form, 'reference', reference);
         Replace.set(form, 'memo', x.memo || '');
         Replace.set(form, 'class_id', x.class_id || '');
         Replace.set(form, 'job_id', x.job_id || '');
@@ -171,7 +189,7 @@ const ExpensesPage = {
         (x.lines || []).forEach(l => ExpensesPage.addLine(l));
         if (!(x.lines || []).length) ExpensesPage.addLine();
         ExpensesPage.recalc();
-        Replace.mark(form, 'expense', id);
+        return form;
     },
 
     vendorSelected(vendorId) {
