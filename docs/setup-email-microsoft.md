@@ -29,7 +29,7 @@ When the release carries the project's built-in Microsoft app, setup is one step
 2. Enter the code at <https://microsoft.com/devicelogin> with the mailbox you send from; the page updates by itself
 3. The wizard finishes the sign-in and shows a **Connected** card with the account and **Disconnect**
 
-The built-in app's client ID lives in `app/services/email_oauth.py` (`BUILTIN_MS_CLIENT_ID`); it is empty until the maintainer registers the app (see [maintainer-microsoft-app.md](maintainer-microsoft-app.md)), and when no built-in ID is set, the steps below are the only path. The built-in step asks what kind of account the mailbox is: **Work or school (Microsoft 365)** or **Personal (Outlook.com, Hotmail or Live)**. Microsoft 365 mailboxes still need Authenticated SMTP on for the mailbox (Step 3). If the organization lets only administrators approve apps, the wizard says so: an administrator opens the Entra admin center, **Enterprise applications**, **SlowBooks Pro**, **Permissions**, **Grant admin consent**. **Use my own Entra app** always leads to the bring-your-own steps below.
+The built-in app's client ID lives in `app/services/email_oauth.py` (`BUILTIN_MS_CLIENT_ID`); see [maintainer-microsoft-app.md](maintainer-microsoft-app.md) for how it is registered. The built-in step asks what kind of account the mailbox is: **Work or school (Microsoft 365)** or **Personal (Outlook.com, Hotmail or Live)**. Microsoft 365 mailboxes still need Authenticated SMTP on for the mailbox (Step 3). If the organization lets only administrators approve apps, the wizard says so: an administrator opens the Entra admin center, **Enterprise applications**, **SlowBooks Pro**, **Permissions**, **Grant admin consent**. **Use my own Entra app** always leads to the bring-your-own steps below.
 
 ## Step 2 (your own app): Register an app in Microsoft Entra
 
@@ -37,7 +37,7 @@ The built-in app's client ID lives in `app/services/email_oauth.py` (`BUILTIN_MS
 
 1. Register an app in Microsoft Entra (free)
 2. Turn on **Allow public client flows** — there is no client secret
-3. Add the delegated permission **SMTP.Send** from Office 365 Exchange Online
+3. Add the delegated permission **SMTP.Send** from Microsoft Graph
 4. Copy the **Application (client) ID** and the **Directory (tenant) ID** and paste them into the wizard — it checks them live as you type
 
 ## Step 3: Turn on Authenticated SMTP for the mailbox

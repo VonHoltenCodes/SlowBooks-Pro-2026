@@ -58,9 +58,11 @@ HTTP_TIMEOUT = 20
 # ---------------------------------------------------------------------------
 # MAINTAINER: the SlowBooks Pro app registered in Microsoft Entra
 # (multi-tenant + personal accounts, public client, no secret; see
-# docs/maintainer-microsoft-app.md). Put its Application (client) ID here.
-# Empty means every install registers its own app (the six-step wizard).
-BUILTIN_MS_CLIENT_ID = ""
+# docs/maintainer-microsoft-app.md). This is its Application (client) ID.
+# It is an identifier, not a secret. Every shipped copy signs in with it,
+# so it is never changed and the registration is never deleted. Empty
+# would mean every install registers its own app (the six-step wizard).
+BUILTIN_MS_CLIENT_ID = "a03321cd-9768-4286-8284-c56a8dc0a2bd"
 # ---------------------------------------------------------------------------
 
 _CONSENT_CODES = frozenset(

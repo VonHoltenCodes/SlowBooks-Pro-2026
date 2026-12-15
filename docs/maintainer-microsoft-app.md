@@ -12,14 +12,14 @@ When a release carries a built-in Microsoft client ID, Microsoft setup in the wi
 Do these once, in the Microsoft Entra admin center (<https://entra.microsoft.com>):
 
 1. Sign in with the work or school account that will own the app (ideally a dedicated tenant for the project).
-2. Go to **Identity** > **Applications** > **App registrations** > **New registration**.
+2. Go to **App registrations** in the left menu (under **Entra ID**; older layouts have it under **Identity** > **Applications**) > **New registration**.
 3. Name: **SlowBooks Pro**.
-4. Supported account types: **Accounts in any organizational directory (Any Microsoft Entra ID tenant - Multitenant) and personal Microsoft accounts (e.g. Skype, Xbox)**.
+4. Supported account types: **Any Entra ID Tenant + Personal Microsoft accounts** (older layouts spell it out as any organizational directory, multitenant, and personal Microsoft accounts).
 5. Redirect URI: platform **Public client/native (mobile & desktop)**, value `https://login.microsoftonline.com/common/oauth2/nativeclient`. Press **Register**.
-6. **Authentication**: Advanced settings > **Allow public client flows**: **Yes**. Save.
+6. **Authentication** > **Settings**: **Allow public client flows**: on. Save.
 7. Add the permissions:
-   - **API permissions** > **Add a permission** > APIs my organization uses > Office 365 Exchange Online > Delegated permissions > **SMTP.Send** > **Add permissions**.
-   - Then **Add a permission** > Microsoft Graph > Delegated permissions > `offline_access`, `openid`, `email` > **Add permissions**.
+   - **API permissions** > **Add a permission** > Microsoft Graph > Delegated permissions > search for `SMTP` > **SMTP.Send** > **Add permissions**. (Microsoft Graph lists this permission in every directory; "Office 365 Exchange Online" only appears in a directory that has Exchange.)
+   - Then **Add a permission** > Microsoft Graph > Delegated permissions > OpenId permissions > `offline_access`, `openid`, `email`, `profile` > **Add permissions**.
    - Leave **Grant admin consent** alone; it only affects your own tenant. Each customer's administrator consents in their tenant if their tenant requires it.
 8. **Certificates & secrets**: create nothing. The app has no secret.
 9. **Overview**: copy the **Application (client) ID**.

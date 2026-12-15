@@ -321,6 +321,26 @@ def test_the_wizard_asks_who_hosts_the_email(tmp_path):
     assert re.search(r'value="password"[^>]* checked', got["password"])
 
 
+def test_the_built_in_microsoft_app_id_is_set_and_shaped_like_one():
+    # every shipped copy signs in with this ID, so it must never go empty
+    assert (
+        email_oauth.check_client_id("microsoft", email_oauth.BUILTIN_MS_CLIENT_ID)
+        is None
+    )
+    assert email_oauth.builtin_ms_client_id() == email_oauth.BUILTIN_MS_CLIENT_ID
+
+
+def test_the_own_app_steps_take_smtp_send_from_microsoft_graph():
+    # Microsoft Graph lists SMTP.Send in every directory; the Exchange
+    # Online entry only exists in a directory that has Exchange
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "app" / "static" / "js" / "email_signin.js").read_text(
+        encoding="utf-8"
+    )
+    assert "copyRowHtml('API', 'Microsoft Graph')" in js
+    assert "Office 365 Exchange Online" not in js
+
+
 def test_the_built_in_microsoft_step_asks_which_kind_of_account():
     # the built-in app takes work and personal accounts, and each kind signs
     # in through its own authority, so the wizard asks and sends the answer
