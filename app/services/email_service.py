@@ -3,6 +3,7 @@
 # Feature 8: Infrastructure B (smtplib + email.mime)
 # ============================================================================
 
+import html
 import logging
 import re
 import smtplib
@@ -41,6 +42,8 @@ def _get_smtp_settings(db: Session) -> dict:
         "smtp_use_tls",
         "smtp_always_cc",
         "smtp_always_bcc",
+        "email_safe_mode_enabled",
+        "email_safe_mode_redirect_to",
         "email_auth",
     ]
     from app.services.settings_service import _maybe_decrypt
@@ -399,12 +402,66 @@ def send_email(
     from_email = (from_email or "").replace("\r", "").replace("\n", "")
     from_name = (from_name or "").replace("\r", "").replace("\n", "")
     use_tls = smtp.get("smtp_use_tls", "true").lower() == "true"
+    safe_mode = smtp.get("email_safe_mode_enabled", "false").lower() == "true"
+    safe_redirect = (
+        (smtp.get("email_safe_mode_redirect_to", "") or "")
+        .replace("\r", "")
+        .replace("\n", "")
+        .strip()
+    )
     method = (smtp.get("email_auth") or "password").lower()
     oauth = method in ("google", "microsoft")
 
     # Sanitize email headers to prevent injection
     to_email = (to_email or "").replace("\r", "").replace("\n", "").strip()
     subject = (subject or "").replace("\r", "").replace("\n", " ").strip()
+
+    # Outbound Email Safe Mode: guarantees zero accidental customer/vendor
+    # emails while testing SMTP, templates, or automated Collections reminders.
+    if safe_mode:
+        if not safe_redirect or not _ADDR_SPEC.match(safe_redirect):
+            log = EmailLog(
+                entity_type=entity_type or "",
+                entity_id=entity_id or 0,
+                recipient=to_email,
+                subject=subject,
+                status="failed",
+                error_message=(
+                    "Email Safe Mode is enabled without a valid redirect "
+                    "address — outbound send blocked."
+                ),
+            )
+            db.add(log)
+            db.commit()
+            return False
+        orig_to = to_email
+        orig_cc = cc if isinstance(cc, str) else (", ".join(cc) if cc else "")
+        orig_bcc = bcc if isinstance(bcc, str) else (", ".join(bcc) if bcc else "")
+        to_email = safe_redirect
+        cc = None
+        bcc = None
+        smtp = {**smtp, "smtp_always_cc": "", "smtp_always_bcc": ""}
+        subject = f"[SAFE MODE -> {orig_to}] {subject}"
+        banner = (
+            "<div style='background:#fff8db;border:1px solid #d99b00;"
+            "padding:10px 12px;margin-bottom:14px;"
+            "font-family:system-ui,sans-serif;font-size:12px;color:#5c3d00;'>"
+            "<strong>SlowBooks Pro Safe Mode:</strong> Redirected to "
+            f"<code>{html.escape(safe_redirect)}</code>. "
+            f"Original To: <code>{html.escape(orig_to)}</code>"
+            + (
+                f" &middot; CC: <code>{html.escape(orig_cc)}</code>"
+                if orig_cc
+                else ""
+            )
+            + (
+                f" &middot; BCC: <code>{html.escape(orig_bcc)}</code>"
+                if orig_bcc
+                else ""
+            )
+            + "</div>"
+        )
+        html_body = banner + (html_body or "")
     # Routes taking typed copies check them first and answer 400; a list
     # over the cap reaching here (an always-copy setting, a caller that did
     # not check) is a failed send with the reason logged, never a crash.
