@@ -177,11 +177,13 @@ const BillsPage = {
             ${p.discount_override_note ? `<div class="terms-note" style="margin:8px 0; padding:6px 10px; border-radius:4px; background:#fff4d6; color:#7a5500;">${escapeHtml(p.discount_override_note)}</div>` : ''}
             ${BillsPage._checkMemoHtml(p)}
             ${!p.is_voided && ahead > 0 ? `<p style="font-size:11px; color:var(--text-muted);">${formatCurrency(ahead)} paid ahead, not applied to a bill.</p>` : ''}
+            ${typeof RecordAttachments === 'undefined' ? '' : RecordAttachments.html('bill_payment', p.id)}
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('bill_payment', p.id)}
             <div class="form-actions">
                 ${p.is_voided ? '' : `${BillsPage._printCheckButton(p, true)}<button data-destructive type="button" class="btn btn-danger" onclick="BillsPage.voidBillPayment(${p.id}, ${firstBill})">Void</button>`}
                 <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
+        if (typeof RecordAttachments !== 'undefined') RecordAttachments.load($('#modal-body'));
     },
 
     // The check's memo line, editable before the check prints (#602): it
