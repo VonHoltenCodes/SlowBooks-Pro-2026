@@ -131,16 +131,21 @@ def smtp_host_for(provider: str, tenant: str = "") -> str:
     return "smtp.office365.com"
 
 
-# The only servers an access token is ever sent to. A mail server changed
-# through the generic settings Save cannot receive the token.
-ALLOWED_SMTP_HOSTS = frozenset(
-    {"smtp.gmail.com", "smtp.office365.com", "smtp-mail.outlook.com"}
-)
+# The only servers an access token is ever sent to, per provider: a Google
+# token goes only to Google's server and a Microsoft token only to
+# Microsoft's. A mail server changed through the generic settings Save
+# cannot receive the token.
+ALLOWED_SMTP_HOSTS = {
+    GOOGLE: frozenset({"smtp.gmail.com"}),
+    MICROSOFT: frozenset({"smtp.office365.com", "smtp-mail.outlook.com"}),
+}
 
 
-def host_allowed(host: str) -> bool:
-    """Whether an access token may be sent to this SMTP host."""
-    return (host or "").strip().lower().rstrip(".") in ALLOWED_SMTP_HOSTS
+def host_allowed(host: str, method: str) -> bool:
+    """Whether an access token from this sign-in method may be sent to this
+    SMTP host."""
+    allowed = ALLOWED_SMTP_HOSTS.get(method) or frozenset()
+    return (host or "").strip().lower().rstrip(".") in allowed
 
 
 class OAuthError(Exception):

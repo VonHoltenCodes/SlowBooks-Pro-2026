@@ -496,7 +496,7 @@ def send_email(
             company_key = (
                 database.served_company() or database.started_company_file() or ""
             )
-            if not email_oauth.host_allowed(host):
+            if not email_oauth.host_allowed(host, method):
                 oe = email_oauth.OAuthError("host", method)
                 raise MailLocalError("oauth", oe.kind, oe.sentence()) from None
             try:

@@ -35,10 +35,14 @@ trust_ca = tls_stub.trust_ca
 
 @pytest.fixture(autouse=True)
 def stub_host_allowed(monkeypatch):
+    """The local stub server stands in for both providers' servers."""
     monkeypatch.setattr(
         email_oauth,
         "ALLOWED_SMTP_HOSTS",
-        email_oauth.ALLOWED_SMTP_HOSTS | {tls_stub.HOST.lower()},
+        {
+            provider: hosts | {tls_stub.HOST.lower()}
+            for provider, hosts in email_oauth.ALLOWED_SMTP_HOSTS.items()
+        },
     )
 
 
@@ -102,7 +106,9 @@ def test_a_changed_mail_server_never_gets_the_token(
     stub = StubSMTP(*pki["trusted"])
     try:
         monkeypatch.setattr(
-            email_oauth, "ALLOWED_SMTP_HOSTS", frozenset({"smtp.gmail.com"})
+            email_oauth,
+            "ALLOWED_SMTP_HOSTS",
+            {"google": frozenset({"smtp.gmail.com"})},
         )
         oauth_configure(db_session, stub.port, "google")
         ok = send_email(
@@ -118,6 +124,64 @@ def test_a_changed_mail_server_never_gets_the_token(
     row = last_log_row(db_session)
     assert row.status != "sent"
     sentence = email_errors.failure_sentence(row.error_message)
+    assert "own mail server" in sentence
+
+
+def test_a_microsoft_token_never_goes_to_a_google_server(
+    db_session, pki, trust_ca, monkeypatch
+):
+    # the stub's host counts as Google's server only: a Microsoft sign-in
+    # must not send its token there
+    stub = StubSMTP(*pki["trusted"])
+    try:
+        monkeypatch.setattr(
+            email_oauth,
+            "ALLOWED_SMTP_HOSTS",
+            {
+                "google": frozenset({tls_stub.HOST.lower()}),
+                "microsoft": frozenset({"smtp.office365.com"}),
+            },
+        )
+        oauth_configure(db_session, stub.port, "microsoft")
+        ok = send_email(
+            db_session,
+            to_email="client@example.test",
+            subject="Invoice 1001",
+            html_body="<p>Invoice 1001</p>",
+        )
+    finally:
+        stub.close()
+    assert not ok
+    assert not stub.commands
+    sentence = email_errors.failure_sentence(last_log_row(db_session).error_message)
+    assert "own mail server" in sentence
+
+
+def test_a_google_token_never_goes_to_a_microsoft_server(
+    db_session, pki, trust_ca, monkeypatch
+):
+    stub = StubSMTP(*pki["trusted"])
+    try:
+        monkeypatch.setattr(
+            email_oauth,
+            "ALLOWED_SMTP_HOSTS",
+            {
+                "google": frozenset({"smtp.gmail.com"}),
+                "microsoft": frozenset({tls_stub.HOST.lower()}),
+            },
+        )
+        oauth_configure(db_session, stub.port, "google")
+        ok = send_email(
+            db_session,
+            to_email="client@example.test",
+            subject="Invoice 1001",
+            html_body="<p>Invoice 1001</p>",
+        )
+    finally:
+        stub.close()
+    assert not ok
+    assert not stub.commands
+    sentence = email_errors.failure_sentence(last_log_row(db_session).error_message)
     assert "own mail server" in sentence
 
 

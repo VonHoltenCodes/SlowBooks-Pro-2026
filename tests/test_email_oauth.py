@@ -160,12 +160,24 @@ def test_smtp_host_for_picks_the_provider_s_server():
 
 
 def test_host_allowed_only_the_providers_servers():
-    assert email_oauth.host_allowed("smtp.gmail.com")
-    assert email_oauth.host_allowed("SMTP.Office365.com.")
-    assert email_oauth.host_allowed("smtp-mail.outlook.com")
-    assert not email_oauth.host_allowed("smtp.gmail.com.attacker.example")
-    assert not email_oauth.host_allowed("")
+    assert email_oauth.host_allowed("smtp.gmail.com", "google")
+    assert email_oauth.host_allowed("SMTP.Office365.com.", "microsoft")
+    assert email_oauth.host_allowed("smtp-mail.outlook.com", "microsoft")
+    assert not email_oauth.host_allowed("smtp.gmail.com.attacker.example", "google")
+    assert not email_oauth.host_allowed("", "google")
     assert "nothing was sent" in email_oauth.OAuthError("host", "google").sentence()
+
+
+def test_a_google_token_never_goes_to_microsoft_and_back():
+    for host in ("smtp.office365.com", "smtp-mail.outlook.com"):
+        assert not email_oauth.host_allowed(host, "google"), host
+    assert not email_oauth.host_allowed("smtp.gmail.com", "microsoft")
+
+
+def test_no_host_is_allowed_for_the_password_or_an_unknown_method():
+    for method in ("password", "", "Google", None):
+        for host in ("smtp.gmail.com", "smtp.office365.com"):
+            assert not email_oauth.host_allowed(host, method), (host, method)
 
 
 def test_xoauth2_string_is_the_exact_bytes():
