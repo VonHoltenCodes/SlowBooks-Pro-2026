@@ -175,6 +175,7 @@ const BillsPage = {
             ${(p.discounts || []).length ? `<p style="font-size:12px; margin:8px 0;"><strong>Discounts taken:</strong> ${p.discounts.map(d =>
                 `${formatCurrency(d.amount)} on bill ${escapeHtml(d.bill_number || String(d.bill_id))} (vendor credit ${escapeHtml(d.credit_number)}${d.override ? ', against the terms' : ''})`).join('; ')}</p>` : ''}
             ${p.discount_override_note ? `<div class="terms-note" style="margin:8px 0; padding:6px 10px; border-radius:4px; background:#fff4d6; color:#7a5500;">${escapeHtml(p.discount_override_note)}</div>` : ''}
+            ${BillsPage._numberHtml(p)}
             ${BillsPage._checkMemoHtml(p)}
             ${!p.is_voided && ahead > 0 ? `<p style="font-size:11px; color:var(--text-muted);">${formatCurrency(ahead)} paid ahead, not applied to a bill.</p>` : ''}
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('bill_payment', p.id)}
@@ -182,6 +183,33 @@ const BillsPage = {
                 ${p.is_voided ? '' : `${BillsPage._printCheckButton(p, true)}<button data-destructive type="button" class="btn btn-danger" onclick="BillsPage.voidBillPayment(${p.id}, ${firstBill})">Void</button>`}
                 <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
+    },
+
+    // The payment's check number or reference, changed in place: "EFT" on a
+    // payment made online, or the number of the check written. Nothing
+    // posted changes, so Save keeps the payment (no void and replace).
+    _numberHtml(p) {
+        if (p.is_voided) return '';
+        const locked = typeof App !== 'undefined' && App.isLocked && App.isLocked();
+        return `<div class="form-group" style="margin-bottom:12px;">
+                <label for="bill-payment-number">Check no. / reference</label>
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <input id="bill-payment-number" maxlength="50" value="${escapeHtml(p.check_number || '')}" style="width:12em;" ${locked ? 'disabled' : ''}>
+                    ${locked ? '' : `<button type="button" class="btn btn-sm btn-secondary" data-write onclick="BillsPage.saveNumber(${p.id})">Save</button>`}
+                </div>
+            </div>`;
+    },
+
+    async saveNumber(id) {
+        const field = document.getElementById('bill-payment-number');
+        if (!field) return;
+        try {
+            const saved = await CheckNumberWarn.send(
+                q => API.put(`/bill-payments/${id}/number`, { check_number: field.value }, q), field);
+            if (!saved) return;
+            toast(saved.check_number ? `Saved: ${saved.check_number}` : 'Number cleared');
+            BillsPage.viewPayment(id);
+        } catch (err) { toast(err.message, 'error'); }
     },
 
     // The check's memo line, editable before the check prints (#602): it
