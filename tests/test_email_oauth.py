@@ -554,6 +554,41 @@ def test_consumers_tenant_uses_the_outlook_smtp_host(db_session):
     assert get_setting_raw(db_session, "smtp_host") == "smtp-mail.outlook.com"
 
 
+def _ms_sign_in(db_session):
+    email_oauth.start(
+        db_session,
+        "microsoft",
+        MS_CLIENT_ID,
+        tenant="consumers",
+        client=ms_client(token_answer()),
+    )
+    return email_oauth.poll_microsoft(db_session, client=ms_client(token_answer()))
+
+
+def test_the_from_address_follows_a_sign_in_with_a_different_mailbox(db_session):
+    # the first sign-in filled the From address with its mailbox; a second
+    # sign-in with another mailbox must not leave the first one there, or
+    # the provider refuses the mail as sent from someone else
+    set_setting(db_session, "smtp_user", "first@example.test")
+    set_setting(db_session, "smtp_from_email", "First@example.test")
+    db_session.commit()
+    assert _ms_sign_in(db_session)["account"] == "books@example.test"
+    assert get_setting_raw(db_session, "smtp_from_email") == "books@example.test"
+
+
+def test_an_empty_from_address_takes_the_signed_in_mailbox(db_session):
+    _ms_sign_in(db_session)
+    assert get_setting_raw(db_session, "smtp_from_email") == "books@example.test"
+
+
+def test_a_from_address_the_user_chose_is_left_alone(db_session):
+    set_setting(db_session, "smtp_user", "first@example.test")
+    set_setting(db_session, "smtp_from_email", "billing@example.test")
+    db_session.commit()
+    _ms_sign_in(db_session)
+    assert get_setting_raw(db_session, "smtp_from_email") == "billing@example.test"
+
+
 def test_an_expired_device_code_refuses(db_session):
     email_oauth.start(
         db_session,
