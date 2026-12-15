@@ -152,6 +152,7 @@ DOC_TYPES: dict[str, DocType] = {
         "bill_payments",
         (),
         (Related("bill_payment_allocations", "bill_payment_id", "bill_payment_paid"),),
+        ("bill_payment",),
         number_fields=("check_number",),
     ),
     "payment": DocType(
@@ -159,6 +160,7 @@ DOC_TYPES: dict[str, DocType] = {
         "payments",
         (),
         (Related("payment_allocations", "payment_id", "payment_used"),),
+        ("payment",),
         email_types=("acknowledgment_payment",),
         number_fields=("check_number", "reference"),
         extra=("deposited",),
