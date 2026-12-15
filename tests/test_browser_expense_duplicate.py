@@ -83,11 +83,9 @@ def test_duplicate_opens_a_new_expense_dated_today_with_the_same_details(
     page, handled = _open(browser, company)
     try:
         _visit(page, handled, "#/expenses")
-        page.evaluate(
-            f"""async () => {{
+        page.evaluate(f"""async () => {{
             document.querySelector("button[onclick='ExpensesPage.duplicate({paid['id']})']").click();
-            await new Promise(r => setTimeout(r, 300)); }}"""
-        )
+            await new Promise(r => setTimeout(r, 300)); }}""")
         settle(page, handled)
         got = page.evaluate(FORM)
         today = page.evaluate("() => todayISO()")
@@ -133,8 +131,7 @@ def test_a_scan_still_reading_when_the_form_is_cancelled_is_dropped(browser, com
     page, handled = _open(browser, company)
     try:
         _visit(page, handled, "#/expenses")
-        page.evaluate(
-            """() => {
+        page.evaluate("""() => {
             window._deleted = [];
             const realFetch = window.fetch;
             window.fetch = (url, opts) => {
@@ -151,8 +148,7 @@ def test_a_scan_still_reading_when_the_form_is_cancelled_is_dropped(browser, com
                 }
                 return realFetch(url, opts);
             };
-        }"""
-        )
+        }""")
         page.evaluate("async () => { await ExpensesPage.showForm(); }")
         settle(page, handled)
         page.evaluate(

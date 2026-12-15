@@ -315,7 +315,12 @@ def test_the_list_offers_edit_beside_view_and_void_and_not_on_a_void_expense(
     page, handled = _open(browser, company)
     try:
         _visit(page, handled, "#/expenses")
-        assert _buttons(_row(page, mortgage["id"])) == ["View", "Edit", "Duplicate", "Void"]
+        assert _buttons(_row(page, mortgage["id"])) == [
+            "View",
+            "Edit",
+            "Duplicate",
+            "Void",
+        ]
         assert _buttons(_row(page, voided)) == ["View", "Duplicate"]
         edit = _row(page, mortgage["id"]).locator("button:has-text('Edit')")
         assert edit.get_attribute("data-write") is not None
