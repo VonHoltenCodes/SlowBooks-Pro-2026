@@ -11,6 +11,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import secrets
 import time
 import urllib.parse
 
@@ -35,6 +36,7 @@ GOOGLE_CLIENT_ID = (
 MS_CLIENT_ID = "11111111-2222-3333-4444-555555555555"
 GOOGLE_SECRET = "GOCSPX-" + "x" * 28
 ACCOUNT = "books@example.test"
+AUTH_CODE = "4/" + secrets.token_urlsafe(16)
 
 
 def mock_client(handler):
@@ -543,6 +545,197 @@ def test_a_declined_device_code_refuses(db_session):
             client=ms_client({"error": "authorization_declined"}, status=400),
         )
     assert exc.value.kind == "denied"
+
+
+# -- a new sign-in never breaks a working one ----------------------------------------
+
+
+OTHER_MS_CLIENT_ID = "22222222-3333-4444-5555-666666666666"
+OTHER_GOOGLE_CLIENT_ID = (
+    "210987654321-zyxwvutsrqponmlkjihgfedcba543210.apps.googleusercontent.com"
+)
+
+
+def ms_connected(db, client_id=MS_CLIENT_ID, tenant="organizations"):
+    """A Microsoft sign-in already finished with the admin's own app."""
+    connect_settings(db, provider="microsoft", client_id=client_id)
+    set_setting(db, email_oauth.K_TENANT, tenant)
+    db.commit()
+
+
+def saved_details(db):
+    return {
+        key: get_setting_raw(db, key)
+        for key in (
+            email_oauth.K_METHOD,
+            email_oauth.K_CLIENT_ID,
+            email_oauth.K_TENANT,
+            email_oauth.K_SECRET,
+            email_oauth.K_REFRESH,
+            email_oauth.K_ACCOUNT,
+            "smtp_host",
+        )
+    }
+
+
+def refresh_request(db):
+    """Refresh the access token once; return the form and URL sent."""
+    email_oauth.forget()
+    sent = []
+
+    def handler(request):
+        sent.append((form(request), str(request.url)))
+        return httpx.Response(200, json=token_answer())
+
+    email_oauth.access_token(db, client=mock_client(handler))
+    assert len(sent) == 1
+    return sent[0]
+
+
+def test_a_cancelled_microsoft_sign_in_leaves_the_old_one_working(client, db_session):
+    ms_connected(db_session, tenant="contoso.example")
+    before = saved_details(db_session)
+    email_oauth.start(
+        db_session,
+        "microsoft",
+        OTHER_MS_CLIENT_ID,
+        tenant="consumers",
+        client=ms_client({}),
+    )
+    db_session.expire_all()
+    assert saved_details(db_session) == before
+    r = client.post("/api/settings/email-oauth/cancel")
+    assert r.status_code == 200
+    db_session.expire_all()
+    assert saved_details(db_session) == before
+    assert email_oauth.status(db_session)["connected"] is True
+    data, url = refresh_request(db_session)
+    assert data["client_id"] == MS_CLIENT_ID
+    assert "/contoso.example/" in url
+
+
+def test_a_cancelled_google_sign_in_leaves_the_old_one_working(client, db_session):
+    connect_settings(db_session)
+    set_setting(db_session, email_oauth.K_SECRET, GOOGLE_SECRET)
+    db_session.commit()
+    before = saved_details(db_session)
+    other_secret = GOOGLE_SECRET[::-1]
+    r = client.post(
+        "/api/settings/email-oauth/start",
+        json={
+            "provider": "google",
+            "client_id": OTHER_GOOGLE_CLIENT_ID,
+            "client_secret": other_secret,
+        },
+    )
+    assert r.status_code == 200
+    r = client.post("/api/settings/email-oauth/cancel")
+    assert r.status_code == 200
+    db_session.expire_all()
+    assert saved_details(db_session) == before
+    data, _url = refresh_request(db_session)
+    assert data["client_id"] == GOOGLE_CLIENT_ID
+    assert data["client_secret"] == GOOGLE_SECRET
+
+
+def test_a_switch_to_the_other_provider_abandoned_leaves_the_old_one(db_session):
+    connect_settings(db_session)
+    before = saved_details(db_session)
+    email_oauth.start(
+        db_session,
+        "microsoft",
+        OTHER_MS_CLIENT_ID,
+        tenant="consumers",
+        client=ms_client({}),
+    )
+    db_session.expire_all()
+    assert saved_details(db_session) == before
+    data, _url = refresh_request(db_session)
+    assert data["client_id"] == GOOGLE_CLIENT_ID
+
+
+def test_an_expired_new_sign_in_leaves_the_old_one_working(db_session):
+    ms_connected(db_session)
+    before = saved_details(db_session)
+    real = time.time()
+    email_oauth.start(
+        db_session,
+        "microsoft",
+        OTHER_MS_CLIENT_ID,
+        tenant="consumers",
+        client=ms_client({}),
+        now=lambda: real,
+    )
+    with pytest.raises(email_oauth.OAuthError) as exc:
+        email_oauth.poll_microsoft(
+            db_session, client=ms_client(token_answer()), now=lambda: real + 2000
+        )
+    assert exc.value.kind == "pending_expired"
+    db_session.expire_all()
+    assert saved_details(db_session) == before
+    data, _url = refresh_request(db_session)
+    assert data["client_id"] == MS_CLIENT_ID
+
+
+def test_a_finished_new_sign_in_saves_its_details(db_session):
+    ms_connected(db_session)
+    polled = []
+
+    def handler(request):
+        if request.url.path.endswith("/devicecode"):
+            return httpx.Response(200, json=device_answer())
+        polled.append((form(request), str(request.url)))
+        return httpx.Response(200, json=token_answer())
+
+    email_oauth.start(
+        db_session,
+        "microsoft",
+        OTHER_MS_CLIENT_ID,
+        tenant="consumers",
+        client=mock_client(handler),
+    )
+    out = email_oauth.poll_microsoft(db_session, client=mock_client(handler))
+    assert out["status"] == "connected"
+    assert polled[0][0]["client_id"] == OTHER_MS_CLIENT_ID
+    assert "/consumers/" in polled[0][1]
+    assert get_setting_raw(db_session, email_oauth.K_CLIENT_ID) == OTHER_MS_CLIENT_ID
+    assert get_setting_raw(db_session, email_oauth.K_TENANT) == "consumers"
+    assert get_setting_raw(db_session, "smtp_host") == "smtp-mail.outlook.com"
+
+
+def test_a_finished_google_sign_in_saves_the_new_secret(db_session):
+    connect_settings(db_session)
+    set_setting(db_session, email_oauth.K_SECRET, GOOGLE_SECRET)
+    db_session.commit()
+    other_secret = GOOGLE_SECRET[::-1]
+    sent = []
+
+    def handler(request):
+        sent.append(form(request))
+        return httpx.Response(200, json=token_answer())
+
+    email_oauth.start(db_session, "google", OTHER_GOOGLE_CLIENT_ID, other_secret)
+    pending = json.loads(get_setting_raw(db_session, email_oauth.K_PENDING))
+    email_oauth.finish_google(
+        db_session,
+        f"http://127.0.0.1:53682/?state={pending['state']}&code={AUTH_CODE}",
+        client=mock_client(handler),
+    )
+    assert sent[0]["client_id"] == OTHER_GOOGLE_CLIENT_ID
+    assert sent[0]["client_secret"] == other_secret
+    assert get_setting_raw(db_session, email_oauth.K_CLIENT_ID) == (
+        OTHER_GOOGLE_CLIENT_ID
+    )
+    assert get_setting_raw(db_session, email_oauth.K_SECRET) == other_secret
+
+
+def test_starting_google_again_keeps_the_secret_typed_for_it(db_session):
+    other_secret = GOOGLE_SECRET[::-1]
+    email_oauth.start(db_session, "google", OTHER_GOOGLE_CLIENT_ID, other_secret)
+    email_oauth.start(db_session, "google", OTHER_GOOGLE_CLIENT_ID, "")
+    pending = json.loads(get_setting_raw(db_session, email_oauth.K_PENDING))
+    assert pending["secret"] == other_secret
+    assert not get_setting_raw(db_session, email_oauth.K_SECRET)
 
 
 # -- tokens ------------------------------------------------------------------------

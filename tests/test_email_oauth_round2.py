@@ -140,6 +140,12 @@ def test_an_admins_own_app_wins_over_the_built_in_one(db_session, monkeypatch):
         client=mock_client(handler),
     )
     assert recorded[0]["client_id"] == MS_CLIENT_ID
+    # saved only once the sign-in succeeds
+    assert get_setting_raw(db_session, email_oauth.K_CLIENT_ID) in ("", None)
+    email_oauth.poll_microsoft(
+        db_session,
+        client=mock_client(lambda r: httpx.Response(200, json=token_answer())),
+    )
     assert get_setting_raw(db_session, email_oauth.K_CLIENT_ID) == MS_CLIENT_ID
     assert email_oauth.ms_client_id(db_session) == MS_CLIENT_ID
 

@@ -14,7 +14,9 @@
 #
 # Storage: only the refresh token and the Google client secret are stored,
 # Fernet-encrypted through settings_service (ENCRYPTED_SETTINGS_KEYS). Access
-# tokens live in memory only and are refreshed from the refresh token.
+# tokens live in memory only and are refreshed from the refresh token. A
+# sign-in in progress keeps its client ID, tenant and secret in the encrypted
+# pending record; they replace the saved ones only when it succeeds.
 #
 # Provider quirks (Microsoft's consumers authority, device-code polling
 # answers, refresh-token rotation) checked against simonrob/email-oauth2-proxy
@@ -583,14 +585,19 @@ def start(
             if problem:
                 raise ValueError(problem)
         saved_secret = get_setting_raw(db, K_SECRET) or ""
-        if not client_secret and not saved_secret:
+        carried = "" if client_secret else _carried_secret(db, client_id)
+        if not client_secret and not carried and not saved_secret:
             raise ValueError(check_client_secret(""))
 
-    set_setting(db, K_CLIENT_ID, "" if use_builtin else client_id)
+    # The new client ID, tenant and secret travel in the encrypted pending
+    # record and reach the settings only when the sign-in succeeds
+    # (_connected), so starting and then abandoning a sign-in never touches
+    # a connection that is working.
+    details = {"client_id": "" if use_builtin else client_id}
     if provider == MICROSOFT:
-        set_setting(db, K_TENANT, tenant)
-    elif client_secret:
-        set_setting(db, K_SECRET, client_secret)
+        details["tenant"] = tenant
+    else:
+        details["secret"] = client_secret or carried
 
     if provider == MICROSOFT:
         body = _post(client, build_ms_device_start(tenant, client_id), MICROSOFT)
@@ -602,6 +609,7 @@ def start(
             "interval": max(5, min(60, _int(body.get("interval"), 5))),
             "expires_at": now() + _int(body.get("expires_in"), 900),
             "next_poll": now(),
+            **details,
         }
         set_setting(db, K_PENDING, json.dumps(pending))
         db.commit()
@@ -620,6 +628,7 @@ def start(
         "state": state,
         "verifier": verifier,
         "expires_at": now() + PENDING_SECONDS,
+        **details,
     }
     set_setting(db, K_PENDING, json.dumps(pending))
     db.commit()
@@ -629,6 +638,58 @@ def start(
         "redirect": GOOGLE_REDIRECT,
         "expires_in": PENDING_SECONDS,
     }
+
+
+def _carried_secret(db, client_id: str) -> str:
+    """The secret typed for an earlier, unfinished Google sign-in with the
+    same client ID, so pressing Start again needs no retyping; else ''."""
+    from app.services.settings_service import get_setting_raw
+
+    try:
+        raw = get_setting_raw(db, K_PENDING)
+        old = json.loads(raw) if raw else None
+    except Exception:
+        return ""
+    if (
+        isinstance(old, dict)
+        and old.get("provider") == GOOGLE
+        and old.get("client_id") == client_id
+        and isinstance(old.get("secret"), str)
+    ):
+        return old["secret"]
+    return ""
+
+
+def _pending_client_id(db, provider: str, pending: dict) -> str:
+    """The client ID a pending sign-in was started with ('' for the built-in
+    Microsoft app); a record from before the ID travelled in it reads the
+    saved setting."""
+    from app.services.settings_service import get_setting_raw
+
+    if "client_id" in pending:
+        value = str(pending.get("client_id") or "").strip()
+    else:
+        value = (get_setting_raw(db, K_CLIENT_ID) or "").strip()
+    if provider == MICROSOFT and not value:
+        return builtin_ms_client_id()
+    return value
+
+
+def _pending_tenant(db, pending: dict) -> str:
+    """The Microsoft tenant a pending sign-in was started with."""
+    from app.services.settings_service import get_setting_raw
+
+    if pending.get("tenant"):
+        return str(pending["tenant"]).lower()
+    return (get_setting_raw(db, K_TENANT) or "organizations").lower()
+
+
+def _pending_secret(db, pending: dict) -> str:
+    """The Google client secret a pending sign-in uses: the one typed for
+    it, else the saved one."""
+    from app.services.settings_service import get_setting_raw
+
+    return str(pending.get("secret") or "") or (get_setting_raw(db, K_SECRET) or "")
 
 
 def _pending(db, provider: str, now) -> dict:
@@ -653,8 +714,12 @@ def _pending(db, provider: str, now) -> dict:
     return pending
 
 
-def _connected(db, provider: str, tokens: dict, now, company_key: str) -> dict:
-    """Store the refresh token and settings after a successful sign-in."""
+def _connected(
+    db, provider: str, tokens: dict, now, company_key: str, pending=None
+) -> dict:
+    """Store the refresh token and settings after a successful sign-in.
+    The client ID, tenant and secret the sign-in was started with (carried
+    in the pending record) are saved here, and only here."""
     from app.services.settings_service import get_setting_raw, set_setting
 
     refresh = tokens.get("refresh_token")
@@ -663,7 +728,15 @@ def _connected(db, provider: str, tokens: dict, now, company_key: str) -> dict:
     account = id_token_email(tokens.get("id_token", ""))
     if not account:
         raise OAuthError("other", provider, "no account")
+    pending = pending if isinstance(pending, dict) else {}
     tenant = (get_setting_raw(db, K_TENANT) or "").lower()
+    if "client_id" in pending:
+        set_setting(db, K_CLIENT_ID, str(pending.get("client_id") or ""))
+    if provider == MICROSOFT and pending.get("tenant"):
+        tenant = str(pending["tenant"]).lower()
+        set_setting(db, K_TENANT, tenant)
+    if provider == GOOGLE and pending.get("secret"):
+        set_setting(db, K_SECRET, str(pending["secret"]))
     set_setting(db, K_REFRESH, refresh)
     set_setting(db, K_ACCOUNT, account)
     set_setting(db, K_CONNECTED, str(int(now())))
@@ -691,33 +764,31 @@ def finish_google(
     db, pasted: str, company_key: str = "", client=None, now=time.time
 ) -> dict:
     """Finish a Google sign-in from a pasted redirect address."""
-    from app.services.settings_service import get_setting_raw
-
     code, state = parse_pasted(pasted)
     pending = _pending(db, GOOGLE, now)
     if not state or not secrets.compare_digest(
         state.encode("utf-8"), str(pending["state"]).encode("utf-8")
     ):
         raise OAuthError("state", GOOGLE)
-    client_id = get_setting_raw(db, K_CLIENT_ID) or ""
-    secret = get_setting_raw(db, K_SECRET) or ""
+    client_id = _pending_client_id(db, GOOGLE, pending)
+    secret = _pending_secret(db, pending)
     tokens = _post(
         client,
         build_google_exchange(client_id, secret, code, pending["verifier"]),
         GOOGLE,
     )
-    return _connected(db, GOOGLE, tokens, now, company_key)
+    return _connected(db, GOOGLE, tokens, now, company_key, pending)
 
 
 def poll_microsoft(db, company_key: str = "", client=None, now=time.time) -> dict:
     """Poll Microsoft for a device-code sign-in; wait between polls."""
-    from app.services.settings_service import get_setting_raw, set_setting
+    from app.services.settings_service import set_setting
 
     pending = _pending(db, MICROSOFT, now)
     if now() < float(pending.get("next_poll", 0)):
         return {"status": "waiting"}
-    client_id = ms_client_id(db)
-    tenant = (get_setting_raw(db, K_TENANT) or "organizations").lower()
+    client_id = _pending_client_id(db, MICROSOFT, pending)
+    tenant = _pending_tenant(db, pending)
     body = _post(
         client,
         build_ms_device_poll(tenant, client_id, pending["device_code"]),
@@ -743,7 +814,10 @@ def poll_microsoft(db, company_key: str = "", client=None, now=time.time) -> dic
         set_setting(db, K_PENDING, "")
         db.commit()
         raise OAuthError("denied", MICROSOFT)
-    return {"status": "connected", **_connected(db, MICROSOFT, body, now, company_key)}
+    return {
+        "status": "connected",
+        **_connected(db, MICROSOFT, body, now, company_key, pending),
+    }
 
 
 def access_token(db, company_key: str = "", client=None, now=time.time):
