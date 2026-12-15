@@ -282,6 +282,15 @@ def create_bill_payment(
                 status_code=400,
                 detail=f"Bill {bill.bill_number} belongs to a different vendor.",
             )
+        if getattr(bill, "on_hold", False):
+            reason = f" ({bill.hold_reason})" if bill.hold_reason else ""
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Bill {bill.bill_number} is on payment hold{reason}. "
+                    "Release the hold on the bill before paying it."
+                ),
+            )
         if alloc_data.amount > float(bill.balance_due):
             # in the words Receive payment uses for an invoice (W-192); the
             # same bill twice is met here with what the first left due
