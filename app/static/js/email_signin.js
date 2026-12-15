@@ -490,6 +490,39 @@
         input.defaultValue = input.value;
     }
 
+    // The server just saved the sign-in's own settings (the method, the
+    // mail server, port and username). The form's memory of what is saved
+    // and the app's copy of the settings take them too, so the page reports
+    // them neither as unsaved edits nor, when the window is next focused,
+    // as a change made somewhere else. Any other unsaved edit stays one.
+    var OWN_FIELDS = ['email_auth', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_use_tls', 'smtp_password'];
+
+    function serverSaved() {
+        try {
+            if (
+                typeof SettingsPage !== 'undefined' &&
+                SettingsPage._snapshot &&
+                typeof SettingsPage._formData === 'function'
+            ) {
+                var now = SettingsPage._formData() || {};
+                for (var i = 0; i < OWN_FIELDS.length; i++) {
+                    var k = OWN_FIELDS[i];
+                    if (Object.prototype.hasOwnProperty.call(now, k)) {
+                        SettingsPage._snapshot[k] = now[k];
+                    } else {
+                        delete SettingsPage._snapshot[k];
+                    }
+                }
+                if (typeof SettingsPage._updateDirty === 'function') SettingsPage._updateDirty();
+            }
+            if (typeof App !== 'undefined' && typeof App.refreshSettings === 'function') {
+                App.refreshSettings('email-signin');
+            }
+        } catch (e) {
+            /* the sign-in is saved all the same */
+        }
+    }
+
     function markRadios() {
         var radios = document.querySelectorAll('#eo-root input[name="eo_method"]');
         for (var i = 0; i < radios.length; i++) {
@@ -1174,6 +1207,7 @@
                 );
                 setSavedMethod('password');
                 renderBody();
+                serverSaved();
             })
             .catch(function (err) {
                 btn.disabled = false;
@@ -1246,6 +1280,7 @@
                 toast('Connected to Google as ' + (res.account || 'your account'), 'success');
                 setSavedMethod(provider);
                 renderBody();
+                serverSaved();
             })
             .catch(function (err) {
                 btn.disabled = false;
@@ -1593,6 +1628,7 @@
                     toast('Connected to Microsoft as ' + (res.account || 'your account'), 'success');
                     setSavedMethod(provider);
                     renderBody();
+                    serverSaved();
                     return;
                 }
                 schedulePoll(w.intervalMs);

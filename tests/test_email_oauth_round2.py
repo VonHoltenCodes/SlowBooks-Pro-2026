@@ -341,6 +341,54 @@ def test_the_own_app_steps_take_smtp_send_from_microsoft_graph():
     assert "Office 365 Exchange Online" not in js
 
 
+def test_a_finished_sign_in_is_not_reported_as_an_unsaved_or_outside_change(tmp_path):
+    # the server saves the method, mail server, port and username when a
+    # sign-in finishes or is disconnected; the Settings form's memory of
+    # what is saved and the app's copy of the settings must take them, or
+    # the page calls them unsaved edits and, on the next focus, a change
+    # made somewhere else
+    if shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    root = Path(__file__).resolve().parents[1]
+    js_path = (root / "app" / "static" / "js" / "email_signin.js").as_posix()
+    js = Path(js_path).read_text(encoding="utf-8")
+    assert js.count("serverSaved();") == 3
+    start = js.index("    var OWN_FIELDS = ")
+    end = js.index("    function markRadios() {")
+    probe = tmp_path / "own_saves_probe.js"
+    probe.write_text(
+        "var asked = [];\n"
+        "var dirtyChecks = 0;\n"
+        "var SettingsPage = {\n"
+        "  _snapshot: {email_auth: 'password', smtp_host: 'mail.example',"
+        " smtp_port: '587', smtp_user: 'a', smtp_password: '', company_name: 'Before'},\n"
+        "  _formData: function () { return {email_auth: 'microsoft',"
+        " company_name: 'After'}; },\n"
+        "  _updateDirty: function () { dirtyChecks += 1; }\n"
+        "};\n"
+        "var App = {refreshSettings: function (r) { asked.push(r); }};\n"
+        + js[start:end]
+        + "\nserverSaved();\n"
+        "process.stdout.write(JSON.stringify({snap: SettingsPage._snapshot,"
+        " asked: asked, dirtyChecks: dirtyChecks}));\n",
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        ["node", str(probe)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    got = json.loads(proc.stdout)
+    # the sign-in's own fields now match the form; another edit stays unsaved
+    assert got["snap"] == {"email_auth": "microsoft", "company_name": "Before"}
+    assert got["asked"] == ["email-signin"]
+    assert got["dirtyChecks"] == 1
+
+
 def test_the_built_in_microsoft_step_asks_which_kind_of_account():
     # the built-in app takes work and personal accounts, and each kind signs
     # in through its own authority, so the wizard asks and sends the answer

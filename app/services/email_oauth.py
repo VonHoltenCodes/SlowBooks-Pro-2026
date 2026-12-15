@@ -722,8 +722,14 @@ def _connected(
     set_setting(db, "smtp_host", smtp_host_for(provider, tenant))
     set_setting(db, "smtp_port", "587")
     set_setting(db, "smtp_use_tls", "true")
+    # The From address follows the sign-in when it is empty or is still the
+    # address the last sign-in or username put there: the provider refuses
+    # mail sent as a mailbox other than the one signed in. A From address
+    # the user chose (an alias of the mailbox, say) is left alone.
+    previous_user = (get_setting_raw(db, "smtp_user") or "").strip().lower()
+    from_email = (get_setting_raw(db, "smtp_from_email") or "").strip()
     set_setting(db, "smtp_user", account)
-    if not (get_setting_raw(db, "smtp_from_email") or ""):
+    if not from_email or from_email.lower() == previous_user:
         set_setting(db, "smtp_from_email", account)
     set_setting(db, K_PENDING, "")
     db.commit()
