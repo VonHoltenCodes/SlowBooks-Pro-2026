@@ -1,9 +1,13 @@
 globalThis.window = globalThis;
 require('../../app/static/js/email_signin.js');
+const crypto = require('crypto');
 const p = window.EmailSignIn.parseClientFile;
-const id = '123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com';
-const secret = 'GOCSPX-' + 'x'.repeat(28);
+// Made up at run time: no literal client secret is kept in the repository.
+const digits = Array.from(crypto.randomBytes(12), function (b) { return String(b % 10); }).join('');
+const id = digits + '-' + crypto.randomBytes(16).toString('hex') + '.apps.googleusercontent.com';
+const secret = crypto.randomBytes(24).toString('base64url');
 const out = {
+  used: {clientId: id, clientSecret: secret},
   desktop: p(JSON.stringify({installed: {client_id: id, client_secret: secret, redirect_uris: ['http://localhost']}})),
   web: p(JSON.stringify({web: {client_id: id, client_secret: secret}})),
   notjson: p('this is not json'),

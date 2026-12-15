@@ -4,9 +4,11 @@ reaches a real provider or DNS."""
 
 import json
 import re
+import secrets
 import shutil
 import smtplib
 import subprocess
+import uuid
 from pathlib import Path
 
 import httpx
@@ -17,8 +19,11 @@ from app.services import email_errors, email_oauth
 from app.services.email_service import send_email
 from app.services.settings_service import get_setting_raw
 from tests.test_email_oauth import (
+    ACCESS_TOKEN,
     ACCOUNT,
+    DEVICE_CODE,
     MS_CLIENT_ID,
+    USER_CODE,
     device_answer,
     form,
     mock_client,
@@ -30,7 +35,7 @@ from tests.test_smtp_tls_verify import StubSMTP, _configure
 pki = tls_stub.pki
 trust_ca = tls_stub.trust_ca
 
-BUILTIN = "99999999-8888-7777-6666-555555555555"
+BUILTIN = str(uuid.uuid4())
 
 
 @pytest.fixture(autouse=True)
@@ -78,7 +83,7 @@ def test_the_built_in_id_starts_a_sign_in_when_none_is_entered(db_session, monke
         tenant="organizations",
         client=mock_client(handler),
     )
-    assert result["user_code"] == "ABCD-EFGH"
+    assert result["user_code"] == USER_CODE
     assert recorded[0]["client_id"] == BUILTIN
     assert get_setting_raw(db_session, email_oauth.K_CLIENT_ID) in ("", None)
     assert email_oauth.status(db_session)["builtin_ms"] is True
@@ -121,7 +126,7 @@ def test_the_built_in_id_is_used_to_poll_and_refresh(db_session, monkeypatch):
     )
     assert refreshed[0]["client_id"] == BUILTIN
     assert account == ACCOUNT
-    assert token == "at-test-1"
+    assert token == ACCESS_TOKEN
 
 
 def test_an_admins_own_app_wins_over_the_built_in_one(db_session, monkeypatch):
@@ -151,7 +156,7 @@ def test_an_admins_own_app_wins_over_the_built_in_one(db_session, monkeypatch):
 
 
 def test_admin_consent_needed_gets_its_own_sentence():
-    req = email_oauth.build_ms_device_poll("organizations", MS_CLIENT_ID, "dc")
+    req = email_oauth.build_ms_device_poll("organizations", MS_CLIENT_ID, DEVICE_CODE)
 
     def handler(request):
         return httpx.Response(
@@ -525,7 +530,7 @@ def test_a_refused_password_on_microsoft_points_to_the_sign_in():
 def test_an_existing_password_setup_sends_exactly_as_before(db_session, pki, trust_ca):
     stub = StubSMTP(*pki["trusted"])
     try:
-        _configure(db_session, stub.port, "pw-test-1")
+        _configure(db_session, stub.port, secrets.token_urlsafe(12))
         ok = send_email(
             db_session,
             to_email="client@example.test",
@@ -555,14 +560,14 @@ def test_the_key_file_is_read_in_the_browser():
     )
     assert proc.returncode == 0, proc.stderr
     got = json.loads(proc.stdout)
-    client_id = (
-        "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com"
-    )
+    # the probe makes its client ID and secret up at run time and says
+    # which it used
     assert got["desktop"] == {
         "ok": True,
-        "clientId": client_id,
-        "clientSecret": "GOCSPX-" + "x" * 28,
+        "clientId": got["used"]["clientId"],
+        "clientSecret": got["used"]["clientSecret"],
     }
+    assert len(got["used"]["clientSecret"]) >= 20
     for key in ("web", "notjson", "empty", "noid", "nosecret", "toobig", "array"):
         assert got[key]["ok"] is False, key
         message = got[key]["message"]
