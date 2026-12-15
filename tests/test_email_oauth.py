@@ -1041,6 +1041,40 @@ def test_disconnect_google_revokes_and_clears(db_session):
     assert get_setting_raw(db_session, email_oauth.K_CLIENT_ID) == GOOGLE_CLIENT_ID
 
 
+def test_disconnect_revokes_a_google_sign_in_kept_after_a_switch_to_password(
+    db_session,
+):
+    connect_settings(db_session)
+    set_setting(db_session, email_oauth.K_METHOD, "password")
+    db_session.commit()
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={})
+
+    email_oauth.disconnect(db_session, client=mock_client(handler))
+    assert [c.url for c in calls] == [email_oauth.GOOGLE_REVOKE_URL]
+    assert form(calls[0])["token"] == REFRESH_TOKEN
+    assert not get_setting_raw(db_session, email_oauth.K_REFRESH)
+
+
+def test_disconnect_never_sends_a_microsoft_token_to_google(db_session):
+    connect_settings(db_session)
+    set_setting(db_session, email_oauth.K_CLIENT_ID, str(uuid.uuid4()))
+    set_setting(db_session, email_oauth.K_METHOD, "password")
+    db_session.commit()
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={})
+
+    email_oauth.disconnect(db_session, client=mock_client(handler))
+    assert calls == []
+    assert not get_setting_raw(db_session, email_oauth.K_REFRESH)
+
+
 # -- the routes ------------------------------------------------------------------------
 
 

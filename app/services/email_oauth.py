@@ -963,7 +963,14 @@ def disconnect(db, company_key: str = "", client=None) -> None:
     from app.services.settings_service import get_setting_raw, set_setting
 
     method = get_setting_raw(db, K_METHOD)
-    if method == GOOGLE:
+    # A Save can switch the method back to the password and keep the
+    # sign-in, so the saved client ID says whose token this is: a Google
+    # token is revoked at Google either way, and never sent anywhere else.
+    saved_id = (get_setting_raw(db, K_CLIENT_ID) or "").strip()
+    google_token = method == GOOGLE or (
+        method not in (GOOGLE, MICROSOFT) and check_client_id(GOOGLE, saved_id) is None
+    )
+    if google_token:
         token = get_setting_raw(db, K_REFRESH) or ""
         if token:
             try:

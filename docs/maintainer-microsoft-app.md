@@ -28,7 +28,7 @@ Do these once, in the Microsoft Entra admin center (<https://entra.microsoft.com
 
 ## What users see
 
-- Microsoft setup is one step: **Get my sign-in code**, then the code is entered at microsoft.com/devicelogin with the mailbox you send from. The built-in sign-in uses the `organizations` authority (work or school accounts); an Outlook.com, Hotmail or Live address uses **Use my own Entra app** with the tenant `consumers`.
+- Microsoft setup is one step: **Get my sign-in code**, then the code is entered at microsoft.com/devicelogin with the mailbox you send from. The step asks what kind of account the mailbox is: **Work or school (Microsoft 365)** signs in through the `organizations` authority, **Personal (Outlook.com, Hotmail or Live)** through `consumers`.
 - **Use my own Entra app** always leads to the bring-your-own steps (register an app, allow public client flows, SMTP.Send, Authenticated SMTP, paste the IDs, sign in).
 - If the organization lets only administrators approve apps, the wizard says so: an administrator opens the Entra admin center, **Enterprise applications**, **SlowBooks Pro**, **Permissions**, **Grant admin consent**.
 

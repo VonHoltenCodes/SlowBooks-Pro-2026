@@ -321,6 +321,19 @@ def test_the_wizard_asks_who_hosts_the_email(tmp_path):
     assert re.search(r'value="password"[^>]* checked', got["password"])
 
 
+def test_the_built_in_microsoft_step_asks_which_kind_of_account():
+    # the built-in app takes work and personal accounts, and each kind signs
+    # in through its own authority, so the wizard asks and sends the answer
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "app" / "static" / "js" / "email_signin.js").read_text(
+        encoding="utf-8"
+    )
+    assert "What kind of Microsoft account is it?" in js
+    assert "Work or school (Microsoft 365)" in js
+    assert "Personal (Outlook.com, Hotmail or Live)" in js
+    assert "msBuiltin() ? (w.personal ? 'consumers' : '')" in js
+
+
 def test_the_wizard_text_stays_within_the_browser_floor_and_names_no_date():
     root = Path(__file__).resolve().parents[1]
     js = (root / "app" / "static" / "js" / "email_signin.js").read_text(

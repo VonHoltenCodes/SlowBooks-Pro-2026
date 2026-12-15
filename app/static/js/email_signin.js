@@ -72,6 +72,7 @@
                 step: 1,
                 clientId: '',
                 tenant: '',
+                personal: false,
                 ownApp: false,
                 clientIdOk: false,
                 tenantOk: false,
@@ -384,6 +385,7 @@
         m.step = 1;
         m.clientId = state.settings.email_oauth_client_id || '';
         m.tenant = state.settings.email_oauth_tenant || '';
+        m.personal = String(m.tenant).toLowerCase() === 'consumers';
         m.ownApp = state.settings.email_auth === 'microsoft' && !!state.settings.email_oauth_client_id;
         m.clientIdOk = false;
         m.tenantOk = false;
@@ -759,7 +761,7 @@
                 html +=
                     '<pre class="eo-example-url">' +
                     esc(
-                        'http://127.0.0.1:53682/?state=Xy12\u2026&code=4/0AeanS0Z\u2026&scope=https://mail.google.com/'
+                        'http://127.0.0.1:53682/?state=Xy12\u2026&code=\u2026&scope=https://mail.google.com/'
                     ) +
                     '</pre>';
                 html += '</div>';
@@ -775,6 +777,34 @@
         return html;
     }
 
+    // The built-in app serves both kinds of Microsoft account, and each kind
+    // signs in and sends through its own Microsoft servers, so the wizard
+    // asks which one this mailbox is.
+    function msAccountKindHtml(w) {
+        function kind(value, on, text) {
+            return (
+                '<label class="eo-radio' +
+                (on ? ' is-checked' : '') +
+                '"><input type="radio" data-admin data-write name="eo_ms_kind" value="' +
+                value +
+                '"' +
+                " form='eo-detached'" +
+                (on ? ' checked' : '') +
+                '> ' +
+                esc(text) +
+                '</label>'
+            );
+        }
+        return (
+            '<fieldset class="eo-kind"><legend>' +
+            esc('What kind of Microsoft account is it?') +
+            '</legend>' +
+            kind('work', !w.personal, 'Work or school (Microsoft 365)') +
+            kind('personal', !!w.personal, 'Personal (Outlook.com, Hotmail or Live)') +
+            '</fieldset>'
+        );
+    }
+
     function msSignInHtml(builtin) {
         var w = state.wizard.microsoft;
         var html = '';
@@ -786,6 +816,7 @@
                         'Press the button, then sign in with the mailbox you send from. No app to register.'
                     ) +
                     '</p>';
+                html += msAccountKindHtml(w);
             } else {
                 html +=
                     '<p>' +
@@ -949,6 +980,15 @@
         }
     }
 
+    function onMsKindChange(ev) {
+        state.wizard.microsoft.personal = ev.target.value === 'personal';
+        var kinds = document.querySelectorAll('#eo-body input[name="eo_ms_kind"]');
+        for (var i = 0; i < kinds.length; i++) {
+            var label = kinds[i].closest ? kinds[i].closest('.eo-radio') : null;
+            if (label) label.classList.toggle('is-checked', !!kinds[i].checked);
+        }
+    }
+
     function wireBody() {
         var body = el('eo-body');
         if (!body) return;
@@ -959,6 +999,10 @@
             nodes[i].addEventListener('click', onCopyBtn);
         }
         attachActions(body);
+        var kinds = body.querySelectorAll('input[name="eo_ms_kind"]');
+        for (i = 0; i < kinds.length; i++) {
+            kinds[i].addEventListener('change', onMsKindChange);
+        }
         var navBack = body.querySelector('[data-eo-nav="back"]');
         if (navBack) {
             navBack.addEventListener('click', function () {
@@ -1216,7 +1260,7 @@
         API.post('/settings/email-oauth/start', {
             provider: 'microsoft',
             client_id: msBuiltin() ? '' : (w.clientId || '').trim(),
-            tenant: msBuiltin() ? '' : (w.tenant || '').trim(),
+            tenant: msBuiltin() ? (w.personal ? 'consumers' : '') : (w.tenant || '').trim(),
             login_hint: currentFromAddress()
         })
             .then(function (res) {
