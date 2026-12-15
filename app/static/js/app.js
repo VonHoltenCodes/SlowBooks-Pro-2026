@@ -331,8 +331,9 @@ const App = {
     // whether it is in the open dialog. <body> carries that as classes for
     // as long as the page is being printed.
     pageWidth() {
-        const page = typeof document !== 'undefined' && document.getElementById('page-content');
-        if (page) page.classList.toggle('page-content--wide', !!page.querySelector('[data-page-wide]'));
+        const page = $('#page-content');
+        if (!page || !page.classList || !page.querySelector) return;
+        page.classList.toggle('page-content--wide', !!page.querySelector('[data-page-wide]'));
     },
     printClasses(printing) {
         if (typeof document === 'undefined' || !document.body) return;
