@@ -1028,6 +1028,13 @@ body.sidebar-hidden #sidebar { display: none; }
 #page-content {
     max-width: 1100px;
 }
+/* A register has eleven columns: with a cleared box and Edit and Void on a
+   row it needs more than 1100px, and its buttons sat past the edge however
+   wide the window (#1550). A page that says so (data-page-wide, read by
+   App.pageWidth) takes the room the window has, up to a readable limit. */
+#page-content.page-content--wide {
+    max-width: 1600px;
+}
 
 /* ========================================================================
  * STATUS BAR — "Ready" | company file path | current date
