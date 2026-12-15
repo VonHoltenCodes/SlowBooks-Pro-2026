@@ -557,6 +557,11 @@ Desktop does not export transactions to IIF natively. Two other options:
   IIF) so account and item names resolve — deposit and check blocks
   whose accounts are missing are reported with a pointer to do exactly
   that. All four are safe to re-upload; duplicates are skipped.
+  Checks and deposits that look alike (several unnumbered payments to one
+  payee on one day, two equal deposits to one account on one day) each
+  come in: an upload skips only as many of them as the books already
+  hold. A check whose amount you changed in QuickBooks after an earlier
+  upload comes in as a new check; void the earlier one.
 - **A bank or credit card statement (CSV, OFX, QFX, QBO) is not an
   Interoperability import.** It goes in from the account itself, under
   **Banking → Bank Accounts → the account → Import file**. The vendors and accounts on the
