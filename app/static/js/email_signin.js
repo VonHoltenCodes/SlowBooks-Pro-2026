@@ -931,7 +931,7 @@
             html +=
                 '<p>' +
                 esc(
-                    'Open the user you send from, choose Mail, then Manage email apps, tick Authenticated SMTP, and Save. (Outlook.com accounts: skip this step.) Microsoft turns this off by default from the end of 2026, so this step matters.'
+                    'Open the user you send from, choose Mail, then Manage email apps, tick Authenticated SMTP, and Save. (Outlook.com accounts: skip this step.) Email will not send from a mailbox with this off, so this step matters.'
                 ) +
                 '</p>';
             html += linkHtml('Open the Microsoft 365 admin center', LINKS.msAdmin);

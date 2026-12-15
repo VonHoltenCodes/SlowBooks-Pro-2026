@@ -173,9 +173,9 @@ class OAuthError(Exception):
             )
         if kind == "client":
             return (
-                f"{p} did not accept the client ID or secret saved under "
-                "Settings, Email. Check them against the setup steps, then sign "
-                "in again."
+                f"{p} did not accept the client ID or secret. Check them "
+                "against the setup steps under Settings, Email, then sign in "
+                "again."
             )
         if kind == "network":
             return (
