@@ -23,3 +23,25 @@ def test_settings(configured, monkeypatch):
     assert oidc.settings().lifetime == 900
     monkeypatch.delenv("OIDC_ENABLED")
     assert oidc.settings() is None
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("ISSUER", "http://id"),
+        ("SESSION_MAX_AGE_SECONDS", "0"),
+        ("SCOPES", "profile"),
+        ("CLIENT_SECRET", ""),
+    ],
+)
+def test_bad_config(configured, monkeypatch, key, value):
+    monkeypatch.setenv("OIDC_" + key, value)
+    with pytest.raises(ValueError):
+        oidc.settings()
+
+
+def test_server(configured):
+    oidc.validate_server(True, False)
+    for args in [(False, False), (True, True)]:
+        with pytest.raises(ValueError):
+            oidc.validate_server(*args)

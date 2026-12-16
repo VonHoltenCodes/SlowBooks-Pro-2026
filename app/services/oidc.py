@@ -1,6 +1,7 @@
 """Server-side OpenID Connect configuration and authorization."""
 
 import os
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 
 
@@ -14,6 +15,29 @@ class Config:
     claim: str
     lifetime: int
     label: str
+
+    def __post_init__(self):
+        for url in (self.issuer, self.redirect):
+            u = urlsplit(url)
+            if (
+                u.scheme != "https"
+                or not u.hostname
+                or u.username is not None
+                or u.query
+                or u.fragment
+            ):
+                raise ValueError(
+                    "OIDC requires HTTPS URLs without credentials, query or fragment"
+                )
+        if (
+            not self.client_id.strip()
+            or not self.secret.strip()
+            or not self.claim.strip()
+            or self.lifetime <= 0
+            or "openid" not in self.scopes.split()
+            or not self.redirect.endswith("/api/auth/oidc/callback")
+        ):
+            raise ValueError("Invalid OIDC client, scopes, callback, claim or lifetime")
 
 
 def settings():
@@ -29,3 +53,8 @@ def settings():
         int(os.getenv("OIDC_SESSION_MAX_AGE_SECONDS", "3600")),
         os.getenv("OIDC_BUTTON_LABEL", "Sign in with SSO"),
     )
+
+
+def validate_server(https, multiple):
+    if settings() and (not https or multiple):
+        raise ValueError("OIDC requires FORCE_HTTPS and one company")

@@ -628,6 +628,9 @@ async def lifespan(app: FastAPI):
     fail-hard production guard — keep them on the startup side of the yield
     so a misconfigured deploy never serves a single request."""
     _run_startup_security_checks()
+    from app.services import oidc, served_companies as oidc_companies
+
+    oidc.validate_server(FORCE_HTTPS, oidc_companies.enabled())
     try:
         from app.services.company_service import warn_if_manifest_missing
 
