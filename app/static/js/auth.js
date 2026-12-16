@@ -332,6 +332,7 @@
         );
     }
 
+    let oidcLabel = "";
     function loginViewHTML() {
         // Name the books: with several companies on one machine, "Unlock
         // SlowBooks" did not say whose password it wanted (explore 2.17.3,
@@ -355,6 +356,7 @@
             "</p>" +
             recoveryNoticeHTML() +
             companySelectHTML() +
+            (oidcLabel ? '<a class="btn btn-secondary" style="display:block;margin-bottom:14px" href="/api/auth/oidc/login">' + escapeText(oidcLabel) + "</a>" : "") +
             (multiUser ? userSelectHTML() + '<div style="height:10px"></div>' : "") +
             field("auth-password", "Password", {
                 type: "password",
@@ -1074,6 +1076,7 @@
             try {
                 const status = await checkStatus();
                 multiUser = status.multi_user === true;
+                oidcLabel = status.oidc_label || "";
                 desktopWindow = status.desktop === true;
                 usernames = Array.isArray(status.usernames) ? status.usernames : [];
                 companies = Array.isArray(status.companies) ? status.companies : [];

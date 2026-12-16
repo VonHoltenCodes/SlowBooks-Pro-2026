@@ -317,3 +317,13 @@ def test_log_redaction(flow):
     )
     assert flow.redact_callback(record)
     assert record.args[2] == "/api/auth/oidc/callback"
+
+
+def test_login_ui():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "app/static/js"
+    login = (root / "auth.js").read_text()
+    assert 'href="/api/auth/oidc/login"' in login
+    assert "escapeText(oidcLabel)" in login
+    assert "SSO managed" in (root / "settings.js").read_text()

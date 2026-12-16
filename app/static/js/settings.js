@@ -2479,10 +2479,10 @@ const SettingsPage = {
                 <td>${escapeHtml(u.username)}</td>
                 <td>${escapeHtml(u.display_name)}</td>
                 <td>
-                    <select onchange="SettingsPage.updateUser(${u.id}, {role: this.value})">
+                    <select ${u.auth_source === "oidc" ? "disabled" : ""} onchange="SettingsPage.updateUser(${u.id}, {role: this.value})">
                         ${['admin', 'bookkeeper', 'accountant', 'readonly'].map(r =>
                             `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}
-                    </select>
+                    </select>${u.auth_source === "oidc" ? " SSO managed" : ""}
                 </td>
                 <td>${u.last_login_at ? formatDate(u.last_login_at) : '—'}${u.must_change_password ? '<div style="font-size:10px; color:var(--gray-500);">one-time password, not yet replaced</div>' : ''}</td>
                 <td>${u.expires_on
@@ -2493,7 +2493,7 @@ const SettingsPage = {
                 <td>${u.is_active
                     ? `<button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.updateUser(${u.id}, {is_active: false})">Deactivate</button>`
                     : `<button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.updateUser(${u.id}, {is_active: true})">Reactivate</button>`}
-                    <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.resetUserPassword(${u.id}, '${escapeHtml(u.username)}')">Reset password</button>
+                    <button ${u.auth_source === "oidc" ? "disabled" : ""} type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.resetUserPassword(${u.id}, '${escapeHtml(u.username)}')">Reset password</button>
                 </td>
             </tr>`).join('');
             $('#users-list').innerHTML = `<div class="table-container"><table>

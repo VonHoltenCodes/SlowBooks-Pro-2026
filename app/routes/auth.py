@@ -533,6 +533,17 @@ def _auth_status(request: Request, db: Session) -> dict:
     # A program's request (it carries an API token, not a sign-in) is told
     # of its own company alone: no usernames, and no other company's name.
     program = not authenticated and _a_program(request)
+    from app.services import oidc
+
+    cfg = oidc.settings()
+    if cfg and not (
+        program
+        or authenticated
+        or setup_needed
+        or served_companies.enabled()
+        or _desktop_window(request)
+    ):
+        out["oidc_label"] = cfg.label
     if out["multi_user"] and not authenticated and not program:
         # The names, so the sign-in screen can offer a list instead of a
         # blank field — the way a desktop bookkeeping package does. Names

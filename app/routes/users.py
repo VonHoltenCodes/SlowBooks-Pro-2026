@@ -49,6 +49,7 @@ def _user_out(u: User) -> dict:
         "username": u.username,
         "display_name": u.display_name,
         "role": u.role,
+        "auth_source": u.auth_source,
         "is_active": u.is_active,
         "created_at": _utc_iso(u.created_at),
         "last_login_at": _utc_iso(u.last_login_at),
