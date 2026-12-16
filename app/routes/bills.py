@@ -7,6 +7,8 @@ from app.services.terminology import said
 from app.routes._print import print_html
 from decimal import Decimal
 
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.exc import IntegrityError
@@ -21,6 +23,7 @@ from app.models.items import Item
 from app.models.purchase_orders import PurchaseOrder, PurchaseOrderLine
 from app.schemas.bills import (
     BillCreate,
+    BillHoldRequest,
     BillLineCreate,
     BillResponse,
     BillUpdate,
@@ -602,6 +605,12 @@ def create_bill(data: BillCreate, db: Session = Depends(get_db)):
         retainage_held=retainage_held,
         retainage_manual="retainage_held" in data.model_fields_set,
         lien_waiver_status=data.lien_waiver_status,
+        on_hold=bool(data.on_hold),
+        hold_reason=(
+            ((data.hold_reason or "").strip()[:500] or None)
+            if data.on_hold
+            else None
+        ),
         balance_due=_q(total - retainage_held),
         class_id=data.class_id,
         job_id=data.job_id,
@@ -663,9 +672,9 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
                 detail="purchase_order_line_id is set by converting a commitment, "
                 "not on a bill entered or edited by hand.",
             )
-    # A lien waiver is metadata, not a posting: saving only that moves no
-    # money, so it is allowed on a closed-period bill (#553).
-    if data.model_fields_set - {"lien_waiver_status"}:
+    # Lien waiver and payment hold are metadata, not postings: saving only
+    # those moves no money, so they are allowed on a closed-period bill.
+    if data.model_fields_set - {"lien_waiver_status", "on_hold", "hold_reason"}:
         check_closing_date(db, bill.date)
 
     # The edit form sends a cleared number as null; the generate step below
@@ -675,11 +684,19 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
     # below took the stored one); the column is NOT NULL now (#1366).
     if "tax_rate" in sent_fields and sent_fields["tax_rate"] is None:
         del sent_fields["tax_rate"]
-    update_data = reject_null_updates(Bill, sent_fields, allow_null=("bill_number",))
+    update_data = reject_null_updates(
+        Bill, sent_fields, allow_null=("bill_number", "hold_reason")
+    )
     # a discount taken under its terms and date keeps them (#664)
     from app.services.early_pay_discounts import refuse_moving_its_terms
 
     refuse_moving_its_terms(db, bill, update_data, "bill")
+    if update_data.get("on_hold") is False and "hold_reason" not in update_data:
+        update_data["hold_reason"] = None
+    if "hold_reason" in update_data and update_data["hold_reason"] is not None:
+        update_data["hold_reason"] = (
+            update_data["hold_reason"].strip()[:500] or None
+        )
     # A retainage the request names is set by hand from here on: later edits
     # of the lines, tax or date keep it instead of re-deriving it (#597).
     if "retainage_held" in update_data:
@@ -1218,3 +1235,42 @@ def void_bill(bill_id: int, db: Session = Depends(get_db)):
         resp.vendor_compliance = VendorCompliance(**vendor_compliance(bill.vendor))
     resp.warnings = stock_warnings
     return resp
+
+
+@router.post("/{bill_id}/hold", response_model=BillResponse)
+def place_bill_hold(
+    bill_id: int,
+    data: Optional[BillHoldRequest] = None,
+    db: Session = Depends(get_db),
+):
+    """Place a payment hold on a bill so it cannot be paid until released."""
+    bill = db.query(Bill).filter(Bill.id == bill_id).with_for_update().first()
+    if not bill:
+        raise HTTPException(status_code=404, detail="Bill not found")
+    if bill.status == BillStatus.VOID:
+        raise HTTPException(
+            status_code=400, detail="Cannot place a hold on a voided bill"
+        )
+    if bill.status == BillStatus.PAID:
+        raise HTTPException(
+            status_code=400, detail="Cannot place a hold on a paid bill"
+        )
+    reason = ((data.reason if data else None) or "").strip()[:500] or None
+    bill.on_hold = True
+    bill.hold_reason = reason
+    db.commit()
+    db.refresh(bill)
+    return get_bill(bill.id, db)
+
+
+@router.post("/{bill_id}/release-hold", response_model=BillResponse)
+def release_bill_hold(bill_id: int, db: Session = Depends(get_db)):
+    """Release a payment hold on a bill so it can be selected for payment."""
+    bill = db.query(Bill).filter(Bill.id == bill_id).with_for_update().first()
+    if not bill:
+        raise HTTPException(status_code=404, detail="Bill not found")
+    bill.on_hold = False
+    bill.hold_reason = None
+    db.commit()
+    db.refresh(bill)
+    return get_bill(bill.id, db)

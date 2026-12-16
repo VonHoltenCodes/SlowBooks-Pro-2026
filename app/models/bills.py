@@ -88,6 +88,10 @@ class Bill(Base):
     lien_waiver_status = Column(String(16), nullable=True)
 
     notes = Column(Text, nullable=True)
+    # Payment hold: blocks the bill from being selected or posted in Pay Bills
+    # until explicitly released.
+    on_hold = Column(Boolean, nullable=False, default=False, server_default=false())
+    hold_reason = Column(String(500), nullable=True)
     transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True)
 
     # Class tracking dimension (QB-style); NULL groups with Uncategorized
