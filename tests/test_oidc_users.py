@@ -1,0 +1,39 @@
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from app.models.users import User
+
+
+@pytest.fixture
+def books():
+    engine = create_engine("sqlite://")
+    User.__table__.create(engine)
+    with Session(engine) as db:
+        db.add(User(username="local", password_hash="!"))
+        db.add(
+            User(
+                username="remote",
+                auth_source="oidc",
+                password_hash="!",
+                oidc_issuer="id",
+                oidc_subject="1",
+            )
+        )
+        db.commit()
+        yield db
+
+
+def test_accounts(books):
+    assert books.get(User, 1).auth_source == "local"
+    books.add(
+        User(
+            username="duplicate",
+            auth_source="oidc",
+            password_hash="!",
+            oidc_issuer="id",
+            oidc_subject="1",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        books.flush()
