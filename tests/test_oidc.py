@@ -289,6 +289,10 @@ def test_callback(flow, monkeypatch):
         session={},
     )
     remaining = [True, False]
+    attempts = []
+    monkeypatch.setattr(
+        flow.auth, "_record_login_attempt", lambda db, r, ok: attempts.append(ok)
+    )
     monkeypatch.setattr(flow.state, "consume", lambda *a: remaining.pop(0))
     monkeypatch.setattr(flow.client, "exchange", lambda *a: {})
     monkeypatch.setattr(flow.client, "verify", lambda *a: {"sub": "abc"})
@@ -302,3 +306,14 @@ def test_callback(flow, monkeypatch):
     with pytest.raises(flow.HTTPException) as err:
         flow.callback(request=request, db=None)
     assert err.value.status_code == 401
+    assert attempts == [True, False]
+
+
+def test_log_redaction(flow):
+    from types import SimpleNamespace
+
+    record = SimpleNamespace(
+        args=("local", "GET", "/api/auth/oidc/callback?code=secret", "1.1", 303)
+    )
+    assert flow.redact_callback(record)
+    assert record.args[2] == "/api/auth/oidc/callback"

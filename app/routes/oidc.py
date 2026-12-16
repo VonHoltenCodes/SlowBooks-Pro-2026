@@ -1,6 +1,7 @@
 """Interactive OIDC sign-in for a single HTTPS company."""
 
 import secrets
+import logging
 import time
 from app.services import oidc_users
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -64,6 +65,7 @@ def callback(request: Request, db=Depends(get_db)):
         tokens = client.exchange(cfg, meta, params["code"], verifier)
         claims = client.verify(cfg, meta, tokens, nonce)
     except Exception:
+        auth._record_login_attempt(db, request, False)
         raise HTTPException(
             401, "SSO failed. Return to sign-in and retry.", headers=HEADERS
         ) from None
@@ -72,6 +74,7 @@ def callback(request: Request, db=Depends(get_db)):
 
     ensure_admin_user(db)
     user = oidc_users.sign_in(db, cfg, claims)
+    auth._record_login_attempt(db, request, user is not None)
     if not user:
         raise HTTPException(
             403, "SSO access denied. Contact your administrator.", headers=HEADERS
@@ -83,3 +86,16 @@ def callback(request: Request, db=Depends(get_db)):
         state.COOKIE, path="/", secure=True, httponly=True, samesite="lax"
     )
     return response
+
+
+def redact_callback(record):
+    # Uvicorn's third access-log argument includes the query string.
+    args = record.args
+    if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+        path = args[2].partition("?")[0]
+        if path.endswith("/api/auth/oidc/callback"):
+            record.args = (*args[:2], path, *args[3:])
+    return True
+
+
+logging.getLogger("uvicorn.access").addFilter(redact_callback)
