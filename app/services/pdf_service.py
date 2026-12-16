@@ -1247,12 +1247,14 @@ def paper_size_of(company_settings: dict) -> str:
 
 # How big the company logo prints on the forms (Settings, Company Logo, Logo
 # size when printed): its largest height and width, the width a limit only
-# for a wide logo. Small is the size it always printed.
+# for a wide logo. Small is the size it always printed. A bigger size
+# "yields": its width gives way to the document's title beside it
+# (_print_text.html), so a wide logo never prints under SALES RECEIPT.
 LOGO_SIZES = {
     "small": {"height": "60px", "width": "200px"},
-    "medium": {"height": "0.9in", "width": "3in"},
-    "large": {"height": "1.25in", "width": "3.75in"},
-    "xlarge": {"height": "1.6in", "width": "4.25in"},
+    "medium": {"height": "0.9in", "width": "3in", "yields": True},
+    "large": {"height": "1.25in", "width": "3.75in", "yields": True},
+    "xlarge": {"height": "1.6in", "width": "4.25in", "yields": True},
 }
 
 
