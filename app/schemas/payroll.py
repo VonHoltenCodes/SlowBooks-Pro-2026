@@ -321,6 +321,14 @@ class BankAccountCreate(StrictModel):
     priority: int = 0
 
 
+class BankAccountUpdate(StrictModel):
+    nickname: Optional[str] = None
+    deposit_type: Optional[str] = None
+    deposit_value: Optional[float] = None
+    priority: Optional[int] = None
+    is_active: Optional[bool] = None
+
+
 class BankAccountResponse(BaseModel):
     id: int
     employee_id: int

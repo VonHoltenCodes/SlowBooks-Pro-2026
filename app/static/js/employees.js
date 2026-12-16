@@ -760,25 +760,69 @@ const EmployeesPage = {
         }
     },
 
+    _formatDepositSplit(acct) {
+        const dt = acct.deposit_type || 'full';
+        const dv = Number(acct.deposit_value || 0);
+        const ord = acct.priority ? ` <span class="text-muted">(#${acct.priority})</span>` : '';
+        if (dt === 'full') return 'Entire check (100%)';
+        if (dt === 'remainder') return 'Balance remaining';
+        if (dt === 'fixed') {
+            return dv > 0
+                ? `Fixed: ${formatCurrency(dv)} / check${ord}`
+                : '<span class="badge badge-danger">Fixed &mdash; needs amount</span>';
+        }
+        if (dt === 'percent') {
+            return dv > 0
+                ? `${dv.toFixed(2)}% of check${ord}`
+                : '<span class="badge badge-danger">Percent &mdash; needs %</span>';
+        }
+        return escapeHtml(dt);
+    },
+
+    _syncBankSplitFields(prefix, id) {
+        const sel = document.getElementById(`${prefix}-deposit-${id}`);
+        const valWrap = document.getElementById(`${prefix}-value-wrap-${id}`);
+        const prioWrap = document.getElementById(`${prefix}-prio-wrap-${id}`);
+        const lbl = document.getElementById(`${prefix}-value-label-${id}`);
+        const inp = document.getElementById(`${prefix}-value-${id}`);
+        if (!sel || !valWrap || !lbl || !inp) return;
+        const dt = sel.value;
+        const show = dt === 'fixed' || dt === 'percent';
+        valWrap.style.display = show ? '' : 'none';
+        if (prioWrap) prioWrap.style.display = show ? '' : 'none';
+        if (dt === 'percent') {
+            lbl.textContent = 'Percentage of Net Pay (%)';
+            inp.placeholder = 'e.g. 10';
+        } else {
+            lbl.textContent = 'Fixed Amount per Check ($)';
+            inp.placeholder = 'e.g. 150.00';
+        }
+    },
+
     async _loadBankAccounts(id) {
         const el = document.getElementById(`emp-bank-section-${id}`);
         if (!el) return;
         try {
             const accounts = await API.get(`/employees/${id}/bank-accounts`);
+            EmployeesPage._bankAccountsCache = EmployeesPage._bankAccountsCache || {};
+            EmployeesPage._bankAccountsCache[id] = accounts;
             let html = '';
             if (accounts.length === 0) {
                 html = '<p class="text-muted">No bank accounts on file.</p>';
             } else {
                 html = `<table>
-                    <thead><tr><th scope="col">Nickname</th><th scope="col">Kind</th><th scope="col">Account</th><th scope="col">Deposit Type</th><th scope="col">Actions</th></tr></thead>
+                    <thead><tr><th scope="col">Nickname</th><th scope="col">Kind</th><th scope="col">Account</th><th scope="col">Deposit Split</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
                     <tbody>`;
                 for (const acct of accounts) {
+                    const last4 = acct.account_last_four || acct.last_four || '????';
                     html += `<tr>
-                        <td>${escapeHtml(acct.nickname || '')}</td>
-                        <td>${escapeHtml(acct.kind || acct.account_kind || '')}</td>
-                        <td>••••${escapeHtml(acct.last_four || '')}</td>
-                        <td>${escapeHtml(acct.deposit_type || '')}</td>
+                        <td>${escapeHtml(acct.nickname || '—')}</td>
+                        <td style="text-transform:capitalize">${escapeHtml(acct.kind || acct.account_kind || '')}</td>
+                        <td>••••${escapeHtml(last4)}</td>
+                        <td>${EmployeesPage._formatDepositSplit(acct)}</td>
+                        <td>${acct.is_active === false ? '<span class="badge badge-draft">Inactive</span>' : '<span class="badge badge-paid">Active</span>'}</td>
                         <td class="actions">
+                            <button class="btn btn-sm btn-secondary" onclick="EmployeesPage._showEditBankForm(${id}, ${acct.id})">Edit</button>
                             <button data-destructive class="btn btn-sm btn-danger" onclick="EmployeesPage._deleteBankAccount(${id}, ${acct.id})">Delete</button>
                         </td>
                     </tr>`;
@@ -786,6 +830,29 @@ const EmployeesPage = {
                 html += '</tbody></table>';
             }
             html += `
+                <div id="emp-bank-edit-${id}" style="display:none;margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:6px;">
+                    <input type="hidden" id="ebank-id-${id}">
+                    <div class="form-grid">
+                        <div class="form-group"><label>Nickname</label>
+                            <input id="ebank-nickname-${id}"></div>
+                        <div class="form-group"><label>Deposit Type</label>
+                            <select id="ebank-deposit-${id}" onchange="EmployeesPage._syncBankSplitFields('ebank', ${id})">
+                                <option value="full">Entire Check (100%)</option>
+                                <option value="fixed">Fixed Dollar Amount ($)</option>
+                                <option value="percent">Percentage of Check (%)</option>
+                                <option value="remainder">Balance Remaining</option>
+                            </select></div>
+                        <div class="form-group" id="ebank-value-wrap-${id}" style="display:none"><label id="ebank-value-label-${id}">Fixed Amount per Check ($)</label>
+                            <input id="ebank-value-${id}" type="number" step="0.01" min="0.01" placeholder="e.g. 150.00"></div>
+                        <div class="form-group" id="ebank-prio-wrap-${id}" style="display:none"><label>Split Order</label>
+                            <input id="ebank-prio-${id}" type="number" step="1" min="1" placeholder="1, 2, 3…"></div>
+                        <div class="form-group"><label><input id="ebank-active-${id}" type="checkbox" checked> Active</label></div>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn btn-secondary btn-sm" onclick="document.getElementById('emp-bank-edit-${id}').style.display='none'">Cancel</button>
+                        <button class="btn btn-primary btn-sm" onclick="EmployeesPage._updateBankAccount(${id})">Save Split</button>
+                    </div>
+                </div>
                 <button class="btn btn-sm btn-secondary" style="margin-top:8px" onclick="EmployeesPage._showAddBankForm(${id})">+ Add Bank Account</button>
                 <div id="emp-bank-form-${id}" style="display:none;margin-top:12px">
                     <div class="form-grid">
@@ -801,11 +868,16 @@ const EmployeesPage = {
                         <div class="form-group"><label>Account Number</label>
                             <input id="bank-account-${id}"></div>
                         <div class="form-group"><label>Deposit Type</label>
-                            <select id="bank-deposit-${id}">
-                                <option value="full">Full</option>
-                                <option value="fixed_amount">Fixed Amount</option>
-                                <option value="percentage">Percentage</option>
+                            <select id="bank-deposit-${id}" onchange="EmployeesPage._syncBankSplitFields('bank', ${id})">
+                                <option value="full">Entire Check (100%)</option>
+                                <option value="fixed">Fixed Dollar Amount ($)</option>
+                                <option value="percent">Percentage of Check (%)</option>
+                                <option value="remainder">Balance Remaining</option>
                             </select></div>
+                        <div class="form-group" id="bank-value-wrap-${id}" style="display:none"><label id="bank-value-label-${id}">Fixed Amount per Check ($)</label>
+                            <input id="bank-value-${id}" type="number" step="0.01" min="0.01" placeholder="e.g. 150.00"></div>
+                        <div class="form-group" id="bank-prio-wrap-${id}" style="display:none"><label>Split Order (optional)</label>
+                            <input id="bank-prio-${id}" type="number" step="1" min="1" placeholder="Auto (1, 2, 3…)"></div>
                     </div>
                     <div class="form-actions">
                         <button class="btn btn-secondary btn-sm" onclick="document.getElementById('emp-bank-form-${id}').style.display='none'">Cancel</button>
@@ -820,7 +892,49 @@ const EmployeesPage = {
 
     _showAddBankForm(id) {
         const formEl = document.getElementById(`emp-bank-form-${id}`);
-        if (formEl) formEl.style.display = 'block';
+        if (formEl) {
+            formEl.style.display = 'block';
+            EmployeesPage._syncBankSplitFields('bank', id);
+        }
+    },
+
+    _showEditBankForm(empId, acctId) {
+        const list = (EmployeesPage._bankAccountsCache && EmployeesPage._bankAccountsCache[empId]) || [];
+        const acct = list.find(a => a.id === acctId);
+        if (!acct) return;
+        document.getElementById(`ebank-id-${empId}`).value = acct.id;
+        document.getElementById(`ebank-nickname-${empId}`).value = acct.nickname || '';
+        document.getElementById(`ebank-deposit-${empId}`).value = acct.deposit_type || 'full';
+        document.getElementById(`ebank-value-${empId}`).value = Number(acct.deposit_value || 0) > 0 ? Number(acct.deposit_value).toFixed(2) : '';
+        document.getElementById(`ebank-prio-${empId}`).value = acct.priority || '';
+        document.getElementById(`ebank-active-${empId}`).checked = acct.is_active !== false;
+        document.getElementById(`emp-bank-edit-${empId}`).style.display = 'block';
+        EmployeesPage._syncBankSplitFields('ebank', empId);
+    },
+
+    async _updateBankAccount(empId) {
+        const acctId = parseInt(document.getElementById(`ebank-id-${empId}`).value, 10);
+        const nickname = document.getElementById(`ebank-nickname-${empId}`).value;
+        const deposit_type = document.getElementById(`ebank-deposit-${empId}`).value;
+        const rawVal = parseFloat(document.getElementById(`ebank-value-${empId}`).value);
+        const rawPrio = parseInt(document.getElementById(`ebank-prio-${empId}`).value, 10);
+        const is_active = document.getElementById(`ebank-active-${empId}`).checked;
+        if (deposit_type === 'fixed' && !(rawVal > 0)) { toast('Enter a fixed dollar amount greater than $0.00', 'error'); return; }
+        if (deposit_type === 'percent' && (!(rawVal > 0) || rawVal > 100)) { toast('Enter a percentage between 0.01% and 100%', 'error'); return; }
+        const payload = {
+            nickname,
+            deposit_type,
+            deposit_value: (deposit_type === 'fixed' || deposit_type === 'percent') ? rawVal : 0,
+            is_active,
+        };
+        if (Number.isFinite(rawPrio) && rawPrio > 0) payload.priority = rawPrio;
+        try {
+            await API.put(`/employees/${empId}/bank-accounts/${acctId}`, payload);
+            toast('Direct-deposit split updated');
+            EmployeesPage._loadBankAccounts(empId);
+        } catch (err) {
+            toast(err.message, 'error');
+        }
     },
 
     async _saveBankAccount(id) {
@@ -829,10 +943,23 @@ const EmployeesPage = {
         const routing_number = document.getElementById(`bank-routing-${id}`).value;
         const account_number = document.getElementById(`bank-account-${id}`).value;
         const deposit_type = document.getElementById(`bank-deposit-${id}`).value;
+        const rawVal = parseFloat(document.getElementById(`bank-value-${id}`).value);
+        const rawPrio = parseInt(document.getElementById(`bank-prio-${id}`).value, 10);
         if (!routing_number || routing_number.length !== 9) { toast('Routing number must be 9 digits', 'error'); return; }
         if (!account_number) { toast('Account number is required', 'error'); return; }
+        if (deposit_type === 'fixed' && !(rawVal > 0)) { toast('Enter a fixed dollar amount greater than $0.00', 'error'); return; }
+        if (deposit_type === 'percent' && (!(rawVal > 0) || rawVal > 100)) { toast('Enter a percentage between 0.01% and 100%', 'error'); return; }
+        const payload = {
+            nickname,
+            account_kind,
+            routing_number,
+            account_number,
+            deposit_type,
+            deposit_value: (deposit_type === 'fixed' || deposit_type === 'percent') ? rawVal : 0,
+        };
+        if (Number.isFinite(rawPrio) && rawPrio > 0) payload.priority = rawPrio;
         try {
-            await API.post(`/employees/${id}/bank-accounts`, { nickname, account_kind, routing_number, account_number, deposit_type });
+            await API.post(`/employees/${id}/bank-accounts`, payload);
             toast('Bank account added');
             EmployeesPage._loadBankAccounts(id);
         } catch (err) {

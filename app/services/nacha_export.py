@@ -84,6 +84,72 @@ def _check_digit(routing: str | None) -> str:
     return digits[8] if len(digits) >= 9 else "0"
 
 
+def validate_deposit_split(
+    db: Session,
+    employee_id: int,
+    deposit_type: DepositType,
+    raw_value: float | Decimal | None,
+    *,
+    exclude_account_id: int | None = None,
+    is_active: bool = True,
+) -> tuple[Decimal, str | None]:
+    """Validate a direct-deposit split configuration and amount.
+
+    Ensures FIXED splits carry > $0.00, PERCENT splits sit in (0, 100],
+    FULL/REMAINDER normalize to $0.00, and active accounts never combine
+    conflicting FULL/multiple REMAINDER rules.
+    """
+    val = _q(Decimal(str(raw_value)) if raw_value not in (None, "") else Decimal("0"))
+    if deposit_type == DepositType.FIXED:
+        if val <= 0:
+            return Decimal("0.00"), "Enter a fixed dollar amount greater than $0.00."
+    elif deposit_type == DepositType.PERCENT:
+        if val <= 0 or val > Decimal("100"):
+            return Decimal("0.00"), "Enter a percentage between 0.01% and 100%."
+    else:
+        val = Decimal("0.00")
+
+    if is_active:
+        q = db.query(EmployeeBankAccount).filter(
+            EmployeeBankAccount.employee_id == employee_id,
+            EmployeeBankAccount.is_active == True,  # noqa: E712
+        )
+        if exclude_account_id is not None:
+            q = q.filter(EmployeeBankAccount.id != exclude_account_id)
+        other_active = q.all()
+        if deposit_type == DepositType.REMAINDER and any(
+            a.deposit_type == DepositType.REMAINDER for a in other_active
+        ):
+            return val, (
+                "Only one active account can receive the Balance Remaining. "
+                "Edit that account or choose Fixed / Percent for this split."
+            )
+        if deposit_type == DepositType.FULL and len(other_active) > 0:
+            return val, (
+                "You already have other active direct-deposit accounts. Use "
+                "'Balance Remaining' instead of 'Entire Check (Full)' when splitting your check."
+            )
+        if deposit_type != DepositType.FULL and any(
+            a.deposit_type == DepositType.FULL for a in other_active
+        ):
+            return val, (
+                "Change your existing 'Full' account to 'Balance Remaining' "
+                "first before adding split accounts."
+            )
+
+    return val, None
+
+
+def next_split_priority(db: Session, employee_id: int) -> int:
+    rows = (
+        db.query(EmployeeBankAccount.priority)
+        .filter(EmployeeBankAccount.employee_id == employee_id)
+        .all()
+    )
+    max_p = max((int(r[0] or 0) for r in rows), default=0)
+    return max(max_p + 1, 1)
+
+
 def validate_routing_number(routing: str | None) -> bool:
     """True if `routing` is a structurally valid 9-digit ABA routing number.
 
