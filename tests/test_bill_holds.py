@@ -140,8 +140,8 @@ def test_put_bill_hold_toggle_allowed_in_closed_period(client, seed_accounts):
 
 
 def test_pay_bills_ui_disables_held_rows_and_registers_write_handler():
-    bills_js = (JS / "bills.js").read_text()
-    app_js = (JS / "app.js").read_text()
+    bills_js = (JS / "bills.js").read_text(encoding="utf-8")
+    app_js = (JS / "app.js").read_text(encoding="utf-8")
     assert "'BillsPage.toggleHold', 'BillsPage.confirmHold'" in app_js
     assert ">On hold</span>" in bills_js
     assert "/release-hold" in bills_js
@@ -161,7 +161,7 @@ def test_hold_ui_uses_the_apps_dialog_and_theme_classes():
     """The reason is asked in the app's own dialog (a labelled field, Cancel
     back to the bill), and the badge, row and notes use theme classes: no
     hand-written colours, no faded text, no browser prompt()."""
-    bills_js = (JS / "bills.js").read_text()
+    bills_js = (JS / "bills.js").read_text(encoding="utf-8")
     start = bills_js.index("isHeld(b) {")
     hold = bills_js[start : bills_js.index("async afterHold(id) {")]
     assert "prompt(" not in hold
@@ -176,8 +176,8 @@ def test_hold_ui_uses_the_apps_dialog_and_theme_classes():
     assert 'class="badge badge-hold"' in bills_js
     assert ' class="row--held"' in bills_js
     assert bills_js.count('class="card note--caution" role="note"') >= 2
-    css = (ROOT / "app/static/css/style.css").read_text()
-    dark = (ROOT / "app/static/css/dark.css").read_text()
+    css = (ROOT / "app/static/css/style.css").read_text(encoding="utf-8")
+    dark = (ROOT / "app/static/css/dark.css").read_text(encoding="utf-8")
     assert ".badge-hold " in css and "tbody tr.row--held > td" in css
     assert '[data-theme="dark"] .badge-hold' in dark
     assert '[data-theme="dark"] tbody tr.row--held > td' in dark
