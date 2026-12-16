@@ -374,6 +374,54 @@ _ADDRESS_LIST_SETTINGS = {
 }
 
 
+# Test mode for outgoing email (#1556): the switch and the one address every
+# email goes to while it is on.
+TEST_MODE_KEY = "email_safe_mode_enabled"
+TEST_ADDRESS_KEY = "email_safe_mode_redirect_to"
+TEST_ADDRESS_LABEL = "Test address"
+TEST_ADDRESS_NEEDED = (
+    "Test address: type the address every email goes to while Send all "
+    "email to a test address is on."
+)
+
+
+def _clean_test_address(text: str) -> str:
+    """The test address as stored: one bare address, or "" for none."""
+    from app.services.email_service import MAX_ADDRESS_LENGTH, parse_addresses
+
+    if not text:
+        return ""
+    kept, rejected = parse_addresses(text)
+    if rejected:
+        raise SettingValueError(
+            said(TEST_ADDRESS_LABEL + ": not an email address: {}.", text)
+        )
+    if len(kept) != 1:
+        raise SettingValueError(f"{TEST_ADDRESS_LABEL}: one email address only.")
+    if len(kept[0]) > MAX_ADDRESS_LENGTH:
+        raise SettingValueError(
+            f"{TEST_ADDRESS_LABEL} is too long: an email address is at most "
+            f"{MAX_ADDRESS_LENGTH} characters."
+        )
+    return kept[0]
+
+
+def email_test_refusal(saved: dict, cleaned: dict) -> str:
+    """The sentence refusing a save that leaves test mode on with no test
+    address, else "". `saved` holds the values the save does not change.
+    The send refuses as well (email_service); this says so at Save."""
+    on = cleaned.get(TEST_MODE_KEY, saved.get(TEST_MODE_KEY)) or ""
+    address = cleaned.get(TEST_ADDRESS_KEY, saved.get(TEST_ADDRESS_KEY)) or ""
+    if on.strip().lower() != "true":
+        return ""
+    try:
+        if _clean_test_address(address.strip()):
+            return ""
+    except SettingValueError:
+        pass
+    return TEST_ADDRESS_NEEDED
+
+
 _DEPOSIT_IDS_WANTED = (
     "Deposit into these accounts must be a list of bank account ids, "
     "such as [1, 2], or [] for every bank account."
@@ -1017,6 +1065,8 @@ def clean_setting_value(key: str, value) -> str:
                 f"{label} is at most {LOG_ADDRESSES_MAX} characters of addresses."
             )
         return joined
+    if key == TEST_ADDRESS_KEY:
+        return _clean_test_address(text)
     if key in _PERCENT_SETTINGS:
         label = _PERCENT_SETTINGS[key]
         if text == "":
