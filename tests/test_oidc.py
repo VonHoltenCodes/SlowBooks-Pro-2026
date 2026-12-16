@@ -53,3 +53,22 @@ def test_server(configured):
 def test_invalid_mapping(raw):
     with pytest.raises(ValueError):
         oidc.parse_mapping(raw)
+
+
+@pytest.mark.parametrize(
+    "groups,expected",
+    [
+        (None, None),
+        ("staff", None),
+        (["staff", 1], None),
+        ([], None),
+        (["Staff"], None),
+        (["staff", "unknown"], "bookkeeper"),
+        (["staff", "team"], "bookkeeper"),
+        (["staff", "boss"], None),
+    ],
+)
+def test_mapping(configured, groups, expected):
+    cfg = oidc.settings()
+    cfg.mapping.update(team="bookkeeper", boss="admin")
+    assert oidc.mapped_role(cfg, {"groups": groups}) == expected

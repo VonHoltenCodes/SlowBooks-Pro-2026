@@ -78,3 +78,11 @@ def parse_mapping(raw):
     ):
         raise ValueError("Expected a nonempty OIDC group to role mapping")
     return mapping
+
+
+def mapped_role(config, claims):
+    groups = claims.get(config.claim)
+    if not isinstance(groups, list) or not all(isinstance(g, str) for g in groups):
+        return None
+    roles = {config.mapping[g] for g in groups if g in config.mapping}
+    return roles.pop() if len(roles) == 1 else None
