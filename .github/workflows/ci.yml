@@ -751,7 +751,10 @@ jobs:
           # Duplicate on an expense (#1546 #1547 #1549): test_browser_bill_payment_number.py,
           # test_browser_payment_attachments.py and test_browser_expense_duplicate.py are
           # browser test files, each skipping as one module where Playwright is not installed.
-          MAX_SKIPS: "513"
+          # 523 with a wide logo giving way to the form's heading: ten layout checks in
+          # test_logo_size.py measure the printed page with WeasyPrint, which is not
+          # installed on the Windows runner, so each skips there.
+          MAX_SKIPS: "523"
         run: |
           total=0
           for f in shards/*/skips.txt; do
