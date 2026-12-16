@@ -729,8 +729,11 @@ def _connected(
     previous_user = (get_setting_raw(db, "smtp_user") or "").strip().lower()
     from_email = (get_setting_raw(db, "smtp_from_email") or "").strip()
     set_setting(db, "smtp_user", account)
+    from_email_set = False
     if not from_email or from_email.lower() == previous_user:
         set_setting(db, "smtp_from_email", account)
+        from_email_set = from_email != account
+        from_email = account
     set_setting(db, K_PENDING, "")
     db.commit()
     forget(company_key)
@@ -740,7 +743,15 @@ def _connected(
                 tokens.get("access_token", ""),
                 now() + _int(tokens.get("expires_in"), 3600),
             )
-    return {"connected": True, "provider": provider, "account": account}
+    # The Settings page puts the From address in its box only when this
+    # sign-in changed it; an address the user chose stays theirs.
+    return {
+        "connected": True,
+        "provider": provider,
+        "account": account,
+        "from_email": from_email,
+        "from_email_set": from_email_set,
+    }
 
 
 def finish_google(

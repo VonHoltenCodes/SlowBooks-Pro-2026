@@ -389,6 +389,125 @@ def test_a_finished_sign_in_is_not_reported_as_an_unsaved_or_outside_change(tmp_
     assert got["dirtyChecks"] == 1
 
 
+def _run_from_probe(tmp_path, setup, calls):
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "app" / "static" / "js" / "email_signin.js").read_text(
+        encoding="utf-8"
+    )
+    start = js.index("    var OWN_FIELDS = ")
+    end = js.index("    function markRadios() {")
+    probe = tmp_path / "saved_from_probe.js"
+    probe.write_text(
+        "var state = {settings: {smtp_from_email: ''}};\n"
+        "var App = {refreshSettings: function () {}};\n"
+        + setup
+        + js[start:end]
+        + calls
+        + "\nprocess.stdout.write(JSON.stringify({snap: SettingsPage._snapshot,"
+        " box: typeof box === 'undefined' ? null : {value: box.value,"
+        " defaultValue: box.defaultValue}, settings: state.settings}));\n",
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        ["node", str(probe)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+# The Settings page stands in for the real one: the form reads the box,
+# the snapshot is what was last saved.
+_FROM_PAGE = (
+    "var box = {value: %s, defaultValue: ''};\n"
+    "var document = {querySelector: function (q) {"
+    " return q.indexOf('smtp_from_email') >= 0 ? box : null; }};\n"
+    "var SettingsPage = {\n"
+    "  _snapshot: {email_auth: 'password', smtp_from_email: ''},\n"
+    "  _formData: function () { return {email_auth: 'microsoft',"
+    " smtp_from_email: box.value}; },\n"
+    "  _updateDirty: function () {}\n"
+    "};\n"
+)
+
+
+def test_a_sign_in_that_filled_the_from_address_fills_the_box(tmp_path):
+    # the server put the signed-in mailbox in an empty From address; the
+    # box shows it and the form's memory of what is saved has it, so a
+    # later Save sends it rather than the empty box
+    if shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    got = _run_from_probe(
+        tmp_path,
+        _FROM_PAGE % "''",
+        "takeSavedFrom({connected: true, from_email: 'books@example.test',"
+        " from_email_set: true});\nserverSaved();\n",
+    )
+    assert got["box"] == {
+        "value": "books@example.test",
+        "defaultValue": "books@example.test",
+    }
+    assert got["snap"]["smtp_from_email"] == "books@example.test"
+    assert got["settings"]["smtp_from_email"] == "books@example.test"
+
+
+def test_a_from_address_the_server_left_alone_is_not_touched(tmp_path):
+    if shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    got = _run_from_probe(
+        tmp_path,
+        _FROM_PAGE % "''",
+        "takeSavedFrom({connected: true, from_email: 'billing@example.test',"
+        " from_email_set: false});\n",
+    )
+    assert got["box"]["value"] == ""
+    assert got["snap"]["smtp_from_email"] == ""
+
+
+def test_an_unsaved_edit_in_the_from_box_is_kept(tmp_path):
+    # the user typed a From address and has not saved it: the box keeps
+    # it, and it still counts as an unsaved change against what the
+    # server now holds
+    if shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    got = _run_from_probe(
+        tmp_path,
+        _FROM_PAGE % "'billing@example.test'",
+        "takeSavedFrom({connected: true, from_email: 'books@example.test',"
+        " from_email_set: true});\n",
+    )
+    assert got["box"]["value"] == "billing@example.test"
+    assert got["snap"]["smtp_from_email"] == "books@example.test"
+
+
+def test_the_from_box_step_needs_no_page(tmp_path):
+    # the harness's document may have no lookups at all; nothing throws
+    if shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    got = _run_from_probe(
+        tmp_path,
+        "var document = {};\nvar SettingsPage = {_snapshot: null};\n",
+        "takeSavedFrom({from_email: 'books@example.test', from_email_set: true});\n",
+    )
+    assert got["snap"] is None
+    assert got["settings"]["smtp_from_email"] == "books@example.test"
+
+
+def test_both_sign_in_finishes_take_the_saved_from_address():
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "app" / "static" / "js" / "email_signin.js").read_text(
+        encoding="utf-8"
+    )
+    assert js.count("takeSavedFrom(res);") == 2
+    for name in ("function doGoogleFinish(", "function pollOnce("):
+        body = js[js.index(name) :]
+        assert body.index("takeSavedFrom(res);") < body.index("serverSaved();")
+
+
 def test_the_built_in_microsoft_step_asks_which_kind_of_account():
     # the built-in app takes work and personal accounts, and each kind signs
     # in through its own authority, so the wizard asks and sends the answer

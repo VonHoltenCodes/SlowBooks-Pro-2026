@@ -401,6 +401,16 @@ def send_email(
     use_tls = smtp.get("smtp_use_tls", "true").lower() == "true"
     method = (smtp.get("email_auth") or "password").lower()
     oauth = method in ("google", "microsoft")
+    if oauth and not from_email.strip():
+        # A Google or Microsoft sign-in sends as the signed-in mailbox: an
+        # empty From Email (a Save that posted the box before the page knew
+        # the sign-in had filled it) falls back to that account rather than
+        # failing every send as not set up. A password setup still needs it.
+        from app.services import email_oauth
+        from app.services.settings_service import get_setting_raw
+
+        account = (get_setting_raw(db, email_oauth.K_ACCOUNT) or "").strip() or user
+        from_email = (account or "").replace("\r", "").replace("\n", "")
 
     # Sanitize email headers to prevent injection
     to_email = (to_email or "").replace("\r", "").replace("\n", "").strip()
