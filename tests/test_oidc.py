@@ -248,3 +248,32 @@ def test_absolute_lifetime(configured, monkeypatch):
     assert not oidc.current_session(session, user, 11)
     monkeypatch.delenv("OIDC_ENABLED")
     assert not oidc.current_session(session, user, 11)
+
+
+@pytest.fixture
+def flow(configured, monkeypatch):
+    from app.routes import oidc as routes
+
+    monkeypatch.setattr(routes.limiter, "enabled", False)
+
+    monkeypatch.setattr(routes.auth, "password_is_set", lambda db: True)
+    monkeypatch.setattr(routes.auth, "restore_under_way", lambda: False)
+    monkeypatch.setattr(
+        routes.client,
+        "discover",
+        lambda cfg: dict(authorization_endpoint="https://id/auth"),
+    )
+    return routes
+
+
+def test_start(flow, monkeypatch):
+    from starlette.requests import Request
+
+    saved = []
+    monkeypatch.setattr(flow.state, "save", lambda db, d: saved.append(d))
+    response = flow.login(request=Request({"type": "http", "headers": []}), db=None)
+    assert response.headers["location"].startswith("https://id/auth?")
+    assert len(saved) == 1
+    monkeypatch.delenv("OIDC_ENABLED")
+    with pytest.raises(flow.HTTPException):
+        flow.ready(None)

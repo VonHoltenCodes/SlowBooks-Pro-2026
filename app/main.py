@@ -123,6 +123,7 @@ from app.routes import analytics
 
 # Phase 9.7: Single-user authentication
 from app.routes import auth as auth_routes
+from app.routes import oidc as oidc_routes
 
 # System info + update check (desktop installs)
 from app.routes import system as system_routes
@@ -2017,6 +2018,7 @@ if FORCE_HTTPS:
 
 # Phase 9.7: Auth routes MUST be included (they're exempt from the session gate)
 app.include_router(auth_routes.router)
+app.include_router(oidc_routes.router)
 
 # Original API routes
 app.include_router(dashboard.router)
