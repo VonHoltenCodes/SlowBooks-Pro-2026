@@ -69,3 +69,7 @@ def test_recovery(books):
 
     assert [u.id for u in _active_admins(books)] == [1]
     reject_update(books, 2, password="replacement")
+
+
+def test_external_role(books):
+    reject_update(books, 2, role="readonly")
