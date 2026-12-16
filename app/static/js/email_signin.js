@@ -838,6 +838,15 @@
         );
     }
 
+    // Once a code is up the picker above is gone, and a code asked for the
+    // wrong kind is refused on Microsoft's page, not here. So the code says
+    // which kind it is for and how to get the other one.
+    function msCodeKindText(w) {
+        return w.personal
+            ? 'This code is for a personal account (Outlook.com, Hotmail or Live). For a work or school mailbox, press Cancel and choose Work or school.'
+            : 'This code is for a work or school account (Microsoft 365). For an Outlook.com, Hotmail or Live mailbox, press Cancel and choose Personal.';
+    }
+
     function msSignInHtml(builtin) {
         var w = state.wizard.microsoft;
         var html = '';
@@ -868,6 +877,9 @@
                 '<p>' +
                 esc('Enter the code there and sign in with the mailbox you send from.') +
                 '</p>';
+            if (builtin) {
+                html += '<p class="eo-tip" id="eo-code-kind">' + esc(msCodeKindText(w)) + '</p>';
+            }
             html +=
                 '<p role="status" id="eo-poll-status" class="eo-poll"><span class="eo-spinner" aria-hidden="true"></span><span class="eo-poll-text">' +
                 esc('Waiting for you to sign in\u2026 (code good for ' + fmtMmSs(left) + ')') +

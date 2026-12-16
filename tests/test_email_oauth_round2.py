@@ -402,6 +402,23 @@ def test_the_built_in_microsoft_step_asks_which_kind_of_account():
     assert "msBuiltin() ? (w.personal ? 'consumers' : '')" in js
 
 
+def test_a_microsoft_code_says_which_kind_of_account_it_is_for():
+    # the kind picker is gone once a code shows, and Microsoft refuses a code
+    # asked for the other kind on its own page; the code names its kind and
+    # the way back
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "app" / "static" / "js" / "email_signin.js").read_text(
+        encoding="utf-8"
+    )
+    assert "This code is for a work or school account (Microsoft 365)." in js
+    assert "press Cancel and choose Personal." in js
+    assert "This code is for a personal account (Outlook.com, Hotmail or Live)." in js
+    assert "press Cancel and choose Work or school." in js
+    # shown with the code, for the built-in app only (an own app has a tenant)
+    shown = js.index('id="eo-code-kind"')
+    assert js.rindex("if (builtin) {", 0, shown) > js.index('id="eo-user-code"')
+
+
 def test_the_wizard_text_stays_within_the_browser_floor_and_names_no_date():
     root = Path(__file__).resolve().parents[1]
     js = (root / "app" / "static" / "js" / "email_signin.js").read_text(
