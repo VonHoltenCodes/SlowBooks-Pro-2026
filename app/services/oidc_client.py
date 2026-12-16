@@ -2,6 +2,9 @@
 
 from urllib.parse import urlsplit
 import httpx
+from authlib.oidc.core import CodeIDToken
+from joserfc import jwt
+from joserfc.jwk import KeySet
 from authlib.integrations.httpx_client import OAuth2Client
 
 
@@ -59,3 +62,31 @@ def exchange(cfg, meta, code, verifier):
             code=code,
             code_verifier=verifier,
         )
+
+
+def verify(cfg, meta, tokens, nonce):
+    keys = KeySet.import_key_set(fetch(meta["jwks_uri"]))
+    decoded = jwt.decode(
+        tokens["id_token"], keys, algorithms=["RS256", "ES256", "PS256"]
+    )
+    claims = CodeIDToken(
+        decoded.claims,
+        decoded.header,
+        {"iss": {"value": cfg.issuer}, "aud": {"value": cfg.client_id}},
+        {
+            "client_id": cfg.client_id,
+            "nonce": nonce,
+            "access_token": tokens["access_token"],
+        },
+    )
+    claims.validate()
+    sub = claims["sub"]
+    if (
+        not isinstance(sub, str)
+        or not sub
+        or len(sub) > 255
+        or not sub.isascii()
+        or "\0" in sub
+    ):
+        raise ValueError("Invalid OIDC subject")
+    return claims

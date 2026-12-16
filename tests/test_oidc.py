@@ -168,3 +168,47 @@ def test_exchange(configured, monkeypatch):
         ]
         == "signed"
     )
+
+
+def test_signed_claims(configured, monkeypatch):
+    import time
+    from joserfc import jwt
+    from joserfc.jwk import RSAKey
+    from joserfc.errors import JoseError
+    from app.services import oidc_client as client
+
+    cfg = oidc.settings()
+    key = RSAKey.generate_key()
+    monkeypatch.setattr(
+        client, "fetch", lambda url: {"keys": [key.as_dict(private=False)]}
+    )
+    now = int(time.time())
+
+    def verify(signer=key, **changes):
+        claims = dict(
+            iss=cfg.issuer,
+            sub="alice",
+            aud=cfg.client_id,
+            nonce="expected",
+            iat=now,
+            exp=now + 60,
+        )
+        claims.update(changes)
+        token = jwt.encode({"alg": "RS256"}, claims, signer)
+        return client.verify(
+            cfg,
+            {"jwks_uri": "keys"},
+            dict(id_token=token, access_token="dummy"),
+            "expected",
+        )
+
+    assert verify()["sub"] == "alice"
+    for changes in [
+        dict(iss="bad"),
+        dict(aud="bad"),
+        dict(exp=now - 60),
+        dict(nonce="bad"),
+        dict(signer=RSAKey.generate_key()),
+    ]:
+        with pytest.raises(JoseError):
+            verify(**changes)
