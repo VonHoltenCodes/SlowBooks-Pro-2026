@@ -8,6 +8,10 @@ about as Pay Bills asks (#481); several payments may share "EFT", which is
 not a check number. The payment's view has the field and its Save.
 """
 
+import json
+import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -122,3 +126,67 @@ def test_the_view_has_the_field_and_its_save():
     assert "/bill-payments/${id}/number" in js and "CheckNumberWarn.send" in js
     app = (ROOT / "app/static/js/app.js").read_text(encoding="utf-8")
     assert "'BillsPage.saveNumber'" in app
+
+
+def _node():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    return node
+
+
+def test_keep_the_number_sends_the_keep_flag():
+    """'Keep the number' sends the payment again with
+    ?allow_duplicate_check_number=true and saves: API.put reads the query
+    from opts.query, so a bare object as its third argument went unsent, the
+    server refused again and the old number stayed."""
+    out = subprocess.run(
+        [_node(), str(ROOT / "tests/js/bill_payment_keep_number_probe.js")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    assert got["asked"] == 1
+    urls = [r["url"] for r in got["requests"]]
+    assert urls == [
+        "/api/bill-payments/5/number",
+        "/api/bill-payments/5/number?allow_duplicate_check_number=true",
+    ]
+    assert got["toasts"] == [["Saved: 1060", None]]
+
+
+def test_no_put_or_post_passes_a_bare_query():
+    """Every API.put / API.post call that passes a third argument passes
+    options ({ query: ... }, { readOnly: ... }) or nothing, never the query
+    object itself, which _qs would drop."""
+    bad = []
+    for path in sorted((ROOT / "app/static/js").rglob("*.js")):
+        src = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"\bAPI\.(?:put|post)\(", src):
+            depth, args, cur = 1, [], ""
+            for ch in src[m.end() :]:
+                if ch in "([{":
+                    depth += 1
+                if ch in ")]}":
+                    depth -= 1
+                if depth == 0:
+                    args.append(cur)
+                    break
+                if ch == "," and depth == 1:
+                    args.append(cur)
+                    cur = ""
+                else:
+                    cur += ch
+            if len(args) < 3:
+                continue
+            third = args[2].strip()
+            if third in ("null", "undefined") or "query" in third:
+                continue
+            if "readOnly" in third:
+                continue
+            line = src[: m.start()].count("\n") + 1
+            bad.append(f"{path.relative_to(ROOT)}:{line}: {third}")
+    assert not bad, "\n".join(bad)

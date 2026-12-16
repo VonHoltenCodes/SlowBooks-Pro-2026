@@ -207,7 +207,7 @@ const BillsPage = {
         if (!field) return;
         try {
             const saved = await CheckNumberWarn.send(
-                q => API.put(`/bill-payments/${id}/number`, { check_number: field.value }, q), field);
+                q => API.put(`/bill-payments/${id}/number`, { check_number: field.value }, q ? { query: q } : undefined), field);
             if (!saved) return;
             toast(saved.check_number ? `Saved: ${saved.check_number}` : 'Number cleared');
             BillsPage.viewPayment(id);
