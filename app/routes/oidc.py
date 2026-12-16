@@ -1,6 +1,8 @@
 """Interactive OIDC sign-in for a single HTTPS company."""
 
 import secrets
+import time
+from app.services import oidc_users
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.responses import RedirectResponse
 from app.database import get_db
@@ -44,4 +46,40 @@ def login(request: Request, db=Depends(get_db)):
             503, "Sign-in provider unavailable", headers=HEADERS
         ) from None
     state.save(db, digest)
+    return response
+
+
+@router.get("/callback")
+@limiter.limit("10/minute")
+def callback(request: Request, db=Depends(get_db)):
+    cfg = ready(db)
+    params = request.query_params
+    try:
+        digest, nonce, verifier = state.proofs(
+            cfg, params.get("state"), request.cookies.get(state.COOKIE)
+        )
+        if not state.consume(db, digest) or "error" in params or not params.get("code"):
+            raise ValueError("Invalid transaction")
+        meta = client.discover(cfg)
+        tokens = client.exchange(cfg, meta, params["code"], verifier)
+        claims = client.verify(cfg, meta, tokens, nonce)
+    except Exception:
+        raise HTTPException(
+            401, "SSO failed. Return to sign-in and retry.", headers=HEADERS
+        ) from None
+    ready(db)
+    from app.services.auth import ensure_admin_user
+
+    ensure_admin_user(db)
+    user = oidc_users.sign_in(db, cfg, claims)
+    if not user:
+        raise HTTPException(
+            403, "SSO access denied. Contact your administrator.", headers=HEADERS
+        )
+    auth.start_session(request, user)
+    request.session.update(oidc_started=int(time.time()), oidc_issuer=cfg.issuer)
+    response = RedirectResponse("/", 303, headers=HEADERS)
+    response.delete_cookie(
+        state.COOKIE, path="/", secure=True, httponly=True, samesite="lax"
+    )
     return response

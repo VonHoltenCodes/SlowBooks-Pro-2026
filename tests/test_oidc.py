@@ -277,3 +277,28 @@ def test_start(flow, monkeypatch):
     monkeypatch.delenv("OIDC_ENABLED")
     with pytest.raises(flow.HTTPException):
         flow.ready(None)
+
+
+def test_callback(flow, monkeypatch):
+    from types import SimpleNamespace
+    from app.services import auth
+
+    request = SimpleNamespace(
+        query_params=dict(state="s", code="c"),
+        cookies={flow.state.COOKIE: "browser"},
+        session={},
+    )
+    remaining = [True, False]
+    monkeypatch.setattr(flow.state, "consume", lambda *a: remaining.pop(0))
+    monkeypatch.setattr(flow.client, "exchange", lambda *a: {})
+    monkeypatch.setattr(flow.client, "verify", lambda *a: {"sub": "abc"})
+    monkeypatch.setattr(auth, "ensure_admin_user", lambda db: None)
+    monkeypatch.setattr(flow.oidc_users, "sign_in", lambda *a: object())
+    monkeypatch.setattr(
+        flow.auth, "start_session", lambda r, u: r.session.update(authenticated=True)
+    )
+    assert flow.callback(request=request, db=None).status_code == 303
+    assert request.session["oidc_issuer"] == oidc.settings().issuer
+    with pytest.raises(flow.HTTPException) as err:
+        flow.callback(request=request, db=None)
+    assert err.value.status_code == 401
