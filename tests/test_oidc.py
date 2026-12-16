@@ -92,3 +92,21 @@ def test_discovery(configured, monkeypatch):
     meta.update(issuer=cfg.issuer, token_endpoint="http://id")
     with pytest.raises(ValueError):
         client.discover(cfg)
+
+
+def test_single_use(monkeypatch):
+    from app.services import oidc_state as state
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    engine = create_engine("sqlite://")
+    state.OIDCLogin.__table__.create(engine)
+    with Session(engine) as db:
+        state.save(db, "a")
+        assert state.consume(db, "a")
+        assert not state.consume(db, "a")
+        state.save(db, "b")
+        monkeypatch.setattr(
+            state, "time", type("Clock", (), {"time": lambda: 3000000000})
+        )
+        assert not state.consume(db, "b")

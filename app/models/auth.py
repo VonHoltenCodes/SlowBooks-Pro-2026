@@ -31,3 +31,11 @@ class LoginAttempt(Base):
     user_agent = Column(String(255))
     # Indexed so "show me failures since X" is cheap.
     success = Column(Boolean, default=False, index=True)
+
+
+class OIDCLogin(Base):
+    """Short-lived proof of an outstanding redirect. Never store OAuth tokens."""
+
+    __tablename__ = "oidc_logins"
+    digest = Column(String(64), primary_key=True)
+    expires = Column(Integer, nullable=False)
