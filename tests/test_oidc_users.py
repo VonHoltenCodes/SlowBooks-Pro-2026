@@ -101,3 +101,14 @@ def test_provision(books):
     books.commit()
     assert (u.username, u.role, u.auth_source) == ("alice", "readonly", "oidc")
     assert provision(books, "id", claims, "readonly").id == u.id
+
+
+def test_sync(books):
+    from app.services.oidc_users import synchronize
+
+    user = books.get(User, 2)
+    synchronize(books, user, "readonly")
+    synchronize(books, user, "readonly")
+    assert (user.role, user.session_version) == ("readonly", 1)
+    synchronize(books, user, None)
+    assert user.session_version == 2

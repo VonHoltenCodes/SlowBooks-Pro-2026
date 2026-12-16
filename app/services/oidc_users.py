@@ -49,3 +49,14 @@ def provision(db, issuer, claims, role):
         if existing is None:
             raise
         return existing
+
+
+def synchronize(db, user, role):
+    from app.services.auth import bump_session_version
+
+    db.info["acting_username"] = user.username
+    if user.role != role:
+        bump_session_version(user)
+        if role:
+            user.role = role
+        db.flush()
