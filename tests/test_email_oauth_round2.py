@@ -561,3 +561,144 @@ def test_the_wizard_text_stays_within_the_browser_floor_and_names_no_date():
     )
     assert "color-mix(" not in css
     assert ":has(" not in css
+
+
+def _signin_race_probe(tmp_path, scenario):
+    """Run the Microsoft code/poll functions of email_signin.js in node with
+    a hand-driven API and timers, and return what the wizard ended up on."""
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "app" / "static" / "js" / "email_signin.js").read_text(
+        encoding="utf-8"
+    )
+    codes = js[
+        js.index("    function doMsGetCode(btn) {") : js.index(
+            "    function checkPayload(provider) {"
+        )
+    ]
+    polls = js[
+        js.index("    function startPolling() {") : js.index(
+            "    window.EmailSignIn = {"
+        )
+    ]
+    first, second = secrets.token_hex(4).upper(), secrets.token_hex(4).upper()
+    probe = tmp_path / "swap_race_probe.js"
+    probe.write_text(
+        "var calls = [];\n"
+        "function send(url) {\n"
+        "  var c = {url: url};\n"
+        "  c.promise = new Promise(function (ok, fail) { c.ok = ok; c.fail = fail; });\n"
+        "  calls.push(c);\n"
+        "  return c.promise;\n"
+        "}\n"
+        "var API = {post: function (url) { return send(url); }};\n"
+        "var timers = [];\n"
+        "function setTimeout(fn) { timers.push(fn); return timers.length; }\n"
+        "function clearTimeout(id) { timers[id - 1] = null; }\n"
+        "function setInterval() { return 1; }\n"
+        "function clearInterval() {}\n"
+        "var rootEl = {};\n"
+        "var document = {body: {contains: function () { return true; }}};\n"
+        "function el(id) { return id === 'eo-root' ? rootEl : null; }\n"
+        "var LINKS = {msDeviceLogin: 'https://login.example/device'};\n"
+        "function msBuiltin() { return true; }\n"
+        "function currentFromAddress() { return ''; }\n"
+        "function renderBody() {}\n"
+        "function toast() {}\n"
+        "function setSavedMethod() {}\n"
+        "function serverSaved() {}\n"
+        "function fmtMmSs() { return ''; }\n"
+        "function errToAlert(err) { return {message: err.message, kind: err.kind}; }\n"
+        "var state = {alert: null, status: null, forcedWizard: '', wizard: {microsoft: {\n"
+        "  personal: false, started: false, userCode: '', intervalMs: 5000,\n"
+        "  polling: false, pollTimer: null, countdownTimer: null, attempt: 0}}};\n"
+        + codes
+        + polls
+        + "function flush() { return new Promise(function (r) { setImmediate(r); }); }\n"
+        "function last(url) {\n"
+        "  for (var i = calls.length - 1; i >= 0; i--) if (calls[i].url === url) return calls[i];\n"
+        "}\n"
+        "function fireTimers() {\n"
+        "  var due = timers; timers = [];\n"
+        "  due.forEach(function (fn) { if (fn) fn(); });\n"
+        "}\n"
+        "var btn = {disabled: false};\n"
+        "var w = state.wizard.microsoft;\n"
+        "var scenario = " + json.dumps(scenario) + ";\n"
+        "(async function () {\n"
+        "  doMsGetCode(btn);\n"
+        "  last('/settings/email-oauth/start').ok({user_code: "
+        + json.dumps(first)
+        + ", expires_in: 900, interval: 5});\n"
+        "  await flush();\n"
+        "  fireTimers();\n"
+        "  var oldPoll = last('/settings/email-oauth/poll');\n"
+        "  if (scenario === 'cancel') { doMsCancel(btn); } else { doMsOtherKind(btn); }\n"
+        "  last('/settings/email-oauth/cancel').ok({});\n"
+        "  await flush();\n"
+        "  if (scenario === 'cancel') doMsGetCode(btn);\n"
+        "  last('/settings/email-oauth/start').ok({user_code: "
+        + json.dumps(second)
+        + ", expires_in: 900, interval: 5});\n"
+        "  await flush();\n"
+        "  var shown = w.userCode;\n"
+        "  if (scenario === 'stale-success') {\n"
+        "    oldPoll.ok({connected: true, provider: 'microsoft', account: 'a@b.example'});\n"
+        "  } else {\n"
+        "    oldPoll.fail({message: 'There is no sign-in waiting.', kind: 'no_pending'});\n"
+        "  }\n"
+        "  await flush();\n"
+        "  var pollsBefore = calls.filter(function (c) {\n"
+        "    return c.url === '/settings/email-oauth/poll'; }).length;\n"
+        "  fireTimers();\n"
+        "  var pollsAfter = calls.filter(function (c) {\n"
+        "    return c.url === '/settings/email-oauth/poll'; }).length;\n"
+        "  process.stdout.write(JSON.stringify({shown: shown, code: w.userCode,\n"
+        "    started: w.started, polling: w.polling, alert: state.alert,\n"
+        "    connected: !!(state.status && state.status.connected), personal: w.personal,\n"
+        "    pollsBefore: pollsBefore, pollsAfter: pollsAfter}));\n"
+        "})();\n",
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        ["node", str(probe)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return second, json.loads(proc.stdout)
+
+
+@pytest.mark.parametrize("scenario", ["swap", "cancel", "stale-success"])
+def test_a_late_answer_for_a_dropped_code_leaves_the_new_code_alone(tmp_path, scenario):
+    # a check-in still waiting on Microsoft when the code is swapped for the
+    # other kind (or cancelled and a new one asked for) answers after the new
+    # code is on screen; that answer belongs to the dropped code and must not
+    # stop the new code's polling, clear it, or connect anything
+    if shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    second, got = _signin_race_probe(tmp_path, scenario)
+    assert got["shown"] == second
+    assert got["code"] == second
+    assert got["started"] is True
+    assert got["polling"] is True
+    assert got["alert"] is None
+    assert got["connected"] is False
+    # the new code keeps checking in
+    assert got["pollsAfter"] == got["pollsBefore"] + 1
+    if scenario == "swap":
+        assert got["personal"] is True
+
+
+def test_no_sign_in_waiting_names_the_button_that_starts_one():
+    # there is no Start button; the sentence names the one each wizard has
+    ms = email_oauth.OAuthError("no_pending", "microsoft").sentence()
+    google = email_oauth.OAuthError("no_pending", "google").sentence()
+    assert "Press Get my sign-in code to begin." in ms
+    assert "Press Sign in with Google to begin." in google
+    for kind in ("no_pending", "pending_expired", "state"):
+        for provider in ("microsoft", "google"):
+            text = email_oauth.OAuthError(kind, provider).sentence()
+            assert "Press Start" not in text

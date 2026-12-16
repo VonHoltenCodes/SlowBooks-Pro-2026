@@ -164,6 +164,10 @@ class OAuthError(Exception):
 
     def sentence(self) -> str:
         p = PROVIDER_NAMES.get(self.provider, "The provider")
+        # the button that starts a sign-in on each wizard's last step
+        start = {GOOGLE: "Sign in with Google", MICROSOFT: "Get my sign-in code"}.get(
+            self.provider, "the sign-in button"
+        )
         kind = self.kind
         if kind == "expired":
             return (
@@ -195,16 +199,16 @@ class OAuthError(Exception):
             )
         if kind == "state":
             return (
-                "That address is from an earlier sign-in. Press Start again and "
-                "paste the new address."
+                "That address is from an earlier sign-in. Press Sign in with "
+                "Google again and paste the new address."
             )
         if kind == "pending_expired":
             return (
                 "The sign-in took longer than 10 minutes and its code expired. "
-                "Press Start again for a new one."
+                f"Press {start} again for a new one."
             )
         if kind == "no_pending":
-            return "There is no sign-in waiting. Press Start to begin."
+            return f"There is no sign-in waiting. Press {start} to begin."
         if kind == "not_connected":
             return (
                 "Email is no longer set to sign in with Google or Microsoft, so "
