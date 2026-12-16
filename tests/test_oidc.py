@@ -212,3 +212,26 @@ def test_signed_claims(configured, monkeypatch):
     ]:
         with pytest.raises(JoseError):
             verify(**changes)
+
+
+def test_session_rotation(monkeypatch):
+    from app.routes import auth
+    from types import SimpleNamespace
+
+    for name in [
+        "remember_this_start",
+        "remember_this_company",
+        "_note_sign_in",
+        "_working_in_another_company",
+    ]:
+        monkeypatch.setattr(auth, name, lambda *args: None)
+    request = SimpleNamespace(session={"stale": True})
+    auth.start_session(
+        request,
+        SimpleNamespace(
+            id=3, username="a", display_name="A", role="readonly", session_version=7
+        ),
+    )
+    assert "stale" not in request.session
+    assert request.session["session_version"] == 7
+    assert request.session["authenticated"]

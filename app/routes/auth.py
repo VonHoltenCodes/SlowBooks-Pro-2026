@@ -1283,6 +1283,17 @@ def _stash_user(request: Request, user) -> None:
     request.session["session_version"] = getattr(user, "session_version", 0) or 0
 
 
+def start_session(request, user):
+    # Same rotation rationale as /setup.
+    company = _working_in_another_company()
+    request.session.clear()
+    request.session["authenticated"] = True
+    remember_this_start(request.session)
+    remember_this_company(request.session)
+    _stash_user(request, user)
+    _note_sign_in(request.session, company, user)
+
+
 @router.post("/login")
 @limiter.limit("5/minute")
 def login(
@@ -1332,14 +1343,7 @@ def login(
             ),
         )
     _record_login_attempt(db, request, success=True)
-    # Same rotation rationale as /setup.
-    company = _working_in_another_company()
-    request.session.clear()
-    request.session["authenticated"] = True
-    remember_this_start(request.session)
-    remember_this_company(request.session)
-    _stash_user(request, user)
-    _note_sign_in(request.session, company, user)
+    start_session(request, user)
     _keep_keyring_current(user, payload.password)
     if served_companies.enabled():
         _remember_opened(
