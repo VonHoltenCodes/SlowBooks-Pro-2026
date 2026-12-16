@@ -84,6 +84,10 @@
                 polling: false,
                 pollTimer: null,
                 countdownTimer: null,
+                // bumped whenever a code is started, dropped or swapped; a
+                // poll answer counts only if it is unchanged since the poll
+                // was sent
+                attempt: 0,
                 lastCheckKey: ''
             }
         }
@@ -397,6 +401,7 @@
         m.polling = false;
         m.pollTimer = null;
         m.countdownTimer = null;
+        m.attempt += 1;
         m.lastCheckKey = '';
         if (checkTimer) {
             clearTimeout(checkTimer);
@@ -1590,6 +1595,7 @@
         var w = state.wizard.microsoft;
         if (w.polling) return;
         w.polling = true;
+        w.attempt += 1;
         w.countdownTimer = setInterval(tickCountdown, 1000);
         schedulePoll(w.intervalMs);
     }
@@ -1602,6 +1608,7 @@
     function stopPolling() {
         var w = state.wizard.microsoft;
         w.polling = false;
+        w.attempt += 1;
         if (w.pollTimer) {
             clearTimeout(w.pollTimer);
             w.pollTimer = null;
@@ -1647,9 +1654,15 @@
             stopPolling();
             return;
         }
+        // an answer for a code that was since cancelled or swapped (its
+        // request still waiting on the provider) is not this code's answer
+        var attempt = w.attempt;
+        function stale() {
+            return !w.polling || w.attempt !== attempt;
+        }
         API.post('/settings/email-oauth/poll', {})
             .then(function (res) {
-                if (!w.polling) return;
+                if (stale()) return;
                 res = res || {};
                 if (res.connected) {
                     stopPolling();
@@ -1674,7 +1687,7 @@
                 schedulePoll(w.intervalMs);
             })
             .catch(function (err) {
-                if (!w.polling) return;
+                if (stale()) return;
                 stopPolling();
                 w.started = false;
                 w.userCode = '';
