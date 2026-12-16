@@ -258,6 +258,9 @@ def can_take_discount(
         noun == "bill" and status == BillStatus.VOID
     ):
         return False
+    if noun == "bill" and getattr(doc, "on_hold", False):
+        # a bill on payment hold is settled by no means (#1555)
+        return False
     if document_currency(doc, db) != home_currency(db):
         return False
     if not offers_discount(db, doc):
@@ -368,7 +371,10 @@ def post_vendor_discount(
     from app.services import cash_basis
     from app.services.accounting import create_journal_entry, get_ap_account_id
     from app.services.numbering import next_vendor_credit_number
+    from app.services.bill_holds import refuse_if_held
 
+    # the discount pays the bill down: never while it is on hold (#1555)
+    refuse_if_held(bill)
     memo = f"Early-payment discount on bill {bill.bill_number}{_terms_words(bill)}"
     # The payment's class (#686), else the bill's as before, on the credit
     # and its two lines; the header keeps the bill's, so the cash-basis

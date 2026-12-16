@@ -1620,6 +1620,55 @@ const QuickMath = {
 };
 document.addEventListener('keydown', QuickMath.handle, true);
 
+// Test mode for outgoing email (#1556): while Settings → Email (SMTP) has
+// "Send all email to a test address" on, every email goes to that address
+// instead of the recipient. Every place that sends says so before the send
+// (a dialog's form or block marked data-sends-email gets the notice from
+// openModal; a confirm() adds confirmText), and the answer to a send says
+// where it went (the server's `note`, or a batch's `test_mode_note`). Read
+// from the shell's copy of the settings, which a Save and a change made
+// elsewhere both refresh.
+const EmailTestMode = {
+    // null while it is off; the test address ('' when none is set) while on
+    address(settings) {
+        const s = settings || (typeof App !== 'undefined' && App.settings) || {};
+        if (String(s.email_safe_mode_enabled || '').trim().toLowerCase() !== 'true') return null;
+        return String(s.email_safe_mode_redirect_to || '').trim();
+    },
+    // the sentence, or '' while it is off
+    text(settings) {
+        const address = EmailTestMode.address(settings);
+        if (address === null) return '';
+        return address
+            ? `Test mode is on: every email goes to ${address}, not to the recipient.`
+            : 'Test mode is on with no test address: no email will be sent.';
+    },
+    noticeHtml(settings) {
+        const text = EmailTestMode.text(settings);
+        return text ? `<div class="email-test-mode-notice" role="note">${escapeHtml(text)}</div>` : '';
+    },
+    // a confirm() question with the sentence under it while test mode is on
+    confirmText(question, settings) {
+        const text = EmailTestMode.text(settings);
+        return text ? `${question}\n\n${text}` : question;
+    },
+    // a batch's headline with where the emails went, when the run says
+    withResult(headline, res) {
+        const note = res && res.test_mode_note;
+        return note ? `${headline} ${note}` : headline;
+    },
+    // the notice at the top of each marked form or block in `root` (just
+    // drawn by openModal, so none is there yet)
+    mark(root) {
+        const html = EmailTestMode.noticeHtml();
+        if (!html || !root || typeof root.querySelectorAll !== 'function') return;
+        for (const el of root.querySelectorAll('[data-sends-email]')) {
+            if (el && typeof el.insertAdjacentHTML === 'function') el.insertAdjacentHTML('afterbegin', html);
+        }
+    },
+};
+window.EmailTestMode = EmailTestMode;
+
 // opts.wide: a form whose rows are wider than a dialog — the line-item
 // tables with ten or eleven columns (job cost entry). The default 700px
 // dialog clipped the last columns of that table with no scrollbar (#174).
@@ -1639,6 +1688,8 @@ function openModal(title, html, opts) {
     if (window.App && typeof window.App.hideWriteControls === 'function') window.App.hideWriteControls($('#modal-body'));
     // each form's main button says the key that saves it (#1316)
     SaveKeys.label($('#modal-body'));
+    // a form that sends email says where it will go while test mode is on
+    EmailTestMode.mark($('#modal-body'));
     // A long form names where its lines are (data-skip-to, with the link's
     // words in data-skip-text) and gets a skip link as its first child
     // (#266) — placed here, so the page scripts call nothing new and the

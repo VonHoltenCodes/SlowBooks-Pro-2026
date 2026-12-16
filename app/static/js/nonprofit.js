@@ -404,11 +404,15 @@ window.AllocationsPage = AllocationsPage;
  */
 const Donors = {
     async emailAcknowledgment(kind, id) {
-        const to = prompt('Send the acknowledgment letter to (leave as-is to use the donor\'s email):', '');
+        // while test mode is on (#1556) the question says where it will go
+        const ask = 'Send the acknowledgment letter to (leave as-is to use the donor\'s email):';
+        const to = prompt(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask, '');
         if (to === null) return;
         try {
             const r = await API.post(`/donors/gifts/${kind}/${id}/acknowledgment/email`, { recipient: to.trim() || null });
-            toast(r.note ? `Acknowledgment sent to ${r.recipient}. ${r.note}` : `Acknowledgment sent to ${r.recipient}`,
+            // in test mode (#1556) it did not go to the donor: the note says where
+            const sent = r.test_address ? 'Acknowledgment emailed' : `Acknowledgment sent to ${r.recipient}`;
+            toast(r.note ? `${sent}. ${r.note}` : sent,
                 r.note ? 'warning' : 'success');
         } catch (err) { toast(err.message, 'error'); }
     },

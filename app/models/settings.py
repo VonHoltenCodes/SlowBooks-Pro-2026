@@ -440,6 +440,12 @@ DEFAULT_SETTINGS = {
     # billed with its property): property, tenant or both. The property,
     # whose A/R the invoice sits on, unless chosen otherwise.
     "invoice_reminders_billed_sub_to": "property",
+    # Outbound email safe mode: when "true", every outgoing email (invoices,
+    # statements, collection reminders, portal invites, test emails) is
+    # redirected to email_safe_mode_redirect_to with CC/BCC stripped so
+    # staging or parallel-run testing can never email live contacts.
+    "email_safe_mode_enabled": "false",
+    "email_safe_mode_redirect_to": "",
     # The Financial Statements Pack's choices (#1446): cash flows, trial
     # balance, cover page, the accountant's report and its letter, the page
     # legend and the basis wording (app/services/statements_pack.py). The

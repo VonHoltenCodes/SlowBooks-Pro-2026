@@ -37,8 +37,11 @@ from app.services.state_tax.employer_share import (
 from app.services.settings_service import (
     ENCRYPTED_SETTINGS_KEYS,
     SECRET_PLACEHOLDER,
+    TEST_ADDRESS_KEY,
+    TEST_MODE_KEY,
     SettingValueError,
     clean_setting_value,
+    email_test_refusal,
     entity_info,
     get_all_settings,
     get_setting_raw,
@@ -137,6 +140,7 @@ ENUM_SETTINGS = {
     "warn_edit_transaction": frozenset({"true", "false"}),
     "inventory_refuse_oversell": frozenset({"true", "false"}),
     "auto_enter_on_open": frozenset({"true", "false"}),
+    "email_safe_mode_enabled": frozenset({"true", "false"}),
     # A construction estimate's layout (#774).
     "estimate_style": frozenset({"line_markup", "commercial_bid"}),
     # The paid-leave employer share as the agency determined it (#825).
@@ -956,6 +960,15 @@ def update_settings(
             cleaned[key] = clean_setting_value(key, value)
         except SettingValueError as exc:
             problems.append(str(exc))
+    if not problems and (TEST_MODE_KEY in cleaned or TEST_ADDRESS_KEY in cleaned):
+        # test mode on with no test address (#1556): every send would be
+        # refused, so the save is refused too, naming the field
+        refusal = email_test_refusal(
+            {k: get_setting_raw(db, k) for k in (TEST_MODE_KEY, TEST_ADDRESS_KEY)},
+            cleaned,
+        )
+        if refusal:
+            problems.append(refusal)
     if not problems:
         # a period calendar, once set, stays as it was set (#1504)
         from app.services.fiscal_year import calendar_refusals

@@ -164,6 +164,8 @@ class BillCreate(StrictModel):
     po_id: Optional[int] = None
     tax_rate: TaxRateFloat = 0
     notes: Optional[str] = None
+    on_hold: bool = False
+    hold_reason: Optional[str] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     currency: Optional[str] = None
@@ -217,6 +219,8 @@ class BillUpdate(StrictModel):
     exchange_rate: Optional[Decimal] = None
     retainage_held: Optional[Decimal] = None
     lien_waiver_status: Optional[str] = None
+    on_hold: Optional[bool] = None
+    hold_reason: Optional[str] = None
     lines: Optional[list[BillLineCreate]] = None
 
     _lien = field_validator("lien_waiver_status")(_check_lien_waiver)
@@ -234,6 +238,10 @@ class BillUpdate(StrictModel):
         if v is not None and v < 0:
             raise ValueError("retainage_held cannot be negative")
         return v
+
+
+class BillHoldRequest(StrictModel):
+    reason: Optional[str] = None
 
 
 class BillResponse(BaseModel):
@@ -260,6 +268,8 @@ class BillResponse(BaseModel):
     retainage_manual: bool = False
     lien_waiver_status: Optional[str] = None
     notes: Optional[str] = None
+    on_hold: bool = False
+    hold_reason: Optional[str] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     currency: Optional[str] = None

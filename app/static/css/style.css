@@ -1651,6 +1651,13 @@ input:is([type="checkbox"], [type="radio"], [type="file"]):focus-visible {
 .badge-service { background: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }
 .badge-material{ background: #fef3c7; color: #92400e; border: 1px solid #fbbf24; }
 .badge-labor   { background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; }
+/* A bill on payment hold (#1555): the caution amber of a part-paid badge,
+   beside its status. On Pay Bills its row takes the Find highlight's tint
+   (measured for text in both themes) and its controls are disabled; the
+   text keeps its own colour, never faded. */
+.badge-hold    { background: #fef3c7; color: #92400e; border: 1px solid #fbbf24; }
+tbody tr.row--held > td { background: #fef3c7; }
+.hold-note { font-size: 11px; color: var(--text-warning); }
 
 /* ========================================================================
  * MODAL — in the spirit of QB2003's popup data entry windows
@@ -3352,6 +3359,23 @@ td > select[class$="-fund"] { min-width: 124px; }
     border: 1px solid #fca5a5;
     padding: 6px 8px;
     color: var(--qb-red);
+}
+
+/* Test mode for outgoing email (#1556): "every email goes to <address>",
+   wherever the app sends mail. The theme's own warning text on its own
+   panel ground (7:1 or better in light and dark), so no theme needs a
+   color of its own. */
+.email-test-mode-notice {
+    margin: 0 0 10px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--warning);
+    border-left-width: 4px;
+    border-radius: 4px;
+    background: var(--panel-bg);
+    color: var(--text-warning);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
 }
 
 .iif-warnings {

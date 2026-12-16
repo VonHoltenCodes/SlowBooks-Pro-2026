@@ -754,7 +754,9 @@ jobs:
           # 523 with a wide logo giving way to the form's heading: ten layout checks in
           # test_logo_size.py measure the printed page with WeasyPrint, which is not
           # installed on the Windows runner, so each skips there.
-          MAX_SKIPS: "523"
+          # 524 with payment holds on bills (#1555): test_bill_holds.py walks its migration
+          # on PostgreSQL too, and that one check skips where no PostgreSQL is set up.
+          MAX_SKIPS: "524"
         run: |
           total=0
           for f in shards/*/skips.txt; do

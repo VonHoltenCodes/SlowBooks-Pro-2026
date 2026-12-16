@@ -46,7 +46,7 @@ const BillsPage = {
                     <td>${escapeHtml(b.vendor_name || '')}</td>
                     <td>${formatDate(b.date)}</td>
                     <td>${formatDate(b.due_date)}</td>
-                    <td>${statusBadge(b.status)}</td>
+                    <td>${statusBadge(b.status)}${BillsPage.holdBadgeHtml(b)}</td>
                     <td class="amount">${formatCurrency(b.total)}</td>
                     <td class="amount">${formatCurrency(b.balance_due)}</td>
                     <td class="actions">
@@ -77,7 +77,8 @@ const BillsPage = {
                 <strong>Terms:</strong> ${escapeHtml(bill.terms || '')}<br>
                 <strong>Due:</strong> ${formatDate(bill.due_date)}<br>
                 ${PaymentTerms.viewHtml(bill)}
-                <strong>Status:</strong> ${statusBadge(bill.status)}
+                <strong>Status:</strong> ${statusBadge(bill.status)}${BillsPage.holdBadgeHtml(bill)}
+                ${BillsPage.isHeld(bill) ? `<div class="card note--caution" role="note" style="padding:8px 10px;margin:8px 0 0;">${BillsPage.holdSentence(bill)}</div>` : ''}
             </div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Description</th><th scope="col">Account</th><th scope="col" class="amount">Qty</th><th scope="col" class="amount">Rate</th><th scope="col" class="amount">Amount</th></tr></thead>
@@ -100,6 +101,7 @@ const BillsPage = {
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('bill', bill.id)}
             <div class="form-actions">
                 ${bill.status !== 'void' ? `<button class="btn btn-primary" data-write onclick="BillsPage.showForm(${bill.id})">Edit</button>` : ''}
+                ${(bill.status === 'unpaid' || bill.status === 'partial') ? `<button class="btn btn-secondary" data-write onclick="BillsPage.toggleHold(${bill.id}, ${bill.on_hold ? 'true' : 'false'})">${bill.on_hold ? 'Release hold' : 'Put on hold'}</button>` : ''}
                 ${bill.status !== 'void' ? `<button class="btn btn-secondary" data-write title="Keep this bill as a memorized transaction, to enter again on a schedule" onclick="MemorizedPage.memorizeBill(${bill.id})">Memorize</button>` : ''}
                 <button class="btn btn-secondary" onclick="window.open('/api/bills/${bill.id}/pdf','_blank')">Save PDF</button>
                 <button class="btn btn-secondary" onclick="window.open('/api/bills/${bill.id}/print-preview','_blank')">Print</button>
@@ -1094,15 +1096,16 @@ const BillsPage = {
         Replace.set(form, 'date', p.date);
         Replace.set(form, 'method', p.method || 'check');
         Replace.set(form, 'check_number', p.check_number || '');
+        // a bill on payment hold (#1555) is never filled in: its row is disabled
         for (const a of p.allocations || []) {
             const cb = document.querySelector(`.pay-check[data-bill="${Number(a.bill_id)}"]`);
-            if (cb) cb.checked = true;
+            if (cb && !cb.disabled) cb.checked = true;
             const amt = document.querySelector(`.pay-amount[data-bill="${Number(a.bill_id)}"]`);
-            if (amt) amt.value = Number(a.amount).toFixed(2);
+            if (amt && !amt.disabled) amt.value = Number(a.amount).toFixed(2);
         }
         for (const d of p.discounts || []) {
             const disc = document.querySelector(`.pay-discount[data-bill="${Number(d.bill_id)}"]`);
-            if (disc) disc.value = Number(d.amount).toFixed(2);
+            if (disc && !disc.disabled) disc.value = Number(d.amount).toFixed(2);
         }
         BillsPage.payDiscountChanged();
         Replace.mark(form, 'bill_payment', id);
@@ -1145,18 +1148,34 @@ const BillsPage = {
         // (#553); an expired COI asks for an override on Pay. Other companies keep
         // today's six columns.
         const con = Terms.isConstruction();
-        let billRows = openBills.map(b => `
-            <tr>
-                <td><input type="checkbox" class="pay-check" data-bill="${b.id}" data-balance="${b.balance_due}" aria-label="Pay bill ${escapeHtml(b.bill_number)}"></td>
-                <td>${escapeHtml(b.bill_number)}${con ? BillsPage.complianceFlagHtml(b.vendor_compliance) : ''}</td>
-                <td>${escapeHtml(b.vendor_name || '')}</td>
+        // A bill on payment hold (#1555) is listed but can't be ticked or
+        // filled in: its row's controls are disabled, and the note above the
+        // list says how many and how much.
+        const heldBills = openBills.filter(b => BillsPage.isHeld(b));
+        const heldTotal = heldBills.reduce((s, b) => s + (parseFloat(b.balance_due) || 0), 0);
+        const allHeld = heldBills.length && heldBills.length === openBills.length;
+        const holdBanner = heldBills.length
+            ? `<div class="card note--caution" role="note" style="padding:8px 10px;margin:8px 0 0;">${allHeld
+                ? (heldBills.length === 1 ? 'The open bill is' : `All ${heldBills.length} open bills are`) + ` on payment hold (${formatCurrency(heldTotal)}), so there is nothing to pay here.`
+                : `${heldBills.length} open ${heldBills.length === 1 ? 'bill is' : 'bills are'} on payment hold (${formatCurrency(heldTotal)}) and can't be selected.`}
+                To pay one, open the bill and choose Release hold.</div>`
+            : '';
+        let billRows = openBills.map(b => {
+            const held = BillsPage.isHeld(b);
+            const hTip = held ? BillsPage.holdSentence(b, false) : '';
+            return `
+            <tr${held ? ' class="row--held"' : ''}>
+                <td><input type="checkbox" class="pay-check" data-bill="${b.id}" data-balance="${b.balance_due}" ${held ? `disabled title="${escapeHtml(hTip)}"` : ''} aria-label="Pay bill ${escapeHtml(b.bill_number)}"></td>
+                <td>${escapeHtml(b.bill_number)}${BillsPage.holdBadgeHtml(b)}${con ? BillsPage.complianceFlagHtml(b.vendor_compliance) : ''}</td>
+                <td>${escapeHtml(b.vendor_name || '')}${held && b.hold_reason ? `<div class="hold-note">On hold: ${escapeHtml(b.hold_reason)}</div>` : ''}</td>
                 <td>${formatDate(b.due_date)}</td>
                 <td class="amount">${formatCurrency(b.balance_due)}</td>
                 <td>${b.discount_date ? formatDate(b.discount_date) : ''}</td>
-                <td><input type="number" step="any" class="pay-discount money" data-bill="${b.id}" value="" aria-label="Discount on bill ${escapeHtml(b.bill_number)}" oninput="BillsPage.payDiscountChanged()" style="width:70px;"></td>
-                <td><input type="number" step="any" class="pay-amount money" data-bill="${b.id}" data-vendor="${b.vendor_id}" data-vendor-name="${escapeHtml(b.vendor_name || '')}" data-coi-expires="${con && b.vendor_compliance && b.vendor_compliance.is_sub && b.vendor_compliance.coi_expires ? b.vendor_compliance.coi_expires : ''}" value="0" style="width:80px;"></td>
+                <td><input type="number" step="any" class="pay-discount money" data-bill="${b.id}" value="" ${held ? 'disabled' : ''} aria-label="Discount on bill ${escapeHtml(b.bill_number)}" oninput="BillsPage.payDiscountChanged()" style="width:70px;"></td>
+                <td><input type="number" step="any" class="pay-amount money" data-bill="${b.id}" data-vendor="${b.vendor_id}" data-vendor-name="${escapeHtml(b.vendor_name || '')}" data-coi-expires="${con && b.vendor_compliance && b.vendor_compliance.is_sub && b.vendor_compliance.coi_expires ? b.vendor_compliance.coi_expires : ''}" value="0" ${held ? 'disabled' : ''} style="width:80px;"></td>
                 ${con ? `<td>${BillsPage.lienWaiverSelectHtml(b)}</td>` : ''}
-            </tr>`).join('');
+            </tr>`;
+        }).join('');
 
         if (!billRows) billRows = `<tr><td colspan="${con ? 9 : 8}" style="color:var(--text-muted);">No open bills</td></tr>`;
         const onlyNote = onlyVendor
@@ -1179,7 +1198,7 @@ const BillsPage = {
                         <input name="check_number"></div>
                     ${PaymentClass.groupHtml('pay-class')}
                 </div>
-                ${onlyNote}
+                ${onlyNote}${holdBanner}
                 <div class="table-container" style="margin-top:12px;"><table>
                     <thead><tr><th scope="col" style="width:30px;"></th><th scope="col">Bill #</th><th scope="col">Vendor</th><th scope="col">Due</th>
                     <th scope="col" class="amount">Balance</th><th scope="col" title="The last day the vendor's early-payment discount can be taken">Disc. Date</th><th scope="col" class="amount">Discount</th><th scope="col" class="amount">Payment</th>${con ? '<th scope="col">Lien waiver</th>' : ''}</tr></thead>
@@ -1251,6 +1270,8 @@ const BillsPage = {
         // vendor cannot pay another vendor's bill (the server refuses it).
         const byVendor = new Map();
         $$('.pay-amount').forEach(input => {
+            // a disabled row (a bill on payment hold, #1555) is never paid
+            if (input.disabled) return;
             const amt = parseFloat(input.value) || 0;
             const discInput = $(`.pay-discount[data-bill="${input.dataset.bill}"]`);
             const discount = Math.round((parseFloat(discInput && discInput.value) || 0) * 100) / 100;
@@ -1468,6 +1489,72 @@ const BillsPage = {
             toast('Attachment deleted');
             BillsPage.loadAttachments(billId);
         } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // A payment hold (#1555): a bill on hold is listed but can't be paid,
+    // or settled by a discount or a vendor credit, until it is released. A
+    // paid or void bill shows no hold.
+    isHeld(b) {
+        return !!(b && b.on_hold && b.status !== 'paid' && b.status !== 'void');
+    },
+
+    holdBadgeHtml(b) {
+        if (!BillsPage.isHeld(b)) return '';
+        return ` <span class="badge badge-hold" title="${escapeHtml(BillsPage.holdSentence(b, false))}">On hold</span>`;
+    },
+
+    // "This bill is on payment hold: <reason>." (`html`: escaped for a page;
+    // false: plain text, for a title the caller escapes)
+    holdSentence(b, html = true) {
+        const reason = (b && b.hold_reason) ? String(b.hold_reason).trim() : '';
+        const text = reason ? `This bill is on payment hold: ${reason}` : 'This bill is on payment hold';
+        const out = text + (/[.!?]$/.test(text) ? '' : '.');
+        return html ? escapeHtml(out) : out;
+    },
+
+    // Release hold releases at once; Put on hold asks for the reason first,
+    // in a dialog of its own that opens on the reason (Cancel goes back to
+    // the bill with nothing written).
+    async toggleHold(id, currentlyHeld) {
+        if (currentlyHeld) {
+            try {
+                await API.post(`/bills/${id}/release-hold`, {});
+                toast('Hold released');
+                await BillsPage.afterHold(id);
+            } catch (err) { toast(err.message, 'error'); }
+            return;
+        }
+        let bill;
+        try { bill = await API.get(`/bills/${id}`); }
+        catch (err) { toast(err.message, 'error'); return; }
+        openModal(`Put bill ${bill.bill_number} on hold`, `
+            <form id="bill-hold-form" onsubmit="BillsPage.confirmHold(event, ${bill.id})">
+                <p style="margin-top:0;">Bill ${escapeHtml(bill.bill_number)} from ${escapeHtml(bill.vendor_name || '')} (${formatCurrency(bill.balance_due)} due) can't be paid, or settled with a discount or a vendor credit, until the hold is released.</p>
+                <div class="form-group">
+                    <label for="bill-hold-reason">Reason (optional)</label>
+                    <input id="bill-hold-reason" name="reason" maxlength="500" autocomplete="off">
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="BillsPage.view(${bill.id})">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Put on hold</button>
+                </div>
+            </form>`);
+    },
+
+    async confirmHold(e, id) {
+        e.preventDefault();
+        const reason = (e.target.reason.value || '').trim();
+        try {
+            await API.post(`/bills/${id}/hold`, { reason: reason || null });
+            toast('Bill put on hold');
+            await BillsPage.afterHold(id);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // The list behind the dialog shows the new hold, and the bill opens again.
+    async afterHold(id) {
+        if (location.hash === '#/bills' || !location.hash) await App.navigate('#/bills');
+        await BillsPage.view(id);
     },
 };
 

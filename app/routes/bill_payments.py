@@ -34,6 +34,7 @@ from app.services.closing_date import check_closing_date
 from app.services.dimensions import require_dimensions
 from app.services import request_keys
 from app.services.audit import _actor
+from app.services.bill_holds import refuse_if_held
 from app.schemas.common import BIGINT_MAX
 
 router = APIRouter(prefix="/api/bill-payments", tags=["bill_payments"])
@@ -283,6 +284,8 @@ def create_bill_payment(
                 status_code=400,
                 detail=f"Bill {bill.bill_number} belongs to a different vendor.",
             )
+        # a bill on payment hold is paid by no means until released (#1555)
+        refuse_if_held(bill)
         if alloc_data.amount > float(bill.balance_due):
             # in the words Receive payment uses for an invoice (W-192); the
             # same bill twice is met here with what the first left due
@@ -513,6 +516,8 @@ def add_discount(
     bill = db.query(Bill).filter(Bill.id == data.bill_id).with_for_update().first()
     if not bill:
         raise HTTPException(status_code=404, detail="Bill not found")
+    # a discount settles the bill as a payment does: not while it is held
+    refuse_if_held(bill)
     number = bill.bill_number
     paid = next((a for a in payment.allocations if a.bill_id == bill.id), None)
     if paid is None:
