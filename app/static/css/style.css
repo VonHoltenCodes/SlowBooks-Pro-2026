@@ -3357,7 +3357,7 @@ td > select[class$="-fund"] { min-width: 124px; }
 /* Test mode for outgoing email (#1556): "every email goes to <address>",
    wherever the app sends mail. The theme's own warning text on its own
    panel ground (7:1 or better in light and dark), so no theme needs a
-   colour of its own. */
+   color of its own. */
 .email-test-mode-notice {
     margin: 0 0 10px 0;
     padding: 8px 10px;

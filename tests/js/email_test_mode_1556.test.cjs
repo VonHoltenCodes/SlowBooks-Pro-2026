@@ -33,7 +33,7 @@ test('off: nothing is said anywhere', () => {
     assert.equal(M.withResult('Sent 3.', {}), 'Sent 3.');
 });
 
-test('on: the notice names the test address, in the theme class, not a colour', () => {
+test('on: the notice names the test address, in the theme class, not a color', () => {
     const M = load(ON);
     assert.equal(M.address(), 'qa-inbox@example.com');
     assert.equal(M.text(), 'Test mode is on: every email goes to qa-inbox@example.com, not to the recipient.');
@@ -88,9 +88,9 @@ test('every email dialog and question is marked', () => {
     assert.ok(read('utils.js').includes("EmailTestMode.mark($('#modal-body'))"));
 });
 
-test('the Settings page has no hard-coded test-mode colours', () => {
+test('the Settings page has no hard-coded test-mode colors', () => {
     const settings = fs.readFileSync(path.join(JS, 'settings.js'), 'utf8');
-    for (const colour of ['#fff8db', '#d99b00', '#5c3d00']) assert.ok(!settings.includes(colour), colour);
+    for (const color of ['#fff8db', '#d99b00', '#5c3d00']) assert.ok(!settings.includes(color), color);
     assert.ok(settings.includes('<label for="email-safe-mode-enabled">Send all email to a test address</label>'));
     assert.ok(settings.includes('<label for="email-safe-mode-redirect-to">Test address</label>'));
 });
