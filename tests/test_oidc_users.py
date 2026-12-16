@@ -73,3 +73,11 @@ def test_recovery(books):
 
 def test_external_role(books):
     reject_update(books, 2, role="readonly")
+
+
+def test_local_admin(books):
+    from datetime import date
+
+    reject_update(books, 1, role="readonly")
+    reject_update(books, 1, is_active=False)
+    reject_update(books, 1, expires_on=date.today())

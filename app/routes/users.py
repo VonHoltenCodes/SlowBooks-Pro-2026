@@ -63,7 +63,13 @@ def _user_out(u: User) -> dict:
 def _other_active_admin_exists(db: Session, user: User) -> bool:
     return (
         db.query(User)
-        .filter(User.role == ROLE_ADMIN, User.is_active, User.id != user.id)
+        .filter(
+            User.auth_source == "local",
+            User.expires_on.is_(None),
+            User.role == ROLE_ADMIN,
+            User.is_active,
+            User.id != user.id,
+        )
         .count()
         > 0
     )
@@ -153,7 +159,8 @@ def update_user(
     if (
         user.role == ROLE_ADMIN
         and user.is_active
-        and (demoting or deactivating)
+        and user.auth_source == "local"
+        and (demoting or deactivating or payload.expires_on is not None)
         and not _other_active_admin_exists(db, user)
     ):
         raise HTTPException(
