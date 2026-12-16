@@ -736,7 +736,7 @@ const InvoicesPage = {
         // a Donation Receipt
         const noun = InvoicesPage.viewNoun(inv);
         openModal(`Email ${noun}`, `
-            <form onsubmit="InvoicesPage.sendEmail(event, ${id}, ${InvoicesPage.nounArg(inv)})">
+            <form onsubmit="InvoicesPage.sendEmail(event, ${id}, ${InvoicesPage.nounArg(inv)})" data-sends-email>
                 <div class="form-grid">
                     <div class="form-group full-width"><label>Recipient Email *</label>
                         <input name="recipient" type="email" required value="${escapeHtml(email)}"></div>

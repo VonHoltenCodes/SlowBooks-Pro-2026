@@ -3354,6 +3354,23 @@ td > select[class$="-fund"] { min-width: 124px; }
     color: var(--qb-red);
 }
 
+/* Test mode for outgoing email (#1556): "every email goes to <address>",
+   wherever the app sends mail. The theme's own warning text on its own
+   panel ground (7:1 or better in light and dark), so no theme needs a
+   colour of its own. */
+.email-test-mode-notice {
+    margin: 0 0 10px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--warning);
+    border-left-width: 4px;
+    border-radius: 4px;
+    background: var(--panel-bg);
+    color: var(--text-warning);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
 .iif-warnings {
     margin-top: 8px;
     max-height: 150px;

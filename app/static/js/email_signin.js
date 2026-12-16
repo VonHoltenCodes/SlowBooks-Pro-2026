@@ -1223,12 +1223,14 @@
         var resultEl = el('eo-test-result');
         btn.disabled = true;
         API.post('/settings/test-email', {})
-            .then(function () {
+            .then(function (res) {
                 btn.disabled = false;
                 if (resultEl) {
+                    // in test mode (#1556) it went to the test address
+                    var to = (res && res.test_address) || account;
                     resultEl.innerHTML =
                         '<p class="eo-ok">Test email sent to ' +
-                        esc(account) +
+                        esc(to) +
                         '. Check that inbox.</p>';
                 }
             })

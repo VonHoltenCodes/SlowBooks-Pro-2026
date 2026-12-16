@@ -206,7 +206,7 @@ const EstimatesPage = {
         const sendTo = await ContactsPanel.sendTo(est.customer_id, 'estimate');
         const email = sendTo.to;
         openModal('Email Estimate', `
-            <form onsubmit="EstimatesPage.sendEmail(event, ${id})">
+            <form onsubmit="EstimatesPage.sendEmail(event, ${id})" data-sends-email>
                 <div class="form-grid">
                     <div class="form-group full-width"><label>Recipient Email *</label>
                         <input name="recipient" type="email" required value="${escapeHtml(email)}"></div>

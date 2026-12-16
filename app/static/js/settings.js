@@ -1187,8 +1187,8 @@ const SettingsPage = {
                         SettingsPage._secretEntry(s.smtp_password, 'Password', 'smtp-password-help'),
                         { name: 'Always CC', id: 'smtp-always-cc-help', text: 'Copied on every email sent. Separate addresses with commas.' },
                         { name: 'Always BCC', id: 'smtp-always-bcc-help', text: "Blind-copied on every email sent; recipients don't see it." },
-                        { name: 'Email Safe Mode', id: 'email-safe-mode-help', text: 'When On, every outbound email (invoices, statements, collection reminders, portal invites) is redirected to the safe-mode address instead of live contacts, and CC/BCC lists are stripped. Useful during onboarding or parallel testing.' },
-                        { name: 'Safe-Mode Redirect Address', id: 'email-safe-mode-redirect-help', text: 'Inbox that receives all redirected emails while Safe Mode is On. If left blank while Safe Mode is On, outbound sends fail closed and are logged.' },
+                        { name: 'Send all email to a test address', id: 'email-safe-mode-help', text: 'On: every email SlowBooks Pro sends (invoices, estimates, statements, reminders, acknowledgments, test emails) goes to the test address instead of the recipient, with no copies. The subject and the top of each email say who it was for. For setting up and trying things out without emailing anyone.' },
+                        { name: 'Test address', id: 'email-safe-mode-redirect-help', text: 'The one inbox every email goes to while this is on. Needed to turn it on; with none, nothing is sent.' },
                     ])}</div>
                     ${typeof EmailSignIn !== 'undefined' ? EmailSignIn.sectionHtml(s, SettingsPage._isAdmin()) : ''}
                     <div class="form-grid">
@@ -1209,15 +1209,15 @@ const SettingsPage = {
                             <input name="smtp_always_cc" aria-describedby="smtp-always-cc-help" value="${escapeHtml(s.smtp_always_cc || '')}" placeholder="office@example.com"></div>
                         <div class="form-group"><label>Always BCC</label>
                             <input name="smtp_always_bcc" aria-describedby="smtp-always-bcc-help" value="${escapeHtml(s.smtp_always_bcc || '')}" placeholder="books@example.com"></div>
-                        <div class="form-group"><label for="email-safe-mode-enabled">Email Safe Mode</label>
+                        <div class="form-group"><label for="email-safe-mode-enabled">Send all email to a test address</label>
                             <select name="email_safe_mode_enabled" id="email-safe-mode-enabled" aria-describedby="email-safe-mode-help">
-                                <option value="false" ${s.email_safe_mode_enabled !== 'true' ? 'selected' : ''}>Off — deliver to real recipients</option>
-                                <option value="true" ${s.email_safe_mode_enabled === 'true' ? 'selected' : ''}>On — redirect all outbound email (Safe Mode)</option>
+                                <option value="false" ${String(s.email_safe_mode_enabled).toLowerCase() !== 'true' ? 'selected' : ''}>Off</option>
+                                <option value="true" ${String(s.email_safe_mode_enabled).toLowerCase() === 'true' ? 'selected' : ''}>On</option>
                             </select></div>
-                        <div class="form-group"><label for="email-safe-mode-redirect-to">Safe-Mode Redirect Address</label>
-                            <input name="email_safe_mode_redirect_to" id="email-safe-mode-redirect-to" type="email" aria-describedby="email-safe-mode-redirect-help" value="${escapeHtml(s.email_safe_mode_redirect_to || '')}" placeholder="accounting-test@example.com"></div>
+                        <div class="form-group"><label for="email-safe-mode-redirect-to">Test address</label>
+                            <input name="email_safe_mode_redirect_to" id="email-safe-mode-redirect-to" type="email" aria-describedby="email-safe-mode-redirect-help" value="${escapeHtml(s.email_safe_mode_redirect_to || '')}" placeholder="test-inbox@example.com" autocomplete="off"></div>
                     </div>
-                    ${s.email_safe_mode_enabled === 'true' ? `<div style="margin-top:8px; padding:8px 10px; border-radius:4px; background:#fff8db; border:1px solid #d99b00; color:#5c3d00; font-size:11px;"><strong>Email Safe Mode is ON:</strong> All outbound emails are redirected to <code>${escapeHtml(s.email_safe_mode_redirect_to || '(not set — sends blocked)')}</code>.</div>` : ''}
+                    <div id="email-test-mode-state" data-email-test-mode style="margin-top:8px;">${SettingsPage._testModeNotice(s)}</div>
                     <button type="button" class="btn btn-sm btn-secondary" data-admin data-write onclick="SettingsPage.testEmail()" style="margin-top:8px;">
                         Send Test Email</button>
                 </div>
@@ -1547,7 +1547,7 @@ const SettingsPage = {
                 </div>
 
                 <div class="settings-section" data-group="sales" id="settings-collections" role="group" aria-labelledby="settings-h-collections">
-                    ${s.email_safe_mode_enabled === 'true' ? `<div style="margin-bottom:8px; padding:7px 10px; border-radius:4px; background:#fff8db; border:1px solid #d99b00; color:#5c3d00; font-size:11px;"><strong>Email Safe Mode ON:</strong> Collection reminders will redirect to <code>${escapeHtml(s.email_safe_mode_redirect_to || '(not set — sends blocked)')}</code> and will not email customers. Configure in <strong>Email (SMTP)</strong>.</div>` : ''}
+                    <div id="collections-test-mode-state" data-email-test-mode>${SettingsPage._testModeNotice(s)}</div>
                     <div class="settings-h-row"><h3 id="settings-h-collections">Collections</h3>${hintList('Collections', [
                         { id: 'settings-collections-help', text: `Reminders go to ${Terms.text("a customer's email when an invoice")} is coming due or is overdue. Run them from the <a href="#/collections">Collections</a> page, or let SlowBooks Pro send them for you.` },
                         { name: 'Send reminders automatically', id: 'invoice-reminders-auto-help', text: 'Once a day, when SlowBooks Pro is opened. Needs email set up.' },
@@ -3035,6 +3035,8 @@ const SettingsPage = {
             if (saved && typeof App !== 'undefined' && typeof App.showCompany === 'function') {
                 App.showCompany(saved);
             }
+            // where email goes now: the test-mode notices follow the Save
+            if (saved) SettingsPage.showTestMode(saved);
             toast('Settings saved');
             // the page's own manifest and touch icon follow the new choice at once
             try {
@@ -3206,6 +3208,20 @@ const SettingsPage = {
                                 <option value="false" ${off ? 'selected' : ''}>No</option>
                             </select>
                             <div id="smtp-tls-off-warning" role="status" style="color:var(--text-warning); font-size:11px; font-weight:600; margin-top:4px;">${off ? escapeHtml(SettingsPage.TLS_OFF_WARNING) : ''}</div></div>`;
+    },
+
+    // Test mode for outgoing email (#1556): the notice says what the saved
+    // settings do, so it changes at Save (showTestMode), not as the select
+    // is changed.
+    _testModeNotice(s) {
+        return typeof EmailTestMode !== 'undefined' ? EmailTestMode.noticeHtml(s) : '';
+    },
+
+    showTestMode(s) {
+        if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+        for (const el of document.querySelectorAll('[data-email-test-mode]')) {
+            el.innerHTML = SettingsPage._testModeNotice(s);
+        }
     },
 
     tlsChanged(select) {

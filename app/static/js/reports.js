@@ -3394,7 +3394,9 @@ const ReportsPage = {
     },
 
     async batchEmailStatements() {
-        if (!confirm('Email statements to all customers with overdue invoices?')) return;
+        const ask = 'Email statements to all customers with overdue invoices?';
+        // while test mode is on (#1556) the question says where they will go
+        if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
         try {
             const result = await API.post('/reports/batch-email-statements');
             if (!result.sent && !result.failed) {
@@ -3404,7 +3406,8 @@ const ReportsPage = {
             // Only what actually went out is "sent"; a customer who didn't
             // get one is named, with the reason (explore 2.17.3, W-H7).
             ReportsPage._sendResult('Statements',
-                `Sent ${result.sent} statement${result.sent === 1 ? '' : 's'}.`, result.errors || [], result.notes || []);
+                ReportsPage._withTestMode(`Sent ${result.sent} statement${result.sent === 1 ? '' : 's'}.`, result),
+                result.errors || [], result.notes || []);
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -3412,6 +3415,13 @@ const ReportsPage = {
     // of them may read "… may or may not have been sent." (the message was
     // handed over and the connection lost), so the heading never says
     // flatly that they were not sent; it reads the same for one and many.
+    // a batch's headline, with where the emails went while test mode is on
+    // (#1556: the run's test_mode_note)
+    _withTestMode(headline, res) {
+        const note = res && res.test_mode_note;
+        return note ? `${headline} ${note}` : headline;
+    },
+
     _notSentHeading(count) {
         return Terms.text(`Not sent, or not confirmed (${count}):`);
     },
@@ -3439,14 +3449,16 @@ const ReportsPage = {
 
     async sendCollectionLetters() {
         const letterType = $('#collection-letter-type')?.value || '30';
-        if (!confirm(`Send ${letterType}-day collection letters to all qualifying customers?`)) return;
+        const ask = `Send ${letterType}-day collection letters to all qualifying customers?`;
+        if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
         try {
             const result = await API.post('/reports/collection-letters', {
                 letter_type: letterType,
                 send_email: true,
             });
             ReportsPage._sendResult('Collection Letters',
-                `Generated ${result.generated} letter${result.generated === 1 ? '' : 's'}, emailed ${result.emailed}.`, result.errors || [], result.notes || []);
+                ReportsPage._withTestMode(`Generated ${result.generated} letter${result.generated === 1 ? '' : 's'}, emailed ${result.emailed}.`, result),
+                result.errors || [], result.notes || []);
         } catch (err) { toast(err.message, 'error'); }
     },
 };
@@ -4910,12 +4922,13 @@ ReportsPage.givingStatements = function (prefill) {
 
 ReportsPage.emailGivingStatements = async function () {
     const year = parseInt($('#gs-year').value);
-    if (!confirm(`Email ${year} giving statements to every ${T('customer')} with a gift that year?`)) return;
+    const ask = `Email ${year} giving statements to every ${T('customer')} with a gift that year?`;
+    if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
     const box = $('#gs-result');
     box.textContent = 'Sending…';
     try {
         const r = await API.post('/donors/giving-statements/batch-email', { year });
-        box.innerHTML = `Sent ${r.sent}, failed ${r.failed}, skipped ${r.skipped}.` + (r.errors.length ? ` ${escapeHtml(ReportsPage._notSentHeading(r.errors.length))}<ul>${r.errors.map(e => `<li>${escapeHtml(e)}</li>`).join('')}</ul>` : '') +
+        box.innerHTML = escapeHtml(ReportsPage._withTestMode(`Sent ${r.sent}, failed ${r.failed}, skipped ${r.skipped}.`, r)) + (r.errors.length ? ` ${escapeHtml(ReportsPage._notSentHeading(r.errors.length))}<ul>${r.errors.map(e => `<li>${escapeHtml(e)}</li>`).join('')}</ul>` : '') +
             ((r.notes || []).length ? `<ul>${r.notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : '');
     } catch (err) { box.textContent = err.message; }
 };

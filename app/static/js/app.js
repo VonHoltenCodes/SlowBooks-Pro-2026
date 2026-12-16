@@ -3585,7 +3585,9 @@ const App = {
         API.post('/collections/reminders/run-if-due').then(res => {
             done();
             if (res && res.ran === true && res.sent > 0) {
-                toast(`Sent ${res.sent} ${T('invoice')} reminder${res.sent === 1 ? '' : 's'}`);
+                // where they went while test mode is on (#1556)
+                const sent = `Sent ${res.sent} ${T('invoice')} reminder${res.sent === 1 ? '' : 's'}`;
+                toast(res.test_mode_note ? `${sent}. ${res.test_mode_note}` : sent, res.test_mode_note ? 'warning' : 'success');
             }
         }).catch(err => { if (err && err.status !== 401) done(); });
     },

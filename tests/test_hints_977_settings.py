@@ -491,6 +491,8 @@ FIELDS = {
     "smtp_password": "smtp-password-help",
     "smtp_always_cc": "smtp-always-cc-help",
     "smtp_always_bcc": "smtp-always-bcc-help",
+    "email-safe-mode-enabled": "email-safe-mode-help",
+    "email-safe-mode-redirect-to": "email-safe-mode-redirect-help",
     "ach_company_account": "ach-company-account-help",
     "payroll_net_pay_account_id": "settings-payroll-hint-payroll_net_pay_account_id",
     "settings-wa-pfml-employer-share": "settings-wa-pfml-employer-share-help",
