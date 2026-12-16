@@ -12,10 +12,10 @@ import pytest
 pytest.importorskip("playwright.sync_api")
 from tests.test_browser_ui import browser  # noqa: E402,F401
 from tests.test_oidc import configured  # noqa: E402,F401
-from app.services import oidc_client  # noqa: E402
+from app.services import oidc_client, oidc, oidc_users  # noqa: E402
 
 
-def test_cross_site(browser, configured, client, monkeypatch):  # noqa: F811
+def test_cross_site(browser, configured, client, monkeypatch, db_session):  # noqa: F811
     origin = "https://books.example"
     client.cookies.clear()
     assert client.get("/api/auth/status").json()["oidc_label"]
@@ -111,5 +111,21 @@ def test_cross_site(browser, configured, client, monkeypatch):  # noqa: F811
             headers={"cookie": "slowbooks_session=" + session["value"]},
         )
         assert result.json()["user"]["role"] == "bookkeeper"
+        # Removal on a second verified sign-in revokes the existing browser.
+        headers = {"cookie": "slowbooks_session=" + session["value"]}
+        client.cookies.clear()
+        assert client.get("/api/customers", headers=headers).status_code == 200
+        assert (
+            oidc_users.sign_in(
+                db_session, oidc.settings(), {"sub": "alice", "groups": []}
+            )
+            is None
+        )
+        client.cookies.clear()
+        assert client.get("/api/customers", headers=headers).status_code == 401
+        client.cookies.clear()
+        assert not client.get("/api/auth/status", headers=headers).json()[
+            "authenticated"
+        ]
     finally:
         page.close()
