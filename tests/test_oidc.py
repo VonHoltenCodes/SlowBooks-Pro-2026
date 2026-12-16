@@ -45,3 +45,11 @@ def test_server(configured):
     for args in [(False, False), (True, True)]:
         with pytest.raises(ValueError):
             oidc.validate_server(*args)
+
+
+@pytest.mark.parametrize(
+    "raw", ["{}", "[]", '{"a":"super"}', '{"a":"admin","a":"readonly"}']
+)
+def test_invalid_mapping(raw):
+    with pytest.raises(ValueError):
+        oidc.parse_mapping(raw)

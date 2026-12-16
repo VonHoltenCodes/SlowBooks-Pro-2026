@@ -1,6 +1,8 @@
 """Server-side OpenID Connect configuration and authorization."""
 
 import os
+import json
+from app.models.users import VALID_ROLES
 from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 
@@ -15,6 +17,7 @@ class Config:
     claim: str
     lifetime: int
     label: str
+    mapping: dict[str, str]
 
     def __post_init__(self):
         for url in (self.issuer, self.redirect):
@@ -52,9 +55,26 @@ def settings():
         os.getenv("OIDC_GROUPS_CLAIM", "groups"),
         int(os.getenv("OIDC_SESSION_MAX_AGE_SECONDS", "3600")),
         os.getenv("OIDC_BUTTON_LABEL", "Sign in with SSO"),
+        parse_mapping(os.environ["OIDC_GROUP_ROLE_MAP"]),
     )
 
 
 def validate_server(https, multiple):
     if settings() and (not https or multiple):
         raise ValueError("OIDC requires FORCE_HTTPS and one company")
+
+
+def parse_mapping(raw):
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("Repeated OIDC group")
+        return dict(pairs)
+
+    mapping = json.loads(raw, object_pairs_hook=unique)
+    if (
+        not isinstance(mapping, dict)
+        or not mapping
+        or any(not k.strip() or v not in VALID_ROLES for k, v in mapping.items())
+    ):
+        raise ValueError("Expected a nonempty OIDC group to role mapping")
+    return mapping
