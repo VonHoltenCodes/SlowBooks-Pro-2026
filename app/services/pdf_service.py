@@ -1245,6 +1245,24 @@ def paper_size_of(company_settings: dict) -> str:
     return "a4" if size == "a4" else "letter"
 
 
+# How big the company logo prints on the forms (Settings, Company Logo, Logo
+# size when printed): its largest height and width, the width a limit only
+# for a wide logo. Small is the size it always printed.
+LOGO_SIZES = {
+    "small": {"height": "60px", "width": "200px"},
+    "medium": {"height": "0.9in", "width": "3in"},
+    "large": {"height": "1.25in", "width": "3.75in"},
+    "xlarge": {"height": "1.6in", "width": "4.25in"},
+}
+
+
+def logo_size_of(company_settings) -> dict:
+    """The logo's largest height and width for the size chosen; small for a
+    company that has not chosen or an unknown value."""
+    chosen = str((company_settings or {}).get("invoice_logo_size") or "").strip()
+    return LOGO_SIZES.get(chosen, LOGO_SIZES["small"])
+
+
 def _render(template_name: str, company_settings: dict, **context) -> str:
     """Render a template with the company settings and its vocabulary
     (``terms('Invoice')`` in a template reads Pledge for a nonprofit)."""
@@ -1257,6 +1275,8 @@ def _render(template_name: str, company_settings: dict, **context) -> str:
         context["company_logo_data_uri"] = _company_logo_data_uri(company_settings)
     # Letter or A4, from the setting (#807)
     context.setdefault("paper_size", paper_size_of(company_settings))
+    # how big the logo prints, from the setting (invoice_logo_size)
+    context.setdefault("logo_size", logo_size_of(company_settings))
     terms = terms_for(company_settings)
     if "last_line_cut" in context:
         return template.render(company=company_settings, terms=terms, **context)

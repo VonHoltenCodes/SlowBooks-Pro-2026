@@ -19,11 +19,12 @@ from app.services.terminology import said
 from app.database import get_db
 from app.models.attachments import Attachment
 from app.models.billing_schedules import BillingSchedule
-from app.models.bills import Bill
+from app.models.bills import Bill, BillPayment
 from app.models.contacts import Customer, Vendor
 from app.models.estimates import Estimate
 from app.models.field_tickets import FieldTicket
 from app.models.invoices import Invoice
+from app.models.payments import Payment
 from app.models.purchase_orders import PurchaseOrder
 from app.models.vendor_credits import VendorCredit
 from app.models.transactions import Transaction
@@ -64,6 +65,11 @@ _ENTITY_TYPE_DIRS = {
     # The customer's purchase order behind a billing schedule (#1090), kept
     # with the schedule that bills it.
     "billing_schedule": "billing_schedule",
+    # The check received with a customer payment, and the remittance or the
+    # vendor's statement behind a bill payment, kept on the payment itself
+    # (QuickBooks keeps documents on both).
+    "payment": "payment",
+    "bill_payment": "bill_payment",
 }
 
 # Whitelist of MIME types we accept for attachments. An attachment is served
@@ -143,6 +149,8 @@ _RECORD_TABLES = {
     "customer": (Customer, "Customer"),
     "field_ticket": (FieldTicket, "Field ticket"),
     "billing_schedule": (BillingSchedule, "Billing schedule"),
+    "payment": (Payment, "Payment"),
+    "bill_payment": (BillPayment, "Bill payment"),
 }
 
 

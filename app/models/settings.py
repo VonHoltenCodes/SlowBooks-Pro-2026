@@ -182,6 +182,10 @@ DEFAULT_SETTINGS = {
     # when a logo prints: without one the heading stays, so a document never
     # goes out nameless. The address block prints either way.
     "invoice_logo_only": "false",
+    # How big the logo prints on the forms: small | medium | large | xlarge.
+    # Small is the size it always printed, 60 px tall and 200 px wide at most
+    # (pdf_service.LOGO_SIZES).
+    "invoice_logo_size": "small",
     # the Amount Due box beside Bill To on invoices and pledges (#680)
     "invoice_show_amount_due": "true",
     # The company's own logo in SlowBooks Pro (2.32.0): "true" shows the logo

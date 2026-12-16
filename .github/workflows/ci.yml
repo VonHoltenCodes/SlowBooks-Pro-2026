@@ -747,7 +747,11 @@ jobs:
           # which skips where no PostgreSQL server is set up, as this image has none.
           # 510 with the register using a wide window (#1550): tests/test_browser_register_width.py
           # is a browser test file and skips as one module where Playwright is not installed.
-          MAX_SKIPS: "510"
+          # 513 with a bill payment number edited in place, attachments on payments and
+          # Duplicate on an expense (#1546 #1547 #1549): test_browser_bill_payment_number.py,
+          # test_browser_payment_attachments.py and test_browser_expense_duplicate.py are
+          # browser test files, each skipping as one module where Playwright is not installed.
+          MAX_SKIPS: "513"
         run: |
           total=0
           for f in shards/*/skips.txt; do
