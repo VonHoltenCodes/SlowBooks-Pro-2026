@@ -544,7 +544,7 @@ def _auth_status(request: Request, db: Session) -> dict:
         out["usernames"] = [
             u.username
             for u in db.query(User)
-            .filter(User.is_active.is_(True))
+            .filter(User.auth_source == "local", User.is_active.is_(True))
             .order_by(User.username)
             .all()
         ]
@@ -1353,7 +1353,11 @@ def _user_who_may_open(db: Session, username: str):
 
     user = (
         db.query(User)
-        .filter(User.username == (username or "").strip().lower(), User.is_active)
+        .filter(
+            User.auth_source == "local",
+            User.username == (username or "").strip().lower(),
+            User.is_active,
+        )
         .first()
     )
     if user is None:

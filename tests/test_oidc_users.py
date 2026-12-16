@@ -37,3 +37,13 @@ def test_accounts(books):
     )
     with pytest.raises(IntegrityError):
         books.flush()
+
+
+def test_only_local_passwords(books):
+    from app.services.auth import is_multi_user, authenticate, hash_password
+
+    assert not is_multi_user(books)
+    books.get(User, 2).password_hash = hash_password("test-secret")
+    books.get(User, 1).is_active = False
+    books.commit()
+    assert authenticate(books, "test-secret", "remote") is None

@@ -200,7 +200,7 @@ def set_password(db: Session, plain: str) -> None:
 
     admin = (
         db.query(User)
-        .filter(User.role == ROLE_ADMIN, User.is_active)
+        .filter(User.auth_source == "local", User.role == ROLE_ADMIN, User.is_active)
         .order_by(User.id)
         .first()
     )
@@ -238,7 +238,7 @@ def _users_query(db: Session):
 def count_active_users(db: Session) -> int:
     from app.models.users import User
 
-    return _users_query(db).filter(User.is_active).count()
+    return _users_query(db).filter(User.auth_source == "local", User.is_active).count()
 
 
 def is_multi_user(db: Session) -> bool:
@@ -291,11 +291,17 @@ def authenticate(db: Session, password: str, username: str | None = None):
             return None
         user = (
             _users_query(db)
-            .filter(User.username == username.strip().lower(), User.is_active)
+            .filter(
+                User.auth_source == "local",
+                User.username == username.strip().lower(),
+                User.is_active,
+            )
             .first()
         )
     else:
-        user = _users_query(db).filter(User.is_active).first()
+        user = (
+            _users_query(db).filter(User.auth_source == "local", User.is_active).first()
+        )
 
     if user is None or not verify_password(password, user.password_hash):
         return None
