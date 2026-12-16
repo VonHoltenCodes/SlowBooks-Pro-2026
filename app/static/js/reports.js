@@ -1531,10 +1531,11 @@ const ReportsPage = {
         // loadContent(period, range, params) on every change.
         // opts.actions (html) — buttons ahead of Save and Close (a
         // "Back to …"). opts.wide — the wide dialog (openModal's), for a
-        // grid with a column per class or job. opts.fileOnly — the render
-        // only opens a file (a PDF the desktop app saves and shows in a
-        // viewer): it runs when asked, never by Refresh reports
-        // automatically, or each return to the window made another copy.
+        // grid with a column per class or job. opts.fileOnly — the body
+        // is choices for a file made by a button (the statements pack),
+        // with no figures of its own: it is drawn again when asked, never
+        // by Refresh reports automatically, which would redraw the choices
+        // under the user's hands.
         const reportType = opts.reportType || null;
         // The dates of the address or the saved report: a date that is not
         // one, or From after To (NEW-35), is said so and ignored — the view
@@ -1760,7 +1761,7 @@ const ReportsPage = {
     // when it is showing and the preference is on.
     _changed() {
         if (!ReportsPage.autoRefresh || !ReportsPage._liveShown()) return;
-        if (ReportsPage._live.fileOnly) return;  // a file is made when asked
+        if (ReportsPage._live.fileOnly) return;  // choices for a file, no figures
         clearTimeout(ReportsPage._refreshSoon);
         ReportsPage._refreshSoon = setTimeout(() => {
             if (ReportsPage._liveShown()) ReportsPage.refresh();
@@ -4120,26 +4121,19 @@ ReportsPage.financialStatementsPdf = async function (prefill) {
     ReportsPage._pack = ReportsPage._packFromSettings(s || {});
     await ReportsPage.openPeriodModal("Financial Statements Pack", ReportsPage.defaultPeriod(), async (_period, range) => {
         ReportsPage._pack.range = range;
-        const qs = ReportsPage.packQuery();
-        const tab = window.open(`/api/reports/financial-statements/pdf?${qs}`, '_blank');
-        // Said for both: a browser opens a tab, the desktop app saves the PDF,
-        // opens it in a window of its own and says where it saved it (F24).
-        // This open runs after the settings are read, not in the click, so a
-        // browser may hold it as a pop-up (Safari does, #1489); window.open
-        // then answers null and the sentence says so: Save PDF, a click of
-        // its own, opens it. The desktop window's open always answers null
-        // (desktop_shim.js) and always opens.
-        const opened = !!tab || App.inDesktopShell();
-        // Print (#683) beside Save PDF: the pack as a page to print, with
-        // the choices as the panel below has them.
+        // Nothing opens here: the dates above and the choices below come
+        // first, and Save PDF or Print, a click of its own, makes the file
+        // as they stand. (It used to open the PDF as the dialog drew, and
+        // again at every change of dates, before a choice could be made.)
+        // A browser opens a tab; the desktop app saves the PDF, opens it in
+        // a window of its own and says where it saved it (F24).
+        // Print (#683) beside Save PDF: the pack as a page to print.
         return `<div style="text-align:right; margin-bottom:6px;">
                 <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('print')">Print</button>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('pdf')">Save PDF</button>
             </div>
-            <div style="font-size:12px;" id="pack-opened">${opened
-                ? 'The statements pack has opened as a PDF —'
-                : 'Your browser held the statements pack&#39;s PDF as a pop-up: Save PDF above opens it —'}
-            its pages, as chosen below, for ${escapeHtml(range.start)} — ${escapeHtml(range.end)},
+            <div style="font-size:12px;" id="pack-opened">Pick the dates above and the pages below,
+            then press Save PDF or Print. The pack is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)},
             the ${T('Balance Sheet')} as of ${escapeHtml(range.end)}. Paper size follows
             Settings → PDF Paper Size.</div>
             ${ReportsPage.packOptionsHtml()}`;

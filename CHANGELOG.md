@@ -39,6 +39,8 @@ on what the software does, not on what sprint shipped what.
 
 **Email sign-in: a Microsoft sign-in code says which kind of account it is for, and one button swaps it.** With the built-in app, the choice between a work or school account and a personal one is off the screen once a code shows, and a code asked for the wrong kind is refused on Microsoft's page with no way back in view. A line under the code now names its kind, with a button beside it that gets a code for the other kind.
 
+**Financial Statements Pack: nothing opens until Save PDF or Print is pressed.** The dialog opened the pack's PDF as soon as it drew, before the dates or the pack's choices could be set, and opened another at every change of dates. It now waits: pick the dates and the pages, then press Save PDF or Print.
+
 **Mac app: Open lookup on a reseller permit opens the browser.** In the Mac app, a page of another site opened by a button, such as a state's reseller-permit lookup, did not open: the app's window handed only a clicked link to the browser. Such pages now open in the default browser on every desktop platform.
 
 **Bill payments: the check number or reference is changed in place (#1549).** A saved bill payment's view has a **Check no. / reference** box with Save. A payment that went out online can be marked EFT, or a mistyped check number corrected, without voiding the payment and posting it again: the number is not in the books, so nothing posted changes and a closed period does not refuse it. A number the paying account already has is asked about, as Pay Bills asks. `PUT /api/bill-payments/{id}/number`; a void payment is refused.
