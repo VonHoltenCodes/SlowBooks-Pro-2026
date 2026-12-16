@@ -44,7 +44,8 @@ def _invoice_html(client, cid):
 
 
 def _logo_rule(html):
-    m = re.search(r"\.company-logo \{[^}]*\}", html)
+    # the form's own rule (a line of its own), not _print_text.html's
+    m = re.search(r"^\s*\.company-logo \{[^}]*\}", html, re.M)
     assert m, "no .company-logo rule"
     return m.group(0)
 
@@ -100,4 +101,120 @@ def test_the_size_function_falls_back_to_small():
     )
     assert pdf_service.logo_size_of({"invoice_logo_size": "large"})["height"] == (
         "1.25in"
+    )
+
+
+# ── a wide logo beside a long title ───────────────────────────────────────
+#
+# A wide logo (6:1) at Extra large is 4.25 in wide; SALES RECEIPT at 22 pt is
+# about 2.6 in, and the content box is 7 in on Letter and 6.77 in on A4. The
+# title keeps its width (_print_text.html: the title column is flex: none and
+# never wraps), so the logo gives way: no wider than its column, which is
+# the row less the title and the gap between them.
+
+
+def _png(width, height):
+    """A plain PNG of the size given, made here (no image library)."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    rows = b"".join(b"\x00" + b"\x00\x50\xa0" * width for _ in range(height))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+@pytest.fixture
+def wide_logo(monkeypatch, client):
+    png = _png(900, 150)  # 6:1
+    r = client.post("/api/uploads/logo", files={"file": ("logo.png", png, "image/png")})
+    assert r.status_code == 200, r.text
+    monkeypatch.setattr(pdf_service, "render_pdf", lambda html, **kw: html.encode())
+
+
+def _heading_beside_logo(html):
+    """The logo's right edge, the title's left ink and the logo's width, in
+    CSS px, from the page as WeasyPrint lays it out."""
+    pytest.importorskip("weasyprint")
+    from weasyprint import HTML
+    from weasyprint.formatting_structure import boxes as wb
+
+    page = HTML(string=html).render().pages[0]._page_box
+    found = list(page.descendants())
+    img = next(b for b in found if getattr(b, "element_tag", None) == "img")
+    h1 = next(b for b in found if getattr(b, "element_tag", None) == "h1")
+    ink = [t for t in h1.descendants() if isinstance(t, wb.TextBox)]
+    lines = [x for x in h1.descendants() if isinstance(x, wb.LineBox)]
+    return {
+        "logo_right": img.border_box_x() + img.border_width(),
+        "title_left": min(t.position_x for t in ink),
+        "logo_width": img.width,
+        "title_lines": len(lines),
+    }
+
+
+def _sales_receipt_html(client, customer_id):
+    r = client.post(
+        "/api/sales-receipts",
+        json={
+            "customer_id": customer_id,
+            "date": "2026-04-01",
+            "method": "Cash",
+            "lines": [{"description": "Service", "quantity": 1, "rate": "100.00"}],
+        },
+    )
+    assert r.status_code == 201, r.text
+    invoice_id = r.json()["invoice"]["id"]
+    return client.get(f"/api/invoices/{invoice_id}/pdf").text
+
+
+@pytest.mark.parametrize("paper", ["letter", "a4"])
+@pytest.mark.parametrize("size", ["small", "medium", "large", "xlarge"])
+def test_a_wide_logo_never_meets_sales_receipt(
+    client, seed_accounts, seed_customer, wide_logo, size, paper
+):
+    r = client.put(
+        "/api/settings", json={"invoice_logo_size": size, "pdf_paper_size": paper}
+    )
+    assert r.status_code == 200, r.text
+    html = _sales_receipt_html(client, seed_customer.id)
+    assert "SALES RECEIPT" in html
+    got = _heading_beside_logo(html)
+    assert got["title_lines"] == 1
+    # clear of each other, with the header's gap (16 px) between them
+    assert got["title_left"] - got["logo_right"] >= 15.9, got
+
+
+@pytest.mark.parametrize("paper", ["letter", "a4"])
+def test_a_short_title_leaves_the_wide_logo_its_full_width(
+    client, seed_accounts, seed_customer, wide_logo, paper
+):
+    """INVOICE leaves room: the logo prints its full 4.25 in, so the
+    limit is not lowered for every form."""
+    r = client.put(
+        "/api/settings", json={"invoice_logo_size": "xlarge", "pdf_paper_size": paper}
+    )
+    assert r.status_code == 200, r.text
+    got = _heading_beside_logo(_invoice_html(client, seed_customer.id))
+    assert got["logo_width"] == pytest.approx(4.25 * 96, abs=0.5)
+    assert got["title_left"] - got["logo_right"] >= 15.9, got
+
+
+def test_small_keeps_the_rule_it_always_printed_with(
+    client, seed_accounts, seed_customer, wide_logo
+):
+    """Only a bigger size gives way; Small's page is as it was."""
+    small = _sales_receipt_html(client, seed_customer.id)
+    assert ".company-logo { max-width: min(" not in small
+    client.put("/api/settings", json={"invoice_logo_size": "medium"})
+    medium = _sales_receipt_html(client, seed_customer.id)
+    assert ".header > :first-child > .company-logo { max-width: min(3in, 100%); }" in (
+        medium
     )
