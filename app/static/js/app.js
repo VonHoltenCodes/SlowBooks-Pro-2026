@@ -330,6 +330,11 @@ const App = {
     // rules in style.css need to know a frozen grid is on the page, and
     // whether it is in the open dialog. <body> carries that as classes for
     // as long as the page is being printed.
+    pageWidth() {
+        const page = $('#page-content');
+        if (!page || !page.classList || !page.querySelector) return;
+        page.classList.toggle('page-content--wide', !!page.querySelector('[data-page-wide]'));
+    },
     printClasses(printing) {
         if (typeof document === 'undefined' || !document.body) return;
         const grid = printing && document.querySelector('.table-container--frozen');
@@ -925,6 +930,10 @@ const App = {
             if (App._overtaken(seq)) return;
             if (adminOnly()) return showAdminOnly();
             $('#page-content').innerHTML = html;
+            // A page whose table needs more than the page's usual width
+            // asks for the window's (data-page-wide: a register's row
+            // buttons were past the edge however wide the window, #1550)
+            App.pageWidth();
             // Another page opens at its top. A register opens at its foot
             // (#728), and a page drawn again in place (a filter, a save)
             // keeps its place; a different page must not inherit either. A

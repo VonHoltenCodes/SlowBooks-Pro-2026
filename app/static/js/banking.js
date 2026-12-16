@@ -1771,7 +1771,7 @@ const BankingPage = {
         const openAt = BankingPage._openAtChosen();
         const dateBox = `onpointerdown="BankingPage.regDatePointer(this)" onchange="BankingPage.regDateChanged(this, ${id})"`;
         html += `
-            <div class="toolbar" id="reg-filters" data-drawn="${drawing}" data-account="${id}" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"
+            <div class="toolbar" id="reg-filters" data-page-wide data-drawn="${drawing}" data-account="${id}" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"
                 onkeydown="BankingPage.regFiltersKey(event, ${id})" onfocusout="BankingPage.regFiltersLeft(event, ${id})">
                 <label for="reg-start" style="font-size:11px;">From</label>
                 <input type="date" id="reg-start" value="${escapeHtml(f.start_date)}" ${dateBox}>
