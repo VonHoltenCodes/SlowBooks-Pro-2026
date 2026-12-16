@@ -1,6 +1,11 @@
 """Let Chromium enforce SameSite across two sites, without a live provider."""
 
 import json
+import time
+import httpx
+from joserfc import jwt
+from joserfc.jwk import RSAKey
+from authlib.oauth2.rfc7636 import create_s256_code_challenge
 from urllib.parse import urlsplit, parse_qs
 import pytest
 
@@ -10,18 +15,59 @@ from tests.test_oidc import configured  # noqa: E402,F401
 from app.services import oidc_client  # noqa: E402
 
 
-def test_cross_site(browser, configured, client, monkeypatch):
+def test_cross_site(browser, configured, client, monkeypatch):  # noqa: F811
     origin = "https://books.example"
     client.cookies.clear()
     assert client.get("/api/auth/status").json()["oidc_label"]
+    issuer = "https://id.example"
+    key = RSAKey.generate_key()
+    authorization = {}
+
+    def provider(request):
+        if request.url.path == "/token":
+            fields = parse_qs(request.content.decode())
+            assert fields["code"] == ["test"]
+            assert (
+                create_s256_code_challenge(fields["code_verifier"][0])
+                == authorization["code_challenge"][0]
+            )
+            now = int(time.time())
+            claims = dict(
+                iss=issuer,
+                sub="alice",
+                aud="books",
+                nonce=authorization["nonce"][0],
+                iat=now,
+                exp=now + 60,
+                groups=["staff"],
+            )
+            return httpx.Response(
+                200,
+                json=dict(
+                    access_token="dummy",
+                    id_token=jwt.encode({"alg": "RS256"}, claims, key),
+                ),
+            )
+        raise AssertionError(request.url)
+
+    documents = {
+        issuer
+        + "/.well-known/openid-configuration": dict(
+            issuer=issuer,
+            authorization_endpoint=issuer + "/auth",
+            token_endpoint=issuer + "/token",
+            jwks_uri=issuer + "/keys",
+        ),
+        issuer + "/keys": dict(keys=[key.as_dict(private=False)]),
+    }
+    monkeypatch.setattr(oidc_client, "fetch", documents.__getitem__)
+    oauth = oidc_client.OAuth2Client
     monkeypatch.setattr(
         oidc_client,
-        "discover",
-        lambda cfg: dict(authorization_endpoint="https://id.example/auth"),
-    )
-    monkeypatch.setattr(oidc_client, "exchange", lambda *args: {})
-    monkeypatch.setattr(
-        oidc_client, "verify", lambda *args: dict(sub="alice", groups=["staff"])
+        "OAuth2Client",
+        lambda *args, **kwargs: oauth(
+            *args, **kwargs, transport=httpx.MockTransport(provider)
+        ),
     )
     page = browser.new_page()
 
@@ -30,7 +76,8 @@ def test_cross_site(browser, configured, client, monkeypatch):
         url = urlsplit(req.url)
         headers = {"content-type": "text/html"}
         if url.hostname == "id.example":
-            state = parse_qs(url.query)["state"][0]
+            authorization.update(parse_qs(url.query))
+            state = authorization["state"][0]
             target = origin + "/api/auth/oidc/callback?code=test&state=" + state
         elif url.path == "/":
             return route.fulfill(body="done", headers=headers)
