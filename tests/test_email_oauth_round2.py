@@ -402,21 +402,28 @@ def test_the_built_in_microsoft_step_asks_which_kind_of_account():
     assert "msBuiltin() ? (w.personal ? 'consumers' : '')" in js
 
 
-def test_a_microsoft_code_says_which_kind_of_account_it_is_for():
+def test_a_microsoft_code_says_its_kind_and_swaps_for_the_other():
     # the kind picker is gone once a code shows, and Microsoft refuses a code
     # asked for the other kind on its own page; the code names its kind and
-    # the way back
+    # one button gets the other kind's
     root = Path(__file__).resolve().parents[1]
     js = (root / "app" / "static" / "js" / "email_signin.js").read_text(
         encoding="utf-8"
     )
     assert "This code is for a work or school account (Microsoft 365)." in js
-    assert "press Cancel and choose Personal." in js
+    assert "Get a code for a personal account instead" in js
     assert "This code is for a personal account (Outlook.com, Hotmail or Live)." in js
-    assert "press Cancel and choose Work or school." in js
+    assert "Get a code for a work or school account instead" in js
     # shown with the code, for the built-in app only (an own app has a tenant)
-    shown = js.index('id="eo-code-kind"')
-    assert js.rindex("if (builtin) {", 0, shown) > js.index('id="eo-user-code"')
+    assert "if (builtin) html += msCodeKindHtml(w);" in js
+    # the swap drops the code as Cancel does, flips the kind, asks again
+    swap = js[js.index("function doMsOtherKind(btn)") :]
+    swap = swap[: swap.index("\n    }\n") + 1]
+    cancel = swap.index("'/settings/email-oauth/cancel'")
+    assert swap.index("stopPolling();") < cancel
+    flip = swap.index("w.personal = !w.personal;")
+    assert flip < swap.index("doMsGetCode(btn);")
+    assert ".then(next).catch(next)" in swap
 
 
 def test_the_wizard_text_stays_within_the_browser_floor_and_names_no_date():

@@ -840,11 +840,23 @@
 
     // Once a code is up the picker above is gone, and a code asked for the
     // wrong kind is refused on Microsoft's page, not here. So the code says
-    // which kind it is for and how to get the other one.
-    function msCodeKindText(w) {
-        return w.personal
-            ? 'This code is for a personal account (Outlook.com, Hotmail or Live). For a work or school mailbox, press Cancel and choose Work or school.'
-            : 'This code is for a work or school account (Microsoft 365). For an Outlook.com, Hotmail or Live mailbox, press Cancel and choose Personal.';
+    // which kind it is for, and one button swaps it for the other kind's.
+    function msCodeKindHtml(w) {
+        return (
+            '<p class="eo-tip" id="eo-code-kind">' +
+            esc(
+                w.personal
+                    ? 'This code is for a personal account (Outlook.com, Hotmail or Live).'
+                    : 'This code is for a work or school account (Microsoft 365).'
+            ) +
+            ' <button type="button" class="eo-text-btn" data-admin data-write data-eo-action="ms-other-kind">' +
+            esc(
+                w.personal
+                    ? 'Get a code for a work or school account instead'
+                    : 'Get a code for a personal account instead'
+            ) +
+            '</button></p>'
+        );
     }
 
     function msSignInHtml(builtin) {
@@ -877,9 +889,7 @@
                 '<p>' +
                 esc('Enter the code there and sign in with the mailbox you send from.') +
                 '</p>';
-            if (builtin) {
-                html += '<p class="eo-tip" id="eo-code-kind">' + esc(msCodeKindText(w)) + '</p>';
-            }
+            if (builtin) html += msCodeKindHtml(w);
             html +=
                 '<p role="status" id="eo-poll-status" class="eo-poll"><span class="eo-spinner" aria-hidden="true"></span><span class="eo-poll-text">' +
                 esc('Waiting for you to sign in\u2026 (code good for ' + fmtMmSs(left) + ')') +
@@ -1085,6 +1095,7 @@
         if (action === 'google-finish') return doGoogleFinish(btn);
         if (action === 'ms-get-code') return doMsGetCode(btn);
         if (action === 'ms-cancel') return doMsCancel(btn);
+        if (action === 'ms-other-kind') return doMsOtherKind(btn);
         if (action === 'copy-code') {
             var w = state.wizard.microsoft;
             var codeEl = el('eo-user-code');
@@ -1339,6 +1350,23 @@
             renderBody();
         }
         API.post('/settings/email-oauth/cancel', {}).then(done).catch(done);
+    }
+
+    // The code on the screen is dropped, as Cancel drops it, and a code for
+    // the other kind of account is asked for in the same press.
+    function doMsOtherKind(btn) {
+        var w = state.wizard.microsoft;
+        stopPolling();
+        btn.disabled = true;
+        function next() {
+            w.started = false;
+            w.userCode = '';
+            w.personal = !w.personal;
+            state.alert = null;
+            renderBody();
+            doMsGetCode(btn);
+        }
+        API.post('/settings/email-oauth/cancel', {}).then(next).catch(next);
     }
 
     function checkPayload(provider) {

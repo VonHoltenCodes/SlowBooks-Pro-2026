@@ -37,7 +37,7 @@ on what the software does, not on what sprint shipped what.
 
 **Register: Post, Edit and Void are in view when the window has room (#1550).** A bank or credit card register was drawn no wider than the rest of the pages, which is the least its eleven columns fit in. In the Mac app, a register whose rows had buttons was wider than that, so Post and the row buttons sat past the right edge at any window size, reached only by scrolling sideways. A register now takes the window's width, up to 1,600 px.
 
-**Email sign-in: a Microsoft sign-in code says which kind of account it is for.** With the built-in app, the choice between a work or school account and a personal one is off the screen once a code shows, and a code asked for the wrong kind is refused on Microsoft's page. A line under the code now names its kind and says how to get the other one.
+**Email sign-in: a Microsoft sign-in code says which kind of account it is for, and one button swaps it.** With the built-in app, the choice between a work or school account and a personal one is off the screen once a code shows, and a code asked for the wrong kind is refused on Microsoft's page with no way back in view. A line under the code now names its kind, with a button beside it that gets a code for the other kind.
 
 **Mac app: Open lookup on a reseller permit opens the browser.** In the Mac app, a page of another site opened by a button, such as a state's reseller-permit lookup, did not open: the app's window handed only a clicked link to the browser. Such pages now open in the default browser on every desktop platform.
 
