@@ -3759,7 +3759,9 @@ window.activityPanelHtml = activityPanelHtml;
  * A record's Attachments box for a view dialog (a customer payment's, a bill
  * payment's): the files kept on it, each to open or delete, and Attach
  * File. RecordAttachments.html(type, id) goes in the dialog; load() fills
- * it once the dialog is open.
+ * it once the dialog is open. Its writes carry data-write: app.js's
+ * read-only pass names page methods (InvoicesPage.deleteAttachment), not
+ * RecordAttachments', and it hides the list's X when the list fills in.
  */
 const RecordAttachments = {
     html(type, id) {
@@ -3786,7 +3788,7 @@ const RecordAttachments = {
                 : files.map(a => `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
                     ${a.missing ? `<span>${escapeHtml(a.filename)}</span>` : `<a href="/api/attachments/download/${a.id}" target="_blank">${escapeHtml(a.filename)}</a>`}
                     ${a.file_size == null ? '' : `<span style="color:var(--gray-400);">(${formatFileSize(a.file_size)})</span>`}
-                    <button data-destructive type="button" aria-label="Delete attachment" class="btn btn-sm btn-danger" data-attachment="${a.id}" onclick="RecordAttachments.remove(this)" style="padding:0 4px; font-size:10px;">X</button>
+                    <button data-destructive data-write type="button" aria-label="Delete attachment" class="btn btn-sm btn-danger" data-attachment="${a.id}" onclick="RecordAttachments.remove(this)" style="padding:0 4px; font-size:10px;">X</button>
                 </div>`).join('');
         } catch (e) { el.textContent = ''; }
     },
