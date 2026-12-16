@@ -2703,7 +2703,9 @@ const BankingPage = {
         if (!payee) { toast('This line has no payee to make a rule from.', 'error'); return; }
         const picks = BankingPage._reviewPicks(lineId);
         BankRulesPage.showForm(null, {
-            name: payee,
+            // the line's whole description names the rule, so the meter
+            // number or reference is in view for a description pattern
+            name: (line.description || '').trim() || payee,
             // the bank's text as it is written: a star it prints is a star
             // (NEW-259), not "anything"
             pattern: BankRulesPage.escapePattern(payee),

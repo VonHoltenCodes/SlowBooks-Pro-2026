@@ -22,19 +22,15 @@ const BankRulesPage = {
             const withJob = rules.some(r => r.job_id);
             // the Customer column (#1075) once a rule names one
             const withCustomer = rules.some(r => r.customer_id);
-            // the Amount column (#1351) once a rule asks for one
-            const withAmount = rules.some(r => BankRulesPage.amountText(r));
             html += `<div class="table-container"><table>
                 <thead><tr>
-                    <th scope="col">Name</th><th scope="col">Pattern</th><th scope="col">Match Type</th>
-                    ${withAmount ? '<th scope="col">Amount</th>' : ''}<th scope="col">Category Account</th><th scope="col">Vendor</th>${withCustomer ? `<th scope="col">${T('Customer')}</th>` : ''}${withClass ? `<th scope="col">${T('Class')}</th>` : ''}${withJob ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col">Priority</th><th scope="col">Active</th><th scope="col">Actions</th>
+                    <th scope="col">Name</th><th scope="col">Look For</th>
+                    <th scope="col">Category Account</th><th scope="col">Vendor</th>${withCustomer ? `<th scope="col">${T('Customer')}</th>` : ''}${withClass ? `<th scope="col">${T('Class')}</th>` : ''}${withJob ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col">Priority</th><th scope="col">Active</th><th scope="col">Actions</th>
                 </tr></thead><tbody>`;
             for (const r of rules) {
                 html += `<tr>
                     <td><strong>${escapeHtml(r.name)}</strong></td>
-                    <td><code>${escapeHtml(r.pattern)}</code>${BankRulesPage.patternReading(r.pattern)}</td>
-                    <td>${escapeHtml(r.rule_type)}</td>
-                    ${withAmount ? `<td>${escapeHtml(BankRulesPage.amountText(r) || '—')}</td>` : ''}
+                    <td>${BankRulesPage.patternCell(r)}</td>
                     <td>${r.account_name ? escapeHtml(r.account_name) : '—'}</td>
                     <td>${r.vendor_name ? escapeHtml(r.vendor_name) : '—'}</td>
                     ${withCustomer ? `<td>${r.customer_name ? escapeHtml(r.customer_name) : '—'}</td>` : ''}
@@ -71,7 +67,7 @@ const BankRulesPage = {
     // new_vendor, a name that is no vendor's (a statement line's Name box),
     // opens the Vendor box on "+ New Vendor" with it filled in (#1221).
     async showForm(id = null, prefill = null) {
-        let rule = { name: '', pattern: '', account_id: '', vendor_id: '', class_id: '', job_id: '', cost_code_id: '', cost_type: '', customer_id: '', memo: '', amount_min: '', amount_max: '', amount_direction: '', rule_type: 'contains', priority: 0, is_active: true };
+        let rule = { name: '', pattern: '', account_id: '', vendor_id: '', class_id: '', job_id: '', cost_code_id: '', cost_type: '', customer_id: '', memo: '', amount_min: '', amount_max: '', amount_direction: '', rule_type: 'contains', description_join: 'none', description_pattern: '', description_rule_type: 'contains', priority: 0, is_active: true };
         if (id) rule = await API.get(`/bank-rules/${id}`);
         let newVendor = '';
         if (prefill) {
@@ -127,20 +123,38 @@ const BankRulesPage = {
             .filter(a => BankRulesPage.CATEGORY_TYPES.includes(a.account_type))
             .map(a => `<option value="${a.id}" ${rule.account_id==a.id?'selected':''}>${accountLabel(a)}</option>`).join('');
 
+        const typeOpts = (v) => [['contains', 'Contains'], ['starts_with', 'Starts With'], ['exact', 'Exact Match']]
+            .map(([val, label]) => `<option value="${val}" ${v === val ? 'selected' : ''}>${label}</option>`).join('');
+        const joined = rule.description_join === 'and' || rule.description_join === 'or';
         openModal(id ? 'Edit Bank Rule' : 'New Bank Rule', `
             <form onsubmit="BankRulesPage.save(event, ${id})">
                 <div class="form-grid">
-                    <div class="form-group"><label>Rule Name *</label>
-                        <input name="name" required value="${escapeHtml(rule.name)}"></div>
-                    <div class="form-group"><label for="bank-rule-pattern">Payee Pattern * ${hint(`${prefill && prefill.from ? `From ${escapeHtml(prefill.from)}: the pattern is its payee, matched by Contains in any case. A shorter pattern catches other spellings, and a very short one ("CO") catches too much. ` : ''}A <code>*</code> stands for anything: <code>T-MOBILE*</code> matches "T-MOBILE AUTOPAY". A star the bank prints is typed <code>\\*</code>: <code>SQ \\*</code> matches "SQ *JOES DELI" and not "MSQ LLC PARTS". A rule made before SlowBooks Pro 2.32.0 had its stars written that way, so it matches what it matched before.`, 'Payee Pattern', 'bank-rule-pattern-hint')}</label>
-                        <input id="bank-rule-pattern" name="pattern" required value="${escapeHtml(rule.pattern)}" placeholder="e.g. AMZN or Amazon" aria-describedby="bank-rule-pattern-hint bank-rule-pattern-reads" oninput="BankRulesPage.showReading(this)">
-                        <div id="bank-rule-pattern-reads" class="rule-pattern-reads" aria-live="polite">${BankRulesPage.readingText(rule.pattern)}</div></div>
-                    <div class="form-group"><label>Match Type</label>
-                        <select name="rule_type">
-                            <option value="contains" ${rule.rule_type==='contains'?'selected':''}>Contains</option>
-                            <option value="starts_with" ${rule.rule_type==='starts_with'?'selected':''}>Starts With</option>
-                            <option value="exact" ${rule.rule_type==='exact'?'selected':''}>Exact Match</option>
-                        </select></div>
+                    <div class="form-group full-width"><label for="bank-rule-name">Rule Name *</label>
+                        <input id="bank-rule-name" name="name" required value="${escapeHtml(rule.name)}"></div>
+                </div>
+                <fieldset class="rule-section">
+                    <legend>Look for</legend>
+                    <div class="rule-look-row">
+                        <div class="form-group"><label for="bank-rule-type">Match Type</label>
+                            <select id="bank-rule-type" name="rule_type">${typeOpts(rule.rule_type)}</select></div>
+                        <div class="form-group"><label for="bank-rule-pattern">Payee Pattern ${hint(`${prefill && prefill.from ? `From ${escapeHtml(prefill.from)}: the pattern is its payee, matched by Contains in any case. A shorter pattern catches other spellings, and a very short one ("CO") catches too much. ` : ''}A <code>*</code> stands for anything: <code>T-MOBILE*</code> matches "T-MOBILE AUTOPAY". A star the bank prints is typed <code>\\*</code>: <code>SQ \\*</code> matches "SQ *JOES DELI" and not "MSQ LLC PARTS". A rule made before SlowBooks Pro 2.32.0 had its stars written that way, so it matches what it matched before.`, 'Payee Pattern', 'bank-rule-pattern-hint')}</label>
+                            <input id="bank-rule-pattern" name="pattern" value="${escapeHtml(rule.pattern)}" placeholder="${joined ? 'blank = any payee' : 'e.g. AMZN or Amazon'}" aria-describedby="bank-rule-pattern-hint bank-rule-pattern-reads" oninput="BankRulesPage.showReading(this)">
+                            <div id="bank-rule-pattern-reads" class="rule-pattern-reads" aria-live="polite">${BankRulesPage.readingText(rule.pattern)}</div></div>
+                        <div class="form-group"><label for="bank-rule-join">Description ${hint('The description is the longer text the bank prints with the payee: on To Review it is the small line under the payee. Some banks put a meter number, a service address or a reference there, so two charges with one payee can be told apart. <strong>AND description</strong>: both patterns must match. <strong>OR description</strong>: either one may. With either, a blank payee pattern leaves it to the description alone.', 'Description', 'bank-rule-join-hint')}</label>
+                            <select id="bank-rule-join" name="description_join" aria-describedby="bank-rule-join-hint" onchange="BankRulesPage.joinChanged(this)">
+                                <option value="none" ${!joined ? 'selected' : ''}>any</option>
+                                <option value="and" ${rule.description_join === 'and' ? 'selected' : ''}>AND description</option>
+                                <option value="or" ${rule.description_join === 'or' ? 'selected' : ''}>OR description</option>
+                            </select></div>
+                    </div>
+                    <div class="rule-look-row" id="bank-rule-desc-row"${joined ? '' : ' hidden'}>
+                        <div class="form-group"><label for="bank-rule-desc-type">Match Type</label>
+                            <select id="bank-rule-desc-type" name="description_rule_type">${typeOpts(rule.description_rule_type || 'contains')}</select></div>
+                        <div class="form-group"><label for="bank-rule-desc-pattern">Description Pattern</label>
+                            <input id="bank-rule-desc-pattern" name="description_pattern" value="${escapeHtml(rule.description_pattern || '')}" placeholder="e.g. a meter number" oninput="this.setCustomValidity('')"></div>
+                        <div></div>
+                    </div>
+                    <div class="rule-amount-row">
                     <div class="form-group"><label for="bank-rule-amount-min">Amount from ${hint('A rule with an amount matches only lines of that amount, compared without the sign, to the cent. Leave both boxes blank for any amount; fill in one for no limit the other way; the same figure in both matches that amount exactly. Give it a priority at or above the same payee\'s rule without an amount.', 'Amount', 'bank-rule-amount-hint')}</label>
                         <input id="bank-rule-amount-min" name="amount_min" class="money" type="number" step="any" inputmode="decimal" autocomplete="off" value="${escapeHtml(BankRulesPage.amountValue(rule.amount_min))}" aria-describedby="bank-rule-amount-hint bank-rule-amount-error" oninput="BankRulesPage.clearAmountProblem()"></div>
                     <div class="form-group"><label for="bank-rule-amount-max">Amount to</label>
@@ -151,7 +165,12 @@ const BankRulesPage = {
                             <option value="out" ${rule.amount_direction === 'out' ? 'selected' : ''}>Money out</option>
                             <option value="in" ${rule.amount_direction === 'in' ? 'selected' : ''}>Money in</option>
                         </select></div>
-                    <div id="bank-rule-amount-error" role="alert" hidden style="grid-column:1 / -1; color:var(--danger); font-size:12px;"></div>
+                                        </div>
+                    <div id="bank-rule-amount-error" role="alert" hidden style="color:var(--danger); font-size:12px;"></div>
+                </fieldset>
+                <fieldset class="rule-section">
+                    <legend>Change to</legend>
+                <div class="form-grid">
                     <div class="form-group"><label>Category Account</label>
                         ${AccountQuickAdd.picker(`<select name="account_id" id="rule-account"><option value="">-- None --</option>${acctOpts}</select>`, 'bank-rule')}</div>
                     <div class="form-group"><label for="bank-rule-vendor">Vendor ${hint("A line this rule matches is added for this vendor. The vendor's own name matches too.", 'Vendor', 'bank-rule-vendor-hint')}</label>
@@ -163,6 +182,9 @@ const BankRulesPage = {
                     ${costGroups}
                     <div class="form-group full-width"><label for="bank-rule-memo">Memo ${hint('The memo a line this rule matches is added with, unless one is typed on the line.', 'Memo', 'bank-rule-memo-hint')}</label>
                         <input id="bank-rule-memo" name="memo" maxlength="500" autocomplete="off" value="${escapeHtml(rule.memo || '')}" aria-describedby="bank-rule-memo-hint"></div>
+                </div>
+                </fieldset>
+                <div class="form-grid">
                     <div class="form-group"><label>Priority</label>
                         <input name="priority" type="number" value="${rule.priority}" title="Higher = checked first"></div>
                     <div class="form-group"><label>Active</label>
@@ -333,6 +355,55 @@ const BankRulesPage = {
     // The server's sentence for a pattern with no text to match (W-193).
     PATTERN_EMPTY: 'A payee pattern needs some of the text the bank prints; a pattern of only * or spaces would match nothing. To match a star the bank prints, type \\*.',
 
+    // The server's sentence for a description pattern with no text.
+    DESCRIPTION_EMPTY: 'A description pattern needs some of the text the bank prints; a pattern of only * or spaces would match nothing. To match a star the bank prints, type \\*.',
+
+    // What the server refuses (bank_rules_engine.rule_problem), and the
+    // box it is about: payee only needs a payee pattern; with the
+    // description joined, the description pattern needs text and the payee
+    // pattern may be blank.
+    ruleProblem(data) {
+        const join = data.description_join || 'none';
+        if (join === 'none') {
+            const p = BankRulesPage.patternProblem(data.pattern);
+            return p ? { problem: p, field: 'pattern' } : null;
+        }
+        if (BankRulesPage.patternProblem(data.description_pattern)) return { problem: BankRulesPage.DESCRIPTION_EMPTY, field: 'description_pattern' };
+        if (String(data.pattern || '').trim()) {
+            const p = BankRulesPage.patternProblem(data.pattern);
+            if (p) return { problem: p, field: 'pattern' };
+        }
+        return null;
+    },
+
+    // The Description box: AND or OR opens the description's own row.
+    joinChanged(sel) {
+        const joined = sel.value === 'and' || sel.value === 'or';
+        const row = document.getElementById('bank-rule-desc-row');
+        if (row) row.hidden = !joined;
+        const pat = document.getElementById('bank-rule-pattern');
+        if (pat) pat.placeholder = joined ? 'blank = any payee' : 'e.g. AMZN or Amazon';
+        if (joined) { const d = document.getElementById('bank-rule-desc-pattern'); if (d && !d.value) d.focus(); }
+    },
+
+    // The list's Look For cell: each pattern under a small line saying
+    // what it is matched against and how ("Payee contains", "AND
+    // description starts with"), and the amount a rule asks for (#1351)
+    // under "AND amount", so the match type and the amount need no column.
+    patternCell(r) {
+        const how = (t) => ({ contains: 'contains', starts_with: 'starts with', exact: 'is exactly' }[t || 'contains'] || escapeHtml(t));
+        const head = (text) => `<div class="text-muted" style="font-size:11px;">${text}</div>`;
+        const joined = r.description_join === 'and' || r.description_join === 'or';
+        const payee = String(r.pattern || '').trim()
+            ? `${head(`Payee ${how(r.rule_type)}`)}<code>${escapeHtml(r.pattern)}</code>${BankRulesPage.patternReading(r.pattern)}`
+            : head('Any payee');
+        const amount = BankRulesPage.amountText(r);
+        const amountLine = amount ? `${head('AND amount')}${escapeHtml(amount)}` : '';
+        if (!joined) return payee + amountLine;
+        const join = r.description_join === 'and' ? 'AND' : 'OR';
+        return `${payee}${head(`${join} description ${how(r.description_rule_type)}`)}<code>${escapeHtml(r.description_pattern || '')}</code>${BankRulesPage.patternReading(r.description_pattern)}${amountLine}`;
+    },
+
     patternProblem(pattern) {
         return BankRulesPage.patternParts(pattern).some(p => p !== null && p.trim()) ? null : BankRulesPage.PATTERN_EMPTY;
     },
@@ -462,14 +533,15 @@ const BankRulesPage = {
         const data = Object.fromEntries(new FormData(e.target).entries());
         // a pattern of only `*` or spaces is refused here as the server
         // refuses it, in its sentence (W-193)
-        const problem = BankRulesPage.patternProblem(data.pattern);
-        if (problem) {
-            const input = e.target.querySelector('[name="pattern"]');
-            if (input) { input.setCustomValidity(problem); input.reportValidity(); input.focus(); }
-            toast(problem, 'error');
+        const bad = BankRulesPage.ruleProblem(data);
+        if (bad) {
+            const input = e.target.querySelector(`[name="${bad.field}"]`);
+            if (input) { input.setCustomValidity(bad.problem); input.reportValidity(); input.focus(); }
+            toast(bad.problem, 'error');
             return;
         }
         BankRulesPage.clearAmountProblem();
+        data.description_pattern = (data.description_pattern || '').trim() || null;
         let vendor = null;
         try { vendor = await BankRulesPage._newVendor(e.target); } catch (err) { toast(err.message, 'error'); return; }
         if (vendor) data.vendor_id = vendor.id;

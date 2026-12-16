@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, BeforeValidator, field_validator
 
@@ -87,6 +87,11 @@ class BankRuleCreate(_RuleAmountFields):
     amount_max: RuleAmount = None
     amount_direction: Optional[str] = None
     rule_type: str = "contains"
+    # the description pattern and how it joins the payee pattern
+    # (bank_rules_engine.DESCRIPTION_JOINS)
+    description_pattern: Optional[str] = None
+    description_rule_type: Optional[str] = None
+    description_join: Literal["none", "and", "or"] = "none"
     priority: int = 0
     is_active: bool = True
 
@@ -106,6 +111,9 @@ class BankRuleUpdate(_RuleAmountFields):
     amount_max: RuleAmount = None
     amount_direction: Optional[str] = None
     rule_type: Optional[str] = None
+    description_pattern: Optional[str] = None
+    description_rule_type: Optional[str] = None
+    description_join: Optional[Literal["none", "and", "or"]] = None
     priority: Optional[int] = None
     is_active: Optional[bool] = None
 
@@ -126,6 +134,9 @@ class BankRuleResponse(BaseModel):
     amount_max: Optional[Decimal] = None
     amount_direction: Optional[str] = None
     rule_type: str
+    description_pattern: Optional[str] = None
+    description_rule_type: Optional[str] = None
+    description_join: str = "none"
     priority: int
     is_active: bool
     created_at: datetime

@@ -223,21 +223,80 @@ def _amount_ok(rule, amount) -> bool:
     return True
 
 
-def _hit(rule, payee: str, vendor_names: dict | None = None, amount=None) -> bool:
-    """The rule's pattern matches the payee (lower-cased) — or, for a rule
-    that names a vendor (#493), the vendor's own name does, the same way:
-    a vendor renamed after its rule was made is still found. A rule that
-    asks for an amount also needs the line's `amount` to be one it asks
-    for."""
-    if not _amount_ok(rule, amount):
-        return False
+# A rule's second pattern, on the description (the text the bank prints
+# beside the payee: a meter number, a service address, a reference). How it
+# joins the payee pattern: "none" (every rule before the description pattern
+# was added: the payee alone), "and" (both must match) or "or" (either may).
+# A blank side has no say: with "and" or "or" and no payee pattern, the
+# description alone decides.
+DESCRIPTION_JOINS = ("none", "and", "or")
+
+DESCRIPTION_EMPTY = (
+    "A description pattern needs some of the text the bank prints; a pattern "
+    "of only * or spaces would match nothing. To match a star the bank "
+    "prints, type \\*."
+)
+
+
+def rule_problem(
+    pattern: str | None, join: str | None, description_pattern: str | None
+) -> str | None:
+    """The sentence when a rule's patterns can match nothing, else None.
+    Payee only: its payee pattern needs text. With the description: the
+    description pattern needs text, and a payee pattern, which may then be
+    left blank, needs text when one is given."""
+    if (join or "none") == "none":
+        return pattern_problem(pattern)
+    if pattern_problem(description_pattern):
+        return DESCRIPTION_EMPTY
+    if (pattern or "").strip():
+        return pattern_problem(pattern)
+    return None
+
+
+def _payee_hit(rule, payee: str, vendor_names: dict | None) -> bool | None:
+    """The payee pattern matches the payee (lower-cased) — or, for a rule
+    that names a vendor (#493), the vendor's own name does, the same way: a
+    vendor renamed after its rule was made is still found. None when the
+    pattern is blank (it then has no say)."""
+    if not (rule.pattern or "").strip():
+        return None
     if _matches(rule.rule_type, rule.pattern, payee):
         return True
     if rule.vendor_id and vendor_names:
-        return _matches(
-            rule.rule_type, vendor_names.get(rule.vendor_id), payee, literal=True
-        )
+        name = vendor_names.get(rule.vendor_id)
+        return _matches(rule.rule_type, name, payee, literal=True)
     return False
+
+
+def _hit(
+    rule,
+    payee: str,
+    vendor_names: dict | None = None,
+    amount=None,
+    description: str = "",
+) -> bool:
+    """The rule matches a line of this payee and description (both
+    lower-cased): by its payee pattern alone, or joined to its description
+    pattern by AND or OR (DESCRIPTION_JOINS). A rule that asks for an amount
+    also needs the line's `amount` to be one it asks for, whichever patterns
+    match."""
+    if not _amount_ok(rule, amount):
+        return False
+    join = getattr(rule, "description_join", None) or "none"
+    by_payee = _payee_hit(rule, payee, vendor_names)
+    if join not in ("and", "or"):
+        return by_payee is True
+    dpat = getattr(rule, "description_pattern", None)
+    by_desc = (
+        _matches(rule.description_rule_type or "contains", dpat, description)
+        if (dpat or "").strip()
+        else None
+    )
+    said = [x for x in (by_payee, by_desc) if x is not None]
+    if not said:
+        return False
+    return all(said) if join == "and" else any(said)
 
 
 def _active_rules(db: Session):
@@ -260,24 +319,31 @@ def _vendor_names(db: Session, rules) -> dict:
     return {v.id: v.name for v in db.query(Vendor).filter(Vendor.id.in_(ids))}
 
 
-def rule_for(db: Session, payee: str | None, amount=None):
-    """The active rule a statement line with this payee (and signed amount)
+def rule_for(
+    db: Session, payee: str | None, amount=None, description: str | None = None
+):
+    """The active rule a statement line with this payee (and signed amount,
+    and description)
     follows (highest priority first, first hit wins), or None."""
     rules = _active_rules(db)
     names = _vendor_names(db, rules)
     text = (payee or "").lower()
-    return next((r for r in rules if _hit(r, text, names, amount)), None)
+    desc = (description or "").lower()
+    return next((r for r in rules if _hit(r, text, names, amount, desc)), None)
 
 
 def rule_dimensions(
-    db: Session, payee: str | None, amount=None
+    db: Session,
+    payee: str | None,
+    amount=None,
+    description: str | None = None,
 ) -> tuple[int | None, int | None]:
     """(class id, job id) the rule a statement line with this payee follows
     names (#675), each None when it names none or when the class has since
     been archived or the job made inactive (the line then comes in without
     it, as a line no rule names does). Like the vendor, they are not kept on
     the statement line: Add asks the rule (bank_matching.add)."""
-    rule = rule_for(db, payee, amount)
+    rule = rule_for(db, payee, amount, description)
     if rule is None:
         return None, None
     from app.models.classes import TxnClass
@@ -360,7 +426,8 @@ def rule_picks(db: Session, rows) -> dict[int, dict]:
     out = {}
     for line in rows:
         text = (line.payee or "").lower()
-        rule = next((r for r in rules if _hit(r, text, names, line.amount)), None)
+        desc = (line.description or "").lower()
+        rule = next((r for r in rules if _hit(r, text, names, line.amount, desc)), None)
         if rule is None:
             continue
         cls = db.get(TxnClass, rule.class_id) if rule.class_id else None
@@ -404,8 +471,9 @@ def apply_bank_rules(db: Session, bank_account_id: int | None = None) -> int:
     categorised = 0
     for txn in q.all():
         payee = (txn.payee or "").lower()
+        desc = (txn.description or "").lower()
         for rule in rules:
-            if _hit(rule, payee, names, txn.amount):
+            if _hit(rule, payee, names, txn.amount, desc):
                 if rule.account_id and txn.category_account_id != rule.account_id:
                     txn.category_account_id = rule.account_id
                     categorised += 1

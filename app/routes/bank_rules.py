@@ -87,12 +87,21 @@ MEMO_MAX = 500
 def _check_refs(db: Session, fields: dict, rule: BankRule | None = None) -> None:
     """Each record a rule names exists. `rule` is the rule being edited, so
     a field the edit leaves out is checked as the rule has it."""
-    if "pattern" in fields:
+    keys = ("pattern", "description_join", "description_pattern")
+    if any(k in fields for k in keys):
         # a pattern of only `*` or spaces matched nothing and was saved
-        # anyway (W-193)
-        from app.services.bank_rules_engine import pattern_problem
+        # anyway (W-193); with the description joined, the description
+        # pattern needs text and the payee pattern may be blank
+        from app.services.bank_rules_engine import rule_problem
 
-        problem = pattern_problem(fields["pattern"])
+        if "description_pattern" in fields:
+            fields["description_pattern"] = (
+                fields["description_pattern"] or ""
+            ).strip() or None
+        now = {k: fields[k] if k in fields else getattr(rule, k, None) for k in keys}
+        problem = rule_problem(
+            now["pattern"], now["description_join"], now["description_pattern"]
+        )
         if problem:
             raise HTTPException(status_code=422, detail=problem)
     if fields.get("vendor_id") is not None and not db.get(Vendor, fields["vendor_id"]):
