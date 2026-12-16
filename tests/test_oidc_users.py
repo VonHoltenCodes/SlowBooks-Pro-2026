@@ -112,3 +112,21 @@ def test_sync(books):
     assert (user.role, user.session_version) == ("readonly", 1)
     synchronize(books, user, None)
     assert user.session_version == 2
+
+
+def test_sign_in(books):
+    from app.services.oidc_users import sign_in
+    from types import SimpleNamespace
+    from datetime import date
+
+    cfg = SimpleNamespace(issuer="id", claim="groups", mapping={"staff": "readonly"})
+    claims = dict(sub="1", groups=["staff"])
+    user = sign_in(books, cfg, claims)
+    assert user.role == "readonly"
+    assert sign_in(books, cfg, dict(sub="1")) is None
+    assert user.session_version == 2
+    user.is_active = False
+    assert sign_in(books, cfg, claims) is None
+    user.is_active = True
+    user.expires_on = date.min
+    assert sign_in(books, cfg, claims) is None

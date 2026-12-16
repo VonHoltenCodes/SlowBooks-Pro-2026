@@ -2,6 +2,8 @@
 
 import hashlib
 import re
+from datetime import date, datetime, timezone
+from app.services.oidc import mapped_role
 from sqlalchemy.exc import IntegrityError
 from app.models.users import User
 
@@ -60,3 +62,19 @@ def synchronize(db, user, role):
         if role:
             user.role = role
         db.flush()
+
+
+def sign_in(db, config, claims):
+    role = mapped_role(config, claims)
+    user = find_identity(db, config.issuer, claims["sub"])
+    if user is None:
+        if not role:
+            return None
+        user = provision(db, config.issuer, claims, role)
+    if not user.is_active or (user.expires_on and user.expires_on < date.today()):
+        return None
+    synchronize(db, user, role)
+    if role:
+        user.last_login_at = datetime.now(timezone.utc)
+    db.commit()
+    return user if role else None
