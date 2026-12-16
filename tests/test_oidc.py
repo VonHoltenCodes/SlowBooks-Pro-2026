@@ -72,3 +72,23 @@ def test_mapping(configured, groups, expected):
     cfg = oidc.settings()
     cfg.mapping.update(team="bookkeeper", boss="admin")
     assert oidc.mapped_role(cfg, {"groups": groups}) == expected
+
+
+def test_discovery(configured, monkeypatch):
+    from app.services import oidc_client as client
+
+    cfg = oidc.settings()
+    meta = dict(
+        issuer=cfg.issuer,
+        authorization_endpoint="https://id/auth",
+        token_endpoint="https://id/token",
+        jwks_uri="https://id/keys",
+    )
+    monkeypatch.setattr(client, "fetch", lambda url: meta)
+    assert client.discover(cfg) == meta
+    meta["issuer"] = "other"
+    with pytest.raises(ValueError):
+        client.discover(cfg)
+    meta.update(issuer=cfg.issuer, token_endpoint="http://id")
+    with pytest.raises(ValueError):
+        client.discover(cfg)
