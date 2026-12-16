@@ -256,7 +256,7 @@ def test_the_migration_adds_the_columns_and_walks_back(tmp_path):
     db = tmp_path / "rules.db"
     cfg = _cfg(db)
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["b1504a7c3e91"]  # budgets by fiscal period (#1504)
+    assert script.get_heads() == ["f31a1f780ca0"]  # OIDC transactions
     assert script.get_revision(REVISION).down_revision == "4810bd59e481"
     command.upgrade(cfg, REVISION)  # its own step, not the chain (#770)
     engine = create_engine(f"sqlite:///{db}")

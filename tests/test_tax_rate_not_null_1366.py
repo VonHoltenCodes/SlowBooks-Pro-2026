@@ -236,7 +236,7 @@ def test_the_migration_sits_on_the_bank_rule_amount():
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     # review row and rule cost fields (#1501) sits on this one, and budgets
     # by fiscal period (#1504) on it is the head
-    assert script.get_heads() == ["b1504a7c3e91"]
+    assert script.get_heads() == ["f31a1f780ca0"]
     assert script.get_revision("b1504a7c3e91").down_revision == "c1501d7a4e2b"
     assert script.get_revision("c1501d7a4e2b").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == BELOW
