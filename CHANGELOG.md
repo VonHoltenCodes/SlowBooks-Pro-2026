@@ -39,6 +39,8 @@ on what the software does, not on what sprint shipped what.
 
 **Email sign-in: a Microsoft sign-in code says which kind of account it is for, and one button swaps it.** With the built-in app, the choice between a work or school account and a personal one is off the screen once a code shows, and a code asked for the wrong kind is refused on Microsoft's page with no way back in view. A line under the code now names its kind, with a button beside it that gets a code for the other kind.
 
+**A read-only sign-in is not offered the delete button on a payment's attachments.** In a customer payment's or a bill payment's window, each attached file showed its X (delete) to a read-only sign-in, though the server refused the delete. The X is now hidden for that sign-in, as on an invoice's attachments, including when the list fills in after the window opens. Attach was already hidden.
+
 **Financial Statements Pack: nothing opens until Save PDF or Print is pressed.** The dialog opened the pack's PDF as soon as it drew, before the dates or the pack's choices could be set, and opened another at every change of dates. It now waits: pick the dates and the pages, then press Save PDF or Print.
 
 **Mac app: Open lookup on a reseller permit opens the browser.** In the Mac app, a page of another site opened by a button, such as a state's reseller-permit lookup, did not open: the app's window handed only a clicked link to the browser. Such pages now open in the default browser on every desktop platform.
