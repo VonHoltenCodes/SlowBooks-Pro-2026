@@ -663,7 +663,11 @@ def _active_admins(db: Session) -> list:
 
     return (
         db.query(User)
-        .filter(User.role == ROLE_ADMIN, User.is_active.is_(True))
+        .filter(
+            User.auth_source == "local",
+            User.role == ROLE_ADMIN,
+            User.is_active.is_(True),
+        )
         .order_by(User.username)
         .all()
     )
@@ -954,6 +958,8 @@ def set_own_password(
     signed_in = request.session.get("authenticated") is True
     user_id = request.session.get("user_id") if signed_in else None
     user = db.get(User, user_id) if user_id else None
+    if user and user.auth_source == "oidc":
+        raise HTTPException(403, "Password managed by your identity provider")
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

@@ -141,6 +141,8 @@ def update_user(
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
 
+    if user.auth_source == "oidc" and payload.password is not None:
+        raise HTTPException(409, "Password managed by your identity provider")
     demoting = payload.role is not None and payload.role != ROLE_ADMIN
     deactivating = payload.is_active is False
     # captured before the row is mutated: a role that is merely re-set to its

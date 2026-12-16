@@ -47,3 +47,25 @@ def test_only_local_passwords(books):
     books.get(User, 1).is_active = False
     books.commit()
     assert authenticate(books, "test-secret", "remote") is None
+
+
+def reject_update(books, uid, **changes):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.routes.users import update_user, UserUpdate
+
+    with pytest.raises(HTTPException) as err:
+        update_user(
+            uid,
+            UserUpdate(**changes),
+            SimpleNamespace(session={"role": "admin"}),
+            books,
+        )
+    assert err.value.status_code == 409
+
+
+def test_recovery(books):
+    from app.routes.auth import _active_admins
+
+    assert [u.id for u in _active_admins(books)] == [1]
+    reject_update(books, 2, password="replacement")
