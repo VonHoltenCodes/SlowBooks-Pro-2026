@@ -127,3 +127,19 @@ def test_binding(configured):
     assert len(set(proofs)) == 3
     assert proofs != state.proofs(cfg, "state", "other")
     assert proofs != state.proofs(cfg, "other", browser)
+
+
+def test_authorize(configured):
+    from app.services.oidc_client import authorize
+    from urllib.parse import urlsplit, parse_qs
+
+    cfg = oidc.settings()
+    url = authorize(
+        cfg, dict(authorization_endpoint="https://id/auth"), "state", "nonce", "v" * 64
+    )
+    params = parse_qs(urlsplit(url).query)
+    assert params["code_challenge_method"] == ["S256"]
+    assert params["nonce"] == ["nonce"]
+    assert params["state"] == ["state"]
+    assert params["redirect_uri"] == [cfg.redirect]
+    assert cfg.secret not in url and "v" * 64 not in url

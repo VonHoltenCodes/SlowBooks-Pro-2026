@@ -2,6 +2,7 @@
 
 from urllib.parse import urlsplit
 import httpx
+from authlib.integrations.httpx_client import OAuth2Client
 
 
 def fetch(url):
@@ -24,3 +25,27 @@ def discover(cfg):
         ):
             raise ValueError("Invalid provider endpoint")
     return metadata
+
+
+def client(cfg):
+    return OAuth2Client(
+        cfg.client_id,
+        cfg.secret,
+        scope=cfg.scopes,
+        redirect_uri=cfg.redirect,
+        code_challenge_method="S256",
+        timeout=10,
+        follow_redirects=False,
+    )
+
+
+def authorize(cfg, meta, state, nonce, verifier):
+    with client(cfg) as oauth:
+        url, _ = oauth.create_authorization_url(
+            meta["authorization_endpoint"],
+            state=state,
+            nonce=nonce,
+            code_verifier=verifier,
+            response_type="code",
+        )
+        return url
