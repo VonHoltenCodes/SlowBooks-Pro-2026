@@ -607,9 +607,7 @@ def create_bill(data: BillCreate, db: Session = Depends(get_db)):
         lien_waiver_status=data.lien_waiver_status,
         on_hold=bool(data.on_hold),
         hold_reason=(
-            ((data.hold_reason or "").strip()[:500] or None)
-            if data.on_hold
-            else None
+            ((data.hold_reason or "").strip()[:500] or None) if data.on_hold else None
         ),
         balance_due=_q(total - retainage_held),
         class_id=data.class_id,
@@ -694,9 +692,7 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
     if update_data.get("on_hold") is False and "hold_reason" not in update_data:
         update_data["hold_reason"] = None
     if "hold_reason" in update_data and update_data["hold_reason"] is not None:
-        update_data["hold_reason"] = (
-            update_data["hold_reason"].strip()[:500] or None
-        )
+        update_data["hold_reason"] = update_data["hold_reason"].strip()[:500] or None
     # A retainage the request names is set by hand from here on: later edits
     # of the lines, tax or date keep it instead of re-deriving it (#597).
     if "retainage_held" in update_data:

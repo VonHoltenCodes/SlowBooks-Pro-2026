@@ -459,11 +459,7 @@ def send_email(
             "<strong>SlowBooks Pro Safe Mode:</strong> Redirected to "
             f"<code>{html.escape(safe_redirect)}</code>. "
             f"Original To: <code>{html.escape(orig_to)}</code>"
-            + (
-                f" &middot; CC: <code>{html.escape(orig_cc)}</code>"
-                if orig_cc
-                else ""
-            )
+            + (f" &middot; CC: <code>{html.escape(orig_cc)}</code>" if orig_cc else "")
             + (
                 f" &middot; BCC: <code>{html.escape(orig_bcc)}</code>"
                 if orig_bcc
