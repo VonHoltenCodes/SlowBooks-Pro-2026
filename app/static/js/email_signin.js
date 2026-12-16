@@ -528,6 +528,38 @@
         }
     }
 
+    // A finished sign-in can save the From address too: the server puts the
+    // signed-in mailbox there when the box was empty or still held the last
+    // sign-in's address, and says so (from_email_set). The box and the
+    // form's memory of what is saved take it, so the page shows it and a
+    // later Save sends it instead of the empty box. A From address the user
+    // chose was never changed, so nothing happens then; an unsaved edit in
+    // the box stays on the page, still marked as unsaved.
+    function takeSavedFrom(res) {
+        try {
+            if (!res || !res.from_email_set || !res.from_email) return;
+            var from = String(res.from_email);
+            if (state.settings) state.settings.smtp_from_email = from;
+            var input =
+                typeof document !== 'undefined' && typeof document.querySelector === 'function'
+                    ? document.querySelector('input[name="smtp_from_email"]')
+                    : null;
+            var snap =
+                typeof SettingsPage !== 'undefined' && SettingsPage._snapshot ? SettingsPage._snapshot : null;
+            var hasKey = !!snap && Object.prototype.hasOwnProperty.call(snap, 'smtp_from_email');
+            if (input) {
+                var saved = hasKey ? String(snap.smtp_from_email || '') : String(input.defaultValue || '');
+                if (input.value === saved) {
+                    input.value = from;
+                    input.defaultValue = from;
+                }
+            }
+            if (snap && (input || hasKey)) snap.smtp_from_email = from;
+        } catch (e) {
+            /* the From address is saved on the server all the same */
+        }
+    }
+
     function markRadios() {
         var radios = document.querySelectorAll('#eo-root input[name="eo_method"]');
         for (var i = 0; i < radios.length; i++) {
@@ -1308,6 +1340,7 @@
                 toast('Connected to Google as ' + (res.account || 'your account'), 'success');
                 setSavedMethod(provider);
                 renderBody();
+                takeSavedFrom(res);
                 serverSaved();
             })
             .catch(function (err) {
@@ -1681,6 +1714,7 @@
                     toast('Connected to Microsoft as ' + (res.account || 'your account'), 'success');
                     setSavedMethod(provider);
                     renderBody();
+                    takeSavedFrom(res);
                     serverSaved();
                     return;
                 }

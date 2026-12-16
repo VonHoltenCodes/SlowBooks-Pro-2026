@@ -301,3 +301,50 @@ def test_a_password_send_still_signs_in_with_a_password(db_session, pki, trust_c
     assert ok
     assert not any("XOAUTH2" in c.upper() for c in stub.commands)
     assert last_log_row(db_session).status == "sent"
+
+
+def test_a_signed_in_send_with_an_empty_from_goes_as_the_account(
+    db_session, pki, trust_ca
+):
+    # a Save that posted an empty From Email box after a sign-in must not
+    # stop every send: the signed-in mailbox is the sender
+    stub = StubSMTP(*pki["trusted"])
+    try:
+        oauth_configure(db_session, stub.port, "microsoft")
+        set_setting(db_session, "smtp_from_email", "")
+        db_session.commit()
+        ok = send_email(
+            db_session,
+            to_email="client@example.test",
+            subject="Invoice 1001",
+            html_body="<p>Invoice 1001</p>",
+        )
+    finally:
+        stub.close()
+    assert ok
+    assert last_log_row(db_session).status == "sent"
+    mail_from = next(c for c in stub.commands if c.upper().startswith("MAIL FROM"))
+    assert "books@example.test" in mail_from
+    assert "From: SlowBooks Pro <books@example.test>" in stub.raw.decode(
+        errors="replace"
+    )
+
+
+def test_a_password_send_with_an_empty_from_still_needs_one(db_session, pki, trust_ca):
+    stub = StubSMTP(*pki["trusted"])
+    try:
+        _configure(db_session, stub.port, secrets.token_urlsafe(12))
+        set_setting(db_session, "email_auth", "password")
+        set_setting(db_session, "smtp_from_email", "")
+        db_session.commit()
+        ok = send_email(
+            db_session,
+            to_email="client@example.test",
+            subject="Invoice 1001",
+            html_body="<p>Invoice 1001</p>",
+        )
+    finally:
+        stub.close()
+    assert not ok
+    assert not stub.commands
+    assert last_log_row(db_session).status == "failed"

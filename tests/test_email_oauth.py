@@ -660,6 +660,22 @@ def test_a_from_address_the_user_chose_is_left_alone(db_session):
     assert get_setting_raw(db_session, "smtp_from_email") == "billing@example.test"
 
 
+def test_a_sign_in_says_when_it_filled_the_from_address(db_session):
+    # the Settings page fills its From Email box only on this word
+    got = _ms_sign_in(db_session)
+    assert got["from_email"] == "books@example.test"
+    assert got["from_email_set"] is True
+
+
+def test_a_sign_in_says_it_left_a_chosen_from_address_alone(db_session):
+    set_setting(db_session, "smtp_user", "first@example.test")
+    set_setting(db_session, "smtp_from_email", "billing@example.test")
+    db_session.commit()
+    got = _ms_sign_in(db_session)
+    assert got["from_email"] == "billing@example.test"
+    assert got["from_email_set"] is False
+
+
 def test_an_expired_device_code_refuses(db_session):
     email_oauth.start(
         db_session,
