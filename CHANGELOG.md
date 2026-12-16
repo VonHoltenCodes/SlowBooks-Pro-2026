@@ -47,6 +47,8 @@ on what the software does, not on what sprint shipped what.
 
 **Bill payments: the check number or reference is changed in place (#1549).** A saved bill payment's view has a **Check no. / reference** box with Save. A payment that went out online can be marked EFT, or a mistyped check number corrected, without voiding the payment and posting it again: the number is not in the books, so nothing posted changes and a closed period does not refuse it. A number the paying account already has is asked about, as Pay Bills asks. `PUT /api/bill-payments/{id}/number`; a void payment is refused.
 
+**Bill payments: Keep the number keeps a check number already used.** Changing a saved bill payment's check number to one the paying account already has asks whether to keep it. Pressing Keep the number showed an error, the payment kept its old number, and the box still showed the new one. The payment now saves with the number you chose, as Pay Bills does.
+
 **Attachments on payments received and bill payments (#1547).** A customer payment's view and a bill payment's view have an Attachments box, as a bill's has: the customer's check or remittance advice, or the vendor's statement, is kept on the payment itself. The payment's Activity says when a file was attached or removed. `/api/attachments` takes `payment` and `bill_payment`.
 
 **Settings: how big the logo prints (#1548).** Settings → Company Logo has **Logo size when printed**: Small (the size it has always printed, and the default), Medium (0.9 in tall), Large (1.25 in) and Extra large (1.6 in). Every printed form with the logo follows it; a wide logo stops at its width limit first. `invoice_logo_size` on `PUT /api/settings`.
