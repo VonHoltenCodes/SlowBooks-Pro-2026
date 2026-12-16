@@ -93,6 +93,8 @@ def search_bills(
                 "total": _to_float(b.total),
                 "balance_due": _to_float(b.balance_due),
                 "status": b.status.value if b.status else None,
+                # a bill on payment hold can't be paid until released (#1555)
+                "on_hold": bool(b.on_hold),
             }
             for b in bills
         ],

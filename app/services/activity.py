@@ -1089,6 +1089,16 @@ def _other_number(words: _Words, dt: DocType, doc_id: int, other_id) -> str:
     return "" if number == _number(dt, _row(words.db, dt.table, doc_id)) else number
 
 
+def _held(value) -> bool:
+    """A bill's on_hold as the audit row kept it (a bool, or its text)."""
+    return value is True or str(value).strip().lower() in ("1", "true")
+
+
+def _hold_reason(values: dict) -> str | None:
+    reason = str(values.get("hold_reason") or "").strip()
+    return reason if reason and reason != REDACTED else None
+
+
 def _status_words(value) -> str:
     return str(value or "").replace("_", " ").lower()
 
@@ -2452,6 +2462,13 @@ def _audit_events(
                             f"{noun}{' ' + num if num else ''} created by {who}",
                         )
                     )
+                    if _held(made.get("on_hold")):
+                        # a bill entered on payment hold (#1555)
+                        head = ("hold", f"Put on hold by {who}")
+                        reason = _hold_reason(made)
+                        if reason:
+                            reasons[id(head)] = reason
+                        heads.append(head)
                 elif r.action == "DELETE":
                     heads.append(("deleted", f"{noun} deleted by {who}"))
                 else:
@@ -2483,6 +2500,22 @@ def _audit_events(
                             heads.append(head)
                     if "is_voided" in changed and new.get("is_voided") is True:
                         voided = True
+                    hold_skip: set = set()
+                    if "on_hold" in changed and _held(new.get("on_hold")) != _held(
+                        old.get("on_hold")
+                    ):
+                        # a payment hold put on or released (#1555): its own
+                        # sentence, with the reason typed; a void ends the
+                        # hold with it, said by the void alone
+                        hold_skip = {"on_hold", "hold_reason"}
+                        if _held(new.get("on_hold")):
+                            head = ("hold", f"Put on hold by {who}")
+                            reason = _hold_reason(new)
+                            if reason:
+                                reasons[id(head)] = reason
+                            heads.append(head)
+                        elif not voided:
+                            heads.append(("hold", f"Hold released by {who}"))
                     if voided:
                         reason = str(new.get("void_reason") or "").strip()
                         head = ("voided", f"Voided by {who}")
@@ -2526,14 +2559,19 @@ def _audit_events(
                     totals = {f for f in changed if _is_total_field(f)}
                     details.extend(
                         c
-                        for c in _changes(words, r, skip=_VOID_FIELDS | folded | totals)
+                        for c in _changes(
+                            words, r, skip=_VOID_FIELDS | folded | totals | hold_skip
+                        )
                         if not c.startswith("Void ")
                     )
                     tail.extend(
                         _changes(
                             words,
                             r,
-                            skip=_VOID_FIELDS | folded | (set(changed) - totals),
+                            skip=_VOID_FIELDS
+                            | folded
+                            | hold_skip
+                            | (set(changed) - totals),
                         )
                     )
             elif r.table_name in line_tables:

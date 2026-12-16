@@ -1651,6 +1651,13 @@ input:is([type="checkbox"], [type="radio"], [type="file"]):focus-visible {
 .badge-service { background: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }
 .badge-material{ background: #fef3c7; color: #92400e; border: 1px solid #fbbf24; }
 .badge-labor   { background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; }
+/* A bill on payment hold (#1555): the caution amber of a part-paid badge,
+   beside its status. On Pay Bills its row takes the Find highlight's tint
+   (measured for text in both themes) and its controls are disabled; the
+   text keeps its own colour, never faded. */
+.badge-hold    { background: #fef3c7; color: #92400e; border: 1px solid #fbbf24; }
+tbody tr.row--held > td { background: #fef3c7; }
+.hold-note { font-size: 11px; color: var(--text-warning); }
 
 /* ========================================================================
  * MODAL — in the spirit of QB2003's popup data entry windows
