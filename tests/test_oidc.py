@@ -110,3 +110,20 @@ def test_single_use(monkeypatch):
             state, "time", type("Clock", (), {"time": lambda: 3000000000})
         )
         assert not state.consume(db, "b")
+
+
+def test_binding(configured):
+    from app.services import oidc_state as state
+    from starlette.responses import Response
+
+    response = Response()
+    browser = state.bind(response)
+    cookie = response.headers["set-cookie"]
+    assert all(
+        k in cookie for k in ["Secure", "HttpOnly", "SameSite=lax", "Max-Age=300"]
+    )
+    cfg = oidc.settings()
+    proofs = state.proofs(cfg, "state", browser)
+    assert len(set(proofs)) == 3
+    assert proofs != state.proofs(cfg, "state", "other")
+    assert proofs != state.proofs(cfg, "other", browser)
