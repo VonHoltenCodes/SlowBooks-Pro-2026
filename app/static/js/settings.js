@@ -1010,6 +1010,7 @@ const SettingsPage = {
                         SettingsPage._isAdmin() ? { name: 'Logo image', id: 'logo-upload-help', admin: true, text: 'PNG, JPG, WebP, a still GIF or SVG &middot; up to 5 MB &middot; 200&times;80 px recommended.' } : null,
                         s.company_logo_path ? { name: 'Show company logo on invoices', id: 'invoice-show-logo-help', text: 'Applies to PDF, Print, and emailed invoice attachments.' } : null,
                         s.company_logo_path ? { name: 'Logo only', id: 'invoice-logo-only-help', text: 'Print the logo without the company name heading on invoices, estimates, statements and receipts. Only applies when a logo is set.' } : null,
+                        s.company_logo_path ? { name: 'Logo size when printed', id: 'invoice-logo-size-help', text: 'How tall the logo prints on invoices, estimates, statements, credit memos and the other printed forms. Small is the size it has always printed; a wide logo stops at the width it reaches first.' } : null,
                         s.company_logo_path && SettingsPage._isAdmin() ? { name: 'Show the company logo in SlowBooks Pro', id: 'company-logo-in-app-help', admin: true, text: 'Shows this logo in the top bar, on the sign-in screen and beside the company in the list of companies. Off by default.' } : null,
                     ])}</div>
                     <div class="form-grid">
@@ -1028,6 +1029,11 @@ const SettingsPage = {
                                     <input type="checkbox" id="invoice-logo-only" name="invoice_logo_only" value="true" data-bool data-write aria-describedby="invoice-logo-only-help" style="width:auto; vertical-align:middle; margin-right:6px;" ${s.invoice_logo_only === 'true' ? 'checked' : ''}>
                                     Logo only
                                 </label>
+                                <label for="invoice-logo-size" style="font-weight:normal; display:block; margin-top:8px;">Logo size when printed</label>
+                                <select id="invoice-logo-size" name="invoice_logo_size" data-write aria-describedby="invoice-logo-size-help" style="width:auto;">
+                                    ${[['small', 'Small (60 px tall, as before)'], ['medium', 'Medium (0.9 in tall)'], ['large', 'Large (1.25 in tall)'], ['xlarge', 'Extra large (1.6 in tall)']].map(([v, l]) =>
+                                        `<option value="${v}" ${(s.invoice_logo_size || 'small') === v ? 'selected' : ''}>${l}</option>`).join('')}
+                                </select>
                                 ${SettingsPage._isAdmin() ? `<label for="company-logo-in-app" style="font-weight:normal; display:block; margin-top:8px;">
                                     <input type="checkbox" id="company-logo-in-app" name="company_logo_in_app" value="true" data-bool data-admin data-write aria-describedby="company-logo-in-app-help" style="width:auto; vertical-align:middle; margin-right:6px;" ${s.company_logo_in_app === 'true' ? 'checked' : ''}>
                                     Show the company logo in SlowBooks Pro

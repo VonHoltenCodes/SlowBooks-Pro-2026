@@ -3753,3 +3753,69 @@ function activityPanelHtml(type, id) { return ActivityPanel.html(type, id); }
 
 window.ActivityPanel = ActivityPanel;
 window.activityPanelHtml = activityPanelHtml;
+
+
+/**
+ * A record's Attachments box for a view dialog (a customer payment's, a bill
+ * payment's): the files kept on it, each to open or delete, and Attach
+ * File. RecordAttachments.html(type, id) goes in the dialog; load() fills
+ * it once the dialog is open.
+ */
+const RecordAttachments = {
+    html(type, id) {
+        return `<div class="record-attachments" data-type="${escapeHtml(type)}" data-id="${Number(id)}" style="margin-top:12px; border-top:1px solid var(--gray-300); padding-top:8px;">
+            <div style="font-weight:700; font-size:12px; margin-bottom:4px;">Attachments</div>
+            <div class="record-attachments-list" style="margin-bottom:8px; font-size:11px;">Loading...</div>
+            <div style="display:flex; gap:6px; align-items:center;" data-write>
+                <input type="file" id="${escapeHtml(type)}-attach-file" aria-label="File to attach" style="font-size:11px;">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="RecordAttachments.upload(this)">Attach</button>
+            </div>
+        </div>`;
+    },
+
+    load(root) {
+        (root || document).querySelectorAll('.record-attachments').forEach(box => RecordAttachments._list(box));
+    },
+
+    async _list(box) {
+        const el = box.querySelector('.record-attachments-list');
+        try {
+            const files = await API.get(`/attachments/${box.dataset.type}/${box.dataset.id}`);
+            el.innerHTML = files.length === 0
+                ? '<span style="color:var(--text-muted);">No attachments</span>'
+                : files.map(a => `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
+                    ${a.missing ? `<span>${escapeHtml(a.filename)}</span>` : `<a href="/api/attachments/download/${a.id}" target="_blank">${escapeHtml(a.filename)}</a>`}
+                    ${a.file_size == null ? '' : `<span style="color:var(--gray-400);">(${formatFileSize(a.file_size)})</span>`}
+                    <button data-destructive type="button" aria-label="Delete attachment" class="btn btn-sm btn-danger" data-attachment="${a.id}" onclick="RecordAttachments.remove(this)" style="padding:0 4px; font-size:10px;">X</button>
+                </div>`).join('');
+        } catch (e) { el.textContent = ''; }
+    },
+
+    async upload(button) {
+        const box = button.closest('.record-attachments');
+        const input = box.querySelector('input[type="file"]');
+        if (!input || !input.files[0]) { toast('Select a file first', 'error'); return; }
+        const fd = new FormData();
+        fd.append('file', input.files[0]);
+        try {
+            let resp;
+            try { resp = await fetch(`/api/attachments/${box.dataset.type}/${box.dataset.id}`, { method: 'POST', body: fd }); }
+            catch (err) { throw new Error("SlowBooks isn't responding (network error)."); }
+            if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
+            toast('Attachment uploaded');
+            input.value = '';
+            RecordAttachments._list(box);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async remove(button) {
+        if (!confirm('Delete this attachment?')) return;
+        const box = button.closest('.record-attachments');
+        try {
+            await API.del(`/attachments/${button.dataset.attachment}`);
+            toast('Attachment deleted');
+            RecordAttachments._list(box);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+};
+window.RecordAttachments = RecordAttachments;

@@ -352,6 +352,14 @@ class BillPaymentMemoUpdate(StrictModel):
     notes: Optional[str] = None
 
 
+class BillPaymentNumberUpdate(StrictModel):
+    """A bill payment's check number or reference, changed in place: "EFT"
+    on a payment made online, the number of the check actually written.
+    Nothing in the books moves, so the payment is not voided and replaced."""
+
+    check_number: Optional[str] = Field(None, max_length=50)
+
+
 class BillPaymentAllocationResponse(BaseModel):
     bill_id: int
     amount: Decimal = Decimal("0")

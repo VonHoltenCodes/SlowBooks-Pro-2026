@@ -17,6 +17,7 @@ from app.schemas.bills import (
     BillPaymentDiscountAdd,
     BillPaymentDiscountResponse,
     BillPaymentMemoUpdate,
+    BillPaymentNumberUpdate,
     BillPaymentResponse,
 )
 from app.services.accounting import (
@@ -575,6 +576,47 @@ def update_bill_payment_memo(
     if payment.is_voided:
         raise HTTPException(status_code=400, detail="A void payment has no check.")
     payment.notes = (data.notes or "").strip() or None
+    db.commit()
+    db.refresh(payment)
+    resp = _validated(db, payment)
+    if payment.vendor:
+        resp.vendor_name = payment.vendor.name
+    return resp
+
+
+@router.put("/{bill_payment_id}/number", response_model=BillPaymentResponse)
+def update_bill_payment_number(
+    bill_payment_id: int,
+    data: BillPaymentNumberUpdate,
+    db: Session = Depends(get_db),
+    allow_duplicate_check_number: bool = Query(False),
+):
+    """Change the payment's check number or reference in place: "EFT" on a
+    payment made online, or the number of the check that was written. The
+    number is not in the books (the posting carries none), so the payment
+    is not voided and replaced, and a closed period does not refuse it. A
+    number the paying account already has is asked about as Pay Bills
+    asks (#481); several payments may share a reference such as "EFT",
+    which is not a check number."""
+    payment = db.query(BillPayment).filter(BillPayment.id == bill_payment_id).first()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Bill payment not found")
+    if payment.is_voided:
+        raise HTTPException(
+            status_code=400,
+            detail="This bill payment is void; there is nothing to change.",
+        )
+    number = (data.check_number or "").strip() or None
+    if number and number != (payment.check_number or "").strip():
+        bank_id = payment.pay_from_account_id or get_checking_account_id(db)
+        refuse_duplicate(
+            db,
+            bank_id,
+            number,
+            allow=allow_duplicate_check_number,
+            exclude_bill_payment_id=payment.id,
+        )
+    payment.check_number = number
     db.commit()
     db.refresh(payment)
     resp = _validated(db, payment)
