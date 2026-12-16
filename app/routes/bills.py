@@ -39,6 +39,7 @@ from app.services.accounting import (
 )
 from app.services import pending_attachments
 from app.services.audit import audited_bulk_delete
+from app.services.bill_holds import clean_reason
 from app.services.compliance import vendor_compliance
 from app.services.early_pay_discounts import discounted_on
 from app.services.payment_terms import (
@@ -606,9 +607,7 @@ def create_bill(data: BillCreate, db: Session = Depends(get_db)):
         retainage_manual="retainage_held" in data.model_fields_set,
         lien_waiver_status=data.lien_waiver_status,
         on_hold=bool(data.on_hold),
-        hold_reason=(
-            ((data.hold_reason or "").strip()[:500] or None) if data.on_hold else None
-        ),
+        hold_reason=clean_reason(data.hold_reason) if data.on_hold else None,
         balance_due=_q(total - retainage_held),
         class_id=data.class_id,
         job_id=data.job_id,
@@ -689,10 +688,15 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
     from app.services.early_pay_discounts import refuse_moving_its_terms
 
     refuse_moving_its_terms(db, bill, update_data, "bill")
-    if update_data.get("on_hold") is False and "hold_reason" not in update_data:
-        update_data["hold_reason"] = None
-    if "hold_reason" in update_data and update_data["hold_reason"] is not None:
-        update_data["hold_reason"] = update_data["hold_reason"].strip()[:500] or None
+    # A payment hold (#1555): a paid bill has nothing left to hold, and a
+    # bill not on hold keeps no reason for one.
+    if update_data.get("on_hold") and not bill.on_hold:
+        _refuse_hold_on(bill)
+    if "hold_reason" in update_data:
+        update_data["hold_reason"] = clean_reason(update_data["hold_reason"])
+    if not update_data.get("on_hold", bill.on_hold):
+        if "hold_reason" in update_data or bill.hold_reason is not None:
+            update_data["hold_reason"] = None
     # A retainage the request names is set by hand from here on: later edits
     # of the lines, tax or date keep it instead of re-deriving it (#597).
     if "retainage_held" in update_data:
@@ -1222,6 +1226,9 @@ def void_bill(bill_id: int, db: Session = Depends(get_db)):
 
     bill.status = BillStatus.VOID
     bill.balance_due = Decimal("0")
+    # a void bill is paid by no one: its payment hold ends with it (#1555)
+    bill.on_hold = False
+    bill.hold_reason = None
     db.commit()
     db.refresh(bill)
     resp = BillResponse.model_validate(bill)
@@ -1233,27 +1240,30 @@ def void_bill(bill_id: int, db: Session = Depends(get_db)):
     return resp
 
 
+def _refuse_hold_on(bill: Bill) -> None:
+    """A hold is on a bill that is still to be paid: never a void or a paid
+    one (#1555)."""
+    if bill.status == BillStatus.VOID:
+        raise HTTPException(status_code=400, detail="A void bill can't be put on hold.")
+    if bill.status == BillStatus.PAID:
+        raise HTTPException(status_code=400, detail="A paid bill can't be put on hold.")
+
+
 @router.post("/{bill_id}/hold", response_model=BillResponse)
 def place_bill_hold(
     bill_id: int,
     data: Optional[BillHoldRequest] = None,
     db: Session = Depends(get_db),
 ):
-    """Place a payment hold on a bill so it cannot be paid until released."""
+    """Put a bill on payment hold, with an optional reason: it can't be
+    paid, or settled by a discount or a vendor credit, until the hold is
+    released. Moves no money, so a bill in a closed period may be held."""
     bill = db.query(Bill).filter(Bill.id == bill_id).with_for_update().first()
     if not bill:
         raise HTTPException(status_code=404, detail="Bill not found")
-    if bill.status == BillStatus.VOID:
-        raise HTTPException(
-            status_code=400, detail="Cannot place a hold on a voided bill"
-        )
-    if bill.status == BillStatus.PAID:
-        raise HTTPException(
-            status_code=400, detail="Cannot place a hold on a paid bill"
-        )
-    reason = ((data.reason if data else None) or "").strip()[:500] or None
+    _refuse_hold_on(bill)
     bill.on_hold = True
-    bill.hold_reason = reason
+    bill.hold_reason = clean_reason(data.reason if data else None)
     db.commit()
     db.refresh(bill)
     return get_bill(bill.id, db)
@@ -1261,12 +1271,14 @@ def place_bill_hold(
 
 @router.post("/{bill_id}/release-hold", response_model=BillResponse)
 def release_bill_hold(bill_id: int, db: Session = Depends(get_db)):
-    """Release a payment hold on a bill so it can be selected for payment."""
+    """Release a bill's payment hold so it can be paid. A bill not on hold
+    (a paid or void one among them) is answered as it is, nothing written."""
     bill = db.query(Bill).filter(Bill.id == bill_id).with_for_update().first()
     if not bill:
         raise HTTPException(status_code=404, detail="Bill not found")
-    bill.on_hold = False
-    bill.hold_reason = None
-    db.commit()
-    db.refresh(bill)
+    if bill.on_hold or bill.hold_reason is not None:
+        bill.on_hold = False
+        bill.hold_reason = None
+        db.commit()
+        db.refresh(bill)
     return get_bill(bill.id, db)
