@@ -289,6 +289,8 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # (company_logo_url, logo_url in /api/companies) that the sign-in
     # screen and Company Files put in an <img src>, not a literal.
     ("GET", "/api/auth/company-logo"),
+    # The identity provider redirects the browser here after authorization.
+    ("GET", "/api/auth/oidc/callback"),
     # The installed app's manifest (2.33.0): its address comes as a value
     # (app_manifest_url in /api/auth/status) that pwa.js puts in the page's
     # <link rel="manifest">, and the browser fetches it, not a literal.
