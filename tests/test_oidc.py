@@ -143,3 +143,28 @@ def test_authorize(configured):
     assert params["state"] == ["state"]
     assert params["redirect_uri"] == [cfg.redirect]
     assert cfg.secret not in url and "v" * 64 not in url
+
+
+def test_exchange(configured, monkeypatch):
+    from app.services.oidc_client import exchange
+    import httpx
+    from urllib.parse import parse_qs
+
+    cfg = oidc.settings()
+
+    def send(self, request, **kwargs):
+        assert str(request.url) == "https://id/token"
+        body = parse_qs(request.content.decode())
+        assert body["code_verifier"] == ["proof"]
+        assert body["redirect_uri"] == [cfg.redirect]
+        return httpx.Response(
+            200, request=request, json={"access_token": "dummy", "id_token": "signed"}
+        )
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    assert (
+        exchange(cfg, dict(token_endpoint="https://id/token"), "code", "proof")[
+            "id_token"
+        ]
+        == "signed"
+    )

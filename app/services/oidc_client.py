@@ -49,3 +49,13 @@ def authorize(cfg, meta, state, nonce, verifier):
             response_type="code",
         )
         return url
+
+
+def exchange(cfg, meta, code, verifier):
+    with client(cfg) as oauth:
+        return oauth.fetch_token(
+            meta["token_endpoint"],
+            grant_type="authorization_code",
+            code=code,
+            code_verifier=verifier,
+        )
