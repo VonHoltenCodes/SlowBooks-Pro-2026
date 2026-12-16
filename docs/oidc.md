@@ -38,7 +38,7 @@ services:
 
 ## Verify and operate
 
-Choose **Sign in with SSO** and check the role under Settings → Users as
+Choose **Sign in with SSO** and check the role under Settings → Users and security → Users as
 an administrator. Verify an unmapped user cannot enter. Each issuer and
 subject pair gets a separate account on first mapped login. A matching
 local name or email never links accounts. Existing passwords keep working.
