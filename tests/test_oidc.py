@@ -235,3 +235,16 @@ def test_session_rotation(monkeypatch):
     assert "stale" not in request.session
     assert request.session["session_version"] == 7
     assert request.session["authenticated"]
+
+
+def test_absolute_lifetime(configured, monkeypatch):
+    from types import SimpleNamespace
+
+    user = SimpleNamespace(oidc_issuer=oidc.settings().issuer)
+    session = dict(oidc_started=10, oidc_issuer=user.oidc_issuer, last_activity=3600)
+    assert oidc.current_session(session, user, 3609)
+    assert not oidc.current_session(session, user, 3610)
+    monkeypatch.setenv("OIDC_ISSUER", "https://new")
+    assert not oidc.current_session(session, user, 11)
+    monkeypatch.delenv("OIDC_ENABLED")
+    assert not oidc.current_session(session, user, 11)

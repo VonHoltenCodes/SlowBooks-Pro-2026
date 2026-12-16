@@ -86,3 +86,15 @@ def mapped_role(config, claims):
         return None
     roles = {config.mapping[g] for g in groups if g in config.mapping}
     return roles.pop() if len(roles) == 1 else None
+
+
+def current_session(session, user, now):
+    cfg = settings()
+    started = session.get("oidc_started")
+    return bool(
+        cfg
+        and started
+        and 0 <= now - started < cfg.lifetime
+        and user.oidc_issuer == cfg.issuer
+        and session.get("oidc_issuer") == cfg.issuer
+    )

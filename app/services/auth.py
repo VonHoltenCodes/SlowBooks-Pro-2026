@@ -378,6 +378,15 @@ def _check_against_the_books(session: dict):
         user = db.get(User, user_id)
         if user is None or not user.is_active:
             return ("revoked", None, None)
+        if user.auth_source == "oidc":
+            from app.services import oidc, served_companies
+
+            if served_companies.enabled() or not oidc.current_session(
+                session, user, time.time()
+            ):
+                return ("revoked", None, None)
+        elif "oidc_started" in session:
+            return ("revoked", None, None)
         # an invited sign-in past its end date (#345): the same day test the
         # login path refuses it by, so an ended sign-in stops answering now
         # rather than at the idle timeout
