@@ -81,3 +81,13 @@ def test_local_admin(books):
     reject_update(books, 1, role="readonly")
     reject_update(books, 1, is_active=False)
     reject_update(books, 1, expires_on=date.today())
+
+
+def test_identity(books):
+    from app.services.oidc_users import find_identity, username
+
+    assert find_identity(books, "id", "1").id == 2
+    assert find_identity(books, "other", "1") is None
+    assert username(books, "id", dict(sub="2", preferred_username="LOCAL")).startswith(
+        "sso-"
+    )
