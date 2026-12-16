@@ -91,3 +91,13 @@ def test_identity(books):
     assert username(books, "id", dict(sub="2", preferred_username="LOCAL")).startswith(
         "sso-"
     )
+
+
+def test_provision(books):
+    from app.services.oidc_users import provision
+
+    claims = dict(sub="3", preferred_username="Alice")
+    u = provision(books, "id", claims, "readonly")
+    books.commit()
+    assert (u.username, u.role, u.auth_source) == ("alice", "readonly", "oidc")
+    assert provision(books, "id", claims, "readonly").id == u.id

@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from sqlalchemy.exc import IntegrityError
 from app.models.users import User
 
 
@@ -23,3 +24,28 @@ def username(db, issuer, claims):
         return candidate
     digest = hashlib.sha256((issuer + "\0" + claims["sub"]).encode()).hexdigest()
     return "sso-" + digest[:32]
+
+
+def provision(db, issuer, claims, role):
+    name = username(db, issuer, claims)
+    user = User(
+        username=name,
+        display_name=str(claims.get("name") or name)[:200],
+        auth_source="oidc",
+        oidc_issuer=issuer,
+        oidc_subject=claims["sub"],
+        role=role,
+        password_hash="!",
+    )
+    db.info["acting_username"] = name
+    try:
+        db.add(user)
+        db.flush()
+        return user
+    except IntegrityError:
+        # Another worker may have won the first-login race.
+        db.rollback()
+        existing = find_identity(db, issuer, claims["sub"])
+        if existing is None:
+            raise
+        return existing
