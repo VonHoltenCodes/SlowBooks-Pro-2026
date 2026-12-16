@@ -216,57 +216,46 @@ def test_my_preferences_has_the_checkbox_on_by_default(browser, company, books):
         page.close()
 
 
-def test_a_report_that_only_opens_a_file_is_not_run_again(browser, company, books):
-    """The Financial Statements Pack's render opens its PDF (window.open):
-    the desktop app saves it and opens a viewer, and closing the viewer
-    brings the window back. Run again on that focus, or after a write, it
-    saved another copy and opened another viewer, round and round. A
-    file-only report runs again only when asked (its dates, Refresh)."""
+def test_the_statements_pack_makes_its_file_only_when_asked(browser, company, books):
+    """The Financial Statements Pack's dialog opened its PDF as it drew,
+    before its dates or its choices could be set, and again at every change
+    of dates; in the desktop app each was a saved copy and a viewer, and
+    coming back from the viewer or a write made another. The dialog opens
+    nothing: Save PDF and Print make the file as the dates and choices
+    stand."""
     page, handled = _open_at(browser, company, "#/")
     try:
         page.evaluate(
             "() => { window._opened = []; window.open = (u) => { window._opened.push(u); return null; }; }"
         )
         page.evaluate("() => ReportsPage.financialStatementsPdf()")
-        page.wait_for_function("() => window._opened.length === 1")
+        page.wait_for_selector("#pack-opened")
         settle(page, handled)
-        # window.open answered null: a browser held the pop-up, and the
-        # dialog says so rather than that it opened (#1489)
         said = page.inner_text("#pack-opened")
-        assert "held the statements pack's PDF as a pop-up" in said, said
-        assert "Save PDF above opens it" in said and "has opened" not in said
-        # the viewer closed: a while away, then back to the window
+        assert "then press Save PDF or Print" in said, said
+        assert "has opened" not in said
+        # back from another window, a write here, a write somewhere else
         page.evaluate("() => window.dispatchEvent(new Event('blur'))")
         page.wait_for_timeout(1100)
         page.evaluate("() => window.dispatchEvent(new Event('focus'))")
-        # a write in this window, and one from another window
         page.evaluate("(b) => API.post('/journal', b)", _journal(company, "5.00"))
         page.evaluate(
             "() => new BroadcastChannel('slowbooks-books').postMessage({ company: localStorage.getItem('slowbooks_company') || '', path: '/journal' })"
         )
         page.wait_for_timeout(600)
         settle(page, handled)
-        opened = page.evaluate("() => window._opened.length")
-        # Refresh, pressed, still makes it again; opened, it says so
-        page.evaluate(
-            "() => { window.open = (u) => { window._opened.push(u); return {}; }; }"
-        )
+        # Refresh draws the dialog again and still opens nothing
         page.click("#report-refresh-btn")
-        page.wait_for_function(f"() => window._opened.length > {opened}")
         settle(page, handled)
-        said = page.inner_text("#pack-opened")
-        assert "The statements pack has opened as a PDF" in said, said
-        # the desktop window's open answers null and always opens
-        page.evaluate(
-            "() => { window.open = (u) => { window._opened.push(u); return null; };"
-            " App.inDesktopShell = () => true; }"
-        )
-        page.click("#report-refresh-btn")
-        page.wait_for_function(f"() => window._opened.length > {opened + 1}")
-        settle(page, handled)
-        said = page.inner_text("#pack-opened")
-        assert "The statements pack has opened as a PDF" in said, said
+        assert page.evaluate("() => window._opened") == []
+        # each button opens its own, once, with the dates showing
+        page.click("button:has-text('Save PDF')")
+        page.click("button:has-text('Print')")
+        opened = page.evaluate("() => window._opened")
     finally:
         page.close()
 
-    assert opened == 1
+    assert len(opened) == 2, opened
+    assert opened[0].startswith("/api/reports/financial-statements/pdf?")
+    assert opened[1].startswith("/api/reports/financial-statements/print?")
+    assert "start_date=" in opened[0] and "end_date=" in opened[0]

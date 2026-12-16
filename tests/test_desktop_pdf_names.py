@@ -98,4 +98,6 @@ def test_the_statements_pack_does_not_promise_a_new_tab():
     start = js.index("ReportsPage.financialStatementsPdf = ")
     pack = js[start : js.index("ReportsPage.PACK_LEGENDS = ", start)]
     assert "new tab" not in pack
-    assert "The statements pack has opened as a PDF" in pack
+    # and opens nothing as its dialog draws: Save PDF and Print make it
+    assert "window.open" not in pack
+    assert "then press Save PDF or Print" in pack
