@@ -766,7 +766,10 @@ def _retainage_group(db: Session, document, invoice: bool) -> list:
         return []
     return (
         db.query(Bill)
-        .filter(Bill.po_id == document.po_id, Bill.status != BillStatus.VOID)
+        .filter(
+            Bill.po_id == document.po_id,
+            Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
+        )
         .order_by(Bill.id)
         .all()
     )
@@ -1300,7 +1303,7 @@ def recompute_bill_cash_lines(db: Session, bill: Bill) -> int:
                 Bill.po_id == bill.po_id,
                 Bill.id > bill.id,
                 Bill.retainage_released > 0,
-                Bill.status != BillStatus.VOID,
+                Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
             )
             .order_by(Bill.id)
         ):
@@ -1746,21 +1749,26 @@ def _retainage_documents(db: Session, invoice: bool) -> list:
     """The invoices (or bills) that hold or release retainage and have a
     payment applied, oldest first; void ones left out. Queried directly, so
     a large book with no retainage costs one query."""
-    model, alloc, link, void = (
-        (Invoice, PaymentAllocation, PaymentAllocation.invoice_id, InvoiceStatus.VOID)
+    model, alloc, link, inactive = (
+        (
+            Invoice,
+            PaymentAllocation,
+            PaymentAllocation.invoice_id,
+            (InvoiceStatus.VOID,),
+        )
         if invoice
         else (
             Bill,
             BillPaymentAllocation,
             BillPaymentAllocation.bill_id,
-            BillStatus.VOID,
+            (BillStatus.VOID, BillStatus.DRAFT),
         )
     )
     paid = select(link).where(link.isnot(None))
     return (
         db.query(model)
         .filter(
-            model.status != void,
+            model.status.notin_(inactive),
             (model.retainage_held != 0) | (model.retainage_released > 0),
             model.id.in_(paid),
         )

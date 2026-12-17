@@ -282,6 +282,16 @@ def create_bill_payment(
                 status_code=400,
                 detail=f"Bill {bill.bill_number} belongs to a different vendor.",
             )
+        if bill.status == BillStatus.VOID:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Bill {bill.bill_number} is voided.",
+            )
+        if bill.status == BillStatus.DRAFT:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Bill {bill.bill_number} is a draft and cannot be paid yet.",
+            )
         if alloc_data.amount > float(bill.balance_due):
             # in the words Receive payment uses for an invoice (W-192); the
             # same bill twice is met here with what the first left due
