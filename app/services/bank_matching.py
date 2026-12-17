@@ -236,7 +236,7 @@ def _entry_vendor(
         if not vendor:
             raise HTTPException(status_code=404, detail="Vendor not found")
         return vendor
-    rule = rule_for(db, bt.payee, bt.amount) if rule_vendor else None
+    rule = rule_for(db, bt.payee, bt.amount, bt.description) if rule_vendor else None
     if rule is not None and rule.vendor_id:
         vendor = db.query(Vendor).filter(Vendor.id == rule.vendor_id).first()
         if vendor is not None:
@@ -307,7 +307,7 @@ def add(
     if not splits:
         from app.services.bank_rules_engine import rule_customer, rule_for, rule_memo
 
-        rule = rule_for(db, bt.payee, bt.amount)
+        rule = rule_for(db, bt.payee, bt.amount, bt.description)
         rule_cust = rule_customer(db, rule, bt.amount)
         rule_text = rule_memo(rule)
         if customer_id is None and rule_cust is not None:
@@ -334,7 +334,7 @@ def add(
         # the caller named none; a split's lines carry their own
         from app.services.bank_rules_engine import rule_dimensions
 
-        rule_class, rule_job = rule_dimensions(db, bt.payee, bt.amount)
+        rule_class, rule_job = rule_dimensions(db, bt.payee, bt.amount, bt.description)
         class_id = class_id if class_id is not None else rule_class
         job_id = job_id if job_id is not None else rule_job
     costs = None
@@ -474,7 +474,7 @@ def _check_cost_picks(db: Session, bt: BankTransaction, picks: dict) -> None:
     if job_id is None:
         from app.services.bank_rules_engine import rule_dimensions
 
-        job_id = rule_dimensions(db, bt.payee, bt.amount)[1]
+        job_id = rule_dimensions(db, bt.payee, bt.amount, bt.description)[1]
     if not sent:
         # the job changed alone: the kept pair stays while there is a job
         if job_id is None:
@@ -509,7 +509,7 @@ def _entry_costs(db, bt, job_id, cost_code_id, cost_type):
             return code, kind
     from app.services.bank_rules_engine import rule_costs, rule_for
 
-    return rule_costs(db, rule_for(db, bt.payee, bt.amount), job_id)
+    return rule_costs(db, rule_for(db, bt.payee, bt.amount, bt.description), job_id)
 
 
 def _with_picks(db, bt, class_id, job_id, vendor_id, customer_id, payee):

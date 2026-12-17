@@ -475,7 +475,7 @@ def test_the_migration_is_the_head_on_budgets_by_period():
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     assert script.get_revision(REVISION).down_revision == BELOW
-    assert script.get_heads() == [REVISION]
+    assert script.get_heads() == ["d3a5f19c0e42"]  # bank rule description pattern
 
 
 def test_the_migration_on_a_sqlite_file(tmp_path):

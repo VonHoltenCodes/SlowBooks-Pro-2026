@@ -1524,6 +1524,32 @@ a.card-link:focus-visible { box-shadow: 0 0 0 8px var(--focus-halo); }
     grid-column: 1 / -1;
 }
 
+/* The bank rule form's "Look for" and "Change to" groups: the patterns a
+   line is matched by, and what a matched line is given. A row of Look for
+   is a match type, a pattern and (the payee's row) the Description box. */
+.rule-section {
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    padding: 8px 12px 12px;
+    margin: 10px 0;
+}
+.rule-section > legend { font-weight: 700; font-size: 12px; padding: 0 4px; }
+.rule-look-row {
+    display: grid;
+    grid-template-columns: minmax(0, 9em) minmax(0, 1fr) minmax(0, 11em);
+    gap: 8px 12px;
+    align-items: start;
+}
+.rule-look-row + .rule-look-row { margin-top: 8px; }
+/* the amount a rule asks for (#1351): from, to, direction */
+.rule-amount-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 12px;
+    margin-top: 8px;
+}
+.rule-look-row[hidden] { display: none; }
+
 .form-group label {
     font-size: 10px;
     font-weight: 700;
