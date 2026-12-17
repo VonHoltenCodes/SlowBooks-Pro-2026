@@ -2731,7 +2731,7 @@ const BankingPage = {
                 // rules on another account's To Review, or Apply Rules Now,
                 // runs them there
                 const feed = line.bank_account_id;
-                try { await API.post(`/bank-rules/apply${feed ? `?bank_account_id=${feed}` : ''}`); } catch (e) { /* the rule is saved; the queue catches it on the next import */ }
+                try { await API.post(feed ? `/bank-rules/apply?bank_account_id=${feed}` : '/bank-rules/apply'); } catch (e) { /* the rule is saved; the queue catches it on the next import */ }
                 App.refresh();
             },
         });
