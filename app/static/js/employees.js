@@ -790,11 +790,14 @@ const EmployeesPage = {
         const show = dt === 'fixed' || dt === 'percent';
         valWrap.style.display = show ? '' : 'none';
         if (prioWrap) prioWrap.style.display = show ? '' : 'none';
+        // the edit form's fields are named apart from the add form's below
+        // it, which is in the same window (the field-name sweep)
+        const whose = prefix === 'ebank' ? "This Account's " : '';
         if (dt === 'percent') {
-            lbl.textContent = 'Percentage of Net Pay (%)';
+            lbl.textContent = whose + 'Percentage of Net Pay (%)';
             inp.placeholder = 'e.g. 10';
         } else {
-            lbl.textContent = 'Fixed Amount per Check ($)';
+            lbl.textContent = whose + 'Fixed Amount per Check ($)';
             inp.placeholder = 'e.g. 150.00';
         }
     },
@@ -833,16 +836,16 @@ const EmployeesPage = {
                 <div id="emp-bank-edit-${id}" style="display:none;margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:6px;">
                     <input type="hidden" id="ebank-id-${id}">
                     <div class="form-grid">
-                        <div class="form-group"><label>Nickname</label>
+                        <div class="form-group"><label>This Account's Nickname</label>
                             <input id="ebank-nickname-${id}"></div>
-                        <div class="form-group"><label>Deposit Type</label>
+                        <div class="form-group"><label>This Account's Deposit Type</label>
                             <select id="ebank-deposit-${id}" onchange="EmployeesPage._syncBankSplitFields('ebank', ${id})">
                                 <option value="full">Entire Check (100%)</option>
                                 <option value="fixed">Fixed Dollar Amount ($)</option>
                                 <option value="percent">Percentage of Check (%)</option>
                                 <option value="remainder">Balance Remaining</option>
                             </select></div>
-                        <div class="form-group" id="ebank-value-wrap-${id}" style="display:none"><label id="ebank-value-label-${id}">Fixed Amount per Check ($)</label>
+                        <div class="form-group" id="ebank-value-wrap-${id}" style="display:none"><label id="ebank-value-label-${id}">This Account's Fixed Amount per Check ($)</label>
                             <input id="ebank-value-${id}" type="number" step="0.01" min="0.01" placeholder="e.g. 150.00"></div>
                         <div class="form-group" id="ebank-prio-wrap-${id}" style="display:none"><label>Split Order</label>
                             <input id="ebank-prio-${id}" type="number" step="1" min="1" placeholder="1, 2, 3…"></div>
