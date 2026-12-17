@@ -313,7 +313,7 @@ def test_apply_rules_reads_the_description_too(client, db_session, seed_accounts
 
 
 def test_the_rule_form_has_look_for_and_change_to():
-    src = (ROOT / "app/static/js/bank_rules.js").read_text()
+    src = (ROOT / "app/static/js/bank_rules.js").read_text(encoding="utf-8")
     assert "<legend>Look for</legend>" in src
     assert "<legend>Change to</legend>" in src
     assert 'name="description_join"' in src
@@ -333,7 +333,7 @@ def test_the_rule_form_has_look_for_and_change_to():
     ]
     assert 'name="amount_min"' in look_for
     # Rule… names the rule by the line's whole description
-    banking = (ROOT / "app/static/js/banking.js").read_text()
+    banking = (ROOT / "app/static/js/banking.js").read_text(encoding="utf-8")
     assert "name: (line.description || '').trim() || payee" in banking
 
 

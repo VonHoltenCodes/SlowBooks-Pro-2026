@@ -136,7 +136,7 @@ const BankRulesPage = {
                     <legend>Look for</legend>
                     <div class="rule-look-row">
                         <div class="form-group"><label for="bank-rule-type">Match Type</label>
-                            <select id="bank-rule-type" name="rule_type">${typeOpts(rule.rule_type)}</select></div>
+                            <select id="bank-rule-type" aria-label="Payee match type" name="rule_type">${typeOpts(rule.rule_type)}</select></div>
                         <div class="form-group"><label for="bank-rule-pattern">Payee Pattern ${hint(`${prefill && prefill.from ? `From ${escapeHtml(prefill.from)}: the pattern is its payee, matched by Contains in any case. A shorter pattern catches other spellings, and a very short one ("CO") catches too much. ` : ''}A <code>*</code> stands for anything: <code>T-MOBILE*</code> matches "T-MOBILE AUTOPAY". A star the bank prints is typed <code>\\*</code>: <code>SQ \\*</code> matches "SQ *JOES DELI" and not "MSQ LLC PARTS". A rule made before SlowBooks Pro 2.32.0 had its stars written that way, so it matches what it matched before.`, 'Payee Pattern', 'bank-rule-pattern-hint')}</label>
                             <input id="bank-rule-pattern" name="pattern" value="${escapeHtml(rule.pattern)}" placeholder="${joined ? 'blank = any payee' : 'e.g. AMZN or Amazon'}" aria-describedby="bank-rule-pattern-hint bank-rule-pattern-reads" oninput="BankRulesPage.showReading(this)">
                             <div id="bank-rule-pattern-reads" class="rule-pattern-reads" aria-live="polite">${BankRulesPage.readingText(rule.pattern)}</div></div>
@@ -149,7 +149,7 @@ const BankRulesPage = {
                     </div>
                     <div class="rule-look-row" id="bank-rule-desc-row"${joined ? '' : ' hidden'}>
                         <div class="form-group"><label for="bank-rule-desc-type">Match Type</label>
-                            <select id="bank-rule-desc-type" name="description_rule_type">${typeOpts(rule.description_rule_type || 'contains')}</select></div>
+                            <select id="bank-rule-desc-type" aria-label="Description match type" name="description_rule_type">${typeOpts(rule.description_rule_type || 'contains')}</select></div>
                         <div class="form-group"><label for="bank-rule-desc-pattern">Description Pattern</label>
                             <input id="bank-rule-desc-pattern" name="description_pattern" value="${escapeHtml(rule.description_pattern || '')}" placeholder="e.g. a meter number" oninput="this.setCustomValidity('')"></div>
                         <div></div>
