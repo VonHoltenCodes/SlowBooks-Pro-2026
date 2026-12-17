@@ -692,7 +692,7 @@ uncategorised and is categorised in the review queue.
 
 1. **Duplicates are skipped** (bank transaction id / FITID, or a
    content-derived id for CSV).
-2. **Bank rules suggest a category** for lines whose payee matches a rule,
+2. **Bank rules suggest a category** for lines whose payee (or description) matches a rule,
    and a rule can carry a vendor, a class and a job (v2.31.4), which the
    line comes in with unless the row names its own. A rule that sets a job
    can also set a **Cost Code** and, in construction mode, a **Cost Type**
@@ -715,8 +715,20 @@ uncategorised and is categorised in the review queue.
    direction other than in or out, and an Amount from above the Amount to
    are refused with a sentence (422) when the rule is saved. Give a rule
    with an amount a priority at or above the same merchant's rule without
-   one. The vendor form's bank-feed rule is the vendor's rule without an
-   amount; a rule with one for the same vendor is left as it is.
+   one. A rule can also read the line's **description**, the text the bank
+   prints beside the payee (a meter number, a service address): under
+   **Look for**, the **Description** box offers **AND description** (both
+   must match) or **OR description** (either may), with a description
+   pattern and its own match type, where **any** is the payee alone (`description_join` `none`, `and` or
+   `or`; `description_pattern`; `description_rule_type` `contains`,
+   `starts_with` or `exact`). With the description joined the payee
+   pattern may be left blank, and the description pattern needs text;
+   an amount still has to match whichever patterns do. A city that bills
+   several meters under one payee is told apart this way. The Bank Rules
+   list shows each rule's patterns under **Look For**, and **Rule…** names
+   a new rule by the line's whole description. The vendor form's
+   bank-feed rule is the vendor's rule without an amount or a description
+   pattern; a rule with either for the same vendor is left as it is.
 
    **A rule run never replaces a category you picked** (#1578). Each line
    remembers whether its category came from a rule. A run of the rules

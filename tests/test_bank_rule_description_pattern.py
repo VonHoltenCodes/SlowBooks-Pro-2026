@@ -388,3 +388,64 @@ def test_the_migration_adds_the_columns_and_walks_back(tmp_path):
             "description_pattern",
             "description_rule_type",
         } <= cols
+
+
+def test_the_description_fields_are_checked(client, seed_accounts):
+    """A description pattern longer than its column holds, and a match type
+    the form does not offer, are refused (422), not stored or failed on."""
+    acct = seed_accounts["6000"].id
+    base = {
+        "name": "R",
+        "account_id": acct,
+        "pattern": "X",
+        "description_join": "and",
+    }
+    long = client.post(
+        "/api/bank-rules", json={**base, "description_pattern": "M" * 201}
+    )
+    assert long.status_code == 422
+    odd = client.post(
+        "/api/bank-rules",
+        json={**base, "description_pattern": "M", "description_rule_type": "regex"},
+    )
+    assert odd.status_code == 422
+    rule = _ok(
+        client.post(
+            "/api/bank-rules",
+            json={**base, "description_pattern": "M", "description_rule_type": "exact"},
+        )
+    )
+    r = client.put(
+        f"/api/bank-rules/{rule['id']}", json={"description_rule_type": "fuzzy"}
+    )
+    assert r.status_code == 422
+
+
+def test_a_rule_reading_the_description_is_not_the_vendors_rule(client, seed_accounts):
+    """The vendor form's bank-feed rule files every line of the payee; a rule
+    for the vendor joined to a description pattern files only some, so the
+    vendor form neither shows it as the vendor's rule nor takes it over."""
+    acct = seed_accounts["6000"].id
+    vendor = _ok(
+        client.post(
+            "/api/vendors",
+            json={"name": "City Of Riverton", "default_expense_account_id": acct},
+        )
+    )
+    meter = _rule(
+        client,
+        seed_accounts["6400"].id,
+        pattern="RIVERTON",
+        vendor_id=vendor["id"],
+        description_join="and",
+        description_pattern="11-0001",
+    )
+    got = _ok(client.get(f"/api/vendors/{vendor['id']}"))
+    assert not got.get("bank_feed_rule")
+    _ok(client.put(f"/api/vendors/{vendor['id']}", json={"bank_feed_rule": True}))
+    rules = {r["id"]: r for r in _ok(client.get("/api/bank-rules"))}
+    # the meter's rule kept its own account; the vendor's rule is a new one
+    assert rules[meter["id"]]["account_id"] == seed_accounts["6400"].id
+    made = [r for r in rules.values() if r["id"] != meter["id"]]
+    assert len(made) == 1
+    assert (made[0]["account_id"], made[0]["description_join"]) == (acct, "none")

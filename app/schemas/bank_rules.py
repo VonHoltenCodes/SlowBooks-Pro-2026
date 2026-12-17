@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, BeforeValidator, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator
 
 from app.schemas.common import (
     MAX_LINE_AMOUNT,
@@ -20,6 +20,9 @@ RuleAmount = Annotated[
     Optional[WholeCents("A rule's amount")], BeforeValidator(_blank_to_none)
 ]
 DIRECTIONS = {"in": "Money in", "out": "Money out"}
+# how a pattern is matched (bank_rules_engine._matches); the description's
+# match type is one of them, as the form offers
+MatchType = Literal["contains", "starts_with", "exact"]
 
 
 def check_rule_amount(v: Optional[Decimal]) -> Optional[Decimal]:
@@ -89,8 +92,8 @@ class BankRuleCreate(_RuleAmountFields):
     rule_type: str = "contains"
     # the description pattern and how it joins the payee pattern
     # (bank_rules_engine.DESCRIPTION_JOINS)
-    description_pattern: Optional[str] = None
-    description_rule_type: Optional[str] = None
+    description_pattern: Optional[str] = Field(default=None, max_length=200)
+    description_rule_type: Optional[MatchType] = None
     description_join: Literal["none", "and", "or"] = "none"
     priority: int = 0
     is_active: bool = True
@@ -111,8 +114,8 @@ class BankRuleUpdate(_RuleAmountFields):
     amount_max: RuleAmount = None
     amount_direction: Optional[str] = None
     rule_type: Optional[str] = None
-    description_pattern: Optional[str] = None
-    description_rule_type: Optional[str] = None
+    description_pattern: Optional[str] = Field(default=None, max_length=200)
+    description_rule_type: Optional[MatchType] = None
     description_join: Optional[Literal["none", "and", "or"]] = None
     priority: Optional[int] = None
     is_active: Optional[bool] = None
