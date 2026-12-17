@@ -102,6 +102,7 @@ def parse_ofx(content: str) -> list[dict]:
 
     transactions = []
     try:
+        content = _split_run_together_header(content)
         ofx = OfxParser.parse(BytesIO(_drop_empty_text_tags(content).encode("utf-8")))
         if not ofx.accounts:
             raise _unreadable(None, "no account in the file")
@@ -143,6 +144,44 @@ _EMPTY_TEXT_TAG = re.compile(r"<(NAME|MEMO)>\s*</\1>", re.IGNORECASE)
 
 def _drop_empty_text_tags(content: str) -> str:
     return _EMPTY_TEXT_TAG.sub("", content)
+
+
+# An OFX 1.x header is one NAME:VALUE per line, then a blank line. Some
+# banks (a Wells Fargo QBO download, for one) send the whole file with no
+# line breaks at all, header included: "OFXHEADER:100DATA:OFXSGMLVERSION:102…".
+# ofxparse reads the header a line at a time and splits each on ":", so the
+# run-together header fails ("too many values to unpack") and the file was
+# refused as not a statement. The body reads fine on one line; only the
+# header needs its line breaks back. The names are the spec's, in its order.
+_HEADER_NAMES = (
+    "DATA",
+    "VERSION",
+    "SECURITY",
+    "ENCODING",
+    "CHARSET",
+    "COMPRESSION",
+    "OLDFILEUID",
+    "NEWFILEUID",
+)
+_RUN_TOGETHER_NAME = re.compile(r"(?<=\S)(%s):" % "|".join(_HEADER_NAMES))
+
+
+def _split_run_together_header(content: str) -> str:
+    """Put the line breaks back into an OFX 1.x header sent on one line.
+
+    Only a header that starts OFXHEADER: and has no line break before the
+    first tag is touched; any other file (a header with its lines, an
+    OFX 2 XML file, junk) comes back as it was."""
+    start = content.find("<")
+    if start <= 0:
+        return content
+    header = content[:start]
+    if "\n" in header or "\r" in header:
+        return content
+    if not header.lstrip().startswith("OFXHEADER:"):
+        return content
+    lines = _RUN_TOGETHER_NAME.sub(r"\r\n\1:", header.strip())
+    return lines + "\r\n\r\n" + content[start:]
 
 
 def _parse_ofx_fallback(content: str) -> list[dict]:
