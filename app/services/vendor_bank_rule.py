@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.models.bank_rules import BankRule
 from app.models.contacts import Vendor
-from app.services.bank_rules_engine import escape_pattern, has_amount
+from app.services.bank_rules_engine import escape_pattern, has_amount, rerun_rule
 
 
 def vendor_rules(db: Session, vendor_ids) -> dict[int, BankRule]:
@@ -49,6 +49,11 @@ def set_vendor_rule(db: Session, vendor: Vendor, wanted: bool) -> BankRule | Non
     if not wanted:
         for rule in rules:
             rule.is_active = False
+        db.flush()
+        # a rule turned off takes back the categories it set on lines
+        # waiting in To Review (#1578)
+        for rule in rules:
+            rerun_rule(db, rule)
         return None
     # a rule that asks for an amount (#1351) is left as it is: the
     # vendor's rule files every line from the payee
@@ -76,4 +81,8 @@ def set_vendor_rule(db: Session, vendor: Vendor, wanted: bool) -> BankRule | Non
         db.add(rule)
     rule.account_id = vendor.default_expense_account_id
     db.flush()
+    if rules:
+        # an edited rule runs again, as one edited on Bank Rules does
+        # (#1578); a new one waits for Apply Rules Now, as there
+        rerun_rule(db, rule)
     return rule

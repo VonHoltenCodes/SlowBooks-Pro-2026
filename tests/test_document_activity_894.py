@@ -587,7 +587,7 @@ def test_the_email_log_sender_migration(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision("c894a1e7d2b3").down_revision == "b8640c3e4a5b"
-    assert script.get_heads() == ["d3a5f19c0e42"]  # bank rule description pattern
+    assert script.get_heads() == ["e7b3c1d9a5f2"]  # bank line category rule
     command.upgrade(cfg, "b8640c3e4a5b")  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

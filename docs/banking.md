@@ -717,6 +717,24 @@ uncategorised and is categorised in the review queue.
    with an amount a priority at or above the same merchant's rule without
    one. The vendor form's bank-feed rule is the vendor's rule without an
    amount; a rule with one for the same vendor is left as it is.
+
+   **A rule run never replaces a category you picked** (#1578). Each line
+   remembers whether its category came from a rule. A run of the rules
+   (**Apply Rules Now** on Banking > Bank Rules, the run after a rule is
+   saved from **Rule…**, and the one after every import and sync) fills a
+   line that has no category, and keeps a category a rule set in step with
+   the rules as they are now; a category picked in the line's list stays as
+   picked. To let the rules decide a line you picked, clear its category
+   and run them. **Deleting or changing a rule takes back the categories it
+   set** on lines still waiting in To Review. Deleted, its lines lose the
+   category it set, and another rule that matches them fills them again.
+   Edited, the lines it no longer matches lose the category and the ones it
+   now matches that have no category get it. Turned off (Active: No), it
+   matches nothing, as if deleted. Lines already added to the books keep
+   their category. **Apply Rules Now** says on how many lines the category
+   changed. Over the API a line's `category_rule_id` names the rule that
+   set its category (null for one picked by hand), and `DELETE
+   /api/bank-rules/{id}` answers with `lines_changed`.
 3. **Auto-match**: the line looks for the one ledger line on the account with
    its amount on its side within ±5 days; a check number narrows to entries
    carrying it as reference. Exactly one nearest candidate → linked and the

@@ -589,8 +589,11 @@ const BankRulesPage = {
     async deleteRule(id) {
         if (!confirm('Delete this rule?')) return;
         try {
-            await API.del(`/bank-rules/${id}`);
-            toast('Rule deleted');
+            const out = await API.del(`/bank-rules/${id}`);
+            // the category it set on lines waiting in To Review goes with
+            // it (#1578)
+            const n = (out && out.lines_changed) || 0;
+            toast(n ? `Rule deleted; the category it set changed on ${BankRulesPage.lineCount(n)} in To Review` : 'Rule deleted');
             App.navigate('#/bank-rules');
         } catch (err) { toast(err.message, 'error'); }
     },
@@ -598,8 +601,20 @@ const BankRulesPage = {
     async applyAll() {
         try {
             const result = await API.post('/bank-rules/apply');
-            toast(`Matched ${result.matched} of ${result.total_unmatched} unmatched transactions`);
+            toast(BankRulesPage.applyMessage(result));
         } catch (err) { toast(err.message, 'error'); }
+    },
+
+    lineCount(n) { return `${n} line${n === 1 ? '' : 's'}`; },
+
+    // What a run of the rules did (#1578): the lines whose category
+    // changed; a category picked by hand is never replaced, so it is not
+    // counted
+    applyMessage(result) {
+        const n = (result && result.matched) || 0;
+        const waiting = (result && result.total_unmatched) || 0;
+        if (!n) return `No categories changed; ${BankRulesPage.lineCount(waiting)} in To Review.`;
+        return `Categories changed on ${BankRulesPage.lineCount(n)} of ${waiting} in To Review.`;
     },
 };
 

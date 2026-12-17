@@ -244,6 +244,13 @@ def update_rule(rule_id: int, data: BankRuleUpdate, db: Session = Depends(get_db
     _check_refs(db, fields, rule)
     for key, val in fields.items():
         setattr(rule, key, val)
+    db.flush()
+    # the edited rule runs again (#1578): the To Review lines it set and no
+    # longer matches lose the category, the ones it now matches with no
+    # category are filled; a category picked by hand stays
+    from app.services.bank_rules_engine import rerun_rule
+
+    rerun_rule(db, rule)
     db.commit()
     db.refresh(rule)
     return _out(db, [rule])[0]
@@ -251,18 +258,29 @@ def update_rule(rule_id: int, data: BankRuleUpdate, db: Session = Depends(get_db
 
 @router.delete("/{rule_id}")
 def delete_rule(rule_id: int, db: Session = Depends(get_db)):
+    """Delete the rule. The category it set on lines still waiting in To
+    Review goes with it (#1578), and the other rules may fill them again;
+    lines already in the books keep theirs. `lines_changed` counts the To
+    Review lines whose category changed."""
     rule = db.query(BankRule).filter(BankRule.id == rule_id).first()
     if not rule:
         raise HTTPException(status_code=404, detail="Rule not found")
+    from app.services.bank_rules_engine import release_rule
+
+    changed = release_rule(db, rule)
+    db.flush()
     db.delete(rule)
     db.commit()
-    return {"status": "deleted"}
+    return {"status": "deleted", "lines_changed": changed}
 
 
 @router.post("/apply")
 def apply_rules(db: Session = Depends(get_db)):
-    """Apply all active rules to every unmatched statement line (category
-    only — adding to the books stays a click)."""
+    """Run the active rules over every To Review statement line (category
+    only — adding to the books stays a click). A line with no category is
+    filled and a category a rule set follows the rules; a category picked
+    by hand is never replaced (#1578). `matched` counts the lines whose
+    category changed."""
     from app.services.bank_rules_engine import apply_bank_rules
 
     matched = apply_bank_rules(db)

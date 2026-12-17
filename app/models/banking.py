@@ -66,6 +66,16 @@ class BankTransaction(Base):
     description = Column(String(500), nullable=True)
     check_number = Column(String(50), nullable=True)
     category_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
+    # The bank rule that set the category (#1578); none when it was picked
+    # by hand (or before rules were linked). A rule run never replaces a
+    # category that names no rule, and deleting or changing the rule takes
+    # back the categories it set on lines still waiting in To Review.
+    category_rule_id = Column(
+        Integer,
+        ForeignKey("bank_rules.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     reconciled = Column(Boolean, default=False)  # pre-2.10 side-ledger tick
     # The posting this statement line is matched to (or was added as): the
     # journal entry and the specific line on the bank account (a transfer
