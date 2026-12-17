@@ -16,27 +16,34 @@ const BillQuickEntry = {
     _vendors: [],
     _items: [],
     _accounts: [],
+    _jobs: [],
     _defaultAccountId: null,
     _lineCount: 0,
     _batch: [],
 
     async render() {
-        const [vendors, items, accounts] = await Promise.all([
+        const [vendors, items, accounts, jobs] = await Promise.all([
             API.get('/vendors?active_only=true'),
             API.get('/items?active_only=true'),
             API.get('/accounts?active_only=true'),
+            API.get('/jobs').catch(() => []),
             // the terms list (#664), as Enter Bill offers it
             PaymentTerms.load(),
             // the company's classes, for the line Class cell (#1051)
             BillQuickEntry.lineClasses() ? Nonprofit.loadFunds() : null,
+            // optional cost codes, when the company defines any
+            typeof CostCodes !== 'undefined' && CostCodes.load ? CostCodes.load() : null,
         ]);
         BillQuickEntry._vendors = vendors;
         BillQuickEntry._items = items;
         BillQuickEntry._accounts = PurchaseAccounts.withBalanceSheet(accounts);  // the balance-sheet accounts too (#766)
+        BillQuickEntry._jobs = Array.isArray(jobs) ? jobs.filter(j => j.is_active !== false) : [];
         BillQuickEntry._defaultAccountId = null;
         BillQuickEntry._classId = null;
         BillQuickEntry._lineCount = 0;
         BillQuickEntry._batch = [];
+        const hasJobs = BillQuickEntry._jobs.length > 0;
+        const codeHead = typeof CostCodes !== 'undefined' && CostCodes.headHtml ? CostCodes.headHtml() : '';
         // files attached before the save (#881): this page's form holds
         // them, and leaving the page discards what is left (the route's mount)
         PendingFiles.reset();
@@ -63,7 +70,7 @@ const BillQuickEntry = {
                 </div>
                 <h3 style="margin:12px 0 8px; font-size:14px;">Lines</h3>
                 <div class="table-container"><table class="line-items-table bill-lines-table">
-                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${BillQuickEntry.lineClasses() ? Nonprofit.classHeadHtml() : ''}<th scope="col" class="col-amount">Amount</th></tr></thead>
+                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th>${hasJobs ? `<th scope="col">${T('Job')}</th>` : ''}${codeHead}<th scope="col">Description</th>${BillQuickEntry.lineClasses() ? Nonprofit.classHeadHtml() : ''}<th scope="col" class="col-amount">Amount</th></tr></thead>
                     <tbody id="bqe-lines">${BillQuickEntry.lineHtml(BillQuickEntry._lineCount++)}</tbody>
                 </table></div>
                 <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="BillQuickEntry.addLine()">+ Add Line</button>
@@ -107,9 +114,17 @@ const BillQuickEntry = {
 
     lineHtml(idx) {
         const acctOpts = PurchaseAccounts.options(BillQuickEntry._accounts, BillQuickEntry._defaultAccountId);
+        const jobOpts = BillQuickEntry._jobs.map(j =>
+            `<option value="${j.id}">${escapeHtml(j.full_name || ((j.job_number ? j.job_number + ' — ' : '') + j.name))}</option>`
+        ).join('');
+        const jobCell = BillQuickEntry._jobs.length
+            ? `<td><select class="line-job" aria-label="${escapeHtml(T('Job'))}"><option value="">None</option>${jobOpts}</select></td>`
+            : '';
+        const codeCell = typeof CostCodes !== 'undefined' && CostCodes.cellHtml ? CostCodes.cellHtml('line-cost-code', null) : '';
         return `<tr data-bqeline="${idx}">
                 <td><select class="line-item" onchange="BillQuickEntry.itemSelected(this)">${ItemQuickAdd.options(BillQuickEntry._items)}</select></td>
                 <td>${AccountQuickAdd.picker(`<select class="line-account"><option value="">Choose...</option>${acctOpts}</select>`, 'bill-entry')}</td>
+                ${jobCell}${codeCell}
                 <td><input class="line-desc"></td>
                 ${BillQuickEntry.lineClasses() ? Nonprofit.classCellNoHeaderHtml('line-class', BillQuickEntry._classId) : ''}
                 <td class="col-amount"><input class="line-amt money" type="number" step="0.01" min="0" oninput="BillQuickEntry.recalc()"></td>
@@ -188,7 +203,10 @@ const BillQuickEntry = {
             const accountId = acct && !acct.disabled && /^\d+$/.test(acct.value) ? Number(acct.value) : null;
             if (!missing && acct && !acct.disabled && !accountId && amount > 0) missing = { n: i + 1, sel: acct };
             const classId = BillQuickEntry.lineClasses() ? Nonprofit.fundFromRow(row, 'line-class') : null;
-            lines.push({ item_id: itemId, account_id: accountId, description: desc, class_id: classId, amount, line_order: lines.length });
+            const jobVal = row.querySelector('.line-job')?.value;
+            const jobId = jobVal && /^\d+$/.test(jobVal) ? Number(jobVal) : null;
+            const costCodeId = typeof CostCodes !== 'undefined' && CostCodes.fromRow ? CostCodes.fromRow(row, 'line-cost-code') : null;
+            lines.push({ item_id: itemId, account_id: accountId, job_id: jobId, cost_code_id: costCodeId, description: desc, class_id: classId, amount, line_order: lines.length });
         });
         return { lines, missing };
     },
@@ -215,11 +233,14 @@ const BillQuickEntry = {
         form.dataset.saving = '1';
         try {
             const vendorId = await VendorQuickAdd.ensure('bqe-vendor');
+            const lineJobIds = [...new Set(lines.map(ln => ln.job_id).filter(Boolean))];
+            const headerJobId = lineJobIds.length === 1 ? lineJobIds[0] : null;
             const bill = await API.post('/bills', {
                 vendor_id: vendorId,
                 bill_number: form.bill_number.value.trim() || null,
                 date: form.date.value,
                 terms: form.terms.value,
+                ...(headerJobId ? { job_id: headerJobId } : {}),
                 lines,
                 pending_attachments: PendingFiles.ids(),
             });
