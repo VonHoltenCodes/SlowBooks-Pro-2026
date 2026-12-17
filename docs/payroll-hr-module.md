@@ -231,7 +231,9 @@ All return `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 | `GET /portal/{token}/profile` | 30/min | W-4 + address form |
 | `POST /portal/{token}/profile` | 10/min | Save W-4 + address |
 | `GET /portal/{token}/bank` | 30/min | List direct-deposit accounts |
-| `POST /portal/{token}/bank` | 10/min | Add bank account (Fernet-encrypted at rest) |
+| `POST /portal/{token}/bank` | 10/min | Add bank account (Fernet-encrypted at rest), with its split: entire check, a fixed amount, a percentage or the balance remaining |
+| `POST /portal/bank/{account_id}/update` | 10/min | Change one of the employee's own accounts: nickname, split, amount or percent, order, active |
+| `POST /portal/bank/{account_id}/delete` | 10/min | Remove one of the employee's own accounts |
 | `GET /portal/{token}/pto` | 30/min | Balances + request form |
 | `POST /portal/{token}/pto` | 10/min | Submit a PTO request |
 | `POST /portal/pto/{request_id}/withdraw` | 10/min | Withdraw the employee's own request while it is still pending |
@@ -277,6 +279,26 @@ two 10-character identifiers (`ach_immediate_origin`, `ach_company_id`),
 which are "1" + the EIN unless the bank says otherwise and are filled from
 the company tax id when blank. Employees' own accounts are entered on the
 employee (`/api/employees/{id}/bank-accounts`) or by them in the portal.
+
+**Splitting the check.** Each account takes the entire check, a fixed
+dollar amount, a percentage of net pay, or the balance remaining. To split
+pay across accounts, give the others a fixed amount or a percentage and set
+one to Balance Remaining; the fixed and percent accounts are paid in their
+split order, and the Balance Remaining account gets what is left. An
+administrator (the employee's Bank Accounts, **Edit**, or
+`PUT /api/employees/{id}/bank-accounts/{account_id}`) and the employee (the
+portal's Bank Accounts page) can change the split, the amount and the order
+later without entering the account numbers again. Refused, with a sentence:
+a fixed amount or percentage of zero, a percentage over 100, active
+percentages adding up to more than 100%, a second active Balance Remaining
+account, and an Entire Check account beside other active accounts. In the
+portal, the Balance Remaining account cannot be removed, switched off or
+changed to another kind while a fixed or percent account still needs it. A fixed
+amount larger than a check pays what the check has; a split that leaves net
+pay over with no Balance Remaining account stops the file with a sentence
+naming the employee. Adding, changing and removing an account, from either
+side, is recorded in the audit log (`employee_bank_accounts`, account
+numbers redacted).
 
 | Method + Path | Purpose |
 |---------------|---------|
