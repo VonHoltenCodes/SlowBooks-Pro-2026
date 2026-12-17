@@ -374,8 +374,11 @@ def add(
         .first()
     )
     _link(bt, line, "added")
-    if category_account_id:
+    if category_account_id and category_account_id != bt.category_account_id:
+        # a category named for the line is a pick of its own, not the
+        # rule's (#1578)
         bt.category_account_id = category_account_id
+        bt.category_rule_id = None
     # the entry has them now; the line is out of To review (#904)
     clear_picks(bt)
     return bt
@@ -625,8 +628,11 @@ def set_category(
             status_code=400,
             detail="This statement line is already in the books; its category can't change here",
         )
+    # a category picked or cleared by hand names no rule (#1578): no rule
+    # run replaces it, and deleting or changing a rule leaves it be
     if category_account_id is None:
         bt.category_account_id = None
+        bt.category_rule_id = None
         return bt
     category = db.query(Account).filter(Account.id == category_account_id).first()
     if not category:
@@ -638,6 +644,7 @@ def set_category(
             detail="Pick a category other than the account the statement is for",
         )
     bt.category_account_id = category.id
+    bt.category_rule_id = None
     return bt
 
 

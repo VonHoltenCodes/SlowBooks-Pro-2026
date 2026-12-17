@@ -607,6 +607,7 @@ def replace_bank_entry(
         bt.transaction_id = None
         bt.match_status = "unmatched"
         bt.category_account_id = None
+        bt.category_rule_id = None
     db.flush()
     db.refresh(txn)
     kept = {v["id"] for v in keep.values()}
@@ -772,6 +773,7 @@ def replace_journal_lines(
         bt.transaction_id = None
         bt.match_status = "unmatched"
         bt.category_account_id = None
+        bt.category_rule_id = None
     db.flush()
     db.refresh(txn)
     kept = {v["id"] for v in keep.values()}

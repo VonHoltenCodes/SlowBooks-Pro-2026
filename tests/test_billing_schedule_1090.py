@@ -1184,7 +1184,7 @@ def test_the_migration_adds_and_drops_the_two_tables(tmp_path):
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["d3a5f19c0e42"]  # bank rule description pattern
+    assert script.get_heads() == ["e7b3c1d9a5f2"]  # bank line category rule
     assert script.get_revision("c1090b5d7f9a").down_revision == "c1231a7b9d2e"
     command.upgrade(cfg, "c1231a7b9d2e")
 

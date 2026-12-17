@@ -225,6 +225,9 @@ class BankTransactionResponse(BaseModel):
     check_number: Optional[str]
     category_account_id: Optional[int]
     category_name: Optional[str] = None
+    # the bank rule that set the category; null when it was picked by hand
+    # (#1578)
+    category_rule_id: Optional[int] = None
     match_status: Optional[str] = None
     transaction_id: Optional[int] = None
     transaction_line_id: Optional[int] = None

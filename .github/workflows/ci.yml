@@ -756,7 +756,10 @@ jobs:
           # installed on the Windows runner, so each skips there.
           # 524 with payment holds on bills (#1555): test_bill_holds.py walks its migration
           # on PostgreSQL too, and that one check skips where no PostgreSQL is set up.
-          MAX_SKIPS: "524"
+          # 525 with the bank rule that set a line's category (#1578):
+          # test_bank_rule_link_1578.py walks its migration on PostgreSQL too, and
+          # that one check skips where no PostgreSQL is set up.
+          MAX_SKIPS: "525"
         run: |
           total=0
           for f in shards/*/skips.txt; do

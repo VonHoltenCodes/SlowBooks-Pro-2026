@@ -14,13 +14,21 @@ from sqlalchemy.orm import Session
 
 from app.models.bank_rules import BankRule
 from app.models.contacts import Vendor
-from app.services.bank_rules_engine import escape_pattern, has_amount
+from app.services.bank_rules_engine import escape_pattern, has_amount, rerun_rule
+
+
+def _whole_payee(rule) -> bool:
+    """The rule files every line of its payee: it asks for no amount
+    (#1351) and reads no description. A rule joined to a description
+    pattern files only the lines whose description fits (AND), or lines
+    of other payees too (OR), so it is not the vendor's rule either."""
+    return not has_amount(rule) and (rule.description_join or "none") == "none"
 
 
 def vendor_rules(db: Session, vendor_ids) -> dict[int, BankRule]:
     """Each vendor's active bank rule (the first made, when several). A rule
-    that asks for an amount (#1351) files only some of the vendor's lines,
-    so it is not the vendor's rule here."""
+    that asks for an amount (#1351) or reads the description files only
+    some of the vendor's lines, so it is not the vendor's rule here."""
     ids = [i for i in vendor_ids if i]
     if not ids:
         return {}
@@ -30,7 +38,7 @@ def vendor_rules(db: Session, vendor_ids) -> dict[int, BankRule]:
         .filter(BankRule.vendor_id.in_(ids), BankRule.is_active)
         .order_by(BankRule.id)
     ):
-        if not has_amount(rule):
+        if _whole_payee(rule):
             out.setdefault(rule.vendor_id, rule)
     return out
 
@@ -49,10 +57,15 @@ def set_vendor_rule(db: Session, vendor: Vendor, wanted: bool) -> BankRule | Non
     if not wanted:
         for rule in rules:
             rule.is_active = False
+        db.flush()
+        # a rule turned off takes back the categories it set on lines
+        # waiting in To Review (#1578)
+        for rule in rules:
+            rerun_rule(db, rule)
         return None
-    # a rule that asks for an amount (#1351) is left as it is: the
-    # vendor's rule files every line from the payee
-    rules = [r for r in rules if not has_amount(r)]
+    # a rule that asks for an amount (#1351) or reads the description is
+    # left as it is: the vendor's rule files every line from the payee
+    rules = [r for r in rules if _whole_payee(r)]
     if not vendor.default_expense_account_id:
         raise HTTPException(
             status_code=400,
@@ -76,4 +89,8 @@ def set_vendor_rule(db: Session, vendor: Vendor, wanted: bool) -> BankRule | Non
         db.add(rule)
     rule.account_id = vendor.default_expense_account_id
     db.flush()
+    if rules:
+        # an edited rule runs again, as one edited on Bank Rules does
+        # (#1578); a new one waits for Apply Rules Now, as there
+        rerun_rule(db, rule)
     return rule
