@@ -276,7 +276,9 @@ portal's Bank Accounts page) can change the split, the amount and the order
 later without entering the account numbers again. Refused, with a sentence:
 a fixed amount or percentage of zero, a percentage over 100, active
 percentages adding up to more than 100%, a second active Balance Remaining
-account, and an Entire Check account beside other active accounts. A fixed
+account, and an Entire Check account beside other active accounts. In the
+portal, the Balance Remaining account cannot be removed, switched off or
+changed to another kind while a fixed or percent account still needs it. A fixed
 amount larger than a check pays what the check has; a split that leaves net
 pay over with no Balance Remaining account stops the file with a sentence
 naming the employee. Adding, changing and removing an account, from either

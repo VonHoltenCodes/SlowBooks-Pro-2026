@@ -388,3 +388,54 @@ def test_the_split_engine_never_overpays_or_goes_negative():
     # file rather than underpay
     with pytest.raises(ValueError, match="Balance Remaining"):
         _split_net_pay(net, [_Acct("f", DepositType.FIXED, "100", 1)])
+
+
+def test_the_portal_keeps_the_balance_remaining_account_while_splits_need_it(
+    client, db_session
+):
+    """Removing, switching off or retyping the Balance Remaining account
+    while a fixed or percent account is active would stop the direct deposit
+    file for the whole pay run, so the portal refuses each with a sentence."""
+    emp = _employee_with_cookie(client, db_session)
+    rest = _account(db_session, emp, DepositType.REMAINDER, last4="1111")
+    fixed = _account(db_session, emp, DepositType.FIXED, last4="2222", value="50.00")
+
+    gone = client.post(f"/portal/bank/{rest.id}/delete", follow_redirects=False)
+    off = client.post(
+        f"/portal/bank/{rest.id}/update",
+        data={"deposit_type": "remainder"},  # the Active box left unticked
+        follow_redirects=False,
+    )
+    retyped = client.post(
+        f"/portal/bank/{rest.id}/update",
+        data={"deposit_type": "percent", "deposit_value": "50", "is_active": "true"},
+        follow_redirects=False,
+    )
+    for r in (gone, off, retyped):
+        assert r.status_code == 303
+        assert "error=" in r.headers["location"]
+        assert "Balance+Remaining" in r.headers["location"]
+    db_session.refresh(rest)
+    assert rest.is_active and rest.deposit_type == DepositType.REMAINDER
+
+    # a plain save of the same account still goes through
+    same = client.post(
+        f"/portal/bank/{rest.id}/update",
+        data={"deposit_type": "remainder", "is_active": "true", "nickname": "Main"},
+        follow_redirects=False,
+    )
+    assert "updated=1" in same.headers["location"]
+
+    # once the split is gone, the balance account can go too
+    assert (
+        "removed=1"
+        in client.post(
+            f"/portal/bank/{fixed.id}/delete", follow_redirects=False
+        ).headers["location"]
+    )
+    assert (
+        "removed=1"
+        in client.post(
+            f"/portal/bank/{rest.id}/delete", follow_redirects=False
+        ).headers["location"]
+    )

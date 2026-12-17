@@ -371,6 +371,40 @@ def _add_bank(
     return None
 
 
+def _strands_the_splits(
+    db: Session, acct: EmployeeBankAccount, dtype=None, is_active: bool = False
+) -> str | None:
+    """The sentence when a change would take away the Balance Remaining
+    account while fixed or percent accounts still need one, else None.
+
+    Without it the direct deposit file cannot be made for anyone in the pay
+    run (nacha_export stops rather than underpay), so the portal refuses
+    the removal, the switch-off and the change of type until the splits
+    are gone or another account takes the balance."""
+    if not acct.is_active or acct.deposit_type != DepositType.REMAINDER:
+        return None
+    if is_active and dtype == DepositType.REMAINDER:
+        return None
+    splits = (
+        db.query(EmployeeBankAccount)
+        .filter(
+            EmployeeBankAccount.employee_id == acct.employee_id,
+            EmployeeBankAccount.id != acct.id,
+            EmployeeBankAccount.is_active == True,  # noqa: E712
+            EmployeeBankAccount.deposit_type.in_(
+                [DepositType.FIXED, DepositType.PERCENT]
+            ),
+        )
+        .count()
+    )
+    if not splits:
+        return None
+    return (
+        "This account takes the Balance Remaining after your other accounts. "
+        "Remove those accounts first, or keep this one as it is."
+    )
+
+
 def _update_bank(
     emp: Employee,
     acct_id: int,
@@ -396,6 +430,10 @@ def _update_bank(
         dtype = DepositType(deposit_type)
     except ValueError:
         return "Invalid selection"
+
+    stranded = _strands_the_splits(db, acct, dtype, is_active)
+    if stranded:
+        return stranded
 
     parsed_val, parse_err = _parse_optional_decimal(deposit_value_raw)
     if parse_err:
@@ -668,6 +706,9 @@ def portal_bank_delete(request: Request, acct_id: int, db: Session = Depends(get
     )
     if not acct:
         raise HTTPException(status_code=404, detail="Bank account not found")
+    stranded = _strands_the_splits(db, acct)
+    if stranded:
+        return _portal_redirect(_bank_error_url(stranded))
     db.delete(acct)
     db.commit()
     return _portal_redirect("/portal/bank?removed=1")
