@@ -347,7 +347,11 @@ def _add_bank(
         return split_err
     prio = _parse_optional_int(priority_raw)
     if prio is None:
-        prio = 0 if dtype in (DepositType.FULL, DepositType.REMAINDER) else next_split_priority(db, emp.id)
+        prio = (
+            0
+            if dtype in (DepositType.FULL, DepositType.REMAINDER)
+            else next_split_priority(db, emp.id)
+        )
 
     db.add(
         EmployeeBankAccount(
@@ -412,7 +416,11 @@ def _update_bank(
         if dtype in (DepositType.FULL, DepositType.REMAINDER):
             prio = 0
         else:
-            prio = acct.priority if (acct.priority or 0) > 0 else next_split_priority(db, emp.id)
+            prio = (
+                acct.priority
+                if (acct.priority or 0) > 0
+                else next_split_priority(db, emp.id)
+            )
 
     acct.nickname = nickname.strip() or None
     acct.deposit_type = dtype
@@ -648,9 +656,7 @@ def portal_bank_update(
 
 @router.post("/portal/bank/{acct_id}/delete")
 @limiter.limit("10/minute")
-def portal_bank_delete(
-    request: Request, acct_id: int, db: Session = Depends(get_db)
-):
+def portal_bank_delete(request: Request, acct_id: int, db: Session = Depends(get_db)):
     emp = _employee_from_cookie(request, db)
     acct = (
         db.query(EmployeeBankAccount)

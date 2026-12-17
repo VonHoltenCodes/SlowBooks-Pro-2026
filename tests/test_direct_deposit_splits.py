@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from app.models.bank_accounts import BankAccountKind, DepositType, EmployeeBankAccount
+from app.models.bank_accounts import DepositType, EmployeeBankAccount
 from app.models.payroll import Employee
 from app.routes.employees import _mint_portal_token
 from app.services.nacha_export import _split_net_pay

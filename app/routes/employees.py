@@ -473,7 +473,11 @@ def add_bank_account(
     prio = (
         int(data.priority)
         if data.priority
-        else (0 if deposit in (DepositType.FULL, DepositType.REMAINDER) else next_split_priority(db, emp_id))
+        else (
+            0
+            if deposit in (DepositType.FULL, DepositType.REMAINDER)
+            else next_split_priority(db, emp_id)
+        )
     )
 
     ba = EmployeeBankAccount(
@@ -517,7 +521,9 @@ def update_bank_account(
         raise HTTPException(status_code=400, detail=f"Invalid value: {e}")
 
     raw_val = data.deposit_value if data.deposit_value is not None else ba.deposit_value
-    new_active = bool(data.is_active) if data.is_active is not None else bool(ba.is_active)
+    new_active = (
+        bool(data.is_active) if data.is_active is not None else bool(ba.is_active)
+    )
     val, split_err = validate_deposit_split(
         db,
         emp_id,
