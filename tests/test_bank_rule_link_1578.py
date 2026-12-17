@@ -237,7 +237,7 @@ def test_apply_rules_now_keeps_a_category_picked_by_hand(
     assert picked["category_rule_id"] is None
     _rule(client, repairs, "HARBOR")
     out = _apply(client)
-    assert out == {"matched": 0, "total_unmatched": 1}
+    assert (out["matched"], out["total_unmatched"]) == (0, 1)
     line = _line(db_session, line.id)
     assert (line.category_account_id, line.category_rule_id) == (supplies, None)
 

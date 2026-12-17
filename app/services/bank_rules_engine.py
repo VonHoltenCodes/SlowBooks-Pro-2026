@@ -507,25 +507,40 @@ def settle_line(line: BankTransaction, rule) -> bool:
 
 
 def _run(db: Session, lines, rules, names) -> int:
-    changed = 0
+    return sum(_run_by_account(db, lines, rules, names).values())
+
+
+def _run_by_account(db: Session, lines, rules, names) -> dict[int, int]:
+    """{bank account id: lines whose category changed}, each account
+    that had a change."""
+    changed: dict[int, int] = {}
     for line in lines:
         if settle_line(line, _follows(rules, names, line)):
-            changed += 1
+            changed[line.bank_account_id] = changed.get(line.bank_account_id, 0) + 1
+    return changed
+
+
+def apply_bank_rules_by_account(
+    db: Session, bank_account_id: int | None = None
+) -> dict[int, int]:
+    """Run the active rules over the To Review lines of one bank or card
+    account, or of all of them (#1577): a line with no category is filled,
+    a category a rule set follows the rules as they are now, a category
+    picked by hand stays. Returns {bank account id: lines whose category
+    changed}. Commits."""
+    rules = _active_rules(db)
+    lines = _waiting_lines(db, bank_account_id)
+    changed = _run_by_account(db, lines, rules, _vendor_names(db, rules))
+    db.commit()
     return changed
 
 
 def apply_bank_rules(db: Session, bank_account_id: int | None = None) -> int:
-    """Run the active rules over the To Review lines (of one account, or of
-    all): a line with no category is filled, a category a rule set follows
-    the rules as they are now, a category picked by hand stays. Returns how
-    many lines' category changed. Commits. The vendor, class and job a rule
-    names are not kept on the line: Add asks the same rule again
-    (bank_matching.add, rule_dimensions)."""
-    rules = _active_rules(db)
-    lines = _waiting_lines(db, bank_account_id)
-    changed = _run(db, lines, rules, _vendor_names(db, rules))
-    db.commit()
-    return changed
+    """apply_bank_rules_by_account, counted: how many lines' category
+    changed. The vendor, class and job a rule names are not kept on the
+    line: Add asks the same rule again (bank_matching.add,
+    rule_dimensions)."""
+    return sum(apply_bank_rules_by_account(db, bank_account_id).values())
 
 
 def rerun_rule(db: Session, rule) -> int:

@@ -759,7 +759,10 @@ jobs:
           # 525 with the bank rule that set a line's category (#1578):
           # test_bank_rule_link_1578.py walks its migration on PostgreSQL too, and
           # that one check skips where no PostgreSQL is set up.
-          MAX_SKIPS: "525"
+          # 526 with an account's own Apply rules (#1577):
+          # test_browser_apply_rules_1577.py is a browser module, and playwright is
+          # not installed on the Windows runner, so it skips there as one.
+          MAX_SKIPS: "526"
         run: |
           total=0
           for f in shards/*/skips.txt; do

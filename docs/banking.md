@@ -747,6 +747,20 @@ uncategorised and is categorised in the review queue.
    changed. Over the API a line's `category_rule_id` names the rule that
    set its category (null for one picked by hand), and `DELETE
    /api/bank-rules/{id}` answers with `lines_changed`.
+
+   **Where a run reaches** (#1577). A rule names no account: one rule for
+   a vendor files that vendor's lines in every bank and card account. A
+   run, though, follows where you are. **Apply rules** on an account's To
+   Review runs the rules on that account's lines only, and saving a rule
+   from **Rule…** on a statement line runs them on that line's account
+   only. **Apply Rules Now** on Banking > Bank Rules runs them on every
+   bank and card account and says how many lines changed in each ("Categories
+   changed on 7 lines: 4 in Checking, 3 in Visa."), or that no categories
+   changed. An import or sync runs them on the account it imports into.
+   Over the API, `POST /api/bank-rules/apply?bank_account_id=` runs on one
+   bank or card account (left out, on all of them) and answers with
+   `matched`, `total_unmatched` and `accounts` (`[{bank_account_id, name,
+   changed}]`).
 3. **Auto-match**: the line looks for the one ledger line on the account with
    its amount on its side within ±5 days; a check number narrows to entries
    carrying it as reference. Exactly one nearest candidate → linked and the
@@ -783,6 +797,10 @@ uncategorised and is categorised in the review queue.
      line whose cost code or type cannot post (no job) is reported, not
      added.
    - **Find matches** — re-runs auto-match for the feed.
+   - **Apply rules** — runs the bank rules on this account's lines
+     waiting in To Review: a line with no category is filled, a category a
+     rule set follows the rules, and a category you picked stays. Not
+     offered to a read-only or accountant sign-in.
    - **Rule…** — makes a bank rule from the line, for the next one like it.
      The rule form opens with the line's payee as the pattern and its
      category, class, job and name filled in. When the line's Name is a
