@@ -84,7 +84,10 @@ def test_the_review_row_hands_the_payee_and_category_to_the_rule_form():
     assert "pattern: BankRulesPage.escapePattern(payee)," in fn
     assert "account_id: accountChosen" in fn
     # the rules run on the line's own account (#1577)
-    assert "/bank-rules/apply${feed ? `?bank_account_id=${feed}` : ''}" in fn
+    assert (
+        "API.post(feed ? `/bank-rules/apply?bank_account_id=${feed}` : "
+        "'/bank-rules/apply')"
+    ) in fn
     assert "App.refresh();" in fn
     rules = open("app/static/js/bank_rules.js", encoding="utf-8").read()
     assert "async showForm(id = null, prefill = null)" in rules
