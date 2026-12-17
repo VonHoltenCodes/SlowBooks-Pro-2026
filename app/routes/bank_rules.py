@@ -3,7 +3,9 @@
 # Phase 10: Quick Wins + Medium Effort Features
 # ============================================================================
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -14,7 +16,7 @@ from app.models.classes import TxnClass
 from app.models.cost_codes import CostCode
 from app.models.contacts import Customer, Vendor
 from app.models.jobs import Job
-from app.models.banking import BankTransaction
+from app.models.banking import BankAccount, BankTransaction
 from app.schemas.bank_rules import BankRuleCreate, BankRuleUpdate, BankRuleResponse
 from app.services.account_label import account_label
 from app.services.accounting import _q
@@ -275,18 +277,47 @@ def delete_rule(rule_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/apply")
-def apply_rules(db: Session = Depends(get_db)):
-    """Run the active rules over every To Review statement line (category
-    only — adding to the books stays a click). A line with no category is
-    filled and a category a rule set follows the rules; a category picked
-    by hand is never replaced (#1578). `matched` counts the lines whose
-    category changed."""
-    from app.services.bank_rules_engine import apply_bank_rules
+def apply_rules(
+    bank_account_id: Optional[int] = Query(
+        None,
+        description="Run on this bank or card account's To Review only; "
+        "left out, on every account's.",
+    ),
+    db: Session = Depends(get_db),
+):
+    """Run the active rules over the To Review statement lines of one bank
+    or card account, or of every one (#1577; category only, adding to the
+    books stays a click). A line with no category is filled and a category
+    a rule set follows the rules; a category picked by hand is never
+    replaced (#1578). `matched` counts the lines whose category changed,
+    `total_unmatched` the lines waiting in To Review where the rules ran,
+    and `accounts` the changes by account ({bank_account_id, name,
+    changed}, most first), each account with a change."""
+    from app.services.bank_rules_engine import apply_bank_rules_by_account
 
-    matched = apply_bank_rules(db)
-    total_unmatched = (
-        db.query(BankTransaction)
-        .filter(BankTransaction.match_status == "unmatched")
-        .count()
+    if bank_account_id is not None and db.get(BankAccount, bank_account_id) is None:
+        raise HTTPException(status_code=404, detail="Bank account not found")
+    by_account = apply_bank_rules_by_account(db, bank_account_id)
+    q = db.query(BankTransaction).filter(BankTransaction.match_status == "unmatched")
+    if bank_account_id is not None:
+        q = q.filter(BankTransaction.bank_account_id == bank_account_id)
+    names = (
+        {
+            b.id: b.name
+            for b in db.query(BankAccount).filter(BankAccount.id.in_(by_account))
+        }
+        if by_account
+        else {}
     )
-    return {"matched": matched, "total_unmatched": total_unmatched}
+    accounts = sorted(
+        (
+            {"bank_account_id": i, "name": names.get(i) or "", "changed": n}
+            for i, n in by_account.items()
+        ),
+        key=lambda a: (-a["changed"], a["name"].lower()),
+    )
+    return {
+        "matched": sum(by_account.values()),
+        "total_unmatched": q.count(),
+        "accounts": accounts,
+    }

@@ -10,7 +10,7 @@ const BankRulesPage = {
                 <div style="display:flex; gap:4px; align-items:center;"><h2>Bank Rules</h2>${hint('Rules auto-match imported bank transactions by payee name. Higher priority rules are checked first.', 'Bank Rules')}</div>
                 <div class="btn-group">
                     <button class="btn btn-primary" onclick="BankRulesPage.showForm()">+ New Rule</button>
-                    <button class="btn btn-secondary" onclick="BankRulesPage.applyAll()">Apply Rules Now</button>
+                    <button class="btn btn-secondary" onclick="BankRulesPage.applyAll()" title="Run the rules on the lines waiting in To Review in every bank and card account">Apply Rules Now</button>
                 </div>
             </div>`;
 
@@ -598,6 +598,8 @@ const BankRulesPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
+    // every bank and card account's To Review (#1577); an account's own
+    // To Review has its own Apply rules
     async applyAll() {
         try {
             const result = await API.post('/bank-rules/apply');
@@ -608,13 +610,19 @@ const BankRulesPage = {
     lineCount(n) { return `${n} line${n === 1 ? '' : 's'}`; },
 
     // What a run of the rules did (#1578): the lines whose category
-    // changed; a category picked by hand is never replaced, so it is not
-    // counted
-    applyMessage(result) {
+    // changed, by account (#1577); a category picked by hand is never
+    // replaced, so it is not counted. `where` names the one account a run
+    // was on ("Checking"); left out, the run was on every account.
+    applyMessage(result, where = null) {
         const n = (result && result.matched) || 0;
-        const waiting = (result && result.total_unmatched) || 0;
-        if (!n) return `No categories changed; ${BankRulesPage.lineCount(waiting)} in To Review.`;
-        return `Categories changed on ${BankRulesPage.lineCount(n)} of ${waiting} in To Review.`;
+        const accounts = (result && result.accounts) || [];
+        if (!n) return where ? `No categories changed in ${where}'s To Review.` : 'No categories changed in To Review.';
+        const lines = BankRulesPage.lineCount(n);
+        if (accounts.length <= 1) {
+            const name = where || (accounts[0] && accounts[0].name);
+            return name ? `Categories changed on ${lines} in ${name}.` : `Categories changed on ${lines}.`;
+        }
+        return `Categories changed on ${lines}: ${accounts.map(a => `${a.changed} in ${a.name}`).join(', ')}.`;
     },
 };
 

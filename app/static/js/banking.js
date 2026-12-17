@@ -2008,6 +2008,7 @@ const BankingPage = {
                 <strong>Match</strong> links it to something you already entered.
                 A ${kind === 'credit_card' ? 'card payment' : 'transfer'} is a line whose category is another bank or card account.`, 'To review')}
                 <span style="float:right;">
+                    <button type="button" class="btn btn-sm btn-secondary" data-write onclick="BankingPage.applyRules(${feedId}, ${accountId})" title="Run the bank rules on this account's lines waiting here; a category you picked stays">Apply rules</button>
                     <button type="button" class="btn btn-sm btn-secondary" data-write onclick="BankingPage.addSelected(${feedId}, ${accountId})" title="Add the ticked lines, with what the bar above the list sets on them">Add selected</button>
                     <button class="btn btn-sm btn-secondary" onclick="BankingPage.addAll(${feedId}, ${accountId})">Add all categorised</button>
                     <button type="button" class="btn btn-sm btn-secondary" data-write onclick="BankingPage.excludeAll(${feedId}, ${accountId})" aria-label="Exclude all shown: ${review.length} statement line${review.length === 1 ? '' : 's'}" title="Set aside every line in this list; Show excluded, under the list, has each one with Restore">Exclude all shown</button>
@@ -2726,7 +2727,11 @@ const BankingPage = {
                 // a vendor the form made for this line's Name: the line
                 // keeps it as its pick, as it keeps a vendor named on it
                 if (vendor && picks.payee) await BankingPage._keepNewVendor(lineId, vendor);
-                try { await API.post('/bank-rules/apply'); } catch (e) { /* the rule is saved; the queue catches it on the next import */ }
+                // the rules run on this line's account only (#1577); Apply
+                // rules on another account's To Review, or Apply Rules Now,
+                // runs them there
+                const feed = line.bank_account_id;
+                try { await API.post(`/bank-rules/apply${feed ? `?bank_account_id=${feed}` : ''}`); } catch (e) { /* the rule is saved; the queue catches it on the next import */ }
                 App.refresh();
             },
         });
@@ -2779,6 +2784,18 @@ const BankingPage = {
             const typed = Object.fromEntries(picked.filter(p => p.payee).map(p => [p.id, p.payee]));
             BankingPage._offerFeedVendors((r.without_vendor || []).map(id => lines[id])
                 .filter(Boolean).map(t => (typed[t.id] ? { ...t, payee: typed[t.id] } : t)));
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // Apply rules (#1577): the bank rules run on this account's To Review
+    // only; Bank Rules → Apply Rules Now runs them on every account's. A
+    // category picked by hand stays (#1578).
+    async applyRules(feedId, accountId) {
+        try {
+            const r = await API.post(`/bank-rules/apply?bank_account_id=${feedId}`);
+            const name = (BankingPage._ctx && BankingPage._ctx.accountName) || 'this account';
+            toast(BankRulesPage.applyMessage(r, name));
+            BankingPage._backToRegister(accountId);
         } catch (err) { toast(err.message, 'error'); }
     },
 
