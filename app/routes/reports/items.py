@@ -723,7 +723,7 @@ def _purchases_by_item(
         db.query(Bill)
         .options(joinedload(Bill.lines))
         .filter(Bill.date >= start_date, Bill.date <= end_date)
-        .filter(Bill.status != BillStatus.VOID)
+        .filter(Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)))
     )
     if vendor_id is not None:
         bills = bills.filter(Bill.vendor_id == vendor_id)
@@ -835,7 +835,7 @@ def _purchases_lines(
         db.query(Bill)
         .options(joinedload(Bill.lines), joinedload(Bill.vendor))
         .filter(Bill.date >= start_date, Bill.date <= end_date)
-        .filter(Bill.status != BillStatus.VOID)
+        .filter(Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)))
     )
     if vendor_id is not None:
         bills = bills.filter(Bill.vendor_id == vendor_id)

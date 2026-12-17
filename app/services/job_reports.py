@@ -2065,7 +2065,7 @@ def commitment_status(
                 db.query(Bill)
                 .filter(
                     Bill.po_id == po.id,
-                    Bill.status != BillStatus.VOID,
+                    Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
                     Bill.date <= as_of,
                 )
                 .all()
@@ -2074,7 +2074,7 @@ def commitment_status(
                 db.query(Bill.id)
                 .filter(
                     Bill.po_id == po.id,
-                    Bill.status != BillStatus.VOID,
+                    Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
                     Bill.date > as_of,
                     # a retainage release pays money already billed
                     sqlfunc.coalesce(Bill.retainage_released, 0) == 0,

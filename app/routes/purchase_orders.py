@@ -468,7 +468,8 @@ def _commitment_retainage(db: Session, po: PurchaseOrder):
             (
                 _q(b.retainage_held or 0)
                 for b in db.query(Bill).filter(
-                    Bill.po_id == po.id, Bill.status != BillStatus.VOID
+                    Bill.po_id == po.id,
+                    Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
                 )
             ),
             Decimal("0"),
@@ -503,7 +504,10 @@ def commitment_pay_app(po_id: int, db: Session = Depends(get_db)):
     held, released = _commitment_retainage(db, po)
     bills = (
         db.query(Bill)
-        .filter(Bill.po_id == po.id, Bill.status != BillStatus.VOID)
+        .filter(
+            Bill.po_id == po.id,
+            Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
+        )
         .order_by(Bill.date, Bill.id)
         .all()
     )
@@ -600,7 +604,8 @@ def release_retainage(
     dated = [
         (b.date, _q(b.retainage_held or 0), _q(b.retainage_released or 0))
         for b in db.query(Bill).filter(
-            Bill.po_id == po.id, Bill.status != BillStatus.VOID
+            Bill.po_id == po.id,
+            Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
         )
         if b.date is not None
     ]
