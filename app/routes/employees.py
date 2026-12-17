@@ -43,12 +43,17 @@ from app.schemas.payroll import (
     EmployeeUpdate,
     EmployeeResponse,
     BankAccountCreate,
+    BankAccountUpdate,
     BankAccountResponse,
     YTDResponse,
 )
 from app.services import file_store
 from app.services.encryption import encrypt
-from app.services.nacha_export import validate_routing_number
+from app.services.nacha_export import (
+    next_split_priority,
+    validate_deposit_split,
+    validate_routing_number,
+)
 from app.services.onboarding import seed_onboarding_tasks
 from app.services.state_tax import is_supported as state_is_supported
 from app.services.upload_limits import read_limited
@@ -422,11 +427,19 @@ def list_bank_accounts(emp_id: int, db: Session = Depends(get_db)):
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
-    return (
+    rows = (
         db.query(EmployeeBankAccount)
         .filter(EmployeeBankAccount.employee_id == emp_id)
-        .order_by(EmployeeBankAccount.priority)
         .all()
+    )
+    return sorted(
+        rows,
+        key=lambda a: (
+            not a.is_active,
+            a.deposit_type == DepositType.REMAINDER,
+            a.priority or 0,
+            a.id,
+        ),
     )
 
 
@@ -454,18 +467,86 @@ def add_bank_account(
     if not account.isdigit():
         raise HTTPException(status_code=400, detail="Account number must be numeric")
 
+    val, split_err = validate_deposit_split(db, emp_id, deposit, data.deposit_value)
+    if split_err:
+        raise HTTPException(status_code=400, detail=split_err)
+    prio = (
+        int(data.priority)
+        if data.priority
+        else (
+            0
+            if deposit in (DepositType.FULL, DepositType.REMAINDER)
+            else next_split_priority(db, emp_id)
+        )
+    )
+
     ba = EmployeeBankAccount(
         employee_id=emp_id,
-        nickname=data.nickname,
+        nickname=(data.nickname or "").strip() or None,
         account_kind=kind,
         routing_number_enc=encrypt(routing),
         account_number_enc=encrypt(account),
         account_last_four=account[-4:],
         deposit_type=deposit,
-        deposit_value=data.deposit_value,
-        priority=data.priority,
+        deposit_value=val,
+        priority=prio,
     )
     db.add(ba)
+    db.commit()
+    db.refresh(ba)
+    return ba
+
+
+@router.put("/{emp_id}/bank-accounts/{ba_id}", response_model=BankAccountResponse)
+def update_bank_account(
+    emp_id: int, ba_id: int, data: BankAccountUpdate, db: Session = Depends(get_db)
+):
+    ba = (
+        db.query(EmployeeBankAccount)
+        .filter(
+            EmployeeBankAccount.id == ba_id,
+            EmployeeBankAccount.employee_id == emp_id,
+        )
+        .first()
+    )
+    if not ba:
+        raise HTTPException(status_code=404, detail="Bank account not found")
+    try:
+        new_dtype = (
+            DepositType(data.deposit_type)
+            if data.deposit_type is not None
+            else ba.deposit_type
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"Invalid value: {e}")
+
+    raw_val = data.deposit_value if data.deposit_value is not None else ba.deposit_value
+    new_active = (
+        bool(data.is_active) if data.is_active is not None else bool(ba.is_active)
+    )
+    val, split_err = validate_deposit_split(
+        db,
+        emp_id,
+        new_dtype,
+        raw_val,
+        exclude_account_id=ba.id,
+        is_active=new_active,
+    )
+    if split_err:
+        raise HTTPException(status_code=400, detail=split_err)
+
+    if "nickname" in data.model_fields_set:
+        ba.nickname = (data.nickname or "").strip() or None
+    ba.deposit_type = new_dtype
+    ba.deposit_value = val
+    ba.is_active = new_active
+    if data.priority is not None:
+        ba.priority = int(data.priority)
+    elif new_dtype in (DepositType.FULL, DepositType.REMAINDER):
+        ba.priority = 0
+    elif not ba.priority:
+        ba.priority = next_split_priority(db, emp_id)
+
     db.commit()
     db.refresh(ba)
     return ba

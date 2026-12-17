@@ -17,7 +17,9 @@
 # ============================================================================
 
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -34,7 +36,11 @@ from app.models.pto import PTOAccrual, PTOPolicy, PTORequest, PTORequestStatus, 
 from app.routes.pto import cancel_pto_request
 from app.services import file_store
 from app.services.encryption import encrypt
-from app.services.nacha_export import validate_routing_number
+from app.services.nacha_export import (
+    next_split_priority,
+    validate_deposit_split,
+    validate_routing_number,
+)
 from app.services.rate_limit import limiter
 from app.services.request_utils import client_ip as _client_ip
 from app.services.settings_service import get_all_settings
@@ -290,6 +296,26 @@ def _save_profile(
     db.commit()
 
 
+def _parse_optional_decimal(raw: str | None) -> tuple[Decimal | None, str | None]:
+    s = (raw or "").strip().replace("$", "").replace("%", "").replace(",", "")
+    if not s:
+        return None, None
+    try:
+        return Decimal(s), None
+    except InvalidOperation:
+        return None, "Enter a valid number for the deposit amount"
+
+
+def _parse_optional_int(raw: str | None) -> int | None:
+    s = (raw or "").strip()
+    if not s:
+        return None
+    try:
+        return int(s)
+    except ValueError:
+        return None
+
+
 def _add_bank(
     emp: Employee,
     *,
@@ -298,6 +324,8 @@ def _add_bank(
     routing_number: str,
     account_number: str,
     deposit_type: str,
+    deposit_value_raw: str = "",
+    priority_raw: str = "",
     db: Session,
 ) -> str | None:
     """Validate + persist a new direct-deposit account.
@@ -319,15 +347,31 @@ def _add_bank(
     except ValueError:
         return "Invalid selection"
 
+    parsed_val, parse_err = _parse_optional_decimal(deposit_value_raw)
+    if parse_err:
+        return parse_err
+    val, split_err = validate_deposit_split(db, emp.id, dtype, parsed_val)
+    if split_err:
+        return split_err
+    prio = _parse_optional_int(priority_raw)
+    if prio is None:
+        prio = (
+            0
+            if dtype in (DepositType.FULL, DepositType.REMAINDER)
+            else next_split_priority(db, emp.id)
+        )
+
     db.add(
         EmployeeBankAccount(
             employee_id=emp.id,
-            nickname=nickname or None,
+            nickname=nickname.strip() or None,
             account_kind=kind,
             routing_number_enc=encrypt(routing),
             account_number_enc=encrypt(account),
             account_last_four=account[-4:],
             deposit_type=dtype,
+            deposit_value=val,
+            priority=prio,
             is_active=True,
         )
     )
@@ -335,10 +379,108 @@ def _add_bank(
     return None
 
 
+def _strands_the_splits(
+    db: Session, acct: EmployeeBankAccount, dtype=None, is_active: bool = False
+) -> str | None:
+    """The sentence when a change would take away the Balance Remaining
+    account while fixed or percent accounts still need one, else None.
+
+    Without it the direct deposit file cannot be made for anyone in the pay
+    run (nacha_export stops rather than underpay), so the portal refuses
+    the removal, the switch-off and the change of type until the splits
+    are gone or another account takes the balance."""
+    if not acct.is_active or acct.deposit_type != DepositType.REMAINDER:
+        return None
+    if is_active and dtype == DepositType.REMAINDER:
+        return None
+    splits = (
+        db.query(EmployeeBankAccount)
+        .filter(
+            EmployeeBankAccount.employee_id == acct.employee_id,
+            EmployeeBankAccount.id != acct.id,
+            EmployeeBankAccount.is_active == True,  # noqa: E712
+            EmployeeBankAccount.deposit_type.in_(
+                [DepositType.FIXED, DepositType.PERCENT]
+            ),
+        )
+        .count()
+    )
+    if not splits:
+        return None
+    return (
+        "This account takes the Balance Remaining after your other accounts. "
+        "Remove those accounts first, or keep this one as it is."
+    )
+
+
+def _update_bank(
+    emp: Employee,
+    acct_id: int,
+    *,
+    nickname: str,
+    deposit_type: str,
+    deposit_value_raw: str,
+    priority_raw: str = "",
+    is_active: bool = True,
+    db: Session,
+) -> str | None:
+    acct = (
+        db.query(EmployeeBankAccount)
+        .filter(
+            EmployeeBankAccount.id == acct_id,
+            EmployeeBankAccount.employee_id == emp.id,
+        )
+        .first()
+    )
+    if not acct:
+        raise HTTPException(status_code=404, detail="Bank account not found")
+    try:
+        dtype = DepositType(deposit_type)
+    except ValueError:
+        return "Invalid selection"
+
+    stranded = _strands_the_splits(db, acct, dtype, is_active)
+    if stranded:
+        return stranded
+
+    parsed_val, parse_err = _parse_optional_decimal(deposit_value_raw)
+    if parse_err:
+        return parse_err
+    val, split_err = validate_deposit_split(
+        db,
+        emp.id,
+        dtype,
+        parsed_val,
+        exclude_account_id=acct.id,
+        is_active=is_active,
+    )
+    if split_err:
+        return split_err
+
+    prio = _parse_optional_int(priority_raw)
+    if prio is None:
+        if dtype in (DepositType.FULL, DepositType.REMAINDER):
+            prio = 0
+        else:
+            prio = (
+                acct.priority
+                if (acct.priority or 0) > 0
+                else next_split_priority(db, emp.id)
+            )
+
+    acct.nickname = nickname.strip() or None
+    acct.deposit_type = dtype
+    acct.deposit_value = val
+    acct.priority = prio
+    acct.is_active = bool(is_active)
+    db.commit()
+    return None
+
+
 def _error_url(page: str, message: str) -> str:
     """Build the /portal/<page>?error=... redirect target for a validation
-    failure message (spaces become '+')."""
-    return f"/portal/{page}?error=" + message.replace(" ", "+")
+    failure message."""
+    return f"/portal/{page}?error=" + quote_plus(message)
 
 
 def _bank_error_url(message: str) -> str:
@@ -488,15 +630,25 @@ def portal_profile_save(
 def portal_bank(
     request: Request,
     saved: int = 0,
+    updated: int = 0,
+    removed: int = 0,
     error: str = "",
     db: Session = Depends(get_db),
 ):
     emp = _employee_from_cookie(request, db)
-    accounts = (
+    rows = (
         db.query(EmployeeBankAccount)
         .filter(EmployeeBankAccount.employee_id == emp.id)
-        .order_by(EmployeeBankAccount.id)
         .all()
+    )
+    accounts = sorted(
+        rows,
+        key=lambda a: (
+            not a.is_active,
+            a.deposit_type == DepositType.REMAINDER,
+            a.priority or 0,
+            a.id,
+        ),
     )
     return _render(
         "bank.html",
@@ -506,6 +658,8 @@ def portal_bank(
         account_kinds=list(BankAccountKind),
         deposit_types=list(DepositType),
         saved=saved,
+        updated=updated,
+        removed=removed,
         error=error,
     )
 
@@ -519,6 +673,8 @@ def portal_bank_add(
     routing_number: str = Form(...),
     account_number: str = Form(...),
     deposit_type: str = Form(...),
+    deposit_value: str = Form(""),
+    priority: str = Form(""),
     db: Session = Depends(get_db),
 ):
     emp = _employee_from_cookie(request, db)
@@ -529,11 +685,63 @@ def portal_bank_add(
         routing_number=routing_number,
         account_number=account_number,
         deposit_type=deposit_type,
+        deposit_value_raw=deposit_value,
+        priority_raw=priority,
         db=db,
     )
     if error:
         return _portal_redirect(_bank_error_url(error))
     return _portal_redirect("/portal/bank?saved=1")
+
+
+@router.post("/portal/bank/{acct_id}/update")
+@limiter.limit("10/minute")
+def portal_bank_update(
+    request: Request,
+    acct_id: int,
+    nickname: str = Form(""),
+    deposit_type: str = Form(...),
+    deposit_value: str = Form(""),
+    priority: str = Form(""),
+    is_active: bool = Form(False),
+    db: Session = Depends(get_db),
+):
+    emp = _employee_from_cookie(request, db)
+    error = _update_bank(
+        emp,
+        acct_id,
+        nickname=nickname,
+        deposit_type=deposit_type,
+        deposit_value_raw=deposit_value,
+        priority_raw=priority,
+        is_active=is_active,
+        db=db,
+    )
+    if error:
+        return _portal_redirect(_bank_error_url(error))
+    return _portal_redirect("/portal/bank?updated=1")
+
+
+@router.post("/portal/bank/{acct_id}/delete")
+@limiter.limit("10/minute")
+def portal_bank_delete(request: Request, acct_id: int, db: Session = Depends(get_db)):
+    emp = _employee_from_cookie(request, db)
+    acct = (
+        db.query(EmployeeBankAccount)
+        .filter(
+            EmployeeBankAccount.id == acct_id,
+            EmployeeBankAccount.employee_id == emp.id,
+        )
+        .first()
+    )
+    if not acct:
+        raise HTTPException(status_code=404, detail="Bank account not found")
+    stranded = _strands_the_splits(db, acct)
+    if stranded:
+        return _portal_redirect(_bank_error_url(stranded))
+    db.delete(acct)
+    db.commit()
+    return _portal_redirect("/portal/bank?removed=1")
 
 
 @router.get("/portal/pto")
@@ -780,6 +988,8 @@ def portal_claim_bank_add(
     routing_number: str = Form(...),
     account_number: str = Form(...),
     deposit_type: str = Form(...),
+    deposit_value: str = Form(""),
+    priority: str = Form(""),
     db: Session = Depends(get_db),
 ):
     emp = _employee_from_token(request, token, db)
@@ -790,6 +1000,8 @@ def portal_claim_bank_add(
         routing_number=routing_number,
         account_number=account_number,
         deposit_type=deposit_type,
+        deposit_value_raw=deposit_value,
+        priority_raw=priority,
         db=db,
     )
     if error:
