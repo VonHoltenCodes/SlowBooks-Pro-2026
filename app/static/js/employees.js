@@ -851,7 +851,7 @@ const EmployeesPage = {
                                 <option value="remainder">Balance Remaining</option>
                             </select></div>
                         <div class="form-group" id="ebank-value-wrap-${id}" style="display:none"><label id="ebank-value-label-${id}">This Account's Fixed Amount per Check ($)</label>
-                            <input id="ebank-value-${id}" type="number" step="0.01" min="0.01" placeholder="e.g. 150.00"></div>
+                            <input id="ebank-value-${id}" type="number" step="any" placeholder="e.g. 150.00"></div>
                         <div class="form-group" id="ebank-prio-wrap-${id}" style="display:none"><label>Split Order</label>
                             <input id="ebank-prio-${id}" type="number" step="1" min="1" placeholder="1, 2, 3…"></div>
                         <div class="form-group"><label><input id="ebank-active-${id}" type="checkbox" checked> Active</label></div>
@@ -883,7 +883,7 @@ const EmployeesPage = {
                                 <option value="remainder">Balance Remaining</option>
                             </select></div>
                         <div class="form-group" id="bank-value-wrap-${id}" style="display:none"><label id="bank-value-label-${id}">Fixed Amount per Check ($)</label>
-                            <input id="bank-value-${id}" type="number" step="0.01" min="0.01" placeholder="e.g. 150.00"></div>
+                            <input id="bank-value-${id}" type="number" step="any" placeholder="e.g. 150.00"></div>
                         <div class="form-group" id="bank-prio-wrap-${id}" style="display:none"><label>Split Order (optional)</label>
                             <input id="bank-prio-${id}" type="number" step="1" min="1" placeholder="Auto (1, 2, 3…)"></div>
                     </div>
