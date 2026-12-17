@@ -769,12 +769,12 @@ const EmployeesPage = {
         if (dt === 'fixed') {
             return dv > 0
                 ? `Fixed: ${formatCurrency(dv)} / check${ord}`
-                : '<span class="badge badge-danger">Fixed &mdash; needs amount</span>';
+                : '<span class="badge badge-denied">Fixed &mdash; needs amount</span>';
         }
         if (dt === 'percent') {
             return dv > 0
                 ? `${dv.toFixed(2)}% of check${ord}`
-                : '<span class="badge badge-danger">Percent &mdash; needs %</span>';
+                : '<span class="badge badge-denied">Percent &mdash; needs %</span>';
         }
         return escapeHtml(dt);
     },
@@ -822,8 +822,8 @@ const EmployeesPage = {
                         <td>${EmployeesPage._formatDepositSplit(acct)}</td>
                         <td>${acct.is_active === false ? '<span class="badge badge-draft">Inactive</span>' : '<span class="badge badge-paid">Active</span>'}</td>
                         <td class="actions">
-                            <button class="btn btn-sm btn-secondary" onclick="EmployeesPage._showEditBankForm(${id}, ${acct.id})">Edit</button>
-                            <button data-destructive class="btn btn-sm btn-danger" onclick="EmployeesPage._deleteBankAccount(${id}, ${acct.id})">Delete</button>
+                            <button data-write class="btn btn-sm btn-secondary" onclick="EmployeesPage._showEditBankForm(${id}, ${acct.id})">Edit</button>
+                            <button data-destructive data-write class="btn btn-sm btn-danger" onclick="EmployeesPage._deleteBankAccount(${id}, ${acct.id})">Delete</button>
                         </td>
                     </tr>`;
                 }
