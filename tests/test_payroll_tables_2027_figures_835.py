@@ -34,6 +34,7 @@ READY_2027 = {
     "CO",
     "FL",
     "IA",
+    "ID",
     "KY",
     "MO",
     "NE",
@@ -108,6 +109,8 @@ def test_2026_figures_are_unchanged():
     assert ny.t["schedule"]["single"][1] == (D(8500), D("0.0440"), D(332))
     assert STATES["WY"].suta_wage_base == D(33800)
     assert STATES["PA"].year == "2026"
+    assert STATES["ID"].suta_wage_base == D(58300)
+    assert STATES["ID"].year == "2026"
 
 
 # --- California, EDD Method B 2027 ----------------------------------------
@@ -205,6 +208,7 @@ def test_unemployment_wage_bases_2027():
         "AL": 8000,
         "CT": 27900,
         "DC": 9000,
+        "ID": 61500,
         "IN": 9500,
         "ME": 12000,
         "MI": 9000,
@@ -300,6 +304,30 @@ def test_kentucky_2027_formula_examples():
     assert _run("KY", "1500", 26).income_tax == D("47.83")
     # one deduction for every filing status
     assert _run("KY", "1500", 26, filing_status="married").income_tax == D("47.83")
+
+
+# --- Idaho -----------------------------------------------------------------
+def test_idaho_2027_percentage_table():
+    spec = STATES_2027["ID"]
+    assert (spec.method, spec.flat_rate) == ("flat", D("0.053"))
+    assert spec.std_deduction == {
+        "single": D(16100),
+        "married": D(32200),
+        "head_of_household": D(16100),
+    }
+    assert spec.exemption == 0
+    # EPB00744 annual payroll period: 5.3% of the amount over $16,100 (single)
+    # or $32,200 (married). $50,000: (50,000 - 16,100) x 5.3% = $1,796.70
+    assert _run("ID", "50000").income_tax == D("1796.70")
+    # married: (50,000 - 32,200) x 5.3% = $943.40
+    assert _run("ID", "50000", filing_status="married").income_tax == D("943.40")
+    # head of household uses the single table
+    hoh = _run("ID", "50000", filing_status="head_of_household").income_tax
+    assert hoh == D("1796.70")
+    # under the amount subtracted, nothing is withheld
+    assert _run("ID", "16000").income_tax == 0
+    # allowances are worth $0 (child tax credit allowance sunset)
+    assert _run("ID", "50000", state_allowances=2).income_tax == D("1796.70")
 
 
 # --- Pennsylvania (#1392) ---------------------------------------------------
