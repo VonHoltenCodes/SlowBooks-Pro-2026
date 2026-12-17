@@ -84,6 +84,11 @@ def _check_digit(routing: str | None) -> str:
     return digits[8] if len(digits) >= 9 else "0"
 
 
+# The largest fixed deposit the column holds (Numeric(15, 2)); a percentage
+# is held to 100 below.
+_MAX_FIXED_DEPOSIT = Decimal("10000000000000")
+
+
 def validate_deposit_split(
     db: Session,
     employee_id: int,
@@ -97,13 +102,26 @@ def validate_deposit_split(
 
     Ensures FIXED splits carry > $0.00, PERCENT splits sit in (0, 100],
     FULL/REMAINDER normalize to $0.00, and active accounts never combine
-    conflicting FULL/multiple REMAINDER rules.
+    conflicting FULL/multiple REMAINDER rules or percentages over 100%.
+    A FIXED amount larger than a check is not refused here: net pay changes
+    from run to run, and _split_net_pay pays what is left.
     """
-    val = _q(Decimal(str(raw_value)) if raw_value not in (None, "") else Decimal("0"))
+    try:
+        raw = Decimal(str(raw_value)) if raw_value not in (None, "") else Decimal("0")
+    except ArithmeticError:
+        raw = Decimal("NaN")
+    if deposit_type in (DepositType.FIXED, DepositType.PERCENT) and (
+        not raw.is_finite() or raw >= _MAX_FIXED_DEPOSIT
+    ):
+        # "NaN", "Infinity" or a figure no column holds: a sentence, not
+        # an error from the rounding below or from the database.
+        return Decimal("0.00"), "Enter the deposit amount as a number."
     if deposit_type == DepositType.FIXED:
+        val = _q(raw)
         if val <= 0:
             return Decimal("0.00"), "Enter a fixed dollar amount greater than $0.00."
     elif deposit_type == DepositType.PERCENT:
+        val = _q(raw)
         if val <= 0 or val > Decimal("100"):
             return Decimal("0.00"), "Enter a percentage between 0.01% and 100%."
     else:
@@ -121,21 +139,38 @@ def validate_deposit_split(
             a.deposit_type == DepositType.REMAINDER for a in other_active
         ):
             return val, (
-                "Only one active account can receive the Balance Remaining. "
-                "Edit that account or choose Fixed / Percent for this split."
+                "Only one active account can take the Balance Remaining. "
+                "Change that account, or choose a fixed amount or a "
+                "percentage for this one."
             )
-        if deposit_type == DepositType.FULL and len(other_active) > 0:
+        if deposit_type == DepositType.FULL and other_active:
             return val, (
-                "You already have other active direct-deposit accounts. Use "
-                "'Balance Remaining' instead of 'Entire Check (Full)' when splitting your check."
+                "There are other active direct-deposit accounts. Choose "
+                "Balance Remaining instead of Entire Check (100%) to split "
+                "the check."
             )
         if deposit_type != DepositType.FULL and any(
             a.deposit_type == DepositType.FULL for a in other_active
         ):
             return val, (
-                "Change your existing 'Full' account to 'Balance Remaining' "
-                "first before adding split accounts."
+                "The account set to Entire Check (100%) takes the whole "
+                "check. Change it to Balance Remaining first, then add the "
+                "split."
             )
+        if deposit_type == DepositType.PERCENT:
+            others = sum(
+                (
+                    _q(a.deposit_value or 0)
+                    for a in other_active
+                    if a.deposit_type == DepositType.PERCENT
+                ),
+                Decimal("0"),
+            )
+            if others + val > Decimal("100"):
+                return val, (
+                    f"The percentages would add up to {others + val}%. "
+                    "Together they can be at most 100%."
+                )
 
     return val, None
 
@@ -214,10 +249,10 @@ def _split_net_pay(net_pay: Decimal, accounts: list) -> list[tuple]:
     # fail loudly instead of dropping the difference.
     if remaining > 0:
         raise ValueError(
-            f"Direct-deposit allocations leave ${remaining} of net pay "
-            "unallocated and no remainder account is configured. Add a "
-            "'remainder' deposit account for the employee or adjust the "
-            "fixed/percent splits."
+            f"Direct deposit leaves ${remaining} of net pay unpaid. The fixed "
+            "amounts and percentages do not cover the check, and no account "
+            "is set to Balance Remaining. Set one account to Balance "
+            "Remaining, or change the splits."
         )
 
     return allocations
@@ -419,7 +454,13 @@ def generate_nacha_file(db: Session, pay_run_id: int, originating: dict) -> str:
         if not accounts:
             continue
 
-        for acct, amount in _split_net_pay(stub.net_pay, accounts):
+        try:
+            allocations = _split_net_pay(stub.net_pay, accounts)
+        except ValueError as e:
+            # Name whose accounts these are: the employee can change a split
+            # in the portal, and the person making the file has to find it.
+            raise ValueError(f"{employee.full_name}: {e}") from e
+        for acct, amount in allocations:
             routing = decrypt(acct.routing_number_enc) or ""
             account_number = decrypt(acct.account_number_enc) or ""
             txn_code = (

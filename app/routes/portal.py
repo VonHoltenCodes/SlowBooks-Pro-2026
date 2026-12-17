@@ -627,7 +627,7 @@ def portal_bank_add(
 
 
 @router.post("/portal/bank/{acct_id}/update")
-@limiter.limit("15/minute")
+@limiter.limit("10/minute")
 def portal_bank_update(
     request: Request,
     acct_id: int,
