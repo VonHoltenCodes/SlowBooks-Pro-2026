@@ -1,10 +1,11 @@
 # ============================================================================
 # 2027 state tables (#835) — only what each state has published.
 # ----------------------------------------------------------------------------
-# A run dated 2027 is figured for a state only when that state's 2027 tables
-# are here in full; every other state refuses 2027 with a sentence
-# (state_tax.state_tables_refusal). A 2027 StateSpec is written out field by
-# field, and every figure in it is either from the state's own 2027
+# A run dated 2027 is figured with a state's 2027 tables only when they are
+# here in full. Every other state refuses 2027 by default with a sentence
+# (state_tax.state_tables_refusal) until a person ticks to figure it with its
+# 2026 tables, which the run records (#1590). A 2027 StateSpec is written out
+# field by field, and every figure in it is either from the state's own 2027
 # publication, statute or agency page, or from the state's withholding table
 # still in force on 2027-01-01: one with no end date and no calendar-year
 # limit, for which the state has announced no revision (its source names the
@@ -344,6 +345,19 @@ _add(
         year="2027",
         source="Utah State Tax Commission, Publication 14, Withholding Tax Guide, Rev. 4/26, 'Effective June 1, 2026', https://files.tax.utah.gov/tax/forms/pubs/pub-14.pdf - still in force for 2027: 'The income tax withholding tables in this revision are effective for pay periods beginning on or after June 1, 2026', with no end date and no calendar-year limit, and no 2027 revision found. Schedule 7, ANNUAL Payroll Period: '2. Multiply line 1 by .0445 (4.45%)'; Single '3. Base allowance 485', '4. Line 1 minus $9,348 (not less than 0)'; Married '3. Base allowance 970', '4. Line 1 minus $18,696 (not less than 0)'; '5. Multiply line 4 by .013 (1.3%)'. Utah Code 59-10-104 as amended by S.B. 60 (2026 General Session, enrolled, https://le.utah.gov/Session/2026/bills/enrolled/SB0060.pdf): '(2) For purposes of Subsection (1), for a taxable year, the tax is an amount equal to the product of: (a) the resident individual's state taxable income for that taxable year; and (b) 4.45%.' (no year limit). SUI: Utah DWS (https://jobs.utah.gov/ui/employer/Public/Questions/TaxRates.aspx): 'During 2027, the taxable wage base is $52,700.00.'",
         notes="SIMPLIFIED: Pub 14 subtracts a credit of $485 (single) / $970 (married) that phases out at 1.3% of annual wages over $9,348 / $18,696. The credit is not modelled: exact for single filers earning $46,656 or more and married filers earning $93,311 or more; below that the engine over-withholds by the remaining credit (at most $485 single / $970 married a year).",
+    )
+)
+
+_add(
+    StateSpec(
+        "AZ",
+        "Arizona",
+        "flat",
+        D(8000),
+        default_rate=D("0.020"),
+        year="2027",
+        source="Arizona Form A-4, 'Employee\u2019s Arizona Withholding Election 2027' (ADOR 10121 (26), https://azdor.gov/sites/default/files/document/FORMS_WITHHOLDING_2027_A-4_f.pdf), Box 1: 'Withhold from gross taxable wages at the percentage checked (check only one percentage): 0.5% 1.0% 1.5% 2.0% 2.5% 3.0% 3.5%'; its employer instructions (https://azdor.gov/sites/default/files/document/FORMS_WITHHOLDING_2027_A-4_i.pdf): 'If the employee fails to complete the form, the employer must withhold Arizona income tax at the default rate, 2.0% of the employee\u2019s wages until the employer receives a completed Form A-4 from that employee.' A.R.S. 23-622(B)(1)(b) (https://www.azleg.gov/ars/23/00622.htm): '$8,000 paid in the 2023 calendar year or in a calendar year thereafter'; fixed by statute, not indexed. Read 2026-12-17.",
+        notes="Employee elects a rate on Form A-4 (0.5%-3.5% in half-point steps); 2.0% is the default when none is on file. Set employee.state_rate_override. There are no deductions or allowances.",
     )
 )
 
@@ -713,18 +727,6 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             D("1564.18"),
             "https://labor.hawaii.gov/dcd/files/2026/12/2027-Maximum-Weekly-Wage-Base-Weekly-Benefit-Amount.pdf",
             "Temporary Disability Insurance Maximum Weekly Wage Base $1,564.18",
-        ),
-    },
-    "AZ": {
-        "default_rate": (
-            D("0.020"),
-            "https://azdor.gov/sites/default/files/document/FORMS_WITHHOLDING_2027_A-4_i.pdf",
-            "If the employee fails to complete the form, the employer must withhold Arizona income tax at the default rate, 2.0% of the employee’s wages until the employer receives a completed Form A-4 from that employee.",
-        ),
-        "suta_wage_base": (
-            D(8000),
-            "https://www.azleg.gov/ars/23/00622.htm",
-            "A.R.S. 23-622(B)(1)(b): $8,000 paid in the 2023 calendar year or in a calendar year thereafter",
         ),
     },
     "GA": {

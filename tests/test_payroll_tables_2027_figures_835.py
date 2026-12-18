@@ -28,6 +28,7 @@ from app.services.state_tax.tables_2027 import STATES_2027, VERIFIED_2027
 D = Decimal
 CENT = D("0.01")
 READY_2027 = {
+    "AZ",
     "CA",
     "WA",
     "CO",
@@ -498,8 +499,6 @@ def test_published_figures_of_incomplete_states():
         ("MN", "paid_leave_employee_rate"): D("0.0044"),
         ("MN", "withholding_allowance"): D(5500),
         ("HI", "tdi_weekly_wage_base"): D("1564.18"),
-        ("AZ", "default_rate"): D("0.020"),
-        ("AZ", "suta_wage_base"): D(8000),
         ("GA", "suta_wage_base"): D(9500),
         ("LA", "flat_rate"): D("0.03"),
         ("LA", "suta_wage_base"): D(7000),
@@ -797,3 +796,17 @@ def test_1590_new_jersey_2027_employee_lines():
     r = _run("NJ", "5000", 26, ytd_gross=D("176000"))
     assert r.detail["NJ disability insurance (employee)"] == D("2.64")
     assert r.detail["NJ family leave insurance"] == D("2.64")
+
+
+def test_arizona_2027_is_the_form_a4_default_and_the_statute_base():
+    # Form A-4 (2027): the same elections, 2.0% with no form on file; the
+    # wage base is A.R.S. 23-622's $8,000
+    az = STATES_2027["AZ"]
+    assert (az.method, az.default_rate, az.suta_wage_base) == (
+        "flat",
+        D("0.020"),
+        D(8000),
+    )
+    assert "2027" in az.source and "23-622" in az.source
+    assert az.default_rate == STATES["AZ"].default_rate
+    assert az.suta_wage_base == STATES["AZ"].suta_wage_base

@@ -152,7 +152,7 @@ const PayrollPage = {
 
         let empRows = emps.map(e => `
             <tr data-emp-row="${e.id}">
-                <td><input type="checkbox" class="pr-check" data-emp="${e.id}" checked aria-label="Pay ${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}"></td>
+                <td><input type="checkbox" class="pr-check" data-emp="${e.id}" checked onchange="PayrollPage._clearPriorTables()" aria-label="Pay ${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}"></td>
                 <td>${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}</td>
                 <td>${e.pay_type}</td>
                 <td class="amount">${formatCurrency(e.pay_rate)}${e.pay_type==='hourly'?'/hr':'/yr'}</td>
@@ -168,7 +168,7 @@ const PayrollPage = {
                     <div class="form-group"><label>Period End *</label>
                         <input name="period_end" type="date" required onchange="PayrollPage._refreshTimeEntryPreview()"></div>
                     <div class="form-group"><label>Pay Date *</label>
-                        <input name="pay_date" type="date" required></div>
+                        <input name="pay_date" type="date" required onchange="PayrollPage._clearPriorTables()"></div>
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;margin:8px 0 12px;font-size:13px;">
                     <input type="checkbox" id="pr-use-time-entries" onchange="PayrollPage._toggleTimeEntryMode()">
@@ -179,6 +179,7 @@ const PayrollPage = {
                     <thead><tr><th scope="col" style="width:30px;"></th><th scope="col">Employee</th><th scope="col">Type</th><th scope="col" class="amount">Rate</th><th scope="col">Hours</th><th scope="col">Time Entries</th></tr></thead>
                     <tbody>${empRows}</tbody>
                 </table></div>
+                <div id="pr-prior-tables" hidden></div>
                 <div id="pr-error" role="alert" style="color:var(--danger);font-size:12px;margin-top:8px;"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -216,6 +217,47 @@ const PayrollPage = {
         } catch (_) { /* preview is best-effort; ignore errors */ }
     },
 
+    // A state with no tables of the pay date's year (#1590): the run is
+    // refused until a person ticks to figure it with the newest tables
+    // SlowBooks Pro keeps for it. The tick is shown only after the refusal,
+    // names each state and year, and starts unticked; changing the pay date
+    // or who is paid takes it away again, so it always names the run saved.
+    _listed(names) {
+        return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+    },
+
+    _priorTablesWords(states) {
+        const byYear = {};
+        for (const s of states) (byYear[s.year] = byYear[s.year] || []).push(s.name);
+        return PayrollPage._listed(Object.keys(byYear).sort().map(y =>
+            `${PayrollPage._listed(byYear[y])} with ${byYear[y].length === 1 ? 'its' : 'their'} ${y} tables`));
+    },
+
+    _showPriorTables(year, states) {
+        const box = $('#pr-prior-tables');
+        if (!box || !states || !states.length) return;
+        const names = PayrollPage._listed(states.map(s => s.name));
+        const words = PayrollPage._priorTablesWords(states);
+        box.className = 'card note--caution';
+        box.setAttribute('role', 'note');
+        box.style.cssText = 'padding:10px 12px;margin:8px 0;font-size:12px;';
+        box.innerHTML = `
+            <p style="margin:0 0 6px">SlowBooks Pro does not yet have ${escapeHtml(String(year))} payroll tables for ${escapeHtml(names)}.
+            To run payroll now, figure ${escapeHtml(words)}; federal taxes stay ${escapeHtml(String(year))}'s. The choice is recorded on the run and in the audit log.</p>
+            <label style="display:flex;align-items:center;gap:8px;">
+                <input type="checkbox" id="pr-prior-state-tables">
+                Figure ${escapeHtml(words)}
+            </label>`;
+        box.hidden = false;
+    },
+
+    _clearPriorTables() {
+        const box = $('#pr-prior-tables');
+        if (!box || box.hidden) return;
+        box.hidden = true;
+        box.innerHTML = '';
+    },
+
     _toggleTimeEntryMode() {
         const useTE = $('#pr-use-time-entries').checked;
         $$('.pr-hours').forEach(inp => {
@@ -238,14 +280,16 @@ const PayrollPage = {
             stubs.push(stub);
         });
         if (stubs.length === 0) { toast('Select employees', 'error'); return; }
+        const body = {
+            period_start: form.period_start.value,
+            period_end: form.period_end.value,
+            pay_date: form.pay_date.value,
+            stubs,
+        };
+        if ($('#pr-prior-state-tables')?.checked) body.use_prior_state_tables = true;
 
         try {
-            const run = await API.post('/payroll', {
-                period_start: form.period_start.value,
-                period_end: form.period_end.value,
-                pay_date: form.pay_date.value,
-                stubs,
-            });
+            const run = await API.post('/payroll', body);
             toast('Pay run created');
             closeModal();
             App.navigate('#/payroll');
@@ -262,6 +306,11 @@ const PayrollPage = {
             // on the open form, where the fix (untick, or approve time) is.
             const box = $('#pr-error');
             if (box) box.textContent = err.message;
+            // no tables of the year for a state: offer the tick (#1590)
+            const prior = err.body && err.body.prior_state_tables;
+            if (prior && prior.length && !$('#pr-prior-state-tables')) {
+                PayrollPage._showPriorTables(err.body.pay_date_year, prior);
+            }
             toast(err.message, 'error');
         }
     },
