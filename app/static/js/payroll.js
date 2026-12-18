@@ -39,8 +39,7 @@ const PayrollPage = {
                     <td>${formatDate(r.period_start)} - ${formatDate(r.period_end)}</td>
                     <td>${formatDate(r.pay_date)}</td>
                     <td>${statusBadge(r.status)}${r.status === 'draft' && r.stale_reason
-                        ? ` <span style="color:var(--text-warning);font-size:11px" title="${escapeHtml(r.stale_reason)}">figured before its year-to-date changed: process as figured, or discard it</span>` : ''}${r.warnings && r.warnings.length
-                        ? ` <span style="color:var(--text-warning);font-size:11px" title="${escapeHtml(r.warnings.join(' '))}">figured with another year's tables</span>` : ''}</td>
+                        ? ` <span style="color:var(--text-warning);font-size:11px" title="${escapeHtml(r.stale_reason)}">figured before its year-to-date changed: process as figured, or discard it</span>` : ''}${PayrollPage._tablesBadge(r)}</td>
                     <td class="amount">${formatCurrency(r.total_gross)}</td>
                     <td class="amount">${formatCurrency(r.total_taxes)}</td>
                     <td class="amount">${formatCurrency(r.total_net)}</td>
@@ -57,6 +56,16 @@ const PayrollPage = {
         return html;
     },
 
+    // A run figured with another year's tables says so in the list: by a
+    // person's choice when the run was made (#1590), or because a state had
+    // no tables of the pay date's year (a December 2025 run). Its title is
+    // the run's own sentence, the choice first.
+    _tablesBadge(r) {
+        const said = [...(r.tables_choice || []), ...(r.warnings || [])];
+        if (!said.length) return '';
+        return ` <span style="color:var(--text-warning);font-size:11px" title="${escapeHtml(said.join(' '))}">figured with another year's tables</span>`;
+    },
+
     // ---- Opening YTD import (#433) ----------------------------------------
     // Every employee's opening balance from one CSV, the template. A dry
     // run first shows the plan (rows, notes, errors); Apply posts the same
@@ -64,8 +73,8 @@ const PayrollPage = {
     showOpeningImport() {
         openModal('Import opening balances', `
             <form onsubmit="PayrollPage.previewOpeningImport(event)">
-                <div class="form-group"><label>File ${hint(`What each employee was paid this year before the first SlowBooks pay run: the
-                    <a href="/api/payroll/opening-ytd/template" download>SlowBooks template</a>
+                <div class="form-group"><label>File ${hint(`What each employee was paid this year before the first SlowBooks Pro pay run: the
+                    <a href="/api/payroll/opening-ytd/template" download>SlowBooks Pro template</a>
                     (one row per employee; a second state on a row with only the state columns).
                     No journal entry is made.`, 'File')}</label>
                     <input type="file" name="file" accept=".csv,.txt" required></div>
@@ -256,6 +265,10 @@ const PayrollPage = {
         if (!box || box.hidden) return;
         box.hidden = true;
         box.innerHTML = '';
+        // the red refusal under the table was the card's reason: it goes
+        // with the card, not at the next Calculate
+        const err = $('#pr-error');
+        if (err) err.textContent = '';
     },
 
     _toggleTimeEntryMode() {
@@ -293,12 +306,15 @@ const PayrollPage = {
             toast('Pay run created');
             closeModal();
             App.navigate('#/payroll');
-            // Time left unapproved in the period was not paid, or the pay
-            // date's year has no Social Security wage base here; a toast is
-            // gone before it can be read, so this waits to be closed.
-            if (run.warnings && run.warnings.length) {
+            // Time left unapproved in the period was not paid, the pay
+            // date's year has no Social Security wage base here, or a state
+            // was figured with an earlier year's tables by the choice just
+            // made (#1590, said first and once); a toast is gone before it
+            // can be read, so this waits to be closed.
+            const said = [...(run.tables_choice || []), ...(run.warnings || [])];
+            if (said.length) {
                 openModal('Pay run created: read this before processing', `
-                    <ul>${run.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
+                    <ul>${said.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
                     <div class="form-actions"><button class="btn btn-primary" onclick="closeModal()">OK</button></div>`);
             }
         } catch (err) {
@@ -310,6 +326,11 @@ const PayrollPage = {
             const prior = err.body && err.body.prior_state_tables;
             if (prior && prior.length && !$('#pr-prior-state-tables')) {
                 PayrollPage._showPriorTables(err.body.pay_date_year, prior);
+            }
+            // the card and the sentence sit at the foot of a tall form: bring
+            // the sentence (the card is just above it) into view
+            if (box && err.message && typeof box.scrollIntoView === 'function') {
+                box.scrollIntoView({ block: 'nearest' });
             }
             toast(err.message, 'error');
         }

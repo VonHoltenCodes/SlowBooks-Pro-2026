@@ -321,6 +321,11 @@ html, body { height: 100%; }
     padding-bottom: 8px;
     margin-bottom: -8px;
 }
+/* A section of a dialog that ends in its own row of buttons (the
+   employee window's Opening YTD) keeps that row's negative margin inside
+   it: pulled up by it, the rule and the next heading (Bank Accounts) sat
+   under the row's opaque ground and were clipped. */
+#modal-body .emp-section { padding-bottom: 8px; }
 /* A field the keyboard moves to comes into view clear of the two */
 .modal { scroll-padding-top: 40px; scroll-padding-bottom: 56px; }
 /* A width rule (@media max-width) reads the window, not the page: at

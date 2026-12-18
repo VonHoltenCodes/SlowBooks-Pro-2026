@@ -40,7 +40,17 @@ from app.database import Base
 # material_slip: posted by a field ticket's material slip (construction)
 JOB_COST_SOURCES = ("manual", "time_entry", "allocation", "material_slip")
 JOB_COST_STATUSES = ("posted", "void")
-ALLOCATION_METHODS = ("percent", "hours", "revenue", "costs", "equal")
+# self_performed and cost_type (#1567): costs with subcontract (and, if
+# chosen, material) left out, and costs weighted by a percent per cost type
+ALLOCATION_METHODS = (
+    "percent",
+    "hours",
+    "revenue",
+    "costs",
+    "equal",
+    "self_performed",
+    "cost_type",
+)
 
 # The starting set every company gets. Codes are the stable key the
 # cost_codes.cost_type column and every report use; names are editable.

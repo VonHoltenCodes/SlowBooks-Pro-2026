@@ -41,6 +41,7 @@ from app.services.payroll_service import (
 from app.services.state_tax.wa import salaried_lni_hours
 from app.services.state_tax import (
     employer_share,
+    parse_prior_state_tables,
     prior_state_tables_notes,
     prior_state_tables_text,
     prior_state_years,
@@ -96,7 +97,11 @@ def _tables_notes(run: PayRun) -> list[str]:
     states: set[str] = set()
     for stub in run.stubs:
         states |= _stub_states(stub)
-    note = tables_year_note(year, states)
+    # a state a person chose to figure with an earlier year's tables is said
+    # by that choice's own line (#1590), not again by this sentence
+    note = tables_year_note(
+        year, states, parse_prior_state_tables(run.prior_state_tables)
+    )
     return [note] if note else []
 
 
@@ -125,7 +130,8 @@ def _with_employee_names(run: PayRun) -> PayRunResponse:
         resp.warnings = notes
     # a person's choice to figure a state with an earlier year's tables
     # (#1590), said wherever the run is read
-    resp.notes = prior_state_tables_notes(run.prior_state_tables) + _run_notes(run)
+    resp.tables_choice = prior_state_tables_notes(run.prior_state_tables)
+    resp.notes = resp.tables_choice + _run_notes(run)
     for stub_resp, stub in zip(resp.stubs, run.stubs):
         stub_resp.notes = stub_notes(stub)
         if stub.employee:
@@ -771,7 +777,7 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
     note = wage_base_note(year)
     if note:
         warnings.append(note)
-    note = tables_year_note(year, states_used)
+    note = tables_year_note(year, states_used, prior_used)
     if note:
         warnings.append(note)
 

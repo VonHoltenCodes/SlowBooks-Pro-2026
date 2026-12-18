@@ -2500,15 +2500,35 @@ def _audit_events(
                             heads.append(head)
                     if "is_voided" in changed and new.get("is_voided") is True:
                         voided = True
-                    hold_skip: set = set()
+                    # who placed a hold is said by its sentence, never as
+                    # an edited field (#1569)
+                    hold_skip: set = {"hold_placed_by", "hold_facts"}
                     if "on_hold" in changed and _held(new.get("on_hold")) != _held(
                         old.get("on_hold")
                     ):
                         # a payment hold put on or released (#1555): its own
                         # sentence, with the reason typed; a void ends the
                         # hold with it, said by the void alone
-                        hold_skip = {"on_hold", "hold_reason"}
-                        if _held(new.get("on_hold")):
+                        hold_skip = {
+                            "on_hold",
+                            "hold_reason",
+                            "hold_placed_by",
+                            "hold_facts",
+                        }
+                        if _held(new.get("on_hold")) and (
+                            new.get("hold_placed_by") == "program"
+                        ):
+                            # placed by SlowBooks Pro from the paperwork
+                            # (#1569): said so, with whose change set it off
+                            head = (
+                                "hold",
+                                f"Put on hold by SlowBooks Pro after a change by {who}",
+                            )
+                            reason = _hold_reason(new)
+                            if reason:
+                                reasons[id(head)] = reason
+                            heads.append(head)
+                        elif _held(new.get("on_hold")):
                             head = ("hold", f"Put on hold by {who}")
                             reason = _hold_reason(new)
                             if reason:

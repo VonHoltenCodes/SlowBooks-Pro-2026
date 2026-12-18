@@ -1439,6 +1439,80 @@ change-order log, the buyout report and job cost by vendor (#556, see *Job
 reports* below) are built on the contract, the cost tree, the commitments, the
 change orders and the pay applications above.
 
+## Lien waivers received
+
+The other direction from the waivers above: the waivers your subs and
+suppliers give **you** for what you paid them (#1569). **Lien waivers** on a
+vendor's page and on a bill's view, and the job's **Lien papers** tab, list
+the waivers that are theirs; **+ Record waiver** records one:
+
+- the **vendor**, the **job**, and the **bill** (a bill must be the vendor's;
+  its job and the purchase order it was billed against come with it, and a
+  job that is not the bill's is refused);
+- the **kind**: conditional progress, unconditional progress, conditional
+  final or unconditional final;
+- the **through date**, the **amount** on the waiver, the day it was
+  **received**, who **signed** it and notes;
+- the **signed paper**, attached through the same file upload every other
+  record uses (`POST /api/attachments/incoming_lien_waiver/{id}`).
+
+`GET/POST /api/incoming-lien-waivers` (filters `vendor_id`, `job_id`,
+`bill_id`, `purchase_order_id`) and `GET/PUT/DELETE
+/api/incoming-lien-waivers/{id}`. Deleting a waiver deletes its files.
+
+**Lien notices received.** The Lien papers tab keeps the lien notices you
+receive on the job: a preliminary notice, a notice of intent to lien, a lien
+claim or another, from a vendor or a name you type, with the date on the
+notice, the day it came in, the amount it names and the paper attached
+(`/api/lien-notices`, attachments of type `lien_notice`). SlowBooks Pro works
+out no deadline from these dates, or any lien or notice date of any kind:
+lien periods are each state's law and change, and a wrong date could cost
+someone their lien rights. The dates are the ones you typed.
+
+## Payment holds from the paperwork
+
+A bill can be put on payment hold by hand (#1555). For a **Sub**'s open bill
+(unpaid or part paid), three facts already in the books say it should wait
+(#1569):
+
+1. the Sub's **certificate of insurance has expired** (its Insurance Expires
+   date is before today);
+2. **no W-9 is on file** for the Sub;
+3. an **earlier paid bill** of the Sub on the same job (or, for a bill on no
+   job, another of their bills on no job; the bill itself counts once part of
+   it is paid) has **no unconditional lien waiver on file**. A waiver received
+   covers a paid bill when it is unconditional and names the bill, or names
+   no bill and is for the bill's job and is a final waiver or waived through
+   a date on or after the bill's date. A bill whose lien-waiver status says
+   Unconditional or Not required counts as covered.
+
+**Off (the default):** these are suggestions only. The bill's view and its
+Pay Bills row say **Suggested payment hold:** and why; **Put on hold** on the
+note opens the hold dialog with the reason filled in. Nothing is held.
+
+**On:** Settings → Connections → Bill Payments → **Hold bills for missing
+paperwork** (construction only; `program_payment_holds` = `"true"`). SlowBooks
+Pro puts such a bill on hold itself: when the setting is turned on, when a bill
+is entered or edited, when a Sub is paid (their other open bills on the job),
+when a Sub's paperwork is saved, when a waiver is edited or deleted, when Pay
+Bills opens (`POST /api/bills/apply-program-holds`) and when a payment is made
+from Pay Bills or the API (the payment is refused with the held bill's
+sentence and nothing is paid). The hold's reason begins "Placed by SlowBooks
+Pro:" and names each fact; the bill reads "SlowBooks Pro put this bill on
+payment hold:" and its Activity says "Put on hold by SlowBooks Pro after a
+change by" the person whose change set it off. A bill returns `hold_placed_by`
+= `"program"`. A hold a person already put on is left as it is.
+
+**Releasing.** **Release hold** (or an edit with `on_hold` false) releases a
+hold SlowBooks Pro placed, as any hold, for a bookkeeper or an administrator
+signed in. The facts that stood for the bill at that moment are recorded as
+released by that person, so SlowBooks Pro neither puts the hold back nor
+suggests it for them; a new fact (another bill paid without its waiver, a
+certificate that expired on a later date) holds the bill again. An **API token,
+and so the AI assistant, can't release or reword a hold SlowBooks Pro placed**
+(403); no token permission covers it. A person's own hold is released by a
+token as before. Placing and releasing are in the audit log with who did it.
+
 ## How construction maps to the books
 
 Every construction document either posts one journal entry or posts none and
@@ -1527,6 +1601,103 @@ whose reversal has not posted by the date, each named with its Reverses on
 date. Anything else on 2010 (a hand journal entry, a bill line coded to it)
 is named as the difference, since no accrual reverses it. Voiding an accrual
 that already reversed voids its reversal too.
+
+### Spreading overhead across jobs
+
+Small tools, shop rent, a superintendent's truck: a cost that belongs to the
+jobs as a group, not to one of them. **Job Cost Entries → Allocate a Cost**
+spreads one amount over the jobs ticked below it (every active job to start
+with) in a single entry: each job's line debits the cost account (the one
+picked, else the cost code's, else the cost type's) and the offset is
+credited with no job, so the company's P&L is unchanged while each job
+carries its share. Each share is to the cent, heaviest job first, and the
+last job takes what rounding leaves, so the shares always add up to the
+amount exactly.
+
+**Spread by** picks how the amount is divided:
+
+| Spread by | Each job weighs |
+|---|---|
+| Labor hours in the period | its time entries' hours in the period |
+| Revenue in the period | its income in the period |
+| Costs to date in the period | its cost in the period |
+| Self-performed costs in the period | its cost in the period without subcontract cost (and, with **Leave out material too** ticked, without material) |
+| Costs weighted by cost type in the period | its cost in the period, each cost type counted at the percent typed for it |
+| Equally | the same as every other job |
+| Weights below | the weight typed beside it |
+
+Period start and Period end bound the hours, revenue and cost; left blank, a
+job's whole history counts.
+
+**Self-performed costs and costs by cost type (#1567).** A contractor who does
+much of the work with its own crews and equipment carries most of its
+overhead for that work, not for the subs it manages: a job with $10,000 of
+subcontract and $4,000 of labor should not take more shop overhead than one
+with $6,000 of its own labor. **Self-performed costs** leaves the
+Subcontract cost type out of each job's cost; **Leave out material too**
+leaves Material out with it, so only labor, equipment and other costs count.
+**Costs weighted by cost type** goes further: under **Count each cost type
+at**, each cost type has a percent from 0 to 100, such as labor 100,
+equipment 100, material 35, other 50 and subcontract 10, and each job weighs
+the sum of its cost in each type times that percent. Every box starts at 100
+(counted in full); through the API a cost type left out of `type_weights`
+counts in full too. A percent below 0 or above 100, or every percent at 0,
+is refused with a sentence, and so is an allocation where no ticked job has
+any cost the chosen way counts ("None of the chosen jobs has self-performed
+costs (costs other than subcontract) from 2026-07-01 to 2026-07-31, so there
+is nothing to spread the amount by. Pick another way to spread it, or
+another period."); nothing is posted.
+
+A line's cost type is the one its job's Cost Detail shows it under: the
+line's own type, else its cost code's, else the one cost type whose default
+account it posted to, and Other for anything else. The percents are part of
+the run, not a setting: each allocation by either way keeps how it was
+figured on the entry, as its memo when none is typed and as every line's
+description, for example "Allocated by costs weighted by cost type from
+2026-07-01 to 2026-07-31: Labor 100%, Material 35%, Subcontract 10%,
+Equipment 100%, Other 50%".
+
+A worked example, $1,000 over three jobs with July costs of:
+
+| Job | Labor | Material | Subcontract | Equipment | Other |
+|---|---|---|---|---|---|
+| Alder | 4,000 | 2,000 | 10,000 | | |
+| Birch | 2,000 | | 1,000 | 1,000 | |
+| Cedar | | 3,000 | | | 1,000 |
+
+| Spread by | Alder | Birch | Cedar |
+|---|---|---|---|
+| Costs to date (16,000 / 4,000 / 4,000) | 666.67 | 166.67 | 166.66 |
+| Self-performed costs (6,000 / 3,000 / 4,000) | 461.54 | 230.77 | 307.69 |
+| Self-performed, material left out (4,000 / 3,000 / 1,000) | 500.00 | 375.00 | 125.00 |
+| By cost type at labor 100, equipment 100, material 35, other 50, subcontract 10 (5,700 / 3,100 / 1,550) | 550.72 | 299.52 | 149.76 |
+
+Each row adds up to $1,000.00: the lightest job takes what rounding leaves.
+
+**What each job would get, before anything posts (#1567).** Pressing
+**Allocate** (or **Preview**) first shows a table: a row per ticked job and a
+column per way of spreading (the two above included, with the percents and
+the material choice as the form has them), side by side, with the column Spread by picks
+marked "(chosen)" and a Total row equal to the amount. A way that has
+nothing to spread by (no hours in the period, say) shows a dash and says why
+under the table. Nothing is posted yet. Press **Allocate** again to post the
+column marked chosen. Changing the amount, the way of spreading, the period,
+the jobs, their weights, the cost-type percents or the material choice takes the table away, so the next Allocate shows
+it again; the date, memo, cost code and accounts do not change the shares
+and leave it in place. The preview writes nothing, so anyone who can open
+the screen can use it, a read-only sign-in included; only posting needs a
+bookkeeper or an administrator. The API is `GET
+/api/job-costs/allocation-preview`.
+
+**What counts as a job's cost or revenue.** The cost and revenue a job is
+weighed by are what was posted to it in the period, less what an earlier
+allocation put there: the allocation's own lines, its void, and for an
+allocation offset to 2010 its reversal and that reversal's void are left
+out. A second allocation over the same dates therefore weighs the jobs by
+their own costs and not by overhead they were already given (before 2.33.0
+those lines counted; see the CHANGELOG, #1567). The offset an allocation
+credits (the overhead or Applied Overhead account) is posted with no job, so
+it is never in any job's figure. The WIP adjusting entry is left out too.
 
 ## Field tickets
 
@@ -2183,6 +2354,9 @@ estimate list's `status` takes `lost` for the estimates marked lost (stored as
   possible (see *Progress billing and retainage*).
 - **No contract time on a change order.** A change order moves money and
   budget only; it has no field for the days it adds to the schedule.
+- **No lien deadlines.** Lien waivers and lien notices received (see *Lien
+  waivers received*) keep the dates you type; SlowBooks Pro works out no
+  preliminary-notice, lien or other deadline from any state's law.
 - **No full section catalog** (the numbered catalog isn't ours to publish);
   the division titles and a set of common sections ship, and you import the
   rest.

@@ -79,6 +79,7 @@ const BillsPage = {
                 ${PaymentTerms.viewHtml(bill)}
                 <strong>Status:</strong> ${statusBadge(bill.status)}${BillsPage.holdBadgeHtml(bill)}
                 ${BillsPage.isHeld(bill) ? `<div class="card note--caution" role="note" style="padding:8px 10px;margin:8px 0 0;">${BillsPage.holdSentence(bill)}</div>` : ''}
+                ${BillsPage.suggestionHtml(bill)}
             </div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Description</th><th scope="col">Account</th><th scope="col" class="amount">Qty</th><th scope="col" class="amount">Rate</th><th scope="col" class="amount">Amount</th></tr></thead>
@@ -102,6 +103,7 @@ const BillsPage = {
             <div class="form-actions">
                 ${bill.status !== 'void' ? `<button class="btn btn-primary" data-write onclick="BillsPage.showForm(${bill.id})">Edit</button>` : ''}
                 ${(bill.status === 'unpaid' || bill.status === 'partial') ? `<button class="btn btn-secondary" data-write onclick="BillsPage.toggleHold(${bill.id}, ${bill.on_hold ? 'true' : 'false'})">${bill.on_hold ? 'Release hold' : 'Put on hold'}</button>` : ''}
+                ${Terms.isConstruction() ? `<button class="btn btn-secondary" title="The lien waivers the vendor gave you for this bill, with the signed paper" onclick="BillsPage.lienWaivers(${Number(bill.id)})">Lien waivers</button>` : ''}
                 ${bill.status !== 'void' ? `<button class="btn btn-secondary" data-write title="Keep this bill as a memorized transaction, to enter again on a schedule" onclick="MemorizedPage.memorizeBill(${bill.id})">Memorize</button>` : ''}
                 <button class="btn btn-secondary" onclick="window.open('/api/bills/${bill.id}/pdf','_blank')">Save PDF</button>
                 <button class="btn btn-secondary" onclick="window.open('/api/bills/${bill.id}/print-preview','_blank')">Print</button>
@@ -1114,6 +1116,16 @@ const BillsPage = {
 
     async showPayForm(vendorId = null) {
         BillsPage._payKey = null; // a new form, a new key (#292)
+        // a company that lets SlowBooks Pro hold bills from the paperwork
+        // (#1569): the holds due now are placed before the list is read.
+        // Pay Bills opens even when this fails: the payment itself places
+        // and refuses on the server.
+        if (!(typeof App !== 'undefined' && App.isLocked && App.isLocked())) {
+            try {
+                const applied = await API.post('/bills/apply-program-holds', {});
+                if (applied && applied.placed) toast(`SlowBooks Pro put ${applied.placed} ${applied.placed === 1 ? 'bill' : 'bills'} on payment hold for missing paperwork.`);
+            } catch (e) { /* the list still opens */ }
+        }
         const [vendors, bills, accounts, allAccounts] = await Promise.all([
             API.get('/vendors?active_only=true'),
             fetchAllPages('/bills?open_only=true'),
@@ -1167,7 +1179,7 @@ const BillsPage = {
             <tr${held ? ' class="row--held"' : ''}>
                 <td><input type="checkbox" class="pay-check" data-bill="${b.id}" data-balance="${b.balance_due}" ${held ? `disabled title="${escapeHtml(hTip)}"` : ''} aria-label="Pay bill ${escapeHtml(b.bill_number)}"></td>
                 <td>${escapeHtml(b.bill_number)}${BillsPage.holdBadgeHtml(b)}${con ? BillsPage.complianceFlagHtml(b.vendor_compliance) : ''}</td>
-                <td>${escapeHtml(b.vendor_name || '')}${held && b.hold_reason ? `<div class="hold-note">On hold: ${escapeHtml(b.hold_reason)}</div>` : ''}</td>
+                <td>${escapeHtml(b.vendor_name || '')}${held && b.hold_reason ? `<div class="hold-note">On hold: ${escapeHtml(b.hold_reason)}</div>` : ''}${held ? '' : (BillsPage.suggestionText(b) ? `<div class="hold-note">${escapeHtml(BillsPage.suggestionText(b))}</div>` : '')}</td>
                 <td>${formatDate(b.due_date)}</td>
                 <td class="amount">${formatCurrency(b.balance_due)}</td>
                 <td>${b.discount_date ? formatDate(b.discount_date) : ''}</td>
@@ -1506,16 +1518,52 @@ const BillsPage = {
     // "This bill is on payment hold: <reason>." (`html`: escaped for a page;
     // false: plain text, for a title the caller escapes)
     holdSentence(b, html = true) {
-        const reason = (b && b.hold_reason) ? String(b.hold_reason).trim() : '';
-        const text = reason ? `This bill is on payment hold: ${reason}` : 'This bill is on payment hold';
+        let reason = (b && b.hold_reason) ? String(b.hold_reason).trim() : '';
+        // a hold SlowBooks Pro placed from the paperwork (#1569) says so
+        const byProgram = !!(b && b.hold_placed_by === 'program');
+        if (byProgram) reason = reason.replace(/^Placed by SlowBooks Pro:\s*/, '');
+        let text;
+        if (byProgram) text = reason ? `SlowBooks Pro put this bill on payment hold: ${reason}` : 'SlowBooks Pro put this bill on payment hold';
+        else text = reason ? `This bill is on payment hold: ${reason}` : 'This bill is on payment hold';
         const out = text + (/[.!?]$/.test(text) ? '' : '.');
         return html ? escapeHtml(out) : out;
+    },
+
+    // The lien waivers received for a bill (#1569): the list, and Back to
+    // the bill.
+    async lienWaivers(id) {
+        let bill;
+        try { bill = await API.get(`/bills/${Number(id)}`); }
+        catch (err) { toast(err.message, 'error'); return; }
+        await LienPapers.openWaivers(
+            { bill_id: bill.id, vendor_id: bill.vendor_id, job_id: bill.job_id || null },
+            `Lien waivers for bill ${bill.bill_number}`,
+            () => BillsPage.view(bill.id),
+        );
+    },
+
+    // The paperwork facts that say a Sub's bill should wait (#1569), while
+    // the company leaves the holds to a person: a note on the bill with
+    // Put on hold, the reason filled in.
+    suggestionText(b) {
+        const list = (b && !BillsPage.isHeld(b) && b.hold_suggestions) || [];
+        if (!list.length) return '';
+        const body = list.map(x => x.text).join('; ');
+        return `Suggested payment hold: ${body.charAt(0).toUpperCase()}${body.slice(1)}.`;
+    },
+
+    suggestionHtml(b) {
+        const text = BillsPage.suggestionText(b);
+        if (!text) return '';
+        const open = b.status === 'unpaid' || b.status === 'partial';
+        return `<div class="card note--caution" role="note" style="padding:8px 10px;margin:8px 0 0;">${escapeHtml(text)}
+            ${open ? `<div style="margin-top:6px;"><button class="btn btn-sm btn-secondary" data-write onclick="BillsPage.toggleHold(${Number(b.id)}, false, true)">Put on hold</button></div>` : ''}</div>`;
     },
 
     // Release hold releases at once; Put on hold asks for the reason first,
     // in a dialog of its own that opens on the reason (Cancel goes back to
     // the bill with nothing written).
-    async toggleHold(id, currentlyHeld) {
+    async toggleHold(id, currentlyHeld, suggested = false) {
         if (currentlyHeld) {
             try {
                 await API.post(`/bills/${id}/release-hold`, {});
@@ -1532,7 +1580,7 @@ const BillsPage = {
                 <p style="margin-top:0;">Bill ${escapeHtml(bill.bill_number)} from ${escapeHtml(bill.vendor_name || '')} (${formatCurrency(bill.balance_due)} due) can't be paid, or settled with a discount or a vendor credit, until the hold is released.</p>
                 <div class="form-group">
                     <label for="bill-hold-reason">Reason (optional)</label>
-                    <input id="bill-hold-reason" name="reason" maxlength="500" autocomplete="off">
+                    <input id="bill-hold-reason" name="reason" maxlength="500" autocomplete="off" value="${suggested ? escapeHtml(BillsPage.suggestionText(bill).replace(/^Suggested payment hold: /, '').slice(0, 500)) : ''}">
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="BillsPage.view(${bill.id})">Cancel</button>

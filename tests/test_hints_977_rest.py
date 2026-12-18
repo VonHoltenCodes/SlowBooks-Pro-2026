@@ -64,7 +64,7 @@ MOVED = [
     # Payroll and HR
     (
         "payroll.js",
-        "What each employee was paid this year before the first SlowBooks pay run: the",
+        "What each employee was paid this year before the first SlowBooks Pro pay run: the",
         "'File'",
     ),
     (
@@ -84,7 +84,7 @@ MOVED = [
     ),
     (
         "employees.js",
-        "What the old payroll paid this year before the first SlowBooks pay run, quarter by quarter,",
+        "What the old payroll paid this year before the first SlowBooks Pro pay run, quarter by quarter,",
         "'Opening YTD'",
     ),
     (
@@ -197,7 +197,10 @@ STAY = [
     ("benefits.js", "set a remittance vendor on the code to bill it"),
     ("tax_forms.js", "<strong>Note:</strong> Tax forms are for reference."),
     ("reseller_permits.js", "No active permits expire within 30 days."),
-    ("tax.js", "<strong>Disclaimer:</strong> This report is for reference only."),
+    (
+        "tax.js",
+        "<strong>Disclaimer:</strong> This is a worksheet for preparing a tax return.",
+    ),
     ("nonprofit.js", "Pick a rule to preview what would move."),
     ("dashboard.js", "Nothing waiting. Scan a receipt from a Bill or Expense form."),
     (

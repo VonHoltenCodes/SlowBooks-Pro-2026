@@ -336,12 +336,34 @@ async def import_csv(file: UploadFile = File(...), db: Session = Depends(get_db)
 @router.get("/reports/reconciliation")
 def reconciliation(db: Session = Depends(get_db)):
     """Fixed Asset Reconciliation: register totals per type (cost,
-    accumulated, book value) — compare against the mapped GL accounts."""
+    accumulated, book value) and direct comparison against mapped GL accounts."""
+    from sqlalchemy import func as sqlfunc
+
+    from app.models.accounts import Account
+    from app.models.transactions import Transaction, TransactionLine
+    from app.services.account_label import label_for
+
+    all_types = db.query(FixedAssetType).order_by(FixedAssetType.name).all()
     rows = []
-    for t in db.query(FixedAssetType).order_by(FixedAssetType.name).all():
+    cost_by_acct: dict[int, Decimal] = {}
+    accum_by_acct: dict[int, Decimal] = {}
+    last_depr_dates = []
+    for t in all_types:
         assets = [a for a in t.assets if a.status == FixedAssetStatus.REGISTERED]
         cost = sum(Decimal(str(a.purchase_price)) for a in assets)
         accum = sum(Decimal(str(a.accumulated_depreciation or 0)) for a in assets)
+        for a in assets:
+            if a.last_depreciation_date:
+                last_depr_dates.append(a.last_depreciation_date)
+        if t.asset_account_id:
+            cost_by_acct[t.asset_account_id] = (
+                cost_by_acct.get(t.asset_account_id, Decimal("0")) + cost
+            )
+        if t.accumulated_depreciation_account_id:
+            accum_by_acct[t.accumulated_depreciation_account_id] = (
+                accum_by_acct.get(t.accumulated_depreciation_account_id, Decimal("0"))
+                + accum
+            )
         rows.append(
             {
                 "asset_type": t.name,
@@ -351,9 +373,120 @@ def reconciliation(db: Session = Depends(get_db)):
                 "book_value": float(cost - accum),
             }
         )
+
+    register_last_depr = max(last_depr_dates) if last_depr_dates else None
+    all_acct_ids = sorted(set(cost_by_acct) | set(accum_by_acct))
+    acct_map = (
+        {a.id: a for a in db.query(Account).filter(Account.id.in_(all_acct_ids)).all()}
+        if all_acct_ids
+        else {}
+    )
+    gl_net_by_acct: dict[int, Decimal] = {}
+    gl_cutoff_by_acct: dict[int, Decimal] = {}
+    if all_acct_ids:
+        for aid, net_val in (
+            db.query(
+                TransactionLine.account_id,
+                sqlfunc.coalesce(
+                    sqlfunc.sum(TransactionLine.debit - TransactionLine.credit), 0
+                ),
+            )
+            .filter(TransactionLine.account_id.in_(all_acct_ids))
+            .group_by(TransactionLine.account_id)
+            .all()
+        ):
+            gl_net_by_acct[aid] = Decimal(str(net_val or 0))
+        if register_last_depr is not None:
+            for aid, net_val in (
+                db.query(
+                    TransactionLine.account_id,
+                    sqlfunc.coalesce(
+                        sqlfunc.sum(TransactionLine.debit - TransactionLine.credit), 0
+                    ),
+                )
+                .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+                .filter(
+                    TransactionLine.account_id.in_(all_acct_ids),
+                    Transaction.date <= register_last_depr,
+                )
+                .group_by(TransactionLine.account_id)
+                .all()
+            ):
+                gl_cutoff_by_acct[aid] = Decimal(str(net_val or 0))
+
+    gl_accounts = []
+    gl_total_cost = Decimal("0")
+    gl_total_accum = Decimal("0")
+    for aid in sorted(cost_by_acct):
+        a = acct_map.get(aid)
+        reg_val = cost_by_acct[aid]
+        gl_val = gl_net_by_acct.get(aid, Decimal("0"))
+        gl_total_cost += gl_val
+        gl_accounts.append(
+            {
+                "kind": "Cost",
+                "account_number": a.account_number if a else str(aid),
+                "account_name": a.name if a else "",
+                "account_label": label_for(a, db) if a else str(aid),
+                "register_amount": float(reg_val),
+                "gl_balance": float(gl_val),
+                "variance": float(gl_val - reg_val),
+                "gl_at_last_depr": float(gl_cutoff_by_acct.get(aid, gl_val)),
+            }
+        )
+    for aid in sorted(accum_by_acct):
+        a = acct_map.get(aid)
+        reg_val = accum_by_acct[aid]
+        # Accumulated depreciation is credit-normal (negative debit - credit)
+        gl_val = -gl_net_by_acct.get(aid, Decimal("0"))
+        gl_cutoff_val = -gl_cutoff_by_acct.get(
+            aid, gl_net_by_acct.get(aid, Decimal("0"))
+        )
+        gl_total_accum += gl_val
+        gl_accounts.append(
+            {
+                "kind": "Accumulated depreciation",
+                "account_number": a.account_number if a else str(aid),
+                "account_name": a.name if a else "",
+                "account_label": label_for(a, db) if a else str(aid),
+                "register_amount": float(reg_val),
+                "gl_balance": float(gl_val),
+                "variance": float(gl_val - reg_val),
+                "gl_at_last_depr": float(gl_cutoff_val),
+            }
+        )
+
+    total_cost = sum(r["cost"] for r in rows)
+    total_accum = sum(r["accumulated_depreciation"] for r in rows)
+    total_nbv = sum(r["book_value"] for r in rows)
+    gl_nbv = float(gl_total_cost - gl_total_accum)
+
     return {
         "types": rows,
-        "total_cost": sum(r["cost"] for r in rows),
-        "total_accumulated": sum(r["accumulated_depreciation"] for r in rows),
-        "total_book_value": sum(r["book_value"] for r in rows),
+        "total_cost": total_cost,
+        "total_accumulated": total_accum,
+        "total_book_value": total_nbv,
+        "gl_reconciliation": {
+            "register_last_depreciation_date": (
+                register_last_depr.isoformat() if register_last_depr else None
+            ),
+            "accounts": gl_accounts,
+            "gl_total_cost": float(gl_total_cost),
+            "gl_total_accumulated": float(gl_total_accum),
+            "gl_total_book_value": gl_nbv,
+            # in Decimal, so a difference of nothing reads as exactly zero
+            "cost_variance": float(
+                gl_total_cost - sum(cost_by_acct.values(), Decimal("0"))
+            ),
+            "accum_variance": float(
+                gl_total_accum - sum(accum_by_acct.values(), Decimal("0"))
+            ),
+            "nbv_variance": float(
+                (gl_total_cost - gl_total_accum)
+                - (
+                    sum(cost_by_acct.values(), Decimal("0"))
+                    - sum(accum_by_acct.values(), Decimal("0"))
+                )
+            ),
+        },
     }

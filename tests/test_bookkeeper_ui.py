@@ -355,8 +355,18 @@ SETTINGS_TAKEN_FROM_A_SIGN_IN = {
         "/api/users/invite",
         {"username": "pat", "display_name": "Pat CPA"},
     ),
+    # the backup at close (#1538): an administrator's own sign-in turns it on
+    # and says how many to keep; no API token may, whatever it was allowed
+    "Backup / Restore › Save automatic backups": (
+        "PUT",
+        "/api/backups/at-close",
+        {"enabled": True, "keep": 5},
+    ),
 }
 SETTINGS_TAKEN_PARTS = {
+    "Backup / Restore › #backup-at-close-keep": (
+        "Backup / Restore › Save automatic backups"
+    ),
     "Check Printing › #check-bank-account": "Check Printing › Save bank account details",
     "Check Printing › #check-bank-name": "Check Printing › Save bank account details",
     "Check Printing › #check-bank-city": "Check Printing › Save bank account details",

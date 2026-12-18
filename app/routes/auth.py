@@ -923,6 +923,40 @@ def window_closing(request: Request, payload: WindowClosingPayload):
     return {"in_flight": switchboard_link.hold_for_switch(payload.wait)}
 
 
+def _from_this_computer(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+@router.post("/company-closing")
+@limiter.limit("60/minute")
+def company_closing(request: Request):
+    """The desktop launcher is about to stop this server (#1538): the window
+    closed, the company was switched, or a windowless or Server Edition run
+    was ended. Makes the backup at close of each company open here, when
+    its administrator turned it on, and answers when that is done; a
+    failure is kept for the notice and never refused here, so the close
+    goes on. Only from this computer, with the secret the launcher gave this
+    server when it started it; never an API token."""
+    from app.services import close_backup
+
+    if (
+        request.headers.get("authorization")
+        or not _from_this_computer(request)
+        or not close_backup.close_secret_matches(request.headers)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the SlowBooks Pro launcher can close its company.",
+        )
+    return {"companies": close_backup.run_at_close()}
+
+
 class NewPasswordPayload(StrictModel):
     new_password: str = Field(..., min_length=1, max_length=512)
     # the password in use; not asked of a sign-in that must replace its

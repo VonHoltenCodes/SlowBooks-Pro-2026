@@ -762,7 +762,14 @@ jobs:
           # 526 with an account's own Apply rules (#1577):
           # test_browser_apply_rules_1577.py is a browser module, and playwright is
           # not installed on the Windows runner, so it skips there as one.
-          MAX_SKIPS: "526"
+          # 527 with a company's own tax lines (#1574): test_tax_lines_1574.py walks its
+          # migration on PostgreSQL too, and that one check skips where no PostgreSQL is set up.
+          # 528 with lien waivers received (#1569): test_incoming_lien_waivers_1569.py walks
+          # its migration on PostgreSQL too, and that one check skips where no PostgreSQL is set up.
+          # 529 with a backup when the company closes (#1538): test_backup_at_close_1538.py makes
+          # the backups folder read-only with POSIX permissions to see the failure named, and
+          # those do not bind on Windows, so that one check skips there.
+          MAX_SKIPS: "529"
         run: |
           total=0
           for f in shards/*/skips.txt; do

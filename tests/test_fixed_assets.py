@@ -184,3 +184,27 @@ def test_reconciliation_report(client, laptop):
     assert row["cost"] == 3000.0
     assert row["accumulated_depreciation"] == 240.0
     assert row["book_value"] == 2760.0
+
+
+def test_reconciliation_report_ties_to_gl_accounts(client, seed_accounts, laptop):
+    client.post("/api/fixed-assets/run-depreciation", json={"run_date": "2026-07-15"})
+    before = client.get("/api/fixed-assets/reports/reconciliation").json()[
+        "gl_reconciliation"
+    ]
+    assert before["cost_variance"] == -3000.0
+    assert before["accum_variance"] == 0.0
+    assert before["gl_total_accumulated"] == 240.0
+
+    r_post = client.post(
+        f"/api/fixed-assets/{laptop['id']}/post-purchase",
+        json={"method": "paid_from", "account_id": seed_accounts["1000"].id},
+    )
+    assert r_post.status_code == 200, r_post.text
+
+    after = client.get("/api/fixed-assets/reports/reconciliation").json()[
+        "gl_reconciliation"
+    ]
+    assert after["cost_variance"] == 0.0
+    assert after["accum_variance"] == 0.0
+    assert after["nbv_variance"] == 0.0
+    assert len(after["accounts"]) == 2

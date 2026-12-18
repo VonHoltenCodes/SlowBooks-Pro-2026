@@ -4080,6 +4080,32 @@ ReportsPage.fixedAssetReconciliation = async function () {
         <td class="amount">${formatCurrency(t.accumulated_depreciation)}</td>
         <td class="amount">${formatCurrency(t.book_value)}</td>
     </tr>`).join('');
+    const gl = data.gl_reconciliation || {};
+    const glRows = (gl.accounts || []).map(a => {
+        const vColor = Math.abs(a.variance || 0) < 0.005 ? 'var(--text-success)' : 'var(--text-warning)';
+        return `<tr>
+            <td>${escapeHtml(a.kind)}</td>
+            <td>${escapeHtml(a.account_label || a.account_name || '')}</td>
+            <td class="amount">${formatCurrency(a.register_amount)}</td>
+            <td class="amount">${formatCurrency(a.gl_balance)}</td>
+            <td class="amount" style="color:${vColor};font-weight:600;">${formatCurrency(a.variance)}</td>
+        </tr>`;
+    }).join('');
+    const glHtml = gl.accounts && gl.accounts.length ? `
+        <h3 style="margin:16px 0 8px;font-size:14px;">The register against its ledger accounts</h3>
+        <div class="table-container"><table>
+            <thead><tr><th scope="col">Kind</th><th scope="col">Account</th><th scope="col" class="amount">Register</th><th scope="col" class="amount">Ledger</th><th scope="col" class="amount">Difference</th></tr></thead>
+            <tbody>${glRows}</tbody>
+            <tfoot><tr style="font-weight:700; background:var(--gray-50);">
+                <td colspan="2">Net book value</td>
+                <td class="amount">${formatCurrency(data.total_book_value)}</td>
+                <td class="amount">${formatCurrency(gl.gl_total_book_value)}</td>
+                <td class="amount">${formatCurrency(gl.nbv_variance)}</td>
+            </tr></tfoot>
+        </table></div>
+        <div style="font-size:11px; color:var(--gray-500); margin-top:6px;">
+            Depreciation in the register runs through <strong>${escapeHtml(gl.register_last_depreciation_date || '—')}</strong>. A difference is the ledger less the register: an asset whose purchase is not posted, a journal entry made by hand, or depreciation not yet run.
+        </div>` : '';
     openModal('Fixed Asset Reconciliation', `
         <div class="report-hint-row" style="margin-bottom:6px;">${hint(`Compare against the mapped fixed-asset and accumulated-depreciation
             GL accounts — differences mean unposted acquisitions or manual GL edits.`, 'Fixed Asset Reconciliation')}</div>
@@ -4093,7 +4119,8 @@ ReportsPage.fixedAssetReconciliation = async function () {
                 <td class="amount">${formatCurrency(data.total_accumulated)}</td>
                 <td class="amount">${formatCurrency(data.total_book_value)}</td>
             </tr></tfoot>
-        </table></div>`);
+        </table></div>
+        ${glHtml}`, { wide: true });
 };
 
 // Reconciliation Reports (#395): every completed bank reconciliation, by
