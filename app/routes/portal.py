@@ -278,12 +278,28 @@ def _employee_from_cookie(request: Request, db: Session) -> Employee:
             status_code=401,
             detail="Portal session required — open the link from your email again",
         )
+    return _enter_portal(request, token, db)
+
+
+def _enter_portal(request: Request, token: str, db: Session) -> Employee:
+    """The one way into a portal page or save, by cookie or by the emailed
+    link: resolve the employee (_get_employee), record the visit, and hand
+    the route an employee whose fields are loaded.
+
+    Both _get_employee's "last used" stamp and the visit's own row are
+    committed, and a commit expires every loaded object. A save made on the
+    expired employee gives the audit log no "before" value to compare with:
+    a W-4 save then logged every field as new, the unchanged ones too, and a
+    save that changed nothing still wrote a row (2.33.0 round 13, NEW-310).
+    So the employee is read again here, after the last commit and before
+    any route sees it."""
     try:
         emp = _get_employee(token, db)
     except HTTPException:
         _record_portal_access(db, request, employee_id=None, success=False)
         raise
     _record_portal_access(db, request, employee_id=emp.id, success=True)
+    db.refresh(emp)
     return emp
 
 
@@ -972,13 +988,7 @@ def _employee_from_token(request: Request, token: str, db: Session) -> Employee:
     The token-URL POST handlers mutate the most sensitive data the portal
     holds (W-4 elections, direct-deposit accounts) — they must show up in
     the audit trail exactly like their cookie-based twins."""
-    try:
-        emp = _get_employee(token, db)
-    except HTTPException:
-        _record_portal_access(db, request, employee_id=None, success=False)
-        raise
-    _record_portal_access(db, request, employee_id=emp.id, success=True)
-    return emp
+    return _enter_portal(request, token, db)
 
 
 def _set_cookie_on(response, emp: Employee):
