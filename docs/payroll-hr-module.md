@@ -54,13 +54,13 @@ and records nothing. 2027 state tables are added state by state as each
 state publishes them (California, New York and Washington in their engines,
 the others in `app/services/state_tax/tables_2027.py`). The states with 2027
 tables are Alabama, Alaska, Arizona, California, Colorado, Connecticut, the
-District of Columbia, Florida, Idaho, Indiana, Iowa, Kentucky, Maine, Michigan,
+District of Columbia, Florida, Idaho, Indiana, Iowa, Kansas, Kentucky, Maine, Michigan,
 Missouri, Nebraska, Nevada, New Hampshire, New Jersey, New York, Ohio,
 Oklahoma, Pennsylvania, South Carolina, South Dakota, Texas, Utah,
 Washington, West Virginia, Wisconsin and Wyoming (#835, #1392, #1590). A
 state's 2027 tables are its 2027 publication, or the withholding table it
 still has in force on 2027-01-01 (no end date, no year limit, no revision
-announced): Alabama, the District of Columbia, Idaho, New Jersey, Ohio, Utah, West
+announced): Alabama, the District of Columbia, Idaho, Kansas, New Jersey, Ohio, Utah, West
 Virginia and Wisconsin are figured that way. The 2027 federal schedules are
 Publication 15-T (2027)'s, final, dated Dec 2, 2026 (`FEDERAL_2027_SOURCE`
 names it): a 2027 pay date is figured when every stub's work and withholding

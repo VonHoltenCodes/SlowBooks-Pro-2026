@@ -26,6 +26,9 @@
 # Jersey, Ohio, Utah, West Virginia and Wisconsin are figured with the
 # withholding tables still in force on 2027-01-01.
 #
+# Kansas (#1590), read 2026-12-18, once its 2027 unemployment wage base was
+# published: figured with the withholding tables still in force.
+#
 # VERIFIED_2027 holds 2027 figures already published for states whose 2027
 # tables are not complete yet (most often the unemployment wage base, which
 # the labor departments announce before the revenue departments publish
@@ -627,6 +630,29 @@ _add(
         year="2027",
         source="Wisconsin DOR, Publication W-166, Withholding Tax Guide (1/26), https://www.revenue.wi.gov/DOR%20Publications/pb166.pdf - still in force for 2027: cover 'Withholding Tax Guide Effective for Withholding Periods Beginning on or After January 1, 2022', no end date; DOR Withholding Tax Update 2026-1 (October 2026, https://www.revenue.wi.gov/WithholdingTaxUpdate/26-1.pdf): 'As of the date of this publication, there are no plans to change the withholding tax rates. Current withholding tax rates are available in Wisconsin Publication W-166, Withholding Tax Guide Effective for Withholding Periods Beginning on or After January 1, 2022.' Alternate Method, p.26: 'For single persons: — If annual gross earnings are less than $17,780, deduction amount = $6,702. — If annual gross earnings are $73,630 or more, deduction amount = $0. — If annual gross earnings are at least $17,780 but less than $73,630, deduction amount is obtained by subtracting from $6,702, 12% of annual gross earnings in excess of $17,780'; 'For married persons: — If annual gross earnings are less than $25,727, deduction amount = $9,461. — If annual gross earnings are $73,032 or more, deduction amount = $0. — If annual gross earnings are at least $25,727 but less than $73,032, deduction amount is obtained by subtracting from $9,461, 20% of annual gross earnings in excess of $25,727'; '(c) Multiply the number of exemptions claimed by $400'; 'Not over $12,760 3.54% of this amount; Over $12,760 but not over $25,520 $451.70 + 4.65% of excess over $12,760; Over $25,520 but not over $280,950 $1,045.04 + 5.30% of excess over $25,520; Over $280,950 $14,582.83 + 7.65% of excess over $280,950'. SUI: Wis. Stat. 108.02(21)(b) (https://docs.legis.wisconsin.gov/statutes/statutes/108/02/21): 'for calendar years after 2012 includes only the first $14,000 of such wages'.",
         notes="SIMPLIFIED: W-166's deduction depends on wages — single $6,702 below $17,780 in annual wages, less 12% of wages over $17,780, $0 from $73,630; married $9,461 below $25,727, less 20% of wages over $25,727, $0 from $73,032. The engine uses the deduction at $50,000 of annual wages ($2,835.60 single / $4,606.40 married), so it is exact there and off by 12% (single) or 20% (married) of the distance from $50,000 × the marginal rate elsewhere: $10,000 away = about $64 a year single / $106 married, and employees at or above $73,630 / $73,032 are under-withheld by $150 / $244 a year. Head of household uses the single figures.",
+    )
+)
+
+# --- Kansas, read 2026-12-18 ---------------------------------------------------
+# Kansas publishes no table per calendar year: KW-100's tables are "for wages
+# paid on or after July 1, 2024" and stay in force until the Department of
+# Revenue revises them. The guide on the Department's site on 2026-12-18 is
+# still Rev. 10-24, and Notice 26-11 says the rates do not change for tax
+# year 2027. The 2027 wage base is on the Department of Labor's employer
+# rates table (#1590).
+_add(
+    StateSpec(
+        "KS",
+        "Kansas",
+        "brackets",
+        D(15700),
+        brackets=_br([(0, 5.2), (23000, 5.58)], [(0, 5.2), (46000, 5.58)]),
+        std_deduction=_sd(3605, 8240, 3605),
+        base_exemption=_sd(9160, 18320, 11480),
+        exemption=D(2320),
+        year="2027",
+        source="Kansas Department of Revenue, Withholding Tax Guide KW-100 (Rev. 10-24), https://www.ksrevenue.gov/pdf/kw100.pdf - still in force for 2027: its cover reads 'NEW WITHHOLDING TAX RATES for wages paid on or after July 1, 2024', it carries no end date and no year limit, and Notice 26-11 (October 15, 2026), https://www.ksrevenue.gov/taxnotices/notice26-11.pdf: 'the Secretary of Revenue will not calculate and publish new income tax rates, and there will be no rate reduction for tax year 2027.' Withholding Allowance Amount: 'The personal exemption amount is $9,160'; married with a spouse without income '$18,320 (equivalent to two exemptions of $9,160)'; 'Individuals filing as Head of Household may claim an additional withholding allowance in the amount of $2,320. There is also an additional $2,320 personal exemption per dependent.' Table 7 - Annual Payroll Period: (a) SINGLE person (including Head of Household) '$0 $3,605 $0', '$3,605 $26,605 5.2% of excess over $3,605', '$26,605 $1,196.00 plus 5.58% of excess over $26,605'; (b) MARRIED person '$0 $8,240 $0', '$8,240 $54,240 5.2% of excess over $8,240', '$54,240 $2,392.00 plus 5.58% of excess over $54,240'. SUI: Kansas Department of Labor, Employer Services, Employer Tax Rates, Rated Contributing Employers (https://www.dol.ks.gov/employers/employer-services), read 2026-12-18: 'Rate Year 2027 ... Taxable Wage Base $15,700' (2026: $15,100).",
+        notes="base_exemption grants the personal exemption automatically ($9,160; $18,320 married; $11,480 head of household = $9,160 + the $2,320 HOH allowance); employee.state_allowances are dependents at $2,320 each. The figures are annualized, so a period's amount can differ by a cent from KW-100's per-period tables, which round the allowance and the table's steps to the period. When the Department of Revenue revises KW-100, this entry needs the new edition.",
     )
 )
 
