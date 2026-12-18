@@ -37,6 +37,10 @@ const AuditPage = {
                     <option value="UPDATE">UPDATE</option>
                     <option value="DELETE">DELETE</option>
                     <option value="EXPORT">EXPORT</option>
+                    <option value="OVERRIDE">OVERRIDE</option>
+                    <option value="RESTORE">RESTORE</option>
+                    <option value="RESET">RESET</option>
+                    <option value="FAILED">FAILED</option>
                 </select>
                 <label style="font-size:10px;font-weight:700;color:var(--text-secondary);">From:</label>
                 <input type="date" id="audit-start" onchange="AuditPage.load()">

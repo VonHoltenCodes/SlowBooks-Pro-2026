@@ -66,3 +66,25 @@ test('plain values read as before, and markup in a value is still escaped', asyn
     assert.ok(html.includes('<strong>file</strong>: &lt;b>x'));
     assert.ok(!html.includes('gone'));
 });
+
+// The Action filter offers every action the app writes by hand, so a row
+// such as a pay run's OVERRIDE can be found without scrolling for it.
+test('the Action filter lists every action the app writes', () => {
+    const root = path.join(__dirname, '../../app');
+    const written = new Set(['INSERT', 'UPDATE', 'DELETE']);
+    const walk = (dir) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(full);
+            else if (entry.name.endsWith('.py')) {
+                for (const m of fs.readFileSync(full, 'utf8').matchAll(/action="([A-Z_]+)"/g)) written.add(m[1]);
+            }
+        }
+    };
+    walk(root);
+    const page = JS('audit.js');
+    assert.ok(written.has('OVERRIDE'));
+    for (const action of written) {
+        assert.ok(page.includes(`<option value="${action}">${action}</option>`), action);
+    }
+});
