@@ -304,6 +304,65 @@ def test_a_failed_backup_removes_nothing_and_leaves_a_notice(
     assert _admin_notice(client) is None
 
 
+def test_a_later_close_that_makes_its_backup_clears_the_notice(
+    client, books, db_session, monkeypatch
+):
+    """Round 13 (K2): the notice said the backup was not made when the
+    company "last closed" after a later close had made one. A close that
+    makes its backup clears the earlier failure, from the books and from the
+    copy it makes; a close that fails again says its own reason."""
+    _turn_on(client, keep=5)
+    made = backup_service.create_backup
+    monkeypatch.setattr(
+        backup_service,
+        "create_backup",
+        lambda *a, **k: {"success": False, "error": "copy failed"},
+    )
+    assert _close(db_session) == {"failed": close_backup.COPY_FAILED}
+    assert _admin_notice(client)["reason"] == close_backup.COPY_FAILED
+
+    monkeypatch.setattr(backup_service, "create_backup", made)
+    good = _close(db_session)["made"]
+    assert _admin_notice(client) is None
+    db_session.expire_all()
+    assert not (close_backup._get(db_session, close_backup.SETTING_FAILED) or "")
+    # the copy made at that close does not carry the earlier failure either
+    with closing(sqlite3.connect(books.backups / good)) as conn:
+        kept = conn.execute(
+            "SELECT value FROM settings WHERE key = ?",
+            (close_backup.SETTING_FAILED,),
+        ).fetchall()
+    assert all(not v for (v,) in kept), kept
+
+    # a close that fails again is told with its own reason, and Dismiss
+    # still clears it
+    monkeypatch.setattr(
+        close_backup.shutil,
+        "disk_usage",
+        lambda path: types.SimpleNamespace(total=1, used=1, free=1024),
+    )
+    assert _close(db_session) == {"failed": close_backup.DISK_FULL}
+    assert _admin_notice(client)["reason"] == close_backup.DISK_FULL
+    client.post(f"{URL}/dismiss")
+    assert _admin_notice(client) is None
+
+
+def test_clearing_the_notice_never_holds_the_close(
+    client, books, db_session, monkeypatch
+):
+    """A failure to clear the earlier record is logged; the backup is still
+    made (a failed write never holds up closing)."""
+    _turn_on(client)
+    close_backup._record_failure(db_session, close_backup.COPY_FAILED)
+
+    def refuse(*a, **k):
+        raise RuntimeError("the settings could not be written")
+
+    monkeypatch.setattr("app.services.settings_service.set_setting", refuse)
+    out = _close(db_session)
+    assert out.get("made"), out
+
+
 def test_a_full_disk_is_named_and_no_copy_is_begun(
     client, books, db_session, monkeypatch
 ):
@@ -350,7 +409,9 @@ def test_a_close_never_raises_whatever_breaks(client, books, db_session, monkeyp
 def test_a_close_cut_off_part_way_is_told_at_the_next_open(client, books, db_session):
     """The app stopped while it was making one (the launcher's wait ran out,
     End task): the claim and the half-written copy are left, never a backup
-    that looks whole. The next open says so; the next close tidies up."""
+    that looks whole. The next open says so; the next close tidies up, and
+    once it has made its backup the notice is gone (it describes the most
+    recent close only, round 13)."""
     _turn_on(client)
     claim = close_backup._claim_path(books.backups, "harbor-light")
     claim.write_text(
@@ -373,8 +434,6 @@ def test_a_close_cut_off_part_way_is_told_at_the_next_open(client, books, db_ses
     }
     out = _close(db_session)
     assert out["made"] and not half.exists() and not claim.exists()
-    assert _admin_notice(client)["reason"] == close_backup.INTERRUPTED
-    client.post(f"{URL}/dismiss")
     assert _admin_notice(client) is None
 
 
@@ -412,8 +471,21 @@ def test_the_desktop_has_no_siblings(client, books, db_session, monkeypatch):
     left = close_backup._me()
     left["run"] = "the-last-time-it-was-open"
     close_backup._claim_path(books.backups, "harbor-light").write_text(json.dumps(left))
+    recorded = []
+    record = close_backup._record_failure
+    monkeypatch.setattr(
+        close_backup,
+        "_record_failure",
+        lambda db, reason, when=None: (
+            recorded.append(reason),
+            record(db, reason, when),
+        ),
+    )
     assert _close(db_session)["made"]
-    assert _admin_notice(client)["reason"] == close_backup.INTERRUPTED
+    # told as a close cut off part-way; the close that then made its backup
+    # is the most recent one, so no notice is left (round 13)
+    assert recorded == [close_backup.INTERRUPTED]
+    assert _admin_notice(client) is None
 
 
 def test_one_process_closes_each_company_once(client, books, monkeypatch):

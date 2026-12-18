@@ -25,7 +25,9 @@
 #
 # No background thread and no schedule. A failed backup never holds the
 # close: it is logged, nothing older is removed, and an administrator sees a
-# notice (with the reason) the next time the company opens, until dismissed.
+# notice (with the reason) the next time the company opens, until dismissed
+# or until a later close makes its backup (the notice only ever describes
+# the most recent close).
 # ============================================================================
 
 from __future__ import annotations
@@ -256,6 +258,29 @@ def _record_failure(db: Session, reason: str, when: str | None = None) -> None:
         db.commit()
     except Exception:
         logger.exception("Could not keep the reason the backup at close failed")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
+
+def _clear_failure(db: Session) -> None:
+    """This close is making its backup: an earlier close's failure no
+    longer describes the last close, so its record goes (round 13, K2: the
+    notice said the backup was not made when the company "last closed" after
+    a later close had made one). Cleared before the copy is made, so the
+    copy does not carry it either; a failure from here on records its own
+    reason, and a close cut off part-way leaves its claim, which the notice
+    reads. Never raises (the close goes on)."""
+    from app.services.settings_service import set_setting
+
+    try:
+        if not (_get(db, SETTING_FAILED) or ""):
+            return
+        set_setting(db, SETTING_FAILED, "")
+        db.commit()
+    except Exception:
+        logger.exception("Could not clear an earlier backup-at-close failure")
         try:
             db.rollback()
         except Exception:
@@ -504,6 +529,7 @@ def make_at_close_backup(db: Session) -> dict:
         if problem:
             _record_failure(db, problem)
             return {"failed": problem}
+        _clear_failure(db)
         _sweep_partials(folder, slug)
         result = backup_service.create_backup(
             db, notes=NOTES, backup_type=BACKUP_TYPE, tag=TAG, staged=True
