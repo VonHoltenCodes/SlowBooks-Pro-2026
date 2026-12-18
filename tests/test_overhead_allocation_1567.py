@@ -147,3 +147,152 @@ def test_a_cost_posted_by_a_journal_with_no_source_still_counts(
     # 3,000 to 1,000 + 2,000: 1 to 1
     shares, _ = _allocate(client, 1000, "costs")
     assert shares == {a: 500.0, b: 500.0}
+
+
+# ── 2. the preview: every method side by side, nothing written ───────────
+
+
+def _preview(client, amount, **params):
+    r = client.get(
+        "/api/job-costs/allocation-preview",
+        params={"amount": amount, **JULY, **params},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    return body, {m["method"]: m for m in body["methods"]}
+
+
+def _shares(method):
+    return {s["job_id"]: float(s["share"]) for s in method["shares"]}
+
+
+def _rows(db):
+    from app.models.audit import AuditLog
+    from app.models.job_costing import CostType, JobCost, JobCostLine
+    from app.models.transactions import Transaction, TransactionLine
+
+    return {
+        m.__name__: db.query(m).count()
+        for m in (
+            AuditLog,
+            CostType,
+            JobCost,
+            JobCostLine,
+            Transaction,
+            TransactionLine,
+        )
+    }
+
+
+def test_the_preview_shows_every_method_side_by_side(
+    client, seed_accounts, seed_customer
+):
+    a, b = _two_jobs(client, seed_customer.id)
+    body, by = _preview(client, 1000, weights=[f"{a}:1", f"{b}:4"])
+    assert [m["method"] for m in body["methods"]] == [
+        "hours",
+        "revenue",
+        "costs",
+        "equal",
+        "percent",
+    ]
+    assert {j["job_id"] for j in body["jobs"]} == {a, b}
+    assert _shares(by["costs"]) == {a: 750.0, b: 250.0}
+    assert {s["job_id"]: float(s["base"]) for s in by["costs"]["shares"]} == {
+        a: 3000.0,
+        b: 1000.0,
+    }
+    assert _shares(by["equal"]) == {a: 500.0, b: 500.0}
+    assert _shares(by["percent"]) == {a: 200.0, b: 800.0}
+    # a method with nothing to spread by says so in a sentence, and no shares
+    assert by["hours"]["shares"] == [] and by["revenue"]["shares"] == []
+    assert by["hours"]["refusal"] == (
+        "None of the chosen jobs has labor hours from 2026-07-01 to 2026-07-31, "
+        "so there is nothing to spread the amount by. Pick another way to "
+        "spread it, or another period."
+    )
+    for m in body["methods"]:
+        if m["shares"]:
+            assert float(m["total"]) == 1000.0 and m["refusal"] is None
+
+
+def test_the_preview_is_what_the_allocation_posts_to_the_cent(
+    client, seed_accounts, seed_customer
+):
+    """$100.01 over three jobs of equal cost: 33.34, 33.34 and 33.33, the
+    last taking what rounding leaves, exactly as the allocation posts it."""
+    _setup(client)
+    ids = [_job(client, seed_customer.id, name=n)["id"] for n in ("C1", "C2", "C3")]
+    for j in ids:
+        _cost(client, j, 100)
+    _, by = _preview(client, "100.01", job_ids=ids)
+    previewed = [(s["job_id"], float(s["share"])) for s in by["costs"]["shares"]]
+    assert sum(sh for _j, sh in previewed) == 100.01
+    posted, _ = _allocate(
+        client, "100.01", "costs", targets=[{"job_id": j} for j in ids]
+    )
+    assert dict(previewed) == posted
+    assert sorted(posted.values()) == [33.33, 33.34, 33.34]
+
+
+def test_the_preview_writes_nothing(client, seed_accounts, seed_customer, db_session):
+    a, b = _two_jobs(client, seed_customer.id)
+    _allocate(client, 1000, "equal")
+    before = _rows(db_session)
+    _preview(client, 1000, weights=[f"{a}:1", f"{b}:4"])
+    _preview(client, 5, job_ids=[a])
+    db_session.expire_all()
+    assert _rows(db_session) == before
+
+
+def test_the_preview_refuses_what_it_cannot_read(client, seed_accounts, seed_customer):
+    a, _b = _two_jobs(client, seed_customer.id)
+    url = "/api/job-costs/allocation-preview"
+    r = client.get(url, params={"amount": "10.005"})
+    assert r.status_code == 422
+    assert (
+        r.json()["detail"] == "An amount to allocate is in whole cents; 10.005 isn't."
+    )
+    r = client.get(url, params={"amount": 0})
+    assert r.status_code == 422
+    r = client.get(url, params={"amount": 10, "weights": f"{a}=5"})
+    assert r.status_code == 422
+    assert r.json()["detail"] == (
+        f"{a}=5 is not a weight: write each as job id:weight, such as 12:50."
+    )
+    r = client.get(url, params={"amount": 10, "method": "costs"})
+    assert r.status_code == 422  # not a filter here
+
+
+def test_a_read_only_sign_in_previews_but_does_not_post(
+    client, seed_accounts, seed_customer, db_session
+):
+    import secrets
+
+    from app.models.users import ROLE_READONLY, User
+    from app.services import auth as auth_service
+
+    a, b = _two_jobs(client, seed_customer.id)
+    password = secrets.token_urlsafe(16)
+    db_session.add(
+        User(
+            username="reviewer",
+            display_name="Reviewer",
+            password_hash=auth_service.hash_password(password),
+            role=ROLE_READONLY,
+            is_active=True,
+        )
+    )
+    db_session.commit()
+    client.post("/api/auth/logout")
+    r = client.post(
+        "/api/auth/login", json={"username": "reviewer", "password": password}
+    )
+    assert r.status_code == 200, r.text
+    _, by = _preview(client, 1000)
+    assert _shares(by["costs"]) == {a: 750.0, b: 250.0}
+    r = client.post(
+        "/api/job-costs/allocate",
+        json={"date": "2026-07-31", "amount": 1000, "method": "costs", **JULY},
+    )
+    assert r.status_code == 403

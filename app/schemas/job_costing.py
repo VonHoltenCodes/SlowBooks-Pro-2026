@@ -249,6 +249,41 @@ class AllocationCreate(StrictModel):
         return v
 
 
+class AllocationPreviewShare(BaseModel):
+    job_id: int
+    # what the method weighs the job by: hours, revenue or cost in the
+    # period, 1 for Equally, the job's weight for Weights below
+    base: Decimal
+    share: Decimal
+
+
+class AllocationPreviewMethod(BaseModel):
+    method: str
+    label: str
+    # heaviest first, the last carrying the rounding cent, as the
+    # allocation would post them; empty when the method has nothing to
+    # spread by, and `refusal` says why
+    shares: list[AllocationPreviewShare] = []
+    total: Decimal = Decimal("0")
+    refusal: Optional[str] = None
+
+
+class AllocationPreviewJob(BaseModel):
+    job_id: int
+    job_name: str
+
+
+class AllocationPreview(BaseModel):
+    """GET /api/job-costs/allocation-preview (#1567): what each job would
+    get by each way of spreading the amount, side by side. Writes nothing."""
+
+    amount: Decimal
+    start_date: Optional[dt_date] = None
+    end_date: Optional[dt_date] = None
+    jobs: list[AllocationPreviewJob]
+    methods: list[AllocationPreviewMethod]
+
+
 # ── Budgets ──────────────────────────────────────────────────────────────
 
 

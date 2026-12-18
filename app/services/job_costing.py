@@ -912,6 +912,126 @@ def allocation_weights(
     return {r["job_id"]: Decimal(str(r[key])) for r in rows if r[key] and r[key] > 0}
 
 
+# The ways an allocation is spread, as the allocation screen names them, in
+# the order its preview puts them side by side (#1567).
+ALLOCATION_LABELS = {
+    "hours": "Labor hours in the period",
+    "revenue": "Revenue in the period",
+    "costs": "Costs to date in the period",
+    "equal": "Equally",
+    "percent": "Weights below",
+}
+
+
+def _period_words(start_date: Optional[date], end_date: Optional[date]) -> str:
+    if start_date and end_date:
+        return f"from {start_date.isoformat()} to {end_date.isoformat()}"
+    if start_date:
+        return f"since {start_date.isoformat()}"
+    if end_date:
+        return f"through {end_date.isoformat()}"
+    return "to date"
+
+
+def nothing_to_spread_by(
+    method: str, start_date: Optional[date], end_date: Optional[date]
+) -> str:
+    """The sentence for an allocation whose base is zero: no job has any of
+    what the method weighs by, so there is nothing to divide by (#1567)."""
+    if method == "percent":
+        return (
+            "Every job's weight is 0, so there is nothing to spread the amount "
+            "by. Give at least one job a weight above 0."
+        )
+    if method == "equal":
+        return "No jobs to allocate to."
+    what = {
+        "hours": "labor hours",
+        "revenue": "revenue",
+        "costs": "costs",
+    }.get(method, "costs")
+    return (
+        f"None of the chosen jobs has {what} {_period_words(start_date, end_date)}, "
+        "so there is nothing to spread the amount by. Pick another way to "
+        "spread it, or another period."
+    )
+
+
+def allocation_shares(
+    amount: Decimal, weights: dict[int, Decimal]
+) -> list[tuple[int, Decimal]]:
+    """[(job id, share)] of `amount` in proportion to `weights`, heaviest
+    first (ties by job id), each share to the cent and the rounding
+    remainder on the last, so the shares add up to `amount` exactly. The
+    allocation posts these and its preview shows these."""
+    total_w = sum(weights.values())
+    ordered = sorted(weights.items(), key=lambda kv: (-kv[1], kv[0]))
+    out: list[tuple[int, Decimal]] = []
+    allocated = Decimal("0")
+    for i, (job_id, w) in enumerate(ordered):
+        share = _q(amount * w / total_w)
+        if i == len(ordered) - 1:
+            share = amount - allocated  # rounding remainder to the last job
+        allocated += share
+        out.append((job_id, share))
+    return out
+
+
+def allocation_preview(
+    db: Session,
+    *,
+    amount: Decimal,
+    job_ids: list[int],
+    start_date: Optional[date],
+    end_date: Optional[date],
+    explicit: Optional[dict[int, Decimal]] = None,
+) -> dict:
+    """What each job would get under each way of spreading `amount`, side by
+    side, before anything posts (#1567). A read: it writes nothing, seeds
+    nothing and posts nothing. Each method lists, per job it gives a share
+    to, the figure it weighs the job by (`base`) and the share, the shares
+    adding up to `amount` exactly as the allocation would post them; or the
+    sentence an allocation by it would be refused with (`refusal`)."""
+    amount = _q(amount)
+    if amount <= 0:
+        raise DataProblem("Allocation amount must be positive")
+    terms = terms_from_db(db)
+    jobs = db.query(Job).filter(Job.id.in_(job_ids)).all() if job_ids else []
+    methods = []
+    for method, label in ALLOCATION_LABELS.items():
+        weights = allocation_weights(
+            db, method, job_ids, start_date, end_date, explicit
+        )
+        entry = {
+            "method": method,
+            "label": terms.text(label),
+            "shares": [],
+            "total": Decimal("0"),
+            "refusal": None,
+        }
+        if weights:
+            shares = allocation_shares(amount, weights)
+            entry["shares"] = [
+                {"job_id": j, "base": weights[j], "share": s} for j, s in shares
+            ]
+            entry["total"] = sum((s for _j, s in shares), Decimal("0"))
+        else:
+            entry["refusal"] = terms.text(
+                nothing_to_spread_by(method, start_date, end_date)
+            )
+        methods.append(entry)
+    return {
+        "amount": amount,
+        "start_date": start_date,
+        "end_date": end_date,
+        "jobs": [
+            {"job_id": j.id, "job_name": j.full_name}
+            for j in sorted(jobs, key=lambda j: (j.full_name or "").lower())
+        ],
+        "methods": methods,
+    }
+
+
 def allocate_cost(
     db: Session,
     *,
@@ -934,10 +1054,7 @@ def allocate_cost(
         raise DataProblem("Allocation amount must be positive")
     weights = allocation_weights(db, method, job_ids, start_date, end_date, explicit)
     if not weights:
-        raise DataProblem(
-            "Nothing to allocate on: no jobs carry weight for that method"
-        )
-    total_w = sum(weights.values())
+        raise DataProblem(nothing_to_spread_by(method, start_date, end_date))
     types = cost_type_map(db)
     code = db.get(CostCode, cost_code_id) if cost_code_id else None
     debit, credit = resolve_line_accounts(
@@ -960,13 +1077,7 @@ def allocate_cost(
     )
     db.add(jc)
     db.flush()
-    ordered = sorted(weights.items(), key=lambda kv: (-kv[1], kv[0]))
-    allocated = Decimal("0")
-    for i, (job_id, w) in enumerate(ordered):
-        share = _q(amount * w / total_w)
-        if i == len(ordered) - 1:
-            share = amount - allocated  # rounding remainder to the last job
-        allocated += share
+    for i, (job_id, share) in enumerate(allocation_shares(amount, weights)):
         jc.lines.append(
             JobCostLine(
                 job_cost_id=jc.id,

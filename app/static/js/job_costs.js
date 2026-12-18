@@ -273,24 +273,28 @@ const JobCostsPage = {
     },
 
     // ---- Allocate -------------------------------------------------------------
+    // Allocate shows what each job would get by every way of spreading the
+    // amount, side by side, before anything posts (#1567): the first press
+    // (or Preview) draws the table, and Allocate posts only once the table
+    // on screen is for what the form says now. Any change to the form
+    // clears it.
+    _allocPreviewKey: null,
+
     async showAllocate() {
         await JobCostsPage._loadRefs();
+        JobCostsPage._allocPreviewKey = null;
         const jobOpts = JobCostsPage._jobs.map(j => `<label style="display:block;font-weight:normal"><input type="checkbox" class="alloc-job" value="${j.id}" checked> ${escapeHtml(j.full_name)} <input type="number" class="alloc-weight" step="0.01" value="1" style="width:70px;margin-left:6px" title="Weight (percent method)"></label>`).join('');
         const codeOpts = JobCostsPage._opt(JobCostsPage._codes, 'id', c => c.label, null);
         const typeOpts = JobCostsPage._opt(JobCostsPage._types, 'code', t => t.name, 'other', 'auto');
         const acctOpts = JobCostsPage._opt(JobCostsPage._accounts, 'id', a => accountWords(a, null, ' '), null, 'default');
         openModal(`Allocate a Cost Across ${T('Jobs')}`, `
-            <form onsubmit="JobCostsPage.saveAllocate(event)" data-amount-form>
+            <form onsubmit="JobCostsPage.saveAllocate(event)" oninput="JobCostsPage.allocChanged(this)" onchange="JobCostsPage.allocChanged(this)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Date *</label><input name="date" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="any" required></div>
                     <div class="form-group"><label>Spread by</label>
                         <select name="method">
-                            <option value="hours">Labor hours in the period</option>
-                            <option value="revenue">Revenue in the period</option>
-                            <option value="costs">Costs to date in the period</option>
-                            <option value="equal">Equally</option>
-                            <option value="percent">Weights below</option>
+                            ${Object.entries(JobCostsPage.ALLOC_METHODS).map(([v, label]) => `<option value="${v}">${escapeHtml(Terms.text(label))}</option>`).join('')}
                         </select></div>
                     <div class="form-group"><label>Period start (for hours / revenue / costs)</label><input name="start_date" type="date"></div>
                     <div class="form-group"><label>Period end</label><input name="end_date" type="date"></div>
@@ -301,18 +305,121 @@ const JobCostsPage = {
                     <div class="form-group full-width"><label>Memo</label><input name="memo" placeholder="e.g. July small tools & consumables"></div>
                     <div class="form-group full-width"><label>${T('Jobs')}</label><div style="max-height:220px;overflow:auto;border:1px solid var(--gray-200);padding:6px">${jobOpts || `<em>${Terms.text('No active jobs')}</em>`}</div></div>
                 </div>
+                <div id="alloc-preview"></div>
+                <p id="alloc-preview-status" role="status" style="margin:8px 0 0"></p>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="button" class="btn btn-secondary" onclick="JobCostsPage.previewAllocate(this.form)">Preview</button>
                     <button type="submit" class="btn btn-primary">Allocate</button>
                 </div>
-            </form>`);
+            </form>`, { wide: true });
+    },
+
+    // The ways to spread, as Spread by lists them and the preview's columns
+    // are headed (the server's own labels come back with the preview).
+    ALLOC_METHODS: {
+        hours: 'Labor hours in the period',
+        revenue: 'Revenue in the period',
+        costs: 'Costs to date in the period',
+        equal: 'Equally',
+        percent: 'Weights below',
+    },
+
+    // What the form says now: the allocation's body, without the posting
+    // choices the preview does not need.
+    allocRequest(form) {
+        const targets = [];
+        Array.from(form.querySelectorAll('.alloc-job')).forEach(cb => {
+            if (cb.checked) targets.push({ job_id: parseInt(cb.value), weight: parseFloat(cb.parentElement.querySelector('.alloc-weight')?.value) || 1 });
+        });
+        return {
+            amount: form.amount.value, method: form.method.value,
+            start_date: form.start_date.value || null, end_date: form.end_date.value || null,
+            targets,
+        };
+    },
+
+    // The preview's query: the amount, the period, each ticked job and its
+    // weight.
+    previewQuery(req) {
+        const q = new URLSearchParams();
+        q.append('amount', req.amount);
+        if (req.start_date) q.append('start_date', req.start_date);
+        if (req.end_date) q.append('end_date', req.end_date);
+        req.targets.forEach(t => { q.append('job_ids', t.job_id); q.append('weights', `${t.job_id}:${t.weight}`); });
+        return q.toString();
+    },
+
+    // A change to what the preview is figured from (not the date, memo or
+    // accounts) takes the table away, so an old one is never posted from.
+    allocChanged(form) {
+        const key = JobCostsPage._allocPreviewKey;
+        if (key === null || key === JSON.stringify(JobCostsPage.allocRequest(form))) return;
+        JobCostsPage._allocPreviewKey = null;
+        const box = $('#alloc-preview');
+        if (box) box.innerHTML = '';
+        const status = $('#alloc-preview-status');
+        if (status) status.textContent = 'The form changed: Preview or Allocate shows the shares again.';
+    },
+
+    // The side-by-side table: a row per job, a column per way of spreading,
+    // the one chosen in Spread by marked; a way with nothing to spread by
+    // says why under the table.
+    previewHtml(preview, chosen) {
+        const name = Object.fromEntries((preview.jobs || []).map(j => [j.job_id, j.job_name]));
+        const methods = preview.methods || [];
+        const shareOf = methods.map(m => Object.fromEntries((m.shares || []).map(s => [s.job_id, s.share])));
+        const head = methods.map(m => `<th scope="col" class="amount">${escapeHtml(m.label)}${m.method === chosen ? ' (chosen)' : ''}</th>`).join('');
+        const rows = (preview.jobs || []).map(j => `<tr><th scope="row" style="font-weight:normal">${escapeHtml(name[j.job_id])}</th>${methods.map((m, i) => {
+            const share = shareOf[i][j.job_id];
+            const cell = m.refusal ? '—' : formatCurrency(share || 0);
+            return `<td class="amount"${m.method === chosen ? ' style="font-weight:700"' : ''}>${cell}</td>`;
+        }).join('')}</tr>`).join('');
+        const totals = methods.map(m => `<td class="amount"${m.method === chosen ? ' style="font-weight:700"' : ''}>${m.refusal ? '—' : formatCurrency(m.total)}</td>`).join('');
+        const why = methods.filter(m => m.refusal).map(m => `<li><strong>${escapeHtml(m.label)}:</strong> ${escapeHtml(m.refusal)}</li>`).join('');
+        return `<h3 style="margin:12px 0 4px;font-size:14px">${escapeHtml(Terms.text('What each job would get'))}</h3>
+            <p style="margin:0 0 6px;font-size:12px">${escapeHtml(`Every way of spreading ${formatCurrency(preview.amount)}, side by side. The column marked (chosen) is the one Spread by picks; nothing posts until you press Allocate.`)}</p>
+            <div class="table-container table-container--scroll"><table class="data-table alloc-preview-table" style="font-size:12px">
+                <thead><tr><th scope="col">${T('Job')}</th>${head}</tr></thead>
+                <tbody>${rows}</tbody>
+                <tfoot><tr><th scope="row">Total</th>${totals}</tr></tfoot>
+            </table></div>
+            ${why ? `<ul style="margin:6px 0 0;padding-left:18px;font-size:12px">${why}</ul>` : ''}`;
+    },
+
+    // Draw the preview for what the form says now; true when it is drawn.
+    async previewAllocate(form) {
+        const req = JobCostsPage.allocRequest(form);
+        const status = $('#alloc-preview-status');
+        let preview;
+        try {
+            preview = await API.get(`/job-costs/allocation-preview?${JobCostsPage.previewQuery(req)}`);
+        } catch (err) {
+            AmountProblem.show(form, err, { amount: ['Allocation amount', 'An amount to allocate'] });
+            toast(err.message, 'error');
+            return false;
+        }
+        const box = $('#alloc-preview');
+        if (box) box.innerHTML = JobCostsPage.previewHtml(preview, req.method);
+        JobCostsPage._allocPreviewKey = JSON.stringify(req);
+        const chosen = (preview.methods || []).find(m => m.method === req.method);
+        if (status) {
+            status.textContent = chosen && chosen.refusal ? chosen.refusal
+                : Terms.text('Check what each job gets, then press Allocate to post it.');
+        }
+        return true;
     },
 
     async saveAllocate(e) {
         e.preventDefault();
         const form = e.target;
-        const targets = [];
-        $$('.alloc-job').forEach(cb => { if (cb.checked) targets.push({ job_id: parseInt(cb.value), weight: parseFloat(cb.parentElement.querySelector('.alloc-weight')?.value) || 1 }); });
+        const req = JobCostsPage.allocRequest(form);
+        // the shares are seen before they post: a first Allocate, or one after
+        // a change, draws the preview and posts nothing
+        if (JobCostsPage._allocPreviewKey !== JSON.stringify(req)) {
+            await JobCostsPage.previewAllocate(form);
+            return;
+        }
         const num = n => form[n].value ? parseInt(form[n].value) : null;
         if (!(await TxnWarn.ok(form))) return;
         try {
@@ -321,7 +428,7 @@ const JobCostsPage = {
                 start_date: form.start_date.value || null, end_date: form.end_date.value || null,
                 cost_code_id: num('cost_code_id'), cost_type: form.cost_type.value || null,
                 debit_account_id: num('debit_account_id'), credit_account_id: num('credit_account_id'),
-                memo: form.memo.value || null, targets,
+                memo: form.memo.value || null, targets: req.targets,
             });
             toast(`${jc.number}: ${formatCurrency(jc.total)} spread over ${jc.lines.length} ${T(jc.lines.length === 1 ? 'job' : 'jobs')}`);
             closeModal();

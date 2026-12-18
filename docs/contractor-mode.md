@@ -1528,6 +1528,55 @@ date. Anything else on 2010 (a hand journal entry, a bill line coded to it)
 is named as the difference, since no accrual reverses it. Voiding an accrual
 that already reversed voids its reversal too.
 
+### Spreading overhead across jobs
+
+Small tools, shop rent, a superintendent's truck: a cost that belongs to the
+jobs as a group, not to one of them. **Job Cost Entries → Allocate a Cost**
+spreads one amount over the jobs ticked below it (every active job to start
+with) in a single entry: each job's line debits the cost account (the one
+picked, else the cost code's, else the cost type's) and the offset is
+credited with no job, so the company's P&L is unchanged while each job
+carries its share. Each share is to the cent, heaviest job first, and the
+last job takes what rounding leaves, so the shares always add up to the
+amount exactly.
+
+**Spread by** picks how the amount is divided:
+
+| Spread by | Each job weighs |
+|---|---|
+| Labor hours in the period | its time entries' hours in the period |
+| Revenue in the period | its income in the period |
+| Costs to date in the period | its cost in the period |
+| Equally | the same as every other job |
+| Weights below | the weight typed beside it |
+
+Period start and Period end bound the hours, revenue and cost; left blank, a
+job's whole history counts.
+
+**What each job would get, before anything posts (#1567).** Pressing
+**Allocate** (or **Preview**) first shows a table: a row per ticked job and a
+column per way of spreading, side by side, with the column Spread by picks
+marked "(chosen)" and a Total row equal to the amount. A way that has
+nothing to spread by (no hours in the period, say) shows a dash and says why
+under the table. Nothing is posted yet. Press **Allocate** again to post the
+column marked chosen. Changing the amount, the way of spreading, the period,
+the jobs or their weights takes the table away, so the next Allocate shows
+it again; the date, memo, cost code and accounts do not change the shares
+and leave it in place. The preview writes nothing, so anyone who can open
+the screen can use it, a read-only sign-in included; only posting needs a
+bookkeeper or an administrator. The API is `GET
+/api/job-costs/allocation-preview`.
+
+**What counts as a job's cost or revenue.** The cost and revenue a job is
+weighed by are what was posted to it in the period, less what an earlier
+allocation put there: the allocation's own lines, its void, and for an
+allocation offset to 2010 its reversal and that reversal's void are left
+out. A second allocation over the same dates therefore weighs the jobs by
+their own costs and not by overhead they were already given (before 2.33.0
+those lines counted; see the CHANGELOG, #1567). The offset an allocation
+credits (the overhead or Applied Overhead account) is posted with no job, so
+it is never in any job's figure. The WIP adjusting entry is left out too.
+
 ## Field tickets
 
 A **field ticket** is the paper that comes back from the job site: what was
