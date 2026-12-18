@@ -273,24 +273,28 @@ const JobCostsPage = {
     },
 
     // ---- Allocate -------------------------------------------------------------
+    // Allocate shows what each job would get by every way of spreading the
+    // amount, side by side, before anything posts (#1567): the first press
+    // (or Preview) draws the table, and Allocate posts only once the table
+    // on screen is for what the form says now. A change to what the shares
+    // are figured from clears it (allocChanged).
+    _allocPreviewKey: null,
+
     async showAllocate() {
         await JobCostsPage._loadRefs();
+        JobCostsPage._allocPreviewKey = null;
         const jobOpts = JobCostsPage._jobs.map(j => `<label style="display:block;font-weight:normal"><input type="checkbox" class="alloc-job" value="${j.id}" checked> ${escapeHtml(j.full_name)} <input type="number" class="alloc-weight" step="0.01" value="1" style="width:70px;margin-left:6px" title="Weight (percent method)"></label>`).join('');
         const codeOpts = JobCostsPage._opt(JobCostsPage._codes, 'id', c => c.label, null);
         const typeOpts = JobCostsPage._opt(JobCostsPage._types, 'code', t => t.name, 'other', 'auto');
         const acctOpts = JobCostsPage._opt(JobCostsPage._accounts, 'id', a => accountWords(a, null, ' '), null, 'default');
         openModal(`Allocate a Cost Across ${T('Jobs')}`, `
-            <form onsubmit="JobCostsPage.saveAllocate(event)" data-amount-form>
+            <form onsubmit="JobCostsPage.saveAllocate(event)" oninput="JobCostsPage.allocChanged(this)" onchange="JobCostsPage.allocChanged(this)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Date *</label><input name="date" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="any" required></div>
                     <div class="form-group"><label>Spread by</label>
-                        <select name="method">
-                            <option value="hours">Labor hours in the period</option>
-                            <option value="revenue">Revenue in the period</option>
-                            <option value="costs">Costs to date in the period</option>
-                            <option value="equal">Equally</option>
-                            <option value="percent">Weights below</option>
+                        <select name="method" onchange="JobCostsPage.methodChanged(this.form)">
+                            ${Object.entries(JobCostsPage.ALLOC_METHODS).map(([v, label]) => `<option value="${v}">${escapeHtml(Terms.text(label))}</option>`).join('')}
                         </select></div>
                     <div class="form-group"><label>Period start (for hours / revenue / costs)</label><input name="start_date" type="date"></div>
                     <div class="form-group"><label>Period end</label><input name="end_date" type="date"></div>
@@ -298,21 +302,171 @@ const JobCostsPage = {
                     <div class="form-group"><label>Cost type</label><select name="cost_type">${typeOpts}</select></div>
                     <div class="form-group"><label>Cost account</label><select name="debit_account_id">${acctOpts}</select></div>
                     <div class="form-group"><label>Offset account</label><select name="credit_account_id">${acctOpts}</select></div>
+                    <div class="form-group full-width" id="alloc-self-performed" hidden><label style="font-weight:normal;display:inline"><input type="checkbox" name="leave_out_material"> Leave out material too</label> ${hint('Self-performed costs are the costs other than subcontract. Tick this to leave material out as well, so only labor, equipment and other costs count.', 'Leave out material too')}</div>
+                    <div class="form-group full-width" id="alloc-type-weights" hidden><fieldset style="border:1px solid var(--gray-200);padding:6px 8px;margin:0"><legend style="font-size:13px">Count each cost type at ${hint('The percent of each cost type a job\'s cost counts at, from 0 to 100: 100 counts it in full, 0 leaves it out. Saved on the entry so anyone reading it later sees how it was figured.', 'Count each cost type at')}</legend>${JobCostsPage.typeWeightsHtml()}</fieldset></div>
                     <div class="form-group full-width"><label>Memo</label><input name="memo" placeholder="e.g. July small tools & consumables"></div>
                     <div class="form-group full-width"><label>${T('Jobs')}</label><div style="max-height:220px;overflow:auto;border:1px solid var(--gray-200);padding:6px">${jobOpts || `<em>${Terms.text('No active jobs')}</em>`}</div></div>
                 </div>
+                <div id="alloc-preview"></div>
+                <p id="alloc-preview-status" role="status" style="margin:8px 0 0"></p>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="button" class="btn btn-secondary" onclick="JobCostsPage.previewAllocate(this.form)">Preview</button>
                     <button type="submit" class="btn btn-primary">Allocate</button>
                 </div>
-            </form>`);
+            </form>`, { wide: true });
+    },
+
+    // The ways to spread, as Spread by lists them and the preview's columns
+    // are headed (the server's own labels come back with the preview).
+    ALLOC_METHODS: {
+        hours: 'Labor hours in the period',
+        revenue: 'Revenue in the period',
+        costs: 'Costs to date in the period',
+        self_performed: 'Self-performed costs in the period',
+        cost_type: 'Costs weighted by cost type in the period',
+        equal: 'Equally',
+        percent: 'Weights below',
+    },
+
+    // What the form says now: the allocation's body, without the posting
+    // choices the preview does not need.
+    allocRequest(form) {
+        const targets = [];
+        Array.from(form.querySelectorAll('.alloc-job')).forEach(cb => {
+            if (cb.checked) targets.push({ job_id: parseInt(cb.value), weight: parseFloat(cb.parentElement.querySelector('.alloc-weight')?.value) || 1 });
+        });
+        const typeWeights = {};
+        Array.from(form.querySelectorAll('.alloc-type-weight')).forEach(inp => {
+            typeWeights[inp.dataset.type] = inp.value;
+        });
+        return {
+            amount: form.amount.value, method: form.method.value,
+            start_date: form.start_date.value || null, end_date: form.end_date.value || null,
+            targets, type_weights: typeWeights,
+            leave_out_material: !!(form.leave_out_material && form.leave_out_material.checked),
+        };
+    },
+
+    // A percent box per cost type for Costs weighted by cost type, each
+    // starting at 100 (counted in full).
+    typeWeightsHtml() {
+        const types = JobCostsPage._types || [];
+        if (!types.length) return '<p style="margin:0;font-size:12px">Every cost type counts in full.</p>';
+        return `<div style="display:flex;flex-wrap:wrap;gap:6px 14px">${types.map(t => `<span style="white-space:nowrap"><label for="alloc-tw-${escapeHtml(t.code)}" style="font-weight:normal">${escapeHtml(t.name)}</label> <input type="number" step="any" id="alloc-tw-${escapeHtml(t.code)}" class="alloc-type-weight" data-type="${escapeHtml(t.code)}" value="100" style="width:70px"> %</span>`).join('')}</div>`;
+    },
+
+    // The self-performed and cost-type choices show only for their way.
+    methodChanged(form) {
+        const method = form.method.value;
+        const self = $('#alloc-self-performed');
+        if (self) self.hidden = method !== 'self_performed';
+        const weights = $('#alloc-type-weights');
+        if (weights) weights.hidden = method !== 'cost_type';
+    },
+
+    // The preview's query: the amount, the period, each ticked job and its
+    // weight.
+    previewQuery(req) {
+        const q = new URLSearchParams();
+        q.append('amount', req.amount);
+        if (req.start_date) q.append('start_date', req.start_date);
+        if (req.end_date) q.append('end_date', req.end_date);
+        req.targets.forEach(t => { q.append('job_ids', t.job_id); q.append('weights', `${t.job_id}:${t.weight}`); });
+        // a blank box is left to the server's 100 here; Allocate by cost type
+        // asks for it first (typeWeightsFilled)
+        Object.entries(req.type_weights || {}).forEach(([code, pct]) => { if (pct !== '') q.append('type_weights', `${code}:${pct}`); });
+        if (req.leave_out_material) q.append('leave_out_material', 'true');
+        return q.toString();
+    },
+
+    // A change to what the preview is figured from (not the date, memo or
+    // accounts) takes the table away, so an old one is never posted from.
+    allocChanged(form) {
+        const key = JobCostsPage._allocPreviewKey;
+        if (key === null || key === JSON.stringify(JobCostsPage.allocRequest(form))) return;
+        JobCostsPage._allocPreviewKey = null;
+        const box = $('#alloc-preview');
+        if (box) box.innerHTML = '';
+        const status = $('#alloc-preview-status');
+        if (status) status.textContent = 'The form changed: Preview or Allocate shows the shares again.';
+    },
+
+    // The side-by-side table: a row per job, a column per way of spreading,
+    // the one chosen in Spread by marked; a way with nothing to spread by
+    // says why under the table.
+    previewHtml(preview, chosen) {
+        const name = Object.fromEntries((preview.jobs || []).map(j => [j.job_id, j.job_name]));
+        const methods = preview.methods || [];
+        const shareOf = methods.map(m => Object.fromEntries((m.shares || []).map(s => [s.job_id, s.share])));
+        const head = methods.map(m => `<th scope="col" class="amount">${escapeHtml(m.label)}${m.method === chosen ? ' (chosen)' : ''}</th>`).join('');
+        const rows = (preview.jobs || []).map(j => `<tr><th scope="row" style="font-weight:normal">${escapeHtml(name[j.job_id])}</th>${methods.map((m, i) => {
+            const share = shareOf[i][j.job_id];
+            const cell = m.refusal ? '—' : formatCurrency(share || 0);
+            return `<td class="amount"${m.method === chosen ? ' style="font-weight:700"' : ''}>${cell}</td>`;
+        }).join('')}</tr>`).join('');
+        const totals = methods.map(m => `<td class="amount"${m.method === chosen ? ' style="font-weight:700"' : ''}>${m.refusal ? '—' : formatCurrency(m.total)}</td>`).join('');
+        const why = methods.filter(m => m.refusal).map(m => `<li><strong>${escapeHtml(m.label)}:</strong> ${escapeHtml(m.refusal)}</li>`).join('');
+        return `<h3 style="margin:12px 0 4px;font-size:14px">${escapeHtml(Terms.text('What each job would get'))}</h3>
+            <p style="margin:0 0 6px;font-size:12px">${escapeHtml(`Every way of spreading ${formatCurrency(preview.amount)}, side by side. The column marked (chosen) is the one Spread by picks; nothing posts until you press Allocate.`)}</p>
+            <div class="table-container table-container--scroll"><table class="data-table alloc-preview-table" style="font-size:12px">
+                <thead><tr><th scope="col">${T('Job')}</th>${head}</tr></thead>
+                <tbody>${rows}</tbody>
+                <tfoot><tr><th scope="row">Total</th>${totals}</tr></tfoot>
+            </table></div>
+            ${why ? `<ul style="margin:6px 0 0;padding-left:18px;font-size:12px">${why}</ul>` : ''}`;
+    },
+
+    // Draw the preview for what the form says now; true when it is drawn.
+    async previewAllocate(form) {
+        const req = JobCostsPage.allocRequest(form);
+        if (!JobCostsPage.typeWeightsFilled(form, req)) return false;
+        const status = $('#alloc-preview-status');
+        let preview;
+        try {
+            preview = await API.get(`/job-costs/allocation-preview?${JobCostsPage.previewQuery(req)}`);
+        } catch (err) {
+            AmountProblem.show(form, err, { amount: ['Allocation amount', 'An amount to allocate'] });
+            toast(err.message, 'error');
+            return false;
+        }
+        const box = $('#alloc-preview');
+        if (box) box.innerHTML = JobCostsPage.previewHtml(preview, req.method);
+        JobCostsPage._allocPreviewKey = JSON.stringify(req);
+        const chosen = (preview.methods || []).find(m => m.method === req.method);
+        if (status) {
+            status.textContent = chosen && chosen.refusal ? chosen.refusal
+                : Terms.text('Check what each job gets, then press Allocate to post it.');
+        }
+        return true;
+    },
+
+    // Costs weighted by cost type needs a percent in every box: a blank one
+    // is named in a sentence, and the box gets the keyboard. True when all
+    // are filled (or the way is another).
+    typeWeightsFilled(form, req) {
+        if (req.method !== 'cost_type') return true;
+        const blank = Array.from(form.querySelectorAll('.alloc-type-weight')).find(inp => inp.value === '');
+        if (!blank) return true;
+        const type = (JobCostsPage._types || []).find(t => t.code === blank.dataset.type);
+        const msg = `${type ? type.name : blank.dataset.type}'s percent is empty. Give each cost type a percent from 0 to 100.`;
+        const status = $('#alloc-preview-status');
+        if (status) status.textContent = msg;
+        toast(msg, 'error');
+        if (blank.focus) blank.focus();
+        return false;
     },
 
     async saveAllocate(e) {
         e.preventDefault();
         const form = e.target;
-        const targets = [];
-        $$('.alloc-job').forEach(cb => { if (cb.checked) targets.push({ job_id: parseInt(cb.value), weight: parseFloat(cb.parentElement.querySelector('.alloc-weight')?.value) || 1 }); });
+        const req = JobCostsPage.allocRequest(form);
+        // the shares are seen before they post: a first Allocate, or one after
+        // a change, draws the preview and posts nothing
+        if (JobCostsPage._allocPreviewKey !== JSON.stringify(req)) {
+            await JobCostsPage.previewAllocate(form);
+            return;
+        }
         const num = n => form[n].value ? parseInt(form[n].value) : null;
         if (!(await TxnWarn.ok(form))) return;
         try {
@@ -321,7 +475,9 @@ const JobCostsPage = {
                 start_date: form.start_date.value || null, end_date: form.end_date.value || null,
                 cost_code_id: num('cost_code_id'), cost_type: form.cost_type.value || null,
                 debit_account_id: num('debit_account_id'), credit_account_id: num('credit_account_id'),
-                memo: form.memo.value || null, targets,
+                memo: form.memo.value || null, targets: req.targets,
+                ...(req.method === 'cost_type' ? { type_weights: req.type_weights } : {}),
+                ...(req.method === 'self_performed' ? { leave_out_material: req.leave_out_material } : {}),
             });
             toast(`${jc.number}: ${formatCurrency(jc.total)} spread over ${jc.lines.length} ${T(jc.lines.length === 1 ? 'job' : 'jobs')}`);
             closeModal();
