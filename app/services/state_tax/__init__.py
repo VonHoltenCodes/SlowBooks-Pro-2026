@@ -13,12 +13,17 @@
 # Oregon keep 2025's and 2026's; every other state keeps 2026's only, and a
 # run dated 2025 there uses them and says so (state_tables_year).
 #
-# A later year is never figured with an earlier year's tables (#835): a run
-# dated after the newest year a state keeps is refused for that state with a
-# sentence (state_has_tables, state_tables_refusal). A state joins 2027 only
-# when every one of its 2027 figures is published and verified (CA_YEARS,
-# WA_YEARS, NY_YEARS, tables_2027.STATES_2027); the others keep refusing
-# 2027.
+# A later year is not figured with an earlier year's tables unless a person
+# chooses it (#835, #1590): a run dated after the newest year a state keeps
+# is refused for that state by default with a sentence (state_has_tables,
+# state_tables_refusal) that says how to go on. Payroll is never blocked
+# because a state has not published: the person can tick to figure that
+# state with the newest tables SlowBooks Pro keeps for it (prior_state_years
+# names them), the federal schedules stay the pay date's year, and the run
+# records the choice. A state joins 2027 only when every one of its 2027
+# figures is published and verified (CA_YEARS, WA_YEARS, NY_YEARS,
+# tables_2027.STATES_2027); the others are figured with 2026's only by that
+# choice.
 # ============================================================================
 
 from app.services.state_tax.base import StateEngine, StateTaxResult
@@ -45,6 +50,8 @@ __all__ = [
     "state_tables_year",
     "state_has_tables",
     "state_tables_refusal",
+    "prior_state_years",
+    "prior_state_tables_text",
     "list_states",
     "is_supported",
 ]
@@ -97,37 +104,115 @@ def state_tables_year(state_code: str | None, year: int | None) -> int | None:
 
 
 def state_has_tables(state_code: str | None, year: int | None) -> bool:
-    """Whether a run dated in `year` can be figured for the state: True for
-    a blank or unknown code (no state figures) and for a year no later than
-    the newest year SlowBooks keeps the state's tables for (an earlier year
-    uses the nearest year's, and the run says so). A year after it is not
-    figured with an older year's tables (#835)."""
+    """Whether a run dated in `year` can be figured for the state with its
+    own year's tables or an earlier year's nearest: True for a blank or
+    unknown code (no state figures) and for a year no later than the newest
+    year SlowBooks Pro keeps the state's tables for (an earlier year uses
+    the nearest year's, and the run says so). A year after it is figured
+    with an older year's tables only when a person chooses it (#835,
+    #1590: prior_state_years)."""
     code = (state_code or "").strip().upper()
     if year is None or code not in _REGISTRY:
         return True
-    return year <= max(y for y, reg in _BY_YEAR.items() if code in reg)
+    return year <= _newest_year(code)
 
 
-def state_tables_refusal(year: int | None, states=()) -> str | None:
-    """The sentence a run dated in `year` is refused with when a state it
-    is figured in has no tables of that year here; None when every state
-    has them. `states` are the run's work and withholding states."""
+def _newest_year(code: str) -> int:
+    return max(y for y, reg in _BY_YEAR.items() if code in reg)
+
+
+def prior_state_years(year: int | None, states=()) -> dict[str, int]:
+    """Each of `states` (work and withholding states) with no tables of
+    `year` here, mapped to the newest year SlowBooks Pro keeps its tables
+    for: what a run dated in `year` is figured with for it when a person
+    chooses to go on (#1590). Empty when every state has the year's."""
     if year is None:
+        return {}
+    out: dict[str, int] = {}
+    for c in states:
+        code = (c or "").strip().upper()
+        if code and not state_has_tables(code, year):
+            out[code] = _newest_year(code)
+    return dict(sorted(out.items()))
+
+
+def prior_state_tables_text(used: dict[str, int]) -> str | None:
+    """What a pay run records of the choice: "ID:2026,IL:2026"; None when
+    no state was figured with an earlier year's tables."""
+    if not used:
         return None
-    missing = sorted(
-        {(c or "").strip().upper() for c in states if not state_has_tables(c, year)}
-    )
-    if not missing:
+    return ",".join(f"{code}:{year}" for code, year in sorted(used.items()))
+
+
+def parse_prior_state_tables(text: str | None) -> dict[str, int]:
+    """The run's record ("ID:2026,IL:2026") read back; a part that does not
+    read is skipped."""
+    out: dict[str, int] = {}
+    for part in (text or "").split(","):
+        code, _, year = part.strip().partition(":")
+        if code and year.strip().isdigit():
+            out[code.strip().upper()] = int(year)
+    return out
+
+
+def _listed(names: list[str]) -> str:
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _with_tables(used: dict[str, int]) -> str:
+    """ "Idaho with its 2026 tables", "Idaho and Ohio with their 2026
+    tables", grouped by year when the years differ."""
+    by_year: dict[int, list[str]] = {}
+    for code, got in sorted(used.items()):
+        by_year.setdefault(got, []).append(state_name(code))
+    parts = [
+        f"{_listed(names)} with {'its' if len(names) == 1 else 'their'} "
+        f"{got} tables"
+        for got, names in sorted(by_year.items())
+    ]
+    return _listed(parts)
+
+
+def state_tables_refusal(
+    year: int | None, states=(), *, by_person: bool = True
+) -> str | None:
+    """The sentence a run dated in `year` is refused with when a state it
+    is figured in has no tables of that year here and nobody chose to go on
+    with the state's newest; None when every state has them. `states` are
+    the run's work and withholding states. The sentence says how to go on:
+    a person ticks the choice on the pay run form (`by_person`); a request
+    made with an API token, as an AI assistant's is, is told that a person
+    must make it in the app."""
+    used = prior_state_years(year, states)
+    if not used:
         return None
-    names = [state_name(c) for c in missing]
-    listed = (
-        names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    )
+    listed = _listed([state_name(c) for c in used])
+    first = f"SlowBooks Pro does not yet have {year} payroll tables for {listed}."
+    if by_person:
+        return (
+            f"{first} To run payroll now, choose to figure "
+            f"{_with_tables(used)}; the choice is recorded on the run."
+        )
     return (
-        f"SlowBooks does not yet have {year} payroll tables for {listed}, so "
-        f"a pay run dated {year} cannot be figured there. Update SlowBooks "
-        f"once the state has published its {year} figures."
+        f"{first} To run payroll now, a person signed in to SlowBooks Pro "
+        f"must choose on the pay run form to figure {_with_tables(used)}; "
+        "an AI assistant cannot make that choice."
     )
+
+
+def prior_state_tables_notes(text: str | None) -> list[str]:
+    """The run's line for each year of an earlier year's tables a person
+    chose (#1590): "Idaho figured with 2026 tables (chosen when the run
+    was made)"."""
+    by_year: dict[int, list[str]] = {}
+    for code, got in parse_prior_state_tables(text).items():
+        by_year.setdefault(got, []).append(state_name(code))
+    return [
+        f"{_listed(names)} figured with {got} tables (chosen when the run " "was made)."
+        for got, names in sorted(by_year.items())
+    ]
 
 
 def state_name(state_code: str) -> str:

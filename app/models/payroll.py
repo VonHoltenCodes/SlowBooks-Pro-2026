@@ -248,6 +248,10 @@ class PayRun(Base):
     # draft was figured: its wage bases came from the old figures, so it is
     # not processed until it is figured again.
     stale_reason = Column(String(500), nullable=True)
+    # The states a person chose to figure with an earlier year's tables
+    # because SlowBooks Pro had none of the pay date's year for them
+    # (#1590): "ID:2026,IL:2026". None when every state used its own year's.
+    prior_state_tables = Column(String(200), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

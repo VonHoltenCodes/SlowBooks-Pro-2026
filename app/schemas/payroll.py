@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional
 from pydantic import BaseModel, model_validator
+from pydantic.json_schema import SkipJsonSchema
 from app.schemas.common import StrictModel, WholeCents
 
 from app.models.payroll import EmployeeRole, FilingStatus, PayFrequency, PayType
@@ -176,6 +177,12 @@ class PayRunCreate(StrictModel):
     pay_date: date
     run_type: str = "regular"
     stubs: list[PayStubInput] = []
+    # A person's tick on the pay run form (#1590): figure each state with no
+    # tables of the pay date's year with the newest tables SlowBooks Pro
+    # keeps for it. Left out of the API's published schema, and refused on
+    # a request made with an API token: an AI assistant does not make this
+    # choice.
+    use_prior_state_tables: SkipJsonSchema[bool] = False
 
 
 class PayStubResponse(BaseModel):
@@ -229,6 +236,9 @@ class PayRunResponse(BaseModel):
     burden_job_cost_id: Optional[int] = None
     # A draft figured before an employee's opening YTD changed (#433).
     stale_reason: Optional[str] = None
+    # The states figured with an earlier year's tables by a person's choice
+    # when the run was made (#1590): "ID:2026,IL:2026"; None otherwise.
+    prior_state_tables: Optional[str] = None
     stubs: list[PayStubResponse] = []
     # Set on create only: time left unapproved in the period, not paid.
     warnings: list[str] = []
