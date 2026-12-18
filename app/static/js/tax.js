@@ -286,10 +286,10 @@ const TaxLinesPage = {
                 <td>${escapeHtml(TaxLinesPage._kindLabel(ln.kind))}</td>
                 <td class="amount">${Number(ln.accounts)}</td>
                 <td class="actions">
-                    <button class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.showLineForm('${escapeHtml(ln.key)}')" aria-label="Edit ${escapeHtml(ln.text)}">Edit</button>
-                    <button class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.move('${escapeHtml(ln.key)}', -1)" aria-label="Move ${escapeHtml(ln.text)} up"${i === 0 ? ' disabled' : ''}>Up</button>
-                    <button class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.move('${escapeHtml(ln.key)}', 1)" aria-label="Move ${escapeHtml(ln.text)} down"${i === n - 1 ? ' disabled' : ''}>Down</button>
-                    ${ln.accounts ? '' : `<button data-destructive class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.removeLine('${escapeHtml(ln.key)}')" aria-label="Remove ${escapeHtml(ln.text)}">Remove</button>`}
+                    <button class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.showLineForm(this.closest('tr').dataset.taxLine)" aria-label="Edit ${escapeHtml(ln.text)}">Edit</button>
+                    <button class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.move(this.closest('tr').dataset.taxLine, -1)" aria-label="Move ${escapeHtml(ln.text)} up"${i === 0 ? ' disabled' : ''}>Up</button>
+                    <button class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.move(this.closest('tr').dataset.taxLine, 1)" aria-label="Move ${escapeHtml(ln.text)} down"${i === n - 1 ? ' disabled' : ''}>Down</button>
+                    ${ln.accounts ? '' : `<button data-destructive class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.removeLine(this.closest('tr').dataset.taxLine)" aria-label="Remove ${escapeHtml(ln.text)}">Remove</button>`}
                 </td>
             </tr>`).join('');
         const lineOptions = sheet.lines.map(ln => `<option value="${escapeHtml(ln.key)}">${escapeHtml(ln.text)}</option>`).join('');
@@ -391,7 +391,7 @@ const TaxLinesPage = {
         if (!ln) return;
         const kinds = sheet.kinds.map(k => `<option value="${escapeHtml(k.value)}"${k.value === ln.kind ? ' selected' : ''}>${escapeHtml(k.label)}</option>`).join('');
         openModal(key ? 'Edit Tax Line' : 'Add Tax Line', `
-            <form onsubmit="TaxLinesPage.saveLine(event, ${key ? `'${escapeHtml(key)}'` : 'null'})">
+            <form data-tax-line="${escapeHtml(key || '')}" onsubmit="TaxLinesPage.saveLine(event, this.dataset.taxLine || null)">
                 <div class="form-grid">
                     <div class="form-group"><label for="tax-line-code">Line number</label>
                         <input id="tax-line-code" name="code" maxlength="10" value="${escapeHtml(ln.code)}" placeholder="e.g. 18, or leave blank"></div>
@@ -452,30 +452,30 @@ const TaxLinesPage = {
         const opts = sheet.starting_sets.map(s => `<option value="${escapeHtml(s.key)}"${s.key === sheet.starting_set ? ' selected' : ''}>${escapeHtml(s.name)}</option>`).join('');
         openModal(`Start ${sheet.form} Over`, `
             <form onsubmit="TaxLinesPage.previewStartOver(event)">
-                <div class="form-group"><label for="tax-start-over-set">Starting set</label>
-                    <select id="tax-start-over-set" name="starting_set" onchange="TaxLinesPage.startOverChanged()">${opts}</select></div>
-                <p id="tax-start-over-source" style="font-size:11px; color:var(--text-muted);"></p>
-                <p id="tax-start-over-plan" role="status" style="font-size:12px;"></p>
+                <div class="form-group"><label for="tax-lines-start-over-set">Starting set</label>
+                    <select id="tax-lines-start-over-set" name="starting_set" onchange="TaxLinesPage.startOverChanged()">${opts}</select></div>
+                <p id="tax-lines-start-over-source" style="font-size:11px; color:var(--text-muted);"></p>
+                <p id="tax-lines-start-over-plan" role="status" style="font-size:12px;"></p>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary">Preview</button>
-                    <button type="button" data-destructive class="btn btn-primary" id="tax-start-over-apply" hidden onclick="TaxLinesPage.applyStartOver()">Start Over</button>
+                    <button type="button" data-destructive class="btn btn-primary" id="tax-lines-start-over-apply" hidden onclick="TaxLinesPage.applyStartOver()">Start Over</button>
                 </div>
             </form>`);
         TaxLinesPage.startOverChanged();
     },
 
     startOverChanged() {
-        const sel = $('#tax-start-over-set');
+        const sel = $('#tax-lines-start-over-set');
         const set = TaxLinesPage._sheet.starting_sets.find(s => s.key === sel.value);
-        $('#tax-start-over-source').textContent = set ? set.source : '';
-        $('#tax-start-over-plan').textContent = '';
-        $('#tax-start-over-apply').hidden = true;
+        $('#tax-lines-start-over-source').textContent = set ? set.source : '';
+        $('#tax-lines-start-over-plan').textContent = '';
+        $('#tax-lines-start-over-apply').hidden = true;
     },
 
     async _startOver(confirm) {
         return API.post(`/tax/worksheets/${encodeURIComponent(TaxLinesPage._slug)}/start-over`, {
-            starting_set: $('#tax-start-over-set').value, confirm,
+            starting_set: $('#tax-lines-start-over-set').value, confirm,
         });
     },
 
@@ -483,9 +483,9 @@ const TaxLinesPage = {
         e.preventDefault();
         try {
             const plan = await TaxLinesPage._startOver(false);
-            $('#tax-start-over-plan').textContent = plan.message;
-            $('#tax-start-over-apply').hidden = false;
-        } catch (err) { $('#tax-start-over-plan').textContent = err.message; }
+            $('#tax-lines-start-over-plan').textContent = plan.message;
+            $('#tax-lines-start-over-apply').hidden = false;
+        } catch (err) { $('#tax-lines-start-over-plan').textContent = err.message; }
     },
 
     async applyStartOver() {
