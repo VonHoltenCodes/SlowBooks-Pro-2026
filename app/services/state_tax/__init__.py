@@ -162,7 +162,7 @@ def _listed(names: list[str]) -> str:
 
 
 def _with_tables(used: dict[str, int]) -> str:
-    """ "Idaho with its 2026 tables", "Idaho and Ohio with their 2026
+    """ "Georgia with its 2026 tables", "Georgia and Illinois with their 2026
     tables", grouped by year when the years differ."""
     by_year: dict[int, list[str]] = {}
     for code, got in sorted(used.items()):
@@ -204,7 +204,7 @@ def state_tables_refusal(
 
 def prior_state_tables_notes(text: str | None) -> list[str]:
     """The run's line for each year of an earlier year's tables a person
-    chose (#1590): "Idaho figured with 2026 tables (chosen when the run
+    chose (#1590): "Georgia figured with 2026 tables (chosen when the run
     was made)"."""
     by_year: dict[int, list[str]] = {}
     for code, got in parse_prior_state_tables(text).items():

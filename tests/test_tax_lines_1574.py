@@ -27,7 +27,12 @@ from app.models.tax import (
 from app.models.transactions import Transaction, TransactionLine
 from app.seed.chart_of_accounts import CHART_OF_ACCOUNTS
 from app.services.accounting import _q, create_journal_entry
-from app.services.tax_export import TAX_FORMS, get_tax_form_data, tax_line_id
+from app.services.tax_export import (
+    TAX_FORMS,
+    get_tax_form_data,
+    get_worksheet_data,
+    tax_line_id,
+)
 from app.services.tax_lines import (
     KINDS,
     STARTING_SETS,
@@ -464,6 +469,24 @@ def test_a_nonprofit_totals_its_books_by_lines_of_its_own(
     assert client.get(f"/api/tax/return?{YEAR}").status_code == 409
 
 
+def test_a_report_from_a_worksheet_with_no_lines_says_it_has_none(
+    client, year_of_books
+):
+    """Round 13: the page says how to add a line instead of drawing an
+    empty table, from the count of the worksheet's lines."""
+    client.put("/api/tax/report-worksheet", json={"worksheet": "own"})
+    data = _report(client, "/api/tax/return")
+    assert data["lines"] == [] and data["worksheet_lines"] == 0
+    assert data["unassigned_net"] == pytest.approx(_net_income(client))
+    client.post(
+        "/api/tax/worksheets/own/lines",
+        json={"code": "", "label": "Program staff wages", "kind": "expense"},
+    )
+    data = _report(client, "/api/tax/return")
+    assert data["lines"] == [] and data["worksheet_lines"] == 1
+    assert _report(client)["worksheet_lines"] == 28  # Schedule C as shipped
+
+
 def test_choosing_a_worksheet_keeps_every_worksheets_lines(client, year_of_books):
     client.put("/api/tax/worksheets/schedule_c/lines/18", json={"label": "Office"})
     client.put("/api/tax/report-worksheet", json={"worksheet": "form_1120s"})
@@ -501,6 +524,156 @@ def test_a_mapping_reaches_a_saved_worksheet_the_way_it_reads_on_a_new_one(
     assert _line_of(data, "6950")["line"] == "Line 18 - Employee benefit programs"
     assert _line_of(data, "6960")["line"] == "Charitable (review)"
     assert Decimal(str(data["total_expenses"])) == sum(year_of_books.values())
+
+
+def _figures(data):
+    return [
+        data[k]
+        for k in (
+            "gross_receipts",
+            "returns_and_allowances",
+            "cost_of_goods_sold",
+            "other_income",
+            "gross_income",
+            "total_expenses",
+            "net_profit",
+        )
+    ]
+
+
+def test_a_schedule_c_mapping_on_form_1065_reads_as_2_32_drew_it(
+    client, db_session, year_of_books, seed_accounts
+):
+    """Round 13: QA's numberless line. A mapping saved while the company
+    was on Schedule C ("Line 22 - Supplies") names no line Form 1065 has
+    (its 22 is the Total deductions row, not a line an account goes on), so
+    on Form 1065 it is a line of its own words, counted with the
+    deductions, exactly as the 2.32 report drew it. Not moved: listing it
+    under "On no tax line" would take it out of Total deductions, a figure
+    2.32 produced for this company."""
+    office = seed_accounts["6400"]
+    r = client.post(
+        "/api/tax/mappings",
+        json={"account_id": office.id, "tax_line": "Line 22 - Supplies"},
+    )
+    assert r.status_code == 201, r.text
+    assert _line_of(_report(client), "6400")["line"] == "Line 22 - Supplies"
+    client.put("/api/settings", json={"entity_type": "general_partnership"})
+    data = _report(client, "/api/tax/return")
+    assert data["form"] == "Form 1065"
+    line = _line_of(data, "6400")
+    assert line["line"] == "Line 22 - Supplies" and line["line_id"] is None
+    assert line["part"] == "expense"
+    assert data["unassigned"] == []
+    # the figures and every line are 2.32's, to the cent
+    old = _old_report(db_session, "Form 1065", date(2026, 1, 1), date(2026, 12, 31))
+    assert _figures(data) == old["figures"]
+    assert [(ln["line"], ln["line_id"], ln["total"]) for ln in data["lines"]] == [
+        (ln[0], ln[1], ln[4]) for ln in old["lines"]
+    ]
+    # the Tax Lines page shows the same line, numberless, after line 21
+    sheet = _sheet(client, "form_1065")
+    keys = [ln["key"] for ln in sheet["lines"]]
+    own = next(ln for ln in sheet["lines"] if ln["label"] == "Line 22 - Supplies")
+    assert own["code"] == "" and keys.index(own["key"]) == keys.index("21") + 1
+    assert _tables(db_session) == (0, 0, 0)
+
+
+def test_starting_over_removes_the_older_mappings_and_names_them_first(
+    client, db_session, year_of_books, seed_accounts
+):
+    """Round 13: after Start Over no mapping saved before tax lines lingers
+    (/api/tax/mappings and the page agree), the preview names each one, and
+    every other worksheet keeps what the mapping gave it, figure for
+    figure."""
+    for number, text in (("6400", "Line 22 - Supplies"), ("6950", "Line 18")):
+        r = client.post(
+            "/api/tax/mappings",
+            json={"account_id": seed_accounts[number].id, "tax_line": text},
+        )
+        assert r.status_code == 201, r.text
+    others = {
+        slug: _figures(_report_of(db_session, slug))
+        for slug in ("form_1065", "form_1120", "form_1120s")
+    }
+    others_lines = {
+        slug: [ln["line"] for ln in _report_of(db_session, slug)["lines"]]
+        for slug in others
+    }
+    saved = _tables(db_session)
+    r = client.post(
+        "/api/tax/worksheets/schedule_c/start-over",
+        json={"starting_set": "schedule_c"},
+    )
+    assert r.status_code == 200, r.text
+    plan = r.json()
+    assert plan["done"] is False
+    assert plan["mappings_now"] == 2
+    assert plan["message"] == (
+        "The Schedule C worksheet's 28 lines are replaced by the 28 of "
+        "Schedule C, SlowBooks Pro's original lines; the 2 accounts placed by "
+        "hand go back to the default line. The 2 tax mappings saved before "
+        "tax lines existed are removed too: 6400 Office Supplies, “Line 22 - "
+        "Supplies”; 6950 "
+        + seed_accounts["6950"].name
+        + ", “Line 18”. Every other worksheet keeps its lines and the accounts "
+        "those mappings placed. This cannot be undone."
+    )
+    assert _tables(db_session) == saved  # the preview changes nothing
+    assert len(client.get("/api/tax/mappings").json()) == 2
+    r = client.post(
+        "/api/tax/worksheets/schedule_c/start-over",
+        json={"starting_set": "schedule_c", "confirm": True},
+    )
+    assert r.status_code == 200, r.text
+    assert client.get("/api/tax/mappings").json() == []
+    assert db_session.query(TaxCategoryMapping).count() == 0
+    sheet = _sheet(client)
+    for number in ("6400", "6950"):
+        acct = next(a for a in sheet["accounts"] if a["account_number"] == number)
+        assert acct["placed"] is False and acct["line"] == acct["default_line"]
+    assert all(ln["code"] for ln in sheet["lines"])
+    data = _report(client)
+    assert _line_of(data, "6400")["line"] == "Line 18 - Office expense"
+    assert data["net_profit"] == pytest.approx(_net_income(client))
+    # the other worksheets: the same lines and figures as before
+    for slug, figures in others.items():
+        assert _figures(_report_of(db_session, slug)) == figures
+        assert [ln["line"] for ln in _report_of(db_session, slug)["lines"]] == (
+            others_lines[slug]
+        )
+    # starting Form 1065 over then clears the line the mapping gave it
+    client.post(
+        "/api/tax/worksheets/form_1065/start-over",
+        json={"starting_set": "form_1065", "confirm": True},
+    )
+    sheet = _sheet(client, "form_1065")
+    assert all(ln["code"] for ln in sheet["lines"])
+    assert _figures(_report_of(db_session, "form_1065")) == others["form_1065"]
+
+
+def test_starting_over_own_lines_leaves_the_older_mappings_alone(
+    client, year_of_books, seed_accounts
+):
+    client.post(
+        "/api/tax/mappings",
+        json={"account_id": seed_accounts["6400"].id, "tax_line": "Line 22"},
+    )
+    r = client.post(
+        "/api/tax/worksheets/own/start-over",
+        json={"starting_set": "empty", "confirm": True},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["mappings_now"] == 0
+    assert "mapping" not in r.json()["message"]
+    assert len(client.get("/api/tax/mappings").json()) == 1
+
+
+def _report_of(db, slug):
+    """A worksheet's report for the year, read without choosing it (which
+    would save it)."""
+    db.expire_all()
+    return get_worksheet_data(db, slug, date(2026, 1, 1), date(2026, 12, 31))
 
 
 def test_deleting_an_unused_account_takes_its_tax_choices_with_it(
@@ -744,6 +917,9 @@ def _walk(url):
             ("4300", "Grants"),
             ("6810", "Line 27"),
             ("6700", ""),
+            # round 13: a Schedule C line's words; on the other forms a
+            # line of its own, as 2.32 drew it (Form 1065's 22 is a total)
+            ("6400", "Line 22 - Supplies"),
         ):
             db.add(TaxCategoryMapping(account_id=accts[number].id, tax_line=text))
         db.commit()
@@ -753,7 +929,7 @@ def _walk(url):
     command.upgrade(cfg, REVISION)
     names, mappings = _tables_and_mappings(url)
     assert {"tax_worksheets", "tax_lines", "tax_line_assignments"} <= names
-    assert mappings == 10
+    assert mappings == 11
     engine = create_engine(url)
     with Session(engine) as db:
         after = {form: _new_report(db, form, start, end) for form in FORMS}
@@ -775,7 +951,7 @@ def _walk(url):
     command.downgrade(cfg, BELOW)
     names, mappings = _tables_and_mappings(url)
     assert not {"tax_worksheets", "tax_lines", "tax_line_assignments"} & names
-    assert mappings == 10
+    assert mappings == 11
     command.upgrade(cfg, REVISION)
     # books that already have the tables (stamped back, as create_all books
     # are): a no-op, not an error

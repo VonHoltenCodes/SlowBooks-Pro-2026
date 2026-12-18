@@ -1134,10 +1134,12 @@ def update_bill(
         txn.date = bill.date
 
     # a bill moved to another Sub or job may now have a fact standing for
-    # it (#1569); one a person just released keeps its release
-    if not bill.on_hold:
-        db.flush()
-        program_holds.place(db, [bill])
+    # it (#1569); one a person just released keeps its release. A hold
+    # SlowBooks Pro placed is read again, here and on the Sub's other bills
+    # (a paid bill's lien-waiver status may now cover them).
+    db.flush()
+    program_holds.place(db, [bill])
+    program_holds.recheck_for_vendors(db, [bill.vendor_id])
     db.commit()
     db.refresh(bill)
     resp = BillResponse.model_validate(bill)
@@ -1383,8 +1385,9 @@ def apply_program_holds(db: Session = Depends(get_db)):
     a certificate of insurance expires by the date alone. Off, nothing is
     written. Answers the bills held now."""
     held = program_holds.place_everywhere(db)
-    if held:
-        db.commit()
+    # a hold SlowBooks Pro placed whose paperwork is now on file was lifted
+    # too, with the setting on or off
+    db.commit()
     return {
         "enabled": program_holds.enabled(db),
         "placed": len(held),

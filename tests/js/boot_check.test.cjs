@@ -132,7 +132,7 @@ function load({ webview2 = true } = {}) {
 
 const HEADING = 'SlowBooks Pro could not start in this window.';
 const WEBVIEW2 = 'The Microsoft Edge WebView2 runtime on this computer may be out of date. '
-    + 'Update it from https://developer.microsoft.com/microsoft-edge/webview2/ and open SlowBooks again.';
+    + 'Update it from https://developer.microsoft.com/microsoft-edge/webview2/ and open SlowBooks Pro again.';
 
 test('a syntax error while the scripts load shows the message at once', () => {
     const page = load();

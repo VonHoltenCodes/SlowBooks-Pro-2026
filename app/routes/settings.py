@@ -1010,12 +1010,18 @@ def update_settings(
         set_setting(db, key, value)
     # Turning on the holds from the paperwork (#1569) holds every open
     # Sub's bill a fact stands for, now, rather than at the next payment.
+    # The save's answer says what that did (P12-1): how many open bills
+    # were put on hold and their total, or that none needed one.
     program_held = []
-    if cleaned.get("program_payment_holds") == "true" and not holds_before:
+    holds_turned_on = (
+        cleaned.get("program_payment_holds") == "true" and not holds_before
+    )
+    if holds_turned_on:
         from app.services import program_holds
 
         db.flush()
         program_held = program_holds.place_everywhere(db)
+        holds_note = program_holds.placed_note(program_held)
     # The equity accounts follow a newly chosen entity type while the chart
     # is still the untouched seed and nothing has posted (#488 step 2); the
     # answer says what happened either way.
@@ -1039,8 +1045,10 @@ def update_settings(
         result["feature_notes"] = feature_notes
     if account_notes:
         result["account_notes"] = account_notes
-    if program_held:
+    if holds_turned_on:
         result["program_holds_placed"] = len(program_held)
+        result["program_holds_total"] = str(program_holds.held_total(program_held))
+        result["program_holds_note"] = holds_note
     type_after = cleaned.get("company_type", type_before) or "business"
     if type_after != type_before:
         result["restart_note"] = COMPANY_TYPE_RESTART_NOTE.format(

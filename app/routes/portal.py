@@ -77,12 +77,27 @@ def _to_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
+# "Last used" is read in days (the 90-day idle rule, and the date an
+# administrator sees), so it is written at most this often, as an API
+# token's is (app/services/api_token_service.py).
+_LAST_USED_RESOLUTION = timedelta(minutes=5)
+
+
 def _get_employee(token: str, db: Session) -> Employee:
     """Resolve a portal token to an active, non-expired employee, or HTTPException.
 
-    Updates `portal_token_last_used` on every successful lookup. 90-day idle
-    + hard expiry-at enforced. A link is found by its SHA-256: the token
+    Updates `portal_token_last_used` on a successful lookup, at most once
+    in _LAST_USED_RESOLUTION: a visit is a dozen requests, and one row in the
+    audit log says it as well as twelve. 90-day idle + hard expiry-at
+    enforced. A link is found by its SHA-256: the token
     itself is not kept (app/models/payroll.py).
+
+    Every portal entry (the emailed link, the cookie, each page and each
+    POST) comes through here, and the employee is named as the audit log's
+    actor (_act_as) before the stamp is committed: the stamp's own row, like
+    a staff sign-in's last_login_at (app/services/auth.py), is the person's,
+    never "system" and never a staff user signed in to the app in the same
+    browser.
     """
     employee = None
     if token and len(token) <= 128:
@@ -105,13 +120,19 @@ def _get_employee(token: str, db: Session) -> Employee:
         if _to_utc(employee.portal_token_last_used) < idle_cutoff:
             raise HTTPException(status_code=410, detail="Portal token has expired")
 
-    employee.portal_token_last_used = now
+    _act_as(employee, db)
+    last = employee.portal_token_last_used
+    stale = last is None or (now - _to_utc(last)) > _LAST_USED_RESOLUTION
+    if stale:
+        employee.portal_token_last_used = now
     if employee.portal_token is None:
         # Its encrypted copy was saved under a payroll key this install no
         # longer has: the link just proved itself, so keep it again under
         # the key it has now, for the cookie and for an administrator.
         employee.portal_token = token
-    db.commit()
+        stale = True
+    if stale:
+        db.commit()
     return employee
 
 
@@ -249,7 +270,7 @@ def _employee_from_cookie(request: Request, db: Session) -> Employee:
     Records a portal_accesses row on every call — success and failure both
     show up so forensic queries can spot patterns (e.g. a sudden burst of
     401s from one IP). The employee is then the audit log's actor for the
-    rest of the request (_act_as)."""
+    rest of the request (_get_employee names them, _act_as)."""
     token = request.cookies.get(PORTAL_COOKIE_NAME)
     if not token:
         _record_portal_access(db, request, employee_id=None, success=False)
@@ -263,7 +284,6 @@ def _employee_from_cookie(request: Request, db: Session) -> Employee:
         _record_portal_access(db, request, employee_id=None, success=False)
         raise
     _record_portal_access(db, request, employee_id=emp.id, success=True)
-    _act_as(emp, db)
     return emp
 
 
@@ -958,7 +978,6 @@ def _employee_from_token(request: Request, token: str, db: Session) -> Employee:
         _record_portal_access(db, request, employee_id=None, success=False)
         raise
     _record_portal_access(db, request, employee_id=emp.id, success=True)
-    _act_as(emp, db)
     return emp
 
 

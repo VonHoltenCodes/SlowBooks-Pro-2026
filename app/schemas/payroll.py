@@ -237,9 +237,9 @@ class PayRunResponse(BaseModel):
     # A draft figured before an employee's opening YTD changed (#433).
     stale_reason: Optional[str] = None
     # The states figured with an earlier year's tables by a person's choice
-    # when the run was made (#1590): "ID:2026,IL:2026"; None otherwise.
+    # when the run was made (#1590): "GA:2026,IL:2026"; None otherwise.
     prior_state_tables: Optional[str] = None
-    # That choice said as a sentence per year ("Idaho figured with 2026
+    # That choice said as a sentence per year ("Georgia figured with 2026
     # tables (chosen when the run was made)."), for the box shown when the
     # run is made and the badge in the list; also the first of `notes`.
     tables_choice: list[str] = []

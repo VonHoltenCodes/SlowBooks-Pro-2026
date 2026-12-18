@@ -1860,6 +1860,31 @@ a:hover { text-decoration: underline; }
 .pay-run-table tbody tr:nth-child(even) td:first-child { background: #f7f9fb; }
 .pay-run-table tbody tr:hover td:first-child { background: #e8f0f8; }
 
+/* Allocate a Cost's preview (NEW-306's round): a column per way of
+   spreading is wider than the dialog at a 1280-wide window, so the Job
+   column stays put while the ways scroll, and the chosen way comes first
+   (JobCostsPage.previewHtml). The held cell takes its row's ground: an odd
+   row is given the panel's (an even one has the theme's stripe, a row under
+   the pointer its highlight), and the Total row the panel's, so no column
+   shows through it in either theme. */
+.alloc-preview-table tbody tr:nth-child(odd):not(:hover),
+.alloc-preview-table tfoot tr { background: var(--panel-bg); }
+.alloc-preview-table thead th:first-child,
+.alloc-preview-table tbody th:first-child,
+.alloc-preview-table tfoot th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 12em;
+    max-width: 20em;
+    text-align: left;
+    box-shadow: inset -1px 0 0 var(--panel-border);
+}
+.alloc-preview-table tbody th:first-child,
+.alloc-preview-table tfoot th:first-child { background: inherit; }
+.alloc-preview-table thead th:first-child { z-index: 2; }
+.alloc-preview-table .alloc-chosen { font-weight: 700; }
+
 /* The P&L by Class / by Job grid (R1, #231): a column per class or job
    inside the wide dialog. The container scrolls both ways and has a height
    of its own, so the header row (sticky top) and the Account column
@@ -3250,6 +3275,13 @@ td > select[class$="-fund"] { min-width: 124px; }
 .bill-lines-table .cbx--line-item { min-width: 110px; }
 .bill-lines-table .cbx--line-account { min-width: 200px; }
 .bill-lines-table .cbx--line-cost-code { min-width: 110px; }
+/* Bill Quick Entry's per-line Job (#1587): its cell took what the others
+   left, about 90px at a 1280-wide window and 33px with a Class column on
+   the line, and a job read "N…" or "O…" (round 12). 110px, as the Item and
+   Cost Code boxes beside it: with a Class column too the row still fits at
+   1280, the move column folding its controls as it does at the dialog's
+   cap; wider than this it scrolled the Amount away. */
+.bill-lines-table .cbx--line-job { min-width: 110px; }
 /* The per-line cost type (#550) is a plain select; keep it narrow so the
    ninth/tenth column doesn't push the line table into a scrollbar at the
    agent's window width. It truncates a long type name rather than widen. */

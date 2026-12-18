@@ -911,7 +911,7 @@ def parse_coa(
     if kept_off:
         one = len(kept_off) == 1
         notes.append(
-            f"{'A number' if one else 'Numbers'} SlowBooks keeps for its control "
+            f"{'A number' if one else 'Numbers'} SlowBooks Pro keeps for its control "
             f"accounts {'is' if one else 'are'} left off, so {'that account comes' if one else 'those accounts come'} "
             f"across without one: {', '.join(kept_off)}. Number them in Chart of "
             f"Accounts if you like."

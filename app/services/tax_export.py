@@ -555,6 +555,9 @@ def get_worksheet_data(
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
         "lines": sorted_lines,
+        # how many lines the worksheet has, with activity or not: none
+        # means the page says how to add one, not an empty table (round 13)
+        "worksheet_lines": len(sheet.lines),
         "unassigned": unassigned,
         "unassigned_net": float(unassigned_net),
         "gross_receipts": float(gross_receipts),

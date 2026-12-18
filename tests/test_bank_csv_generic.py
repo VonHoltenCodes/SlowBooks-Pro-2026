@@ -91,7 +91,9 @@ def test_withdrawals_and_deposits_headers_too():
 def test_an_unrecognised_header_offers_its_columns_for_mapping():
     result = parse_csv(UNNAMED)
     assert result["format"] == "unknown" and result["transactions"] == []
-    assert result["error"].startswith("SlowBooks doesn't recognise this file's columns")
+    assert result["error"].startswith(
+        "SlowBooks Pro doesn't recognize this file's columns"
+    )
     assert result["header_row"] == ["When", "What", "How much", "Ref"]
     assert result["sample"][0] == ["25/09/2026", "Sign vinyl", "-120.00", "1051"]
     assert result["has_header"] is True

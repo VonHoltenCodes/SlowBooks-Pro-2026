@@ -38,12 +38,12 @@ no federal schedules; that refusal has no override. A run whose pay date is
 later than the newest year a stub's work or withholding state has tables for
 (#835) is also refused by default, with a sentence naming the state and how
 to go on, but payroll is never blocked because a state has not published
-(#1590): on the pay run form a person ticks "Figure Idaho with its 2026
+(#1590): on the pay run form a person ticks "Figure Georgia with its 2026
 tables" (the form shows the tick after the refusal, unticked), and the run
 is made with that state's withholding, unemployment wage base and other
 state items from the newest year SlowBooks Pro keeps for it, while the
 federal figures stay the pay date's year. The run records the choice
-(`pay_runs.prior_state_tables`, e.g. `ID:2026`; the run's view says "Idaho
+(`pay_runs.prior_state_tables`, e.g. `GA:2026`; the run's view says "Georgia
 figured with 2026 tables (chosen when the run was made)") and the audit log
 has an `OVERRIDE` row on `pay_runs` naming the person, the run, and each
 state with its tables' year. The request field is `use_prior_state_tables`;
@@ -54,13 +54,13 @@ and records nothing. 2027 state tables are added state by state as each
 state publishes them (California, New York and Washington in their engines,
 the others in `app/services/state_tax/tables_2027.py`). The states with 2027
 tables are Alabama, Alaska, Arizona, California, Colorado, Connecticut, the
-District of Columbia, Florida, Indiana, Iowa, Kentucky, Maine, Michigan,
+District of Columbia, Florida, Idaho, Indiana, Iowa, Kentucky, Maine, Michigan,
 Missouri, Nebraska, Nevada, New Hampshire, New Jersey, New York, Ohio,
 Oklahoma, Pennsylvania, South Carolina, South Dakota, Texas, Utah,
 Washington, West Virginia, Wisconsin and Wyoming (#835, #1392, #1590). A
 state's 2027 tables are its 2027 publication, or the withholding table it
 still has in force on 2027-01-01 (no end date, no year limit, no revision
-announced): Alabama, the District of Columbia, New Jersey, Ohio, Utah, West
+announced): Alabama, the District of Columbia, Idaho, New Jersey, Ohio, Utah, West
 Virginia and Wisconsin are figured that way. The 2027 federal schedules are
 Publication 15-T (2027)'s, final, dated Dec 2, 2026 (`FEDERAL_2027_SOURCE`
 names it): a 2027 pay date is figured when every stub's work and withholding

@@ -373,7 +373,8 @@ def test_on_the_program_places_the_hold_and_says_so(
     assert second["hold_suggestions"] == []
     r = _pay(client, seed_accounts, v["id"], second["id"])
     assert r.status_code == 409
-    assert "Placed by SlowBooks Pro" in r.json()["detail"]
+    # the refusal says who placed it in its own words (NEW-307)
+    assert r.json()["detail"].startswith("SlowBooks Pro put bill D-2 on payment hold")
 
 
 def test_a_payment_holds_the_subs_other_open_bills_on_the_job(
