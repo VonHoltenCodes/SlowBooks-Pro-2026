@@ -161,7 +161,7 @@ def test_the_minimum_is_one_dotted_version():
 
 FIRST_SENTENCE = (
     "SlowBooks Pro needs a newer Microsoft Edge WebView2 runtime to show its "
-    "window. This computer has version 92.0.902.84; SlowBooks needs {} or later."
+    "window. This computer has version 92.0.902.84; SlowBooks Pro needs {} or later."
 )
 
 

@@ -53,7 +53,7 @@ const API = {
             } catch (err) {
                 // The browser's bare "Failed to fetch" means the local server is
                 // gone (desktop shell still showing the page). Say so.
-                throw new Error("SlowBooks isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro.");
+                throw new Error("SlowBooks Pro isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro.");
             }
             if (res.status === 401 && window.SlowbooksAuth) {
                 // Session expired, never authed, or fresh install -- let auth.js

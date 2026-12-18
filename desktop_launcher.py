@@ -2813,7 +2813,7 @@ def _old_webview2_message(version: str) -> str:
     well", the support email)."""
     why = (
         "SlowBooks Pro needs a newer Microsoft Edge WebView2 runtime to show "
-        f"its window. This computer has version {version}; SlowBooks needs "
+        f"its window. This computer has version {version}; SlowBooks Pro needs "
         f"{MIN_WEBVIEW2} or later.\n"
     )
     if FROZEN:

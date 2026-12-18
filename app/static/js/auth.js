@@ -344,7 +344,7 @@
             'box-shadow:0 20px 60px rgba(0,0,0,0.4);">' +
             companyLogoHTML() +
             '<h2 id="auth-title" style="margin:0 0 6px;font-size:20px;">' +
-            (name ? "Unlock " + escapeText(name) : "Unlock SlowBooks") +
+            (name ? "Unlock " + escapeText(name) : "Unlock SlowBooks Pro") +
             "</h2>" +
             '<p style="margin:0 0 20px;color:#555;font-size:13px;line-height:1.5;">' +
             (multiUser

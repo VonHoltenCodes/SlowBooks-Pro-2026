@@ -250,7 +250,7 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
     # the row says when, in the reader's own time; the sentence says who
     by = f" by {audit.username}" if audit.username else ""
     figured_differently = (
-        "SlowBooks figures this form "
+        "SlowBooks Pro figures this form "
         "differently now (each paycheck's taxable wages, after Section 125 "
         "and the like, toward the wage bases; the year's own Social Security "
         "wage base; one state line per state), and re-figured today it comes "

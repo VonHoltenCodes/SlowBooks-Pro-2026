@@ -458,7 +458,7 @@
     // but had no methods, and both branches above returned in silence.
     function bridgeMissing(what) {
         const msg = 'The desktop viewer is unavailable: the native bridge (window.pywebview.api) '
-            + 'has no methods, so SlowBooks cannot ' + what + '. Restart the app; if it persists, '
+            + 'has no methods, so SlowBooks Pro cannot ' + what + '. Restart the app; if it persists, '
             + 'report it with the launcher log.';
         console.error(msg);
         if (typeof toast === 'function') toast(msg, 'error');
