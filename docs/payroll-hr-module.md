@@ -38,12 +38,12 @@ no federal schedules; that refusal has no override. A run whose pay date is
 later than the newest year a stub's work or withholding state has tables for
 (#835) is also refused by default, with a sentence naming the state and how
 to go on, but payroll is never blocked because a state has not published
-(#1590): on the pay run form a person ticks "Figure Idaho with its 2026
+(#1590): on the pay run form a person ticks "Figure Georgia with its 2026
 tables" (the form shows the tick after the refusal, unticked), and the run
 is made with that state's withholding, unemployment wage base and other
 state items from the newest year SlowBooks Pro keeps for it, while the
 federal figures stay the pay date's year. The run records the choice
-(`pay_runs.prior_state_tables`, e.g. `ID:2026`; the run's view says "Idaho
+(`pay_runs.prior_state_tables`, e.g. `GA:2026`; the run's view says "Georgia
 figured with 2026 tables (chosen when the run was made)") and the audit log
 has an `OVERRIDE` row on `pay_runs` naming the person, the run, and each
 state with its tables' year. The request field is `use_prior_state_tables`;
