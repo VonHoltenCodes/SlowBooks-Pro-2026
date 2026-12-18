@@ -863,6 +863,7 @@ const SettingsPage = {
         SettingsPage._savedClosingDate = s.closing_date || '';
         setTimeout(() => {
             SettingsPage.loadBackups();
+            SettingsPage.loadAtClose();
             SettingsPage.loadCompanyFile();
             SettingsPage.loadLegacyFiles();
             SettingsPage.loadEmailTemplates();
@@ -1837,6 +1838,20 @@ const SettingsPage = {
                             aria-label="Backup file to restore from" onchange="SettingsPage.restoreFromFile(this)">
                     </div>
                     <div class="hidden" data-admin-note style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Backups are made, downloaded and restored by an administrator.</div>
+                    <div id="backup-at-close" role="group" aria-labelledby="backup-at-close-h" style="margin-bottom:12px;">
+                        <h4 id="backup-at-close-h" style="margin:0 0 6px;">Automatic backup when the company closes</h4>
+                        <div class="form-group">
+                            <label for="backup-at-close-on" style="display:inline-flex; align-items:center; gap:6px;">
+                                <input type="checkbox" id="backup-at-close-on" data-admin data-write aria-describedby="backup-at-close-help" style="width:auto; margin:0;">
+                                Make a backup each time this company closes</label>
+                        </div>
+                        <div class="form-group" style="max-width:220px;">
+                            <label for="backup-at-close-keep">Automatic backups to keep</label>
+                            <input type="number" id="backup-at-close-keep" min="1" max="30" step="1" inputmode="numeric" data-admin data-write aria-describedby="backup-at-close-help" value="5">
+                        </div>
+                        <div id="backup-at-close-help" style="font-size:11px; color:var(--text-muted); margin-bottom:6px;"></div>
+                        <button type="button" class="btn btn-sm btn-secondary" id="backup-at-close-save" data-admin data-write onclick="SettingsPage.saveAtClose()">Save automatic backups</button>
+                    </div>
                     <div id="backup-list"></div>
                 </div>
 
@@ -4162,6 +4177,68 @@ const SettingsPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
+    // A backup when the company closes (#1538): off until an administrator
+    // turns it on; the last so many are kept, and a backup made by hand is
+    // never removed by it. Saved by its own button (PUT /api/backups/at-close),
+    // not by Save Settings: its fields carry no name, so the form leaves them out.
+    _atClose: null,
+
+    _atCloseHelp(st) {
+        const parts = [`When this is on, SlowBooks Pro makes a backup of this company each time it closes:
+            when you quit the app or switch to another company, or when a Server Edition server stops. The newest
+            ${st.keep} ${st.keep === 1 ? 'is' : 'are'} kept and older automatic ones are removed then; backups made with
+            Create Backup are never removed. A backup that could not be made never holds up closing: an
+            administrator is told the next time the company opens.`];
+        if (st.encrypted) parts.push('This company file is encrypted, so these backups are encrypted under the same key, like the ones made by hand.');
+        if (st.postgres && st.available) parts.push('On this PostgreSQL server each one is a pg_dump, the same as Create Backup.');
+        if (!st.available && st.unavailable_reason) parts.push(st.unavailable_reason);
+        if (st.kept) parts.push(`${st.kept} automatic ${st.kept === 1 ? 'backup is' : 'backups are'} in the list below.`);
+        return parts.join(' ');
+    },
+
+    async loadAtClose() {
+        const box = document.getElementById('backup-at-close');
+        if (!box) return;
+        let st;
+        try {
+            st = await API.get('/backups/at-close');
+        } catch (e) {
+            box.hidden = true;  // an older server: nothing to show
+            return;
+        }
+        SettingsPage._atClose = st;
+        box.hidden = false;
+        const on = document.getElementById('backup-at-close-on');
+        const keep = document.getElementById('backup-at-close-keep');
+        if (on) {
+            on.checked = !!st.enabled;
+            // it cannot be turned on where it cannot work; it can always be turned off
+            if (!st.available && !st.enabled) on.disabled = true;
+        }
+        if (keep) keep.value = String(st.keep || st.default_keep || 5);
+        const help = document.getElementById('backup-at-close-help');
+        if (help) help.textContent = SettingsPage._atCloseHelp(st).replace(/\s+/g, ' ');
+    },
+
+    async saveAtClose() {
+        const on = document.getElementById('backup-at-close-on');
+        const keep = document.getElementById('backup-at-close-keep');
+        const btn = document.getElementById('backup-at-close-save');
+        if (btn) btn.disabled = true;
+        try {
+            await API.put('/backups/at-close', {
+                enabled: !!(on && on.checked),
+                keep: keep ? keep.value.trim() : '',
+            });
+            toast(on && on.checked ? 'A backup will be made each time this company closes' : 'No backup is made when this company closes');
+            await SettingsPage.loadAtClose();
+        } catch (err) {
+            toast(err.message, 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    },
+
     async loadBackups() {
         try {
             const backups = await API.get('/backups');
@@ -4177,7 +4254,8 @@ const SettingsPage = {
                 <thead><tr><th scope="col">Filename</th><th scope="col">Size</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead>
                 <tbody>${backups.map(b => `<tr>
                     <td>${escapeHtml(b.filename)}${b.backup_type === 'pre-restore'
-                        ? ' <span style="font-size:10px; color:var(--text-muted);">(taken before a restore)</span>' : ''}${b.encrypted === false && SettingsPage._companyFile && SettingsPage._companyFile.encrypted
+                        ? ' <span style="font-size:10px; color:var(--text-muted);">(taken before a restore)</span>' : ''}${b.backup_type === 'at-close'
+                        ? ' <span style="font-size:10px; color:var(--text-muted);">(made automatically when the company closed)</span>' : ''}${b.encrypted === false && SettingsPage._companyFile && SettingsPage._companyFile.encrypted
                         ? ' <span style="font-size:10px; color:var(--danger);">(plain SQLite, made before encryption: readable with no key)</span>' : ''}</td>
                     <td>${(b.file_size / 1024).toFixed(1)} KB</td>
                     <td>${b.created_at ? escapeHtml(SettingsPage._when(b.created_at))

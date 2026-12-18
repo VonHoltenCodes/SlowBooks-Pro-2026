@@ -3673,6 +3673,7 @@ const App = {
                     const main = document.getElementById('page-content');
                     if (main && main.parentElement) main.parentElement.insertBefore(banner, main);
                 }
+                if (!a.user || a.user.role === 'admin') App.showAtCloseNotice();
                 if (a.multi_user && a.user && a.user.role !== 'admin') {
                     // HR and payroll are admin functions; the server refuses
                     // them for other roles, so do not offer the pages.
@@ -3724,6 +3725,44 @@ const App = {
                 + `<span class="update-badge__cta">See what changed &rarr;</span></span>`;
             mount.appendChild(link);
         } catch (e) { /* offline or pre-auth — footer stays as shipped */ }
+    },
+
+    // The backup at close that was not made (#1538): an administrator is told
+    // when the company opens, with the reason, until they dismiss it. The
+    // server answers the notice to an administrator only.
+    async showAtCloseNotice() {
+        if (document.getElementById('at-close-banner')) return;
+        let st;
+        try {
+            st = await API.get('/backups/at-close');
+        } catch (e) { return; }
+        const n = st && st.notice;
+        if (!n || !n.reason) return;
+        const when = n.at ? new Date(n.at) : null;
+        const said = when && !Number.isNaN(when.getTime())
+            ? ` (${when.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })})`
+            : '';
+        const banner = document.createElement('div');
+        banner.id = 'at-close-banner';
+        banner.setAttribute('role', 'status');
+        banner.style.cssText = 'background:var(--primary-light); border-bottom:1px solid var(--gray-300); padding:6px 16px; font-size:12px; display:flex; gap:12px; align-items:center;';
+        banner.innerHTML = `<span>The automatic backup was not made when this company last closed${escapeHtml(said)}. ${escapeHtml(n.reason)}
+            Your books are as you left them, and no earlier backup was removed. You can make one now under Settings, Backups.</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="at-close-dismiss">Dismiss</button>`;
+        const main = document.getElementById('page-content');
+        if (!main || !main.parentElement) return;
+        main.parentElement.insertBefore(banner, main);
+        const btn = document.getElementById('at-close-dismiss');
+        if (btn) btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+                await API.post('/backups/at-close/dismiss');
+                banner.remove();
+            } catch (err) {
+                btn.disabled = false;
+                toast(err.message, 'error');
+            }
+        });
     },
 };
 

@@ -60,6 +60,14 @@ LEGACY_SLUG = "slowbooks"
 PRE_RESTORE_TAG = "before-restore"
 
 
+def staging_name(filename: str) -> str:
+    """The name a backup is written under until it is whole (#1538): a dot
+    first, so the folder's list never shows it, and renamed to ``filename``
+    only once the copy is finished. A copy cut off part-way (the app stopped
+    while closing) leaves this name, never a backup that looks whole."""
+    return f".{filename}.partial"
+
+
 def parse_backup_name(filename: str) -> dict | None:
     """{"slug", "stamp", "tag"} for a name this app makes, else None."""
     m = _NAME_RE.match(filename or "")
@@ -165,7 +173,11 @@ def _owner_only(path: Path) -> None:
 
 
 def _create_sqlite_backup(
-    db: Session, notes: str, backup_type: str, tag: str | None = None
+    db: Session,
+    notes: str,
+    backup_type: str,
+    tag: str | None = None,
+    staged: bool = False,
 ) -> dict:
     """Snapshot the active company's .db file into BACKUP_DIR."""
     src = _sqlite_db_path()
@@ -176,7 +188,8 @@ def _create_sqlite_backup(
         }
 
     filename = _new_backup_filename(tag)
-    filepath = BACKUP_DIR / filename
+    final = BACKUP_DIR / filename
+    filepath = BACKUP_DIR / staging_name(filename) if staged else final
 
     try:
         # sqlite3's online backup API gives a consistent snapshot even if
@@ -198,6 +211,14 @@ def _create_sqlite_backup(
         return {"success": False, "error": "SQLite backup failed. Check logs."}
 
     _owner_only(filepath)
+    if staged:
+        try:
+            os.replace(filepath, final)
+        except OSError:
+            logger.exception("Could not move the finished backup into place")
+            filepath.unlink(missing_ok=True)
+            return {"success": False, "error": "SQLite backup failed. Check logs."}
+        filepath = final
     file_size = filepath.stat().st_size
     backup = Backup(
         filename=filename,
@@ -341,16 +362,23 @@ def _restore_sqlite_backup(
 
 
 def create_backup(
-    db: Session, notes: str = None, backup_type: str = "manual", tag: str = None
+    db: Session,
+    notes: str = None,
+    backup_type: str = "manual",
+    tag: str = None,
+    staged: bool = False,
 ) -> dict:
     """Create a database backup (pg_dump on Postgres, file snapshot on SQLite),
-    named for this company; ``tag`` marks it in the name (PRE_RESTORE_TAG)."""
+    named for this company; ``tag`` marks it in the name (PRE_RESTORE_TAG).
+    ``staged`` writes it under staging_name() and renames it when it is
+    whole (the automatic backup at close, #1538)."""
     if _is_sqlite():
-        return _create_sqlite_backup(db, notes, backup_type, tag)
+        return _create_sqlite_backup(db, notes, backup_type, tag, staged)
 
     params = _parse_db_url(DATABASE_URL)
     filename = _new_backup_filename(tag)
-    filepath = BACKUP_DIR / filename
+    final = BACKUP_DIR / filename
+    filepath = BACKUP_DIR / staging_name(filename) if staged else final
 
     env = {"PGPASSWORD": params["password"]}
 
@@ -376,9 +404,14 @@ def create_backup(
             timeout=300,
         )
         if result.returncode != 0:
+            if staged:
+                filepath.unlink(missing_ok=True)
             return {"success": False, "error": result.stderr}
 
         _owner_only(filepath)
+        if staged:
+            os.replace(filepath, final)
+            filepath = final
         file_size = filepath.stat().st_size
 
         backup = Backup(
@@ -393,6 +426,8 @@ def create_backup(
         return {"success": True, "filename": filename, "file_size": file_size}
 
     except subprocess.TimeoutExpired:
+        if staged:
+            filepath.unlink(missing_ok=True)
         return {"success": False, "error": "Backup timed out"}
     except FileNotFoundError:
         return {
