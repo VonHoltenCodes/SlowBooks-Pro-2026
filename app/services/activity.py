@@ -1094,10 +1094,45 @@ def _held(value) -> bool:
     return value is True or str(value).strip().lower() in ("1", "true")
 
 
-# a hold SlowBooks Pro lifted or narrowed itself is written under this name
-# (app/services/program_holds.ACTOR)
+# a hold SlowBooks Pro placed, lifted or narrowed itself is written under
+# this name (app/services/program_holds.ACTOR)
 _PROGRAM_ACTOR = "SlowBooks Pro"
 _PAPERWORK_ON_FILE = "the paperwork it was placed for is now on file"
+
+
+def _set_off_by(words, row: AuditLog) -> str | None:
+    """Whose change set off a hold SlowBooks Pro placed under its own name
+    (round 14): the change written just before it in the same save (the
+    caller's rows are flushed first, a moment earlier), by a person. None
+    when nothing a person wrote came just before (Pay Bills opening)."""
+    when = _utc(row.timestamp)
+    q = (
+        words.db.query(AuditLog)
+        .filter(
+            AuditLog.id < row.id,
+            AuditLog.id >= row.id - 400,
+            AuditLog.username != _PROGRAM_ACTOR,
+        )
+        .order_by(AuditLog.id.desc())
+        .first()
+    )
+    if q is None or when is None:
+        return None
+    then = _utc(q.timestamp)
+    if then is None or abs((when - then).total_seconds()) > 2:
+        return None
+    return words.data(words.who(q.username, q.source))
+
+
+def _only_date_moved(old: dict, new: dict) -> bool:
+    """A hold SlowBooks Pro kept whose certificate date on file changed
+    and is still past (NEW-308), with no other fact gone from it."""
+    was = [k for k in str(old.get("hold_facts") or "").split(",") if k]
+    now = [k for k in str(new.get("hold_facts") or "").split(",") if k]
+    coi = "coi_expired:"
+    moved = any(k.startswith(coi) and k not in now for k in was)
+    others = [k for k in was if not k.startswith(coi)]
+    return moved and all(k in now for k in others)
 
 
 def _hold_reason(values: dict, placed_by=None) -> str | None:
@@ -2533,9 +2568,20 @@ def _audit_events(
                         ):
                             # placed by SlowBooks Pro from the paperwork
                             # (#1569): said so, with whose change set it off
+                            # (since round 14 the row is SlowBooks Pro's own,
+                            # after that person's)
+                            by = (
+                                _set_off_by(words, r)
+                                if r.username == _PROGRAM_ACTOR
+                                else who
+                            )
                             head = (
                                 "hold",
-                                f"Put on hold by SlowBooks Pro after a change by {who}",
+                                (
+                                    f"Put on hold by SlowBooks Pro after a change by {by}"
+                                    if by
+                                    else "Put on hold by SlowBooks Pro"
+                                ),
                             )
                             reason = _hold_reason(new)
                             if reason:
@@ -2558,7 +2604,19 @@ def _audit_events(
                         # SlowBooks Pro kept its hold for what is still
                         # missing, the rest now on file (R13)
                         hold_skip = {"hold_reason", "hold_placed_by", "hold_facts"}
-                        head = ("hold", f"Hold kept by {who} for what is still missing")
+                        if _only_date_moved(old, new):
+                            # nothing arrived: the certificate's date on
+                            # file changed and is still past (NEW-308)
+                            head = (
+                                "hold",
+                                f"Hold kept by {who} with the certificate of "
+                                "insurance date now on file",
+                            )
+                        else:
+                            head = (
+                                "hold",
+                                f"Hold kept by {who} for what is still missing",
+                            )
                         reason = _hold_reason(new, "program")
                         if reason:
                             reasons[id(head)] = reason
