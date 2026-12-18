@@ -4265,6 +4265,26 @@ tbody tr.row--dim > td.amount { color: var(--text-muted); }
     text-overflow: ellipsis;
 }
 
+/* A closed box that opts in to the "Customer: Job" cut (data-cbx-fit,
+   combobox.js _fit; Bill Quick Entry's line Job, round 14 NEW-309): the cut
+   is drawn over the box, whose own words (still the whole name, for a
+   screen reader) are made transparent. With the keyboard in the box the
+   copy goes and the box reads as every other. In forced colors the box's
+   words can't be hidden, so the box keeps its plain end cut. */
+.cbx-short {
+    position: absolute;
+    display: none;
+    overflow: hidden;
+    white-space: pre;
+    pointer-events: none;
+    color: var(--text-primary);
+}
+.cbx--shortened > .cbx-input:not(:focus) { color: transparent; }
+.cbx--shortened > .cbx-input:not(:focus) ~ .cbx-short { display: block; }
+@media (forced-colors: active) {
+    .cbx--shortened > .cbx-input:not(:focus) ~ .cbx-short { display: none; }
+}
+
 .cbx-popup {
     position: fixed;
     z-index: 450;   /* over a dialog (200) and a toast (300), under the splash */
