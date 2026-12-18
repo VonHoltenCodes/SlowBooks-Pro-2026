@@ -96,7 +96,9 @@ def test_apply_rules_now_runs_on_every_account_and_counts_each(
     assert out["total_unmatched"] == 5
     assert out["accounts"] == [
         {"bank_account_id": lines["checking"]["id"], "name": "Checking", "changed": 3},
-        {"bank_account_id": lines["visa"]["id"], "name": "Visa", "changed": 2},
+        # each by its account's name in the chart, as Banking and that
+        # account's To Review show it, not the feed's own name ("Visa")
+        {"bank_account_id": lines["visa"]["id"], "name": "Credit Card", "changed": 2},
     ]
     # nothing more to change: said plainly, with no accounts
     again = _ok(client.post("/api/bank-rules/apply"))
@@ -114,7 +116,7 @@ def test_an_accounts_apply_runs_on_that_account_only(
     assert out["matched"] == 2
     assert out["total_unmatched"] == 2  # the lines waiting in that account
     assert out["accounts"] == [
-        {"bank_account_id": lines["visa"]["id"], "name": "Visa", "changed": 2}
+        {"bank_account_id": lines["visa"]["id"], "name": "Credit Card", "changed": 2}
     ]
     assert set(_waiting(db_session, lines["visa"]).values()) == {repairs}
     # the checking account's lines are out of its reach
@@ -140,6 +142,23 @@ def test_an_accounts_apply_keeps_a_hand_pick(client, db_session, seed_accounts, 
     )
     assert out["matched"] == 1
     assert _waiting(db_session, lines["visa"])["HARBOR D"] == supplies
+
+
+def test_an_accounts_apply_and_apply_rules_now_name_it_alike(
+    client, db_session, seed_accounts, lines
+):
+    """Apply rules on an account's To Review names the account by its To
+    Review heading, the chart account (BankingPage._ctx.accountName); Apply
+    Rules Now names it by what the server answers, the same name."""
+    _rule(client, seed_accounts)
+    one = _ok(
+        client.post(f"/api/bank-rules/apply?bank_account_id={lines['visa']['id']}")
+    )
+    assert [a["name"] for a in one["accounts"]] == [seed_accounts["2100"].name]
+    js = _js("banking.js")
+    assert "accountName: reg.account_name" in js
+    body = js[js.index("async applyRules(") :]
+    assert "BankingPage._ctx.accountName" in body[: body.index("\n    },\n")]
 
 
 def test_an_unknown_account_is_refused(client, lines):

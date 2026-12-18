@@ -262,11 +262,15 @@ def test_the_description_match_type_is_its_own(client, db_session, seed_accounts
 def test_a_none_rule_ignores_a_kept_description_pattern(
     client, db_session, seed_accounts, feed
 ):
-    """Switched back to payee only, the description pattern stays on the
-    rule (for switching on again) but has no say."""
+    """Switched back to payee only, the rule keeps no description pattern
+    (the form's box for it is hidden under "any"), and the payee alone
+    matches."""
     acct = seed_accounts["6000"].id
     rule = _meter_rule(client, acct, "11-0001", None)
-    _ok(client.put(f"/api/bank-rules/{rule['id']}", json={"description_join": "none"}))
+    out = _ok(
+        client.put(f"/api/bank-rules/{rule['id']}", json={"description_join": "none"})
+    )
+    assert out["description_pattern"] is None
     lines = _import(db_session, feed, (3, "-10.00", PAYEE, f"{PAYEE} 11-0002-00"))
     assert lines[f"{PAYEE} 11-0002-00"].category_account_id == acct
 
@@ -449,3 +453,70 @@ def test_a_rule_reading_the_description_is_not_the_vendors_rule(client, seed_acc
     made = [r for r in rules.values() if r["id"] != meter["id"]]
     assert len(made) == 1
     assert (made[0]["account_id"], made[0]["description_join"]) == (acct, "none")
+
+
+def test_any_keeps_no_description_pattern(client, db_session, seed_accounts):
+    """Description "any" reads the payee alone, and its pattern box is
+    hidden: a pattern sent with it is not kept, on a new rule or an edit,
+    so choosing AND or OR later starts from an empty box rather than
+    bringing back a `*` refused earlier."""
+    from app.models.bank_rules import BankRule
+
+    acct = seed_accounts["6000"].id
+    made = _rule(
+        client,
+        acct,
+        pattern="RIVERTON",
+        description_join="none",
+        description_pattern="*",
+    )
+    assert made["description_pattern"] is None
+    db_session.expire_all()
+    assert db_session.get(BankRule, made["id"]).description_pattern is None
+    # an edit to "any" with the box's old text drops it too
+    joined = _rule(
+        client,
+        acct,
+        pattern="RIVERTON",
+        description_join="and",
+        description_pattern="11-0001",
+    )
+    out = _ok(
+        client.put(
+            f"/api/bank-rules/{joined['id']}",
+            json={
+                "pattern": "RIVERTON",
+                "description_join": "none",
+                "description_pattern": "11-0001",
+            },
+        )
+    )
+    assert out["description_pattern"] is None
+    db_session.expire_all()
+    assert db_session.get(BankRule, joined["id"]).description_pattern is None
+    # choosing AND again needs a pattern of its own
+    r = client.put(f"/api/bank-rules/{joined['id']}", json={"description_join": "and"})
+    assert r.status_code == 422 and "description pattern" in r.text
+
+
+def test_a_hidden_pattern_kept_from_before_is_not_read_and_goes_on_save(
+    client, db_session, seed_accounts
+):
+    """A rule stored with "any" and a description pattern (before this was
+    dropped) shows none to the form and the list, and its next save drops
+    it, whatever that save changes. No migration rewrites such rows."""
+    from app.models.bank_rules import BankRule
+
+    acct = seed_accounts["6000"].id
+    rule = _rule(client, acct, pattern="RIVERTON")
+    stored = db_session.get(BankRule, rule["id"])
+    stored.description_pattern = "*"
+    db_session.commit()
+    assert (
+        _ok(client.get(f"/api/bank-rules/{rule['id']}"))["description_pattern"] is None
+    )
+    [listed] = _ok(client.get("/api/bank-rules"))
+    assert listed["description_pattern"] is None
+    _ok(client.put(f"/api/bank-rules/{rule['id']}", json={"priority": 2}))
+    db_session.expire_all()
+    assert db_session.get(BankRule, rule["id"]).description_pattern is None

@@ -69,6 +69,11 @@ def _out(db: Session, rules: list[BankRule]) -> list[BankRuleResponse]:
     out = []
     for r in rules:
         resp = BankRuleResponse.model_validate(r)
+        # a rule that reads the payee alone has no description pattern: one
+        # stored from before (a box hidden under "any") is not shown, so it
+        # cannot come back when AND or OR is chosen on the form
+        if (r.description_join or "none") == "none":
+            resp.description_pattern = None
         a = accounts.get(r.account_id)
         if a is not None:
             resp.account_name = account_label(a.account_number, a.name, numbered)
@@ -106,6 +111,18 @@ def _check_refs(db: Session, fields: dict, rule: BankRule | None = None) -> None
         )
         if problem:
             raise HTTPException(status_code=422, detail=problem)
+    # the payee alone ("any"): the description box is hidden and never read,
+    # so a save keeps no description pattern, whatever was sent or stored
+    join = (
+        fields["description_join"]
+        if "description_join" in fields
+        else getattr(rule, "description_join", None)
+    )
+    if (join or "none") == "none" and (
+        fields.get("description_pattern") is not None
+        or getattr(rule, "description_pattern", None) is not None
+    ):
+        fields["description_pattern"] = None
     if fields.get("vendor_id") is not None and not db.get(Vendor, fields["vendor_id"]):
         raise HTTPException(status_code=404, detail="Vendor not found")
     if fields.get("account_id") is not None and not db.get(
@@ -292,7 +309,8 @@ def apply_rules(
     replaced (#1578). `matched` counts the lines whose category changed,
     `total_unmatched` the lines waiting in To Review where the rules ran,
     and `accounts` the changes by account ({bank_account_id, name,
-    changed}, most first), each account with a change."""
+    changed}, most first), each account with a change, `name` being the
+    account's name in the chart, as Banking shows it."""
     from app.services.bank_rules_engine import apply_bank_rules_by_account
 
     if bank_account_id is not None and db.get(BankAccount, bank_account_id) is None:
@@ -301,9 +319,13 @@ def apply_rules(
     q = db.query(BankTransaction).filter(BankTransaction.match_status == "unmatched")
     if bank_account_id is not None:
         q = q.filter(BankTransaction.bank_account_id == bank_account_id)
+    # each account by the name Banking shows it under, its own To Review's
+    # heading: the account in the chart, so a run from Bank Rules and one
+    # from that To Review name it the same way; the feed's own name only
+    # for a feed with no account
     names = (
         {
-            b.id: b.name
+            b.id: (b.account.name if b.account is not None else "") or b.name
             for b in db.query(BankAccount).filter(BankAccount.id.in_(by_account))
         }
         if by_account

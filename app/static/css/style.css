@@ -1586,6 +1586,17 @@ a.card-link:focus-visible { box-shadow: 0 0 0 8px var(--focus-halo); }
     box-shadow: inset 1px 1px 2px rgba(0,0,0,0.12);
 }
 
+/* A placeholder ("blank = any payee", "Pick a category…") had the browser's
+   own light grey, about 2.6:1 on the white field. The light text token is
+   4.5:1 or more on the field at rest (#ffffff) and in focus (#fffff8), and
+   still well lighter than typed text; opacity 1, or a browser that fades a
+   placeholder (Firefox) would take it under AA again. The dark theme's rule
+   (dark.css) uses the same token, its own value there. */
+::placeholder {
+    color: var(--text-light);
+    opacity: 1;
+}
+
 /* A checkbox and a radio are not fields: the border and ground here do not
    show on one, so with the outline gone it showed nothing at all (the P&L
    by Class chooser's classes, "Show classes with no activity"). They keep

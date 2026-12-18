@@ -390,7 +390,11 @@ const BankRulesPage = {
         // message when the box is the hidden one (NEW-303).
         const desc = document.getElementById('bank-rule-desc-pattern');
         for (const box of [pat, desc]) if (box) box.setCustomValidity('');
-        if (joined) { const d = document.getElementById('bank-rule-desc-pattern'); if (d && !d.value) d.focus(); }
+        // The keyboard stays on this box. On Windows an arrow key changes a
+        // closed select at once, so arrowing from "any" to "OR description"
+        // passes AND on the way; moving the focus to the description
+        // pattern there pulled the keyboard out of the box mid-choice. A
+        // refused Save still puts the keyboard on the box it is about.
     },
 
     // The list's Look For cell: each pattern under a small line saying
@@ -548,7 +552,10 @@ const BankRulesPage = {
             return;
         }
         BankRulesPage.clearAmountProblem();
-        data.description_pattern = (data.description_pattern || '').trim() || null;
+        // "any" reads the payee alone: the description box is hidden and
+        // its text, whatever is left in it, is not kept with the rule
+        data.description_pattern = (data.description_join || 'none') === 'none'
+            ? null : ((data.description_pattern || '').trim() || null);
         let vendor = null;
         try { vendor = await BankRulesPage._newVendor(e.target); } catch (err) { toast(err.message, 'error'); return; }
         if (vendor) data.vendor_id = vendor.id;
