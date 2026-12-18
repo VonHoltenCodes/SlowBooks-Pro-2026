@@ -146,6 +146,36 @@ def test_a_portal_w4_save_that_changes_nothing_writes_no_row(
     assert {row.username for row in _rows_since(db_session, before)} <= {ACTOR}
 
 
+def test_a_portal_w4_save_with_cents_that_changes_nothing_writes_no_row(
+    unauthed_client, db_session
+):
+    """The form's amounts arrive as floats, and 12.35 as a float is not the
+    stored 12.35: the save keeps cents exactly, so an amount left as it was
+    is not logged as "12.35 -> 12.35", and a changed one reads in cents."""
+    emp = _employee(db_session, stale=True)
+    emp.extra_withholding = Decimal("12.35")
+    emp.dependents_amount = Decimal("2000.10")
+    db_session.commit()
+    token = emp.portal_token
+    form = {
+        **W4_AND_ADDRESS,
+        "extra_withholding": "12.35",
+        "dependents_amount": "2000.10",
+    }
+    before = _last_id(db_session)
+    assert _save(unauthed_client, token, "cookie", form).status_code == 303
+    assert _w4_rows(db_session, before) == []
+
+    form["extra_withholding"] = "12.4"
+    assert _save(unauthed_client, token, "cookie", form).status_code == 303
+    rows = _w4_rows(db_session, before)
+    assert len(rows) == 1
+    assert rows[0].old_values == {"extra_withholding": "12.35"}
+    assert rows[0].new_values == {"extra_withholding": "12.40"}
+    db_session.expire_all()
+    assert db_session.get(Employee, emp.id).extra_withholding == Decimal("12.40")
+
+
 def test_portal_bank_add_update_and_pto_request_still_log_under_the_employee(
     unauthed_client, db_session
 ):

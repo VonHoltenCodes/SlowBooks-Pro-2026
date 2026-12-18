@@ -16,6 +16,7 @@
 #                          leak, no browser-history breadcrumb.
 # ============================================================================
 
+import math
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -35,6 +36,7 @@ from app.models.portal_access import PortalAccess
 from app.models.pto import PTOAccrual, PTOPolicy, PTORequest, PTORequestStatus, PTOType
 from app.routes.pto import cancel_pto_request
 from app.services import file_store
+from app.services.accounting import quantize_cents
 from app.services.encryption import encrypt
 from app.services.nacha_export import (
     next_split_priority,
@@ -326,6 +328,14 @@ def _processed_stub_count(emp: Employee) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _cents_of(amount: float) -> Decimal:
+    """A form's amount in whole cents (the app's one money rounding);
+    400 for one that is not a number at all."""
+    if not math.isfinite(amount):
+        raise HTTPException(status_code=400, detail="Invalid amount")
+    return quantize_cents(amount)
+
+
 def _save_profile(
     emp: Employee,
     *,
@@ -349,10 +359,14 @@ def _save_profile(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid filing status")
     emp.multiple_jobs = bool(multiple_jobs)
-    emp.dependents_amount = dependents_amount
-    emp.other_income_annual = other_income_annual
-    emp.deductions_annual = deductions_annual
-    emp.extra_withholding = extra_withholding
+    # The form's amounts arrive as floats, and 12.35 as a float is not the
+    # stored 12.35: each is kept in whole cents, as its column holds it, so
+    # an amount left as it was is no change (and no audit row) and a changed
+    # one is logged in cents.
+    emp.dependents_amount = _cents_of(dependents_amount)
+    emp.other_income_annual = _cents_of(other_income_annual)
+    emp.deductions_annual = _cents_of(deductions_annual)
+    emp.extra_withholding = _cents_of(extra_withholding)
     emp.address1 = address1 or None
     emp.address2 = address2 or None
     emp.city = city or None
