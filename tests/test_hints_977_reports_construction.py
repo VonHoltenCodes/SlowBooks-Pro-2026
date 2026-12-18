@@ -340,7 +340,7 @@ FACTS = [
 # reports.js 25 since round 22 (W-194, W-195, W-198): Sales by Item's
 # unapplied row, Income by Customer's header line and its Not income column;
 # 26 with Unbilled Job Costs' note on what counts as billed (#1206)
-TORTOISES = {"reports.js": 26, "jobs.js": 8, "job_costs.js": 3}
+TORTOISES = {"reports.js": 26, "jobs.js": 8, "job_costs.js": 5}
 
 
 def _src(name):
