@@ -148,7 +148,9 @@ def test_the_opening_balance_sentences_say_slowbooks_pro():
     assert said.endswith("an opening balance is what was paid before SlowBooks Pro.")
     opening = (ROOT / "app/services/payroll_opening.py").read_text(encoding="utf-8")
     assert "(the day before the first SlowBooks Pro pay run) is required." in opening
-    reader = (ROOT / "app/services/payroll_opening_import.py").read_text(encoding="utf-8")
+    reader = (ROOT / "app/services/payroll_opening_import.py").read_text(
+        encoding="utf-8"
+    )
     assert '"The file is not the SlowBooks Pro opening-balance template' in reader
     js = (ROOT / "app/static/js/payroll.js").read_text(encoding="utf-8")
     assert "before the first SlowBooks Pro pay run: the" in js
