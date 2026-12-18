@@ -961,6 +961,8 @@ AMOUNT_FORMS = {
     ],
     "invoices.js": ["InvoicesPage.saveWriteOff(event,"],
     "job_costs.js": ["JobCostsPage.saveAllocate(event)"],
+    # lien waivers and notices received (#1569)
+    "lien_papers.js": ["LienPapers.saveWaiver(event,", "LienPapers.saveNotice(event,"],
     "jobs.js": [
         "JobsPage.saveContract(event)",
         "JobsPage.coReturnAllowanceSubmit(event,",
@@ -1155,6 +1157,8 @@ FIXED = [
     ("journal.js", 'class="je-credit money"'),
     ("batch_payments.js", 'class="batch-amt money"'),
     ("billing_schedule.js", 'id="bs-total"'),
+    ("lien_papers.js", 'id="lw-amount"'),
+    ("lien_papers.js", 'id="ln-amount"'),
 ]
 
 

@@ -290,7 +290,10 @@ def test_the_migration_is_the_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("unused.db"))
-    assert script.get_heads() == [REVISION]
+    assert script.get_heads() == [
+        "a1569c3e7d2b"
+    ]  # lien waivers received, program holds
+    assert script.get_revision("a1569c3e7d2b").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == BELOW
 
 
