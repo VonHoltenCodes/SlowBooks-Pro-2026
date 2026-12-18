@@ -1521,6 +1521,18 @@ and so the AI assistant, can't release or reword a hold SlowBooks Pro placed**
 (403); no token permission covers it. A person's own hold is released by a
 token as before. Placing and releasing are in the audit log with who did it.
 
+**When the paperwork arrives.** A hold SlowBooks Pro placed does not outlive
+the facts it was placed for. Each time holds are looked at (the moments
+above) and when a waiver, a W-9 or a certificate date is recorded, those facts
+are read again. With none left, SlowBooks Pro releases its own hold; the audit
+log names SlowBooks Pro with the source "paperwork on file", and the bill's
+Activity says "Hold released by SlowBooks Pro: the paperwork it was placed for
+is now on file." With some left, the hold stays and its reason names only what
+is still missing ("Hold kept by SlowBooks Pro for what is still missing").
+This happens with the setting on or off. A person's hold is never touched, a
+hold a person released stays released as above, and a fact that comes back
+(a waiver deleted) holds the bill again while the setting is on.
+
 ## How construction maps to the books
 
 Every construction document either posts one journal entry or posts none and

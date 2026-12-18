@@ -1094,6 +1094,12 @@ def _held(value) -> bool:
     return value is True or str(value).strip().lower() in ("1", "true")
 
 
+# a hold SlowBooks Pro lifted or narrowed itself is written under this name
+# (app/services/program_holds.ACTOR)
+_PROGRAM_ACTOR = "SlowBooks Pro"
+_PAPERWORK_ON_FILE = "the paperwork it was placed for is now on file"
+
+
 def _hold_reason(values: dict, placed_by=None) -> str | None:
     """A hold's reason as the feed says it: without the stored "Placed by
     SlowBooks Pro:" of a hold the program placed (NEW-307); the sentence
@@ -2542,7 +2548,21 @@ def _audit_events(
                                 reasons[id(head)] = reason
                             heads.append(head)
                         elif not voided:
-                            heads.append(("hold", f"Hold released by {who}"))
+                            head = ("hold", f"Hold released by {who}")
+                            if r.username == _PROGRAM_ACTOR:
+                                # SlowBooks Pro lifted its own hold: the
+                                # paperwork it waited for is on file (R13)
+                                reasons[id(head)] = _PAPERWORK_ON_FILE
+                            heads.append(head)
+                    elif r.username == _PROGRAM_ACTOR and "hold_reason" in changed:
+                        # SlowBooks Pro kept its hold for what is still
+                        # missing, the rest now on file (R13)
+                        hold_skip = {"hold_reason", "hold_placed_by", "hold_facts"}
+                        head = ("hold", f"Hold kept by {who} for what is still missing")
+                        reason = _hold_reason(new, "program")
+                        if reason:
+                            reasons[id(head)] = reason
+                        heads.append(head)
                     if voided:
                         reason = str(new.get("void_reason") or "").strip()
                         head = ("voided", f"Voided by {who}")

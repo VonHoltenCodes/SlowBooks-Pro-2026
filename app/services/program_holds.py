@@ -25,6 +25,17 @@
 # the release records the facts that stood then (bill_hold_releases), and
 # those facts neither hold the bill again nor show as a suggestion for it.
 #
+# A hold SlowBooks Pro placed does not outlive its paperwork (round 13):
+# whenever holds are looked at, and when a paper is recorded (a waiver, the
+# W-9, a certificate date), the facts it was placed for (hold_facts) are
+# read again. All gone, SlowBooks Pro releases its own hold; some gone, the
+# hold stays and its reason names only what is still missing. Either change
+# is in the audit log as SlowBooks Pro's, with "paperwork on file" as its
+# source. This runs with the setting on or off (a reason no longer true
+# should not keep a bill from being paid). A person's hold is never
+# touched, and nothing here writes bill_hold_releases: a fact that comes
+# back holds the bill again, with the setting on.
+#
 # Nothing here works out a date from any law: the dates are the ones on
 # file (the COI date the user typed, the payment's date).
 # ============================================================================
@@ -51,6 +62,11 @@ from app.services.bill_holds import PROGRAM_PREFIX
 
 SETTING = "program_payment_holds"
 PROGRAM = "program"
+# who the audit log names for a hold SlowBooks Pro lifts or narrows itself
+# (a sign-in name is lower case with no spaces, so no person is this), and
+# the source it gives
+ACTOR = "SlowBooks Pro"
+PAPERWORK_SOURCE = "paperwork on file"
 # the stored reason's lead; every sentence a person reads takes it off
 # (bill_holds.shown_reason, NEW-307)
 PLACED_PREFIX = PROGRAM_PREFIX + " "
@@ -245,12 +261,93 @@ def suggestions_for(bill: Bill, facts: list[dict]) -> list[dict]:
     return [{"kind": f["kind"], "text": f["text"]} for f in facts]
 
 
+def _held_for(bill: Bill) -> list[str]:
+    return [k for k in (bill.hold_facts or "").split(",") if k]
+
+
+def recheck(db: Session, bills: list[Bill], today: _date | None = None) -> list[Bill]:
+    """Read again the facts each hold SlowBooks Pro placed on these bills
+    stands on: with none left, lift the hold; with some, keep it naming
+    only those. Writes as SlowBooks Pro (see the header), with the setting
+    on or off. A person's hold, and a bill not open, are left alone.
+    Returns the bills lifted (flushed, not committed)."""
+    held = [b for b in bills if placed_by_program(b) and _is_open(b) and _held_for(b)]
+    if not held:
+        return []
+    ctx = _Context(db, (b.vendor_id for b in held), today or _date.today())
+    changes = []
+    for b in held:
+        keys = _held_for(b)
+        standing = {f["key"]: f for f in ctx.facts(b)}
+        # a list cut at the column's length may have cut its last key: it
+        # stands while a standing fact begins with it
+        cut = len(b.hold_facts or "") >= 500
+        remaining = []
+        for i, key in enumerate(keys):
+            if key in standing:
+                remaining.append(standing[key])
+            elif cut and i == len(keys) - 1:
+                remaining += [f for k, f in standing.items() if k.startswith(key)]
+        if len(remaining) == len(keys):
+            continue
+        changes.append((b, remaining))
+    if not changes:
+        return []
+    # the caller's own changes are flushed under the caller's name first
+    db.flush()
+    info = db.info
+    saved = {k: info[k] for k in ("acting_username", "audit_source") if k in info}
+    info["acting_username"] = ACTOR
+    info["audit_source"] = PAPERWORK_SOURCE
+    try:
+        for b, remaining in changes:
+            if remaining:
+                b.hold_reason = hold_text(remaining)
+                b.hold_facts = ",".join(f["key"] for f in remaining)[:500]
+            else:
+                b.on_hold = False
+                b.hold_reason = None
+                b.hold_placed_by = None
+                b.hold_facts = None
+        db.flush()
+    finally:
+        for k in ("acting_username", "audit_source"):
+            info.pop(k, None)
+        info.update(saved)
+    return [b for b, remaining in changes if not remaining]
+
+
+def recheck_for_vendors(
+    db: Session, vendor_ids: Iterable[int], today: _date | None = None
+) -> list[Bill]:
+    """`recheck` over every open bill of these vendors that SlowBooks Pro
+    holds."""
+    ids = sorted({v for v in vendor_ids if v is not None})
+    if not ids:
+        return []
+    bills = (
+        db.query(Bill)
+        .filter(
+            Bill.vendor_id.in_(ids),
+            Bill.status.in_(_OPEN),
+            Bill.on_hold.is_(True),
+            Bill.hold_placed_by == PROGRAM,
+        )
+        .all()
+    )
+    return recheck(db, bills, today)
+
+
 def place(db: Session, bills: list[Bill], today: _date | None = None) -> list[Bill]:
-    """With the setting on, put each open, unheld bill with a standing fact
-    on hold as placed by SlowBooks Pro. Returns the bills held (flushed,
-    not committed). A bill already on hold, a person's hold included, is
-    left as it is."""
-    if not bills or not enabled(db):
+    """First `recheck` the holds SlowBooks Pro placed on these bills (with
+    the setting on or off); then, with the setting on, put each open,
+    unheld bill with a standing fact on hold as placed by SlowBooks Pro.
+    Returns the bills held (flushed, not committed). A bill already on
+    hold, a person's hold included, is left as it is."""
+    if not bills:
+        return []
+    recheck(db, bills, today)
+    if not enabled(db):
         return []
     candidates = [b for b in bills if _is_open(b) and not b.on_hold]
     if not candidates:
@@ -295,9 +392,13 @@ def place_for_vendors(
     db: Session, vendor_ids: Iterable[int], today: _date | None = None
 ) -> list[Bill]:
     """`place` over every open bill of these vendors: after a payment, a
-    vendor's paperwork changing, a waiver taken away."""
+    vendor's paperwork changing, a waiver recorded, changed or taken away.
+    The holds SlowBooks Pro placed are rechecked with the setting off too."""
     ids = sorted({v for v in vendor_ids if v is not None})
-    if not ids or not enabled(db):
+    if not ids:
+        return []
+    recheck_for_vendors(db, ids, today)
+    if not enabled(db):
         return []
     bills = (
         db.query(Bill)
@@ -315,7 +416,19 @@ def place_for_vendors(
 def place_everywhere(db: Session, today: _date | None = None) -> list[Bill]:
     """`place` over every open bill of every Sub: when the setting is
     turned on, and when Pay Bills opens (a certificate expires by the date
-    alone, with nothing written to say so)."""
+    alone, with nothing written to say so). Every hold SlowBooks Pro placed
+    is rechecked first, with the setting off too."""
+    recheck(
+        db,
+        db.query(Bill)
+        .filter(
+            Bill.status.in_(_OPEN),
+            Bill.on_hold.is_(True),
+            Bill.hold_placed_by == PROGRAM,
+        )
+        .all(),
+        today,
+    )
     if not enabled(db):
         return []
     sub_ids = [
