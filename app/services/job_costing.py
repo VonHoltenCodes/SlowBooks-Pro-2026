@@ -894,7 +894,9 @@ def allocation_weights(
         return {
             int(j): Decimal(str(h)) for j, h in q.group_by(TimeEntry.job_id).all() if h
         }
-    # revenue / costs from posted lines
+    # revenue / costs from posted lines. What earlier allocations put on the
+    # jobs is no part of either (#1567): counted, a second run over the same
+    # dates would weigh each job by the overhead it was already given.
     from app.services.jobs_service import job_profitability
 
     rows = job_profitability(
@@ -904,6 +906,7 @@ def allocation_weights(
         job_ids=job_ids,
         include_no_job=False,
         include_wip=False,
+        include_allocations=False,
     )
     key = "income" if method == "revenue" else "total_costs"
     return {r["job_id"]: Decimal(str(r[key])) for r in rows if r[key] and r[key] > 0}
