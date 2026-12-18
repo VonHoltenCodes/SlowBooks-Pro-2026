@@ -1006,6 +1006,8 @@ def update_settings(
     # elsewhere, an agent or a script, is told so in a sentence (#828).
     type_before = get_setting_raw(db, "company_type") or "business"
     holds_before = get_setting_raw(db, "program_payment_holds") == "true"
+    entity_saved = "entity_type" in cleaned or "llc_tax_election" in cleaned
+    entity_before = entity_info(get_all_settings(db)) if entity_saved else None
     for key, value in cleaned.items():
         set_setting(db, key, value)
     # Turning on the holds from the paperwork (#1569) holds every open
@@ -1026,11 +1028,19 @@ def update_settings(
     # is still the untouched seed and nothing has posted (#488 step 2); the
     # answer says what happened either way.
     equity = None
-    if "entity_type" in cleaned or "llc_tax_election" in cleaned:
+    if entity_saved:
+        from app.seed.chart_of_accounts import equity_family
         from app.services.entity_equity import apply_entity_equity
 
         db.flush()
         equity = apply_entity_equity(db, entity_info(get_all_settings(db)))
+        # The page sends the entity type with every save. That the equity
+        # accounts were left as they are is said when the choice moves the
+        # company to another set of them, not at each save after (round 13).
+        if equity["note"] and equity["family"] == equity_family(
+            entity_before.get("return_form")
+        ):
+            equity["note"] = ""
     db.commit()
     if "company_name" in incoming:
         from app.services.company_service import sync_manifest_name
