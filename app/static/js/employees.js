@@ -206,7 +206,7 @@ const EmployeesPage = {
             { name: 'E-Verify', id: `emp-everify-hint-${id}`, text: 'Record-keeping only — submit cases via the federal E-Verify portal.' },
             {
                 name: 'Opening YTD', id: `emp-opening-hint-${id}`,
-                text: `What the old payroll paid this year before the first SlowBooks pay run, quarter by quarter,
+                text: `What the old payroll paid this year before the first SlowBooks Pro pay run, quarter by quarter,
                     through the day before it (a May switch fills Q1 and Q2 to date). Enter the old system's
                     taxable wages too: the Social Security, Medicare, FUTA and SUTA wage bases start from them.
                     No journal entry is made: the old system booked that payroll.`,
@@ -251,37 +251,37 @@ const EmployeesPage = {
 
                 <hr>
                 <h4>Portal Access</h4>
-                <div id="emp-portal-section-${id}">
+                <div id="emp-portal-section-${id}" class="emp-section">
                     <p>Loading portal token…</p>
                 </div>
 
                 <hr>
                 <h4>E-Verify</h4>
-                <div id="emp-everify-section-${id}">
+                <div id="emp-everify-section-${id}" class="emp-section">
                     <p>Loading E-Verify…</p>
                 </div>
 
                 <hr>
                 <h4>YTD Totals</h4>
-                <div id="emp-ytd-section-${id}">
+                <div id="emp-ytd-section-${id}" class="emp-section">
                     <p>Loading YTD totals…</p>
                 </div>
 
                 <hr>
                 <h4>Opening YTD</h4>
-                <div id="emp-opening-section-${id}">
+                <div id="emp-opening-section-${id}" class="emp-section">
                     <p>Loading opening balance…</p>
                 </div>
 
                 <hr>
                 <h4>Bank Accounts</h4>
-                <div id="emp-bank-section-${id}">
+                <div id="emp-bank-section-${id}" class="emp-section">
                     <p>Loading bank accounts…</p>
                 </div>
 
                 <hr>
                 <h4>Documents</h4>
-                <div id="emp-docs-section-${id}">
+                <div id="emp-docs-section-${id}" class="emp-section">
                     <p>Loading documents…</p>
                 </div>
             </div>`;

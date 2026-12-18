@@ -249,7 +249,7 @@ def _split_net_pay(net_pay: Decimal, accounts: list) -> list[tuple]:
     # fail loudly instead of dropping the difference.
     if remaining > 0:
         raise ValueError(
-            f"Direct deposit leaves ${remaining} of net pay unpaid. The fixed "
+            f"Direct deposit leaves ${remaining:,.2f} of net pay unpaid. The fixed "
             "amounts and percentages do not cover the check, and no account "
             "is set to Balance Remaining. Set one account to Balance "
             "Remaining, or change the splits."

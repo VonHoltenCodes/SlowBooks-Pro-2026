@@ -356,7 +356,7 @@ def tables_year_refusal(year: int) -> str:
     """The sentence a pay run dated in a year with no tables is refused with."""
     years = [str(y) for y in TABLE_YEARS]
     return (
-        f"SlowBooks keeps payroll tables for {_and(years)}, not for {year}, "
+        f"SlowBooks Pro keeps payroll tables for {_and(years)}, not for {year}, "
         f"so a pay run dated {year} cannot be figured. Date the run in "
         f"{_and(years, 'or')}."
     )
@@ -567,17 +567,22 @@ META_TABLES_YEAR = "meta:tables_year"
 LEGACY_TABLES_YEAR = 2026
 
 
-def tables_year_note(year: int | None, states=()) -> str | None:
+def tables_year_note(year: int | None, states=(), chosen=()) -> str | None:
     """The sentence a pay run carries when a state it was figured in has no
     tables of the pay date's own year here (its nearest year's were used);
     None when every table was the year's own. `states` are the work and
-    withholding states of the run's stubs."""
+    withholding states of the run's stubs. `chosen` are the states a person
+    chose to figure with an earlier year's tables when the run was made
+    (#1590): the run says that choice in its own line, so they are left out
+    here (this sentence's "check against the year's publications" does not
+    fit a year whose tables are not out yet)."""
     from app.services.state_tax import state_name, state_tables_year
 
     if year is None or not has_tables(year):
         return None
     used: dict[int, list[str]] = {}
-    for code in sorted({(c or "").strip().upper() for c in states} - {""}):
+    skip = {(c or "").strip().upper() for c in chosen} | {""}
+    for code in sorted({(c or "").strip().upper() for c in states} - skip):
         got = state_tables_year(code, year)
         if got != year:
             used.setdefault(got, []).append(state_name(code))
@@ -587,10 +592,10 @@ def tables_year_note(year: int | None, states=()) -> str | None:
         f"{got}'s tables for {_and(names)}" for got, names in sorted(used.items())
     )
     return (
-        f"This run is dated {year}. SlowBooks keeps {year}'s federal schedules "
-        f"but not every state's {year} tables: this run used {parts}. Check "
-        f"those figures against the state's {year} publications before "
-        f"relying on them."
+        f"This run is dated {year}. SlowBooks Pro keeps {year}'s federal "
+        f"schedules but not every state's {year} tables: this run used "
+        f"{parts}. Check those figures against the state's {year} "
+        f"publications before relying on them."
     )
 
 
@@ -602,7 +607,7 @@ def legacy_tables_note(year: int | None) -> str | None:
         return None
     return (
         f"This run is dated {year} and was figured by an earlier version of "
-        f"SlowBooks, which kept one year's federal schedules, state tables "
+        f"SlowBooks Pro, which kept one year's federal schedules, state tables "
         f"and leave rates ({LEGACY_TABLES_YEAR}'s) and used them whatever "
         f"the pay date; only the Social Security wage base is {year}'s own. "
         f"Check the figures against {year}'s publications before relying on "
@@ -623,9 +628,9 @@ def wage_base_note(year: int | None) -> str | None:
         return None
     nearest = max(SS_WAGE_BASES) if year > max(SS_WAGE_BASES) else min(SS_WAGE_BASES)
     return (
-        f"SlowBooks has the Social Security wage base for {min(SS_WAGE_BASES)} "
+        f"SlowBooks Pro has the Social Security wage base for {min(SS_WAGE_BASES)} "
         f"through {max(SS_WAGE_BASES)}, not for {year}: {year} was measured "
-        f"against {nearest}'s (${SS_WAGE_BASES[nearest]:,}). Update SlowBooks "
+        f"against {nearest}'s (${SS_WAGE_BASES[nearest]:,}). Update SlowBooks Pro "
         f"before filing {year}'s forms."
     )
 
