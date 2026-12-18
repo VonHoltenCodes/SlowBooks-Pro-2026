@@ -54,9 +54,9 @@ def test_the_refusal_names_the_state_and_the_choice():
         "run payroll now, choose to figure Idaho with its 2026 tables; the "
         "choice is recorded on the run."
     )
-    assert state_tables_refusal(2027, ["oh", "ID", "KY", "", None]) == (
-        "SlowBooks Pro does not yet have 2027 payroll tables for Idaho and "
-        "Ohio. To run payroll now, choose to figure Idaho and Ohio with their "
+    assert state_tables_refusal(2027, ["id", "GA", "KY", "", None]) == (
+        "SlowBooks Pro does not yet have 2027 payroll tables for Georgia and "
+        "Idaho. To run payroll now, choose to figure Georgia and Idaho with their "
         "2026 tables; the choice is recorded on the run."
     )
 
@@ -73,13 +73,13 @@ def test_a_token_is_told_a_person_must_choose():
 
 
 def test_the_choice_is_recorded_and_read_back():
-    used = prior_state_years(2027, ["OH", "ID", "KY", "id"])
-    assert used == {"ID": 2026, "OH": 2026}
+    used = prior_state_years(2027, ["ID", "GA", "KY", "id"])
+    assert used == {"GA": 2026, "ID": 2026}
     text = prior_state_tables_text(used)
-    assert text == "ID:2026,OH:2026"
+    assert text == "GA:2026,ID:2026"
     assert parse_prior_state_tables(text) == used
     assert prior_state_tables_notes(text) == [
-        "Idaho and Ohio figured with 2026 tables (chosen when the run was made)."
+        "Georgia and Idaho figured with 2026 tables (chosen when the run was made)."
     ]
     assert prior_state_tables_text({}) is None
     assert prior_state_tables_notes(None) == []

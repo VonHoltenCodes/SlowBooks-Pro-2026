@@ -4,11 +4,14 @@
 # A run dated 2027 is figured with a state's 2027 tables only when they are
 # here in full. Every other state refuses 2027 by default with a sentence
 # (state_tax.state_tables_refusal) until a person ticks to figure it with its
-# 2026 tables, which the run records (#1590). Nothing here is carried forward
-# from 2026 and nothing is estimated: a 2027 StateSpec is written out field
-# by field, every
-# figure from the state's own 2027 publication, statute or agency page, read
-# 2026-12-08 and cited with the words that state it.
+# 2026 tables, which the run records (#1590). A 2027 StateSpec is written out
+# field by field, and every figure in it is either from the state's own 2027
+# publication, statute or agency page, or from the state's withholding table
+# still in force on 2027-01-01: one with no end date and no calendar-year
+# limit, for which the state has announced no revision (its source names the
+# publication, its revision date and the words that show it has no year
+# limit). Each figure is cited with the words that state it; nothing is
+# estimated. The first batch was read 2026-12-08.
 #
 # California, Washington and New York have dedicated engines; their 2027
 # figures are CA_YEARS[2027] (ca.py), WA_YEARS[2027] (wa.py) with
@@ -16,6 +19,12 @@
 #
 # Second batch (#1392), read 2026-12-12: Texas, South Dakota, Wyoming,
 # Pennsylvania and New York.
+#
+# Third batch (#1590), read 2026-12-17: Alabama, Alaska, Connecticut, the
+# District of Columbia, Indiana, Maine, Michigan, New Jersey, Ohio, Utah,
+# West Virginia and Wisconsin. Alabama, the District of Columbia, New
+# Jersey, Ohio, Utah, West Virginia and Wisconsin are figured with the
+# withholding tables still in force on 2027-01-01.
 #
 # VERIFIED_2027 holds 2027 figures already published for states whose 2027
 # tables are not complete yet (most often the unemployment wage base, which
@@ -269,25 +278,349 @@ _add(
     )
 )
 
+# --- Third batch (#1590), read 2026-12-17 -------------------------------------
+# Every figure below was read on 2026-12-17 on the page named in its source,
+# except those that were VERIFIED_2027 rows, read 2026-12-08 and not read
+# again: Connecticut's and Utah's unemployment wage bases, New Jersey's NJDOL
+# rates and wage bases, and the Indiana rates page.
+# "Still in force" names a withholding publication with no end date and no
+# calendar-year limit, for which the state has announced no revision: it is
+# the table employers use on 2027-01-01.
+SS_BASE_2027_SOURCE = (
+    "SSA, Cost-of-Living Increase and Other Determinations for 2027, Federal "
+    "Register document 2026-21796 (https://public-inspection.federalregister.gov/2026-21796.pdf): "
+    "'The OASDI contribution and benefit base is $192,300 for remuneration paid "
+    "in 2027 and self-employment income earned in tax years beginning in 2027.'"
+)
+
+_add(
+    StateSpec(
+        "AK",
+        "Alaska",
+        "none",
+        D(56900),
+        employee_items=(
+            OtherItem("AK employee unemployment insurance", D("0.005"), D(56900)),
+        ),
+        year="2027",
+        source="Alaska DOL&WD Employment Security Tax, 2027 Unemployment Insurance Tax Rates (https://labor.alaska.gov/estax/2027-experience-rates.html): 'The 2027 Taxable Wage Base is $56,900.00'; 'The 2027 Employee Rate is 0.50%'.",
+        notes="No tax on wages. The employee unemployment contribution is capped at the taxable wage base, as in 2026.",
+    )
+)
+
+# --- Flat-rate states (third batch) -------------------------------------------
+_add(
+    StateSpec(
+        "IN",
+        "Indiana",
+        "flat",
+        D(9500),
+        flat_rate=D("0.029"),
+        exemption=D(1000),
+        year="2027",
+        source="Indiana Department of Revenue, Departmental Notice #1 (R48 / 01-27), 'Effective Jan. 1, 2027', https://www.in.gov/dor/files/dn01.pdf: 'The rates in this notice are effective for withholding purposes for periods beginning on or after Jan. 1, 2027.'; 'For 2027, the state adjusted gross income tax rate for individuals is 2.90%.'; 'Each employee is entitled to deduct $1,000 per year per exemption claimed on line 5 of his/her Form WH-4.'; 'Most employees are entitled to deduct $1,500 per year per qualifying dependent exemption claimed on line 6 of his/her Form WH-4.'; 'Most employees are entitled to deduct $3,000 per year per qualifying adopted child claimed on line 8 of his/her Form WH-4.'; its example 'State Tax to Withhold $473.08 x .029 = $13.72'. DOR rates page (https://www.in.gov/dor/resources/tax-rates-and-reports/rates-fees-and-penalties/): 'The Indiana Individual adjusted gross income tax rate for 2026 is 2.95% and will adjust in 2027 to 2.90%.' SUI: IC 22-4-4-2(b) (Indiana Code 2026, https://iga.in.gov/ic/2026/Title_22.pdf): 'the taxable wage base is no higher than nine thousand five hundred dollars ($9,500) paid in a calendar year to an individual by an employer'; DWD Rate Computation (https://www.in.gov/dwd/indiana-unemployment/employers/employer-guide/rate-computation): 'Premiums are based on the first $9,500 of gross wages per employee per calendar year.'",
+        notes="County income tax is required: set employee.local_tax_rate to the county rate (DN #1 lists the rates effective Jan. 1, 2027). Dependent exemptions are $1,500 each (count a dependent as 1.5 allowances) and adopted children $3,000.",
+    )
+)
+_add(
+    StateSpec(
+        "MI",
+        "Michigan",
+        "flat",
+        D(9000),
+        flat_rate=D("0.0425"),
+        exemption=D(6100),
+        year="2027",
+        source="Michigan Treasury, Withholding Tax Information by Calendar Year (https://www.michigan.gov/taxes/business-taxes/withholding/calendar-year-tax-information): '2027 Withholding Rate: 4.25% Personal Exemption: $6,100'; there is no 2027 Form 446 (the 2027 withholding forms page, https://www.michigan.gov/taxes/biz-forms/withholding/2027-withholding-tax-forms, lists '446 (Discontinued) Michigan Income Tax Withholding Guide'). SUI: the good-standing base, as the 2026 entry carries it (the $9,500 base for delinquent employers is in the notes). UIA, Michigan Employer Advisor, November 2026 (https://www.michigan.gov/leo/bureaus-agencies/uia/employers/michigan-employer-advisor/2026/11/20/november): 'Because the Trust Fund exceeded the $2.5 billion threshold on June 30, 2026, qualified employers will continue to benefit from the reduced $9,000 taxable wage base in 2027.'; LEO news release, December 1, 2026 (https://www.michigan.gov/leo/news/2026/12/01/uia-urges-employers-to-review-accounts-and-payments-for-tax-savings-in-2027): 'Employers who are delinquent on their unemployment tax obligations will be taxed on the first $9,500 of wages.'; MCL 421.44(4): 'the taxable wage limit for the calendar year is reduced to $9,000.00 for an employer that is not delinquent in the payment of unemployment contributions, penalties, or interest.'",
+        notes="Cities with an income tax (Detroit, Grand Rapids...) - use employee.local_tax_rate. The SUI base is $9,500 for employers delinquent on their unemployment tax obligations.",
+    )
+)
+_add(
+    StateSpec(
+        "UT",
+        "Utah",
+        "flat",
+        D(52700),
+        flat_rate=D("0.0445"),
+        year="2027",
+        source="Utah State Tax Commission, Publication 14, Withholding Tax Guide, Rev. 4/26, 'Effective June 1, 2026', https://files.tax.utah.gov/tax/forms/pubs/pub-14.pdf - still in force for 2027: 'The income tax withholding tables in this revision are effective for pay periods beginning on or after June 1, 2026', with no end date and no calendar-year limit, and no 2027 revision found. Schedule 7, ANNUAL Payroll Period: '2. Multiply line 1 by .0445 (4.45%)'; Single '3. Base allowance 485', '4. Line 1 minus $9,348 (not less than 0)'; Married '3. Base allowance 970', '4. Line 1 minus $18,696 (not less than 0)'; '5. Multiply line 4 by .013 (1.3%)'. Utah Code 59-10-104 as amended by S.B. 60 (2026 General Session, enrolled, https://le.utah.gov/Session/2026/bills/enrolled/SB0060.pdf): '(2) For purposes of Subsection (1), for a taxable year, the tax is an amount equal to the product of: (a) the resident individual's state taxable income for that taxable year; and (b) 4.45%.' (no year limit). SUI: Utah DWS (https://jobs.utah.gov/ui/employer/Public/Questions/TaxRates.aspx): 'During 2027, the taxable wage base is $52,700.00.'",
+        notes="SIMPLIFIED: Pub 14 subtracts a credit of $485 (single) / $970 (married) that phases out at 1.3% of annual wages over $9,348 / $18,696. The credit is not modelled: exact for single filers earning $46,656 or more and married filers earning $93,311 or more; below that the engine over-withholds by the remaining credit (at most $485 single / $970 married a year).",
+    )
+)
+
+_add(
+    StateSpec(
+        "AZ",
+        "Arizona",
+        "flat",
+        D(8000),
+        default_rate=D("0.020"),
+        year="2027",
+        source="Arizona Form A-4, 'Employee\u2019s Arizona Withholding Election 2027' (ADOR 10121 (26), https://azdor.gov/sites/default/files/document/FORMS_WITHHOLDING_2027_A-4_f.pdf), Box 1: 'Withhold from gross taxable wages at the percentage checked (check only one percentage): 0.5% 1.0% 1.5% 2.0% 2.5% 3.0% 3.5%'; its employer instructions (https://azdor.gov/sites/default/files/document/FORMS_WITHHOLDING_2027_A-4_i.pdf): 'If the employee fails to complete the form, the employer must withhold Arizona income tax at the default rate, 2.0% of the employee\u2019s wages until the employer receives a completed Form A-4 from that employee.' A.R.S. 23-622(B)(1)(b) (https://www.azleg.gov/ars/23/00622.htm): '$8,000 paid in the 2023 calendar year or in a calendar year thereafter'; fixed by statute, not indexed. Read 2026-12-17.",
+        notes="Employee elects a rate on Form A-4 (0.5%-3.5% in half-point steps); 2.0% is the default when none is on file. Set employee.state_rate_override. There are no deductions or allowances.",
+    )
+)
+
+# --- Bracket states (third batch) ---------------------------------------------
+_add(
+    StateSpec(
+        "AL",
+        "Alabama",
+        "brackets",
+        D(8000),
+        brackets=_br([(0, 2), (500, 4), (3000, 5)], [(0, 2), (1000, 4), (6000, 5)]),
+        std_deduction=_sd(2500, 5000, 2500),
+        base_exemption=_sd(1500, 3000, 3000),
+        exemption=D(1000),
+        year="2027",
+        source="Alabama Department of Revenue, Withholding Tax Tables and Instructions for Employers and Withholding Agents, cover 'REVISED January 2026', https://www.revenue.alabama.gov/wp-content/uploads/2026/01/whbooklet_0126.pdf - still in force for 2027: the booklet carries no end date and no year limit (its only date is the cover's 'REVISED January 2026'; the tables and the formula name no tax year), and ALDOR has announced no 2027 edition or notice. Formula For Computing Alabama Withholding Tax, p.6-7: 'Employee claims “0” or “Single (S)” exemption: – GI of $25,999 or less deduct $3,000 ... – GI of $35,500 or more deduct $2,500'; 'Married Filing Jointly (M) ... – GI of $25,999 or less deduct $8,500 ... – GI of $35,500 or more deduct $5,000'; 'Head of Family (H) ... – GI of $25,999 or less deduct $5,200 ... – GI of $35,500 or more deduct $2,500'; '– None if employee claims “0” exemption – $1,500 if employee claims “S” or “MS” – $3,000 if employee claims “M” or “H”'; '– $1,000 if gross income less than or equal to $50,000 – $500 if gross income greater than $50,000 but less than or equal to $100,000 – $300 if gross income greater than $100,000'; S/H/MS '1st $ 500 2% / Next $2,500 4% / Over $3,000 5%', M '1st $1,000 2% / Next $5,000 4% / Over $6,000 5%'. Ala. Code 40-18-15(b) as restated by HB527 (2026 RS, enrolled, https://alison.legislature.state.al.us/files/pdf/SearchableInstruments/2026RS/HB527-enr.pdf) keeps the latest tier '(4) For tax years beginning after December 31, 2021' and adds none later. SUI: Alabama Department of Workforce FAQ (https://adol.alabama.gov/faq/): 'The employer is taxed on the first $8,000 paid by the employer to the worker during the calendar year.'; ALDOR (https://www.revenue.alabama.gov/tax-types/unemployment-compensation-tax/): 'Tax is due by an employer on the first $8,000 paid to each employee during a calendar year.'",
+        notes="Standard deduction uses the floor amounts that apply at gross income >= $35,500 ($2,500 / $5,000 / $2,500); below $26,000 the published amounts are $500 / $3,500 / $2,700 higher (up to $25 / $175 / $135 a year more tax here). The deduction for the employee's annualized federal income tax withholding (line 2B) cannot be modelled: this over-withholds 5% of federal withholding. Dependents are $1,000 each regardless of income here ($500 / $300 above $50,000 / $100,000 in the formula). An A-4 claiming '0' gets no personal exemption - this assumes S, M or H is claimed. Occupational taxes - use employee.local_tax_rate.",
+    )
+)
+_add(
+    StateSpec(
+        "CT",
+        "Connecticut",
+        "brackets",
+        D(27900),
+        brackets=_br(
+            [  # Withholding Code F (single) - TPG-211 fitted on gross annual wages
+                (0, 0),
+                (15000, 2.4083),
+                (30000, 8.2518),
+                (44000, 4.725),
+                (50000, 4.95),
+                (56500, 6.3286),
+                (60000, 11.2056),
+                (64500, 5.993),
+                (100000, 6.0),
+                (101500, 6.7143),
+                (105000, 6.5),
+                (150000, 6.05),
+                (200000, 8.3),
+                (250000, 8.7),
+                (345000, 6.9581),
+                (500000, 7.99),
+                (540000, 6.99),
+            ],
+            [  # Withholding Code C (married, spouse not employed)
+                (0, 0),
+                (24000, 1.7),
+                (44000, 3.825),
+                (48000, 8.2261),
+                (71000, 4.3648),
+                (96000, 12.095),
+                (100000, 13.5),
+                (100500, 6.5),
+                (145500, 5.5917),
+                (200000, 6.0),
+                (210000, 6.5),
+                (300000, 6.05),
+                (400000, 8.3),
+                (500000, 8.7),
+                (690000, 6.9581),
+                (1000000, 7.99),
+                (1080000, 6.99),
+            ],
+            [  # Withholding Code B (head of household)
+                (0, 0),
+                (19000, 1.6),
+                (35000, 4.3583),
+                (38000, 8.2264),
+                (56000, 4.4378),
+                (74000, 10.36),
+                (78500, 7.1667),
+                (80000, 6.4275),
+                (114500, 5.5879),
+                (160000, 6.0),
+                (168000, 6.5),
+                (240000, 6.05),
+                (320000, 8.25),
+                (400000, 8.65),
+                (552000, 6.9565),
+                (800000, 7.99),
+                (864000, 6.99),
+            ],
+        ),
+        employee_items=(OtherItem("CT Paid Leave", D("0.005"), D(192300)),),
+        year="2027",
+        source="Connecticut DRS TPG-211, 2027 Withholding Calculation Rules (Rev. 12/26), 'Effective January 1, 2027', https://portal.ct.gov/-/media/drs/forms/2026/wth/tpg-211_1226.pdf: 'The 2027 withholding calculation rules and 2027 withholding tables are unchanged from 2026.'; 'There is no percentage method available to determine Connecticut wage withholding.' Its Tables A (personal exemptions), B (initial tax), C (2% phase-out add-back), D (recapture) and E (personal tax credits) are character for character those of TPG-211 Rev. 12/25 (https://portal.ct.gov/-/media/drs/forms/2025/wth/tpg-211_1225.pdf), from which the code F / C / B schedules below were fitted; Table A in the 2027 PDF: Code F '$ 0 $30,000 $15,000', Code C '$ 0 $48,000 $24,000', Code B '$ 0 $38,000 $19,000'. CT Paid Leave (https://www.ctpaidleave.org/how-ct-paid-leave-works/contributions): 'The CT Paid Leave Board of Directors has voted to maintain the contribution rate at 0.5% for 2027.'; 'Employees contribute until they reach the Social Security contribution limit.' "
+        + SS_BASE_2027_SOURCE
+        + " SUI: CT DOL (https://portal.ct.gov/dol/divisions/unemployment-insurance-tax/important-information-regarding-unemployment-insurance-tax-and-benefits-for-2027): 'The taxable wage base (TWB) increases from $27,000 to $27,900.'",
+        notes="Connecticut has no percentage method: every table (exemption phase-out, add-back, recapture, credit) keys off annualized gross wages, so each withholding code is encoded here as an equivalent marginal schedule on gross wages with no separate exemption. single = code F, married = code C (spouse not employed), head_of_household = code B. Exact at the schedule's break points ($50,000, $52,000, $64,500, $100,000... single) and within one table step ($25-$90) elsewhere; up to $110 high below $30,000 where the credit varies. Codes A and D (two-earner married) are not available - use code F (single) for an A or D employee, which is within $20 of code A above $56,000.",
+    )
+)
+_add(
+    StateSpec(
+        "DC",
+        "District of Columbia",
+        "brackets",
+        D(9000),
+        brackets=_br(
+            [
+                (0, 4),
+                (10000, 6),
+                (40000, 6.5),
+                (60000, 8.5),
+                (250000, 9.25),
+                (500000, 9.75),
+                (1000000, 10.75),
+            ],
+            [
+                (0, 4),
+                (10000, 6),
+                (40000, 6.5),
+                (60000, 8.5),
+                (250000, 9.25),
+                (500000, 9.75),
+                (1000000, 10.75),
+            ],
+        ),
+        exemption=D(4300),
+        employer_items=(
+            OtherItem("DC Paid Family Leave (employer)", D("0.0075"), None),
+        ),
+        year="2027",
+        source="The same chain of sources as the 2026 entry, each read for 2027. DC OTR has published no withholding tables since FR-230; its method is OTR Tax Notice 2022-08, 'District of Columbia Withholding for Tax Year 2022' (2022-10-17, https://otr.cfo.dc.gov/release/otr-tax-notice-2022-08-district-columbia-withholding-tax-year-2022): 'Taxpayers are encouraged to use the new 2022 tax rate schedule ... and the federal allowance amount for tax year 2022.'; OTR's notices list (https://otr.cfo.dc.gov/page/otr-tax-notices-and-guidance) has no later withholding notice. FR-230 (Rev. 11/17, https://otr.cfo.dc.gov/sites/default/files/dc/sites/otr/publication/attachments/2018%20FR-230_12.13.17.pdf): 'The standard deduction will not be used in the withholding calculation.' Both OTR documents name a year (2018, 2022); the figures applied with them are each 2027-valid: rate schedule, D.C. Code 47-1806.03(a)(11) (https://code.dccouncil.gov/us/dc/council/code/sections/47-1806.03): 'In the case of taxable years beginning after December 31, 2021, ... Not over $10,000 4% of the taxable income Over $10,000 but not over $40,000 $400, plus 6% of the excess over $10,000 Over $40,000 but not over $60,000 $2,200, plus 6.5% of the excess over $40,000 Over $60,000 but not over $250,000 $3,500, plus 8.5% of the excess over $60,000 Over $250,000 but not over $500,000 $19,650, plus 9.25% of the excess over $250,000 Over $500,000 but not over $1,000,000 $42,775, plus 9.75% of the excess over $500,000 Over $1,000,000 $91,525, plus 10.75% of the excess over $1,000,000' (no later-dated paragraph); federal allowance amount, IRS Publication 15-T 'For use in 2027' (https://www.irs.gov/pub/irs-pdf/p15t.pdf): 'Multiply the number of allowances claimed on line 5 of an employee’s 2019 or earlier Form W-4 by $4,300'. DC Paid Family Leave, D.C. Code 32-541.03(a) (https://code.dccouncil.gov/us/dc/council/code/sections/32-541.03): 'A covered employer shall contribute an amount equal to 0.75% of the wages of each of its covered employees' (no year limit). SUI: D.C. Code 51-103(6) (https://code.dccouncil.gov/us/dc/council/code/sections/51-103): 'the term “wages” shall not include any amount in excess of $9,000 actually paid to any person arising out of employment in 1997 or in any succeeding calendar year.'",
+        notes="No standard deduction in withholding; $4,300 per D-4 allowance. The same schedule applies to every filing status.",
+    )
+)
+_add(
+    StateSpec(
+        "ME",
+        "Maine",
+        "brackets",
+        D(12000),
+        brackets=_br(
+            [(0, 5.8), (28250, 6.75), (66850, 7.15), (1030400, 9.15)],
+            [(0, 5.8), (56500, 6.75), (133750, 7.15), (1545600, 9.15)],
+        ),
+        std_deduction=_sd(13750, 30350, 13750),
+        exemption=D(5450),
+        employee_items=(
+            OtherItem(
+                "ME Paid Family and Medical Leave (employee)", D("0.005"), D(192300)
+            ),
+        ),
+        employer_items=(
+            OtherItem(
+                "ME Paid Family and Medical Leave (employer)", D("0.005"), D(192300)
+            ),
+        ),
+        year="2027",
+        source="Maine Revenue Services, Withholding Tables for 2027 Individual Income Tax, Revised: October 2026, https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/27_wh_tab_instr.pdf, Maine Income Tax Withholding - Percentage Method - 2027, p.6: 'Step 2 Multiply the number of withholding allowances the employee claims by $5,450.'; 'If the annualized wage amount determined under Step 1 is $105,400 or less for a single taxpayer, the Maine standard deduction amount for withholding purposes is $13,750. If the annualized income determined under Step 1 is $210,850 or less for a married taxpayer, the Maine standard deduction amount for withholding purposes is $30,350.'; 'If the annualized wage amount determined under Step 1 is $180,400 or more for a single taxpayer or $360,850 or more for a married taxpayer, the Maine standard deduction amount is $0.'; single 'Less than $28,250 5.80% of income / $28,250 but less than $66,850 $1,639 plus 6.75% of excess over $28,250 / $66,850 or more (1) $4,245 plus 7.15% of excess over $66,850'; married 'Less than $56,500 5.80% of income / $56,500 but less than $133,750 $3,277 plus 6.75% of excess over $56,500 / $133,750 or more (1) $8,491 plus 7.15% of excess over $133,750'; 'Note (1): Income Tax Surcharge: For tax years beginning in 2027, the tax calculated above is increased by a surcharge of 2% on the portion of the taxpayer's annualized income greater than $1,030,400 for single taxpayers, or $1,545,600 for married taxpayers.' PFML: Maine Paid Leave, Employer FAQ (July 2026, https://www.maine.gov/paidleave/docs/2026/employers/faq/employerFAQenglish.pdf), Q4: 'For calendar years 2025-2027, the joint contribution rate for employers and employees is set at either 0.5 or 1 percent of wages based on the size of the employer. No more than 0.5 percent can come from the employee. Employers with 15 or more employees will contribute 1 percent of wages and may deduct up to half of the contribution from the employees' wages.'; 26 M.R.S. 850-F (https://legislature.maine.gov/statutes/26/title26sec850-F.html): 'Premiums are required up to the contribution and benefit base limit established annually by the federal Social Security Administration'. "
+        + SS_BASE_2027_SOURCE
+        + " SUI: 26 M.R.S. 1043(19) (https://legislature.maine.gov/statutes/26/title26sec1043.html): 'the term \"wages\" does not include remuneration that exceeds the first $12,000 that is paid in a calendar year to an individual by an employer'.",
+        notes="Head of household uses the single schedule (there is no HOH table). The standard-deduction phase-out above $105,400 / $210,850 is not modelled (high earners are under-withheld by up to $983 / $2,170 a year). The 2% surcharge is the 9.15% bracket. The engine figures the rows exactly; the table's add-on amounts are rounded to whole dollars ($1,639 for 28,250 x 5.8% = $1,638.50). Employers with fewer than 15 employees pay 0.5% PFML in total and may deduct all of it from employees - no employer line for them.",
+    )
+)
+_add(
+    StateSpec(
+        "NJ",
+        "New Jersey",
+        "brackets",
+        D(46400),
+        brackets=_br(
+            [
+                (0, 1.5),
+                (20000, 2.0),
+                (35000, 3.9),
+                (40000, 6.1),
+                (75000, 7.0),
+                (500000, 9.9),
+                (1000000, 11.8),
+            ],
+            [
+                (0, 1.5),
+                (20000, 2.0),
+                (50000, 2.7),
+                (70000, 3.9),
+                (80000, 6.1),
+                (150000, 7.0),
+                (500000, 9.9),
+                (1000000, 11.8),
+            ],
+            [
+                (0, 1.5),
+                (20000, 2.0),
+                (50000, 2.7),
+                (70000, 3.9),
+                (80000, 6.1),
+                (150000, 7.0),
+                (500000, 9.9),
+                (1000000, 11.8),
+            ],
+        ),
+        exemption=D(1000),
+        employee_items=(
+            OtherItem("NJ unemployment + workforce (employee)", D("0.00425"), D(46400)),
+            OtherItem("NJ disability insurance (employee)", D("0.0024"), D(177100)),
+            OtherItem("NJ family leave insurance", D("0.0024"), D(177100)),
+        ),
+        year="2027",
+        source="NJ Division of Taxation, Tables for Percentage Method of Withholding (Rate A-E), https://www.nj.gov/treasury/taxation/pdf/NJWithholdingRateTablesPercentageMethod.pdf - still in force for 2027: 'Applicable to Wages, Salaries, and Commissions Paid on and after October 1, 2020', with no end date and no calendar-year limit; the current NJ-WT (September 2025, https://www.nj.gov/treasury/taxation/pdf/current/njwt.pdf) p.24: 'For all other wage amounts, see the New Jersey Withholding Rate Tables.', 'Withhold at Rate A If Box 1 or 3 on Line 2 (Filing Status) is checked / Withhold at Rate B If Box 2, 4 or 5 is checked and Line 3 is blank'; the Division's New Legislation page (https://nj.gov/treasury/taxation/newlegislation.shtml, last updated 12/02/26) lists no law changing the rates, brackets, exemptions or withholding for 2027. 'ANNUAL PAYROLL PERIOD (Allowance $1,000)'; Rate A '$ 0 $ 20,000 1.5% $ 0' / '$ 20,000 $ 35,000 $ 300.00 + 2.0% $ 20,000' / '$ 35,000 $ 40,000 $ 600.00+ 3.9% $ 35,000' / '$ 40,000 $ 75,000 $ 795.00 + 6.1% $ 40,000' / '$ 75,000 $ 500,000 $ 2,930.00 + 7.0% $ 75,000' / '$ 500,000 $ 1,000,000 $ 32,680.00 + 9.9% $ 500,000' / '$ 1,000,000 over $ 82,180.00 + 11.8% $ 1,000,000'; Rate B '$ 0 $ 20,000 1.5%' / '$ 20,000 $ 50,000 $ 300.00 + 2.0%' / '$ 50,000 $ 70,000 $ 900.00 + 2.7%' / '$ 70,000 $ 80,000 $ 1,440.00 + 3.9%' / '$ 80,000 $ 150,000 $ 1,830.00 + 6.1%' / '$ 150,000 $ 500,000 $ 6,100.00 + 7.0%' / '$ 500,000 $ 1,000,000 $ 30,600.00 + 9.9%' / '$ 1,000,000 $ 80,100.00 + 11.8%'. NJDOL rate information (https://www.nj.gov/labor/ea/employer-services/rate-info/): 'Worker U.I. D.I. W.F./S.W.F. F.L.I 0.003825 0.0024 0.000425 0.0024 January 1, 2027 to December 31, 2027' (worker UI 0.3825% + WF/SWF 0.0425% = 0.425%); '2027 Taxable Wage Base (UI and WF/SWF - workers and employers, TDI - employers): $46,400'; '2027 Taxable Wage Base (TDI, FLI - workers only): $177,100'.",
+        notes="Withholding uses the NJ-W4 Rate Tables, not the income-tax-return schedule: Rate A (single / married filing separately) and Rate B (married filing jointly, head of household, surviving spouse). Rate tables C, D and E, which an employee may elect on the NJ-W4 for two-income households, are not modelled.",
+    )
+)
+_add(
+    StateSpec(
+        "OH",
+        "Ohio",
+        "brackets",
+        D(9000),
+        brackets=_br(
+            [(0, 1.6), (26050, 2.99), (100000, 3.4)],
+            [(0, 1.6), (26050, 2.99), (100000, 3.4)],
+        ),
+        exemption=D(650),
+        year="2027",
+        source="Ohio Department of Taxation, Employer Withholding Taxes - Percentage Method (Effective August 1, 2026), https://dam.assets.ohio.gov/image/upload/tax.ohio.gov/employer_withholding/2026%20Withholding%20Tables/WHT_PercentageMethod_2026.pdf - still in force for 2027: its header 'Employer Withholding Taxes - Percentage Method (Effective August 1, 2026)' gives no end date and no calendar-year limit, and no 2027 revision has been announced. Table 1 Weekly: 'Gross Wage Minus $12.50 for Each Exemption Claimed Equals Taxable Wage' ($650 a year); '> $0.00 to ≤ $500.96 $0.00 plus 1.600% of such amount'; '> $500.96 to ≤ $1,923.08 $8.02 plus 2.990% of excess over $500.96'; '> $1,923.08 $50.54 plus 3.400% of excess over $1,923.08' (annual breaks 52 x weekly: $26,050 and $100,000); Table 4 Monthly: 'Gross Wage Minus $54.17 for Each Exemption', '> $0.00 to ≤ $2,170.83 ... 1.600%', '> $2,170.83 to ≤ $8,333.33 ... 2.990%', '> $8,333.33 ... 3.400%'. Ohio Rev. Code 5747.02(A)(3)(c) (https://codes.ohio.gov/ohio-revised-code/section-5747.02): 'For taxable years beginning in 2026 and thereafter, $332.00 plus 2.75% of the amount in excess of $26,050.' (no rate change scheduled for 2027-01-01; (A)(5)'s indexing is made 'in August of each year'). SUI: ODJFS, 2027 Rates (https://dam.assets.ohio.gov/image/upload/jfs.ohio.gov/ouio/uctax/2027RateDetails.pdf): 'Rate Year 2027 Computation Period Ending 6/30/2026 Taxable Wage Base $9,000'.",
+        notes="Ohio publishes weekly through monthly tables; the annual breaks are 52 × the weekly ones (within a dollar). 2.75% is only the supplemental-wage rate. ODJFS's 2027 rate table adds a 0.15% 'Technology & Customer Service Fee' to every rate class; the employer's own unemployment rate is entered for the company, so the fee is not carried here. Municipal income tax (RITA / CCA cities) and school district tax — use employee.local_tax_rate.",
+    )
+)
+_add(
+    StateSpec(
+        "WV",
+        "West Virginia",
+        "brackets",
+        D(9500),
+        brackets=_br(
+            [(0, 2.11), (7500, 2.81), (18750, 3.16), (30000, 4.22), (45000, 4.58)],
+            [(0, 2.11), (7500, 2.81), (18750, 3.16), (30000, 4.22), (45000, 4.58)],
+        ),
+        exemption=D(2000),
+        year="2027",
+        source="WV Tax Division, Form WV IT-100.2A, Tables for Percentage Method of Withholding (footer 'March 2026'), https://tax.wv.gov/Documents/Withholding/it100.2a.pdf - still in force for 2027: no end date or year limit anywhere in the form, and the Division's Personal Income Tax Reduction page (https://tax.wv.gov/Individuals/Pages/PersonalIncomeTaxReductionBill.aspx/) says 'The withholding tax tables have been updated for the 2026 tax year.' and announces no 2027 change. TWO EARNER/TWO OR MORE JOBS, TABLE 5. ANNUAL Payroll Period: 'Gross Wage Minus $2,000.00 for Each Exemption Claimed Equals Taxable Wage'; '$ - $ 7,500 2.11%'; '$ 7,500 $ 18,750 $ 158.25 plus 2.81% ... $ 7,500'; '$ 18,750 $ 30,000 $ 474.38 plus 3.16% ... $ 18,750'; '$ 30,000 $ 45,000 $ 829.88 plus 4.22% ... $ 30,000'; '$ 45,000 $ 1,462.88 plus 4.58% ... $ 45,000'. W. Va. Code 11-21-4j (https://code.wvlegislature.gov/11-21-4j/): 'For taxable years beginning on and after January 1, 2026.' (no end year); W. Va. Code 11-21-16(a) (https://code.wvlegislature.gov/11-21-16/): 'With respect to any taxable year beginning on or after January 1, 1987, said exemption shall be $2,000.' SUI: W. Va. Code 21A-1A-28(b)(1) (https://code.wvlegislature.gov/21A-1A-28/): remuneration paid 'after remuneration equal to $9,500 is paid during a calendar year' is not wages; not indexed.",
+        notes="The two-earner table is the default for every employee (IT-104). The optional one-earner table (same rates at $10,000 / $25,000 / $40,000 / $60,000), for a single, head-of-household or one-income married employee who checks the box on IT-104 line 5, is not modelled: such employees are over-withheld by up to $156 a year.",
+    )
+)
+_add(
+    StateSpec(
+        "WI",
+        "Wisconsin",
+        "brackets",
+        D(14000),
+        brackets=_br(
+            [(0, 3.54), (12760, 4.65), (25520, 5.30), (280950, 7.65)],
+            [(0, 3.54), (12760, 4.65), (25520, 5.30), (280950, 7.65)],
+        ),
+        std_deduction=_sd("2835.60", "4606.40", "2835.60"),
+        exemption=D(400),
+        year="2027",
+        source="Wisconsin DOR, Publication W-166, Withholding Tax Guide (1/26), https://www.revenue.wi.gov/DOR%20Publications/pb166.pdf - still in force for 2027: cover 'Withholding Tax Guide Effective for Withholding Periods Beginning on or After January 1, 2022', no end date; DOR Withholding Tax Update 2026-1 (October 2026, https://www.revenue.wi.gov/WithholdingTaxUpdate/26-1.pdf): 'As of the date of this publication, there are no plans to change the withholding tax rates. Current withholding tax rates are available in Wisconsin Publication W-166, Withholding Tax Guide Effective for Withholding Periods Beginning on or After January 1, 2022.' Alternate Method, p.26: 'For single persons: — If annual gross earnings are less than $17,780, deduction amount = $6,702. — If annual gross earnings are $73,630 or more, deduction amount = $0. — If annual gross earnings are at least $17,780 but less than $73,630, deduction amount is obtained by subtracting from $6,702, 12% of annual gross earnings in excess of $17,780'; 'For married persons: — If annual gross earnings are less than $25,727, deduction amount = $9,461. — If annual gross earnings are $73,032 or more, deduction amount = $0. — If annual gross earnings are at least $25,727 but less than $73,032, deduction amount is obtained by subtracting from $9,461, 20% of annual gross earnings in excess of $25,727'; '(c) Multiply the number of exemptions claimed by $400'; 'Not over $12,760 3.54% of this amount; Over $12,760 but not over $25,520 $451.70 + 4.65% of excess over $12,760; Over $25,520 but not over $280,950 $1,045.04 + 5.30% of excess over $25,520; Over $280,950 $14,582.83 + 7.65% of excess over $280,950'. SUI: Wis. Stat. 108.02(21)(b) (https://docs.legis.wisconsin.gov/statutes/statutes/108/02/21): 'for calendar years after 2012 includes only the first $14,000 of such wages'.",
+        notes="SIMPLIFIED: W-166's deduction depends on wages — single $6,702 below $17,780 in annual wages, less 12% of wages over $17,780, $0 from $73,630; married $9,461 below $25,727, less 20% of wages over $25,727, $0 from $73,032. The engine uses the deduction at $50,000 of annual wages ($2,835.60 single / $4,606.40 married), so it is exact there and off by 12% (single) or 20% (married) of the distance from $50,000 × the marginal rate elsewhere: $10,000 away = about $64 a year single / $106 married, and employees at or above $73,630 / $73,032 are under-withheld by $150 / $244 a year. Head of household uses the single figures.",
+    )
+)
+
 # --- Published 2027 figures for states whose 2027 tables are not complete ----
 # {code: {figure: (value, source URL, the words that state it)}}. Read
-# 2026-12-08 on the state's own page, statute or agency release; where the
+# 2026-12-08 (the AZ, GA, LA, MA, ND and VA rows and MD's wage base, MN's
+# employee share and allowance and VT's child care rate 2026-12-17) on the
+# state's own page, statute or agency release; where the
 # printed copy carries no address, the source is the agency, title and date
 # as printed. A figure
 # here figures nothing until its state's StateSpec is complete.
 VERIFIED_2027: dict[str, dict[str, tuple]] = {
-    "CT": {
-        "suta_wage_base": (
-            D(27900),
-            "https://portal.ct.gov/dol/divisions/unemployment-insurance-tax/important-information-regarding-unemployment-insurance-tax-and-benefits-for-2027",
-            "The taxable wage base (TWB) increases from $27,000 to $27,900.",
-        ),
-        "paid_leave_rate": (
-            D("0.005"),
-            "https://www.ctpaidleave.org/how-ct-paid-leave-works/contributions",
-            "The CT Paid Leave Board of Directors has voted to maintain the contribution rate at 0.5% for 2027.",
-        ),
-    },
     # Statute text, not an agency notice (the Department of Labor's page still
     # gives 2026 only). Clause (vi), the open-ended trust-fund-balance
     # schedule "After December 31, 2013", is still in the section; the later,
@@ -309,13 +642,6 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "820 ILCS 405/235 (IDES copy, 09/2025): With respect to the calendar year 2027, and each calendar year thereafter, the term 'wages' shall include only the remuneration ... which does not exceed $14,592.",
         ),
     },
-    "IN": {
-        "flat_rate": (
-            D("0.029"),
-            "https://www.in.gov/dor/resources/tax-rates-and-reports/rates-fees-and-penalties/",
-            "The Indiana Individual adjusted gross income tax rate for 2026 is 2.95% and will adjust in 2027 to 2.90%.",
-        ),
-    },
     # The Department's press release printed without its address.
     "VT": {
         "suta_wage_base": (
@@ -323,39 +649,17 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "Vermont Department of Labor press release, 'Vermont Department of Labor Announces Unemployment Insurance Taxable Wage Base for 2027', November 9, 2026 (labor.vermont.gov)",
             "Effective January 1, 2027, the Taxable Wage base will increase from its current level of $15,400 to $16,100",
         ),
+        "child_care_contribution_rate": (
+            D("0.0044"),
+            "https://legislature.vermont.gov/statutes/section/32/246/10553",
+            "32 V.S.A. 10553(b): The contribution rate shall be 0.44 percent of each employee's covered wages.",
+        ),
     },
     "MT": {
         "suta_wage_base": (
             D(49600),
             "https://uid.dli.mt.gov/employers/",
             "The taxable wage base for 2027 is $49,600, which is 80% of the 2025 average annual wage of $61,987",
-        ),
-    },
-    "NJ": {
-        "suta_wage_base": (
-            D(46400),
-            "https://www.nj.gov/labor/ea/employer-services/rate-info/",
-            "2027 Taxable Wage Base (UI and WF/SWF - workers and employers, TDI - employers): $46,400",
-        ),
-        "worker_ui_wf_swf_rate": (
-            D("0.00425"),
-            "https://www.nj.gov/labor/ea/employer-services/rate-info/",
-            "Worker U.I. D.I. W.F./S.W.F. F.L.I 0.003825 0.0024 0.000425 0.0024 January 1, 2027 to December 31, 2027",
-        ),
-        "worker_tdi_rate": (
-            D("0.0024"),
-            "https://www.nj.gov/labor/ea/employer-services/rate-info/",
-            "Worker U.I. D.I. W.F./S.W.F. F.L.I 0.003825 0.0024 0.000425 0.0024 January 1, 2027 to December 31, 2027",
-        ),
-        "fli_rate": (
-            D("0.0024"),
-            "https://www.nj.gov/labor/ea/employer-services/rate-info/",
-            "Worker U.I. D.I. W.F./S.W.F. F.L.I 0.003825 0.0024 0.000425 0.0024 January 1, 2027 to December 31, 2027",
-        ),
-        "tdi_fli_wage_base": (
-            D(177100),
-            "https://www.nj.gov/labor/ea/employer-services/rate-info/",
-            "2027 Taxable Wage Base (TDI, FLI - workers only): $177,100",
         ),
     },
     "NC": {
@@ -382,18 +686,16 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "The 2027 Paid Leave contribution rate is 1% of subject wages up to $192,300",
         ),
     },
-    "UT": {
-        "suta_wage_base": (
-            D(52700),
-            "https://jobs.utah.gov/ui/employer/Public/Questions/TaxRates.aspx",
-            "During 2027, the taxable wage base is $52,700.00.",
-        ),
-    },
     "MD": {
         "famli_rate": (
             D("0.009"),
             "https://paidleave.maryland.gov/employers/make-contributions/",
             "MD Labor set the initial contribution rate at 0.9% of wages up to the Social Security wage cap.",
+        ),
+        "suta_wage_base": (
+            D(8500),
+            "https://labor.maryland.gov/employment/uitax.shtml",
+            "For Maryland unemployment insurance purposes, taxable wages are defined as the first $8,500 earned by each employee in a calendar year.",
         ),
     },
     "MS": {
@@ -409,12 +711,62 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "https://mn.gov/deed/newscenter/press-releases/?id=1045-762239",
             "the premium rate for Minnesota Paid Leave will remain steady at 0.88% of covered wages in Minnesota for 2027",
         ),
+        "paid_leave_employee_rate": (
+            D("0.0044"),
+            "https://mn.gov/deed/newscenter/press-releases/?id=1045-762239",
+            "By law, employers can continue to collect up to 0.44% from employees in 2027, or employers can choose to cover more.",
+        ),
+        "withholding_allowance": (
+            D(5500),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula Step 3: Multiply the number of the employee's withholding allowances by $5,500.",
+        ),
     },
     "HI": {
         "tdi_weekly_wage_base": (
             D("1564.18"),
             "https://labor.hawaii.gov/dcd/files/2026/12/2027-Maximum-Weekly-Wage-Base-Weekly-Benefit-Amount.pdf",
             "Temporary Disability Insurance Maximum Weekly Wage Base $1,564.18",
+        ),
+    },
+    "GA": {
+        "suta_wage_base": (
+            D(9500),
+            "https://dol.georgia.gov/node/2291",
+            "Effective January 1, 2013, the taxable wage base in Georgia is $9,500 in accordance with 2012 GA House Bill 347.",
+        ),
+    },
+    "LA": {
+        "flat_rate": (
+            D("0.03"),
+            "https://legis.la.gov/legis/LawPrint.aspx?d=101946",
+            "La. R.S. 47:32(A): The tax to be assessed, levied, collected, and paid upon the taxable income of an individual shall be computed at the rate of three percent on net income.",
+        ),
+        "suta_wage_base": (
+            D(7000),
+            "https://www.laworks.net/UnemploymentInsurance/UI_LAInsuranceTaxRates.asp",
+            "The 2027 wage base is $7,000.",
+        ),
+    },
+    "MA": {
+        "suta_wage_base": (
+            D(15000),
+            "https://malegislature.gov/laws/generallaws/parti/titlexxi/chapter151a/section14",
+            "M.G.L. c.151A, 14(a)(4): ''Unemployment insurance taxable wage base'', with respect to calendar years beginning on or after January 1, 2015, the term ''unemployment insurance taxable wage base'' shall mean ''$15,000''.",
+        ),
+    },
+    "ND": {
+        "suta_wage_base": (
+            D(47800),
+            "https://www.jobsnd.com/sites/default/files/documents/jsnd-documents/UI/V3A_2027%20Experience%20Rate%20Schedule.pdf",
+            "2027 Taxable Wage Base is $47,800 (This amount is set annually and is 70% of a statewide average wage)",
+        ),
+    },
+    "VA": {
+        "suta_wage_base": (
+            D(8000),
+            "https://law.lis.virginia.gov/vacode/title60.2/chapter2/section60.2-229/",
+            "Va. Code 60.2-229(B)(1): Subsequent to December 31, 1990, for purposes of taxes only ... that is greater than $8,000 and is payable during any calendar year",
         ),
     },
 }

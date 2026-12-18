@@ -10,7 +10,11 @@ examples), Colorado DR 1098 (2027), ESD's 2027 Paid Leave rate and L&I's
 adopted 2027 hourly rates; from #1392, New York's NYS-50-T-NYS (1/27)
 (its eight Method 2 examples and its annual schedules), Pennsylvania's
 3.07% and 2027 UC rates, and the Texas, South Dakota and Wyoming
-unemployment wage bases.
+unemployment wage bases; from #1590, Alabama, Alaska, Connecticut, the
+District of Columbia, Indiana, Maine, Michigan, New Jersey, Ohio, Utah,
+West Virginia and Wisconsin (Alabama, DC, New Jersey, Ohio, Utah, West
+Virginia and Wisconsin from the withholding tables still in force on
+2027-01-01, whose figures equal 2026's).
 """
 
 from decimal import ROUND_HALF_UP, Decimal
@@ -24,6 +28,7 @@ from app.services.state_tax.tables_2027 import STATES_2027, VERIFIED_2027
 D = Decimal
 CENT = D("0.01")
 READY_2027 = {
+    "AZ",
     "CA",
     "WA",
     "CO",
@@ -41,6 +46,19 @@ READY_2027 = {
     "SD",
     "TX",
     "WY",
+    # #1590
+    "AK",
+    "AL",
+    "CT",
+    "DC",
+    "IN",
+    "ME",
+    "MI",
+    "NJ",
+    "OH",
+    "UT",
+    "WI",
+    "WV",
 }
 
 
@@ -182,6 +200,19 @@ def test_unemployment_wage_bases_2027():
         "WY": 34900,
         "PA": 10000,
         "NY": 18600,
+        # #1590
+        "AK": 56900,
+        "AL": 8000,
+        "CT": 27900,
+        "DC": 9000,
+        "IN": 9500,
+        "ME": 12000,
+        "MI": 9000,
+        "NJ": 46400,
+        "OH": 9000,
+        "UT": 52700,
+        "WI": 14000,
+        "WV": 9500,
     }
     for code, base in bases.items():
         assert get_engine(code, 2027).suta_wage_base == D(base), code
@@ -191,6 +222,8 @@ def test_no_wage_tax_states_withhold_nothing_in_2027():
     for code in ("FL", "NH", "NV", "TX", "SD", "WY"):
         r = _run(code, "50000")
         assert r.income_tax == 0 and r.employee_other == 0, code
+    # Alaska taxes no wages; its employee unemployment line is #1590's
+    assert _run("AK", "50000").income_tax == 0
 
 
 def test_iowa_2027_example_1():
@@ -450,27 +483,28 @@ def test_colorado_2027_famli():
 # --- published figures of states not complete yet ------------------------------
 def test_published_figures_of_incomplete_states():
     expected = {
-        ("CT", "suta_wage_base"): D(27900),
-        ("CT", "paid_leave_rate"): D("0.005"),
         ("DE", "suta_wage_base"): D(16500),
         ("IL", "suta_wage_base"): D(14592),
-        ("IN", "flat_rate"): D("0.029"),
         ("MT", "suta_wage_base"): D(49600),
-        ("NJ", "suta_wage_base"): D(46400),
-        ("NJ", "worker_ui_wf_swf_rate"): D("0.00425"),
-        ("NJ", "worker_tdi_rate"): D("0.0024"),
-        ("NJ", "fli_rate"): D("0.0024"),
-        ("NJ", "tdi_fli_wage_base"): D(177100),
         ("NC", "suta_wage_base"): D(35600),
         ("OR", "suta_wage_base"): D(58600),
         ("OR", "paid_leave_rate"): D("0.01"),
         ("OR", "paid_leave_wage_cap"): D(192300),
-        ("UT", "suta_wage_base"): D(52700),
         ("VT", "suta_wage_base"): D(16100),
+        ("VT", "child_care_contribution_rate"): D("0.0044"),
         ("MD", "famli_rate"): D("0.009"),
+        ("MD", "suta_wage_base"): D(8500),
         ("MS", "rate_over_10000"): D("0.0375"),
         ("MN", "paid_leave_rate"): D("0.0088"),
+        ("MN", "paid_leave_employee_rate"): D("0.0044"),
+        ("MN", "withholding_allowance"): D(5500),
         ("HI", "tdi_weekly_wage_base"): D("1564.18"),
+        ("GA", "suta_wage_base"): D(9500),
+        ("LA", "flat_rate"): D("0.03"),
+        ("LA", "suta_wage_base"): D(7000),
+        ("MA", "suta_wage_base"): D(15000),
+        ("ND", "suta_wage_base"): D(47800),
+        ("VA", "suta_wage_base"): D(8000),
     }
     got = {
         (code, figure): value
@@ -487,3 +521,292 @@ def test_published_figures_of_incomplete_states():
                 url.startswith("https://")
                 or url.startswith(f"{state_tax.state_name(code)} ")
             ), (code, figure)
+
+
+# --- #1590: Alabama, Alaska, Connecticut, DC, Indiana, Maine, Michigan, -------
+# --- New Jersey, Ohio, Utah, West Virginia and Wisconsin ----------------------
+def _br_pct(rows):
+    return [(D(lo), D(str(r)) / 100) for lo, r in rows]
+
+
+def _items(items):
+    return [(i.label, i.rate, i.wage_base) for i in items]
+
+
+def test_1590_figures_are_pinned():
+    al = STATES_2027["AL"]
+    assert al.brackets["single"] == _br_pct([(0, 2), (500, 4), (3000, 5)])
+    assert al.brackets["married"] == _br_pct([(0, 2), (1000, 4), (6000, 5)])
+    assert al.std_deduction == {
+        "single": D(2500),
+        "married": D(5000),
+        "head_of_household": D(2500),
+    }
+    assert al.base_exemption == {
+        "single": D(1500),
+        "married": D(3000),
+        "head_of_household": D(3000),
+    }
+    assert al.exemption == D(1000)
+
+    ak = STATES_2027["AK"]
+    assert ak.method == "none"
+    assert _items(ak.employee_items) == [
+        ("AK employee unemployment insurance", D("0.005"), D(56900))
+    ]
+
+    ct = STATES_2027["CT"]
+    assert ct.brackets["single"][1] == (D(15000), D("0.024083"))
+    assert ct.brackets["married"][1] == (D(24000), D("0.017"))
+    assert ct.brackets["head_of_household"][1] == (D(19000), D("0.016"))
+    assert [len(ct.brackets[fs]) for fs in ct.brackets] == [17, 17, 17]
+    assert _items(ct.employee_items) == [("CT Paid Leave", D("0.005"), D(192300))]
+
+    dc = STATES_2027["DC"]
+    dc_rows = [
+        (0, 4),
+        (10000, 6),
+        (40000, 6.5),
+        (60000, 8.5),
+        (250000, 9.25),
+        (500000, 9.75),
+        (1000000, 10.75),
+    ]
+    assert dc.brackets["single"] == dc.brackets["married"] == _br_pct(dc_rows)
+    assert dc.std_deduction == {} and dc.exemption == D(4300)
+    assert _items(dc.employer_items) == [
+        ("DC Paid Family Leave (employer)", D("0.0075"), None)
+    ]
+
+    ind = STATES_2027["IN"]
+    assert (ind.method, ind.flat_rate, ind.exemption) == ("flat", D("0.029"), D(1000))
+
+    me = STATES_2027["ME"]
+    assert me.brackets["single"] == _br_pct(
+        [(0, 5.8), (28250, 6.75), (66850, 7.15), (1030400, 9.15)]
+    )
+    assert me.brackets["married"] == _br_pct(
+        [(0, 5.8), (56500, 6.75), (133750, 7.15), (1545600, 9.15)]
+    )
+    assert me.brackets["head_of_household"] == me.brackets["single"]
+    assert me.std_deduction == {
+        "single": D(13750),
+        "married": D(30350),
+        "head_of_household": D(13750),
+    }
+    assert me.exemption == D(5450)
+    assert _items(me.employee_items) == [
+        ("ME Paid Family and Medical Leave (employee)", D("0.005"), D(192300))
+    ]
+    assert _items(me.employer_items) == [
+        ("ME Paid Family and Medical Leave (employer)", D("0.005"), D(192300))
+    ]
+
+    mi = STATES_2027["MI"]
+    assert (mi.method, mi.flat_rate, mi.exemption) == ("flat", D("0.0425"), D(6100))
+
+    nj = STATES_2027["NJ"]
+    assert nj.brackets["single"] == _br_pct(
+        [
+            (0, 1.5),
+            (20000, 2.0),
+            (35000, 3.9),
+            (40000, 6.1),
+            (75000, 7.0),
+            (500000, 9.9),
+            (1000000, 11.8),
+        ]
+    )
+    rate_b = _br_pct(
+        [
+            (0, 1.5),
+            (20000, 2.0),
+            (50000, 2.7),
+            (70000, 3.9),
+            (80000, 6.1),
+            (150000, 7.0),
+            (500000, 9.9),
+            (1000000, 11.8),
+        ]
+    )
+    assert nj.brackets["married"] == nj.brackets["head_of_household"] == rate_b
+    assert nj.exemption == D(1000)
+    assert _items(nj.employee_items) == [
+        ("NJ unemployment + workforce (employee)", D("0.00425"), D(46400)),
+        ("NJ disability insurance (employee)", D("0.0024"), D(177100)),
+        ("NJ family leave insurance", D("0.0024"), D(177100)),
+    ]
+
+    oh = STATES_2027["OH"]
+    oh_rows = _br_pct([(0, 1.6), (26050, 2.99), (100000, 3.4)])
+    assert oh.brackets["single"] == oh.brackets["married"] == oh_rows
+    assert oh.exemption == D(650)
+
+    ut = STATES_2027["UT"]
+    assert (ut.method, ut.flat_rate, ut.exemption) == ("flat", D("0.0445"), 0)
+
+    wv = STATES_2027["WV"]
+    wv_rows = _br_pct(
+        [(0, 2.11), (7500, 2.81), (18750, 3.16), (30000, 4.22), (45000, 4.58)]
+    )
+    assert wv.brackets["single"] == wv.brackets["married"] == wv_rows
+    assert wv.exemption == D(2000)
+
+    wi = STATES_2027["WI"]
+    wi_rows = _br_pct([(0, 3.54), (12760, 4.65), (25520, 5.30), (280950, 7.65)])
+    assert wi.brackets["single"] == wi.brackets["married"] == wi_rows
+    assert wi.std_deduction == {
+        "single": D("2835.60"),
+        "married": D("4606.40"),
+        "head_of_household": D("2835.60"),
+    }
+    assert wi.exemption == D(400)
+
+
+def _lines(code, year, gross, periods, **kw):
+    base = dict(
+        gross=D(gross),
+        taxable=D(gross),
+        ytd_gross=D("0"),
+        pay_periods=periods,
+        hours=D("0"),
+        filing_status="single",
+        wc_class_code=None,
+    )
+    base.update(kw)
+    r = get_engine(code, year).calculate(**base)
+    return (r.income_tax, r.employee_other, r.employer_other, r.detail)
+
+
+def test_1590_states_whose_figures_did_not_change_figure_2027_as_2026():
+    # the tables still in force on 2027-01-01 (and Utah's 4.45%, whose
+    # only 2027 change is the unemployment wage base)
+    cases = [
+        ("2000", 26, "single", 0),
+        ("2000", 26, "married", 2),
+        ("5000", 12, "head_of_household", 1),
+        ("40000", 1, "married", 0),
+        ("150000", 1, "single", 3),
+        ("2000000", 1, "married", 1),
+    ]
+    for code in ("AL", "DC", "NJ", "OH", "UT", "WI", "WV"):
+        assert state_tables_year(code, 2027) == 2027, code
+        for gross, periods, fs, n in cases:
+            kw = dict(filing_status=fs, state_allowances=n)
+            if code == "NJ":
+                # NJ's 2027 employee lines differ (below); its withholding not
+                assert (
+                    _lines(code, 2027, gross, periods, **kw)[0]
+                    == _lines(code, 2026, gross, periods, **kw)[0]
+                ), (code, gross, fs)
+                continue
+            assert _lines(code, 2027, gross, periods, **kw) == _lines(
+                code, 2026, gross, periods, **kw
+            ), (code, gross, fs)
+    # Connecticut's TPG-211 (Rev. 12/26): "unchanged from 2026"
+    for gross, periods, fs, n in cases:
+        assert (
+            _lines("CT", 2027, gross, periods, filing_status=fs)[0]
+            == _lines("CT", 2026, gross, periods, filing_status=fs)[0]
+        ), (gross, fs)
+
+
+def test_1590_indiana_290():
+    # DN #1 (R48 / 01-27)'s own example: $473.08 x .029 = $13.72
+    assert _run("IN", "473.08", 26).income_tax == D("13.72")
+    # biweekly $2,000, two WH-4 exemptions: (52,000 - 2,000) x 2.90% =
+    # 1,450.00, / 26 = 55.769...
+    r = _run("IN", "2000", 26, state_allowances=2)
+    assert r.income_tax == D("55.77")
+    # 2026's 2.95%: 1,475.00 / 26
+    assert _lines("IN", 2026, "2000", 26, state_allowances=2)[0] == D("56.73")
+
+
+def test_1590_michigan_6100_exemption():
+    # biweekly $2,000, two allowances: (52,000 - 2 x 6,100) x 4.25% =
+    # 39,800 x 4.25% = 1,691.50, / 26 = 65.057...
+    assert _run("MI", "2000", 26, state_allowances=2).income_tax == D("65.06")
+    # 2026's $5,900: (52,000 - 11,800) x 4.25% / 26 = 65.71
+    assert _lines("MI", 2026, "2000", 26, state_allowances=2)[0] == D("65.71")
+
+
+def test_1590_maine_2027_percentage_method():
+    # single, $60,000 a year, one allowance: 60,000 - 13,750 - 5,450 =
+    # 40,800. Table: $1,639 plus 6.75% of the excess over $28,250 =
+    # 1,639 + 847.125 = 2,486.125; the engine figures the first row exactly
+    # (28,250 x 5.8% = 1,638.50), 50 cents under the table's whole dollar
+    r = _run("ME", "60000", state_allowances=1)
+    assert r.income_tax == _c(D("28250") * D("0.058") + D("12550") * D("0.0675"))
+    assert r.income_tax == D("2485.63")
+    assert abs(r.income_tax - D("2486.125")) <= D("0.50")
+    # married, $150,000, two allowances: 150,000 - 30,350 - 10,900 = 108,750;
+    # $3,277 plus 6.75% over $56,500: 3,277 + 52,250 x 6.75% = 6,803.875
+    r = _run("ME", "150000", filing_status="married", state_allowances=2)
+    assert r.income_tax == D("6803.88")
+    # head of household uses the single schedule
+    hoh = _run("ME", "60000", filing_status="head_of_household", state_allowances=1)
+    assert hoh.income_tax == D("2485.63")
+    # 2026 figured the same pay at 2,564.58 (60,000 - 12,850 - 5,300 = 41,850)
+    assert _lines("ME", 2026, "60000", 1, state_allowances=1)[0] == _c(
+        D("27400") * D("0.058") + D("14450") * D("0.0675")
+    )
+
+
+def test_1590_maine_pfml_to_the_2027_social_security_base():
+    r = _run("ME", "2000", 26)
+    assert r.detail["ME Paid Family and Medical Leave (employee)"] == D("10.00")
+    assert r.detail["ME Paid Family and Medical Leave (employer)"] == D("10.00")
+    r = _run("ME", "5000", 26, ytd_gross=D("190000"))
+    assert r.detail["ME Paid Family and Medical Leave (employee)"] == D("11.50")
+    # 2026 stopped at $184,500
+    assert (
+        "ME Paid Family and Medical Leave (employee)"
+        not in _lines("ME", 2026, "5000", 26, ytd_gross=D("190000"))[3]
+    )
+
+
+def test_1590_alaska_employee_unemployment_to_56900():
+    assert _run("AK", "2000", 26).detail["AK employee unemployment insurance"] == (
+        D("10.00")
+    )
+    # $55,000 paid so far: 1,900 of the $5,000 is under the 2027 base
+    r = _run("AK", "5000", 26, ytd_gross=D("55000"))
+    assert r.detail["AK employee unemployment insurance"] == D("9.50")
+    # 2026's $54,200 base was already reached
+    assert _lines("AK", 2026, "5000", 26, ytd_gross=D("55000"))[1] == 0
+
+
+def test_1590_connecticut_paid_leave_to_192300():
+    r = _run("CT", "5000", 26, ytd_gross=D("190000"))
+    assert r.detail["CT Paid Leave"] == D("11.50")
+    assert (
+        "CT Paid Leave" not in _lines("CT", 2026, "5000", 26, ytd_gross=D("190000"))[3]
+    )
+
+
+def test_1590_new_jersey_2027_employee_lines():
+    r = _run("NJ", "2000", 26)
+    assert r.detail["NJ unemployment + workforce (employee)"] == D("8.50")
+    assert r.detail["NJ disability insurance (employee)"] == D("4.80")
+    assert r.detail["NJ family leave insurance"] == D("4.80")
+    # UI + WF/SWF stops at $46,400: 1,400 of $5,000 after $45,000
+    r = _run("NJ", "5000", 26, ytd_gross=D("45000"))
+    assert r.detail["NJ unemployment + workforce (employee)"] == D("5.95")
+    # TDI and FLI stop at $177,100: 1,100 of $5,000 after $176,000
+    r = _run("NJ", "5000", 26, ytd_gross=D("176000"))
+    assert r.detail["NJ disability insurance (employee)"] == D("2.64")
+    assert r.detail["NJ family leave insurance"] == D("2.64")
+
+
+def test_arizona_2027_is_the_form_a4_default_and_the_statute_base():
+    # Form A-4 (2027): the same elections, 2.0% with no form on file; the
+    # wage base is A.R.S. 23-622's $8,000
+    az = STATES_2027["AZ"]
+    assert (az.method, az.default_rate, az.suta_wage_base) == (
+        "flat",
+        D("0.020"),
+        D(8000),
+    )
+    assert "2027" in az.source and "23-622" in az.source
+    assert az.default_rate == STATES["AZ"].default_rate
+    assert az.suta_wage_base == STATES["AZ"].suta_wage_base
