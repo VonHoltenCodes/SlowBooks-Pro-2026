@@ -383,6 +383,13 @@ const BankRulesPage = {
         if (row) row.hidden = !joined;
         const pat = document.getElementById('bank-rule-pattern');
         if (pat) pat.placeholder = joined ? 'blank = any payee' : 'e.g. AMZN or Amazon';
+        // What Save refused is judged by this box too: a blank payee is
+        // fine once a description is read, and a description nobody reads
+        // is not checked. So a refusal left on either box is dropped here,
+        // or the browser stops Save before it is checked again, with no
+        // message when the box is the hidden one (NEW-303).
+        const desc = document.getElementById('bank-rule-desc-pattern');
+        for (const box of [pat, desc]) if (box) box.setCustomValidity('');
         if (joined) { const d = document.getElementById('bank-rule-desc-pattern'); if (d && !d.value) d.focus(); }
     },
 
