@@ -30,6 +30,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 ALL_GROUPS = [
     "company",
@@ -419,9 +420,7 @@ def test_the_open_group_is_remembered_on_this_computer(browser, company, books):
         page.click("#settings-tab-lists")
         page.reload()
         page.wait_for_function("window.App && document.readyState === 'complete'")
-        page.evaluate(
-            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         settle(page, handled)
         page.wait_for_selector("#settings-tab-lists[aria-selected='true']")
         assert _state(page)["headings"][0] == "Classes"

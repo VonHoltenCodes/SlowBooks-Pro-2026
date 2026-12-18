@@ -73,6 +73,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     contrast,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 
 @pytest.fixture(name="classed")
@@ -503,9 +504,7 @@ AT = "(h) => location.hash === h"
 
 
 def _no_splash(page):
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
 
 
 # The page a move is drawing, drawn: App.navigate's own wait (the last move

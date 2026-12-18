@@ -28,6 +28,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     new_page,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 STANDALONE = (
     "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true });"
@@ -108,9 +109,7 @@ def _open(
         cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": insets})
     page.goto(f"{ORIGIN}/")
     page.wait_for_function("window.App && document.readyState === 'complete'")
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     settle(page, handled)
     return page
 
@@ -297,9 +296,7 @@ def test_the_installed_app_on_a_phone_fits_the_bar_and_starts_with_the_sidebar_h
     page.route("**/*", _signed_in_as(company, handled, SERVED, LONG_NAME))
     page.goto(f"{ORIGIN}/")
     page.wait_for_function("window.App && document.readyState === 'complete'")
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     settle(page, handled)
     try:
         page.evaluate(

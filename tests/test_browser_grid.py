@@ -40,6 +40,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent.parent / "app" / "static"
 
@@ -180,9 +181,7 @@ def _open_at(browser, client, page_hash, width=1280, height=800):
     )
     page.goto(f"{ORIGIN}/{page_hash}")
     page.wait_for_function("window.App && document.readyState === 'complete'")
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     _first_page(page)
     settle(page, handled)
     return page, handled
