@@ -131,24 +131,34 @@ const TaxPage = {
         const end = $('#tax-end').value;
         const path = TaxPage._reportPath(TaxPage._entityInfo(), TaxPage._chosen) || '/tax/schedule-c';
         const data = await API.get(`${path}?start_date=${start}&end_date=${end}`);
-        const container = $('#tax-results');
+        $('#tax-results').innerHTML = TaxPage._reportHtml(data);
+    },
 
-        let html = `<div class="table-container"><table>
+    // The report's lines, totals and accounts on no line. With no line to
+    // draw, a sentence says why and how to add one, not an empty table.
+    _reportHtml(data) {
+        let html;
+        if (!data.lines.length) {
+            const why = data.worksheet_lines === 0
+                ? `The ${escapeHtml(data.form)} worksheet has no lines yet, so nothing is totalled on one. Add a line under <a href="#/tax/lines">Tax Lines</a> with + Add Line, then put accounts on it.`
+                : 'No account on a tax line has activity in this period.';
+            html = `<p id="tax-report-no-lines" style="font-size:12px;">${why}</p>`;
+        } else {
+            html = `<div class="table-container"><table>
             <thead><tr><th scope="col">Tax Line</th><th scope="col">Account</th><th scope="col" class="amount">Amount</th></tr></thead><tbody>`;
-
-        for (const line of data.lines) {
-            html += `<tr style="background:var(--toolbar-bg);"><td colspan="2" style="font-weight:700;font-size:11px;">${escapeHtml(line.line)}</td><td class="amount" style="font-weight:700;">${formatCurrency(line.total)}</td></tr>`;
-            for (const acct of line.accounts) {
-                html += `<tr><td style="padding-left:24px;">${accountLabel(acct, '', '')}</td><td>${escapeHtml(acct.account_name)}</td><td class="amount">${formatCurrency(acct.amount)}</td></tr>`;
+            for (const line of data.lines) {
+                html += `<tr style="background:var(--toolbar-bg);"><td colspan="2" style="font-weight:700;font-size:11px;">${escapeHtml(line.line)}</td><td class="amount" style="font-weight:700;">${formatCurrency(line.total)}</td></tr>`;
+                for (const acct of line.accounts) {
+                    html += `<tr><td style="padding-left:24px;">${accountLabel(acct, '', '')}</td><td>${escapeHtml(acct.account_name)}</td><td class="amount">${formatCurrency(acct.amount)}</td></tr>`;
+                }
             }
+            html += '</tbody></table></div>';
         }
-
-        html += `</tbody></table></div>
+        return html + `
             <div class="invoice-totals" style="margin-top:12px;">
                 ${TaxPage._summaryRows(data)}
             </div>
             ${TaxPage._unassigned(data)}`;
-        container.innerHTML = html;
     },
 
     // Accounts with activity on no tax line (#1574): listed, never dropped.
@@ -323,10 +333,10 @@ const TaxLinesPage = {
             </div>
             <p style="font-size:11px; color:var(--text-muted); margin:4px 0 12px;">Starting set: ${escapeHtml(sheet.starting_set_name)}. ${escapeHtml(sheet.source)}${notChanged}</p>
             <h3 id="tax-lines-lines-heading">Lines</h3>
-            <div class="table-container"><table aria-labelledby="tax-lines-lines-heading">
+            ${n ? `<div class="table-container"><table aria-labelledby="tax-lines-lines-heading">
                 <thead><tr><th scope="col" style="width:70px;">Line</th><th scope="col">Name</th><th scope="col" style="width:170px;">Adds to</th><th scope="col" class="amount" style="width:80px;">Accounts</th><th scope="col" style="width:250px;">Actions</th></tr></thead>
-                <tbody>${lineRows || '<tr><td colspan="5">No lines yet. Add one, or start over from a set.</td></tr>'}</tbody>
-            </table></div>
+                <tbody>${lineRows}</tbody>
+            </table></div>` : '<p id="tax-lines-none" style="font-size:12px;">This worksheet has no lines yet. Add one with + Add Line below, or start over from a set.</p>'}
             <div class="toolbar" style="margin-top:8px;">
                 <button class="btn btn-primary" data-write onclick="TaxLinesPage.showLineForm()">+ Add Line</button>
             </div>
