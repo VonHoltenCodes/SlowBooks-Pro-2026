@@ -127,6 +127,7 @@ function emptied(options, current) {
         get value() { const o = options.find(x => x.selected); return o ? o.value : ''; },
         get selectedIndex() { return options.findIndex(x => x.selected); },
         dispatchEvent: (e) => { changes.push(e.type); },
+        getAttribute: () => null,  // no tooltip of its own (sync keeps the box's, NEW-309)
     };
     // `selected = true` on one option unselects the rest, as a select does
     for (const o of options) {
