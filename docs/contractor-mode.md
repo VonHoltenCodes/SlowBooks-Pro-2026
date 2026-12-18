@@ -1497,11 +1497,19 @@ is entered or edited, when a Sub is paid (their other open bills on the job),
 when a Sub's paperwork is saved, when a waiver is edited or deleted, when Pay
 Bills opens (`POST /api/bills/apply-program-holds`) and when a payment is made
 from Pay Bills or the API (the payment is refused with the held bill's
-sentence and nothing is paid). The hold's reason begins "Placed by SlowBooks
-Pro:" and names each fact; the bill reads "SlowBooks Pro put this bill on
-payment hold:" and its Activity says "Put on hold by SlowBooks Pro after a
-change by" the person whose change set it off. A bill returns `hold_placed_by`
-= `"program"`. A hold a person already put on is left as it is.
+sentence and nothing is paid). The hold's reason is stored beginning "Placed
+by SlowBooks Pro:" and names each fact; no sentence shows that lead. The bill
+reads "SlowBooks Pro put this bill on payment hold:", its Pay Bills row "On
+hold by SlowBooks Pro:", the refusal to pay it "SlowBooks Pro put bill … on
+payment hold:", and its Activity "Put on hold by SlowBooks Pro after a change
+by" the person whose change set it off, each followed by the facts. A bill
+returns `hold_placed_by` = `"program"`. A hold a person already put on is left
+as it is. Turning the setting on says what it did: the save answers
+`program_holds_placed` (how many open bills were put on hold),
+`program_holds_total` (their balance due) and `program_holds_note`, the
+sentence shown after "Settings saved" ("SlowBooks Pro put 48 open bills on
+payment hold ($157,108.82) for missing paperwork.", or "No open bill needed a
+hold for missing paperwork.").
 
 **Releasing.** **Release hold** (or an edit with `on_hold` false) releases a
 hold SlowBooks Pro placed, as any hold, for a bookkeeper or an administrator
@@ -1512,6 +1520,18 @@ certificate that expired on a later date) holds the bill again. An **API token,
 and so the AI assistant, can't release or reword a hold SlowBooks Pro placed**
 (403); no token permission covers it. A person's own hold is released by a
 token as before. Placing and releasing are in the audit log with who did it.
+
+**When the paperwork arrives.** A hold SlowBooks Pro placed does not outlive
+the facts it was placed for. Each time holds are looked at (the moments
+above) and when a waiver, a W-9 or a certificate date is recorded, those facts
+are read again. With none left, SlowBooks Pro releases its own hold; the audit
+log names SlowBooks Pro with the source "paperwork on file", and the bill's
+Activity says "Hold released by SlowBooks Pro: the paperwork it was placed for
+is now on file." With some left, the hold stays and its reason names only what
+is still missing ("Hold kept by SlowBooks Pro for what is still missing").
+This happens with the setting on or off. A person's hold is never touched, a
+hold a person released stays released as above, and a fact that comes back
+(a waiver deleted) holds the bill again while the setting is on.
 
 ## How construction maps to the books
 

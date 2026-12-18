@@ -173,7 +173,9 @@ def create_bill_payment(
     # insurance expires by the date alone. The hold is kept, the payment is
     # not made, and the answer is the held bill's sentence. (A payment from
     # the bank feed or a replaced payment meets holds already placed.)
-    if request is not None and program_holds.enabled(db):
+    # A hold SlowBooks Pro placed whose paperwork is now on file is lifted
+    # first, with the setting on or off (place rechecks before it places).
+    if request is not None:
         asked = {a.bill_id for a in data.allocations}
         newly_held = program_holds.place(
             db,
