@@ -769,7 +769,10 @@ jobs:
           # 529 with a backup when the company closes (#1538): test_backup_at_close_1538.py makes
           # the backups folder read-only with POSIX permissions to see the failure named, and
           # those do not bind on Windows, so that one check skips there.
-          MAX_SKIPS: "529"
+          # 530 with a read-only sign-in's allocation preview (round 13, NEW-306):
+          # test_browser_allocate_preview_r13.py is a browser module, and playwright is
+          # not installed on the Windows runner, so it skips there as one.
+          MAX_SKIPS: "530"
         run: |
           total=0
           for f in shards/*/skips.txt; do

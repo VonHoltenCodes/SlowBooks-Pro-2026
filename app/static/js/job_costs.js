@@ -279,18 +279,31 @@ const JobCostsPage = {
     // on screen is for what the form says now. A change to what the shares
     // are figured from clears it (allocChanged).
     _allocPreviewKey: null,
+    // the chosen way's refusal in the preview on screen, if it has one
+    _allocRefusal: null,
 
     async showAllocate() {
         await JobCostsPage._loadRefs();
         JobCostsPage._allocPreviewKey = null;
-        const jobOpts = JobCostsPage._jobs.map(j => `<label style="display:block;font-weight:normal"><input type="checkbox" class="alloc-job" value="${j.id}" checked> ${escapeHtml(j.full_name)} <input type="number" class="alloc-weight" step="0.01" value="1" style="width:70px;margin-left:6px" title="Weight (percent method)"></label>`).join('');
+        JobCostsPage._allocRefusal = null;
+        // A sign-in that cannot post (read-only, or an accountant's) still
+        // previews: the preview is a read (NEW-306). Its form is one that
+        // only previews, with no posting choices and no Allocate, and says so.
+        const postOnly = (html) => (JobCostsPage.allocCanPost() ? html : '');
+        const handlers = 'oninput="JobCostsPage.allocChanged(this)" onchange="JobCostsPage.allocChanged(this)"';
+        const formTag = JobCostsPage.allocCanPost()
+            ? `<form onsubmit="JobCostsPage.saveAllocate(event)" ${handlers} data-amount-form>`
+            : `<form onsubmit="JobCostsPage.previewSubmit(event)" ${handlers} data-readonly-ok data-amount-form>`;
+        const jobOpts = JobCostsPage.allocJobsHtml(JobCostsPage._jobs);
         const codeOpts = JobCostsPage._opt(JobCostsPage._codes, 'id', c => c.label, null);
         const typeOpts = JobCostsPage._opt(JobCostsPage._types, 'code', t => t.name, 'other', 'auto');
         const acctOpts = JobCostsPage._opt(JobCostsPage._accounts, 'id', a => accountWords(a, null, ' '), null, 'default');
+        const note = JobCostsPage.allocPreviewOnlyNote();
         openModal(`Allocate a Cost Across ${T('Jobs')}`, `
-            <form onsubmit="JobCostsPage.saveAllocate(event)" oninput="JobCostsPage.allocChanged(this)" onchange="JobCostsPage.allocChanged(this)" data-amount-form>
+            ${formTag}
+                ${note ? `<div class="hint hint--locked" id="alloc-preview-only" style="margin-bottom:10px;">${escapeHtml(note)}</div>` : ''}
                 <div class="form-grid">
-                    <div class="form-group"><label>Date *</label><input name="date" type="date" required value="${todayISO()}"></div>
+                    ${postOnly(`<div class="form-group"><label>Date *</label><input name="date" type="date" required value="${todayISO()}"></div>`)}
                     <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="any" required></div>
                     <div class="form-group"><label>Spread by</label>
                         <select name="method" onchange="JobCostsPage.methodChanged(this.form)">
@@ -298,23 +311,58 @@ const JobCostsPage = {
                         </select></div>
                     <div class="form-group"><label>Period start (for hours / revenue / costs)</label><input name="start_date" type="date"></div>
                     <div class="form-group"><label>Period end</label><input name="end_date" type="date"></div>
-                    <div class="form-group"><label>Cost code</label><select name="cost_code_id">${codeOpts}</select></div>
+                    ${postOnly(`<div class="form-group"><label>Cost code</label><select name="cost_code_id">${codeOpts}</select></div>
                     <div class="form-group"><label>Cost type</label><select name="cost_type">${typeOpts}</select></div>
                     <div class="form-group"><label>Cost account</label><select name="debit_account_id">${acctOpts}</select></div>
-                    <div class="form-group"><label>Offset account</label><select name="credit_account_id">${acctOpts}</select></div>
+                    <div class="form-group"><label>Offset account</label><select name="credit_account_id">${acctOpts}</select></div>`)}
                     <div class="form-group full-width" id="alloc-self-performed" hidden><label style="font-weight:normal;display:inline"><input type="checkbox" name="leave_out_material"> Leave out material too</label> ${hint('Self-performed costs are the costs other than subcontract. Tick this to leave material out as well, so only labor, equipment and other costs count.', 'Leave out material too')}</div>
                     <div class="form-group full-width" id="alloc-type-weights" hidden><fieldset style="border:1px solid var(--gray-200);padding:6px 8px;margin:0"><legend style="font-size:13px">Count each cost type at ${hint('The percent of each cost type a job\'s cost counts at, from 0 to 100: 100 counts it in full, 0 leaves it out. Saved on the entry so anyone reading it later sees how it was figured.', 'Count each cost type at')}</legend>${JobCostsPage.typeWeightsHtml()}</fieldset></div>
-                    <div class="form-group full-width"><label>Memo</label><input name="memo" placeholder="e.g. July small tools & consumables"></div>
+                    ${postOnly(`<div class="form-group full-width"><label>Memo</label><input name="memo" placeholder="e.g. July small tools & consumables"></div>`)}
                     <div class="form-group full-width"><label>${T('Jobs')}</label><div style="max-height:220px;overflow:auto;border:1px solid var(--gray-200);padding:6px">${jobOpts || `<em>${Terms.text('No active jobs')}</em>`}</div></div>
                 </div>
                 <div id="alloc-preview"></div>
                 <p id="alloc-preview-status" role="status" style="margin:8px 0 0"></p>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="button" class="btn btn-secondary" onclick="JobCostsPage.previewAllocate(this.form)">Preview</button>
-                    <button type="submit" class="btn btn-primary">Allocate</button>
+                    ${JobCostsPage.allocCanPost()
+                        ? `<button type="button" class="btn btn-secondary" onclick="JobCostsPage.previewAllocate(this.form)">Preview</button>
+                    <button type="submit" class="btn btn-primary">Allocate</button>`
+                        : '<button type="submit" class="btn btn-primary">Preview</button>'}
                 </div>
             </form>`, { wide: true });
+    },
+
+    // Whether this sign-in can post an allocation: the server refuses the
+    // post to a read-only or an accountant's sign-in (and in an accountant's
+    // copy), and takes the preview from all of them.
+    allocCanPost() {
+        return !(typeof App !== 'undefined' && typeof App.isLocked === 'function' && App.isLocked());
+    },
+
+    // The one sentence a sign-in that cannot post reads at the top of the
+    // dialog; none for one that can.
+    allocPreviewOnlyNote() {
+        if (JobCostsPage.allocCanPost()) return '';
+        const who = App.isReadOnly() ? 'A read-only sign-in'
+            : App.inCopy ? "An accountant's copy" : "An accountant's sign-in";
+        return `${who} can preview an allocation but not post it.`;
+    },
+
+    // A row per job: its tick, named by the job, and its weight box, named
+    // "Weight for <job>". The tick's label holds only the name (it held the
+    // weight box too, so it was read "… Job A 1", with the weight in it).
+    allocJobsHtml(jobs) {
+        return (jobs || []).map(j => `<div class="alloc-job-row"><input type="checkbox" class="alloc-job" id="alloc-job-${j.id}" value="${j.id}" checked> <label for="alloc-job-${j.id}" style="font-weight:normal;display:inline">${escapeHtml(j.full_name)}</label> <input type="number" class="alloc-weight" step="0.01" value="1" style="width:70px;margin-left:6px" aria-label="${escapeHtml(JobCostsPage.allocWeightName(j))}" title="Used when Spread by is Weights below"></div>`).join('');
+    },
+
+    allocWeightName(job) {
+        return `Weight for ${job.full_name}`;
+    },
+
+    // The preview-only form's Enter or Preview.
+    async previewSubmit(e) {
+        e.preventDefault();
+        await JobCostsPage.previewAllocate(e.target);
     },
 
     // The ways to spread, as Spread by lists them and the preview's columns
@@ -386,35 +434,56 @@ const JobCostsPage = {
         const key = JobCostsPage._allocPreviewKey;
         if (key === null || key === JSON.stringify(JobCostsPage.allocRequest(form))) return;
         JobCostsPage._allocPreviewKey = null;
+        JobCostsPage._allocRefusal = null;
         const box = $('#alloc-preview');
         if (box) box.innerHTML = '';
         const status = $('#alloc-preview-status');
-        if (status) status.textContent = 'The form changed: Preview or Allocate shows the shares again.';
+        if (status) {
+            status.textContent = JobCostsPage.allocCanPost()
+                ? 'The form changed: Preview or Allocate shows the shares again.'
+                : 'The form changed: Preview shows the shares again.';
+        }
     },
 
-    // The side-by-side table: a row per job, a column per way of spreading,
-    // the one chosen in Spread by marked; a way with nothing to spread by
-    // says why under the table.
+    // The side-by-side table: a row per job, a column per way of spreading.
+    // The one chosen in Spread by is marked and comes first, beside the Job
+    // column, which stays in view as the others scroll sideways (it was
+    // behind a sideways scroll at a 1280-wide window, the Job column
+    // scrolled away). A way with nothing to spread by says why under the
+    // table; the chosen way's reason is said once, on the status line below
+    // (allocStatus), not in this list as well.
     previewHtml(preview, chosen) {
         const name = Object.fromEntries((preview.jobs || []).map(j => [j.job_id, j.job_name]));
-        const methods = preview.methods || [];
+        const all = preview.methods || [];
+        const methods = all.filter(m => m.method === chosen).concat(all.filter(m => m.method !== chosen));
         const shareOf = methods.map(m => Object.fromEntries((m.shares || []).map(s => [s.job_id, s.share])));
-        const head = methods.map(m => `<th scope="col" class="amount">${escapeHtml(m.label)}${m.method === chosen ? ' (chosen)' : ''}</th>`).join('');
+        const mark = (m) => (m.method === chosen ? ' alloc-chosen' : '');
+        const head = methods.map(m => `<th scope="col" class="amount${mark(m)}">${escapeHtml(m.label)}${m.method === chosen ? ' (chosen)' : ''}</th>`).join('');
         const rows = (preview.jobs || []).map(j => `<tr><th scope="row" style="font-weight:normal">${escapeHtml(name[j.job_id])}</th>${methods.map((m, i) => {
             const share = shareOf[i][j.job_id];
             const cell = m.refusal ? '—' : formatCurrency(share || 0);
-            return `<td class="amount"${m.method === chosen ? ' style="font-weight:700"' : ''}>${cell}</td>`;
+            return `<td class="amount${mark(m)}">${cell}</td>`;
         }).join('')}</tr>`).join('');
-        const totals = methods.map(m => `<td class="amount"${m.method === chosen ? ' style="font-weight:700"' : ''}>${m.refusal ? '—' : formatCurrency(m.total)}</td>`).join('');
-        const why = methods.filter(m => m.refusal).map(m => `<li><strong>${escapeHtml(m.label)}:</strong> ${escapeHtml(m.refusal)}</li>`).join('');
+        const totals = methods.map(m => `<td class="amount${mark(m)}">${m.refusal ? '—' : formatCurrency(m.total)}</td>`).join('');
+        const why = methods.filter(m => m.refusal && m.method !== chosen).map(m => `<li><strong>${escapeHtml(m.label)}:</strong> ${escapeHtml(m.refusal)}</li>`).join('');
+        const posts = JobCostsPage.allocCanPost() ? '; nothing posts until you press Allocate' : '';
         return `<h3 style="margin:12px 0 4px;font-size:14px">${escapeHtml(Terms.text('What each job would get'))}</h3>
-            <p style="margin:0 0 6px;font-size:12px">${escapeHtml(`Every way of spreading ${formatCurrency(preview.amount)}, side by side. The column marked (chosen) is the one Spread by picks; nothing posts until you press Allocate.`)}</p>
+            <p style="margin:0 0 6px;font-size:12px">${escapeHtml(`Every way of spreading ${formatCurrency(preview.amount)}, side by side. The column marked (chosen) is the one Spread by picks${posts}.`)}</p>
             <div class="table-container table-container--scroll"><table class="data-table alloc-preview-table" style="font-size:12px">
                 <thead><tr><th scope="col">${T('Job')}</th>${head}</tr></thead>
                 <tbody>${rows}</tbody>
                 <tfoot><tr><th scope="row">Total</th>${totals}</tr></tfoot>
             </table></div>
             ${why ? `<ul style="margin:6px 0 0;padding-left:18px;font-size:12px">${why}</ul>` : ''}`;
+    },
+
+    // The status line under the preview: the chosen way's refusal, if it has
+    // one (the only place it is said), or what to do next.
+    allocStatus(refusal) {
+        if (refusal) return refusal;
+        return JobCostsPage.allocCanPost()
+            ? Terms.text('Check what each job gets, then press Allocate to post it.')
+            : Terms.text('Check what each job gets.');
     },
 
     // Draw the preview for what the form says now; true when it is drawn.
@@ -434,10 +503,8 @@ const JobCostsPage = {
         if (box) box.innerHTML = JobCostsPage.previewHtml(preview, req.method);
         JobCostsPage._allocPreviewKey = JSON.stringify(req);
         const chosen = (preview.methods || []).find(m => m.method === req.method);
-        if (status) {
-            status.textContent = chosen && chosen.refusal ? chosen.refusal
-                : Terms.text('Check what each job gets, then press Allocate to post it.');
-        }
+        JobCostsPage._allocRefusal = (chosen && chosen.refusal) || null;
+        if (status) status.textContent = JobCostsPage.allocStatus(JobCostsPage._allocRefusal);
         return true;
     },
 
@@ -465,6 +532,15 @@ const JobCostsPage = {
         // a change, draws the preview and posts nothing
         if (JobCostsPage._allocPreviewKey !== JSON.stringify(req)) {
             await JobCostsPage.previewAllocate(form);
+            return;
+        }
+        // the preview on screen says why the chosen way can't spread this
+        // amount: the server would refuse it in the same words, so nothing
+        // is sent and the sentence is not said again (on the box, in red
+        // and in a toast, as it was)
+        if (JobCostsPage._allocRefusal) {
+            const status = $('#alloc-preview-status');
+            if (status) status.textContent = JobCostsPage._allocRefusal;
             return;
         }
         const num = n => form[n].value ? parseInt(form[n].value) : null;

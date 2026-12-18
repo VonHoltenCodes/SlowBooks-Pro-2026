@@ -98,10 +98,12 @@ test('the preview asks for the amount, the period, each ticked job and its weigh
 test('the table puts every method side by side and marks the chosen one', () => {
     const { page } = setup();
     const html = page.previewHtml(PREVIEW, 'costs');
-    assert.match(html, /<th scope="col" class="amount">Costs to date in the period \(chosen\)<\/th>/);
+    // the chosen way comes first, beside the Job column (round 13: at a
+    // 1280-wide window it was behind a sideways scroll)
+    assert.match(html, /<th scope="col">Job<\/th><th scope="col" class="amount alloc-chosen">Costs to date in the period \(chosen\)<\/th><th scope="col" class="amount">Labor hours in the period<\/th>/);
     assert.match(html, /<th scope="col" class="amount">Equally<\/th>/);
-    assert.match(html, /Alder<\/th><td class="amount">—<\/td><td class="amount" style="font-weight:700">\$750\.00<\/td><td class="amount">\$500\.00<\/td>/);
-    assert.match(html, /<tfoot><tr><th scope="row">Total<\/th><td class="amount">—<\/td><td class="amount" style="font-weight:700">\$1000\.00<\/td>/);
+    assert.match(html, /Alder<\/th><td class="amount alloc-chosen">\$750\.00<\/td><td class="amount">—<\/td><td class="amount">\$500\.00<\/td>/);
+    assert.match(html, /<tfoot><tr><th scope="row">Total<\/th><td class="amount alloc-chosen">\$1000\.00<\/td><td class="amount">—<\/td>/);
     // a way with nothing to spread by says why
     assert.match(html, /<li><strong>Labor hours in the period:<\/strong> None of the chosen jobs has labor hours/);
 });
@@ -185,4 +187,108 @@ test('a blank cost-type percent is named and nothing is asked of the server', as
     assert.equal(calls.post.length, 0);
     assert.equal(els['#alloc-preview-status'].textContent, "Material's percent is empty. Give each cost type a percent from 0 to 100.");
     assert.equal(calls.focused, 'material');
+});
+
+// ---- Round 13: a refusal said once; the job boxes' names; preview only ----
+
+const REFUSED = {
+    amount: '1000.00',
+    jobs: PREVIEW.jobs,
+    methods: [
+        { method: 'costs', label: 'Costs to date in the period', total: '1000.00', refusal: null,
+          shares: [{ job_id: 1, base: '3000', share: '750.00' }, { job_id: 2, base: '1000', share: '250.00' }] },
+        { method: 'cost_type', label: 'Costs weighted by cost type in the period', shares: [], total: '0',
+          refusal: "Labor's weight is 150%: a cost type's weight is a percent from 0 to 100." },
+    ],
+};
+const SAID = "Labor's weight is 150%: a cost type's weight is a percent from 0 to 100.";
+const count = (text, part) => text.split(part).length - 1;
+
+test("a refused weighting is said once, and Allocate then sends nothing", async () => {
+    const { page, form, els, calls, ctx } = setup();
+    ctx.API.get = async (url) => { calls.get.push(url); return REFUSED; };
+    let toasts = 0;
+    ctx.toast = () => { toasts += 1; };
+    let shown = 0;
+    ctx.AmountProblem.show = () => { shown += 1; };
+    form.method.value = 'cost_type';
+    const submit = () => page.saveAllocate({ preventDefault() {}, target: form });
+    await submit();
+    // not in the list under the table: the status line says it
+    assert.equal(count(els['#alloc-preview'].innerHTML, SAID), 0);
+    assert.equal(els['#alloc-preview-status'].textContent, SAID);
+    // the column still shows the dash
+    assert.match(els['#alloc-preview'].innerHTML, /class="amount alloc-chosen">—</);
+    // a second press posts nothing, so the server's 422 is not said again
+    // in red and in a toast
+    await submit();
+    assert.equal(calls.post.length, 0);
+    assert.equal(toasts, 0);
+    assert.equal(shown, 0);
+    assert.equal(els['#alloc-preview-status'].textContent, SAID);
+    // another way's refusal is still said under the table
+    form.method.value = 'costs';
+    page.allocChanged(form);
+    await submit();
+    assert.equal(count(els['#alloc-preview'].innerHTML, SAID), 1);
+    assert.equal(els['#alloc-preview-status'].textContent, 'Check what each job gets, then press Allocate to post it.');
+    await submit();
+    assert.equal(calls.post.length, 1);
+});
+
+test("each job's weight box is named for its job, not with its value", () => {
+    const { page } = setup();
+    const html = page.allocJobsHtml([{ id: 7, full_name: 'O1 Customer: O1 Job A' }]);
+    // the tick's label holds the job's name and nothing else
+    assert.match(html, /<input type="checkbox" class="alloc-job" id="alloc-job-7" value="7" checked> <label for="alloc-job-7"[^>]*>O1 Customer: O1 Job A<\/label>/);
+    // the weight box is outside that label, named for what it is
+    const weight = /<input type="number" class="alloc-weight"[^>]*>/.exec(html)[0];
+    assert.match(weight, /aria-label="Weight for O1 Customer: O1 Job A"/);
+    assert.doesNotMatch(html, /<label[^>]*>[^<]*<input/);
+    assert.equal(page.allocWeightName({ full_name: 'Alder' }), 'Weight for Alder');
+});
+
+test('a sign-in that cannot post opens a form that only previews', async () => {
+    const seen = {};
+    const { page, ctx, form, calls, els } = setup();
+    ctx.openModal = (title, html) => { seen.html = html; };
+    ctx.accountWords = (a) => String(a.name || '');
+    ctx.API.get = async (url) => (url.startsWith('/job-costs/allocation-preview') ? (calls.get.push(url), PREVIEW) : []);
+    ctx.App.isLocked = () => true;
+    ctx.App.isReadOnly = () => true;
+    await page.showAllocate();
+    assert.match(seen.html, /A read-only sign-in can preview an allocation but not post it\./);
+    assert.equal(count(seen.html, 'can preview an allocation but not post it'), 1);
+    assert.match(seen.html, /<form onsubmit="JobCostsPage\.previewSubmit\(event\)"[^>]*data-readonly-ok/);
+    assert.doesNotMatch(seen.html, /saveAllocate/);
+    assert.doesNotMatch(seen.html, />Allocate<\/button>/);
+    assert.match(seen.html, /<button type="submit" class="btn btn-primary">Preview<\/button>/);
+    // the posting choices are not offered: only what the shares come from
+    for (const name of ['date', 'cost_code_id', 'cost_type', 'debit_account_id', 'credit_account_id', 'memo']) {
+        assert.doesNotMatch(seen.html, new RegExp(`name="${name}"`), name);
+    }
+    for (const name of ['amount', 'method', 'start_date', 'end_date']) {
+        assert.match(seen.html, new RegExp(`name="${name}"`), name);
+    }
+    // Enter or Preview draws the table and says nothing about Allocate
+    await page.previewSubmit({ preventDefault() {}, target: form });
+    assert.equal(calls.get.length, 1);
+    assert.match(els['#alloc-preview'].innerHTML, /\(chosen\)/);
+    assert.doesNotMatch(els['#alloc-preview'].innerHTML, /Allocate/);
+    assert.equal(els['#alloc-preview-status'].textContent, 'Check what each job gets.');
+    assert.equal(calls.post.length, 0);
+});
+
+test('an administrator still gets Allocate and the posting choices', async () => {
+    const seen = {};
+    const { page, ctx } = setup();
+    ctx.openModal = (title, html) => { seen.html = html; };
+    ctx.accountWords = (a) => String(a.name || '');
+    ctx.API.get = async () => [];
+    ctx.App.isLocked = () => false;
+    await page.showAllocate();
+    assert.match(seen.html, /<form onsubmit="JobCostsPage\.saveAllocate\(event\)"[^>]*data-amount-form>/);
+    assert.match(seen.html, />Allocate<\/button>/);
+    assert.match(seen.html, /name="memo"/);
+    assert.doesNotMatch(seen.html, /can preview an allocation but not post it/);
 });
