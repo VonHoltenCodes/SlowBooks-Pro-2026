@@ -34,20 +34,34 @@ years SlowBooks has them. A run dated earlier than a state's oldest tables
 year's and carries a warning saying so, wherever the run is read (a run an
 earlier version made shows it too: that version kept one year's tables).
 A run is refused, before anything is written, when its pay date's year has
-no federal schedules, or is later than the newest year a stub's work or
-withholding state has tables for (#835): a later year is never figured with
-an earlier year's tables. 2027 state tables are added state by state as each
+no federal schedules; that refusal has no override. A run whose pay date is
+later than the newest year a stub's work or withholding state has tables for
+(#835) is also refused by default, with a sentence naming the state and how
+to go on, but payroll is never blocked because a state has not published
+(#1590): on the pay run form a person ticks "Figure Idaho with its 2026
+tables" (the form shows the tick after the refusal, unticked), and the run
+is made with that state's withholding, unemployment wage base and other
+state items from the newest year SlowBooks Pro keeps for it, while the
+federal figures stay the pay date's year. The run records the choice
+(`pay_runs.prior_state_tables`, e.g. `ID:2026`; the run's view says "Idaho
+figured with 2026 tables (chosen when the run was made)") and the audit log
+has an `OVERRIDE` row on `pay_runs` naming the person, the run, and each
+state with its tables' year. The request field is `use_prior_state_tables`;
+it is left out of the published API schema, and a request made with an API
+token (an AI assistant's) is refused with a sentence saying a person must
+make the choice in the app. A state that has the year's tables needs no tick
+and records nothing. 2027 state tables are added state by state as each
 state publishes them (California, New York and Washington in their engines,
-the others in `app/services/state_tax/tables_2027.py`); a state without them
-refuses a 2027 pay date with a sentence naming it. The states with 2027
+the others in `app/services/state_tax/tables_2027.py`). The states with 2027
 tables are California, Colorado, Florida, Iowa, Kentucky, Missouri, Nebraska,
 Nevada, New Hampshire, New York, Oklahoma, Pennsylvania, South Carolina,
 South Dakota, Texas, Washington and Wyoming (#835, #1392). The 2027 federal schedules are
 Publication 15-T (2027)'s, final, dated Dec 2, 2026 (`FEDERAL_2027_SOURCE`
 names it): a 2027 pay date is figured when every stub's work and withholding
 state has 2027 tables (or the stub has no work state, so no state taxes),
-and refused, naming the states, when one does not. A 2028 pay date is
-refused until Pub 15-T (2028).
+and refused, naming the states, when one does not, until a person ticks to
+figure those states with their 2026 tables. A 2028 pay date is refused until
+Pub 15-T (2028).
 
 Washington PFML's employer share and Paid Leave Oregon's apply by headcount:
 the pay run counts the company's active employees and charges the employer

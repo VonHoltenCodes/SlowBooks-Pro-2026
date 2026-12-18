@@ -362,24 +362,38 @@ def tables_year_refusal(year: int) -> str:
     )
 
 
-def tables_refusal(year: int | None, states=()) -> str | None:
+def tables_refusal(
+    year: int | None,
+    states=(),
+    prior_state_tables: bool = False,
+    by_person: bool = True,
+) -> str | None:
     """The sentence a run dated in `year` is refused with: the federal one
-    when SlowBooks keeps no federal schedules for the year, else the one
-    naming each of `states` (work and withholding states) with no tables
-    of the year (#835); None when the run can be figured."""
+    when SlowBooks Pro keeps no federal schedules for the year (never
+    overridden), else the one naming each of `states` (work and withholding
+    states) with no tables of the year (#835); None when the run can be
+    figured. `prior_state_tables` is a person's choice to figure those
+    states with the newest tables kept for them (#1590): no state sentence
+    then. `by_person` is False for a request made with an API token, whose
+    sentence says a person must make that choice."""
     from app.services.state_tax import state_tables_refusal
 
     if year is None:
         return None
     if not has_tables(year):
         return tables_year_refusal(year)
-    return state_tables_refusal(year, states)
+    if prior_state_tables:
+        return None
+    return state_tables_refusal(year, states, by_person=by_person)
 
 
-def check_tables_year(year: int | None, states=()) -> None:
+def check_tables_year(
+    year: int | None, states=(), prior_state_tables: bool = False
+) -> None:
     """Raise PayrollYearError with the sentence when `year` has no federal
-    schedules, or no tables for one of `states`."""
-    refusal = tables_refusal(year, states)
+    schedules, or no tables for one of `states` and nobody chose to figure
+    it with its newest (#1590)."""
+    refusal = tables_refusal(year, states, prior_state_tables)
     if refusal:
         raise PayrollYearError(refusal)
 
@@ -743,6 +757,7 @@ def calculate_withholdings(
     employee_count: int | None = None,
     state_employee_count: int | None = None,
     employer_share_applies: bool | None = None,
+    prior_state_tables: bool = False,
 ) -> dict:
     """Compute a full set of payroll taxes for one employee for one pay period.
 
@@ -755,7 +770,10 @@ def calculate_withholdings(
     federal schedules and the state tables (#818); a year SlowBooks keeps
     no federal schedules for, or a year after the newest it keeps for the
     work or withholding state (#835), raises PayrollYearError with the
-    sentence. A blank
+    sentence. ``prior_state_tables`` is a person's choice to go on in such
+    a state (#1590): its figures (withholding, the unemployment wage base,
+    the other state items) are then the newest year's it keeps, and the
+    federal figures stay ``year``'s; the federal refusal stands. A blank
     ``work_state`` figures no state taxes at all: no income tax, leave
     premiums, L&I or state unemployment (the run says the state is missing).
 
@@ -777,7 +795,7 @@ def calculate_withholdings(
     """
     from app.config import SUTA_RATE
 
-    check_tables_year(year, (work_state, withholding_state))
+    check_tables_year(year, (work_state, withholding_state), prior_state_tables)
     gross = _q(gross_pay)
     ytd = Decimal(str(ytd_gross))
     pretax = Decimal(str(pretax_deductions))

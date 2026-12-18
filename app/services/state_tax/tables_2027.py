@@ -1,10 +1,12 @@
 # ============================================================================
 # 2027 state tables (#835) — only what each state has published.
 # ----------------------------------------------------------------------------
-# A run dated 2027 is figured for a state only when that state's 2027 tables
-# are here in full; every other state refuses 2027 with a sentence
-# (state_tax.state_tables_refusal). Nothing is carried forward from 2026 and
-# nothing is estimated: a 2027 StateSpec is written out field by field, every
+# A run dated 2027 is figured with a state's 2027 tables only when they are
+# here in full. Every other state refuses 2027 by default with a sentence
+# (state_tax.state_tables_refusal) until a person ticks to figure it with its
+# 2026 tables, which the run records (#1590). Nothing here is carried forward
+# from 2026 and nothing is estimated: a 2027 StateSpec is written out field
+# by field, every
 # figure from the state's own 2027 publication, statute or agency page, read
 # 2026-12-08 and cited with the words that state it.
 #
