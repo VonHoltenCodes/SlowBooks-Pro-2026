@@ -331,7 +331,9 @@ whose `find_operations` and `call_operation` tools reach these paths under the t
 
 ## What is deliberately out
 
-Form 990 filing itself; a donor CRM (campaigns, appeals, events — a
+Form 990 filing itself (Tax Reports → Tax Lines can total the books by lines
+of your own, Own tax lines, as a worksheet for preparing it; v2.33.0, #1574);
+a donor CRM (campaigns, appeals, events — a
 donation's fund is the campaign); endowment spending-policy accounting
 (permanently restricted is a label here); grant compliance rules beyond the
 budgets jobs carry; a year-end closing entry.

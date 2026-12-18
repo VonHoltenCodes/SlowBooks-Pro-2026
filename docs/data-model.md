@@ -42,7 +42,10 @@ and job-cost tables are described in their own sections below the table.
 | `recurring_invoices` | Recurring invoice templates |
 | `recurring_invoice_lines` | Recurring invoice line items |
 | `email_log` | Email delivery history |
-| `tax_category_mappings` | Account-to-tax-line mappings; one string per account, read against the return the entity type files (Schedule C, Form 1065, 1120 or 1120-S) (#488) |
+| `tax_category_mappings` | Account-to-tax-line mappings from before 2.33.0; one string per account, read against the return the entity type files (Schedule C, Form 1065, 1120 or 1120-S) (#488) by a worksheet the company has not changed |
+| `tax_worksheets` | A company's saved tax worksheet (#1574): `slug` (schedule_c, form_1065, form_1120, form_1120s, own), the `starting_set` its lines came from, and `draws_report` for the one the Tax Reports page draws. No row: the worksheet as shipped |
+| `tax_lines` | A saved worksheet's lines: `key` (the starting set's line number, or u1, u2… for one the company added; never changes), `code` and `label` as printed, `kind` (receipts, returns, cost, income, expense) and `position` |
+| `tax_line_assignments` | The accounts placed by hand on a saved worksheet: `line_key`, or null for no tax line; an account with no row takes its default line |
 | `backups` | Backup file records |
 | `companies` | Multi-company database list |
 | `employees` | Employee records for payroll |
