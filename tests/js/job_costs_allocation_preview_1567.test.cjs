@@ -292,3 +292,55 @@ test('an administrator still gets Allocate and the posting choices', async () =>
     assert.match(seen.html, /name="memo"/);
     assert.doesNotMatch(seen.html, /can preview an allocation but not post it/);
 });
+
+// Round 13 (NEW-311): a weight of 0 went to the server as 1, so weights of
+// 3 and 0 previewed and posted 750 and 250, and the server's refusal for
+// every weight at 0 could not be reached from the page.
+test('a weight of 0 is sent as 0, to the preview and to the posting', async () => {
+    const { page, form, calls } = setup();
+    form.method.value = 'percent';
+    const [first, second] = form.querySelectorAll('.alloc-job');
+    first.parentElement.querySelector().value = '3';
+    second.parentElement.querySelector().value = '0';
+    const req = page.allocRequest(form);
+    assert.deepEqual(JSON.parse(JSON.stringify(req.targets)), [{ job_id: 1, weight: 3 }, { job_id: 2, weight: 0 }]);
+    assert.match(page.previewQuery(req), /&job_ids=1&weights=1%3A3&job_ids=2&weights=2%3A0&/);
+    // the first Allocate previews, the second posts what was previewed
+    const submit = { preventDefault() {}, target: form };
+    await page.saveAllocate(submit);
+    await page.saveAllocate(submit);
+    assert.equal(calls.post.length, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.post[0][1].targets)), [{ job_id: 1, weight: 3 }, { job_id: 2, weight: 0 }]);
+});
+
+test('every weight at 0 reaches the server, whose refusal is then on the page', async () => {
+    const { page, form, calls, els, ctx } = setup();
+    form.method.value = 'percent';
+    form.querySelectorAll('.alloc-job').forEach((job) => { job.parentElement.querySelector().value = '0'; });
+    const refusal = "Every job's weight is 0, so there is nothing to spread the amount by. Give at least one job a weight above 0.";
+    ctx.API.get = async (url) => {
+        calls.get.push(url);
+        return { ...PREVIEW, methods: [{ method: 'percent', label: 'Weights below', shares: [], total: '0', refusal }] };
+    };
+    const submit = { preventDefault() {}, target: form };
+    await page.saveAllocate(submit);
+    assert.match(calls.get[0], /weights=1%3A0&job_ids=2&weights=2%3A0/);
+    assert.equal(els['#alloc-preview-status'].textContent, refusal);
+    await page.saveAllocate(submit);
+    assert.equal(calls.post.length, 0);
+});
+
+test('an empty weight box still weighs 1, and a decimal weight is kept', () => {
+    const { page, form } = setup();
+    const [first, second] = form.querySelectorAll('.alloc-job');
+    first.parentElement.querySelector().value = '';
+    second.parentElement.querySelector().value = '0.25';
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(page.allocRequest(form).targets)),
+        [{ job_id: 1, weight: 1 }, { job_id: 2, weight: 0.25 }],
+    );
+    assert.equal(page.allocWeight(null), 1);
+    assert.equal(page.allocWeight({ value: ' 0 ' }), 0);
+    // the box does not take a weight below 0, which the server would count as none
+    assert.match(page.allocJobsHtml([{ id: 7, full_name: 'Alder' }]), /class="alloc-weight" step="0\.01" min="0" value="1"/);
+});
