@@ -229,6 +229,10 @@ def test_enter_walks_a_line_past_its_type_ahead_pickers(browser, company, books)
         )
         page.keyboard.press("Enter")  # closed, a name chosen: on
         walk.append(page.evaluate(WHERE))
+        page.keyboard.press("Enter")  # the Job, closed with none chosen: on
+        walk.append(page.evaluate(WHERE))
+        page.keyboard.press("Enter")  # the Cost Code, the same: on
+        walk.append(page.evaluate(WHERE))
         page.keyboard.press("Enter")  # the description: on
         walk.append(page.evaluate(WHERE))
         bills = set(_bills(company))
@@ -239,6 +243,9 @@ def test_enter_walks_a_line_past_its_type_ahead_pickers(browser, company, books)
         ("line-item", True),
         ("line-account", True),
         ("line-account", True),
+        # the books have jobs and cost codes, so the line has both pickers
+        ("line-job", True),
+        ("line-cost-code", True),
         ("line-desc", False),
         ("line-amt", False),
     ], walk

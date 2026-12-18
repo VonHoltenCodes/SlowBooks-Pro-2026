@@ -445,7 +445,7 @@ def reconciliation(db: Session = Depends(get_db)):
         gl_total_accum += gl_val
         gl_accounts.append(
             {
-                "kind": "Accum. Depr.",
+                "kind": "Accumulated depreciation",
                 "account_number": a.account_number if a else str(aid),
                 "account_name": a.name if a else "",
                 "account_label": label_for(a, db) if a else str(aid),
@@ -474,8 +474,19 @@ def reconciliation(db: Session = Depends(get_db)):
             "gl_total_cost": float(gl_total_cost),
             "gl_total_accumulated": float(gl_total_accum),
             "gl_total_book_value": gl_nbv,
-            "cost_variance": float(gl_total_cost) - total_cost,
-            "accum_variance": float(gl_total_accum) - total_accum,
-            "nbv_variance": gl_nbv - total_nbv,
+            # in Decimal, so a difference of nothing reads as exactly zero
+            "cost_variance": float(
+                gl_total_cost - sum(cost_by_acct.values(), Decimal("0"))
+            ),
+            "accum_variance": float(
+                gl_total_accum - sum(accum_by_acct.values(), Decimal("0"))
+            ),
+            "nbv_variance": float(
+                (gl_total_cost - gl_total_accum)
+                - (
+                    sum(cost_by_acct.values(), Decimal("0"))
+                    - sum(accum_by_acct.values(), Decimal("0"))
+                )
+            ),
         },
     }

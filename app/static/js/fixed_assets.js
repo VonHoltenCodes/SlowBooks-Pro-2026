@@ -11,7 +11,7 @@ const FixedAssetsPage = {
                     <button class="btn btn-primary" onclick="FixedAssetsPage.showAssetForm()">+ Register Asset</button>
                     <button class="btn btn-secondary" onclick="FixedAssetsPage.showTypeForm()">+ Asset Type</button>
                     <button class="btn btn-secondary" onclick="FixedAssetsPage.showDepreciationForm()">Run Depreciation</button>
-                    <button class="btn btn-secondary" onclick="ReportsPage.fixedAssetReconciliation()">GL Reconciliation</button>
+                    <button class="btn btn-secondary" onclick="ReportsPage.fixedAssetReconciliation()">Register vs. Ledger</button>
                     <button class="btn btn-secondary" onclick="FixedAssetsPage.showImportForm()">Import CSV</button>
                 </div>`,
             empty: `<p>No fixed assets registered yet.</p>
