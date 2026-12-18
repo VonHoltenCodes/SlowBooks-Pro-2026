@@ -1094,10 +1094,21 @@ def _held(value) -> bool:
     return value is True or str(value).strip().lower() in ("1", "true")
 
 
-# a hold SlowBooks Pro lifted or narrowed itself is written under this name
-# (app/services/program_holds.ACTOR)
+# a hold SlowBooks Pro placed, lifted or narrowed itself is written under
+# this name (app/services/program_holds.ACTOR)
 _PROGRAM_ACTOR = "SlowBooks Pro"
 _PAPERWORK_ON_FILE = "the paperwork it was placed for is now on file"
+
+
+def _only_date_moved(old: dict, new: dict) -> bool:
+    """A hold SlowBooks Pro kept whose certificate date on file changed
+    and is still past (NEW-308), with no other fact gone from it."""
+    was = [k for k in str(old.get("hold_facts") or "").split(",") if k]
+    now = [k for k in str(new.get("hold_facts") or "").split(",") if k]
+    coi = "coi_expired:"
+    moved = any(k.startswith(coi) and k not in now for k in was)
+    others = [k for k in was if not k.startswith(coi)]
+    return moved and all(k in now for k in others)
 
 
 def _hold_reason(values: dict, placed_by=None) -> str | None:
@@ -2532,10 +2543,19 @@ def _audit_events(
                             new.get("hold_placed_by") == "program"
                         ):
                             # placed by SlowBooks Pro from the paperwork
-                            # (#1569): said so, with whose change set it off
+                            # (#1569): said so. Since round 14 the row is
+                            # SlowBooks Pro's own, and the reason after it
+                            # says why; a row a build before that wrote
+                            # under a person still names whose change it
+                            # followed.
                             head = (
                                 "hold",
-                                f"Put on hold by SlowBooks Pro after a change by {who}",
+                                (
+                                    "Put on hold by SlowBooks Pro"
+                                    if r.username == _PROGRAM_ACTOR
+                                    else "Put on hold by SlowBooks Pro after "
+                                    f"a change by {who}"
+                                ),
                             )
                             reason = _hold_reason(new)
                             if reason:
@@ -2558,7 +2578,19 @@ def _audit_events(
                         # SlowBooks Pro kept its hold for what is still
                         # missing, the rest now on file (R13)
                         hold_skip = {"hold_reason", "hold_placed_by", "hold_facts"}
-                        head = ("hold", f"Hold kept by {who} for what is still missing")
+                        if _only_date_moved(old, new):
+                            # nothing arrived: the certificate's date on
+                            # file changed and is still past (NEW-308)
+                            head = (
+                                "hold",
+                                f"Hold kept by {who} with the certificate of "
+                                "insurance date now on file",
+                            )
+                        else:
+                            head = (
+                                "hold",
+                                f"Hold kept by {who} for what is still missing",
+                            )
                         reason = _hold_reason(new, "program")
                         if reason:
                             reasons[id(head)] = reason

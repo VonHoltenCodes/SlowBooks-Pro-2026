@@ -36,12 +36,25 @@
 # touched, and nothing here writes bill_hold_releases: a fact that comes
 # back holds the bill again, with the setting on.
 #
+# A certificate that is still expired is the same missing paper whatever
+# date is typed for it (round 14, NEW-308): a hold placed for
+# coi_expired:<one date> stands while the Sub has any expired certificate
+# fact, and its reason and key are brought up to the date now on file (in
+# the audit log the same way, as SlowBooks Pro's). Only a date of today or
+# later, or none, lifts it.
+#
+# A hold SlowBooks Pro places is its own act too (round 14): the audit log
+# names SlowBooks Pro, with "paperwork missing" as its source, however the
+# placing was reached; the change of the person that set it off is flushed
+# first, under that person's name.
+#
 # Nothing here works out a date from any law: the dates are the ones on
 # file (the COI date the user typed, the payment's date).
 # ============================================================================
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import date as _date
 from decimal import Decimal
 from typing import Iterable
@@ -62,11 +75,13 @@ from app.services.bill_holds import PROGRAM_PREFIX
 
 SETTING = "program_payment_holds"
 PROGRAM = "program"
-# who the audit log names for a hold SlowBooks Pro lifts or narrows itself
-# (a sign-in name is lower case with no spaces, so no person is this), and
-# the source it gives
+# who the audit log names for a hold SlowBooks Pro places, lifts or narrows
+# itself (a sign-in name is lower case with no spaces, so no person is
+# this), and the source it gives a lift or a narrowing
 ACTOR = "SlowBooks Pro"
 PAPERWORK_SOURCE = "paperwork on file"
+# the source of a hold SlowBooks Pro places (round 14)
+PLACED_SOURCE = "paperwork missing"
 # the stored reason's lead; every sentence a person reads takes it off
 # (bill_holds.shown_reason, NEW-307)
 PLACED_PREFIX = PROGRAM_PREFIX + " "
@@ -265,41 +280,83 @@ def _held_for(bill: Bill) -> list[str]:
     return [k for k in (bill.hold_facts or "").split(",") if k]
 
 
+_COI = "coi_expired:"
+
+
+@contextmanager
+def _as_program(db: Session, source: str):
+    """Writes made inside are the audit log's as SlowBooks Pro's, with
+    `source`. The caller's own pending changes are flushed first, under
+    the caller's name; the caller's name and source come back after."""
+    db.flush()
+    info = db.info
+    saved = {k: info[k] for k in ("acting_username", "audit_source") if k in info}
+    info["acting_username"] = ACTOR
+    info["audit_source"] = source
+    try:
+        yield
+        db.flush()
+    finally:
+        for k in ("acting_username", "audit_source"):
+            info.pop(k, None)
+        info.update(saved)
+
+
+def _still_standing(keys: list[str], standing: dict[str, dict], cut: bool):
+    """The facts a held list of keys still stands on, and whether any key
+    moved (a certificate still expired with another date on file, NEW-308)
+    or dropped out. A list cut at the column's length may have cut its
+    last key: it stands while a standing fact begins with it, and the
+    facts after it (cut off the list) are kept with it."""
+    coi_now = [f for k, f in standing.items() if k.startswith(_COI)]
+    order = list(standing)
+    remaining: dict[str, dict] = {}
+    changed = False
+    for i, key in enumerate(keys):
+        last = cut and i == len(keys) - 1
+        found = {}
+        if key in standing:
+            found = {key: standing[key]}
+        elif last:
+            found = {k: f for k, f in standing.items() if k.startswith(key)}
+        if found:
+            if last:
+                after = max(order.index(k) for k in found) + 1
+                found.update({k: standing[k] for k in order[after:]})
+            for k, f in found.items():
+                remaining.setdefault(k, f)
+            continue
+        if key.startswith(_COI) and coi_now:
+            # the same paper, still missing: the date on file changed
+            remaining.setdefault(coi_now[0]["key"], coi_now[0])
+            changed = True
+            continue
+        changed = True
+    return list(remaining.values()), changed
+
+
 def recheck(db: Session, bills: list[Bill], today: _date | None = None) -> list[Bill]:
     """Read again the facts each hold SlowBooks Pro placed on these bills
     stands on: with none left, lift the hold; with some, keep it naming
-    only those. Writes as SlowBooks Pro (see the header), with the setting
-    on or off. A person's hold, and a bill not open, are left alone.
-    Returns the bills lifted (flushed, not committed)."""
+    only those (an expired certificate with another past date on file is
+    still the same fact, named with that date). Writes as SlowBooks Pro
+    (see the header), with the setting on or off. A person's hold, and a
+    bill not open, are left alone. Returns the bills lifted (flushed, not
+    committed)."""
     held = [b for b in bills if placed_by_program(b) and _is_open(b) and _held_for(b)]
     if not held:
         return []
     ctx = _Context(db, (b.vendor_id for b in held), today or _date.today())
     changes = []
     for b in held:
-        keys = _held_for(b)
         standing = {f["key"]: f for f in ctx.facts(b)}
-        # a list cut at the column's length may have cut its last key: it
-        # stands while a standing fact begins with it
         cut = len(b.hold_facts or "") >= 500
-        remaining = []
-        for i, key in enumerate(keys):
-            if key in standing:
-                remaining.append(standing[key])
-            elif cut and i == len(keys) - 1:
-                remaining += [f for k, f in standing.items() if k.startswith(key)]
-        if len(remaining) == len(keys):
-            continue
-        changes.append((b, remaining))
+        remaining, changed = _still_standing(_held_for(b), standing, cut)
+        if changed:
+            changes.append((b, remaining))
     if not changes:
         return []
-    # the caller's own changes are flushed under the caller's name first
-    db.flush()
-    info = db.info
-    saved = {k: info[k] for k in ("acting_username", "audit_source") if k in info}
-    info["acting_username"] = ACTOR
-    info["audit_source"] = PAPERWORK_SOURCE
-    try:
+    with _as_program(db, PAPERWORK_SOURCE):
         for b, remaining in changes:
             if remaining:
                 b.hold_reason = hold_text(remaining)
@@ -309,11 +366,6 @@ def recheck(db: Session, bills: list[Bill], today: _date | None = None) -> list[
                 b.hold_reason = None
                 b.hold_placed_by = None
                 b.hold_facts = None
-        db.flush()
-    finally:
-        for k in ("acting_username", "audit_source"):
-            info.pop(k, None)
-        info.update(saved)
     return [b for b, remaining in changes if not remaining]
 
 
@@ -353,19 +405,19 @@ def place(db: Session, bills: list[Bill], today: _date | None = None) -> list[Bi
     if not candidates:
         return []
     facts = standing_facts(db, candidates, today)
-    held = []
-    for b in candidates:
-        found = facts.get(b.id) or []
-        if not found:
-            continue
-        b.on_hold = True
-        b.hold_reason = hold_text(found)
-        b.hold_placed_by = PROGRAM
-        b.hold_facts = ",".join(f["key"] for f in found)[:500]
-        held.append(b)
-    if held:
-        db.flush()
-    return held
+    found = [(b, facts.get(b.id) or []) for b in candidates]
+    found = [(b, f) for b, f in found if f]
+    if not found:
+        return []
+    # SlowBooks Pro's own act in the audit log, after the change (of the
+    # person) that set it off, which keeps that person's name (round 14)
+    with _as_program(db, PLACED_SOURCE):
+        for b, f in found:
+            b.on_hold = True
+            b.hold_reason = hold_text(f)
+            b.hold_placed_by = PROGRAM
+            b.hold_facts = ",".join(x["key"] for x in f)[:500]
+    return [b for b, _f in found]
 
 
 def held_total(held: list[Bill]) -> Decimal:

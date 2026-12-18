@@ -35,6 +35,7 @@ READY_2027 = {
     "FL",
     "IA",
     "ID",
+    "KS",
     "KY",
     "MO",
     "NE",
@@ -111,6 +112,8 @@ def test_2026_figures_are_unchanged():
     assert STATES["PA"].year == "2026"
     assert STATES["ID"].suta_wage_base == D(58300)
     assert STATES["ID"].year == "2026"
+    assert STATES["KS"].suta_wage_base == D(15100)
+    assert STATES["KS"].year == "2026"
 
 
 # --- California, EDD Method B 2027 ----------------------------------------
@@ -209,6 +212,7 @@ def test_unemployment_wage_bases_2027():
         "CT": 27900,
         "DC": 9000,
         "ID": 61500,
+        "KS": 15700,
         "IN": 9500,
         "ME": 12000,
         "MI": 9000,
@@ -304,6 +308,43 @@ def test_kentucky_2027_formula_examples():
     assert _run("KY", "1500", 26).income_tax == D("47.83")
     # one deduction for every filing status
     assert _run("KY", "1500", 26, filing_status="married").income_tax == D("47.83")
+
+
+# --- Kansas ----------------------------------------------------------------
+def test_kansas_2027_tables_still_in_force():
+    spec = STATES_2027["KS"]
+    assert spec.method == "brackets"
+    assert spec.base_exemption == {
+        "single": D(9160),
+        "married": D(18320),
+        "head_of_household": D(11480),
+    }
+    assert spec.exemption == D(2320)
+    assert "Rev. 10-24" in spec.source and "Notice 26-11" in spec.source
+    # KW-100 Table 7, annual, single: $50,000 - $9,160 = $40,840;
+    # $1,196.00 plus 5.58% of the excess over $26,605 = $1,990.31
+    assert _run("KS", "50000").income_tax == D("1990.31")
+    # married: $50,000 - $18,320 = $31,680; 5.2% of the excess over $8,240
+    assert _run("KS", "50000", filing_status="married").income_tax == D("1218.88")
+    # married over the second step: $100,000 - $18,320 = $81,680;
+    # $2,392.00 plus 5.58% of the excess over $54,240 = $3,923.15
+    assert _run("KS", "100000", filing_status="married").income_tax == D("3923.15")
+    # head of household: the single table after $9,160 + $2,320
+    hoh = _run("KS", "50000", filing_status="head_of_household").income_tax
+    assert hoh == D("1860.86")
+    # two dependents at $2,320 each: $50,000 - $13,800 = $36,200
+    assert _run("KS", "50000", state_allowances=2).income_tax == D("1731.40")
+    # wages after the exemption under $3,605: nothing withheld
+    assert _run("KS", "12000").income_tax == 0
+    # KW-100's own example (married, one dependent, $2,000 semi-monthly) is
+    # $41.44 by its per-period tables, "which may be rounded to $41"; the
+    # annualized figure is a cent under it
+    example = _run("KS", "2000", 24, filing_status="married", state_allowances=1)
+    assert example.income_tax == D("41.43")
+    # the withholding is the 2026 entry's; only the wage base moved
+    assert spec.brackets == STATES["KS"].brackets
+    assert spec.std_deduction == STATES["KS"].std_deduction
+    assert (spec.suta_wage_base, STATES["KS"].suta_wage_base) == (D(15700), D(15100))
 
 
 # --- Idaho -----------------------------------------------------------------

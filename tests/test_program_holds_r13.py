@@ -85,7 +85,9 @@ def test_the_bills_activity_tells_the_program_hold_without_the_lead(
     texts = [str(e.get("text") or e.get("sentence") or e) for e in events]
     held = [t for t in texts if "Put on hold by SlowBooks Pro" in t]
     assert held, texts
-    assert "after a change by" in held[0]
+    # round 14: the hold is SlowBooks Pro's own row, and names no person
+    assert held[0].startswith("Put on hold by SlowBooks Pro: Bill D-1 ")
+    assert "after a change by" not in held[0]
     assert ": Bill D-1 was paid on" in held[0]
     assert "Placed by" not in held[0] and ".." not in held[0]
 

@@ -1501,8 +1501,11 @@ sentence and nothing is paid). The hold's reason is stored beginning "Placed
 by SlowBooks Pro:" and names each fact; no sentence shows that lead. The bill
 reads "SlowBooks Pro put this bill on payment hold:", its Pay Bills row "On
 hold by SlowBooks Pro:", the refusal to pay it "SlowBooks Pro put bill … on
-payment hold:", and its Activity "Put on hold by SlowBooks Pro after a change
-by" the person whose change set it off, each followed by the facts. A bill
+payment hold:", and its Activity "Put on hold by SlowBooks Pro:", each
+followed by the facts. The audit log names SlowBooks Pro for the hold, with
+the source "paperwork missing"; a change that set it off (a W-9 taken off a
+vendor, a waiver deleted) is logged before it under the person who made it,
+and a person who only opened Pay Bills is not named. A bill
 returns `hold_placed_by` = `"program"`. A hold a person already put on is left
 as it is. Turning the setting on says what it did: the save answers
 `program_holds_placed` (how many open bills were put on hold),
@@ -1519,7 +1522,7 @@ suggests it for them; a new fact (another bill paid without its waiver, a
 certificate that expired on a later date) holds the bill again. An **API token,
 and so the AI assistant, can't release or reword a hold SlowBooks Pro placed**
 (403); no token permission covers it. A person's own hold is released by a
-token as before. Placing and releasing are in the audit log with who did it.
+token as before. A person's release is in the audit log under that person.
 
 **When the paperwork arrives.** A hold SlowBooks Pro placed does not outlive
 the facts it was placed for. Each time holds are looked at (the moments
@@ -1529,6 +1532,10 @@ log names SlowBooks Pro with the source "paperwork on file", and the bill's
 Activity says "Hold released by SlowBooks Pro: the paperwork it was placed for
 is now on file." With some left, the hold stays and its reason names only what
 is still missing ("Hold kept by SlowBooks Pro for what is still missing").
+A certificate whose date is changed to another date that is still past is
+the same missing paper: the hold stays, and its reason takes the new date
+("Hold kept by SlowBooks Pro with the certificate of insurance date now on
+file"); only a date of today or later, or none, releases it.
 This happens with the setting on or off. A person's hold is never touched, a
 hold a person released stays released as above, and a fact that comes back
 (a waiver deleted) holds the bill again while the setting is on.

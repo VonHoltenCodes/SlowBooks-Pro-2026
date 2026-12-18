@@ -204,7 +204,10 @@ test('the type-ahead box takes a tooltip set on its select after it was made', (
     };
     const sel = { getAttribute: n => (n in attrs ? attrs[n] : null) };
     const proto = context.ComboBox.prototype;
-    const cbx = { sel, box, sync() {}, _mirrorHidden() { throw new Error('not a hide'); }, _mirrorTitle: proto._mirrorTitle };
+    // nothing chosen: with the select's tooltip gone the box has none
+    // (with a choice it would be the chosen name, round 14 NEW-309)
+    const cbx = { sel, box, sync() {}, _mirrorHidden() { throw new Error('not a hide'); }, _mirrorTitle: proto._mirrorTitle,
+        _chosenText: () => '' };
     attrs.title = 'Rental One: Insurance (inactive)';
     proto._changed.call(cbx, [{ type: 'attributes', target: sel, attributeName: 'title' }]);
     assert.equal(box.attrs.title, 'Rental One: Insurance (inactive)');

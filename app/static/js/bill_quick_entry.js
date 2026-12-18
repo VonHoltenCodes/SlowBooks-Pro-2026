@@ -126,9 +126,13 @@ const BillQuickEntry = {
         ).join('');
         // named from its column and its line ("Job, line 2") by nameFields,
         // as its neighbours are (round 13, P12-2): a name of its own kept
-        // the bare "Job" on every line
+        // the bare "Job" on every line. At its 110px a "Customer: Job" name
+        // read only its customer, so a customer's jobs all looked alike
+        // (round 14, NEW-309): the closed box cuts the customer part and
+        // keeps the job (data-cbx-fit, combobox.js), and its tooltip is the
+        // whole name
         const jobCell = BillQuickEntry._jobs.length
-            ? `<td><select class="line-job"><option value="">None</option>${jobOpts}</select></td>`
+            ? `<td><select class="line-job" data-cbx-fit><option value="">None</option>${jobOpts}</select></td>`
             : '';
         const codeCell = typeof CostCodes !== 'undefined' && CostCodes.cellHtml ? CostCodes.cellHtml('line-cost-code', null) : '';
         return `<tr data-bqeline="${idx}">
