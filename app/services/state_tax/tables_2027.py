@@ -113,6 +113,24 @@ _add(
 )
 
 # --- Flat-rate states ----------------------------------------------------------
+# Idaho publishes no table per calendar year: its percentage table stays in
+# force until the Tax Commission revises it, "usually partway into a year".
+# The 07-23-2026 edition is the one in force for pay dates from 2027-01-01, read
+# 2026-12-17; the wage base is the Department of Labor's 2027 Notice of Tax
+# Rate (#1590).
+_add(
+    StateSpec(
+        "ID",
+        "Idaho",
+        "flat",
+        D(61500),
+        flat_rate=D("0.053"),
+        std_deduction=_sd(16100, 32200, 16100),
+        year="2027",
+        source="Idaho State Tax Commission, EPB00744 Table for Percentage Computation Method of Withholding (07-23-2026), the edition in force for 2027 pay dates (https://tax.idaho.gov/document-mngr/pubs_EPB00744): Annual Payroll Period, 'Single Persons Including Head of Household' '$16,100 5.3% of the amount over $16,100', 'Married Persons' '$32,200 5.3% of the amount over $32,200'. Computing Idaho withholding (https://tax.idaho.gov/taxes/income-tax/withholding/computing/): 'We revise withholding tables as needed, and it's usually partway into a year.'; 'The Idaho Child Tax Credit has sunsetted per Idaho Code Section 63-3029L. Because the credit is no longer in effect, the allowance amount will be zero.' SUI: Idaho Department of Labor, 2027 Notice of Tax Rate (mailed 2026-12-10), '2027 Tax Rate Details Effective 2027 Q1 ... Taxable Wage Base $61,500'.",
+        notes="Head of household uses the single table. Idaho W-4 allowances are worth $0 (the child tax credit allowance sunset), so employee.state_allowances has no effect. When the Tax Commission revises EPB00744 partway into 2027, this entry needs the new edition.",
+    )
+)
 _add(
     StateSpec(
         "PA",
