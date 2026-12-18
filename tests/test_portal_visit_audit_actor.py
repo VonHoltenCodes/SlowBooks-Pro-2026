@@ -1,7 +1,7 @@
 """A visit to the employee portal writes no audit row under another name.
 
-Each portal page stamps the employee's portal_token_last_used. That stamp
-was committed before the employee was named as the actor, so its audit row
+A portal visit stamps the employee's portal_token_last_used (at most once
+in five minutes, however many pages are opened). That stamp was committed before the employee was named as the actor, so its audit row
 fell through to "system", or to a staff user signed in to the app in the
 same browser. The employee is now named before the stamp, on every way into
 the portal: the emailed link, the cookie, each page, each POST. Every audit
@@ -10,6 +10,8 @@ row a visit writes names the employee; the employee's own changes still do.
 `client` is signed in to the app as a staff user (the same browser case);
 `unauthed_client` carries no staff session.
 """
+
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -50,6 +52,8 @@ PROFILE_FORM = {
 def _employee(db_session) -> Employee:
     emp = Employee(first_name="Morgan", last_name="Fixture", is_active=True)
     _mint_portal_token(emp)
+    # the link was made an hour ago, so this visit's first request stamps it
+    emp.portal_token_last_used = datetime.now(timezone.utc) - timedelta(hours=1)
     db_session.add(emp)
     db_session.commit()
     db_session.refresh(emp)
@@ -126,14 +130,15 @@ def test_every_row_a_portal_visit_writes_names_the_employee(which, request, db_s
         if row.username != ACTOR
     ]
 
-    # the last-used stamps are among them, named for the employee
+    # the visit's last-used stamp is among them, named for the employee, and
+    # there is one of it: a visit is many requests, the log says it once
     stamps = [
         row
         for row in rows
         if row.table_name == "employees"
         and "portal_token_last_used" in (row.changed_fields or [])
     ]
-    assert stamps and {row.username for row in stamps} == {ACTOR}
+    assert len(stamps) == 1 and stamps[0].username == ACTOR
 
     # and the employee's own changes are still the employee's
     bank = [row for row in rows if row.table_name == "employee_bank_accounts"]
@@ -157,3 +162,19 @@ def test_a_refused_link_writes_no_audit_row(client, db_session):
     client.cookies.set("slowbooks_portal", "not-a-real-link")
     assert client.get("/portal/bank").status_code in (401, 404)
     assert _rows_since(db_session, before) == []
+
+
+def test_a_link_used_moments_ago_is_not_stamped_again(unauthed_client, db_session):
+    """Last used is read in days; a request soon after another writes nothing."""
+    emp = _employee(db_session)
+    token = emp.portal_token
+    assert unauthed_client.get(f"/portal/{token}").status_code == 200
+    db_session.expire_all()
+    first = db_session.get(Employee, emp.id).portal_token_last_used
+
+    before = _last_id(db_session)
+    for path in LINK_PAGES:
+        assert unauthed_client.get(f"/portal/{token}{path}").status_code == 200
+    assert _rows_since(db_session, before) == []
+    db_session.expire_all()
+    assert db_session.get(Employee, emp.id).portal_token_last_used == first

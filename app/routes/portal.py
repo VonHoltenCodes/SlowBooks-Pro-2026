@@ -77,11 +77,19 @@ def _to_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
+# "Last used" is read in days (the 90-day idle rule, and the date an
+# administrator sees), so it is written at most this often, as an API
+# token's is (app/services/api_token_service.py).
+_LAST_USED_RESOLUTION = timedelta(minutes=5)
+
+
 def _get_employee(token: str, db: Session) -> Employee:
     """Resolve a portal token to an active, non-expired employee, or HTTPException.
 
-    Updates `portal_token_last_used` on every successful lookup. 90-day idle
-    + hard expiry-at enforced. A link is found by its SHA-256: the token
+    Updates `portal_token_last_used` on a successful lookup, at most once
+    in _LAST_USED_RESOLUTION: a visit is a dozen requests, and one row in the
+    audit log says it as well as twelve. 90-day idle + hard expiry-at
+    enforced. A link is found by its SHA-256: the token
     itself is not kept (app/models/payroll.py).
 
     Every portal entry (the emailed link, the cookie, each page and each
@@ -113,13 +121,18 @@ def _get_employee(token: str, db: Session) -> Employee:
             raise HTTPException(status_code=410, detail="Portal token has expired")
 
     _act_as(employee, db)
-    employee.portal_token_last_used = now
+    last = employee.portal_token_last_used
+    stale = last is None or (now - _to_utc(last)) > _LAST_USED_RESOLUTION
+    if stale:
+        employee.portal_token_last_used = now
     if employee.portal_token is None:
         # Its encrypted copy was saved under a payroll key this install no
         # longer has: the link just proved itself, so keep it again under
         # the key it has now, for the cookie and for an administrator.
         employee.portal_token = token
-    db.commit()
+        stale = True
+    if stale:
+        db.commit()
     return employee
 
 
