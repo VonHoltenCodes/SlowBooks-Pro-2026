@@ -646,21 +646,60 @@ def start_over_plan(db: Session, slug: str, starting_set: str) -> dict:
             f"{own} line{'' if own == 1 else 's'} not in that set "
             f"{'is' if own == 1 else 'are'} removed"
         )
-    message = "; ".join(parts) + (
-        ". Every other worksheet keeps its lines. This cannot be undone."
-    )
+    message = "; ".join(parts) + "."
+    mappings = _older_mappings(db) if slug in _ENTITY_SLUGS else []
+    if mappings:
+        n = len(mappings)
+        named = "; ".join(
+            " ".join(p for p in (acct.account_number, acct.name) if p)
+            + f", “{m.tax_line or ''}”"
+            for m, acct in mappings[:5]
+        ) + (f"; and {n - 5} more" if n > 5 else "")
+        message += (
+            f" The {n} tax mapping{'' if n == 1 else 's'} saved before tax "
+            f"lines existed {'is' if n == 1 else 'are'} removed too: {named}. "
+            "Every other worksheet keeps its lines and the accounts "
+            f"{'that mapping' if n == 1 else 'those mappings'} placed."
+        )
+    else:
+        message += " Every other worksheet keeps its lines."
+    message += " This cannot be undone."
     return {
         "worksheet": slug,
         "starting_set": starting_set,
         "lines_now": len(sheet.lines),
         "lines_after": len(spec["lines"]),
         "placed_now": placed,
+        "mappings_now": len(mappings),
         "message": message,
     }
 
 
+def _older_mappings(db: Session) -> list:
+    """The mappings saved before tax lines (tax_category_mappings), each
+    with its account, in account order."""
+    return (
+        db.query(TaxCategoryMapping, Account)
+        .join(Account, Account.id == TaxCategoryMapping.account_id)
+        .order_by(Account.account_number, Account.name, TaxCategoryMapping.id)
+        .all()
+    )
+
+
 def start_over(db: Session, slug: str, starting_set: str) -> None:
+    """Replace the worksheet's lines with the set's. Starting an entity
+    worksheet over also removes the mappings saved before tax lines, which
+    every entity worksheet not yet saved reads: those are saved first, from
+    the mappings as they read them, so no other worksheet changes."""
     start_over_plan(db, slug, starting_set)  # the same refusals
+    if slug in _ENTITY_SLUGS:
+        mappings = _older_mappings(db)
+        if mappings:
+            for other in _ENTITY_SLUGS:
+                _row(db, other)
+            for m, _acct in mappings:
+                db.delete(m)
+            db.flush()
     row = _row(db, slug)
     row.lines.clear()
     db.query(TaxLineAssignment).filter(

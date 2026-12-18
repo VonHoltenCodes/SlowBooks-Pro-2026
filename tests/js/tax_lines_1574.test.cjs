@@ -145,3 +145,45 @@ test('saving sends only the accounts whose picker moved', async () => {
         { account_id: 11, line: null, use_default: true },
     ] }]]);
 });
+
+// Round 13: an Own tax lines worksheet with no lines draws a sentence that
+// says how to add one, not an empty table.
+const REPORT = {
+    form: 'Own tax lines', worksheet: 'own', lines: [], worksheet_lines: 0,
+    summary: [{ key: 'net_profit', label: 'Net income (loss)', line: '' }], net_profit: 0,
+    unassigned: [{ account_number: '4000', account_name: 'Service Income', amount: 325 }], unassigned_net: 325,
+};
+
+test('a report from a worksheet with no lines says how to add one, with no empty table', () => {
+    const { TaxPage } = load(null, {}, []);
+    const html = TaxPage._reportHtml(REPORT);
+    assert.match(html, /The Own tax lines worksheet has no lines yet, so nothing is totalled on one\. Add a line under <a href="#\/tax\/lines">Tax Lines<\/a> with \+ Add Line/);
+    assert.doesNotMatch(html, /<th scope="col">Tax Line<\/th>/);
+    // the totals and the accounts on no line are still there
+    assert.match(html, /Net income \(loss\)/);
+    assert.match(html, /On no tax line/);
+    assert.match(html, /Service Income/);
+    // lines with no activity in the period say so instead
+    const quiet = TaxPage._reportHtml({ ...REPORT, worksheet_lines: 3 });
+    assert.match(quiet, /No account on a tax line has activity in this period\./);
+    assert.doesNotMatch(quiet, /<table>/);
+    // a worksheet with activity on its lines draws the table as before
+    const drawn = TaxPage._reportHtml({ ...REPORT, worksheet_lines: 1, lines: [
+        { line: 'Program service revenue', total: 325, accounts: [{ account_number: '4000', account_name: 'Service Income', amount: 325 }] },
+    ] });
+    assert.match(drawn, /<th scope="col">Tax Line<\/th>/);
+    assert.doesNotMatch(drawn, /tax-report-no-lines/);
+});
+
+test('the Tax Lines page of a worksheet with no lines says so and keeps + Add Line', async () => {
+    const own = { ...SHEET, worksheet: 'own', form: 'Own tax lines', lines: [], starting_set: 'empty', starting_set_name: 'No lines: build your own' };
+    const { TaxLinesPage } = load(null, {
+        '/tax/worksheets/': own,
+        '/tax/worksheets': { chosen: 'own', draws: 'own', entity_worksheet: null, worksheets: WORKSHEETS },
+    }, []);
+    const html = await TaxLinesPage.render();
+    assert.match(html, /This worksheet has no lines yet\. Add one with \+ Add Line below, or start over from a set\./);
+    assert.doesNotMatch(html, /aria-labelledby="tax-lines-lines-heading"/);
+    // + Add Line is a real button, so Tab reaches it
+    assert.match(html, /<button class="btn btn-primary" data-write onclick="TaxLinesPage\.showLineForm\(\)">\+ Add Line<\/button>/);
+});
