@@ -216,12 +216,40 @@ def _record_portal_access(
         db.rollback()
 
 
+# audit_log.username is String(100); the name part is cut to fit around
+# the fixed words
+_PORTAL_ACTOR_PREFIX = "employee: "
+_PORTAL_ACTOR_SUFFIX = " (portal)"
+_PORTAL_ACTOR_MAX = 100
+
+
+def portal_actor(emp: Employee) -> str:
+    """Who the audit log names for a change made in the portal: the employee,
+    in words no staff sign-in can have (a staff username is lowercase
+    letters, digits, dots, dashes and underscores, app/routes/users.py), so
+    "employee: Jane Doe (portal)" is never mistaken for a user named jane."""
+    name = " ".join(f"{emp.first_name or ''} {emp.last_name or ''}".split())
+    room = _PORTAL_ACTOR_MAX - len(_PORTAL_ACTOR_PREFIX) - len(_PORTAL_ACTOR_SUFFIX)
+    name = name[:room].rstrip() or f"#{emp.id}"
+    return f"{_PORTAL_ACTOR_PREFIX}{name}{_PORTAL_ACTOR_SUFFIX}"
+
+
+def _act_as(emp: Employee, db: Session) -> None:
+    """Name the employee as the actor on every audit row this request writes
+    from here on. Taken from the employee the portal session resolved to,
+    server-side, never from the request's own fields; and it replaces any
+    staff sign-in that get_db stamped from a SlowBooks Pro session cookie the
+    same browser happens to carry, because the change is the employee's."""
+    db.info["acting_username"] = portal_actor(emp)
+
+
 def _employee_from_cookie(request: Request, db: Session) -> Employee:
     """Resolve the employee from the portal cookie, or 401 if absent / invalid.
 
     Records a portal_accesses row on every call — success and failure both
     show up so forensic queries can spot patterns (e.g. a sudden burst of
-    401s from one IP)."""
+    401s from one IP). The employee is then the audit log's actor for the
+    rest of the request (_act_as)."""
     token = request.cookies.get(PORTAL_COOKIE_NAME)
     if not token:
         _record_portal_access(db, request, employee_id=None, success=False)
@@ -235,6 +263,7 @@ def _employee_from_cookie(request: Request, db: Session) -> Employee:
         _record_portal_access(db, request, employee_id=None, success=False)
         raise
     _record_portal_access(db, request, employee_id=emp.id, success=True)
+    _act_as(emp, db)
     return emp
 
 
@@ -929,6 +958,7 @@ def _employee_from_token(request: Request, token: str, db: Session) -> Employee:
         _record_portal_access(db, request, employee_id=None, success=False)
         raise
     _record_portal_access(db, request, employee_id=emp.id, success=True)
+    _act_as(emp, db)
     return emp
 
 
