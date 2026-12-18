@@ -239,6 +239,12 @@ class AllocationCreate(StrictModel):
     # allocation reverses itself on reverses_on (default the next month's 1st)
     accrue: bool = False
     reverses_on: Optional[dt_date] = None
+    # method "cost_type" (#1567): the percent, 0 to 100, each cost type's
+    # cost counts at ({"material": 35, "subcontract": 10}); a type left out
+    # counts in full. Recorded on the entry's lines.
+    type_weights: Optional[dict[str, Decimal]] = None
+    # method "self_performed": leave Material out with Subcontract
+    leave_out_material: bool = False
 
     @field_validator("method")
     @classmethod
@@ -260,6 +266,9 @@ class AllocationPreviewShare(BaseModel):
 class AllocationPreviewMethod(BaseModel):
     method: str
     label: str
+    # how a self-performed or cost-type run is figured, the sentence the
+    # entry would carry (#1567); None for the other ways
+    basis: Optional[str] = None
     # heaviest first, the last carrying the rounding cent, as the
     # allocation would post them; empty when the method has nothing to
     # spread by, and `refusal` says why

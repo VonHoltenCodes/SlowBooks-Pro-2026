@@ -30,7 +30,10 @@ function box(value, extra = {}) {
 // A stand-in for the allocation form: its named boxes, two ticked jobs
 // with their weights, and an element for the preview and its status line.
 function setup(mode = 'business') {
-    const els = { '#alloc-preview': { innerHTML: '' }, '#alloc-preview-status': { textContent: '' } };
+    const els = {
+        '#alloc-preview': { innerHTML: '' }, '#alloc-preview-status': { textContent: '' },
+        '#alloc-self-performed': { hidden: true }, '#alloc-type-weights': { hidden: true },
+    };
     const calls = { get: [], post: [] };
     const ctx = {
         console, JSON, URLSearchParams, Object, Array, parseInt, parseFloat,
@@ -66,9 +69,17 @@ function setup(mode = 'business') {
         start_date: box('2026-07-01'), end_date: box('2026-07-31'),
         cost_code_id: box(''), cost_type: box('other'), debit_account_id: box(''),
         credit_account_id: box(''), memo: box(''),
-        querySelectorAll: () => [job(1, 1), job(2, 4)],
+        leave_out_material: { checked: false },
     };
-    return { ctx, page: ctx.JobCostsPage, form, els, calls };
+    const jobs = [job(1, 1), job(2, 4)];
+    const typeBoxes = [['labor', '100'], ['material', '35'], ['subcontract', '10']].map(
+        ([type, value]) => ({ value, dataset: { type }, focus() { calls.focused = type; } }),
+    );
+    form.querySelectorAll = (sel) => (sel === '.alloc-job' ? jobs : sel === '.alloc-type-weight' ? typeBoxes : []);
+    ctx.JobCostsPage._types = [
+        { code: 'labor', name: 'Labor' }, { code: 'material', name: 'Material' }, { code: 'subcontract', name: 'Subcontract' },
+    ];
+    return { ctx, page: ctx.JobCostsPage, form, els, calls, typeBoxes };
 }
 
 test('the preview asks for the amount, the period, each ticked job and its weight', () => {
@@ -77,8 +88,11 @@ test('the preview asks for the amount, the period, each ticked job and its weigh
     assert.equal(
         query,
         'amount=1000&start_date=2026-07-01&end_date=2026-07-31'
-        + '&job_ids=1&weights=1%3A1&job_ids=2&weights=2%3A4',
+        + '&job_ids=1&weights=1%3A1&job_ids=2&weights=2%3A4'
+        + '&type_weights=labor%3A100&type_weights=material%3A35&type_weights=subcontract%3A10',
     );
+    form.leave_out_material.checked = true;
+    assert.match(page.previewQuery(page.allocRequest(form)), /&leave_out_material=true$/);
 });
 
 test('the table puts every method side by side and marks the chosen one', () => {
@@ -130,4 +144,45 @@ test('a change to what the shares are figured from takes the preview away', asyn
     await page.saveAllocate({ preventDefault() {}, target: form });
     assert.equal(calls.post.length, 0);
     assert.equal(calls.get.length, 2);
+});
+
+test('the self-performed and cost-type choices show only for their way', () => {
+    const { page, form, els } = setup();
+    form.method.value = 'cost_type';
+    page.methodChanged(form);
+    assert.equal(els['#alloc-type-weights'].hidden, false);
+    assert.equal(els['#alloc-self-performed'].hidden, true);
+    form.method.value = 'self_performed';
+    page.methodChanged(form);
+    assert.equal(els['#alloc-type-weights'].hidden, true);
+    assert.equal(els['#alloc-self-performed'].hidden, false);
+});
+
+test('Allocate by cost type sends the percents; self-performed sends the material choice', async () => {
+    const { page, form, calls } = setup();
+    const submit = () => page.saveAllocate({ preventDefault() {}, target: form });
+    form.method.value = 'cost_type';
+    await submit();
+    await submit();
+    let body = calls.post[0][1];
+    assert.deepEqual(JSON.parse(JSON.stringify(body.type_weights)), { labor: '100', material: '35', subcontract: '10' });
+    assert.equal('leave_out_material' in body, false);
+    form.method.value = 'self_performed';
+    form.leave_out_material.checked = true;
+    await submit();
+    await submit();
+    body = calls.post[1][1];
+    assert.equal(body.leave_out_material, true);
+    assert.equal('type_weights' in body, false);
+});
+
+test('a blank cost-type percent is named and nothing is asked of the server', async () => {
+    const { page, form, els, calls, typeBoxes } = setup();
+    form.method.value = 'cost_type';
+    typeBoxes[1].value = '';
+    await page.saveAllocate({ preventDefault() {}, target: form });
+    assert.equal(calls.get.length, 0);
+    assert.equal(calls.post.length, 0);
+    assert.equal(els['#alloc-preview-status'].textContent, "Material's percent is empty. Give each cost type a percent from 0 to 100.");
+    assert.equal(calls.focused, 'material');
 });

@@ -362,6 +362,8 @@ def preview_allocation(
     end_date: Optional[date] = Query(default=None),
     job_ids: list[int] = Query(default=[]),
     weights: list[str] = Query(default=[]),
+    type_weights: list[str] = Query(default=[]),
+    leave_out_material: bool = False,
     db: Session = Depends(get_db),
 ):
     """What each job would get by each way of spreading `amount`, side by
@@ -382,6 +384,9 @@ def preview_allocation(
     job_ids = _allocation_jobs(db, job_ids or list(explicit))
     # Weights below: a job given none weighs 1, as on the allocation form
     explicit = {j: explicit.get(j, Decimal("1")) for j in job_ids}
+    type_percents = dict(
+        _weight_pairs(type_weights, "cost type:percent, such as material:35")
+    )
     try:
         return allocation_preview(
             db,
@@ -390,6 +395,8 @@ def preview_allocation(
             start_date=start_date,
             end_date=end_date,
             explicit=explicit,
+            type_percents=type_percents,
+            leave_out_material=leave_out_material,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
@@ -525,6 +532,8 @@ def allocate(data: AllocationCreate, db: Session = Depends(get_db)):
             end_date=data.end_date,
             explicit=explicit,
             refuse_controls=True,
+            type_percents=data.type_weights,
+            leave_out_material=data.leave_out_material,
         )
         accrued_job_costs.settle_reverses_on(
             db, jc, "reverses_on" in data.model_fields_set, data.reverses_on

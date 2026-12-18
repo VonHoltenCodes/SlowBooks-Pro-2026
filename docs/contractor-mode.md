@@ -1547,20 +1547,68 @@ amount exactly.
 | Labor hours in the period | its time entries' hours in the period |
 | Revenue in the period | its income in the period |
 | Costs to date in the period | its cost in the period |
+| Self-performed costs in the period | its cost in the period without subcontract cost (and, with **Leave out material too** ticked, without material) |
+| Costs weighted by cost type in the period | its cost in the period, each cost type counted at the percent typed for it |
 | Equally | the same as every other job |
 | Weights below | the weight typed beside it |
 
 Period start and Period end bound the hours, revenue and cost; left blank, a
 job's whole history counts.
 
+**Self-performed costs and costs by cost type (#1567).** A contractor who does
+much of the work with its own crews and equipment carries most of its
+overhead for that work, not for the subs it manages: a job with $10,000 of
+subcontract and $4,000 of labor should not take more shop overhead than one
+with $6,000 of its own labor. **Self-performed costs** leaves the
+Subcontract cost type out of each job's cost; **Leave out material too**
+leaves Material out with it, so only labor, equipment and other costs count.
+**Costs weighted by cost type** goes further: under **Count each cost type
+at**, each cost type has a percent from 0 to 100, such as labor 100,
+equipment 100, material 35, other 50 and subcontract 10, and each job weighs
+the sum of its cost in each type times that percent. Every box starts at 100
+(counted in full); through the API a cost type left out of `type_weights`
+counts in full too. A percent below 0 or above 100, or every percent at 0,
+is refused with a sentence, and so is an allocation where no ticked job has
+any cost the chosen way counts ("None of the chosen jobs has self-performed
+costs (costs other than subcontract) from 2026-07-01 to 2026-07-31, so there
+is nothing to spread the amount by. Pick another way to spread it, or
+another period."); nothing is posted.
+
+A line's cost type is the one its job's Cost Detail shows it under: the
+line's own type, else its cost code's, else the one cost type whose default
+account it posted to, and Other for anything else. The percents are part of
+the run, not a setting: each allocation by either way keeps how it was
+figured on the entry, as its memo when none is typed and as every line's
+description, for example "Allocated by costs weighted by cost type from
+2026-07-01 to 2026-07-31: Labor 100%, Material 35%, Subcontract 10%,
+Equipment 100%, Other 50%".
+
+A worked example, $1,000 over three jobs with July costs of:
+
+| Job | Labor | Material | Subcontract | Equipment | Other |
+|---|---|---|---|---|---|
+| Alder | 4,000 | 2,000 | 10,000 | | |
+| Birch | 2,000 | | 1,000 | 1,000 | |
+| Cedar | | 3,000 | | | 1,000 |
+
+| Spread by | Alder | Birch | Cedar |
+|---|---|---|---|
+| Costs to date (16,000 / 4,000 / 4,000) | 666.67 | 166.67 | 166.66 |
+| Self-performed costs (6,000 / 3,000 / 4,000) | 461.54 | 230.77 | 307.69 |
+| Self-performed, material left out (4,000 / 3,000 / 1,000) | 500.00 | 375.00 | 125.00 |
+| By cost type at labor 100, equipment 100, material 35, other 50, subcontract 10 (5,700 / 3,100 / 1,550) | 550.72 | 299.52 | 149.76 |
+
+Each row adds up to $1,000.00: the lightest job takes what rounding leaves.
+
 **What each job would get, before anything posts (#1567).** Pressing
 **Allocate** (or **Preview**) first shows a table: a row per ticked job and a
-column per way of spreading, side by side, with the column Spread by picks
+column per way of spreading (the two above included, with the percents and
+the material choice as the form has them), side by side, with the column Spread by picks
 marked "(chosen)" and a Total row equal to the amount. A way that has
 nothing to spread by (no hours in the period, say) shows a dash and says why
 under the table. Nothing is posted yet. Press **Allocate** again to post the
 column marked chosen. Changing the amount, the way of spreading, the period,
-the jobs or their weights takes the table away, so the next Allocate shows
+the jobs, their weights, the cost-type percents or the material choice takes the table away, so the next Allocate shows
 it again; the date, memo, cost code and accounts do not change the shares
 and leave it in place. The preview writes nothing, so anyone who can open
 the screen can use it, a read-only sign-in included; only posting needs a

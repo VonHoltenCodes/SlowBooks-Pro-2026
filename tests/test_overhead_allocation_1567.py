@@ -193,6 +193,8 @@ def test_the_preview_shows_every_method_side_by_side(
         "hours",
         "revenue",
         "costs",
+        "self_performed",
+        "cost_type",
         "equal",
         "percent",
     ]
@@ -296,3 +298,265 @@ def test_a_read_only_sign_in_previews_but_does_not_post(
         json={"date": "2026-07-31", "amount": 1000, "method": "costs", **JULY},
     )
     assert r.status_code == 403
+
+
+# ── 3. two new ways: self-performed costs, and costs weighted by type ────
+
+TYPE_WEIGHTS = {
+    "labor": 100,
+    "equipment": 100,
+    "material": 35,
+    "other": 50,
+    "subcontract": 10,
+}
+
+
+def _three_jobs(client, customer_id, db_session):
+    """July costs by type:
+
+        Alder  labor 4,000  material 2,000  subcontract 10,000
+        Birch  labor 2,000  equipment 1,000  subcontract 1,000
+        Cedar  material 3,000  other 1,000
+
+    Birch's subcontract cost is a journal line on Subcontractor Costs with
+    no cost type or code: it reads as Subcontract by its account (#1501)."""
+    from datetime import date
+    from decimal import Decimal
+
+    from app.models.accounts import Account
+    from app.services.accounting import create_journal_entry
+
+    _setup(client)
+    a = _job(client, customer_id, name="Alder")["id"]
+    b = _job(client, customer_id, name="Birch")["id"]
+    c = _job(client, customer_id, name="Cedar")["id"]
+    for job, amount, ctype in (
+        (a, 4000, "labor"),
+        (a, 2000, "material"),
+        (a, 10000, "subcontract"),
+        (b, 2000, "labor"),
+        (b, 1000, "equipment"),
+        (c, 3000, "material"),
+        (c, 1000, "other"),
+    ):
+        _cost(client, job, amount, ctype)
+    subs = db_session.query(Account).filter(Account.name == "Subcontractor Costs").one()
+    cash = db_session.query(Account).filter(Account.account_number == "1000").one()
+    create_journal_entry(
+        db_session,
+        date(2026, 7, 20),
+        "sub's invoice, entered by hand",
+        [
+            {"account_id": subs.id, "debit": Decimal("1000"), "job_id": b},
+            {"account_id": cash.id, "credit": Decimal("1000")},
+        ],
+    )
+    db_session.commit()
+    return a, b, c
+
+
+def test_self_performed_costs_leave_out_subcontract(
+    client, seed_accounts, seed_customer, db_session
+):
+    a, b, c = _three_jobs(client, seed_customer.id, db_session)
+    # 6,000 / 3,000 / 4,000 of 13,000: 461.54, 230.77 and 307.69, the last
+    # (lightest) job taking the rounding
+    shares, jc = _allocate(client, 1000, "self_performed")
+    assert shares == {a: 461.54, b: 230.77, c: 307.69}
+    assert round(sum(shares.values()), 2) == 1000.0
+    basis = (
+        "Allocated by self-performed costs from 2026-07-01 to 2026-07-31 "
+        "(Subcontract left out)"
+    )
+    assert jc["memo"] == basis
+    assert {ln["description"] for ln in jc["lines"]} == {basis}
+    # by costs, the subcontract-heavy job takes far more: 16,000 / 4,000 / 4,000
+    by_costs, _ = _allocate(client, 1000, "costs")
+    assert by_costs == {a: 666.67, b: 166.67, c: 166.66}
+
+
+def test_self_performed_costs_can_leave_out_material_too(
+    client, seed_accounts, seed_customer, db_session
+):
+    a, b, c = _three_jobs(client, seed_customer.id, db_session)
+    # 4,000 / 3,000 / 1,000 of 8,000
+    shares, jc = _allocate(
+        client, 1000, "self_performed", leave_out_material=True, memo="July shop"
+    )
+    assert shares == {a: 500.0, b: 375.0, c: 125.0}
+    # a typed memo stays the entry's; the lines say how it was figured
+    assert jc["memo"] == "July shop"
+    assert {ln["description"] for ln in jc["lines"]} == {
+        "Allocated by self-performed costs from 2026-07-01 to 2026-07-31 "
+        "(Subcontract and Material left out)"
+    }
+
+
+def test_costs_weighted_by_cost_type(client, seed_accounts, seed_customer, db_session):
+    a, b, c = _three_jobs(client, seed_customer.id, db_session)
+    # Alder 4,000 + 35% of 2,000 + 10% of 10,000 = 5,700
+    # Birch 2,000 + 1,000 + 10% of 1,000           = 3,100
+    # Cedar 35% of 3,000 + 50% of 1,000              = 1,550   (of 10,350)
+    shares, jc = _allocate(client, 1000, "cost_type", type_weights=TYPE_WEIGHTS)
+    assert shares == {a: 550.72, b: 299.52, c: 149.76}
+    assert round(sum(shares.values()), 2) == 1000.0
+    basis = (
+        "Allocated by costs weighted by cost type from 2026-07-01 to "
+        "2026-07-31: Labor 100%, Material 35%, Subcontract 10%, Equipment "
+        "100%, Other 50%"
+    )
+    assert jc["memo"] == basis
+    assert {ln["description"] for ln in jc["lines"]} == {basis}
+
+
+def test_a_cost_type_left_out_of_the_weights_counts_in_full(
+    client, seed_accounts, seed_customer, db_session
+):
+    a, b, c = _three_jobs(client, seed_customer.id, db_session)
+    # only Subcontract named, at 0: the same as self-performed costs
+    shares, jc = _allocate(client, 1000, "cost_type", type_weights={"subcontract": 0})
+    assert shares == {a: 461.54, b: 230.77, c: 307.69}
+    assert "Labor 100%, Material 100%, Subcontract 0%" in jc["memo"]
+
+
+def test_the_existing_ways_are_unchanged_by_the_weights(
+    client, seed_accounts, seed_customer, db_session
+):
+    """Cost-type weights sent with another way are not used by it."""
+    a, b, c = _three_jobs(client, seed_customer.id, db_session)
+    shares, jc = _allocate(client, 1000, "costs", type_weights={"subcontract": 0})
+    assert shares == {a: 666.67, b: 166.67, c: 166.66}
+    assert jc["memo"] == "Allocation by costs"
+    assert {ln["description"] for ln in jc["lines"]} == {"Allocated by costs"}
+
+
+def _refused(client, **extra):
+    body = {
+        "date": "2026-07-31",
+        "amount": 1000,
+        "cost_type": "other",
+        **JULY,
+        **extra,
+    }
+    r = client.post("/api/job-costs/allocate", json=body)
+    assert r.status_code == 422, r.text
+    return r.json()["detail"]
+
+
+def test_cost_type_weights_are_percents_from_0_to_100_not_all_zero(
+    client, seed_accounts, seed_customer, db_session
+):
+    from app.models.job_costing import JobCost
+
+    _three_jobs(client, seed_customer.id, db_session)
+    before = db_session.query(JobCost).count()
+    assert _refused(client, method="cost_type", type_weights={"material": 150}) == (
+        "Material's weight is 150%: a cost type's weight is a percent from 0 to 100."
+    )
+    assert _refused(client, method="cost_type", type_weights={"labor": -5}) == (
+        "Labor's weight is -5%: a cost type's weight is a percent from 0 to 100."
+    )
+    assert _refused(
+        client, method="cost_type", type_weights={k: 0 for k in TYPE_WEIGHTS}
+    ) == (
+        "Every cost type's weight is 0%, so no cost would count. Give at least "
+        "one cost type a weight above 0."
+    )
+    assert _refused(client, method="cost_type", type_weights={"permits": 50}) == (
+        "permits is not a cost type. The cost types are labor, material, "
+        "subcontract, equipment, other."
+    )
+    db_session.expire_all()
+    assert db_session.query(JobCost).count() == before
+
+
+def test_a_zero_base_is_refused_in_a_sentence(
+    client, seed_accounts, seed_customer, db_session
+):
+    """Jobs with only subcontract cost have no self-performed cost: nothing
+    to divide by, so the allocation is refused and nothing posts."""
+    from app.models.job_costing import JobCost
+
+    _setup(client)
+    a = _job(client, seed_customer.id, name="Alder")["id"]
+    b = _job(client, seed_customer.id, name="Birch")["id"]
+    _cost(client, a, 5000, "subcontract")
+    _cost(client, b, 2000, "subcontract")
+    before = db_session.query(JobCost).count()
+    assert _refused(client, method="self_performed") == (
+        "None of the chosen jobs has self-performed costs (costs other than "
+        "subcontract) from 2026-07-01 to 2026-07-31, so there is nothing to "
+        "spread the amount by. Pick another way to spread it, or another period."
+    )
+    assert _refused(
+        client, method="cost_type", type_weights={"subcontract": 0, "material": 50}
+    ) == (
+        "None of the chosen jobs has costs on a cost type weighted above 0% from "
+        "2026-07-01 to 2026-07-31, so there is nothing to spread the amount by. "
+        "Pick another way to spread it, or another period."
+    )
+    db_session.expire_all()
+    assert db_session.query(JobCost).count() == before
+
+
+def test_the_preview_shows_the_new_ways_beside_the_others(
+    client, seed_accounts, seed_customer, db_session
+):
+    a, b, c = _three_jobs(client, seed_customer.id, db_session)
+    before = _rows(db_session)
+    body, by = _preview(
+        client,
+        1000,
+        type_weights=[f"{k}:{v}" for k, v in TYPE_WEIGHTS.items()],
+        leave_out_material="true",
+    )
+    assert [m["method"] for m in body["methods"]] == [
+        "hours",
+        "revenue",
+        "costs",
+        "self_performed",
+        "cost_type",
+        "equal",
+        "percent",
+    ]
+    assert _shares(by["self_performed"]) == {a: 500.0, b: 375.0, c: 125.0}
+    assert _shares(by["cost_type"]) == {a: 550.72, b: 299.52, c: 149.76}
+    assert {s["job_id"]: float(s["base"]) for s in by["cost_type"]["shares"]} == {
+        a: 5700.0,
+        b: 3100.0,
+        c: 1550.0,
+    }
+    assert by["self_performed"]["basis"] == (
+        "Allocated by self-performed costs from 2026-07-01 to 2026-07-31 "
+        "(Subcontract and Material left out)"
+    )
+    assert by["costs"]["basis"] is None
+    # what the preview shows is what posts
+    posted, _ = _allocate(client, 1000, "cost_type", type_weights=TYPE_WEIGHTS)
+    assert posted == _shares(by["cost_type"])
+    # weights that cannot be used: the cost-type column says why, the rest show
+    db_session.expire_all()
+    before = _rows(db_session)
+    _, by = _preview(client, 1000, type_weights=["material:150"])
+    assert by["cost_type"]["shares"] == []
+    assert by["cost_type"]["refusal"] == (
+        "Material's weight is 150%: a cost type's weight is a percent from 0 to 100."
+    )
+    assert _shares(by["equal"]) == {a: 333.33, b: 333.33, c: 333.34}
+    db_session.expire_all()
+    assert _rows(db_session) == before
+
+
+def test_self_performed_with_no_subcontract_is_the_same_as_costs(
+    client, seed_accounts, seed_customer
+):
+    a, b = _two_jobs(client, seed_customer.id)
+    _, by = _preview(client, 1000)
+    assert (
+        _shares(by["self_performed"])
+        == _shares(by["costs"])
+        == {
+            a: 750.0,
+            b: 250.0,
+        }
+    )
