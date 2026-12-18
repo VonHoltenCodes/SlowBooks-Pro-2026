@@ -341,6 +341,7 @@ test('an empty weight box still weighs 1, and a decimal weight is kept', () => {
     );
     assert.equal(page.allocWeight(null), 1);
     assert.equal(page.allocWeight({ value: ' 0 ' }), 0);
-    // the box does not take a weight below 0, which the server would count as none
-    assert.match(page.allocJobsHtml([{ id: 7, full_name: 'Alder' }]), /class="alloc-weight" step="0\.01" min="0" value="1"/);
+    // a weight below 0 goes as typed: the server counts it as none, and the
+    // preview shows that job getting nothing
+    assert.equal(page.allocWeight({ value: '-2' }), -2);
 });
