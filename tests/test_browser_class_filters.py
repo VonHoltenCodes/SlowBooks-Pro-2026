@@ -48,6 +48,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 SEPT = ("2026-09-01", "2026-09-30")
 MODAL_SHOWN = (
@@ -158,9 +159,7 @@ def test_the_ledger_shows_the_class_column_and_its_pickers_filter_it(
         # a reload reproduces the filtered ledger, pickers set
         page.reload()
         page.wait_for_function("window.App && document.readyState === 'complete'")
-        page.evaluate(
-            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         page.wait_for_selector("#report-content table")
         settle(page, handled)
         assert page.evaluate("() => document.getElementById('gl-class').value") == str(
@@ -267,9 +266,7 @@ def test_the_register_filters_by_dates_and_class(browser, company, books, classe
         # a reload reproduces the filtered register; Clear empties it
         page.reload()
         page.wait_for_function("window.App && document.readyState === 'complete'")
-        page.evaluate(
-            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         page.wait_for_selector("#reg-filter-note")
         assert page.evaluate("() => document.getElementById('reg-class').value") == str(
             site["id"]
@@ -407,9 +404,7 @@ def _open_form(page, handled, call, ready):
 
 
 def _hide_splash(page):
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
 
 
 def test_the_line_class_cell_is_on_the_bill_journal_and_invoice_forms(

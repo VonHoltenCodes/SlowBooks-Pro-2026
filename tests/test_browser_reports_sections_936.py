@@ -33,6 +33,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 # Each section's key and its heading in each company type's words
 HEADS = {
@@ -148,9 +149,7 @@ def _tab_walk(page, got):
 
 
 def _no_splash(page):
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
 
 
 def test_a_business_sees_all_reports_in_sections_alphabetical_within_each(

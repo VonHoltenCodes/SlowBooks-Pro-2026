@@ -68,6 +68,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 JS = Path(__file__).resolve().parents[1] / "app" / "static" / "js"
 USER_PW = "long-enough-pw"
@@ -902,10 +903,7 @@ def test_a_read_only_sign_in_opens_a_fields_note_in_a_locked_form(
     opened = []
     try:
         # the welcome splash is up over the page, and a real click is wanted
-        page.evaluate(
-            "() => { const s = document.getElementById('splash');"
-            " if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         for route, opener in LOCKED_FORMS_WITH_HINTS:
             _visit(page, handled, route.format(**books))
             page.evaluate("() => closeModal()")
