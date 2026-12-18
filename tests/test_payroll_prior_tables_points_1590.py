@@ -146,11 +146,11 @@ def test_the_opening_balance_sentences_say_slowbooks_pro():
 
     said = as_of_refusal(date(2027, 3, 1), date(2027, 2, 5), 2027)
     assert said.endswith("an opening balance is what was paid before SlowBooks Pro.")
-    opening = (ROOT / "app/services/payroll_opening.py").read_text()
+    opening = (ROOT / "app/services/payroll_opening.py").read_text(encoding="utf-8")
     assert "(the day before the first SlowBooks Pro pay run) is required." in opening
-    reader = (ROOT / "app/services/payroll_opening_import.py").read_text()
+    reader = (ROOT / "app/services/payroll_opening_import.py").read_text(encoding="utf-8")
     assert '"The file is not the SlowBooks Pro opening-balance template' in reader
-    js = (ROOT / "app/static/js/payroll.js").read_text()
+    js = (ROOT / "app/static/js/payroll.js").read_text(encoding="utf-8")
     assert "before the first SlowBooks Pro pay run: the" in js
     assert "download>SlowBooks Pro template</a>" in js
 
@@ -171,10 +171,10 @@ def test_the_unpaid_amount_has_a_thousands_separator():
 
 # --- the employee window's Bank Accounts heading -----------------------------
 def test_each_employee_section_keeps_its_buttons_margin_inside():
-    js = (ROOT / "app/static/js/employees.js").read_text()
+    js = (ROOT / "app/static/js/employees.js").read_text(encoding="utf-8")
     for sec in ("portal", "everify", "ytd", "opening", "bank", "docs"):
         assert f'<div id="emp-{sec}-section-${{id}}" class="emp-section">' in js
-    css = (ROOT / "app/static/css/style.css").read_text()
+    css = (ROOT / "app/static/css/style.css").read_text(encoding="utf-8")
     # the dialog's button row pulls what follows up by 8px (its sticky
     # ground's margin); the section's padding gives those 8px back
     assert "margin-bottom: -8px;" in css
