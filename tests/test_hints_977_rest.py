@@ -64,7 +64,7 @@ MOVED = [
     # Payroll and HR
     (
         "payroll.js",
-        "What each employee was paid this year before the first SlowBooks pay run: the",
+        "What each employee was paid this year before the first SlowBooks Pro pay run: the",
         "'File'",
     ),
     (
@@ -84,7 +84,7 @@ MOVED = [
     ),
     (
         "employees.js",
-        "What the old payroll paid this year before the first SlowBooks pay run, quarter by quarter,",
+        "What the old payroll paid this year before the first SlowBooks Pro pay run, quarter by quarter,",
         "'Opening YTD'",
     ),
     (
