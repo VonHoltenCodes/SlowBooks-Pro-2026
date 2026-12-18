@@ -371,6 +371,13 @@ DEFAULT_SETTINGS = {
     # show; the count goes below zero until the receiving bill is entered).
     # "true" refuses it with a 422 naming the item and how many short.
     "inventory_refuse_oversell": "false",
+    # Payment holds from the paperwork (#1569): "true" lets SlowBooks Pro put
+    # a Sub's open bill on payment hold when its certificate of insurance has
+    # expired, its W-9 is not on file, or an earlier paid bill of the job has
+    # no unconditional lien waiver on file, saying it placed the hold and
+    # why. "false" (the default) only shows those reasons as suggestions on
+    # the bill and in Pay Bills; no bill's behavior changes.
+    "program_payment_holds": "false",
     # Sidebar items a company doesn't use, hidden from the menu (#334): a
     # JSON list of nav-link pages ("payroll", "hr-onboarding", …) and nav
     # sections ("section:Payroll & HR"). The pages stay reachable by

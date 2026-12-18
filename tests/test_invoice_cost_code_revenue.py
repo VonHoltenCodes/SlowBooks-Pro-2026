@@ -304,7 +304,9 @@ def test_the_migration_adds_the_columns_and_walks_back(tmp_path):
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["a7d4e2c9b315"]  # company tax lines
+    assert script.get_heads() == [
+        "a1569c3e7d2b"
+    ]  # lien waivers received, program holds
     assert script.get_revision("e1055c0de4a1").down_revision == "e986b4d2a7c3"
     command.upgrade(cfg, "e986b4d2a7c3")
     command.upgrade(cfg, "e1055c0de4a1")  # its own step (#770)

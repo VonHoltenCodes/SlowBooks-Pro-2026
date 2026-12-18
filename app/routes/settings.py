@@ -139,6 +139,9 @@ ENUM_SETTINGS = {
     "warn_duplicate_check_number": frozenset({"true", "false"}),
     "warn_edit_transaction": frozenset({"true", "false"}),
     "inventory_refuse_oversell": frozenset({"true", "false"}),
+    # SlowBooks Pro puts a Sub's bill on payment hold from the paperwork
+    # facts (#1569, app/services/program_holds.py); off, it only suggests.
+    "program_payment_holds": frozenset({"true", "false"}),
     "auto_enter_on_open": frozenset({"true", "false"}),
     "email_safe_mode_enabled": frozenset({"true", "false"}),
     # A construction estimate's layout (#774).
@@ -1002,8 +1005,17 @@ def update_settings(
     # next start (the window that changes it reloads itself): a save from
     # elsewhere, an agent or a script, is told so in a sentence (#828).
     type_before = get_setting_raw(db, "company_type") or "business"
+    holds_before = get_setting_raw(db, "program_payment_holds") == "true"
     for key, value in cleaned.items():
         set_setting(db, key, value)
+    # Turning on the holds from the paperwork (#1569) holds every open
+    # Sub's bill a fact stands for, now, rather than at the next payment.
+    program_held = []
+    if cleaned.get("program_payment_holds") == "true" and not holds_before:
+        from app.services import program_holds
+
+        db.flush()
+        program_held = program_holds.place_everywhere(db)
     # The equity accounts follow a newly chosen entity type while the chart
     # is still the untouched seed and nothing has posted (#488 step 2); the
     # answer says what happened either way.
@@ -1027,6 +1039,8 @@ def update_settings(
         result["feature_notes"] = feature_notes
     if account_notes:
         result["account_notes"] = account_notes
+    if program_held:
+        result["program_holds_placed"] = len(program_held)
     type_after = cleaned.get("company_type", type_before) or "business"
     if type_after != type_before:
         result["restart_note"] = COMPANY_TYPE_RESTART_NOTE.format(

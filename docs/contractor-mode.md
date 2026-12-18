@@ -1439,6 +1439,80 @@ change-order log, the buyout report and job cost by vendor (#556, see *Job
 reports* below) are built on the contract, the cost tree, the commitments, the
 change orders and the pay applications above.
 
+## Lien waivers received
+
+The other direction from the waivers above: the waivers your subs and
+suppliers give **you** for what you paid them (#1569). **Lien waivers** on a
+vendor's page and on a bill's view, and the job's **Lien papers** tab, list
+the waivers that are theirs; **+ Record waiver** records one:
+
+- the **vendor**, the **job**, and the **bill** (a bill must be the vendor's;
+  its job and the purchase order it was billed against come with it, and a
+  job that is not the bill's is refused);
+- the **kind**: conditional progress, unconditional progress, conditional
+  final or unconditional final;
+- the **through date**, the **amount** on the waiver, the day it was
+  **received**, who **signed** it and notes;
+- the **signed paper**, attached through the same file upload every other
+  record uses (`POST /api/attachments/incoming_lien_waiver/{id}`).
+
+`GET/POST /api/incoming-lien-waivers` (filters `vendor_id`, `job_id`,
+`bill_id`, `purchase_order_id`) and `GET/PUT/DELETE
+/api/incoming-lien-waivers/{id}`. Deleting a waiver deletes its files.
+
+**Lien notices received.** The Lien papers tab keeps the lien notices you
+receive on the job: a preliminary notice, a notice of intent to lien, a lien
+claim or another, from a vendor or a name you type, with the date on the
+notice, the day it came in, the amount it names and the paper attached
+(`/api/lien-notices`, attachments of type `lien_notice`). SlowBooks Pro works
+out no deadline from these dates, or any lien or notice date of any kind:
+lien periods are each state's law and change, and a wrong date could cost
+someone their lien rights. The dates are the ones you typed.
+
+## Payment holds from the paperwork
+
+A bill can be put on payment hold by hand (#1555). For a **Sub**'s open bill
+(unpaid or part paid), three facts already in the books say it should wait
+(#1569):
+
+1. the Sub's **certificate of insurance has expired** (its Insurance Expires
+   date is before today);
+2. **no W-9 is on file** for the Sub;
+3. an **earlier paid bill** of the Sub on the same job (or, for a bill on no
+   job, another of their bills on no job; the bill itself counts once part of
+   it is paid) has **no unconditional lien waiver on file**. A waiver received
+   covers a paid bill when it is unconditional and names the bill, or names
+   no bill and is for the bill's job and is a final waiver or waived through
+   a date on or after the bill's date. A bill whose lien-waiver status says
+   Unconditional or Not required counts as covered.
+
+**Off (the default):** these are suggestions only. The bill's view and its
+Pay Bills row say **Suggested payment hold:** and why; **Put on hold** on the
+note opens the hold dialog with the reason filled in. Nothing is held.
+
+**On:** Settings → Connections → Bill Payments → **Hold bills for missing
+paperwork** (construction only; `program_payment_holds` = `"true"`). SlowBooks
+Pro puts such a bill on hold itself: when the setting is turned on, when a bill
+is entered or edited, when a Sub is paid (their other open bills on the job),
+when a Sub's paperwork is saved, when a waiver is edited or deleted, when Pay
+Bills opens (`POST /api/bills/apply-program-holds`) and when a payment is made
+from Pay Bills or the API (the payment is refused with the held bill's
+sentence and nothing is paid). The hold's reason begins "Placed by SlowBooks
+Pro:" and names each fact; the bill reads "SlowBooks Pro put this bill on
+payment hold:" and its Activity says "Put on hold by SlowBooks Pro after a
+change by" the person whose change set it off. A bill returns `hold_placed_by`
+= `"program"`. A hold a person already put on is left as it is.
+
+**Releasing.** **Release hold** (or an edit with `on_hold` false) releases a
+hold SlowBooks Pro placed, as any hold, for a bookkeeper or an administrator
+signed in. The facts that stood for the bill at that moment are recorded as
+released by that person, so SlowBooks Pro neither puts the hold back nor
+suggests it for them; a new fact (another bill paid without its waiver, a
+certificate that expired on a later date) holds the bill again. An **API token,
+and so the AI assistant, can't release or reword a hold SlowBooks Pro placed**
+(403); no token permission covers it. A person's own hold is released by a
+token as before. Placing and releasing are in the audit log with who did it.
+
 ## How construction maps to the books
 
 Every construction document either posts one journal entry or posts none and
@@ -2280,6 +2354,9 @@ estimate list's `status` takes `lost` for the estimates marked lost (stored as
   possible (see *Progress billing and retainage*).
 - **No contract time on a change order.** A change order moves money and
   budget only; it has no field for the days it adds to the schedule.
+- **No lien deadlines.** Lien waivers and lien notices received (see *Lien
+  waivers received*) keep the dates you type; SlowBooks Pro works out no
+  preliminary-notice, lien or other deadline from any state's law.
 - **No full section catalog** (the numbered catalog isn't ours to publish);
   the division titles and a set of common sections ship, and you import the
   rest.

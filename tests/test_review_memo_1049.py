@@ -202,7 +202,9 @@ def test_the_migration_adds_the_column_and_walks_back(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision(REVISION).down_revision == "e1055c0de4a1"
-    assert script.get_heads() == ["a7d4e2c9b315"]  # company tax lines
+    assert script.get_heads() == [
+        "a1569c3e7d2b"
+    ]  # lien waivers received, program holds
     command.upgrade(cfg, "e1055c0de4a1")  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

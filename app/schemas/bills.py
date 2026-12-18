@@ -125,6 +125,17 @@ class VendorCompliance(BaseModel):
     coi_expired: bool = False
 
 
+class HoldSuggestion(BaseModel):
+    """A fact in the books that says a Sub's bill should wait (#1569): an
+    expired certificate of insurance, no W-9, or an earlier paid bill with
+    no unconditional lien waiver on file. Shown while the bill is not on
+    hold; with Settings -> program_payment_holds on, SlowBooks Pro places
+    the hold itself."""
+
+    kind: str
+    text: str
+
+
 class BillLineResponse(BaseModel):
     id: int
     item_id: Optional[int] = None
@@ -270,6 +281,12 @@ class BillResponse(BaseModel):
     notes: Optional[str] = None
     on_hold: bool = False
     hold_reason: Optional[str] = None
+    # "program" when SlowBooks Pro placed the hold from the paperwork
+    # (#1569); null for a person's hold or no hold.
+    hold_placed_by: Optional[str] = None
+    # The paperwork facts that stand for an open Sub's bill not on hold
+    # (#1569), as suggestions; set by the route.
+    hold_suggestions: list[HoldSuggestion] = []
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     currency: Optional[str] = None

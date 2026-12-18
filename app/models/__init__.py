@@ -239,6 +239,9 @@ from app.models.accountants_copies import AccountantsCopy  # noqa: E402,F401
 from app.models.pay_applications import PayApplication  # noqa: E402,F401
 from app.models.pay_applications import PayApplicationLine  # noqa: E402,F401
 from app.models.lien_waivers import LienWaiver  # noqa: E402,F401
+from app.models.lien_waivers import IncomingLienWaiver  # noqa: E402,F401
+from app.models.lien_waivers import LienNotice  # noqa: E402,F401
+from app.models.bills import BillHoldRelease  # noqa: E402,F401
 from app.models.job_deposits import JobDeposit  # noqa: E402,F401
 from app.models.collections import (  # noqa: F401 — registers the tables
     CustomerStatement,

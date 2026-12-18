@@ -34,7 +34,8 @@ from app.services.closing_date import check_closing_date
 from app.services.dimensions import require_dimensions
 from app.services import request_keys
 from app.services.audit import _actor
-from app.services.bill_holds import refuse_if_held
+from app.services.bill_holds import held_message, refuse_if_held
+from app.services import program_holds
 from app.schemas.common import BIGINT_MAX
 
 router = APIRouter(prefix="/api/bill-payments", tags=["bill_payments"])
@@ -166,6 +167,26 @@ def create_bill_payment(
         raise HTTPException(status_code=404, detail="Vendor not found")
     # the payment's class (#686): one that exists and is not archived
     require_dimensions(db, data.class_id)
+
+    # A bill a paperwork fact stands for, in a company that lets SlowBooks
+    # Pro hold bills (#1569), is held now rather than paid: a certificate of
+    # insurance expires by the date alone. The hold is kept, the payment is
+    # not made, and the answer is the held bill's sentence. (A payment from
+    # the bank feed or a replaced payment meets holds already placed.)
+    if request is not None and program_holds.enabled(db):
+        asked = {a.bill_id for a in data.allocations}
+        newly_held = program_holds.place(
+            db,
+            db.query(Bill)
+            .filter(Bill.id.in_(sorted(asked)), Bill.vendor_id == data.vendor_id)
+            .order_by(Bill.id)
+            .all(),
+        )
+        if newly_held:
+            if isinstance(replay, request_keys.Reservation):
+                db.delete(replay.row)
+            db.commit()
+            raise HTTPException(status_code=409, detail=held_message(newly_held[0]))
 
     # A Sub whose certificate of insurance had expired by the payment date is
     # not paid without an explicit override, which the payment records (#553).
@@ -449,6 +470,10 @@ def create_bill_payment(
 
     db.flush()
     db.refresh(payment)
+    # a Sub paid without an unconditional waiver on file: its other open
+    # bills on the job wait for it, in a company that lets SlowBooks Pro
+    # hold bills (#1569)
+    program_holds.place_for_vendors(db, [vendor.id])
     resp = _validated(db, payment)
     resp.vendor_name = vendor.name
     resp.discounts = _discounts(db, payment)

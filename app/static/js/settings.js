@@ -1311,8 +1311,15 @@ const SettingsPage = {
                     <div class="settings-h-row"><h3 id="settings-h-bill-payments">Bill Payments</h3>${hintList('Bill Payments', [
                         { id: 'settings-bill-payments-help', text: 'Where Pay Bills takes the money from. A bill payment already saved keeps its own account.' },
                         { name: 'Default pay-from account', id: 'settings-default-pay-from-account-help', text: 'Pay Bills opens with this account in Pay From Account, and it can still be changed for a run. Only the accounts Pay Bills offers can be chosen: active bank and credit card accounts. With none, or with an account made inactive or deleted since, Pay From Account starts on Select...' },
+                        ...(Terms.isConstruction() ? [{ name: 'Hold bills for missing paperwork', id: 'settings-program-holds-help', text: 'Three facts already in the books say a Sub\'s bill should wait: the Sub\'s certificate of insurance has expired, no W-9 is on file, or an earlier bill of theirs on the same job was paid and no unconditional lien waiver for it is on file. Off, the bill and Pay Bills show these as a suggested hold and nothing is held. On, SlowBooks Pro puts the bill on payment hold itself, saying it did and why. Either way a person releases the hold as any other, and SlowBooks Pro does not put it back for the same reason. An API token or the AI assistant can\'t release a hold SlowBooks Pro placed.' }] : []),
                     ])}</div>
                     ${SettingsPage._payFromAccountsHtml(s, accounts)}
+                    ${Terms.isConstruction() ? `<div class="form-group full-width">
+                            <label for="settings-program-holds" style="font-weight:normal;">
+                                <input type="checkbox" id="settings-program-holds" name="program_payment_holds" value="true" data-bool aria-describedby="settings-program-holds-help" style="width:auto; vertical-align:middle; margin-right:6px;" ${s.program_payment_holds === 'true' ? 'checked' : ''}>
+                                Hold bills for missing paperwork
+                            </label>
+                        </div>` : ''}
                 </div>
 
                 <div class="settings-section" data-group="connections" role="group" aria-labelledby="settings-h-online-payments">

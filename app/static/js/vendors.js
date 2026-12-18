@@ -164,6 +164,7 @@ const VendorsPage = {
                         <button class="btn btn-sm btn-primary" data-write onclick="closeModal({ keepAddress: true });BillsPage._startVendor=${id};BillsPage.showForm()">Enter Bill</button>
                         <button class="btn btn-sm btn-secondary" data-write onclick="closeModal({ keepAddress: true });BillsPage.showPayForm(${id})">Pay Bills</button>
                         <button class="btn btn-sm btn-secondary" onclick="VendorsPage.showForm(${id})">Edit</button>
+                        ${Terms.isConstruction() ? `<button class="btn btn-sm btn-secondary" title="The lien waivers this vendor gave you, with the signed paper" onclick="LienPapers.openWaivers({ vendor_id: ${Number(id)} }, 'Lien waivers received', () => VendorsPage.showDetails(${Number(id)}))">Lien waivers</button>` : ''}
                     </div>
                     ${VendorsPage._reportsRow(vendor, acct)}
                 </div>

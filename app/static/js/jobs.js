@@ -53,8 +53,9 @@ const JobsPage = {
         const { overview, costs, budget, ...rest } = JobsPage.TAB_LABELS;
         // Contract (the owner's side), Buyout (the sub/supplier side, #553),
         // then Change orders (#554).
-        // Field tickets (T&M, material slips, deliveries) follow Pay apps.
-        return { overview, costs, budget, contract: 'Contract', buyout: 'Buyout', changeorders: 'Change orders', payapps: 'Pay apps', fieldtickets: 'Field tickets', ...rest };
+        // Field tickets (T&M, material slips, deliveries) follow Pay apps,
+        // then Lien papers: the waivers and notices received (#1569).
+        return { overview, costs, budget, contract: 'Contract', buyout: 'Buyout', changeorders: 'Change orders', payapps: 'Pay apps', fieldtickets: 'Field tickets', lienpapers: 'Lien papers', ...rest };
     },
 
     // =====================================================================
@@ -345,6 +346,7 @@ const JobsPage = {
                 case 'changeorders': return await JobsPage.changeOrdersHtml();
                 case 'payapps': return await JobsPage.payAppsHtml();
                 case 'fieldtickets': return await FieldTickets.html(JobsPage._job);
+                case 'lienpapers': return await LienPapers.jobTabHtml(JobsPage._job);
                 case 'billing': return await BillingSchedulePage.html(JobsPage._job);
                 case 'transactions': return await JobsPage.transactionsHtml();
                 case 'time': return await JobsPage.timeHtml();
