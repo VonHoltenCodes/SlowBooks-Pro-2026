@@ -583,6 +583,58 @@ def put_back_backup_records(
         db.close()
 
 
+def record_restore_in_restored_books(
+    filename: str, actor: str | None = None, safety_backup: str | None = None
+) -> bool:
+    """After a restore has finished: one RESTORE row in the audit log of
+    the restored books, naming the backup, by actor (the administrator who
+    ran it), now (round 13, N1).
+
+    The route's own RESTORE row is written before the copy, into the books
+    as they were, and so lives on only in the safety backup: the restored
+    books never held a word of the restore, and the Audit Log's RESTORE
+    filter showed nothing after one. This is written once the books are
+    replaced and brought up to date, in a session of its own, the way the
+    backups' records are put back. Never raises: when it cannot be
+    written, that is logged and the restore stands. True when written."""
+    import app.database as database
+    from app.services.audit import log_event
+
+    db = None
+    try:
+        db = database.SessionLocal()
+        db.info["audit_source"] = RESTORE_AUDIT_SOURCE
+        if actor:
+            db.info["acting_username"] = actor
+        values = {"filename": filename}
+        if safety_backup:
+            values["safety_backup"] = safety_backup
+        log_event(
+            db,
+            table_name="backups",
+            record_id=0,
+            action="RESTORE",
+            new_values=values,
+            source=RESTORE_AUDIT_SOURCE,
+        )
+        db.commit()
+        return True
+    except Exception:
+        logger.exception("Could not write the restore into the restored books' log")
+        try:
+            if db is not None:
+                db.rollback()
+        except Exception:
+            pass
+        return False
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                pass
+
+
 def list_backup_files() -> list[dict]:
     """List every backup file in the (shared) backup directory, any company."""
     files = []

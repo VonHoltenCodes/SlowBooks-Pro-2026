@@ -235,7 +235,8 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
     # row records intent in the CURRENT (pre-restore) DB; pair it with the
     # backup-file's own contents for the full picture. Committed immediately
     # so it survives even if the restore process aborts mid-way — and so the
-    # safety backup below carries it.
+    # safety backup below carries it. Once the restore has finished, the
+    # restored books get a RESTORE row of their own (below).
     from app.services.audit import log_event
 
     log_event(
@@ -297,6 +298,12 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
             # before requests go on, so the first list shows them; never
             # fails the restore
             backup_service.put_back_backup_records(records, _actor(db))
+            # The restore is done: the restored books' own log says so (the
+            # row written above went into the books it replaced, and lives
+            # on in the safety backup). Never fails the restore.
+            backup_service.record_restore_in_restored_books(
+                filepath.name, _actor(db), safety["filename"]
+            )
     except auth_service.RestoreNotStarted:
         raise HTTPException(
             status_code=500,

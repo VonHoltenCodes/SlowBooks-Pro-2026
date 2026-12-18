@@ -124,8 +124,11 @@ const BillQuickEntry = {
         const jobOpts = BillQuickEntry._jobs.map(j =>
             `<option value="${j.id}">${escapeHtml(j.full_name || ((j.job_number ? j.job_number + ' — ' : '') + j.name))}</option>`
         ).join('');
+        // named from its column and its line ("Job, line 2") by nameFields,
+        // as its neighbours are (round 13, P12-2): a name of its own kept
+        // the bare "Job" on every line
         const jobCell = BillQuickEntry._jobs.length
-            ? `<td><select class="line-job" aria-label="${escapeHtml(T('Job'))}"><option value="">None</option>${jobOpts}</select></td>`
+            ? `<td><select class="line-job"><option value="">None</option>${jobOpts}</select></td>`
             : '';
         const codeCell = typeof CostCodes !== 'undefined' && CostCodes.cellHtml ? CostCodes.cellHtml('line-cost-code', null) : '';
         return `<tr data-bqeline="${idx}">

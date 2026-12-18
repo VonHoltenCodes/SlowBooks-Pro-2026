@@ -3232,7 +3232,7 @@ async function copyToClipboard(text, label = 'Text', el = null) {
         toast(
             `Copying needs a secure connection, and this page was opened over `
             + `plain HTTP on a network address. ${manual} `
-            + `(Opening SlowBooks on this machine copies normally.)`,
+            + `(Opening SlowBooks Pro on this machine copies normally.)`,
             'error',
         );
         return false;
@@ -3692,7 +3692,7 @@ const PendingFiles = {
         try {
             let resp;
             try { resp = await fetch('/api/attachments/pending', { method: 'POST', body: fd }); }
-            catch (err) { throw new Error("SlowBooks isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
+            catch (err) { throw new Error("SlowBooks Pro isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             PendingFiles._files.push(await resp.json());
             input.value = '';
@@ -3853,7 +3853,7 @@ const RecordAttachments = {
         try {
             let resp;
             try { resp = await fetch(`/api/attachments/${box.dataset.type}/${box.dataset.id}`, { method: 'POST', body: fd }); }
-            catch (err) { throw new Error("SlowBooks isn't responding (network error)."); }
+            catch (err) { throw new Error("SlowBooks Pro isn't responding (network error)."); }
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
             input.value = '';

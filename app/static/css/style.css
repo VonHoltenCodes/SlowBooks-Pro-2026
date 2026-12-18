@@ -3250,6 +3250,13 @@ td > select[class$="-fund"] { min-width: 124px; }
 .bill-lines-table .cbx--line-item { min-width: 110px; }
 .bill-lines-table .cbx--line-account { min-width: 200px; }
 .bill-lines-table .cbx--line-cost-code { min-width: 110px; }
+/* Bill Quick Entry's per-line Job (#1587): its cell took what the others
+   left, about 90px at a 1280-wide window and 33px with a Class column on
+   the line, and a job read "N…" or "O…" (round 12). 110px, as the Item and
+   Cost Code boxes beside it: with a Class column too the row still fits at
+   1280, the move column folding its controls as it does at the dialog's
+   cap; wider than this it scrolled the Amount away. */
+.bill-lines-table .cbx--line-job { min-width: 110px; }
 /* The per-line cost type (#550) is a plain select; keep it narrow so the
    ninth/tenth column doesn't push the line table into a scrollbar at the
    agent's window width. It truncates a long type name rather than widen. */

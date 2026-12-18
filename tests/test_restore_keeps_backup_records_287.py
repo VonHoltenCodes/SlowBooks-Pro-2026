@@ -333,7 +333,9 @@ def test_a_record_put_back_is_logged_as_the_restores(served):
 
     restored = _restore(admin, older)
     db_module.engine.dispose()
-    rows = _audit_rows(live, last)
+    # the records put back; the restore's own RESTORE row (round 13) is
+    # tests/test_restore_row_in_restored_books_r13.py's
+    rows = [row for row in _audit_rows(live, last) if row[0] != "RESTORE"]
     put_back = {
         json.loads(values)["filename"]: (action, source, username)
         for action, source, username, values in rows

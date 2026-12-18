@@ -60,7 +60,8 @@ cannot be written to, the app was stopped before the copy finished), it is
 written to the log, nothing older is removed, and the next time the company
 opens an administrator sees a notice at the top of the window saying the
 automatic backup was not made, when, and why. It stays until they press
-**Dismiss**. A copy cut off part-way is written under a hidden name
+**Dismiss**, or until a later close makes its backup: the notice only ever
+describes the most recent close. A copy cut off part-way is written under a hidden name
 (`.…-at-close.db.partial`) and never appears as a backup; the next close
 deletes it.
 
