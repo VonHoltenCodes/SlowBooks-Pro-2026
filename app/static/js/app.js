@@ -83,6 +83,7 @@ const App = {
         '/csv':           { page: 'csv',             label: 'CSV Import/Export',  render: () => App.renderCSV() },
         // Phase 5: Advanced Integration
         '/tax':           { page: 'tax',             label: 'Tax Reports',        render: () => TaxPage.render() },
+        '/tax/lines':     { page: 'tax',             label: 'Tax Lines',          render: () => TaxLinesPage.render() },
         // Phase 6: Ambitious
         '/companies':     { page: 'companies',       label: 'Companies',          render: () => CompaniesPage.render() },
         '/employees':     { page: 'employees',       label: 'Employees',          render: () => EmployeesPage.render() },
@@ -1761,6 +1762,8 @@ const App = {
         const [loaded, accounts] = await Promise.all([id ? API.get(`/accounts/${id}`) : null, API.get('/accounts')]);
         if (loaded) acct = loaded;
         App._accountFormState = { acct, accounts, tree: App._accountTree(accounts) };
+        // the tax line it lands on, on the worksheet Tax Reports draws (#1574)
+        App._accountFormState.tax = await App._accountTaxState(acct);
 
         // One picker (#390): a group per base type, QuickBooks' types inside;
         // the base type follows from the choice. Accounts Receivable and
@@ -1811,6 +1814,7 @@ const App = {
                             ${App._accountParentOptions(acct.parent_id)}
                         </select>
                         <span id="account-parent-status" class="hint" role="status"></span></div>
+                    ${App._accountTaxField(acct)}
                     <div class="form-group full-width"><label>Description</label>
                         <textarea name="description">${escapeHtml(acct.description || '')}</textarea></div>
                 </div>
@@ -1820,6 +1824,59 @@ const App = {
                     <button type="submit" class="btn btn-primary">Save Account</button>
                 </div>
             </form>`);
+    },
+
+    // The worksheet the Tax Reports page draws and this account's place on
+    // it (#1574), or null when the page draws none (a nonprofit that has
+    // not chosen one) or it cannot be read: the form then has no tax field.
+    async _accountTaxState(acct) {
+        try {
+            const overview = await API.get('/tax/worksheets');
+            if (!overview.draws) return null;
+            const sheet = await API.get(`/tax/worksheets/${encodeURIComponent(overview.draws)}`);
+            const mine = acct.id ? sheet.accounts.find(a => a.id === acct.id) : null;
+            return { slug: overview.draws, sheet, mine };
+        } catch (e) { return null; }
+    },
+
+    _TAX_TYPES: ['income', 'cogs', 'expense'],
+
+    // The Tax line picker: shown for an income, cost of goods sold or
+    // expense account; the account's default line first, every line of the
+    // worksheet, then No tax line. No name: it is not part of the account.
+    _accountTaxField(acct) {
+        const tax = App._accountFormState.tax;
+        if (!tax) return '';
+        const { sheet, mine } = tax;
+        const was = mine && mine.placed ? (mine.line === null ? '__none' : mine.line) : '__default';
+        const defLine = mine && mine.default_line ? sheet.lines.find(l => l.key === mine.default_line) : null;
+        const defText = mine ? (defLine ? defLine.text : 'no tax line') : 'by its number and type';
+        const opts = [`<option value="__default"${was === '__default' ? ' selected' : ''}>Default: ${escapeHtml(defText)}</option>`]
+            .concat(sheet.lines.map(l => `<option value="${escapeHtml(l.key)}"${was === l.key ? ' selected' : ''}>${escapeHtml(l.text)}</option>`))
+            .concat([`<option value="__none"${was === '__none' ? ' selected' : ''}>No tax line</option>`]).join('');
+        const shown = App._TAX_TYPES.includes(acct.account_type);
+        return `<div class="form-group" id="account-tax-group"${shown ? '' : ' hidden'}><label for="account-tax-line">Tax line <span style="font-weight:normal; color:var(--gray-500);">(${escapeHtml(sheet.form)}; all lines under Tax Reports → Tax Lines)</span></label>
+                        <select id="account-tax-line" data-was="${escapeHtml(was)}">${opts}</select></div>`;
+    },
+
+    // Shown for the three P&L types only, as the Type picker says.
+    _accountTaxShown() {
+        const group = $('#account-tax-group');
+        const picker = document.querySelector('select[name=detail_type]');
+        if (!group || !picker || !picker.selectedOptions[0]) return;
+        group.hidden = !App._TAX_TYPES.includes(picker.selectedOptions[0].dataset.accountType);
+    },
+
+    // After the account is saved: its tax line, when the picker moved.
+    async _saveAccountTax(accountId) {
+        const tax = App._accountFormState && App._accountFormState.tax;
+        const sel = $('#account-tax-line');
+        const group = $('#account-tax-group');
+        if (!tax || !sel || !group || group.hidden || sel.value === sel.dataset.was) return;
+        const change = sel.value === '__default'
+            ? { account_id: accountId, line: null, use_default: true }
+            : { account_id: accountId, line: sel.value === '__none' ? null : sel.value, use_default: false };
+        await API.put(`/tax/worksheets/${encodeURIComponent(tax.slug)}/accounts`, { accounts: [change] });
     },
 
     // The parents the server would take for the account on the form (#416):
@@ -1943,6 +2000,7 @@ const App = {
     // type does; one that cannot take the type is let go, the status saying
     // so: a type change and a move out from under the parent in one save.
     accountTypeChanged() {
+        App._accountTaxShown();
         const state = App._accountFormState;
         const sel = $('#account-parent');
         const picker = document.querySelector('select[name=detail_type]');
@@ -2124,8 +2182,16 @@ const App = {
         const box = $('#account-form-error');
         if (box) box.textContent = '';
         try {
-            if (id) { await API.put(`/accounts/${id}`, data); toast('Account updated'); }
-            else { await API.post('/accounts', data); toast('Account created'); }
+            const saved = id ? await API.put(`/accounts/${id}`, data) : await API.post('/accounts', data);
+            try {
+                await App._saveAccountTax(id || (saved && saved.id));
+            } catch (err) {
+                toast(`${id ? 'Account updated' : 'Account created'}, but its tax line was not saved: ${err.message}`, 'error');
+                closeModal();
+                App.navigate('#/accounts');
+                return;
+            }
+            toast(id ? 'Account updated' : 'Account created');
             closeModal();
             App.navigate('#/accounts');
         } catch (err) {

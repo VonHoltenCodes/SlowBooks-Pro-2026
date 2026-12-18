@@ -197,7 +197,10 @@ STAY = [
     ("benefits.js", "set a remittance vendor on the code to bill it"),
     ("tax_forms.js", "<strong>Note:</strong> Tax forms are for reference."),
     ("reseller_permits.js", "No active permits expire within 30 days."),
-    ("tax.js", "<strong>Disclaimer:</strong> This report is for reference only."),
+    (
+        "tax.js",
+        "<strong>Disclaimer:</strong> This is a worksheet for preparing a tax return.",
+    ),
     ("nonprofit.js", "Pick a rule to preview what would move."),
     ("dashboard.js", "Nothing waiting. Scan a receipt from a Bill or Expense form."),
     (

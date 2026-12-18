@@ -74,7 +74,12 @@ from app.models.memorized import (  # noqa: F401 — registers the tables
 from app.models.email_log import EmailLog
 
 # Phase 5: Advanced Integration
-from app.models.tax import TaxCategoryMapping
+from app.models.tax import (  # noqa: F401 — registers the tables
+    TaxCategoryMapping,
+    TaxLine,
+    TaxLineAssignment,
+    TaxWorksheet,
+)
 from app.models.backups import Backup
 
 # Phase 6: Ambitious
@@ -173,6 +178,9 @@ __all__ = [
     "EmailLog",
     # Phase 5
     "TaxCategoryMapping",
+    "TaxWorksheet",
+    "TaxLine",
+    "TaxLineAssignment",
     "Backup",
     # Phase 6
     "Company",

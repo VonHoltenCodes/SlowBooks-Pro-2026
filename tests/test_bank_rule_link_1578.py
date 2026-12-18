@@ -442,7 +442,7 @@ def test_the_migration_is_the_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
-    assert script.get_heads() == ["f3c8a2d6b190"]  # pay run prior state tables
+    assert script.get_heads() == ["a7d4e2c9b315"]  # company tax lines
     assert script.get_revision("f3c8a2d6b190").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == BELOW
 
