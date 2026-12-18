@@ -1501,12 +1501,11 @@ sentence and nothing is paid). The hold's reason is stored beginning "Placed
 by SlowBooks Pro:" and names each fact; no sentence shows that lead. The bill
 reads "SlowBooks Pro put this bill on payment hold:", its Pay Bills row "On
 hold by SlowBooks Pro:", the refusal to pay it "SlowBooks Pro put bill … on
-payment hold:", and its Activity "Put on hold by SlowBooks Pro after a change
-by" the person whose change set it off (only "Put on hold by SlowBooks Pro"
-when no one's change did, as when Pay Bills opens on a certificate that
-expired by its date alone), each followed by the facts. The audit log names
-SlowBooks Pro for the hold, with the source "paperwork missing"; the change
-that set it off is logged before it under the person who made it. A bill
+payment hold:", and its Activity "Put on hold by SlowBooks Pro:", each
+followed by the facts. The audit log names SlowBooks Pro for the hold, with
+the source "paperwork missing"; a change that set it off (a W-9 taken off a
+vendor, a waiver deleted) is logged before it under the person who made it,
+and a person who only opened Pay Bills is not named. A bill
 returns `hold_placed_by` = `"program"`. A hold a person already put on is left
 as it is. Turning the setting on says what it did: the save answers
 `program_holds_placed` (how many open bills were put on hold),

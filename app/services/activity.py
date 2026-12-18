@@ -1100,30 +1100,6 @@ _PROGRAM_ACTOR = "SlowBooks Pro"
 _PAPERWORK_ON_FILE = "the paperwork it was placed for is now on file"
 
 
-def _set_off_by(words, row: AuditLog) -> str | None:
-    """Whose change set off a hold SlowBooks Pro placed under its own name
-    (round 14): the change written just before it in the same save (the
-    caller's rows are flushed first, a moment earlier), by a person. None
-    when nothing a person wrote came just before (Pay Bills opening)."""
-    when = _utc(row.timestamp)
-    q = (
-        words.db.query(AuditLog)
-        .filter(
-            AuditLog.id < row.id,
-            AuditLog.id >= row.id - 400,
-            AuditLog.username != _PROGRAM_ACTOR,
-        )
-        .order_by(AuditLog.id.desc())
-        .first()
-    )
-    if q is None or when is None:
-        return None
-    then = _utc(q.timestamp)
-    if then is None or abs((when - then).total_seconds()) > 2:
-        return None
-    return words.data(words.who(q.username, q.source))
-
-
 def _only_date_moved(old: dict, new: dict) -> bool:
     """A hold SlowBooks Pro kept whose certificate date on file changed
     and is still past (NEW-308), with no other fact gone from it."""
@@ -2567,20 +2543,18 @@ def _audit_events(
                             new.get("hold_placed_by") == "program"
                         ):
                             # placed by SlowBooks Pro from the paperwork
-                            # (#1569): said so, with whose change set it off
-                            # (since round 14 the row is SlowBooks Pro's own,
-                            # after that person's)
-                            by = (
-                                _set_off_by(words, r)
-                                if r.username == _PROGRAM_ACTOR
-                                else who
-                            )
+                            # (#1569): said so. Since round 14 the row is
+                            # SlowBooks Pro's own, and the reason after it
+                            # says why; a row a build before that wrote
+                            # under a person still names whose change it
+                            # followed.
                             head = (
                                 "hold",
                                 (
-                                    f"Put on hold by SlowBooks Pro after a change by {by}"
-                                    if by
-                                    else "Put on hold by SlowBooks Pro"
+                                    "Put on hold by SlowBooks Pro"
+                                    if r.username == _PROGRAM_ACTOR
+                                    else "Put on hold by SlowBooks Pro after "
+                                    f"a change by {who}"
                                 ),
                             )
                             reason = _hold_reason(new)

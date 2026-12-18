@@ -299,8 +299,7 @@ def test_a_hold_placed_on_a_new_bill_is_slowbooks_pros(
     assert placed[0].username == PROGRAM and placed[0].source == "paperwork missing"
     events = _hold_events(client, bill["id"])
     assert (
-        "Put on hold by SlowBooks Pro after a change by Operator: No W-9 on "
-        "file for Oakmont Framing." in events
+        "Put on hold by SlowBooks Pro: No W-9 on file for Oakmont Framing." in events
     ), events
 
 
@@ -320,10 +319,12 @@ def test_a_hold_placed_by_a_vendors_paperwork_changing_is_slowbooks_pros(
     assert len(placed) == 1
     assert placed[0].username == PROGRAM and placed[0].source == "paperwork missing"
     assert placed[0].id > vendor_rows[-1].id
-    assert any(
-        e.startswith("Put on hold by SlowBooks Pro after a change by Operator:")
-        for e in _hold_events(client, bill["id"])
-    )
+    # the Activity names SlowBooks Pro and the fact, and guesses at no one
+    events = _hold_events(client, bill["id"])
+    assert (
+        "Put on hold by SlowBooks Pro: No W-9 on file for Pinecrest Concrete." in events
+    ), events
+    assert not any("after a change by" in e for e in events)
 
 
 def test_a_hold_placed_by_turning_the_setting_on_is_slowbooks_pros(
@@ -359,8 +360,8 @@ def test_a_hold_placed_by_a_waiver_taken_away_is_slowbooks_pros(
 def test_a_hold_placed_with_no_change_before_it_names_no_one(
     client, seed_accounts, db_session
 ):
-    """Pay Bills opening, a certificate expired by the date alone: no
-    person's change set it off, and the Activity says no one's."""
+    """Pay Bills opening, a certificate expired by the date alone: the
+    person who opened the page changed nothing, and is not named."""
     _holds_on(client)
     v = _sub(client, "Lakeshore Tile")
     bill = _ok(_bill(client, seed_accounts, v["id"]))
