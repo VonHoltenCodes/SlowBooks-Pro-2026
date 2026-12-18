@@ -497,6 +497,20 @@ def prepare_env(server_edition: bool = False) -> None:
 # PickerApi alone, so a headless run (--serve-lan, --no-window) never has it.
 _WINDOW_ENV: dict = {}
 
+# The backup at close (#1538): every server child this launcher starts is
+# given this run's close secret, and stop_server sends it back to ask the
+# child for the backup (when its administrator turned it on) before
+# stopping it. Only the launcher and its own children ever hold it.
+_CLOSE_SECRET = secrets.token_urlsafe(32)
+# How long a close waits for that backup. A 1 GB company file is copied
+# in about 3 seconds on an NVMe drive, 12 when encrypted (docs/backups.md);
+# past this the company is closed anyway, and the next open says the backup
+# was not finished.
+CLOSE_BACKUP_WAIT = 120.0
+# How long a server that stopped answering (it got the Ctrl+C too, and is
+# making the backup in its own shutdown) is given before it is stopped.
+CLOSE_SHUTDOWN_WAIT = 60.0
+
 
 def _server_env(
     db_url: str, port: int, bind_host: str = "127.0.0.1", key: bytes | None = None
@@ -515,6 +529,10 @@ def _server_env(
 
     env.pop(desktop_window.SECRET_ENV, None)
     env.pop(desktop_window.RECOVERY_OPENED_ENV, None)
+    # #1538: the close secret, for every child; never a value from the shell
+    from app.services import close_backup
+
+    env[close_backup.CLOSE_SECRET_ENV] = _CLOSE_SECRET
     if bind_host == "127.0.0.1" and _WINDOW_ENV.get("secret"):
         env[desktop_window.SECRET_ENV] = _WINDOW_ENV["secret"]
         if _WINDOW_ENV.get("recovery"):
@@ -611,13 +629,19 @@ def start_server(
         # "already running". Host and port reach it through _server_env().
         cmd = [sys.executable, str(Path(__file__).resolve()), "--_serve"]
         cwd = ROOT
-    return subprocess.Popen(
+    proc = subprocess.Popen(
         cmd,
         cwd=cwd,
         env=_server_env(db_url, port, bind_host, key=key),
         stdout=output,
         stderr=subprocess.STDOUT if output else None,
     )
+    # where stop_server asks it for the backup at close (#1538)
+    try:
+        proc._slowbooks_port = port
+    except AttributeError:
+        pass  # a stand-in a test made
+    return proc
 
 
 # How long the launcher keeps waiting past its timeout after the server's
@@ -695,9 +719,68 @@ def wait_for_health(
         time.sleep(max(0.0, HEALTH_POLL_SECONDS - (now - started)))
 
 
+def ask_for_close_backup(proc: subprocess.Popen | None) -> None:
+    """Ask the company's server for the backup at close (#1538) and wait for
+    it, up to CLOSE_BACKUP_WAIT. Never raises and never refuses the close:
+    the server makes the backup only when its administrator turned it on,
+    and keeps any failure for the notice the next open shows."""
+    port = getattr(proc, "_slowbooks_port", None)
+    if proc is None or not isinstance(port, int) or proc.poll() is not None:
+        return
+    from app.services import close_backup
+
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/auth/company-closing",
+        data=b"{}",
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            close_backup.CLOSE_SECRET_HEADER: _CLOSE_SECRET,
+        },
+    )
+    # straight to this computer's server, never through a proxy
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    started = time.monotonic()
+    try:
+        with opener.open(request, timeout=CLOSE_BACKUP_WAIT) as resp:
+            out = json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as exc:
+        print(f"Backup at close: the server answered {exc.code}")
+        return
+    except (OSError, ValueError) as exc:
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, (ConnectionRefusedError, ConnectionResetError)):
+            # It stopped answering: the same Ctrl+C reached it and it is
+            # stopping on its own, making the backup in its shutdown.
+            try:
+                proc.wait(timeout=CLOSE_SHUTDOWN_WAIT)
+            except subprocess.TimeoutExpired:
+                pass
+        else:
+            print(f"Backup at close: no answer ({exc!r}); closing anyway")
+        return
+    for entry in (out.get("companies") or []) if isinstance(out, dict) else []:
+        if isinstance(entry, dict) and (entry.get("made") or entry.get("failed")):
+            print(
+                "Backup at close: "
+                + (
+                    f"made {entry['made']}"
+                    if entry.get("made")
+                    else f"not made ({entry['failed']})"
+                )
+                + f" in {time.monotonic() - started:.1f} s"
+            )
+
+
 def stop_server(proc: subprocess.Popen | None) -> None:
+    """Stop a company's server. One that came up and served its company is
+    asked for the backup at close first (#1538)."""
     if proc is None or proc.poll() is not None:
         return
+    if getattr(proc, "_slowbooks_served", None) is True:
+        ask_for_close_backup(proc)
+        if proc.poll() is not None:
+            return
     proc.terminate()
     try:
         proc.wait(timeout=10)
@@ -834,6 +917,12 @@ def launch_company(
             "(a setting in .env it refuses is named there); otherwise check for "
             "another app using the port, then try again."
         )
+    # it serves the company: stopping it from here asks for the backup at
+    # close first (#1538)
+    try:
+        proc._slowbooks_served = True
+    except AttributeError:
+        pass  # a stand-in a test made
     return proc
 
 
@@ -3680,6 +3769,18 @@ def run_headless(port: int, bind_host: str = "127.0.0.1") -> int:
     return 0
 
 
+def _close_backup_before_exit() -> None:
+    """The launcher is gone without asking (Command-Q, End task, a crash):
+    the backup at close is made here before the server exits (#1538), once,
+    and never stops the exit."""
+    try:
+        from app.services import close_backup
+
+        close_backup.run_at_close()
+    except Exception:
+        pass
+
+
 def _watch_parent(parent_pid: int, poll_seconds: float = 2.0) -> None:
     """Daemon thread: exit this server process when its launcher dies.
 
@@ -3726,6 +3827,7 @@ def _watch_parent(parent_pid: int, poll_seconds: float = 2.0) -> None:
 
         def _wait():
             k32.WaitForSingleObject(handle, INFINITE)
+            _close_backup_before_exit()
             os._exit(0)  # parent gone: take the port down with us
 
         threading.Thread(target=_wait, daemon=True, name="parent-watch").start()
@@ -3737,8 +3839,10 @@ def _watch_parent(parent_pid: int, poll_seconds: float = 2.0) -> None:
             try:
                 os.kill(parent_pid, 0)  # signal 0 = existence check
             except OSError:
+                _close_backup_before_exit()
                 os._exit(0)  # parent gone: take the port down with us
             if os.getppid() != parent_pid:
+                _close_backup_before_exit()
                 os._exit(0)  # reparented (launchd/init adopted us)
 
     threading.Thread(target=_poll, daemon=True, name="parent-watch").start()

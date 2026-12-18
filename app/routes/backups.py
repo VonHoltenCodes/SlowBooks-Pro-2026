@@ -42,6 +42,73 @@ class RestoreRequest(StrictModel):
     recovery_key: Optional[str] = None
 
 
+# ---------------------------------------------------------------------------
+# A backup when the company closes (#1538): Settings -> Backups
+# ---------------------------------------------------------------------------
+
+
+class AtCloseUpdate(StrictModel):
+    enabled: bool
+    # a whole number from 1 to 30; checked by the service, which says so
+    keep: Optional[int | str] = None
+
+
+def _signed_in_admin(request: Request) -> bool:
+    """An administrator signed in to SlowBooks Pro: never an API token, the
+    AI assistant's included, whatever it was allowed (the setting is not
+    one of the things a token's "Can make backups" reaches)."""
+    from app.routes._roles import is_admin
+
+    if getattr(getattr(request, "state", None), "token_principal", None):
+        return False
+    return is_admin(request)
+
+
+def _require_signed_in_admin(request: Request) -> None:
+    if not _signed_in_admin(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Only an administrator signed in to SlowBooks Pro can change this.",
+        )
+
+
+@router.get("/at-close")
+def at_close_setting(request: Request, db: Session = Depends(get_db)):
+    """Whether a backup is made when the company closes, how many are kept,
+    whether it can be turned on here (and why not), and, for an
+    administrator, the notice of the last one that was not made."""
+    from app.services import close_backup
+
+    return close_backup.describe(db, admin=_signed_in_admin(request))
+
+
+@router.put("/at-close")
+def save_at_close_setting(
+    data: AtCloseUpdate, request: Request, db: Session = Depends(get_db)
+):
+    """An administrator turns the backup at close on or off and sets how
+    many to keep (1 to 30). Refused, with the reason, where it cannot work:
+    a PostgreSQL server without pg_dump."""
+    from app.services import close_backup
+
+    _require_signed_in_admin(request)
+    try:
+        close_backup.save(db, data.enabled, data.keep)
+    except close_backup.SettingRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc))
+    return close_backup.describe(db, admin=True)
+
+
+@router.post("/at-close/dismiss")
+def dismiss_at_close_notice(request: Request, db: Session = Depends(get_db)):
+    """The administrator has read the notice: it is not shown again."""
+    from app.services import close_backup
+
+    _require_signed_in_admin(request)
+    close_backup.dismiss(db)
+    return close_backup.describe(db, admin=True)
+
+
 @router.get("")
 def list_backups(db: Session = Depends(get_db)):
     """This company's backups whose files still exist on disk. The folder is

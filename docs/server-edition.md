@@ -355,7 +355,10 @@ See [Sign in with Google](setup-email-google.md) and
 file to `C:\ProgramData\SlowBooksPro\data\backups` (or `%LOCALAPPDATA%\SlowBooksPro\data\backups`
 for the quick trial); Download saves a copy where you choose. A program with
 a **Can make backups** token takes them over the API. Backups are made on
-demand only. Copy them off the machine together with
+demand, and, when an administrator turns it on, once each time the server
+stops, for every company it opened: **Automatic backup when the company
+closes**, which keeps the last 5 (or 1 to 30) and never removes one made by
+hand ([backups.md](backups.md)). Copy them off the machine together with
 `C:\ProgramData\SlowBooksPro\.env`, which holds the keys the restored company
 needs, and with the recovery key of any encrypted company.
 

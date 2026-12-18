@@ -824,6 +824,19 @@ async def lifespan(app: FastAPI):
         _claude_line.stop_owed_retry(timeout=1.0)
         await _scheduler.stop(_auto_enter)
         await _email_keepalive.stop(_email_keepalive_task)
+        # #1538: the backup at close, when an administrator turned it on.
+        # A server the desktop launcher started has usually been asked for
+        # it already (POST /api/auth/company-closing), and then this makes
+        # none; a server run without the launcher (Docker, uvicorn) makes it
+        # here. It never raises and never holds the stop for a failure.
+        try:
+            import asyncio
+
+            from app.services import close_backup as _close_backup
+
+            await asyncio.to_thread(_close_backup.run_at_close)
+        except Exception:
+            logging.getLogger(__name__).exception("backup at close skipped")
 
 
 # FastAPI 0.121+ serializes return values to JSON bytes directly via Pydantic
