@@ -538,7 +538,13 @@ class ComboBox {
             else if (this.active >= 0) this._accept(this.shown[this.active]);
             return;
         case 'Tab':
-            if (open && this.active >= 0) this._accept(this.shown[this.active]);
+            // A box emptied by hand and left by Tab goes back to no choice,
+            // as one left by a click elsewhere does (_left): the whole list
+            // shows with the old choice highlighted, and taking that
+            // brought it back, so only picking the blank cleared it. A box
+            // with no blank choice goes back to what was chosen.
+            if (this.editing && !this.box.value.trim()) this._left();
+            else if (open && this.active >= 0) this._accept(this.shown[this.active]);
             else if (open) this._revert();
             return;  // and on to the next field
         case 'Escape':
