@@ -352,7 +352,7 @@ const JobCostsPage = {
     // "Weight for <job>". The tick's label holds only the name (it held the
     // weight box too, so it was read "… Job A 1", with the weight in it).
     allocJobsHtml(jobs) {
-        return (jobs || []).map(j => `<div class="alloc-job-row"><input type="checkbox" class="alloc-job" id="alloc-job-${j.id}" value="${j.id}" checked> <label for="alloc-job-${j.id}" style="font-weight:normal;display:inline">${escapeHtml(j.full_name)}</label> <input type="number" class="alloc-weight" step="0.01" value="1" style="width:70px;margin-left:6px" aria-label="${escapeHtml(JobCostsPage.allocWeightName(j))}" title="Used when Spread by is Weights below"></div>`).join('');
+        return (jobs || []).map(j => `<div class="alloc-job-row"><input type="checkbox" class="alloc-job" id="alloc-job-${j.id}" value="${j.id}" checked> <label for="alloc-job-${j.id}" style="font-weight:normal;display:inline">${escapeHtml(j.full_name)}</label> <input type="number" class="alloc-weight" step="0.01" min="0" value="1" style="width:70px;margin-left:6px" aria-label="${escapeHtml(JobCostsPage.allocWeightName(j))}" title="Used when Spread by is Weights below"></div>`).join('');
     },
 
     allocWeightName(job) {
@@ -382,7 +382,7 @@ const JobCostsPage = {
     allocRequest(form) {
         const targets = [];
         Array.from(form.querySelectorAll('.alloc-job')).forEach(cb => {
-            if (cb.checked) targets.push({ job_id: parseInt(cb.value), weight: parseFloat(cb.parentElement.querySelector('.alloc-weight')?.value) || 1 });
+            if (cb.checked) targets.push({ job_id: parseInt(cb.value), weight: JobCostsPage.allocWeight(cb.parentElement.querySelector('.alloc-weight')) });
         });
         const typeWeights = {};
         Array.from(form.querySelectorAll('.alloc-type-weight')).forEach(inp => {
@@ -394,6 +394,17 @@ const JobCostsPage = {
             targets, type_weights: typeWeights,
             leave_out_material: !!(form.leave_out_material && form.leave_out_material.checked),
         };
+    },
+
+    // A ticked job's weight as it was typed. A 0 is sent as 0: the job gets
+    // none of the amount, and with every weight at 0 the server says there
+    // is nothing to spread by (0 went as 1, so weights of 3 and 0 spread
+    // 750 and 250; round 13). An empty box still weighs 1, as the server
+    // reads a job given no weight.
+    allocWeight(box) {
+        const typed = box ? String(box.value ?? '').trim() : '';
+        const weight = parseFloat(typed);
+        return typed === '' || Number.isNaN(weight) ? 1 : weight;
     },
 
     // A percent box per cost type for Costs weighted by cost type, each
