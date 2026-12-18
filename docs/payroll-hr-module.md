@@ -318,7 +318,11 @@ amount larger than a check pays what the check has; a split that leaves net
 pay over with no Balance Remaining account stops the file with a sentence
 naming the employee. Adding, changing and removing an account, from either
 side, is recorded in the audit log (`employee_bank_accounts`, account
-numbers redacted).
+numbers redacted). A change made in the portal names the employee as
+"employee: Jane Doe (portal)", as do the portal's W-4 and address saves and
+its time-off requests and withdrawals. Removing the last account is allowed:
+the employee is then paid by check, the pay run view says so on their stub,
+and the direct deposit file leaves them out.
 
 | Method + Path | Purpose |
 |---------------|---------|
