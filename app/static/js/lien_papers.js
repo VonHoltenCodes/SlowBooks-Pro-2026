@@ -40,6 +40,26 @@ const LienPapers = {
         return count ? `${Number(count)} file${Number(count) === 1 ? '' : 's'}` : '<span style="color:var(--text-muted);">None</span>';
     },
 
+    // Which paper a row's buttons act on, for their accessible names: the
+    // visible "Open" and "Delete" alone don't say (R13), so each is named
+    // "Open <this>" / "Delete <this>", as Tax Lines names its buttons.
+    waiverName(w) {
+        const parts = [`${LienPapers._kind(w.waiver_type)} lien waiver from ${w.vendor_name || 'no vendor'}`];
+        if (w.bill_number) parts.push(`bill ${w.bill_number}`);
+        if (w.received_date) parts.push(`received ${formatDate(w.received_date)}`);
+        if (w.amount != null && w.amount !== '') parts.push(formatCurrency(w.amount));
+        return parts.join(', ');
+    },
+
+    noticeName(n) {
+        const kind = LienPapers.NOTICE_KINDS[n.notice_kind] || n.notice_kind || 'Lien notice';
+        const from = n.vendor_name || n.sender_name || '';
+        const parts = [from ? `${kind} from ${from}` : kind];
+        if (n.received_date) parts.push(`received ${formatDate(n.received_date)}`);
+        if (n.amount != null && n.amount !== '') parts.push(formatCurrency(n.amount));
+        return parts.join(', ');
+    },
+
     // The waivers' table: `hide` drops a column the list is already about.
     waiversTableHtml(rows, hide = {}) {
         if (!rows.length) {
@@ -55,8 +75,8 @@ const LienPapers = {
                 <td class="amount">${formatCurrency(w.amount)}</td>
                 <td>${LienPapers._paperCell(w.attachment_count)}</td>
                 <td class="actions">
-                    <button class="btn btn-sm btn-secondary" onclick="LienPapers.waiverForm(${w.id})">Open</button>
-                    <button data-destructive class="btn btn-sm btn-danger" data-write onclick="LienPapers.deleteWaiver(${w.id})">Delete</button>
+                    <button class="btn btn-sm btn-secondary" aria-label="Open ${escapeHtml(LienPapers.waiverName(w))}" onclick="LienPapers.waiverForm(${w.id})">Open</button>
+                    <button data-destructive class="btn btn-sm btn-danger" data-write aria-label="Delete ${escapeHtml(LienPapers.waiverName(w))}" onclick="LienPapers.deleteWaiver(${w.id})">Delete</button>
                 </td>
             </tr>`).join('');
         return `<div class="table-container"><table>
@@ -267,8 +287,8 @@ const LienPapers = {
                 <td class="amount">${n.amount != null ? formatCurrency(n.amount) : ''}</td>
                 <td>${LienPapers._paperCell(n.attachment_count)}</td>
                 <td class="actions">
-                    <button class="btn btn-sm btn-secondary" onclick="LienPapers.noticeForm(${n.id})">Open</button>
-                    <button data-destructive class="btn btn-sm btn-danger" data-write onclick="LienPapers.deleteNotice(${n.id})">Delete</button>
+                    <button class="btn btn-sm btn-secondary" aria-label="Open ${escapeHtml(LienPapers.noticeName(n))}" onclick="LienPapers.noticeForm(${n.id})">Open</button>
+                    <button data-destructive class="btn btn-sm btn-danger" data-write aria-label="Delete ${escapeHtml(LienPapers.noticeName(n))}" onclick="LienPapers.deleteNotice(${n.id})">Delete</button>
                 </td>
             </tr>`).join('');
         return `<div class="table-container"><table>

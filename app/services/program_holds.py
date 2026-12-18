@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 from datetime import date as _date
+from decimal import Decimal
 from typing import Iterable
 
 from sqlalchemy import func
@@ -46,10 +47,13 @@ from app.models.bills import (
 )
 from app.models.contacts import Vendor
 from app.models.lien_waivers import IncomingLienWaiver
+from app.services.bill_holds import PROGRAM_PREFIX
 
 SETTING = "program_payment_holds"
 PROGRAM = "program"
-PLACED_PREFIX = "Placed by SlowBooks Pro: "
+# the stored reason's lead; every sentence a person reads takes it off
+# (bill_holds.shown_reason, NEW-307)
+PLACED_PREFIX = PROGRAM_PREFIX + " "
 
 # a paid bill's old status (#553) that already says the waiver is settled
 _COVERED_STATUSES = ("unconditional", "not_required")
@@ -265,6 +269,26 @@ def place(db: Session, bills: list[Bill], today: _date | None = None) -> list[Bi
     if held:
         db.flush()
     return held
+
+
+def held_total(held: list[Bill]) -> Decimal:
+    """The balance due of the bills given, together."""
+    return sum((Decimal(str(b.balance_due or 0)) for b in held), Decimal("0"))
+
+
+def placed_note(held: list[Bill]) -> str:
+    """What turning the setting on did, for the person who turned it on
+    (P12-1): how many open bills SlowBooks Pro put on payment hold and
+    their total due, or that none needed one."""
+    if not held:
+        return "No open bill needed a hold for missing paperwork."
+    total = held_total(held)
+    count = len(held)
+    noun = "open bill" if count == 1 else "open bills"
+    return (
+        f"SlowBooks Pro put {count} {noun} on payment hold (${total:,.2f}) for "
+        "missing paperwork. To pay one, open the bill and choose Release hold."
+    )
 
 
 def place_for_vendors(

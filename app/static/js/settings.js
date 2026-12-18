@@ -1311,7 +1311,7 @@ const SettingsPage = {
                     <div class="settings-h-row"><h3 id="settings-h-bill-payments">Bill Payments</h3>${hintList('Bill Payments', [
                         { id: 'settings-bill-payments-help', text: 'Where Pay Bills takes the money from. A bill payment already saved keeps its own account.' },
                         { name: 'Default pay-from account', id: 'settings-default-pay-from-account-help', text: 'Pay Bills opens with this account in Pay From Account, and it can still be changed for a run. Only the accounts Pay Bills offers can be chosen: active bank and credit card accounts. With none, or with an account made inactive or deleted since, Pay From Account starts on Select...' },
-                        ...(Terms.isConstruction() ? [{ name: 'Hold bills for missing paperwork', id: 'settings-program-holds-help', text: 'Three facts already in the books say a Sub\'s bill should wait: the Sub\'s certificate of insurance has expired, no W-9 is on file, or an earlier bill of theirs on the same job was paid and no unconditional lien waiver for it is on file. Off, the bill and Pay Bills show these as a suggested hold and nothing is held. On, SlowBooks Pro puts the bill on payment hold itself, saying it did and why. Either way a person releases the hold as any other, and SlowBooks Pro does not put it back for the same reason. An API token or the AI assistant can\'t release a hold SlowBooks Pro placed.' }] : []),
+                        ...(Terms.isConstruction() ? [{ name: 'Hold bills for missing paperwork', id: 'settings-program-holds-help', text: 'Three facts already in the books say a Sub\'s bill should wait: the Sub\'s certificate of insurance has expired, no W-9 is on file, or an earlier bill of theirs on the same job was paid and no unconditional lien waiver for it is on file. Off, the bill and Pay Bills show these as a suggested hold and nothing is held. On, SlowBooks Pro puts the bill on payment hold itself, saying it did and why. Turning it on puts every open bill missing this paperwork on hold at once, and the save says how many and their total. Either way a person releases the hold as any other, and SlowBooks Pro does not put it back for the same reason. An API token or the AI assistant can\'t release a hold SlowBooks Pro placed.' }] : []),
                     ])}</div>
                     ${SettingsPage._payFromAccountsHtml(s, accounts)}
                     ${Terms.isConstruction() ? `<div class="form-group full-width">
@@ -3059,7 +3059,9 @@ const SettingsPage = {
             }
             // where email goes now: the test-mode notices follow the Save
             if (saved) SettingsPage.showTestMode(saved);
-            toast('Settings saved');
+            // turning on the holds from the paperwork (#1569) says what it
+            // did: how many open bills were held and their total (P12-1)
+            toast(saved && saved.program_holds_note ? `Settings saved. ${saved.program_holds_note}` : 'Settings saved');
             // the page's own manifest and touch icon follow the new choice at once
             try {
                 const st = await API.get('/auth/status');

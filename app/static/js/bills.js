@@ -1179,7 +1179,7 @@ const BillsPage = {
             <tr${held ? ' class="row--held"' : ''}>
                 <td><input type="checkbox" class="pay-check" data-bill="${b.id}" data-balance="${b.balance_due}" ${held ? `disabled title="${escapeHtml(hTip)}"` : ''} aria-label="Pay bill ${escapeHtml(b.bill_number)}"></td>
                 <td>${escapeHtml(b.bill_number)}${BillsPage.holdBadgeHtml(b)}${con ? BillsPage.complianceFlagHtml(b.vendor_compliance) : ''}</td>
-                <td>${escapeHtml(b.vendor_name || '')}${held && b.hold_reason ? `<div class="hold-note">On hold: ${escapeHtml(b.hold_reason)}</div>` : ''}${held ? '' : (BillsPage.suggestionText(b) ? `<div class="hold-note">${escapeHtml(BillsPage.suggestionText(b))}</div>` : '')}</td>
+                <td>${escapeHtml(b.vendor_name || '')}${held && BillsPage.holdNote(b) ? `<div class="hold-note">${escapeHtml(BillsPage.holdNote(b))}</div>` : ''}${held ? '' : (BillsPage.suggestionText(b) ? `<div class="hold-note">${escapeHtml(BillsPage.suggestionText(b))}</div>` : '')}</td>
                 <td>${formatDate(b.due_date)}</td>
                 <td class="amount">${formatCurrency(b.balance_due)}</td>
                 <td>${b.discount_date ? formatDate(b.discount_date) : ''}</td>
@@ -1515,18 +1515,43 @@ const BillsPage = {
         return ` <span class="badge badge-hold" title="${escapeHtml(BillsPage.holdSentence(b, false))}">On hold</span>`;
     },
 
+    // A hold's reason as a person reads it (NEW-307): a hold SlowBooks Pro
+    // placed from the paperwork (#1569) is stored with "Placed by SlowBooks
+    // Pro:" in front, which every sentence that tells it says in its own
+    // words; the server phrases it the same way (bill_holds.shown_reason).
+    holdReason(b) {
+        let reason = (b && b.hold_reason) ? String(b.hold_reason).trim() : '';
+        if (b && b.hold_placed_by === 'program') reason = reason.replace(/^Placed by SlowBooks Pro:\s*/, '');
+        return reason;
+    },
+
+    // `text` with one closing full stop, never two
+    _ended(text) {
+        const t = String(text || '').trimEnd();
+        return t + (/[.!?\u2026]$/.test(t) ? '' : '.');
+    },
+
     // "This bill is on payment hold: <reason>." (`html`: escaped for a page;
     // false: plain text, for a title the caller escapes)
     holdSentence(b, html = true) {
-        let reason = (b && b.hold_reason) ? String(b.hold_reason).trim() : '';
+        const reason = BillsPage.holdReason(b);
         // a hold SlowBooks Pro placed from the paperwork (#1569) says so
         const byProgram = !!(b && b.hold_placed_by === 'program');
-        if (byProgram) reason = reason.replace(/^Placed by SlowBooks Pro:\s*/, '');
         let text;
         if (byProgram) text = reason ? `SlowBooks Pro put this bill on payment hold: ${reason}` : 'SlowBooks Pro put this bill on payment hold';
         else text = reason ? `This bill is on payment hold: ${reason}` : 'This bill is on payment hold';
-        const out = text + (/[.!?]$/.test(text) ? '' : '.');
+        const out = BillsPage._ended(text);
         return html ? escapeHtml(out) : out;
+    },
+
+    // The short note under a held bill's vendor in Pay Bills, plain text
+    // ('' with no reason): "On hold: <reason>.", or for a hold SlowBooks Pro
+    // placed "On hold by SlowBooks Pro: <reason>."
+    holdNote(b) {
+        const reason = BillsPage.holdReason(b);
+        if (!reason) return '';
+        const byProgram = !!(b && b.hold_placed_by === 'program');
+        return BillsPage._ended(`On hold${byProgram ? ' by SlowBooks Pro' : ''}: ${reason}`);
     },
 
     // The lien waivers received for a bill (#1569): the list, and Back to

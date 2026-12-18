@@ -1497,11 +1497,19 @@ is entered or edited, when a Sub is paid (their other open bills on the job),
 when a Sub's paperwork is saved, when a waiver is edited or deleted, when Pay
 Bills opens (`POST /api/bills/apply-program-holds`) and when a payment is made
 from Pay Bills or the API (the payment is refused with the held bill's
-sentence and nothing is paid). The hold's reason begins "Placed by SlowBooks
-Pro:" and names each fact; the bill reads "SlowBooks Pro put this bill on
-payment hold:" and its Activity says "Put on hold by SlowBooks Pro after a
-change by" the person whose change set it off. A bill returns `hold_placed_by`
-= `"program"`. A hold a person already put on is left as it is.
+sentence and nothing is paid). The hold's reason is stored beginning "Placed
+by SlowBooks Pro:" and names each fact; no sentence shows that lead. The bill
+reads "SlowBooks Pro put this bill on payment hold:", its Pay Bills row "On
+hold by SlowBooks Pro:", the refusal to pay it "SlowBooks Pro put bill … on
+payment hold:", and its Activity "Put on hold by SlowBooks Pro after a change
+by" the person whose change set it off, each followed by the facts. A bill
+returns `hold_placed_by` = `"program"`. A hold a person already put on is left
+as it is. Turning the setting on says what it did: the save answers
+`program_holds_placed` (how many open bills were put on hold),
+`program_holds_total` (their balance due) and `program_holds_note`, the
+sentence shown after "Settings saved" ("SlowBooks Pro put 48 open bills on
+payment hold ($157,108.82) for missing paperwork.", or "No open bill needed a
+hold for missing paperwork.").
 
 **Releasing.** **Release hold** (or an edit with `on_hold` false) releases a
 hold SlowBooks Pro placed, as any hold, for a bookkeeper or an administrator

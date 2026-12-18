@@ -1094,9 +1094,16 @@ def _held(value) -> bool:
     return value is True or str(value).strip().lower() in ("1", "true")
 
 
-def _hold_reason(values: dict) -> str | None:
+def _hold_reason(values: dict, placed_by=None) -> str | None:
+    """A hold's reason as the feed says it: without the stored "Placed by
+    SlowBooks Pro:" of a hold the program placed (NEW-307); the sentence
+    already says who placed it."""
+    from app.services.bill_holds import shown_reason
+
     reason = str(values.get("hold_reason") or "").strip()
-    return reason if reason and reason != REDACTED else None
+    if not reason or reason == REDACTED:
+        return None
+    return shown_reason(reason, placed_by or values.get("hold_placed_by"))
 
 
 def _status_words(value) -> str:
@@ -2662,7 +2669,7 @@ def _audit_events(
                     first.id * 10 + i,
                     actor,
                     kind,
-                    text + ("" if text.endswith((".", "!", "?")) else "."),
+                    text + ("" if text.endswith((".", "!", "?", "\u2026")) else "."),
                     (details if i == primary else []) + own_details.get(id(head), []),
                 )
             )
