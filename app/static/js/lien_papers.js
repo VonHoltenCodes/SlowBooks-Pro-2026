@@ -168,6 +168,12 @@ const LienPapers = {
         const jobId = String(cur.job_id || preset.job_id || '');
         const vendorOpts = vendors.map(v => `<option value="${v.id}" ${String(v.id) === vendorId ? 'selected' : ''}>${escapeHtml(v.name)}</option>`).join('');
         const jobOpts = jobs.map(j => `<option value="${j.id}" ${String(j.id) === jobId ? 'selected' : ''}>${escapeHtml(j.name)}</option>`).join('');
+        // The bill the waiver is on, or the bill the dialog was opened from,
+        // is in the Bill box from the start: the vendor's bills are read
+        // after the form is shown, and a Save pressed before they came in
+        // recorded the waiver with no bill (round 16).
+        const billPick = String(cur.bill_id || preset.bill_id || '');
+        const billOpt = billPick ? `<option value="${escapeHtml(billPick)}" selected>${cur.bill_number ? escapeHtml(cur.bill_number) : 'This bill'}</option>` : '';
         const kind = cur.waiver_type || preset.waiver_type || 'unconditional_progress';
         const kindOpts = Object.entries(LienPapers.WAIVER_KINDS).map(([k, v]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${v}</option>`).join('');
         const fileRows = files.map(a => `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
@@ -185,7 +191,7 @@ const LienPapers = {
                     <div class="form-group"><label for="lw-job">${T('Job')}</label>
                         <select id="lw-job" name="job_id"><option value="">None, or the bill's</option>${jobOpts}</select></div>
                     <div class="form-group"><label for="lw-bill">Bill</label>
-                        <select id="lw-bill" name="bill_id" data-no-search><option value="">None</option></select></div>
+                        <select id="lw-bill" name="bill_id" data-no-search><option value="">None</option>${billOpt}</select></div>
                     <div class="form-group"><label for="lw-kind">Kind *</label>
                         <select id="lw-kind" name="waiver_type" required>${kindOpts}</select></div>
                     <div class="form-group"><label for="lw-through">Through date</label>
@@ -207,7 +213,7 @@ const LienPapers = {
                     <button type="submit" class="btn btn-primary">Save Waiver</button>
                 </div>
             </form>`);
-        LienPapers._billPick = String(cur.bill_id || preset.bill_id || '');
+        LienPapers._billPick = billPick;
         if (vendorId) await LienPapers.loadBills(vendorId);
     },
     _billPick: '',
@@ -218,8 +224,11 @@ const LienPapers = {
         if (!sel) return;
         let bills = [];
         if (vendorId) {
-            try { bills = await fetchAllPages(`/bills?vendor_id=${Number(vendorId)}`); } catch (e) { bills = []; }
+            // bills that can't be read leave the box as it is, with the bill it holds
+            try { bills = await fetchAllPages(`/bills?vendor_id=${Number(vendorId)}`); } catch (e) { return; }
         }
+        // the form was closed or drawn again while the bills were read
+        if (document.getElementById('lw-bill') !== sel) return;
         const pick = LienPapers._billPick;
         sel.innerHTML = '<option value="">None</option>' + bills.filter(b => b.status !== 'void' || String(b.id) === pick)
             .map(b => `<option value="${b.id}" ${String(b.id) === pick ? 'selected' : ''}>${escapeHtml(b.bill_number)} (${formatDate(b.date)}, ${formatCurrency(b.total)})</option>`).join('');

@@ -165,3 +165,22 @@ test("a vendor's own list of waivers has no page to tell", async () => {
     assert.deepEqual(calls, ['delete /incoming-lien-waivers/5', 'dialog: Lien waivers from a vendor']);
     assert.equal(box.innerHTML, '<old list>');
 });
+
+// The Record waiver form's Bill box (round 16): the vendor's bills are read
+// after the form is shown, and a Save pressed before they came in recorded
+// the waiver with no bill.
+test('the form opened from a bill has that bill in its Bill box from the start', () => {
+    const src = read('lien_papers.js');
+    assert.match(src, /const billPick = String\(cur\.bill_id \|\| preset\.bill_id \|\| ''\);/);
+    assert.match(src, /<select id="lw-bill" name="bill_id" data-no-search><option value="">None<\/option>\$\{billOpt\}<\/select>/);
+});
+
+test('bills that cannot be read leave the Bill box as it is', async () => {
+    const { LienPapers, document } = context();
+    const sel = { innerHTML: '<option value="7" selected>D-2</option>' };
+    document.getElementById = (id) => (id === 'lw-bill' ? sel : null);
+    LienPapers._billPick = '7';
+    // fetchAllPages is not defined in the stand-in: the read fails
+    await LienPapers.loadBills(3);
+    assert.equal(sel.innerHTML, '<option value="7" selected>D-2</option>');
+});

@@ -11,9 +11,16 @@ list's own address, which a bill opened with View never has. The list is
 now drawn again in place, under the dialog, with the address and the dialog
 as they were.
 
+The Record waiver form reads the vendor's bills after it is shown. Opened
+from a bill, it has that bill in its Bill box from the start, so a Save
+pressed before the bills come in still records the waiver on the bill
+(found by this module's first run on a slower machine: the waiver was
+recorded with no bill).
+
 Skipped, as one module, where playwright or its Chromium is not installed.
 """
 
+import time
 from urllib.parse import urlsplit
 
 import pytest
@@ -32,7 +39,8 @@ MARKS = """() => Object.fromEntries([...document.querySelectorAll('#page-content
     .map(r => [r.querySelector('td strong').textContent.trim(), !!r.querySelector('.badge-hold')]))"""
 
 
-def _in_the_app(client, test):
+def _in_the_app(client, test, slow=None):
+    """`slow`: (path, seconds), a request the server is slow to answer."""
     with sync_api.sync_playwright() as p:
         try:
             browser = p.chromium.launch()
@@ -47,6 +55,8 @@ def _in_the_app(client, test):
             url = urlsplit(route.request.url)
             if url.hostname != "testserver":
                 return route.abort()
+            if slow and url.path == slow[0]:
+                time.sleep(slow[1])
             response = client.request(
                 route.request.method,
                 url.path + ("?" + url.query if url.query else ""),
@@ -119,6 +129,9 @@ def test_a_waiver_deleted_or_recorded_from_a_bill_shows_in_the_list_behind(
         assert "Lien waivers for bill D-1" in page.locator("#modal-title").inner_text()
         # recorded again from the same dialog, the mark goes
         page.get_by_role("button", name="+ Record waiver").click()
+        # the vendor's bills are in the Bill box, this bill chosen
+        page.locator("#lw-bill option", has_text="D-1 (").wait_for(state="attached")
+        assert page.input_value("#lw-bill") == str(first["id"])
         page.locator("#lw-amount").fill("1000")
         page.get_by_role("button", name="Save Waiver").click()
         page.locator("#modal-body", has_text="1 on file").wait_for()
@@ -187,3 +200,31 @@ def test_the_list_keeps_its_filter_when_it_is_drawn_again(
         assert page.evaluate(shown) == ["D-2"]
 
     _in_the_app(client, test)
+
+
+def test_a_waiver_saved_before_the_bills_are_read_is_on_its_bill(
+    client, seed_accounts, seed_customer
+):
+    client.put("/api/settings", json={"company_type": "construction"})
+    _holds_on(client)
+    v, job, first, second = _paid_draw(client, seed_accounts, seed_customer.id)
+    assert _ok(client.get(f"/api/bills/{second['id']}"))["on_hold"] is True
+
+    def test(page):
+        _row(page, "D-1").get_by_role("button", name="View").click()
+        page.get_by_role("button", name="Lien waivers").click()
+        page.locator("#modal-body", has_text="0 on file").wait_for()
+        page.get_by_role("button", name="+ Record waiver").click()
+        page.locator("#lw-amount").fill("1000")
+        # the bills are not in yet (the server takes two seconds over
+        # them), and the box holds this bill all the same
+        assert page.locator("#lw-bill option").count() == 2
+        assert page.input_value("#lw-bill") == str(first["id"])
+        page.get_by_role("button", name="Save Waiver").click()
+        page.locator("#modal-body", has_text="1 on file").wait_for()
+        assert _marks(page, {"D-2": False}) == {"D-1": False, "D-2": False}
+
+    _in_the_app(client, test, slow=("/api/bills", 2.0))
+    (waiver,) = _ok(client.get(f"/api/incoming-lien-waivers?vendor_id={v['id']}"))
+    assert waiver["bill_id"] == first["id"]
+    assert _ok(client.get(f"/api/bills/{second['id']}"))["on_hold"] is False
