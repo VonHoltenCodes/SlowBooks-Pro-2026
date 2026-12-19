@@ -12,6 +12,7 @@ const BillsPage = {
         // The newest 500, and a way to see the rest (issue #191).
         const all = BillsPage._showAll;
         BillsPage._showAll = false;
+        BillsPage._allShown = all;  // a redraw in place shows the same (listBehind)
         const rows = all ? await fetchAllPages('/bills') : await API.get('/bills?limit=501');
         const bills = all ? rows : rows.slice(0, 500);
         return renderListPage({
@@ -1570,9 +1571,31 @@ const BillsPage = {
         );
     },
 
-    // The Bills list, when it is the page behind a dialog, drawn again.
+    // The Bills list, when it is the page under the open dialog, drawn
+    // again in place: the address and the dialog stay as they are. View
+    // opens a bill at its own address (#/bills/12) over the list, so the
+    // list is "the page under" by what the dialog was opened over
+    // (App._dialogUnder), or by the address's own list; round 15 looked
+    // for the list's address on the bar, which a bill opened with View
+    // never has (NEW-313). A bill opened over another page (a register
+    // line) has that page under it, and nothing is drawn. The list keeps
+    // its status filter, its sort (renderListPage) and Show all.
     async listBehind() {
-        if (location.hash === '#/bills') await App.navigate('#/bills');
+        const here = location.hash || '#/';
+        if ((App._dialogUnder || App.pageUnder(here)) !== '#/bills') return;
+        const box = $('#page-content');
+        if (!box) return;
+        const filter = $('#bill-status-filter');
+        const kept = filter ? filter.value : '';
+        BillsPage._showAll = !!BillsPage._allShown;
+        let html;
+        // the list as it was, if it can't be read: the change itself is saved
+        try { html = await BillsPage.render(); } catch (err) { return; }
+        // a move made while the list was read drew another page
+        if ((location.hash || '#/') !== here) return;
+        box.innerHTML = html;
+        const again = $('#bill-status-filter');
+        if (kept && again) { again.value = kept; filterRows('bill-status-filter', '.bill-row'); }
     },
 
     // The paperwork facts that say a Sub's bill should wait (#1569), while
@@ -1634,7 +1657,7 @@ const BillsPage = {
 
     // The list behind the dialog shows the new hold, and the bill opens again.
     async afterHold(id) {
-        if (location.hash === '#/bills' || !location.hash) await App.navigate('#/bills');
+        await BillsPage.listBehind();
         await BillsPage.view(id);
     },
 };
