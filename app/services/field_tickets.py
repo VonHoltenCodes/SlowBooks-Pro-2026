@@ -1158,14 +1158,13 @@ def _locked_for_good(db: Session, on: Optional[date]) -> bool:
     """A date in a closed period on a company with no closing-date password:
     a change dated then is refused outright. (With a password it can still be
     made, so the page keeps offering it.)"""
-    from app.models.settings import Settings
-    from app.services.closing_date import get_closing_date
+    from app.services.closing_date import get_closing_date, locked_for_good
 
     closing = get_closing_date(db)
     if on is None or closing is None or on > closing:
         return False
-    row = db.query(Settings).filter(Settings.key == "closing_date_password").first()
-    return not (row and row.value)
+    # without a password the closed period may only warn (Settings)
+    return locked_for_good(db)
 
 
 def can_void(db: Session, t: FieldTicket) -> bool:

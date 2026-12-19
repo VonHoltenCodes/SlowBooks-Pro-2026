@@ -163,6 +163,13 @@ def void_expense(expense_id: int, db: Session = Depends(get_db)):
     if txn.id in _void_ids(db, [txn.id]):
         raise HTTPException(status_code=400, detail="Expense is already void")
 
+    # A cost billed to a customer stays while it is billed (#1206); a
+    # change of the expense voids it first, so it is refused the same way.
+    from app.services import job_cost_billing
+
+    billed = job_cost_billing.expense_void_blocker(db, txn)
+    if billed is not None:
+        raise HTTPException(status_code=409, detail=billed)
     assert_not_reconciled(txn)
     check_closing_date(db, txn.date)
 

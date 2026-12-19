@@ -82,7 +82,7 @@ async def import_opening_ytd(
     reason: str = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    """Import every employee's opening balance from the SlowBooks template.
+    """Import every employee's opening balance from the SlowBooks Pro template.
     `dry_run=1` (the default) returns the plan and writes nothing;
     `dry_run=0` writes the rows that are not errors. `reason` lets the
     import correct a locked employee's balance."""

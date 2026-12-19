@@ -27,6 +27,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     settle,
     sweep_of,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 POPUP_SWEEP = sweep_of("document.querySelector('.cbx-popup')", cap=5000)
 
@@ -42,9 +43,7 @@ NOTE = "() => document.querySelector('.cbx-note').textContent"
 def _dialog(page, handled, route, call):
     _visit(page, handled, route)
     # the start-up splash sits over the page until it's dismissed
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     page.evaluate(f"async () => {{ await {call}; }}")
     page.wait_for_function(OPEN, timeout=5000)
     settle(page, handled)

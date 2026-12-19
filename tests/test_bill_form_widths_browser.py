@@ -13,6 +13,11 @@ table scrolls only where the window is too narrow for it. Where it scrolls,
 engine that draws the bar below the box rather than inside it (WebKit,
 NEW-104). Skipped, as one module, where playwright or its Chromium is not
 installed.
+
+Edit deposit's other lines (#1487) are measured here too: the same kind of
+line table in a dialog, at the same windows. So are the journal entry's and
+the memorized journal entry's lines (#1502): with Job and Class columns
+their Account box was about 112px in the 700px dialog.
 """
 
 import pytest
@@ -155,8 +160,9 @@ def test_a_construction_bill_shows_every_column_at_the_agents_window(
     the window less a margin, the line cells' sides are 2px, and the move
     controls fold where the table is tight, so every column shows at 1264,
     the move controls with them; with room, the controls keep one row. At
-    the cap (1324px since #1189's fifth control, Remove line; 1300px at the
-    2.31.11 gate, L-1) the row has slack to spare: the
+    the cap (1348px since #1411's sixth control, Insert line above; 1324px
+    at #1189's fifth, Remove line; 1300px at the 2.31.11 gate, L-1) the row
+    has slack to spare: the
     controls' widths are set in CSS, not by the font (one font set's wider
     handle folded them at the old 1280px cap), the column has 16px more
     than a row of them needs, and each glyph sits in the middle of its
@@ -184,13 +190,15 @@ def test_a_construction_bill_shows_every_column_at_the_agents_window(
                 if width == 1440:
                     assert rows == 1, (width, rows)  # room: one row
                     slack = page.evaluate(SLACK)
-                    assert slack["need"] <= 106, slack  # set in CSS, not by the font
+                    # set in CSS, not by the font: the handle and five
+                    # 22px buttons, 2px apart (#1411)
+                    assert slack["need"] <= 130, slack
                     assert slack["content"] - slack["need"] >= 16, slack
                     # the glyphs sit in the middle of their 22px buttons: a
                     # flex box with no justify-content put them at the left
                     # (2.31.11 gate, NEW-214)
                     offsets = page.evaluate(GLYPH_OFFSETS)
-                    assert len(offsets) == 4 and all(
+                    assert len(offsets) == 5 and all(
                         abs(o) <= 1.5 for o in offsets
                     ), offsets
                 else:
@@ -256,3 +264,188 @@ def test_a_construction_bill_keeps_its_use_tax_column_inside_the_window(
                     page.close()
     finally:
         client.put("/api/settings", json={"company_type": before})
+
+
+DEPOSIT = """() => {
+    const row = document.querySelector('#dep-edit-other-rows tr');
+    const amt = row.querySelector('.dep-other-amount').getBoundingClientRect();
+    const c = row.closest('.table-container');
+    const cr = c.getBoundingClientRect();
+    const body = document.getElementById('modal-body');
+    const br = body.getBoundingClientRect();
+    const cs = getComputedStyle(body);
+    const modal = document.getElementById('modal');
+    return {
+        wide: modal.classList.contains('modal--wide'),
+        modalLeft: Math.round(modal.getBoundingClientRect().left),
+        modalRight: Math.round(modal.getBoundingClientRect().right),
+        window: window.innerWidth,
+        amountRight: Math.round(amt.right),
+        lastCellRight: Math.round(row.lastElementChild.getBoundingClientRect().right),
+        boxRight: Math.round(cr.left + c.clientLeft + c.clientWidth),
+        contentRight: Math.round(br.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)),
+        scrollable: c.scrollWidth > c.clientWidth,
+        job: !!row.querySelector('.dep-other-job'),
+        cls: !!row.querySelector('.dep-other-class'),
+    };
+}"""
+
+
+def test_edit_deposit_shows_the_other_lines_amount_inside_the_dialog(
+    browser, company, books, classed, client
+):
+    """2.33.0 release candidate 4 gate (#1487): in Edit deposit at a 1280px
+    window the other lines' Amount column sat past the dialog's right edge,
+    so the table had to be scrolled sideways. The dialog opens wide, as the
+    other dialogs with a line table do, so the whole line, Amount and its
+    Remove included, shows in the dialog's content box; measured on a
+    construction company with classes, the most columns the lines take, at
+    1280px and at the agents' 1264px window. In a narrow window the dialog
+    stays inside it and the table scrolls."""
+    before = client.get("/api/settings").json().get("company_type") or "business"
+    r = client.put("/api/settings", json={"company_type": "construction"})
+    assert r.status_code == 200, r.text
+    try:
+        for width in (1264, 1280, 1440, 900):
+            page, handled = _open(browser, company)
+            page.set_viewport_size({"width": width, "height": 821})
+            _visit(page, handled, "#/deposits")
+            page.evaluate(
+                "async (id) => { DepositsPage._ctx = null;"
+                " await DepositsPage.editDeposit(id);"
+                " DepositsPage.addOtherLine('dep-edit-other-rows'); }",
+                books["deposit"],
+            )
+            page.wait_for_function(OPEN, timeout=5000)
+            page.wait_for_selector("#dep-edit-other-rows tr .dep-other-amount")
+            settle(page, handled)
+            try:
+                m = page.evaluate(DEPOSIT)
+                assert m["wide"] and m["job"] and m["cls"], (width, m)
+                assert 0 <= m["modalLeft"] and m["modalRight"] <= m["window"], (
+                    width,
+                    m,
+                )
+                if width == 900:
+                    # too narrow for every column: the table scrolls inside
+                    # the dialog, never the dialog past the window
+                    assert m["scrollable"], (width, m)
+                    continue
+                assert not m["scrollable"], (width, m)
+                assert m["amountRight"] <= m["boxRight"], (width, m)
+                assert m["lastCellRight"] <= m["boxRight"], (width, m)
+                assert m["boxRight"] <= m["contentRight"], (width, m)
+            finally:
+                page.close()
+    finally:
+        client.put("/api/settings", json={"company_type": before})
+
+
+JOURNAL = """() => {
+    const row = document.querySelector('#je-lines tr');
+    const box = row.querySelector('.cbx--je-account');
+    const input = box.querySelector('input');
+    const table = row.closest('table');
+    const body = document.getElementById('modal-body');
+    const br = body.getBoundingClientRect();
+    const cs = getComputedStyle(body);
+    const modal = document.getElementById('modal');
+    return {
+        account: Math.round(box.getBoundingClientRect().width),
+        job: !!row.querySelector('.je-job'),
+        cls: !!row.querySelector('.je-function-fund'),
+        wide: modal.classList.contains('modal--wide'),
+        modal: Math.round(modal.getBoundingClientRect().width),
+        tableRight: Math.round(table.getBoundingClientRect().right),
+        contentRight: Math.round(br.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)),
+        text: input.value,
+        title: input.getAttribute('title') || '',
+        cut: input.scrollWidth > input.clientWidth,
+    };
+}"""
+
+
+def _rental_accounts(client):
+    """Rental One and its Hazard Cover, active, and its Old Hazard Cover, made
+    inactive: a path name and an inactive one's mark to show (#1502)."""
+    have = {a["name"]: a for a in client.get("/api/accounts").json()}
+
+    def made(name, parent=None):
+        if name in have:
+            return have[name]
+        body = {"name": name, "account_type": "expense"}
+        if parent:
+            body["parent_id"] = parent
+        r = client.post("/api/accounts", json=body)
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    parent = made("Rental One")
+    insurance = made("Hazard Cover", parent["id"])
+    old = made("Old Hazard Cover", parent["id"])
+    r = client.put(f"/api/accounts/{old['id']}", json={"is_active": False})
+    assert r.status_code == 200, r.text
+    return insurance["id"], old["id"]
+
+
+def test_a_journal_line_shows_its_account_with_job_and_class_columns(
+    browser, company, books, classed, client
+):
+    """2.33.0 release candidate 4 gate (#1502): on a journal entry and a
+    memorized journal entry of a company with a job and a class, a line's
+    closed Account box was about 112px in the 700px dialog, "Rental One:
+    Ins…", an inactive account's "(inactive)" mark cut off and no tooltip.
+    Such a grid opens wide, the Account box at least 240px, the whole line
+    inside the dialog; a chosen account's whole name is the box's tooltip,
+    following the choice, and an inactive one reads whole, its mark shown."""
+    insurance, old = _rental_accounts(client)
+    for form, route in (
+        ("JournalPage.showForm()", "#/journal"),
+        ("MemorizedPage.showJournalForm()", "#/memorized"),
+    ):
+        page, handled = _open(browser, company)
+        page.set_viewport_size({"width": 1264, "height": 821})
+        _visit(page, handled, route)
+        page.evaluate(f"async () => {{ await {form}; }}")
+        page.wait_for_function(OPEN, timeout=5000)
+        page.wait_for_selector("#je-lines tr .cbx--je-account")
+        settle(page, handled)
+        try:
+            m = page.evaluate(JOURNAL)
+            assert m["job"] and m["cls"], (form, m)  # Job and Class showing
+            assert m["wide"] and m["modal"] >= 1000, (form, m)
+            assert m["account"] >= 240, (form, m)
+            assert m["tableRight"] <= m["contentRight"], (form, m)
+
+            # a choice in the list: its whole name is the box's tooltip
+            page.evaluate(
+                """(id) => { const sel = document.querySelector('#je-lines tr select.je-account');
+                             sel.value = String(id);
+                             sel.dispatchEvent(new Event('change', { bubbles: true })); }""",
+                insurance,
+            )
+            page.wait_for_function(
+                """() => document.querySelector('#je-lines tr .cbx--je-account input')
+                            .getAttribute('title') === 'Rental One: Hazard Cover'""",
+                timeout=5000,
+            )
+            m = page.evaluate(JOURNAL)
+            assert m["text"] == "Rental One: Hazard Cover" and not m["cut"], (form, m)
+
+            # a line on an inactive account (an edit, a memorized entry):
+            # named, marked, and the mark in sight
+            page.evaluate(
+                """(id) => JournalPage.fillLine(document.querySelector('#je-lines tr'),
+                                                { account_id: id, debit: 10, credit: 0 })""",
+                old,
+            )
+            page.wait_for_function(
+                """() => document.querySelector('#je-lines tr .cbx--je-account input')
+                            .getAttribute('title') === 'Rental One: Old Hazard Cover (inactive)'""",
+                timeout=5000,
+            )
+            m = page.evaluate(JOURNAL)
+            assert m["text"] == "Rental One: Old Hazard Cover (inactive)", (form, m)
+            assert not m["cut"], (form, m)
+        finally:
+            page.close()

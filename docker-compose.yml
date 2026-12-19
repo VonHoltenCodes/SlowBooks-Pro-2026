@@ -1,5 +1,5 @@
 # ============================================================================
-# SlowBooks Pro 2026 — Docker Compose
+# SlowBooks Pro — Docker Compose
 # Usage: docker compose up
 # ============================================================================
 
@@ -46,6 +46,10 @@ services:
         # SLOWBOOKS_COMMIT=$(git rev-parse HEAD) docker compose ... up -d --build
         SLOWBOOKS_COMMIT: "${SLOWBOOKS_COMMIT:-}"
     restart: unless-stopped
+    # Room for the backup at close (#1538, Settings -> Backups): when an
+    # administrator turns it on, the server makes a pg_dump as it stops.
+    # Docker's default of 10 seconds cuts a large one off.
+    stop_grace_period: 2m
     depends_on:
       postgres:
         condition: service_healthy

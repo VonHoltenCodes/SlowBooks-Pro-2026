@@ -64,7 +64,9 @@ class Bill(Base):
     ref_number = Column(String(100), nullable=True)
 
     subtotal = Column(Numeric(15, 2), default=0)
-    tax_rate = Column(DocumentTaxRate, default=0)  # a fraction: 8.875% is 0.08875
+    tax_rate = Column(
+        DocumentTaxRate, nullable=False, default=0, server_default="0"
+    )  # a fraction: 8.875% is 0.08875
     tax_amount = Column(Numeric(15, 2), default=0)
     total = Column(Numeric(15, 2), default=0)
     amount_paid = Column(Numeric(15, 2), default=0)
@@ -86,6 +88,17 @@ class Bill(Base):
     lien_waiver_status = Column(String(16), nullable=True)
 
     notes = Column(Text, nullable=True)
+    # Payment hold: blocks the bill from being selected or posted in Pay Bills
+    # until explicitly released.
+    on_hold = Column(Boolean, nullable=False, default=False, server_default=false())
+    hold_reason = Column(String(500), nullable=True)
+    # Who placed the hold (#1569): "program" when SlowBooks Pro placed it
+    # from the paperwork facts (app/services/program_holds.py), NULL for a
+    # person's hold or none. hold_facts names the facts it was placed for
+    # ("coi_expired:2026-11-30,no_w9"), so a release can say which ones a
+    # person let go.
+    hold_placed_by = Column(String(16), nullable=True)
+    hold_facts = Column(String(500), nullable=True)
     transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True)
 
     # Class tracking dimension (QB-style); NULL groups with Uncategorized
@@ -226,3 +239,24 @@ class BillPaymentAllocation(Base):
 
     bill_payment = relationship("BillPayment", back_populates="allocations")
     bill = relationship("Bill", backref="payment_allocations")
+
+
+class BillHoldRelease(Base):
+    """A paperwork fact a person let go on a bill (#1569): releasing a hold
+    records the facts that stood behind it then, and SlowBooks Pro does not
+    hold the bill again, or suggest it, for one of them. A new fact (another
+    paid bill without its waiver, a certificate that expired on a later
+    date) is a new key and is not covered."""
+
+    __tablename__ = "bill_hold_releases"
+    __table_args__ = (
+        Index("uq_bill_hold_releases_bill_fact", "bill_id", "fact_key", unique=True),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    bill_id = Column(
+        Integer, ForeignKey("bills.id", ondelete="CASCADE"), nullable=False
+    )
+    fact_key = Column(String(100), nullable=False)
+    released_by = Column(String(150), nullable=True)
+    released_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -8,6 +8,9 @@
  * form's (JournalPage.addLine, fillLine, recalc, collectLines). The list's
  * "invoice" rows are recurring invoices: their edit form is RecurringPage's,
  * their API /recurring; the rest live under /memorized.
+ *
+ * The sidebar's one entry for both since #1319: the Recurring Invoices page
+ * (#/recurring) is reached from the link beside Show.
  */
 const MemorizedPage = {
     _rows: [],
@@ -56,6 +59,7 @@ const MemorizedPage = {
                     <option value="due" ${MemorizedPage._filter === 'due' ? 'selected' : ''}>Due now (${due})</option>
                 </select>
                 ${due ? `<span class="badge badge-partial" title="Schedules whose next date is today or earlier">${due} due</span>` : ''}
+                <a id="mem-recurring-link" href="#/recurring" style="margin-left:auto;" title="The recurring ${T('invoices')} on a page of their own, with Generate Due Now">${T('Recurring Invoices')}</a>
             </div>
             <div id="mem-table">${MemorizedPage.tableHtml(rows)}</div>
             <div class="form-group" style="margin-top:12px;">
@@ -383,7 +387,7 @@ const MemorizedPage = {
         await PaymentTerms.load();
 
         openModal(id ? `Edit Memorized Bill: ${escapeHtml(m.name)}` : 'New Memorized Bill', `
-            <form id="mem-form" aria-labelledby="modal-title" data-skip-to="#bill-lines" data-skip-text="Skip to the line items" onsubmit="MemorizedPage.saveBill(event, ${id ? Number(id) : 'null'})">
+            <form id="mem-form" aria-labelledby="modal-title" data-skip-to="#bill-lines" data-skip-text="Skip to the line items" onsubmit="MemorizedPage.saveBill(event, ${id ? Number(id) : 'null'})" data-amount-form>
                 <div class="form-grid">
                     ${MemorizedPage.scheduleFieldsHtml(m, !id)}
                     <div class="form-group"><label>Vendor *</label>
@@ -398,7 +402,7 @@ const MemorizedPage = {
                 </div>
                 <h3 style="margin:12px 0 8px;font-size:14px;">Line Items</h3>
                 <div class="table-container table-container--scroll"><table class="line-items-table bill-lines-table">
-                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
+                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-billable" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
                     <tbody id="bill-lines"></tbody>
                 </table></div>
                 <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="BillsPage.addLine()">+ Add Line</button>
@@ -411,7 +415,7 @@ const MemorizedPage = {
                     <textarea name="notes">${escapeHtml(m.notes || '')}</textarea></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Save Changes' : 'Memorize'}</button>
+                    <button type="submit" class="btn btn-primary">Save Memorized Bill</button>
                 </div>
             </form>`, { wide: true });
         typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
@@ -431,6 +435,9 @@ const MemorizedPage = {
     async saveBill(e, id) {
         e.preventDefault();
         const form = e.target;
+        // a line's amount finer than a cent, at its box, as on the bill
+        // form (#1442)
+        if (AmountProblem.rows(form, $$('#bill-lines .line-amt'), { negative: true })) return;
         const { lines, missing } = BillsPage.collectLines();
         // a commitment link is a converted bill's, never a template's; nor
         // is a line id (the grid draws one from a bill's line, or from the
@@ -469,7 +476,7 @@ const MemorizedPage = {
             else { await API.post('/memorized', { kind: 'bill', ...body }); toast('Bill memorized'); }
             closeModal();
             App.navigate('#/memorized');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     // From a bill's page: the same form, filled from the bill.
@@ -508,7 +515,7 @@ const MemorizedPage = {
         JournalPage._lineCount = 0;
 
         openModal(id ? `Edit Memorized Journal Entry: ${escapeHtml(m.name)}` : 'New Memorized Journal Entry', `
-            <form id="mem-form" aria-labelledby="modal-title" data-accountant-ok data-skip-to="#je-lines" data-skip-text="Skip to the lines" onsubmit="MemorizedPage.saveJournal(event, ${id ? Number(id) : 'null'})">
+            <form id="mem-form" aria-labelledby="modal-title" data-accountant-ok data-skip-to="#je-lines" data-skip-text="Skip to the lines" onsubmit="MemorizedPage.saveJournal(event, ${id ? Number(id) : 'null'})" data-amount-form>
                 <div class="form-grid">
                     ${MemorizedPage.scheduleFieldsHtml(m, !id)}
                     <div class="form-group"><label>Reference</label>
@@ -532,7 +539,7 @@ const MemorizedPage = {
                     </div>
                 </div>
                 <h3 style="margin:12px 0 8px; font-size:14px;">Lines</h3>
-                <table class="line-items-table">
+                <table class="line-items-table je-lines-table">
                     <thead><tr><th scope="col">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${JournalPage.jobHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-rate">Debit</th><th scope="col" class="col-rate">Credit</th><th scope="col" class="col-actions"></th></tr></thead>
                     <tbody id="je-lines"></tbody>
                 </table>
@@ -544,10 +551,10 @@ const MemorizedPage = {
                     </div>
                     <div class="form-actions" style="margin:0;">
                         <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                        <button type="submit" class="btn btn-primary">${id ? 'Save Changes' : 'Memorize'}</button>
+                        <button type="submit" class="btn btn-primary">Save Memorized Journal Entry</button>
                     </div>
                 </div>
-            </form>`);
+            </form>`, { wide: JournalPage.wideLines() });
         const body = $('#je-lines');
         const lines = m.lines.length ? m.lines : [null, null];
         lines.forEach(l => {
@@ -579,7 +586,7 @@ const MemorizedPage = {
             else { await API.post('/memorized', { kind: 'journal', ...body }); toast('Journal entry memorized'); }
             closeModal();
             App.navigate('#/memorized');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     // From a journal entry's page: the same form, filled from the entry.

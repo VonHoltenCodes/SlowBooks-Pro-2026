@@ -4,7 +4,8 @@ GET  /api/reclassify/lines   an account's lines in a period, each with
                              whether it can move and why not; vendor_id
                              or payee narrows them to one payee's (#394)
 POST /api/reclassify         move the ticked lines to an account, a class
-                             and/or a job (#674); dry_run (the default) answers with the
+                             and/or a job (#674), and a cost code and
+                             cost type (#1501); dry_run (the default) answers with the
                              plan and changes nothing
 """
 
@@ -14,11 +15,11 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import Field
+from pydantic import Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, clean_line_cost_type
 from app.services import reclassify as svc
 
 router = APIRouter(prefix="/api/reclassify", tags=["reclassify"])
@@ -34,7 +35,13 @@ class ReclassifyRequest(StrictModel):
     # the job they go on (#674); None leaves it; clear_job takes it off
     job_id: Optional[int] = None
     clear_job: bool = False
+    # where on its job each line's cost belongs (#1501): either one sets
+    # both (a blank type is the code's own); None for both leaves them
+    cost_code_id: Optional[int] = None
+    cost_type: Optional[str] = None
     dry_run: bool = True
+
+    _cost_type = field_validator("cost_type")(clean_line_cost_type)
 
 
 @router.get("/lines")
@@ -61,5 +68,7 @@ def reclassify(data: ReclassifyRequest, db: Session = Depends(get_db)):
         clear_class=data.clear_class,
         job_id=data.job_id,
         clear_job=data.clear_job,
+        cost_code_id=data.cost_code_id,
+        cost_type=data.cost_type,
         dry_run=data.dry_run,
     )

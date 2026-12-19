@@ -439,6 +439,36 @@ def not_wip_entry():
     )
 
 
+def allocation_entry():
+    """SQL filter: the transaction is part of an overhead allocation (a Job
+    Cost Entry of source "allocation"): the allocation itself, its void, its
+    reversal when it accrued (#897) and that reversal's void. Allocating by
+    the jobs' costs leaves these out (#1567), so a run never weighs a job by
+    overhead an earlier run gave it."""
+    from app.models.job_costing import JobCost
+    from app.services.accrued_job_costs import REVERSAL_VOID_SOURCE
+
+    alloc = JobCost.source == "allocation"
+    alloc_ids = select(JobCost.id).where(alloc)
+    reversal_ids = select(JobCost.reversal_transaction_id).where(
+        alloc, JobCost.reversal_transaction_id.is_not(None)
+    )
+    # never NULL, so its negation keeps every other transaction: a journal
+    # with no source type or id reads as "" / 0, which matches nothing here
+    source_type = sqlfunc.coalesce(Transaction.source_type, "")
+    source_id = sqlfunc.coalesce(Transaction.source_id, 0)
+    return or_(
+        Transaction.id.in_(
+            select(JobCost.transaction_id).where(
+                alloc, JobCost.transaction_id.is_not(None)
+            )
+        ),
+        Transaction.id.in_(reversal_ids),
+        (source_type == "job_cost_void") & source_id.in_(alloc_ids),
+        (source_type == REVERSAL_VOID_SOURCE) & source_id.in_(reversal_ids),
+    )
+
+
 def job_profitability(
     db: Session,
     start_date: Optional[date] = None,
@@ -448,6 +478,7 @@ def job_profitability(
     include_no_job: bool = True,
     basis: str = "accrual",
     include_wip: bool = True,
+    include_allocations: bool = True,
 ) -> list[dict]:
     """Income / COGS / expenses per job from posted lines (`basis`: accrual
     or cash, #483).
@@ -457,6 +488,8 @@ def job_profitability(
     adjusting entry counts on its jobs (the report ties to the WIP schedule)
     unless `include_wip` is False, for a reader that compares a job's own
     cost with its budget; a cost-plus fee is never earned on it.
+    `include_allocations` False leaves out every overhead allocation's
+    postings (`allocation_entry`), for the allocation's own weights (#1567).
     """
     # The untagged bucket is labelled in the business word; a nonprofit's
     # report reads "No grant" (vocabulary audit, 2.13.x).
@@ -487,6 +520,8 @@ def job_profitability(
         q = q.filter(Transaction.date <= end_date)
     if job_ids is not None:
         q = q.filter(job_attribution().in_(job_ids))
+    if not include_allocations:
+        q = q.filter(~allocation_entry())
     rows = (
         q.group_by("job", Account.account_type, "wip")
         .execution_options(**cash_basis.reading(basis))
@@ -752,6 +787,7 @@ _RECORD_NAMES = {
     "change_orders": ("change order", "change orders"),
     "pay_applications": ("pay application", "pay applications"),
     "field_tickets": ("field ticket", "field tickets"),
+    "billing_schedules": ("billing schedule", "billing schedules"),
     "job_deposits": ("deposit", "deposits"),
     "job_costs": ("job cost entry", "job cost entries"),
     "estimates": ("estimate", "estimates"),

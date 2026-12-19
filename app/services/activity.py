@@ -74,10 +74,16 @@ class DocType:
     # this kind's own words for a field of its form, before the common ones
     # (a register entry's Check / ref # is the entry's reference)
     field_words: tuple[tuple[str, str], ...] = ()
+    # and a nonprofit's words for a field, over those: a grant's billing
+    # schedule holds its grant agreement, so its PO number is the award's
+    nonprofit_field_words: tuple[tuple[str, str], ...] = ()
     # and for a field of its lines (a split line's own Memo). A kind with
     # these is an entry whose form has one Payee and one Memo, kept in the
     # ledger's own shapes: it is read as its form holds it (`_entry_form`)
     line_words: tuple[tuple[str, str], ...] = ()
+    # the word its sentences call one of its lines by ("Line: …", "Line
+    # added: …"); a billing schedule's lines are its milestones
+    line_word: str = "Line"
 
 
 _TXN_LINES = (("transaction_lines", "transaction_id"),)
@@ -96,6 +102,8 @@ DOC_TYPES: dict[str, DocType] = {
             Related("credit_applications", "invoice_id", "credit_applied"),
             # a purchase order linked to it or unlinked (#986)
             Related("purchase_orders", "invoice_id", "po_linked"),
+            # a job cost billed on it, or taken off it (#1206)
+            Related("invoice_line_costs", "invoice_id", "job_cost_billed"),
         ),
         ("invoice",),
         ("invoice", "reminder"),
@@ -144,6 +152,7 @@ DOC_TYPES: dict[str, DocType] = {
         "bill_payments",
         (),
         (Related("bill_payment_allocations", "bill_payment_id", "bill_payment_paid"),),
+        ("bill_payment",),
         number_fields=("check_number",),
     ),
     "payment": DocType(
@@ -151,6 +160,7 @@ DOC_TYPES: dict[str, DocType] = {
         "payments",
         (),
         (Related("payment_allocations", "payment_id", "payment_used"),),
+        ("payment",),
         email_types=("acknowledgment_payment",),
         number_fields=("check_number", "reference"),
         extra=("deposited",),
@@ -175,6 +185,23 @@ DOC_TYPES: dict[str, DocType] = {
         "change_orders",
         (("change_order_lines", "change_order_id"),),
         number_fields=("number",),
+    ),
+    # a customer's PO billed in milestones (#1090)
+    "billing_schedule": DocType(
+        "Billing Schedule",
+        "billing_schedules",
+        (("billing_milestones", "billing_schedule_id"),),
+        number_fields=("po_number",),
+        line_ids=True,
+        field_words=(("total_amount", "PO value"), ("po_date", "PO date")),
+        nonprofit_field_words=(
+            ("po_number", "Award number"),
+            ("total_amount", "Award amount"),
+            ("po_date", "Award date"),
+        ),
+        line_word="Milestone",
+        # the customer's PO, attached to the schedule
+        attachment_types=("billing_schedule",),
     ),
     "expense": DocType(
         "Expense",
@@ -247,6 +274,8 @@ DOC_TYPES: dict[str, DocType] = {
     "customer": DocType(
         "Customer",
         "customers",
+        # the people at the customer (#1231): added, changed, made inactive
+        related=(Related("contacts", "customer_id", "contact"),),
         attachment_types=("customer",),
         email_types=("statement", "collection", "giving_statement"),
         number_fields=("name",),
@@ -254,6 +283,7 @@ DOC_TYPES: dict[str, DocType] = {
     "vendor": DocType(
         "Vendor",
         "vendors",
+        related=(Related("contacts", "vendor_id", "contact"),),
         attachment_types=("vendor",),
         number_fields=("name",),
     ),
@@ -380,6 +410,7 @@ _FIELD_WORDS = {
     "is_billable": "Billable",
     "is_adjusting": "Adjusting entry",
     "is_pledge": "Pledge",
+    "no_online_payment": "No online payment",
     "is_burden": "Burden",
     "is_1099_vendor": "1099 vendor",
     "is_1099_eligible": "1099 eligible",
@@ -413,6 +444,9 @@ _FIELD_WORDS = {
     "zip": "ZIP",
     "sales_tax_treatment": "Sales tax",
     "closed_on": "Closed on",
+    # a billing schedule's milestone (#1090)
+    "completed_on": "Completed on",
+    "event": "Waits on",
 }
 # The vocabulary keys among those words (terms.text swaps them in prose too)
 _VOCAB_FIELDS = {
@@ -603,6 +637,7 @@ class _Words:
         # the document kind's own words (DocType.field_words, .line_words)
         self.kind_words: dict[str, str] = {}
         self.kind_line_words: dict[str, str] = {}
+        self.line_word = "Line"  # DocType.line_word
 
     def t(self, key: str) -> str:
         return self.terms(key)
@@ -967,12 +1002,13 @@ def _line_name(words: _Words, values: dict, place: int, alone: bool = False) -> 
     description, else its item's name, else its account's name, each with
     its amount ("Patch, $55.00"); a line with none of those by its place
     among the document's lines ("2 ($200.00)" after the word Line, "Line 2
-    ($200.00)" when it stands `alone`). Never an id."""
+    ($200.00)" when it stands `alone`; the kind's own word for a line in
+    place of Line). Never an id."""
     label, money = _line_title(words, values), _line_money(values)
     if label:
         return f"{label}, {money}" if money else label
     text = f"{place} ({money})" if money else str(place)
-    return f"Line {text}" if alone else text
+    return f"{words.line_word} {text}" if alone else text
 
 
 def _action_sentence(
@@ -1053,6 +1089,43 @@ def _other_number(words: _Words, dt: DocType, doc_id: int, other_id) -> str:
     return "" if number == _number(dt, _row(words.db, dt.table, doc_id)) else number
 
 
+def _held(value) -> bool:
+    """A bill's on_hold as the audit row kept it (a bool, or its text)."""
+    return value is True or str(value).strip().lower() in ("1", "true")
+
+
+# a hold SlowBooks Pro placed, lifted or narrowed itself is written under
+# this name (app/services/program_holds.ACTOR)
+_PROGRAM_ACTOR = "SlowBooks Pro"
+# true of every way a hold's facts go: a paper recorded, a certificate date
+# of today or later (or none) on file, the payment that needed a waiver
+# voided (round 15: "is now on file" was not true of the last)
+_PAPERWORK_ON_FILE = "the paperwork it was placed for is on file or no longer needed"
+
+
+def _only_date_moved(old: dict, new: dict) -> bool:
+    """A hold SlowBooks Pro kept whose certificate date on file changed
+    and is still past (NEW-308), with no other fact gone from it."""
+    was = [k for k in str(old.get("hold_facts") or "").split(",") if k]
+    now = [k for k in str(new.get("hold_facts") or "").split(",") if k]
+    coi = "coi_expired:"
+    moved = any(k.startswith(coi) and k not in now for k in was)
+    others = [k for k in was if not k.startswith(coi)]
+    return moved and all(k in now for k in others)
+
+
+def _hold_reason(values: dict, placed_by=None) -> str | None:
+    """A hold's reason as the feed says it: without the stored "Placed by
+    SlowBooks Pro:" of a hold the program placed (NEW-307); the sentence
+    already says who placed it."""
+    from app.services.bill_holds import shown_reason
+
+    reason = str(values.get("hold_reason") or "").strip()
+    if not reason or reason == REDACTED:
+        return None
+    return shown_reason(reason, placed_by or values.get("hold_placed_by"))
+
+
 def _status_words(value) -> str:
     return str(value or "").replace("_", " ").lower()
 
@@ -1119,12 +1192,108 @@ def _po_link_sentence(words: _Words, row: AuditLog, doc_id: int) -> str | None:
     return f"{po} linked" if _same(new.get("invoice_id"), doc_id) else f"{po} unlinked"
 
 
+def _job_cost_words(words: _Words, values: dict) -> str:
+    """The cost a billed-cost row names, with the amount billed: "Bill
+    4471 line 2, $120.00" (#1206). A bill's edit rebuilds its lines, so a
+    row from before one names a line that is gone: read from the line's
+    last audit snapshot then, and "a bill line" when there is none."""
+    amount = money_text(values.get("amount"))
+    line_id = values.get("bill_line_id")
+    if line_id is not None:
+        line = _row(words.db, "bill_lines", line_id)
+        if not line:
+            last = (
+                words.db.query(AuditLog)
+                .filter(
+                    AuditLog.table_name == "bill_lines",
+                    AuditLog.record_id == line_id,
+                )
+                .order_by(AuditLog.id.desc())
+                .first()
+            )
+            line = (last.old_values or last.new_values or {}) if last else {}
+        bill = _row(words.db, "bills", line.get("bill_id")) if line else {}
+        if not bill.get("bill_number"):
+            return f"a bill line, {amount}"
+        place = int(line.get("line_order") or 0) + 1
+        return f"Bill {words.data(bill['bill_number'])} line {place}, {amount}"
+    line = _row(words.db, "transaction_lines", values.get("transaction_line_id"))
+    txn = _row(words.db, "transactions", line.get("transaction_id")) if line else {}
+    if not txn:
+        return f"an expense line, {amount}"
+    ref = f" {words.data(txn['reference'])}" if txn.get("reference") else ""
+    return f"Expense{ref} of {txn.get('date')}, {amount}"
+
+
+def _job_cost_details(words: _Words, group: list[AuditLog], kinds: dict) -> list[str]:
+    """What one save did to the job costs an invoice bills (#1206), as
+    details of that save. An edit of the invoice rebuilds its lines, and an
+    edit of a bill rebuilds the bill's, so a link that only moved to the
+    rebuilt line (the same cost or the same invoice line, the same amount)
+    is no change and is not said."""
+    rows = [r for r in group if kinds.get(r.id) == "job_cost_billed"]
+    gone = [r for r in rows if r.action == "DELETE"]
+    came = [r for r in rows if r.action == "INSERT"]
+    for d in list(gone):
+        old = d.old_values or {}
+        for i in came:
+            new = i.new_values or {}
+            same_cost = old.get("bill_line_id") == new.get("bill_line_id") and old.get(
+                "transaction_line_id"
+            ) == new.get("transaction_line_id")
+            same_line = old.get("invoice_line_id") == new.get("invoice_line_id")
+            if (same_cost or same_line) and _same_value(
+                old.get("amount"), new.get("amount")
+            ):
+                gone.remove(d)
+                came.remove(i)
+                break
+    # the company's words for the lead (a nonprofit's grant cost); what
+    # follows names the document as written
+    out = [
+        f"{words.text('Job cost no longer billed')}: "
+        f"{_job_cost_words(words, r.old_values or {})}"
+        for r in gone
+    ]
+    out += [
+        f"{words.text('Job cost billed')}: "
+        f"{_job_cost_words(words, r.new_values or {})}"
+        for r in came
+    ]
+    return out
+
+
+def _contact_sentence(words: _Words, row: AuditLog) -> str | None:
+    """A contact's row as its customer's or vendor's event (#1231): added,
+    made inactive, made active again, or changed. The person is named as
+    the lists name them: by name, or by title when there is no name."""
+    old, new = row.old_values or {}, row.new_values or {}
+    # an edit's snapshot may carry only what moved: the rest from the row
+    values = {**_row(words.db, "contacts", row.record_id), **old, **new}
+    name = " ".join(
+        str(values[f]) for f in ("first_name", "last_name") if values.get(f)
+    ) or (values.get("title") or "")
+    who = f"Contact {words.data(name)}" if name else "A contact"
+    if row.action == "INSERT":
+        return f"{who} added"
+    if row.action == "DELETE":
+        return f"{who} deleted"
+    changed = set(row.changed_fields or []) - _QUIET_FIELDS
+    if not changed:
+        return None
+    if "is_active" in changed:
+        return f"{who} made {'active again' if new.get('is_active') else 'inactive'}"
+    return f"{who} changed"
+
+
 def _related_sentence(
     words: _Words, kind: str, row: AuditLog, doc_id: int | None = None
 ) -> str | None:
     """A related record's row as this document's event."""
     if kind == "po_linked":
         return _po_link_sentence(words, row, doc_id)
+    if kind == "contact":
+        return _contact_sentence(words, row)
     values = (row.new_values if row.action != "DELETE" else row.old_values) or {}
     amount = money_text(values.get("amount"))
     adding = row.action == "INSERT"
@@ -1703,13 +1872,15 @@ def _line_changes(
         moved = _field_changes(words, table, b, a, fields, line=True)
         if moved:
             name = _line_name(words, a, place_after[id(a)])
-            said.append(f"Line {name}: " + "; ".join(moved))
+            said.append(f"{words.line_word} {name}: " + "; ".join(moved))
     said.extend(
-        f"Line added: {_line_name(words, a, place_after[id(a)], alone=True)}"
+        f"{words.line_word} added: "
+        f"{_line_name(words, a, place_after[id(a)], alone=True)}"
         for a in added
     )
     said.extend(
-        f"Line removed: {_line_name(words, b, place_before[id(b)], alone=True)}"
+        f"{words.line_word} removed: "
+        f"{_line_name(words, b, place_before[id(b)], alone=True)}"
         for b in removed
     )
     return said
@@ -2068,7 +2239,7 @@ def _line_details(
                 # it by its place ("Line 2 ($60.00)")
                 said.extend(
                     (
-                        f"Line: {_line_name(words, v, i)}"
+                        f"{words.line_word}: {_line_name(words, v, i)}"
                         if _line_title(words, v)
                         else _line_name(words, v, i, alone=True)
                     )
@@ -2318,6 +2489,13 @@ def _audit_events(
                             f"{noun}{' ' + num if num else ''} created by {who}",
                         )
                     )
+                    if _held(made.get("on_hold")):
+                        # a bill entered on payment hold (#1555)
+                        head = ("hold", f"Put on hold by {who}")
+                        reason = _hold_reason(made)
+                        if reason:
+                            reasons[id(head)] = reason
+                        heads.append(head)
                 elif r.action == "DELETE":
                     heads.append(("deleted", f"{noun} deleted by {who}"))
                 else:
@@ -2349,6 +2527,79 @@ def _audit_events(
                             heads.append(head)
                     if "is_voided" in changed and new.get("is_voided") is True:
                         voided = True
+                    # who placed a hold is said by its sentence, never as
+                    # an edited field (#1569)
+                    hold_skip: set = {"hold_placed_by", "hold_facts"}
+                    if "on_hold" in changed and _held(new.get("on_hold")) != _held(
+                        old.get("on_hold")
+                    ):
+                        # a payment hold put on or released (#1555): its own
+                        # sentence, with the reason typed; a void ends the
+                        # hold with it, said by the void alone
+                        hold_skip = {
+                            "on_hold",
+                            "hold_reason",
+                            "hold_placed_by",
+                            "hold_facts",
+                        }
+                        if _held(new.get("on_hold")) and (
+                            new.get("hold_placed_by") == "program"
+                        ):
+                            # placed by SlowBooks Pro from the paperwork
+                            # (#1569): said so. Since round 14 the row is
+                            # SlowBooks Pro's own, and the reason after it
+                            # says why; a row a build before that wrote
+                            # under a person still names whose change it
+                            # followed.
+                            head = (
+                                "hold",
+                                (
+                                    "Put on hold by SlowBooks Pro"
+                                    if r.username == _PROGRAM_ACTOR
+                                    else "Put on hold by SlowBooks Pro after "
+                                    f"a change by {who}"
+                                ),
+                            )
+                            reason = _hold_reason(new)
+                            if reason:
+                                reasons[id(head)] = reason
+                            heads.append(head)
+                        elif _held(new.get("on_hold")):
+                            head = ("hold", f"Put on hold by {who}")
+                            reason = _hold_reason(new)
+                            if reason:
+                                reasons[id(head)] = reason
+                            heads.append(head)
+                        elif not voided:
+                            head = ("hold", f"Hold released by {who}")
+                            if r.username == _PROGRAM_ACTOR:
+                                # SlowBooks Pro lifted its own hold: the
+                                # paperwork it waited for is on file (R13)
+                                reasons[id(head)] = _PAPERWORK_ON_FILE
+                            heads.append(head)
+                    elif r.username == _PROGRAM_ACTOR and "hold_reason" in changed:
+                        # SlowBooks Pro kept its hold for what is still
+                        # missing, the rest now on file (R13), or for
+                        # another paper missing now where every one it was
+                        # placed for is in (round 15, P14-1)
+                        hold_skip = {"hold_reason", "hold_placed_by", "hold_facts"}
+                        if _only_date_moved(old, new):
+                            # nothing arrived: the certificate's date on
+                            # file changed and is still past (NEW-308)
+                            head = (
+                                "hold",
+                                f"Hold kept by {who} with the certificate of "
+                                "insurance date now on file",
+                            )
+                        else:
+                            head = (
+                                "hold",
+                                f"Hold kept by {who} for what is still missing",
+                            )
+                        reason = _hold_reason(new, "program")
+                        if reason:
+                            reasons[id(head)] = reason
+                        heads.append(head)
                     if voided:
                         reason = str(new.get("void_reason") or "").strip()
                         head = ("voided", f"Voided by {who}")
@@ -2392,14 +2643,19 @@ def _audit_events(
                     totals = {f for f in changed if _is_total_field(f)}
                     details.extend(
                         c
-                        for c in _changes(words, r, skip=_VOID_FIELDS | folded | totals)
+                        for c in _changes(
+                            words, r, skip=_VOID_FIELDS | folded | totals | hold_skip
+                        )
                         if not c.startswith("Void ")
                     )
                     tail.extend(
                         _changes(
                             words,
                             r,
-                            skip=_VOID_FIELDS | folded | (set(changed) - totals),
+                            skip=_VOID_FIELDS
+                            | folded
+                            | hold_skip
+                            | (set(changed) - totals),
                         )
                     )
             elif r.table_name in line_tables:
@@ -2415,6 +2671,9 @@ def _audit_events(
                     heads.append(("attachment", f"{name} attached by {who}"))
                 elif r.action == "DELETE":
                     heads.append(("attachment", f"Attachment {name} removed by {who}"))
+            elif kinds.get(r.id) == "job_cost_billed":
+                # said below, once for the save, as details of it (#1206)
+                continue
             elif r.id in kinds:
                 sentence = _related_sentence(words, kinds[r.id], r, doc_id)
                 if sentence:
@@ -2422,6 +2681,7 @@ def _audit_events(
         # the document's own fields first, then its lines, the same in
         # every save, whichever the save happened to write first
         details.extend(of_lines)
+        details.extend(_job_cost_details(words, group, kinds))
         if not any(kind == "created" for kind, _ in heads):
             # the save that made the document lists its lines; its totals
             # filling in from $0.00 are no change anyone made
@@ -2466,7 +2726,7 @@ def _audit_events(
                     first.id * 10 + i,
                     actor,
                     kind,
-                    text + ("" if text.endswith((".", "!", "?")) else "."),
+                    text + ("" if text.endswith((".", "!", "?", "\u2026")) else "."),
                     (details if i == primary else []) + own_details.get(id(head), []),
                 )
             )
@@ -2740,7 +3000,10 @@ def document_activity(
     dt, _record = _check_record(db, type_, doc_id)
     words = _Words(db)
     words.kind_words = dict(dt.field_words)
+    if words.terms.is_nonprofit:
+        words.kind_words.update(dt.nonprofit_field_words)
     words.kind_line_words = dict(dt.line_words)
+    words.line_word = dt.line_word
     own = _own_rows(db, dt.table, doc_id)
     lines: list[AuditLog] = []
     for table, fk in dt.lines:

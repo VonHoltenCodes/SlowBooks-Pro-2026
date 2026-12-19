@@ -135,7 +135,7 @@ def test_quarters_follow_the_fiscal_year(client, books):
 
 def test_what_is_refused(client, books):
     base = "/api/reports/profit-loss"
-    assert client.get(f"{base}?{SPRING}&columns=week").status_code == 422
+    assert client.get(f"{base}?{SPRING}&columns=day").status_code == 422
     both = client.get(f"{base}?{SPRING}&columns=month&compare=prior_year")
     assert both.status_code == 400
     long = client.get(f"{base}?start_date=2000-01-01&end_date=2026-12-31&columns=month")

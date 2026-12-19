@@ -39,6 +39,7 @@ from app.services.accounting import (
     get_sales_tax_account_id,
 )
 from app.services.bank_register import money_text
+from app.services.billing_schedules import refuse_pay_application_billing
 from app.services.closing_date import check_closing_date
 from app.services.contracts import (
     application_contract_sums,
@@ -538,6 +539,8 @@ def create_pay_application(data: PayApplicationCreate, db: Session = Depends(get
     job = db.get(Job, data.job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
+    # one billing tool per job (#1090): none on a billing schedule
+    refuse_pay_application_billing(db, job.id)
     # An application bills against the schedule of values, one line per SOV
     # line: with none it had no lines, and the form opened on an empty grid
     # with nothing to type an amount into (#714).

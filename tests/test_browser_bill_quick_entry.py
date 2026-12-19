@@ -229,6 +229,10 @@ def test_enter_walks_a_line_past_its_type_ahead_pickers(browser, company, books)
         )
         page.keyboard.press("Enter")  # closed, a name chosen: on
         walk.append(page.evaluate(WHERE))
+        page.keyboard.press("Enter")  # the Job, closed with none chosen: on
+        walk.append(page.evaluate(WHERE))
+        page.keyboard.press("Enter")  # the Cost Code, the same: on
+        walk.append(page.evaluate(WHERE))
         page.keyboard.press("Enter")  # the description: on
         walk.append(page.evaluate(WHERE))
         bills = set(_bills(company))
@@ -239,9 +243,77 @@ def test_enter_walks_a_line_past_its_type_ahead_pickers(browser, company, books)
         ("line-item", True),
         ("line-account", True),
         ("line-account", True),
+        # the books have jobs and cost codes, so the line has both pickers
+        ("line-job", True),
+        ("line-cost-code", True),
         ("line-desc", False),
         ("line-amt", False),
     ], walk
     assert not walk[2]["open"]
     assert account and account.isdigit()
     assert bills == before  # nothing saved on the way
+
+
+@pytest.mark.parametrize("with_class", [False, True], ids=["no-class", "class"])
+def test_the_job_box_is_named_and_readable_at_1280(browser, company, books, with_class):
+    """Round 13 (P12-2): the line's Job box was named "Job" where its
+    neighbours read "Item, line 1" and "Cost Code, line 1", and at a
+    1280-wide window it was too narrow to read a name ("N…", "O…"). It is
+    named for its line, and it is wide enough to read a job's name while the
+    row's other boxes and the amount stay in view, a Class column too (a
+    company with a class of its own draws one on each line)."""
+    if with_class:
+        _ok(company.post("/api/classes", json={"name": "Round Thirteen Division"}))
+    page, handled = _open_at(browser, company, "#/bill-entry", width=1280)
+    page.wait_for_selector("#bqe-form")
+    settle(page, handled)
+    try:
+        page.evaluate("() => BillQuickEntry.addLine()")
+        settle(page, handled)
+        got = page.evaluate(JOB_BOX)
+    finally:
+        page.close()
+
+    assert got["has_class"] == with_class, got
+    assert got["item"] == "Item, line 1", got
+    assert got["names"] == ["Job, line 1", "Job, line 2"], got
+    # as wide as the Item and Cost Code boxes beside it (it was 33px with
+    # a Class column on the line, and about 90 without)
+    assert got["job"] >= 110, got
+    # and nothing else gave up its least width for it
+    assert got["item_w"] >= 110 and got["code_w"] >= 110, got
+    assert got["account_w"] >= 200 and got["desc_w"] >= 140, got
+    assert got["amt_w"] >= 80, got
+    assert got["amt_right"] <= got["view"], got
+    assert not got["scrolls"], got
+    # the move controls' column keeps the room it folds into (70px)
+    assert got["cols"][-1] >= 70, got
+
+
+# The first line's boxes, their names and widths, and whether the line
+# table scrolls sideways in its container.
+JOB_BOX = """() => {
+    const rows = document.querySelectorAll('#bqe-lines tr');
+    const box = (row, cls) => row.querySelector(`.cbx--${cls} .cbx-input`)
+        || row.querySelector(`.${cls}`);
+    const width = el => Math.round(el.getBoundingClientRect().width);
+    const r1 = rows[0];
+    const wrap = document.querySelector('#bqe-form .table-container');
+    const amt = r1.querySelector('.line-amt').getBoundingClientRect();
+    return {
+        has_class: !!r1.querySelector('.line-class-fund'),
+        names: [...rows].map(r => box(r, 'line-job').getAttribute('aria-label')),
+        item: box(r1, 'line-item').getAttribute('aria-label'),
+        job: width(box(r1, 'line-job')),
+        item_w: width(box(r1, 'line-item')),
+        account_w: width(box(r1, 'line-account')),
+        code_w: width(box(r1, 'line-cost-code')),
+        desc_w: width(r1.querySelector('.line-desc')),
+        amt_w: Math.round(amt.width),
+        amt_right: Math.round(amt.right),
+        view: window.innerWidth,
+        scrolls: wrap.scrollWidth > wrap.clientWidth + 1,
+        wrap_w: wrap.clientWidth,
+        cols: [...r1.cells].map(c => Math.round(c.getBoundingClientRect().width)),
+    };
+}"""

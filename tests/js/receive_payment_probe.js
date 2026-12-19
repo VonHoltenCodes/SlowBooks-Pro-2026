@@ -38,6 +38,7 @@ const ctx = {
   escapeHtml: (s) => String(s),
   todayISO: () => '2026-09-26',
   toast: (msg, kind) => toasts.push([msg, kind || 'success']),
+  AmountProblem: { show: () => false, say() {}, clear() {}, rows: () => false },
   openModal: () => {}, closeModal: () => {},
   App: { navigate: () => {} },
   // the date question (#481) has tests of its own

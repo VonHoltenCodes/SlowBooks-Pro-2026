@@ -41,10 +41,12 @@ async function shim() {
     open_document_pdf: async (name, b64, folder) => { bridge.push(['open_document_pdf', name, ...(folder ? [folder] : [])]); return { success: true, path: '/Documents/SlowBooks Pro/Documents/' + name }; },
     open_document_html: async (title, html) => { bridge.push(['open_document_html', html]); return { success: true }; },
     reveal_path: async () => ({ success: true }),
+    open_external: (url) => { bridge.push(['open_external', url]); return { success: true }; },
   };
+  const webView = [];
   const win = {
     location: { href: ORIGIN + '/#/', origin: ORIGIN },
-    open: () => null,
+    open: (url) => { webView.push(url); return null; },
     addEventListener() {},
     pywebview: { api },
   };
@@ -73,10 +75,26 @@ async function shim() {
   // A blob: link (a file the page already holds) is left to the web view.
   fetched.length = 0;
   let prevented = false;
-  const blobLink = { href: 'blob:' + ORIGIN + '/5f0c', closest: () => blobLink };
+  const blobLink = { href: 'blob:' + ORIGIN + '/5f0c', closest: (sel) => (/mailto/.test(sel) ? null : blobLink) };
   clickHandler({ target: blobLink, preventDefault: () => { prevented = true; } });
   await new Promise((r) => setTimeout(r, 20));
   out.blob_link = { prevented, fetched: fetched.length };
+
+  // A script's new window for another site's page, or for the portal, goes
+  // to the system browser through the bridge; other schemes are left alone.
+  out.outside = {};
+  for (const url of ['https://accounts.example.com/o/oauth2/auth?client_id=1', '/portal/abc', 'javascript:void(0)']) {
+    bridge.length = 0; webView.length = 0;
+    win.open(url, '_blank', 'noopener');
+    out.outside[url] = { bridge: bridge.slice(), web_view: webView.slice() };
+  }
+  // An older launcher without the bridge call: the web view's own handling.
+  const keep = api.open_external;
+  delete api.open_external;
+  bridge.length = 0; webView.length = 0;
+  win.open('https://accounts.example.com/', '_blank', 'noopener');
+  out.outside_no_bridge = { bridge: bridge.slice(), web_view: webView.slice() };
+  api.open_external = keep;
 
   const saver = win.SlowbooksDesktop && win.SlowbooksDesktop.saveFile;
   const file = { arrayBuffer: async () => new Uint8Array([33, 72, 68, 82]).buffer }; // "!HDR"

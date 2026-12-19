@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 from jinja2 import Environment, Template, pass_context
 
+from app import EDITION_NAME, EDITION_YEAR
 from app.services import local_templates
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
@@ -361,6 +362,10 @@ _jinja_env = Environment(
 )
 _jinja_env.template_class = _PrintedTemplate
 _jinja_env.globals["_sb_local_template"] = _mark_local_drawn
+# What a printed document calls the product: the name with this edition's
+# year, for every footer (app/__init__.py).
+_jinja_env.globals["product_name"] = EDITION_NAME
+_jinja_env.globals["edition_year"] = EDITION_YEAR
 
 
 def _company_logo_data_uri(company_settings: dict) -> str:
@@ -1164,6 +1169,22 @@ def _css_string(value):
 _jinja_env.filters["css_string"] = _css_string
 
 
+def _css_line(value):
+    """A value as a CSS string on one line, for a report's page footer
+    (#1483): runs of white space are one space and every character but a
+    letter, digit or space is a hex escape (statements_pack.css_string),
+    so nothing in it can end the string or the style block. Marked safe:
+    autoescape would print an entity as itself inside <style>."""
+    from markupsafe import Markup
+
+    from app.services.statements_pack import css_string
+
+    return Markup(css_string("" if value is None else str(value)))
+
+
+_jinja_env.filters["css_line"] = _css_line
+
+
 def _format_pct_label(value):
     """A markup percent as it reads on a label: 8, 1.5, 10 — the stored value
     (8 = 8%) with any trailing zeros dropped (#551)."""
@@ -1224,6 +1245,26 @@ def paper_size_of(company_settings: dict) -> str:
     return "a4" if size == "a4" else "letter"
 
 
+# How big the company logo prints on the forms (Settings, Company Logo, Logo
+# size when printed): its largest height and width, the width a limit only
+# for a wide logo. Small is the size it always printed. A bigger size
+# "yields": its width gives way to the document's title beside it
+# (_print_text.html), so a wide logo never prints under SALES RECEIPT.
+LOGO_SIZES = {
+    "small": {"height": "60px", "width": "200px"},
+    "medium": {"height": "0.9in", "width": "3in", "yields": True},
+    "large": {"height": "1.25in", "width": "3.75in", "yields": True},
+    "xlarge": {"height": "1.6in", "width": "4.25in", "yields": True},
+}
+
+
+def logo_size_of(company_settings) -> dict:
+    """The logo's largest height and width for the size chosen; small for a
+    company that has not chosen or an unknown value."""
+    chosen = str((company_settings or {}).get("invoice_logo_size") or "").strip()
+    return LOGO_SIZES.get(chosen, LOGO_SIZES["small"])
+
+
 def _render(template_name: str, company_settings: dict, **context) -> str:
     """Render a template with the company settings and its vocabulary
     (``terms('Invoice')`` in a template reads Pledge for a nonprofit)."""
@@ -1236,6 +1277,8 @@ def _render(template_name: str, company_settings: dict, **context) -> str:
         context["company_logo_data_uri"] = _company_logo_data_uri(company_settings)
     # Letter or A4, from the setting (#807)
     context.setdefault("paper_size", paper_size_of(company_settings))
+    # how big the logo prints, from the setting (invoice_logo_size)
+    context.setdefault("logo_size", logo_size_of(company_settings))
     terms = terms_for(company_settings)
     if "last_line_cut" in context:
         return template.render(company=company_settings, terms=terms, **context)
@@ -1261,6 +1304,49 @@ def _render(template_name: str, company_settings: dict, **context) -> str:
     )
 
 
+def invoice_totals_discounts(invoice, taken=None, db=None) -> dict:
+    """The discounts the printed invoice's totals show on rows of their own
+    (#1009), so Subtotal - Discount + Tax = Total and Total - Early-payment
+    discount - Paid = Balance Due, to the cent:
+
+    - ``line_discount``: the discount lines (a negative line on an item
+      that takes a negative price: one marked Discount or concession, or the
+      item a QuickBooks Online discount came in on), as a positive amount; 0
+      when there are none. inv.subtotal already has them taken off, so the
+      printed Subtotal is inv.subtotal + line_discount. Any other negative
+      line (an accepted deduct alternate carried over from an estimate, a
+      pay application's deduct or deductive change order) is a smaller
+      scope, not a discount, and stays netted in the Subtotal.
+    - ``early_discount``: the early-payment discount taken (#664), which a
+      credit applied to the invoice counts in amount_paid; never more than
+      amount_paid, and 0 on a sales receipt or a pledge, or with none."""
+    from decimal import Decimal
+
+    from app.services.discount_items import negative_price_item_ids
+
+    zero = Decimal("0")
+    discount_items = negative_price_item_ids(db) if db is not None else set()
+    line_discount = sum(
+        (
+            -Decimal(str(line.amount))
+            for line in (invoice.lines or [])
+            if line.amount is not None
+            and Decimal(str(line.amount)) < 0
+            and line.item_id in discount_items
+        ),
+        zero,
+    )
+    early = zero
+    if (
+        taken
+        and not getattr(invoice, "is_sales_receipt", False)
+        and not getattr(invoice, "is_pledge", False)
+    ):
+        paid = Decimal(str(invoice.amount_paid or 0))
+        early = max(zero, min(Decimal(str(taken.get("amount") or 0)), paid))
+    return {"line_discount": line_discount, "early_discount": early}
+
+
 def render_invoice_html(invoice, company_settings: dict) -> str:
     """Use the same invoice face and logo preference for PDF and Print."""
     from sqlalchemy.orm import object_session
@@ -1278,6 +1364,7 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
 
     _db = object_session(invoice)
     number = pay_application_number(_db, invoice)
+    taken = document_discount_taken(_db, invoice) if _db is not None else None
     return _render(
         "invoice_pdf.html",
         company_settings,
@@ -1289,9 +1376,9 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
         retainage_lines=invoice_retainage_lines(invoice, number),
         discount_line=document_discount_line(invoice),
         # the discount already taken, shown in place of the offer (#664)
-        discount_taken=(
-            document_discount_taken(_db, invoice) if _db is not None else None
-        ),
+        discount_taken=taken,
+        # the totals block's Discount and Early-payment discount rows (#1009)
+        **invoice_totals_discounts(invoice, taken, _db),
         company_logo_data_uri=(
             _company_logo_data_uri(company_settings)
             if company_settings.get("invoice_show_logo", "true") != "false"
@@ -1479,7 +1566,7 @@ def deposit_slip_text_room(company_settings: dict) -> dict:
     slip."""
     from app.services.settings_service import (
         DEPOSIT_SLIP_AMOUNTS,
-        DEPOSIT_SLIP_DEFAULTS,
+        DEPOSIT_SLIP_FIELDS,
         deposit_slip_layout,
     )
 
@@ -1487,8 +1574,8 @@ def deposit_slip_text_room(company_settings: dict) -> dict:
     sheet = _SLIP_SHEET_IN[paper_size_of(company_settings)]
     figures = [float(layout[f]["x"]) for f in DEPOSIT_SLIP_AMOUNTS]
     room = {}
-    for field in DEPOSIT_SLIP_DEFAULTS:
-        if field in DEPOSIT_SLIP_AMOUNTS or "x" not in layout[field]:
+    for field in DEPOSIT_SLIP_FIELDS:
+        if field in DEPOSIT_SLIP_AMOUNTS:
             continue
         x = float(layout[field]["x"])
         right = [f - _SLIP_FIGURE_ROOM_IN for f in figures if f > x]
@@ -1497,13 +1584,31 @@ def deposit_slip_text_room(company_settings: dict) -> dict:
     return room
 
 
+def deposit_slip_office_copy(company_settings: dict) -> dict | None:
+    """Where the office copy of a pre-printed slip's figures goes (#1010):
+    {"left", "top"}, inches right of and below the slip's own figures, or
+    None when the layout leaves it off (the default). Every page prints
+    its figures again at that offset, the same figures at the same sizes;
+    a copy that runs past the sheet's edge is cut there."""
+    from app.services.settings_service import deposit_slip_layout
+
+    copy = deposit_slip_layout(company_settings.get("deposit_slip_layout"))[
+        "office_copy"
+    ]
+    if not copy.get("show"):
+        return None
+    return {"left": float(copy["x"]), "top": float(copy["y"])}
+
+
 def render_deposit_slip_stock_html(deposit: dict, company_settings: dict) -> str:
     """The deposit on the bank's pre-printed slip (#798): the figures alone,
     each at its place on the slip (deposit_slip_pages), with no labels, no
     logo, no MICR line and no routing or account digits, which the slip
-    already carries."""
+    already carries; and, when the layout turns it on, the same figures again
+    at the office copy's offset (#1010)."""
     return _jinja_env.get_template("deposit_slip_stock.html").render(
         pages=deposit_slip_pages(deposit, company_settings),
+        office_copy=deposit_slip_office_copy(company_settings),
         text_room=deposit_slip_text_room(company_settings),
         paper_size=paper_size_of(company_settings),
         amount_width=_SLIP_AMOUNT_WIDTH_IN,
@@ -2261,7 +2366,7 @@ def generate_checks_pdf(checks: list, company_settings: dict) -> bytes:
 
 
 def generate_report_pdf(
-    sections: list, company_settings: dict, landscape: bool = False
+    sections: list, company_settings: dict, landscape: bool = False, pack=None
 ) -> bytes:
     """Render one or more financial-report sections into a single PDF.
 
@@ -2269,18 +2374,34 @@ def generate_report_pdf(
     Paper size comes from the pdf_paper_size setting (letter | a4) so US
     and international installs both print natively; `landscape` turns the
     page on its side for a grid with a column per class or job (#232).
+    `pack` is the Financial Statements Pack's front matter and legend
+    (render_report_html); every other report leaves it out.
     """
-    return render_pdf(render_report_html(sections, company_settings, landscape))
+    return render_pdf(
+        render_report_html(sections, company_settings, landscape, pack=pack)
+    )
 
 
 def render_report_html(
-    sections: list, company_settings: dict, landscape: bool = False
+    sections: list, company_settings: dict, landscape: bool = False, pack=None
 ) -> str:
     """The page a report PDF is rendered from (report_pdf.html), for a
     print page that has no PDF route of its own to run (the Budgets sheet
-    and Budget vs Actual, NEW-208)."""
+    and Budget vs Actual, NEW-208).
+
+    `pack` (the Financial Statements Pack only, #1446): a dict with any of
+    `cover` ({period, contents, basis_wording}), `letter`
+    (statements_pack.letter), `legend` (a line printed at the foot of every
+    statement page, beside the page number) and `basis_wording` (a line
+    under each statement's title). Without it the page is as it always was.
+    """
     from datetime import date
 
+    from markupsafe import Markup
+
+    from app.services.statements_pack import css_string
+
+    legend = ((pack or {}).get("legend") or "").strip()
     return _render(
         "report_pdf.html",
         company_settings,
@@ -2288,4 +2409,8 @@ def render_report_html(
         paper_size=paper_size_of(company_settings),
         landscape=landscape,
         generated_on=date.today().isoformat(),
+        pack=pack or None,
+        # the legend as a CSS string for the margin box: every character
+        # but a letter, digit or space hex-escaped (statements_pack.css_string)
+        pack_legend_css=Markup(css_string(legend)) if legend else None,
     )

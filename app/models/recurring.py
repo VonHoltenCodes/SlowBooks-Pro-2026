@@ -13,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     Text,
     ForeignKey,
+    false,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -37,7 +38,9 @@ class RecurringInvoice(Base):
     # each document it makes is tied to it. NULL for text that named none
     # then, read as the old parser read it, never the list.
     payment_term_id = Column(Integer, ForeignKey("payment_terms.id"), nullable=True)
-    tax_rate = Column(DocumentTaxRate, default=0)  # a fraction: 8.875% is 0.08875
+    tax_rate = Column(
+        DocumentTaxRate, nullable=False, default=0, server_default="0"
+    )  # a fraction: 8.875% is 0.08875
     notes = Column(Text, nullable=True)
     invoices_created = Column(Integer, default=0)
 
@@ -45,6 +48,11 @@ class RecurringInvoice(Base):
     class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
     # Job-costing dimension (QB "Customer:Job"); NULL = no job
     job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
+    # Each invoice it makes is kept off online payment (#1295): no pay
+    # token, no pay link.
+    no_online_payment = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(

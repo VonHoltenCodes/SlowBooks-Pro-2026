@@ -64,6 +64,7 @@ NONPROFIT: dict[str, str] = {
     "P&L": "Activities",
     "P&L by Class": "Activities by Fund",
     "P&L: This Month vs Last": "Activities: This Month vs Last",
+    "P&L: This Period vs Last": "Activities: This Period vs Last",
     "P&L: Year to Date": "Activities: Year to Date",
     "Balance Sheet": "Statement of Financial Position",
     "Balance Sheet Trend": "Statement of Financial Position Trend",
@@ -78,11 +79,21 @@ NONPROFIT: dict[str, str] = {
     "Job Budget vs Actual": "Grant Budget vs Actual",
     "Jobs: Budget vs Actual": "Grants: Budget vs Actual",
     "Job Profitability": "Grant Income & Costs",
+    # a grant's billing schedule holds its grant agreement, not a purchase
+    # order: the award's number, date and amount (the tab's own "PO number"
+    # is chosen where it is drawn, since a vendor PO keeps that name)
+    "PO value": "Award amount",
+    "The PO value": "The award amount",
+    "PO date": "Award date",
+    "Customer's purchase order": "Grant agreement",
+    "Customer’s purchase order": "Grant agreement",
     # receivables
     "Total Receivables": "Pledges & Invoices Receivable",
     "A/R Aging": "Pledge Aging",
     "Accounts Receivable Aging": "Pledges Receivable Aging",
     "Monthly Revenue": "Monthly Revenue & Support",
+    "Weekly Revenue": "Weekly Revenue & Support",
+    "Revenue by Period": "Revenue & Support by Period",
     "Receivables": "Pledges & Invoices Receivable",
     "Revenue by Customer": "Revenue & Support by Donor",
 }
@@ -374,6 +385,27 @@ def said(template: str, *args, **kwargs) -> Sentence:
         value = fmt.convert_field(value, conversion)
         pieces.append(AsWritten(fmt.format_field(value, spec or "")))
     return Sentence(*pieces)
+
+
+_INVOICE_WORD = re.compile(r"(\binvoic\w*)", re.IGNORECASE)
+
+
+def keeping_invoice_words(s: str) -> Sentence:
+    """A sentence of ours whose "invoice" is always an invoice: the
+    vocabulary swap (Terms.worded) rewords the rest of it ("job" -> "grant")
+    and never its invoice words (invoice, invoices, invoiced, invoicing).
+
+    A billing schedule milestone is billed on an invoice, never a pledge,
+    on a nonprofit too (it prints as an Invoice, donor_documents.
+    invoice_doc_kind), so "ready to invoice" must not become "ready to
+    pledge" (NEW-289). app/static/js/billing_schedule.js keeps the same
+    words in BillingSchedulePage.say."""
+    return Sentence(
+        *(
+            AsWritten(piece) if i % 2 else piece
+            for i, piece in enumerate(_INVOICE_WORD.split(s))
+        )
+    )
 
 
 def document_reference(face: str, number, name: str | None = None) -> str:

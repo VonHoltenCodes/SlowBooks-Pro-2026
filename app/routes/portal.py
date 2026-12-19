@@ -16,6 +16,7 @@
 #                          leak, no browser-history breadcrumb.
 # ============================================================================
 
+import math
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -26,6 +27,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader
 from sqlalchemy.orm import Session
 
+from app import PRODUCT_NAME
 from app.config import FORCE_HTTPS
 from app.database import get_db
 from app.models.bank_accounts import BankAccountKind, DepositType, EmployeeBankAccount
@@ -34,6 +36,7 @@ from app.models.portal_access import PortalAccess
 from app.models.pto import PTOAccrual, PTOPolicy, PTORequest, PTORequestStatus, PTOType
 from app.routes.pto import cancel_pto_request
 from app.services import file_store
+from app.services.accounting import quantize_cents
 from app.services.encryption import encrypt
 from app.services.nacha_export import (
     next_split_priority,
@@ -48,6 +51,7 @@ router = APIRouter(tags=["portal"])
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
 _jinja_env = Environment(autoescape=True, loader=FileSystemLoader(str(TEMPLATE_DIR)))
+_jinja_env.globals["product_name"] = PRODUCT_NAME
 
 # Idle window: a token unused for this long is treated as revoked. Sliding
 # window — every authenticated request rolls last_used forward.
@@ -75,12 +79,27 @@ def _to_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
+# "Last used" is read in days (the 90-day idle rule, and the date an
+# administrator sees), so it is written at most this often, as an API
+# token's is (app/services/api_token_service.py).
+_LAST_USED_RESOLUTION = timedelta(minutes=5)
+
+
 def _get_employee(token: str, db: Session) -> Employee:
     """Resolve a portal token to an active, non-expired employee, or HTTPException.
 
-    Updates `portal_token_last_used` on every successful lookup. 90-day idle
-    + hard expiry-at enforced. A link is found by its SHA-256: the token
+    Updates `portal_token_last_used` on a successful lookup, at most once
+    in _LAST_USED_RESOLUTION: a visit is a dozen requests, and one row in the
+    audit log says it as well as twelve. 90-day idle + hard expiry-at
+    enforced. A link is found by its SHA-256: the token
     itself is not kept (app/models/payroll.py).
+
+    Every portal entry (the emailed link, the cookie, each page and each
+    POST) comes through here, and the employee is named as the audit log's
+    actor (_act_as) before the stamp is committed: the stamp's own row, like
+    a staff sign-in's last_login_at (app/services/auth.py), is the person's,
+    never "system" and never a staff user signed in to the app in the same
+    browser.
     """
     employee = None
     if token and len(token) <= 128:
@@ -103,13 +122,19 @@ def _get_employee(token: str, db: Session) -> Employee:
         if _to_utc(employee.portal_token_last_used) < idle_cutoff:
             raise HTTPException(status_code=410, detail="Portal token has expired")
 
-    employee.portal_token_last_used = now
+    _act_as(employee, db)
+    last = employee.portal_token_last_used
+    stale = last is None or (now - _to_utc(last)) > _LAST_USED_RESOLUTION
+    if stale:
+        employee.portal_token_last_used = now
     if employee.portal_token is None:
         # Its encrypted copy was saved under a payroll key this install no
         # longer has: the link just proved itself, so keep it again under
         # the key it has now, for the cookie and for an administrator.
         employee.portal_token = token
-    db.commit()
+        stale = True
+    if stale:
+        db.commit()
     return employee
 
 
@@ -214,12 +239,40 @@ def _record_portal_access(
         db.rollback()
 
 
+# audit_log.username is String(100); the name part is cut to fit around
+# the fixed words
+_PORTAL_ACTOR_PREFIX = "employee: "
+_PORTAL_ACTOR_SUFFIX = " (portal)"
+_PORTAL_ACTOR_MAX = 100
+
+
+def portal_actor(emp: Employee) -> str:
+    """Who the audit log names for a change made in the portal: the employee,
+    in words no staff sign-in can have (a staff username is lowercase
+    letters, digits, dots, dashes and underscores, app/routes/users.py), so
+    "employee: Jane Doe (portal)" is never mistaken for a user named jane."""
+    name = " ".join(f"{emp.first_name or ''} {emp.last_name or ''}".split())
+    room = _PORTAL_ACTOR_MAX - len(_PORTAL_ACTOR_PREFIX) - len(_PORTAL_ACTOR_SUFFIX)
+    name = name[:room].rstrip() or f"#{emp.id}"
+    return f"{_PORTAL_ACTOR_PREFIX}{name}{_PORTAL_ACTOR_SUFFIX}"
+
+
+def _act_as(emp: Employee, db: Session) -> None:
+    """Name the employee as the actor on every audit row this request writes
+    from here on. Taken from the employee the portal session resolved to,
+    server-side, never from the request's own fields; and it replaces any
+    staff sign-in that get_db stamped from a SlowBooks Pro session cookie the
+    same browser happens to carry, because the change is the employee's."""
+    db.info["acting_username"] = portal_actor(emp)
+
+
 def _employee_from_cookie(request: Request, db: Session) -> Employee:
     """Resolve the employee from the portal cookie, or 401 if absent / invalid.
 
     Records a portal_accesses row on every call — success and failure both
     show up so forensic queries can spot patterns (e.g. a sudden burst of
-    401s from one IP)."""
+    401s from one IP). The employee is then the audit log's actor for the
+    rest of the request (_get_employee names them, _act_as)."""
     token = request.cookies.get(PORTAL_COOKIE_NAME)
     if not token:
         _record_portal_access(db, request, employee_id=None, success=False)
@@ -227,21 +280,43 @@ def _employee_from_cookie(request: Request, db: Session) -> Employee:
             status_code=401,
             detail="Portal session required — open the link from your email again",
         )
+    return _enter_portal(request, token, db)
+
+
+def _enter_portal(request: Request, token: str, db: Session) -> Employee:
+    """The one way into a portal page or save, by cookie or by the emailed
+    link: resolve the employee (_get_employee), record the visit, and hand
+    the route an employee whose fields are loaded.
+
+    Both _get_employee's "last used" stamp and the visit's own row are
+    committed, and a commit expires every loaded object. A save made on the
+    expired employee gives the audit log no "before" value to compare with:
+    a W-4 save then logged every field as new, the unchanged ones too, and a
+    save that changed nothing still wrote a row (2.33.0 round 13, NEW-310).
+    So the employee is read again here, after the last commit and before
+    any route sees it."""
     try:
         emp = _get_employee(token, db)
     except HTTPException:
         _record_portal_access(db, request, employee_id=None, success=False)
         raise
     _record_portal_access(db, request, employee_id=emp.id, success=True)
+    db.refresh(emp)
     return emp
 
 
-def _processed_stub_count(emp: Employee) -> int:
-    return sum(
-        1
+def _processed_stubs(emp: Employee) -> list:
+    """The pay stubs the portal shows the employee: those of processed runs.
+    A draft or voided run's stub is not theirs to see, here or as a PDF."""
+    return [
+        stub
         for stub in emp.pay_stubs
         if stub.pay_run and stub.pay_run.status.value == "processed"
-    )
+    ]
+
+
+def _processed_stub_count(emp: Employee) -> int:
+    return len(_processed_stubs(emp))
 
 
 # ---------------------------------------------------------------------------
@@ -251,6 +326,14 @@ def _processed_stub_count(emp: Employee) -> int:
 # resolve the employee and how they render success/error (cookie stamping is
 # only needed on the token-URL path).
 # ---------------------------------------------------------------------------
+
+
+def _cents_of(amount: float) -> Decimal:
+    """A form's amount in whole cents (the app's one money rounding);
+    400 for one that is not a number at all."""
+    if not math.isfinite(amount):
+        raise HTTPException(status_code=400, detail="Invalid amount")
+    return quantize_cents(amount)
 
 
 def _save_profile(
@@ -276,10 +359,14 @@ def _save_profile(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid filing status")
     emp.multiple_jobs = bool(multiple_jobs)
-    emp.dependents_amount = dependents_amount
-    emp.other_income_annual = other_income_annual
-    emp.deductions_annual = deductions_annual
-    emp.extra_withholding = extra_withholding
+    # The form's amounts arrive as floats, and 12.35 as a float is not the
+    # stored 12.35: each is kept in whole cents, as its column holds it, so
+    # an amount left as it was is no change (and no audit row) and a changed
+    # one is logged in cents.
+    emp.dependents_amount = _cents_of(dependents_amount)
+    emp.other_income_annual = _cents_of(other_income_annual)
+    emp.deductions_annual = _cents_of(deductions_annual)
+    emp.extra_withholding = _cents_of(extra_withholding)
     emp.address1 = address1 or None
     emp.address2 = address2 or None
     emp.city = city or None
@@ -537,13 +624,35 @@ def portal_dashboard(request: Request, db: Session = Depends(get_db)):
 @limiter.limit("30/minute")
 def portal_paystubs(request: Request, db: Session = Depends(get_db)):
     emp = _employee_from_cookie(request, db)
-    stubs = [
-        stub
-        for stub in emp.pay_stubs
-        if stub.pay_run and stub.pay_run.status.value == "processed"
-    ]
+    stubs = _processed_stubs(emp)
     stubs.sort(key=lambda s: s.pay_run.pay_date, reverse=True)
     return _render("paystubs.html", db, emp=emp, stubs=stubs)
+
+
+@router.get("/portal/paystubs/{stub_id}/pdf")
+@limiter.limit("30/minute")
+def portal_paystub_pdf(request: Request, stub_id: str, db: Session = Depends(get_db)):
+    """One of the employee's own pay stubs as a PDF: the Pay Stubs page's
+    Download link. The payroll office's /api/payroll/.../paystub/... answers
+    a SlowBooks Pro sign-in only, which an employee in the portal does not
+    have (#1426).
+
+    The portal session is checked first, as on every portal page. Then only
+    a stub the Pay Stubs page lists for this employee is served; any other
+    id (another employee's, a draft or voided run's, one that does not
+    exist, not a number) is the same not-found as a path the portal does
+    not have, so the answer tells nothing about stubs that are not theirs.
+    The id is taken as text for that reason: a typed int would answer a
+    non-number differently, and before the session check."""
+    emp = _employee_from_cookie(request, db)
+    stub = next((s for s in _processed_stubs(emp) if str(s.id) == stub_id), None)
+    if stub is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    from app.routes.payroll.exports import paystub_pdf_response
+
+    response = paystub_pdf_response(db, stub)
+    response.headers.update(_PORTAL_HEADERS)
+    return response
 
 
 @router.get("/portal/profile")
@@ -893,13 +1002,7 @@ def _employee_from_token(request: Request, token: str, db: Session) -> Employee:
     The token-URL POST handlers mutate the most sensitive data the portal
     holds (W-4 elections, direct-deposit accounts) — they must show up in
     the audit trail exactly like their cookie-based twins."""
-    try:
-        emp = _get_employee(token, db)
-    except HTTPException:
-        _record_portal_access(db, request, employee_id=None, success=False)
-        raise
-    _record_portal_access(db, request, employee_id=emp.id, success=True)
-    return emp
+    return _enter_portal(request, token, db)
 
 
 def _set_cookie_on(response, emp: Employee):

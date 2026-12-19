@@ -134,6 +134,11 @@ const scenarios = {
     await p.get('FieldTickets').upload(1);
     return last(p.toasts);
   },
+  // the signed paper of a lien waiver received (#1569)
+  async 'lien_papers.js attachment'() {
+    const p = page(['app/static/js/lien_papers.js']);
+    return thrown(() => p.get('LienPapers')._uploadPaper('incoming_lien_waiver', 1, { files: [{}] }));
+  },
   // the Accountant's Copy (#346): the copy opened, the changes file previewed
   async 'companies.js open accountant\'s copy'() {
     const p = page(['app/static/js/companies.js']);

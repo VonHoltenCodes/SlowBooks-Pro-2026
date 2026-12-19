@@ -301,3 +301,60 @@ def test_the_tape_stays_inside_a_320_px_window(browser, company, books):
         page.keyboard.press("Escape")
     finally:
         page.close()
+
+
+# Quick Entry's Qty and Rate take what the invoice form's do (#1484): four
+# places, so 10.005 in Rate and 1.005 in Qty pass the browser and Save & Next
+# posts them, as the New Invoice form does; before, step="0.01" stopped the
+# save with the browser's own bubble.
+BOXES_OK = """(sel) => [...document.querySelectorAll(sel)].map(b => b.validity.valid)"""
+
+
+def test_quick_entry_takes_a_rate_and_qty_to_four_places_as_the_invoice_form(
+    browser, company, books
+):
+    page, handled = _invoice(browser, company)
+    try:
+        page.fill(RATE, "10.005")
+        page.fill("#inv-lines tr:first-child .line-qty", "1.005")
+        on_invoice = page.evaluate(
+            BOXES_OK,
+            "#inv-lines tr:first-child .line-qty, #inv-lines tr:first-child .line-rate",
+        )
+    finally:
+        page.close()
+    assert on_invoice == [True, True]
+
+    customer = next(c for c in company.get("/api/customers").json() if c["is_active"])
+    page, handled = _open_at(browser, company, "#/quick-entry")
+    try:
+        page.wait_for_selector("#qe-lines tr .line-rate")
+        page.evaluate(
+            """(id) => { const s = document.getElementById('qe-customer');
+                s.value = String(id); if (s._cbx) s._cbx.sync();
+                App.qeCustomerSelected(s.value); }""",
+            customer["id"],
+        )
+        page.fill("#qe-lines tr .line-desc", "Four-place line")
+        page.fill("#qe-lines tr .line-qty", "1.005")
+        page.fill("#qe-lines tr .line-rate", "10.005")
+        on_quick_entry = page.evaluate(
+            BOXES_OK, "#qe-lines tr .line-qty, #qe-lines tr .line-rate"
+        )
+        page.click("#qe-form button[type=submit]")
+        page.wait_for_function(
+            "() => document.getElementById('qe-log').textContent.includes('created')",
+            timeout=5000,
+        )
+    finally:
+        page.close()
+    assert on_quick_entry == [True, True]
+    made = [
+        i
+        for i in company.get(f"/api/invoices?customer_id={customer['id']}").json()
+        if company.get(f"/api/invoices/{i['id']}").json()["lines"][0]["description"]
+        == "Four-place line"
+    ]
+    assert len(made) == 1
+    line = company.get(f"/api/invoices/{made[0]['id']}").json()["lines"][0]
+    assert (float(line["quantity"]), float(line["rate"])) == (1.005, 10.005)

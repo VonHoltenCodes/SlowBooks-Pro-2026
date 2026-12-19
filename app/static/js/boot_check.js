@@ -112,7 +112,7 @@
             var runtime = add(wrap, 'p', 'margin:0 0 12px;');
             addText(runtime, 'The Microsoft Edge WebView2 runtime on this computer may be out of date. Update it from ');
             addLink(runtime, WEBVIEW2_URL, WEBVIEW2_URL);
-            addText(runtime, ' and open SlowBooks again.');
+            addText(runtime, ' and open SlowBooks Pro again.');
             help = add(wrap, 'p', 'margin:0 0 12px;');
             addText(help, 'If that does not help, write to ');
         } else {

@@ -23,7 +23,7 @@ and job-cost tables are described in their own sections below the table.
 | `transaction_lines` | Journal entry splits (debit OR credit); `cleared` / `reconciliation_id` on bank-account lines |
 | `accounts.bank_kind` | `bank` / `credit_card` — which chart accounts the register, pickers and transfers use |
 | `bank_accounts` | A bank feed: the statement identity of a ledger account (`account_id`); `legacy_balance` = the pre-2.10 register balance until posted or dismissed |
-| `bank_transactions` | Statement lines (feeds, OFX/CSV imports) with `match_status` and the ledger line they match (`transaction_line_id`); `pick_*` hold what the To review row picked until the line is added (#904), `pick_memo` its memo (#1049, migration `f1049c2a7e5b`) |
+| `bank_transactions` | Statement lines (feeds, OFX/CSV imports) with `match_status` and the ledger line they match (`transaction_line_id`); `pick_*` hold what the To review row picked until the line is added (#904), `pick_memo` its memo (#1049, migration `f1049c2a7e5b`), `pick_cost_code_id` and `pick_cost_type` the cost code and cost type picked beside its job (#1501, migration `c1501d7a4e2b`; plain ids, no foreign key, as the other picks); `category_rule_id` (FK bank_rules, ON DELETE SET NULL, indexed) the bank rule that set `category_account_id`, null when the category was picked by hand (#1578, migration `e7b3c1d9a5f2`) |
 | `reconciliations` | Reconciliation sessions over a ledger account's lines (`account_id`, `beginning_balance`, `cleared_total`) |
 | `settings` | Company settings key-value store |
 | `audit_log` | Automatic change tracking for all entities |
@@ -42,7 +42,10 @@ and job-cost tables are described in their own sections below the table.
 | `recurring_invoices` | Recurring invoice templates |
 | `recurring_invoice_lines` | Recurring invoice line items |
 | `email_log` | Email delivery history |
-| `tax_category_mappings` | Account-to-tax-line mappings; one string per account, read against the return the entity type files (Schedule C, Form 1065, 1120 or 1120-S) (#488) |
+| `tax_category_mappings` | Account-to-tax-line mappings from before 2.33.0; one string per account, read against the return the entity type files (Schedule C, Form 1065, 1120 or 1120-S) (#488) by a worksheet the company has not changed |
+| `tax_worksheets` | A company's saved tax worksheet (#1574): `slug` (schedule_c, form_1065, form_1120, form_1120s, own), the `starting_set` its lines came from, and `draws_report` for the one the Tax Reports page draws. No row: the worksheet as shipped |
+| `tax_lines` | A saved worksheet's lines: `key` (the starting set's line number, or u1, u2… for one the company added; never changes), `code` and `label` as printed, `kind` (receipts, returns, cost, income, expense) and `position` |
+| `tax_line_assignments` | The accounts placed by hand on a saved worksheet: `line_key`, or null for no tax line; an account with no row takes its default line |
 | `backups` | Backup file records |
 | `companies` | Multi-company database list |
 | `employees` | Employee records for payroll |
@@ -50,8 +53,8 @@ and job-cost tables are described in their own sections below the table.
 | `pay_stubs` | Individual pay stubs with withholding breakdowns |
 | `qbo_mappings` | Which local record a QuickBooks Online record became, written by the connector retired in 2.23.2; read so those documents still void and edit right |
 | `attachments` | File attachments linked to invoices, bills, etc. |
-| `bank_rules` | Pattern-matching rules for auto-categorizing bank imports; a rule may name a category, vendor, class and job (#675), and a customer for money in and a memo (`customer_id`, `memo`, #1075, migration `a1075c4d8e2f`); a star the bank prints is written `\*` in a pattern, `*` alone is the wildcard (migration `c1064a5e7b2d` escaped the stars of rules made before it, NEW-259) |
-| `budgets` | Budget amounts by account and period |
+| `bank_rules` | Pattern-matching rules for auto-categorizing bank imports; a rule may name a category, vendor, class and job (#675), and a customer for money in and a memo (`customer_id`, `memo`, #1075, migration `a1075c4d8e2f`), the cost code and cost type a line goes on the rule's job with (`cost_code_id` FK cost_codes, `cost_type`, #1501, migration `c1501d7a4e2b`), and the amount a matched line has (`amount_min`, `amount_max` Numeric(15,2), compared without the sign; `amount_direction` `in`/`out`; all nullable = any amount; #1351, migration `b1351d4e7a2c`); a pattern for the description, joined to the payee pattern (`description_pattern`, `description_rule_type`, `description_join` `none`/`and`/`or`, NOT NULL default `none` = the payee alone; #1576, migration `d3a5f19c0e42`); a star the bank prints is written `\*` in a pattern, `*` alone is the wildcard (migration `c1064a5e7b2d` escaped the stars of rules made before it, NEW-259) |
+| `budgets` | Budget amounts by account and period: a monthly row has `month` (1-12) of calendar `year`; on a period fiscal calendar a row has `period` (1 to the year's period count) of the fiscal year named `year` (FY2026 is 2026) and no month; unique on account, year and month, and on account, year and period (#1504, migration `b1504a7c3e91`; monthly rows from before kept as entered) |
 | `email_templates` | Customizable email templates |
 | `inventory_movements` | Per-item qty/cost ledger (purchases, sales, adjustments) |
 | `saved_reports` | Named (report_type + parameters) tuples |
@@ -81,6 +84,14 @@ and job-cost tables are described in their own sections below the table.
 | `in_kind_gifts`, `in_kind_gift_lines` | In-kind gifts |
 | `restriction_releases` | Releases from restriction between net-asset classes |
 | `jobs`, `job_budgets`, `job_costs`, `job_cost_lines`, `job_cost_to_complete`, `job_deposits`, `cost_codes`, `cost_types`, `equipment`, `trade_packages`, `trade_package_sections`, `sov_lines`, `change_orders`, `change_order_lines`, `pay_applications`, `pay_application_lines`, `lien_waivers` | Jobs, job costing and construction mode: described section by section below |
+
+**Document tax rates (#1366).** `invoices`, `estimates`, `credit_memos`,
+`recurring_invoices`, `bills`, `purchase_orders` and `vendor_credits` each
+keep `tax_rate`, a fraction (0.08875 = 8.875%), Numeric(7,6) (migration
+`d3d40d716684`), NOT NULL with a server default of 0 (migration
+`7e2a47052486`, which set every empty rate to 0). The model's column type
+(`DocumentTaxRate`, `app/models/column_types.py`) reads and writes an empty
+rate as 0.
 
 ## payment_terms (#664)
 
@@ -170,12 +181,22 @@ its files.
 | notes, is_active | inactive = hidden from pickers |
 
 `cost_code_id` (nullable FK) on transaction_lines, bill_lines, invoice_lines,
-estimate_lines, purchase_order_lines, vendor_credit_lines, time_entries. A
+estimate_lines, purchase_order_lines, vendor_credit_lines, time_entries,
+bank_rules (#1501; a bank feed line's picked one, `pick_cost_code_id`, is a
+plain id). A
 nullable `cost_type` (String(20)) rides every costable line —
 transaction_lines, bill_lines, estimate_lines, purchase_order_lines,
 vendor_credit_lines — chosen per line, falling back to the code's default when
-blank. `is_billable` + `billed_invoice_line_id` (FK invoice_lines) on
-transaction_lines and bill_lines. `purchase_orders.job_id` /
+blank. `is_billable` on transaction_lines and bill_lines marks a cost
+billable to the job's customer. What has been billed is in
+`invoice_line_costs` (#1206, migration `c1206a3f5d7b`): `invoice_id`,
+`invoice_line_id` (both ON DELETE CASCADE), exactly one of `bill_line_id`
+and `transaction_line_id` (an expense's debit line), `amount` (the part of
+the cost billed, at cost, above zero) and `markup_pct`. A cost's unbilled
+amount is its amount (a bill line's with its share of the bill's tax, as
+the bill posted it) less its rows; a row is a record, never a posting, and
+voiding the invoice deletes its rows. The `billed_invoice_line_id` columns
+reserved on both tables in `f0a1b2c3d4e5` were never written and are unused. `purchase_orders.job_id` /
 `purchase_order_lines.job_id` feed committed cost. Migrations
 `f0a1b2c3d4e5_add_cost_codes`, `c8e4a2f1b3d5_division_section_cost_codes`
 (#550: `level`, the four line `cost_type` columns, trade packages).

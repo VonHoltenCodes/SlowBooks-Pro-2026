@@ -86,6 +86,10 @@ def test_a_discount_prints_with_its_minus_first(
     for document in (invoice.json(), receipt.json()["invoice"]):
         assert Decimal(str(document["total"])) == Decimal("98.01"), document
         html = client.get(f"/api/invoices/{document['id']}/print-preview").text
-        assert html.count("-$10.00") == 2, document["id"]  # its price and its amount
+        # its price, its amount, and the totals' Discount row (#1009)
+        assert html.count("-$10.00") == 3, document["id"]
+        assert (
+            '<td class="label">Discount</td><td class="r">-$10.00</td>' in html
+        ), document["id"]
         assert "$-" not in html
         assert "$98.01" in html

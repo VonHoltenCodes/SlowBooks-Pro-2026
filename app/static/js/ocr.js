@@ -64,6 +64,7 @@ const ScanHelper = {
     },
 
     async wire(applyCallback, applyField, fieldTargets) {
+        this._scanGen++;  // a new form: a scan still reading for the last one is dropped
         this._applyField = applyField || null;
         this._fieldTargets = fieldTargets || null;
         const btn = $('#scan-btn');
@@ -93,7 +94,13 @@ const ScanHelper = {
         });
     },
 
+    _scanGen: 0,
+
     async scan(file, applyCallback) {
+        // A scan the form was closed or cancelled during is dropped when it
+        // comes back (its stored image deleted), not written into whatever
+        // form is open by then.
+        const gen = ++this._scanGen;
         const btn = $('#scan-btn');
         const statusEl = $('#scan-status');
         const fd = new FormData();
@@ -103,9 +110,13 @@ const ScanHelper = {
         try {
             let resp;
             try { resp = await fetch('/api/ocr/receipt', { method: 'POST', body: fd }); }
-            catch (err) { throw new Error("SlowBooks isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
+            catch (err) { throw new Error("SlowBooks Pro isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Scan failed'));
             const result = await resp.json();
+            if (gen !== this._scanGen) {
+                if (result.intake_id) API.del(`/ocr/intake/${result.intake_id}`).catch(() => {});
+                return;
+            }
             if (!result.ocr_available) {
                 if (statusEl) statusEl.textContent = result.message || 'Scanning unavailable.';
                 return;
@@ -162,6 +173,7 @@ const ScanHelper = {
         // Runs from the modal's Cancel button ahead of closeModal(): nothing
         // in here may throw or block, or the modal never closes.
         try { if (window.OcrCanvas) OcrCanvas.close(); } catch (_) { /* never block Cancel */ }
+        this._scanGen++;
         this._lastResult = null;
         if (!this._intakeId) return;
         const intakeId = this._intakeId;

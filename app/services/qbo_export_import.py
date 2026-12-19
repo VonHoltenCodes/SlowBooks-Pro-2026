@@ -911,7 +911,7 @@ def parse_coa(
     if kept_off:
         one = len(kept_off) == 1
         notes.append(
-            f"{'A number' if one else 'Numbers'} SlowBooks keeps for its control "
+            f"{'A number' if one else 'Numbers'} SlowBooks Pro keeps for its control "
             f"accounts {'is' if one else 'are'} left off, so {'that account comes' if one else 'those accounts come'} "
             f"across without one: {', '.join(kept_off)}. Number them in Chart of "
             f"Accounts if you like."
@@ -1761,7 +1761,22 @@ def _carry_plan(db: Session, bundle: dict) -> dict:
     except Exception:
         control = None
     total = sum((i["open"] for i in items), Decimal("0"))
-    found = books_by_name(db).get(receivable.lower())
+    # the account the chart import puts the receivable on: the books' own
+    # by that path, or, for a company with numbers, the same-named one
+    # without the number ("11000 Accounts Receivable" lands on the seeded
+    # 1100 Accounts Receivable, #767); the import looks it up the same way
+    # (#1448)
+    kind = next(
+        (
+            spec["type"]
+            for spec in _chart_specs(bundle, numbered)
+            if spec_path(spec).lower() == receivable.lower()
+        ),
+        None,
+    )
+    plan["numbered"] = numbered
+    plan["receivable_type"] = kind
+    found = _landed_account(db, receivable, numbered, kind)
     # The report carries every cent the Journal leaves on the receivable:
     # the Journal's receivable lands on 1100 itself, as the A/P account
     # lands on 2000, and no empty account is left beside it (#704). The
@@ -1775,7 +1790,8 @@ def _carry_plan(db: Session, bundle: dict) -> dict:
     if (
         control is not None
         and not plan["onto_control"]
-        and control.name.lower() == receivable.lower()
+        and found is not None
+        and found.id == control.id
     ):
         if left_out:
             why = (
@@ -1790,9 +1806,14 @@ def _carry_plan(db: Session, bundle: dict) -> dict:
                 f"and the Journal leaves {left:,.2f} on {receivable} (the report "
                 "may have been run on another day than the export). "
             )
+        if control.name.lower() == receivable.lower():
+            named = f"is named {receivable!r}, as 1100 is here"
+        else:
+            # a numbered spelling of 1100's name (#1448)
+            named = f"is {receivable!r}, which is {label_for(control, db)} here"
         plan["errors"].append(
-            why + f"The export's receivable account is named {receivable!r}, as "
-            "1100 is here, so the history posts to 1100 and "
+            why + f"The export's receivable account {named}, so the history posts "
+            "to 1100 and "
             f"{left - total:,.2f} would sit in 1100 with no document behind it. "
             "Rename 1100 in the Chart of Accounts here, or rename the account in "
             "QuickBooks Online (its default name is Accounts Receivable (A/R)) and "
@@ -1940,6 +1961,36 @@ def _carry_item(db: Session, receivable_id: int):
     return item
 
 
+def _carried_receivable(db: Session, plan: dict):
+    """The books' account the export's receivable landed on, looked up as
+    the plan looked it up (_landed_account), for a carry-over that does
+    not post onto 1100 itself. One the books do not hold is a sentence for
+    the person importing, not a crash (#1448)."""
+    found = _landed_account(
+        db, plan["receivable"], plan.get("numbered"), plan.get("receivable_type")
+    )
+    if found is None:
+        raise DataProblem(
+            f"The export's receivable account {plan['receivable']!r} is not in "
+            "the Chart of Accounts here, so the A/R Aging Detail report's open "
+            "invoices and unapplied payments cannot be carried over. Import "
+            "without the A/R Aging Detail report, then enter them by hand."
+        )
+    return found
+
+
+def _check_carried_receivable(db: Session, plan: dict, accounts: list[dict]) -> None:
+    """Refuse, before anything is written, a carry-over whose receivable
+    neither the chart import makes or places (one of its accounts) nor
+    the books hold (#1448)."""
+    if not (plan["invoices"] or plan["payments"]) or plan.get("onto_control"):
+        return
+    wanted = plan["receivable"].lower()
+    if any(spec_path(spec).lower() == wanted for spec in accounts):
+        return
+    _carried_receivable(db, plan)
+
+
 def _import_carried(db: Session, plan: dict) -> tuple[int, int]:
     """Carry the plan's invoices and payments over: each invoice with its
     number, dates and open balance on the CARRY_ITEM line (its posting:
@@ -1972,7 +2023,8 @@ def _import_carried(db: Session, plan: dict) -> tuple[int, int]:
     if plan.get("onto_control"):
         receivable = db.get(Account, ar_id)
     else:
-        receivable = books_by_name(db)[plan["receivable"].lower()]
+        # where the chart import put it, found as the plan found it (#1448)
+        receivable = _carried_receivable(db, plan)
     post = not plan.get("onto_control")
     item = _carry_item(db, receivable.id)
     from app.services.jobs_service import resolve_customer_and_job
@@ -3509,14 +3561,42 @@ def _onto_unnumbered(db: Session, accounts: list[dict], numbered: bool = True) -
         if spec.get("onto") is not None:
             continue
         path = spec_path(spec)
-        # the books' spelling carries the number whether or not the
-        # account keeps it (a control number is left off before this)
-        numbered = _NUMBERED.match(path)
-        if path.lower() in in_books or numbered is None:
+        if path.lower() in in_books:
             continue
-        acct = in_books.get(numbered.group(2).strip().lower())
-        if acct is not None and acct.account_type == spec["type"]:
+        acct = _landed_account(db, path, numbered, spec["type"], in_books)
+        if acct is not None:
             spec["onto"] = acct.id
+
+
+def _landed_account(
+    db: Session,
+    path: str,
+    numbered: bool | None,
+    kind=None,
+    in_books: dict | None = None,
+):
+    """The books' account the chart import puts the export's account
+    ``path`` on, or None when it makes a new one: the account the books
+    hold under that path, else, for a company with numbers, the one they
+    hold under the same path with no number (_onto_unnumbered, #767), of
+    the same type when ``kind`` is given. A company without numbers keeps
+    "123 Main St" apart from the books' "Main St" (#1220). The carry-over's
+    plan and its import look the receivable up here, so both name the
+    account the history lands on (#1448)."""
+    if in_books is None:
+        in_books = books_by_name(db)
+    found = in_books.get(path.lower())
+    if found is not None or not numbered:
+        return found
+    # the books' spelling carries the number whether or not the account
+    # keeps it (a control number is left off before this)
+    spelled = _NUMBERED.match(path)
+    if spelled is None:
+        return None
+    acct = in_books.get(spelled.group(2).strip().lower())
+    if acct is not None and (kind is None or acct.account_type == kind):
+        return acct
+    return None
 
 
 def _used_numbers_note(db: Session, accounts: list[dict]) -> None:
@@ -4013,7 +4093,10 @@ def run_import(db: Session, bundle: dict) -> dict:
     if "coa" in prepared:
         # a balance the chart has no place for refuses before anything is
         # written, as a 422 with its names (#690, W-108)
-        parsers["coa"](prepared["coa"])
+        accounts, _ = parsers["coa"](prepared["coa"])
+        # the carried documents' receivable is found before the chart and
+        # the Journal are committed, not after (#1448)
+        _check_carried_receivable(db, plan, accounts)
         if _COA_UNPLACED:
             raise DataProblem(_missing_problem(list(_COA_UNPLACED)))
         if _COA_UNREAD:

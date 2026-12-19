@@ -17,15 +17,18 @@ to your SimpleFIN bridge over HTTPS.
 2. On the bridge's site, you connect your bank(s). The bridge handles the
    bank login, MFA, and aggregation.
 3. The bridge gives you a one-time **setup token**. Paste it into
-   **Banking → Bank Feeds (SimpleFIN) → Connect**. Connecting, mapping,
-   refreshing the account list, moving a mapping, updating the token and
-   disconnecting are an administrator's; a bookkeeper runs the syncs.
+   **Settings → Connections → Bank Feeds → Bank Feeds (SimpleFIN) →
+   Connect**. Connecting, mapping, refreshing the account list, moving a
+   mapping, updating the token and disconnecting are an administrator's,
+   and all of them are in that section (since 2.33.0; they were on the
+   Bank Accounts page, which now has a **Bank feed setup** link that opens
+   it). A bookkeeper runs the syncs, on Bank Accounts.
 4. SlowBooks exchanges the token once for a permanent read-only access
    credential, stored encrypted-at-rest in your company file and never
    shown again, anywhere.
-5. Map each bridge account: the **Imports into** list offers every bank and
-   credit-card account in your chart, and picking one makes the feed for it
-   when you save the mapping (since 2.31.1). An account is offered once its
+5. Map each bridge account, in the same section: the **Imports into** list
+   offers every bank and credit-card account in your chart, and picking one
+   makes the feed for it. A choice is saved as you make it (since 2.33.0). An account is offered once its
    detail type is Bank or Credit Card. If none is, the row says "No account
    in your chart is marked as a bank or credit-card account yet." and offers
    **+ New bank account** (the account it makes is where that feed imports)
@@ -36,11 +39,16 @@ to your SimpleFIN bridge over HTTPS.
    case for a checking account added to the chart as a plain asset. A
    sign-in other than the administrator's sees where each feed imports as
    text. Each feed imports into an account of its own: two feeds into one
-   account would bring its lines in twice, so the save says "Map each
-   SimpleFIN account to a separate bank account" (since 2.32.0). Tick
-   **Reverse signs** on a feed
-   whose bridge reports money out as positive. Then click **Sync Now**
-   whenever you want fresh transactions.
+   account would bring its lines in twice, so the choice is refused with
+   "Map each SimpleFIN account to a separate bank account" and the list
+   goes back to what is saved (since 2.32.0). Tick **Reverse signs** on a
+   feed whose bridge reports money out as positive.
+6. Open **Bank Accounts** (in the sidebar's Banking section). The connected
+   feed has a card there with its accounts, their balances and where each imports, and the
+   two things done with a feed day to day: click **Sync Now** whenever you
+   want fresh transactions, and **Fetch older history…** to reach further
+   back. **Bank feed setup** on the card goes back to the section in
+   Settings.
 
 Synced transactions land in the same review flow as OFX/CSV imports:
 
@@ -103,6 +111,48 @@ the range in slices of 85 days, oldest first; transactions already imported
 are skipped, and the rest wait in *To review* like any other line, where
 anything from before your books began can be excluded.
 
+## Limiting what the bridge sends
+
+Each company chooses what its own sync brings in: in **Settings →
+Connections → Bank Feeds**, under the account table, an administrator's
+**What syncs…** opens a dialog with both choices. The line above the button
+says what is saved. A company that chooses nothing syncs every account from
+the usual first-sync window, as before. Each company file keeps its own
+choices, as it keeps its own connection; nothing in the `.env` sets them.
+
+- **Accounts this company syncs.** The dialog reads the account list from
+  your SimpleFIN provider when it opens (balances only) and shows a box per
+  account, with its name, its bank and its SimpleFIN account id. Untick an
+  account and no request asks for it again: every request names only the
+  ticked accounts, and anything else in the answer is left out before it is
+  saved, so a personal account on the same login never reaches the account
+  table or the audit log, and the one you untick leaves the table when you
+  save. The list the dialog reads is not saved anywhere. With every box
+  ticked the company syncs every account, one you add at your provider
+  later included. An account that imports into a SlowBooks account can't be
+  unticked until it is set to *— not imported —*. If the list can't be read
+  (the provider is down, or the token needs updating) the dialog says so in
+  a sentence and leaves the accounts as they were; the first day can still
+  be saved. Connecting again, or **Disconnect**, clears the choice, since a
+  new connection's account ids are its own.
+- **Do not import lines dated before** is the earliest day a sync brings
+  in, for books moved from another program whose last weeks are already
+  entered. No request reaches below it, **Fetch older history…** skips the
+  slices before it, and any transaction the provider sends from before it is
+  dropped. The day starts at 00:00 UTC, as every SimpleFIN date does. Leave
+  it empty to import every line the bank sends. It belongs to the books, so
+  it stays through Disconnect and a new connection.
+
+Connecting asks for balances only: no transactions leave the provider before
+an account is mapped. For the API: `GET /api/simplefin/offered-accounts`
+lists what the connection offers (`id`, `name`, `org`, and `syncs`), and
+`POST /api/simplefin/limits` saves `{"only_accounts": ["…"], "not_before":
+"YYYY-MM-DD"}` (`null` is every account, `""` is no first day, and a field
+left out keeps what is saved); both are an administrator's. `GET
+/api/simplefin/status` carries `only_accounts` and `not_before` for every
+sign-in. The settings are `simplefin_only_accounts` (a JSON list of ids, or
+empty) and `simplefin_not_before`.
+
 ## Trying it without a bank
 
 SimpleFIN publishes a public demo. Generate a demo setup token at
@@ -120,7 +170,7 @@ sample transactions to play with. Disconnect afterward to clear it.
 - **"Could not reach the SimpleFIN bridge: the connection was not answered…"**
   is a different thing: the bridge's address never answered the connection
   at all (the time named is what was measured, not the setting). Check the
-  bridge address in Settings → Connections → SimpleFIN and that this
+  connection in Settings → Connections → Bank Feeds and that this
   computer can reach the internet; raising the timeout does not help here.
 
 - **Setup tokens are single-use.** If a connect attempt fails and the
@@ -135,7 +185,7 @@ sample transactions to play with. Disconnect afterward to clear it.
   Now is one request; fetching 12 months of older history is about five.
 - **Payouts from Stripe, PayPal or Square** show a **Payout…** button in To
   review when the clearing-account option is on ([setup-stripe.md](setup-stripe.md)).
-- **Disconnecting** (Banking → Bank Feeds → Disconnect) forgets the
+- **Disconnecting** (Settings → Connections → Bank Feeds → Disconnect) forgets the
   credential, mapping, and cache. Transactions already imported stay in
   your registers. To replace only the credential, use **Update token…**
   instead: it keeps the mappings.

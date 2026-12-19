@@ -66,6 +66,16 @@ class BankTransaction(Base):
     description = Column(String(500), nullable=True)
     check_number = Column(String(50), nullable=True)
     category_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
+    # The bank rule that set the category (#1578); none when it was picked
+    # by hand (or before rules were linked). A rule run never replaces a
+    # category that names no rule, and deleting or changing the rule takes
+    # back the categories it set on lines still waiting in To Review.
+    category_rule_id = Column(
+        Integer,
+        ForeignKey("bank_rules.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     reconciled = Column(Boolean, default=False)  # pre-2.10 side-ledger tick
     # The posting this statement line is matched to (or was added as): the
     # journal entry and the specific line on the bank account (a transfer
@@ -95,6 +105,10 @@ class BankTransaction(Base):
     pick_payee = Column(String(200), nullable=True)
     # the memo typed on the row (#1049), posted as the entry's memo
     pick_memo = Column(String(500), nullable=True)
+    # the cost code and cost type picked beside the row's job (#1501): where
+    # on the job the entry's cost belongs; a blank type is the code's own
+    pick_cost_code_id = Column(Integer, nullable=True)
+    pick_cost_type = Column(String(20), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

@@ -32,6 +32,7 @@ from app.services.accounting import (
     _q,
     all_lines,
     create_journal_entry,
+    CONSTRUCTION_ACCOUNTS,
     ensure_construction_accounts,
     fit_line_memo,
     reversing_lines,
@@ -197,8 +198,10 @@ def post_wip_entry(db: Session, as_of: date, acting: str) -> dict:
             detail=f"Nothing to post as of {as_of.isoformat()}: no job is over "
             "or under billed and none carries a loss provision.",
         )
-    by_name = {a.name: a for a in ensure_construction_accounts(db).values()}
-    accounts = {name: by_name[name] for name in WIP_ACCOUNTS}
+    # keyed by the name each was made under: a renamed one is still it (#1432)
+    by_number = ensure_construction_accounts(db)
+    made_as = {name: number for number, name, *_rest in CONSTRUCTION_ACCOUNTS}
+    accounts = {name: by_number[made_as[name]] for name in WIP_ACCOUNTS}
     lines = _journal_lines(entry, accounts, as_of)
     reference = f"WIP-{as_of.isoformat()}"
     txn = create_journal_entry(

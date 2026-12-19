@@ -83,6 +83,26 @@ def ensure_default_cost_types(db: Session) -> None:
         db.flush()
 
 
+OFFSET_ACCOUNTS = (
+    # (key, name, type, number) — the applied-cost pattern: job cost is debited,
+    # the applied account is credited, and the real payroll / equipment /
+    # overhead expense sits alongside it, so the company P&L is unchanged
+    # while every job carries its share. Every offset must therefore be a
+    # P&L (contra-expense) account: a balance-sheet offset would leave the
+    # job cost on the P&L a second time once the real expense posts (the
+    # pay run still debits Wages for the same hours). Each key is also its
+    # role in system_accounts.py: made once, remembered by id (#1432).
+    ("applied_labor", "Applied Labor Cost", AccountType.EXPENSE, "6900"),
+    ("applied_burden", "Applied Labor Burden", AccountType.EXPENSE, "6910"),
+    ("applied_equipment", "Applied Equipment Cost", AccountType.EXPENSE, "6920"),
+    ("applied_overhead", "Applied Overhead", AccountType.EXPENSE, "6930"),
+)
+
+# A cost type's default account when the chart has no cost-of-goods account
+# for it: one shared "Job Costs" account, made once (system_accounts.py).
+JOB_COSTS_FALLBACK = ("Job Costs", AccountType.COGS, "5100")
+
+
 # The job-cost account each starting cost type posts to when a line names
 # none; construction setup fills the cost type's default account with it.
 CONSTRUCTION_COST_TYPE_ACCOUNTS = (
@@ -92,6 +112,17 @@ CONSTRUCTION_COST_TYPE_ACCOUNTS = (
     ("equipment", "5400", "Equipment Cost"),
     ("other", "5500", "Other Job Costs"),
 )
+
+
+def _cost_account_by_name(db: Session, number: str, name: str) -> Account | None:
+    """The construction account `name` was made as (5400, 5500) under any
+    name it was renamed to (#1432); a seeded one (5100-5300) by its name."""
+    from app.services import system_accounts
+
+    role = system_accounts.construction(number)
+    if role in system_accounts.roles():
+        return system_accounts.find(db, role)
+    return db.query(Account).filter(Account.name == name).first()
 
 
 def map_construction_cost_types(db: Session) -> None:
@@ -112,7 +143,7 @@ def map_construction_cost_types(db: Session) -> None:
                 Account.account_type == AccountType.COGS,
             )
             .first()
-        ) or db.query(Account).filter(Account.name == name).first()
+        ) or _cost_account_by_name(db, number, name)
         if acct is not None:
             ctype.default_account_id = acct.id
     db.flush()
@@ -161,6 +192,19 @@ def read_cost_type_map(db: Session) -> dict[str, CostType]:
     return {r.code: r for r in rows}
 
 
+def account_cost_types(types: dict[str, CostType]) -> dict[int, str]:
+    """{account id: cost type code} for each account exactly one cost type
+    names as its default account (#1501). A job cost line with no cost type
+    of its own and no cost code reads under that type in the job's cost
+    reports; an account two or more types share names no type, so its lines
+    stay under Other. A read: the line keeps no type of its own."""
+    owners: dict[int, list[str]] = {}
+    for t in types.values():
+        if t.default_account_id:
+            owners.setdefault(t.default_account_id, []).append(t.code)
+    return {acct: codes[0] for acct, codes in owners.items() if len(codes) == 1}
+
+
 def line_cost_type(
     db: Session, cost_code_id: Optional[int], cost_type: Optional[str]
 ) -> Optional[str]:
@@ -197,6 +241,42 @@ def refuse_unknown_line_costs(db: Session, lines) -> None:
                 status_code=422, detail=f"Cost code {code_id} was not found"
             )
         line_cost_type(db, code_id, getattr(ln, "cost_type", None))
+
+
+NO_JOB_FOR_COSTS = (
+    "A cost code or cost type says where a job's cost belongs, so it needs "
+    "a job. Choose the job, or leave the cost code and cost type blank."
+)
+
+
+def job_line_costs(
+    db: Session,
+    cost_code_id: Optional[int],
+    cost_type: Optional[str],
+    job_id: Optional[int],
+    label: str = "",
+) -> dict:
+    """The cost code and cost type a bank entry's line carries (#1501), as
+    the journal line takes them: {"cost_code_id", "cost_type"}. Checked the
+    way a bill line's are (refuse_unknown_line_costs, line_cost_type): a
+    code that is not on the chart or a type the company does not have is
+    refused, and a blank type is the code's own. They only mean something on
+    a job, so either one on a line with no job is refused with a 422 that
+    says so (`label` names the line: "Split line 2: "). Neither given: both
+    None, and the job cost reports read the line by its account (#1501)."""
+    if cost_code_id is None and cost_type is None:
+        return {"cost_code_id": None, "cost_type": None}
+    if job_id is None:
+        raise HTTPException(status_code=422, detail=label + NO_JOB_FOR_COSTS)
+    from types import SimpleNamespace
+
+    refuse_unknown_line_costs(
+        db, [SimpleNamespace(cost_code_id=cost_code_id, cost_type=cost_type)]
+    )
+    return {
+        "cost_code_id": cost_code_id,
+        "cost_type": line_cost_type(db, cost_code_id, cost_type),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -779,6 +859,150 @@ def distribute_payroll_burden(db: Session, run) -> Optional[JobCost]:
 # ---------------------------------------------------------------------------
 
 
+def job_costs_by_type(
+    db: Session,
+    job_ids: list[int],
+    start_date: Optional[date],
+    end_date: Optional[date],
+) -> dict[int, dict[str, Decimal]]:
+    """{job id: {cost type code: cost}} posted to each job in the period,
+    from the same lines Costs to date reads (cost-of-goods and expense
+    accounts, the WIP entry and every allocation's postings left out), each
+    under its effective cost type as the job's Cost Detail puts it: the
+    line's own, else its cost code's, else the one type whose default
+    account it posted to (#1501), and a type the company no longer has, or
+    none, under Other (#1567). A read: seeds nothing."""
+    from app.services import cash_basis
+    from app.services.jobs_service import allocation_entry
+
+    types = read_cost_type_map(db)
+    code_types = dict(db.query(CostCode.id, CostCode.cost_type).all())
+    type_by_account = account_cost_types(types)
+    job = job_attribution().label("job")
+    q = (
+        db.query(
+            job,
+            TransactionLine.cost_type,
+            TransactionLine.cost_code_id,
+            TransactionLine.account_id,
+            sqlfunc.coalesce(sqlfunc.sum(TransactionLine.debit), 0),
+            sqlfunc.coalesce(sqlfunc.sum(TransactionLine.credit), 0),
+        )
+        .select_from(TransactionLine)
+        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+        .join(Account, TransactionLine.account_id == Account.id)
+        .filter(
+            Account.account_type.in_((AccountType.COGS, AccountType.EXPENSE)),
+            job_attribution().in_(job_ids),
+            not_wip_entry(),
+            ~allocation_entry(),
+        )
+    )
+    if start_date:
+        q = q.filter(Transaction.date >= start_date)
+    if end_date:
+        q = q.filter(Transaction.date <= end_date)
+    rows = (
+        q.group_by(
+            "job",
+            TransactionLine.cost_type,
+            TransactionLine.cost_code_id,
+            TransactionLine.account_id,
+        )
+        .execution_options(**cash_basis.reading("accrual"))
+        .all()
+    )
+    out: dict[int, dict[str, Decimal]] = {}
+    for job_id, line_ct, code_id, acct_id, dr, cr in rows:
+        t = line_ct or code_types.get(code_id) or type_by_account.get(acct_id)
+        t = t if t in types else "other"
+        cell = out.setdefault(int(job_id), {})
+        cell[t] = cell.get(t, Decimal("0")) + Decimal(str(dr)) - Decimal(str(cr))
+    return out
+
+
+SUBCONTRACT = "subcontract"
+MATERIAL = "material"
+
+
+def self_performed_percents(
+    db: Session, leave_out_material: bool = False
+) -> dict[str, Decimal]:
+    """Self-performed costs as cost-type percents: every type in full but
+    Subcontract (and Material, when it is left out too), which count
+    nothing."""
+    left_out = {SUBCONTRACT} | ({MATERIAL} if leave_out_material else set())
+    return {
+        code: Decimal("0") if code in left_out else Decimal("100")
+        for code in read_cost_type_map(db)
+    }
+
+
+def cost_type_percents(
+    db: Session, given: Optional[dict[str, Decimal]]
+) -> dict[str, Decimal]:
+    """The percent each of the company's cost types counts at, for
+    allocating by cost type (#1567): the one given, else 100. Each is 0 to
+    100 and at least one is above 0; a type the company does not have is
+    refused by name."""
+    types = read_cost_type_map(db)
+    out = {code: Decimal("100") for code in types}
+    for code, raw in (given or {}).items():
+        if code not in types:
+            raise DataProblem(
+                said("{} is not a cost type. The cost types are ", code)
+                + said("{}.", ", ".join(types))
+            )
+        try:
+            pct = Decimal(str(raw))
+            if not pct.is_finite():
+                raise ArithmeticError
+        except ArithmeticError:
+            raise DataProblem(
+                said("{}'s weight is not a number: ", types[code].name)
+                + "a cost type's weight is a percent from 0 to 100."
+            )
+        if pct < 0 or pct > 100:
+            raise DataProblem(
+                said("{}'s weight is ", types[code].name)
+                + said("{}%", f"{pct.normalize():f}")
+                + ": a cost type's weight is a percent from 0 to 100."
+            )
+        out[code] = pct
+    if not any(p > 0 for p in out.values()):
+        raise DataProblem(
+            "Every cost type's weight is 0%, so no cost would count. Give at "
+            "least one cost type a weight above 0."
+        )
+    return out
+
+
+def _weighted_costs(
+    db: Session,
+    job_ids: list[int],
+    start_date: Optional[date],
+    end_date: Optional[date],
+    percents: dict[str, Decimal],
+) -> dict[int, Decimal]:
+    """Each job's cost in the period with each cost type counted at its
+    percent, to the cent; jobs that come to nothing above zero are left
+    out."""
+    out = {}
+    for job_id, by_type in job_costs_by_type(db, job_ids, start_date, end_date).items():
+        base = _q(
+            sum(
+                (
+                    amt * percents.get(t, Decimal("0")) / Decimal("100")
+                    for t, amt in by_type.items()
+                ),
+                Decimal("0"),
+            )
+        )
+        if base > 0:
+            out[job_id] = base
+    return out
+
+
 def allocation_weights(
     db: Session,
     method: str,
@@ -786,7 +1010,22 @@ def allocation_weights(
     start_date: Optional[date],
     end_date: Optional[date],
     explicit: Optional[dict[int, Decimal]] = None,
+    *,
+    type_percents: Optional[dict[str, Decimal]] = None,
+    leave_out_material: bool = False,
 ) -> dict[int, Decimal]:
+    if method == "self_performed":
+        return _weighted_costs(
+            db,
+            job_ids,
+            start_date,
+            end_date,
+            self_performed_percents(db, leave_out_material),
+        )
+    if method == "cost_type":
+        return _weighted_costs(
+            db, job_ids, start_date, end_date, cost_type_percents(db, type_percents)
+        )
     if method == "percent":
         return {
             j: Decimal(str(w))
@@ -814,7 +1053,9 @@ def allocation_weights(
         return {
             int(j): Decimal(str(h)) for j, h in q.group_by(TimeEntry.job_id).all() if h
         }
-    # revenue / costs from posted lines
+    # revenue / costs from posted lines. What earlier allocations put on the
+    # jobs is no part of either (#1567): counted, a second run over the same
+    # dates would weigh each job by the overhead it was already given.
     from app.services.jobs_service import job_profitability
 
     rows = job_profitability(
@@ -824,9 +1065,207 @@ def allocation_weights(
         job_ids=job_ids,
         include_no_job=False,
         include_wip=False,
+        include_allocations=False,
     )
     key = "income" if method == "revenue" else "total_costs"
     return {r["job_id"]: Decimal(str(r[key])) for r in rows if r[key] and r[key] > 0}
+
+
+# The ways an allocation is spread, as the allocation screen names them, in
+# the order its preview puts them side by side (#1567).
+ALLOCATION_LABELS = {
+    "hours": "Labor hours in the period",
+    "revenue": "Revenue in the period",
+    "costs": "Costs to date in the period",
+    "self_performed": "Self-performed costs in the period",
+    "cost_type": "Costs weighted by cost type in the period",
+    "equal": "Equally",
+    "percent": "Weights below",
+}
+
+
+# What an allocation with no memo says of how it was divided. The method's
+# own word reads for most ("by costs"); for these two it did not ("by
+# percent" for the way the form calls Weights below, "by equal"; round 15).
+_ALLOCATION_WORDS = {
+    "percent": "by the weights given",
+    "equal": "in equal shares",
+}
+
+
+def allocation_words(method: str) -> str:
+    return _ALLOCATION_WORDS.get(method, f"by {method}")
+
+
+def _period_words(start_date: Optional[date], end_date: Optional[date]) -> str:
+    if start_date and end_date:
+        return f"from {start_date.isoformat()} to {end_date.isoformat()}"
+    if start_date:
+        return f"since {start_date.isoformat()}"
+    if end_date:
+        return f"through {end_date.isoformat()}"
+    return "to date"
+
+
+def nothing_to_spread_by(
+    method: str,
+    start_date: Optional[date],
+    end_date: Optional[date],
+    leave_out_material: bool = False,
+) -> str:
+    """The sentence for an allocation whose base is zero: no job has any of
+    what the method weighs by, so there is nothing to divide by (#1567)."""
+    if method == "percent":
+        return (
+            "Every job's weight is 0, so there is nothing to spread the amount "
+            "by. Give at least one job a weight above 0."
+        )
+    if method == "equal":
+        return "No jobs to allocate to."
+    what = {
+        "hours": "labor hours",
+        "revenue": "revenue",
+        "costs": "costs",
+        "self_performed": (
+            "self-performed costs (costs other than subcontract and material)"
+            if leave_out_material
+            else "self-performed costs (costs other than subcontract)"
+        ),
+        "cost_type": "costs on a cost type weighted above 0%",
+    }.get(method, "costs")
+    return (
+        f"None of the chosen jobs has {what} {_period_words(start_date, end_date)}, "
+        "so there is nothing to spread the amount by. Pick another way to "
+        "spread it, or another period."
+    )
+
+
+def _pct_words(pct: Decimal) -> str:
+    return f"{Decimal(pct).normalize():f}%"
+
+
+def allocation_basis(
+    db: Session,
+    method: str,
+    start_date: Optional[date],
+    end_date: Optional[date],
+    type_percents: Optional[dict[str, Decimal]] = None,
+    leave_out_material: bool = False,
+) -> Optional[str]:
+    """How a self-performed or cost-type allocation was figured, in a
+    sentence kept on the entry, so a later reader sees the period and the
+    percents it ran on (#1567). None for the other ways, whose entries read
+    as they always have."""
+    if method not in ("self_performed", "cost_type"):
+        return None
+    types = read_cost_type_map(db)
+    when = _period_words(start_date, end_date)
+    if method == "self_performed":
+        left = [SUBCONTRACT] + ([MATERIAL] if leave_out_material else [])
+        names = " and ".join(types[c].name if c in types else c for c in left)
+        text = f"Allocated by self-performed costs {when} ({names} left out)"
+    else:
+        percents = cost_type_percents(db, type_percents)
+        ordered = sorted(types.values(), key=lambda t: (t.sort_order, t.code))
+        text = f"Allocated by costs weighted by cost type {when}: " + ", ".join(
+            f"{t.name} {_pct_words(percents[t.code])}" for t in ordered
+        )
+    # a journal line's description holds 300 characters, "Offset: " included
+    return text if len(text) <= 280 else text[:279] + "…"
+
+
+def allocation_shares(
+    amount: Decimal, weights: dict[int, Decimal]
+) -> list[tuple[int, Decimal]]:
+    """[(job id, share)] of `amount` in proportion to `weights`, heaviest
+    first (ties by job id), each share to the cent and the rounding
+    remainder on the last, so the shares add up to `amount` exactly. The
+    allocation posts these and its preview shows these."""
+    total_w = sum(weights.values())
+    ordered = sorted(weights.items(), key=lambda kv: (-kv[1], kv[0]))
+    out: list[tuple[int, Decimal]] = []
+    allocated = Decimal("0")
+    for i, (job_id, w) in enumerate(ordered):
+        share = _q(amount * w / total_w)
+        if i == len(ordered) - 1:
+            share = amount - allocated  # rounding remainder to the last job
+        allocated += share
+        out.append((job_id, share))
+    return out
+
+
+def allocation_preview(
+    db: Session,
+    *,
+    amount: Decimal,
+    job_ids: list[int],
+    start_date: Optional[date],
+    end_date: Optional[date],
+    explicit: Optional[dict[int, Decimal]] = None,
+    type_percents: Optional[dict[str, Decimal]] = None,
+    leave_out_material: bool = False,
+) -> dict:
+    """What each job would get under each way of spreading `amount`, side by
+    side, before anything posts (#1567). A read: it writes nothing, seeds
+    nothing and posts nothing. Each method lists, per job it gives a share
+    to, the figure it weighs the job by (`base`) and the share, the shares
+    adding up to `amount` exactly as the allocation would post them; or the
+    sentence an allocation by it would be refused with (`refusal`)."""
+    amount = _q(amount)
+    if amount <= 0:
+        raise DataProblem("Allocation amount must be positive")
+    terms = terms_from_db(db)
+    jobs = db.query(Job).filter(Job.id.in_(job_ids)).all() if job_ids else []
+    methods = []
+    for method, label in ALLOCATION_LABELS.items():
+        entry = {
+            "method": method,
+            "label": terms.text(label),
+            "basis": None,
+            "shares": [],
+            "total": Decimal("0"),
+            "refusal": None,
+        }
+        try:
+            weights = allocation_weights(
+                db,
+                method,
+                job_ids,
+                start_date,
+                end_date,
+                explicit,
+                type_percents=type_percents,
+                leave_out_material=leave_out_material,
+            )
+            entry["basis"] = allocation_basis(
+                db, method, start_date, end_date, type_percents, leave_out_material
+            )
+        except DataProblem as exc:
+            # cost-type weights that cannot be used: that column says why
+            entry["refusal"] = terms.text(str(exc))
+            methods.append(entry)
+            continue
+        if weights:
+            shares = allocation_shares(amount, weights)
+            entry["shares"] = [
+                {"job_id": j, "base": weights[j], "share": s} for j, s in shares
+            ]
+            entry["total"] = sum((s for _j, s in shares), Decimal("0"))
+        else:
+            entry["refusal"] = terms.text(
+                nothing_to_spread_by(method, start_date, end_date, leave_out_material)
+            )
+        methods.append(entry)
+    return {
+        "amount": amount,
+        "start_date": start_date,
+        "end_date": end_date,
+        "jobs": [
+            {"job_id": j.id, "job_name": j.full_name}
+            for j in sorted(jobs, key=lambda j: (j.full_name or "").lower())
+        ],
+        "methods": methods,
+    }
 
 
 def allocate_cost(
@@ -845,16 +1284,31 @@ def allocate_cost(
     end_date: Optional[date],
     explicit: Optional[dict[int, Decimal]] = None,
     refuse_controls: bool = False,
+    type_percents: Optional[dict[str, Decimal]] = None,
+    leave_out_material: bool = False,
 ) -> JobCost:
     amount = _q(amount)
     if amount <= 0:
         raise DataProblem("Allocation amount must be positive")
-    weights = allocation_weights(db, method, job_ids, start_date, end_date, explicit)
+    weights = allocation_weights(
+        db,
+        method,
+        job_ids,
+        start_date,
+        end_date,
+        explicit,
+        type_percents=type_percents,
+        leave_out_material=leave_out_material,
+    )
     if not weights:
         raise DataProblem(
-            "Nothing to allocate on: no jobs carry weight for that method"
+            nothing_to_spread_by(method, start_date, end_date, leave_out_material)
         )
-    total_w = sum(weights.values())
+    # how a cost-based run was figured rides on the entry (#1567): its memo
+    # when none is typed, and every line's description
+    basis = allocation_basis(
+        db, method, start_date, end_date, type_percents, leave_out_material
+    )
     types = cost_type_map(db)
     code = db.get(CostCode, cost_code_id) if cost_code_id else None
     debit, credit = resolve_line_accounts(
@@ -872,25 +1326,19 @@ def allocate_cost(
         number=next_job_cost_number(db),
         date=txn_date,
         job_id=None,
-        memo=memo or f"Allocation by {method}",
+        memo=memo or basis or f"Allocation {allocation_words(method)}",
         source="allocation",
     )
     db.add(jc)
     db.flush()
-    ordered = sorted(weights.items(), key=lambda kv: (-kv[1], kv[0]))
-    allocated = Decimal("0")
-    for i, (job_id, w) in enumerate(ordered):
-        share = _q(amount * w / total_w)
-        if i == len(ordered) - 1:
-            share = amount - allocated  # rounding remainder to the last job
-        allocated += share
+    for i, (job_id, share) in enumerate(allocation_shares(amount, weights)):
         jc.lines.append(
             JobCostLine(
                 job_cost_id=jc.id,
                 job_id=job_id,
                 cost_code_id=code.id if code else None,
                 cost_type=cost_type or (code.cost_type if code else "other"),
-                description=memo or f"Allocated by {method}",
+                description=basis or memo or f"Allocated {allocation_words(method)}",
                 quantity=1,
                 rate=share,
                 amount=share,
@@ -1685,10 +2133,23 @@ def job_cost_tree(
         out.append((("code", code_id, weights[-1][0]), rest))
         return out
 
+    # which of the billable lines are billed to the customer (#1206)
+    from app.services.job_cost_billing import journal_line_states
+
+    from app.services.terminology import terms_from_db
+
+    billed_states = journal_line_states(
+        db, [(ln, txn) for ln, txn, _ in lines], terms_from_db(db)
+    )
+    # a cost line with no cost type of its own and no cost code reads under
+    # the one cost type whose default account it posted to (#1501)
+    type_by_account = account_cost_types(types)
     for ln, txn, acct in lines:
         code_id, line_ct = void_dims.get(ln.id, (ln.cost_code_id, ln.cost_type))
-        k = key_for(code_id, line_ct)
         is_income = acct.account_type == AccountType.INCOME
+        if not is_income and eff_type(code_id, line_ct) is None:
+            line_ct = type_by_account.get(ln.account_id)
+        k = key_for(code_id, line_ct)
         if is_income and k == ("uncoded", "other") and not ln.cost_type:
             # revenue with no cost code and no cost type has a row of its
             # own (#1066), not Other's "No cost code"
@@ -1725,6 +2186,9 @@ def job_cost_tree(
                     "kind": kind,
                     "amount": float(part),
                     "is_billable": bool(ln.is_billable),
+                    # "billed" | "part" | None, and the invoices it is on
+                    "billed": billed_states.get(ln.id, {}).get("state"),
+                    "billed_on": billed_states.get(ln.id, {}).get("invoices"),
                 }
             )
     for code_id, line_ct, amt in committed_rows:

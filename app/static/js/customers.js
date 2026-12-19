@@ -51,7 +51,7 @@ const CustomersPage = {
                 const sub = !!c.parent_customer_id;
                 const label = sub && parentAbove !== c.parent_customer_id ? customerLabel(c) : c.name;
                 if (!sub) parentAbove = c.id;
-                html += `<tr class="clickable customer-row${inactive ? ' row--dim' : ''}" data-name="${escapeHtml(customerLabel(c)).toLowerCase()}" onclick="CustomersPage.showDetails(${c.id})">
+                html += `<tr class="clickable customer-row${inactive ? ' row--dim' : ''}" data-name="${escapeHtml(`${customerLabel(c)} ${ContactsPanel.searchText(c.contacts)}`).toLowerCase()}" onclick="CustomersPage.showDetails(${c.id})">
                     <td${sub ? ' style="padding-left:28px"' : ''}>${sub ? '<span aria-hidden="true" style="color:var(--text-muted)">&#8627; </span>' : ''}<strong>${escapeHtml(label)}</strong>${inactive ? ' <span class="badge badge-draft">inactive</span>' : ''}${sub && c.bill_with_parent ? ` <span class="badge badge-draft" title="${Terms.text('Invoices to this sub-customer are billed to its parent')}">billed with parent</span>` : ''}</td>
                     <td>${escapeHtml(c.company) || ''}</td>
                     <td>${escapeHtml(c.phone) || ''}</td>
@@ -85,6 +85,8 @@ const CustomersPage = {
             + (c.sub_count ? `<div style="font-size:11px;color:var(--text-muted)">${formatCurrency(c.rollup_balance)} with sub-customers</div>` : '');
     },
 
+    // The search box: the customer's name (a sub-customer's with its
+    // parent's) or the name, title or email of one of its contacts (#1231).
     filter(query) {
         const q = query.toLowerCase();
         $$('.customer-row').forEach(row => {
@@ -278,15 +280,20 @@ const CustomersPage = {
                     onblur="CustomersPage._saveNotes(${id}, this.value)">${escapeHtml(customer.notes || '')}</textarea>
             </div>
 
+            <!-- the people at the customer (#1231) -->
+            ${ContactsPanel.sectionHtml('customers', id, customer.contacts)}
+
             ${creditsHtml}
 
             ${subsHtml}
 
-            <!-- reseller permits -->
-            <div style="margin-bottom:14px">
+            <!-- reseller permits: with Reseller Permits turned off (#1320), only
+                 the permits on file, which still count as the exemption
+                 certificate; no "None on file. Add one" -->
+            ${typeof featureOn !== 'function' || featureOn('reseller_permits') || permits.length ? `<div style="margin-bottom:14px" data-feature-part="reseller_permits">
                 <h4 style="font-size:11px;text-transform:uppercase;color:var(--text-muted);margin:0 0 4px 0">Reseller permits</h4>
                 ${permitsBody}
-            </div>
+            </div>` : ''}
 
             <!-- jobs (projects) -->
             <div style="margin-bottom:14px">
@@ -451,7 +458,7 @@ const CustomersPage = {
 
         const title = id ? `Edit ${T('Customer')}` : T('New Customer');
         openModal(title, `
-            <form id="customer-form" onsubmit="CustomersPage.save(event, ${id})">
+            <form id="customer-form" onsubmit="CustomersPage.save(event, ${id})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Name *</label>
                         <input name="name" required maxlength="200" value="${escapeHtml(c.name)}"></div>
@@ -507,7 +514,7 @@ const CustomersPage = {
                     <div class="form-group"><label>Tax ID</label>
                         <input name="tax_id" value="${escapeHtml(c.tax_id || '')}"></div>
                     <div class="form-group"><label>Credit Limit</label>
-                        <input name="credit_limit" type="number" step="0.01" min="0" placeholder="No limit" value="${c.credit_limit || ''}"></div>
+                        <input name="credit_limit" class="money" type="number" step="any" placeholder="No limit" value="${c.credit_limit || ''}"></div>
                     <div class="form-group"><label>Sales Tax</label>
                         <label style="font-weight:normal;"><input type="checkbox" name="tax_exempt" ${c.is_taxable === false ? 'checked' : ''}>
                             Tax exempt: no sales tax on anything sold to them (a reseller, a church, a school)</label></div>
@@ -531,7 +538,8 @@ const CustomersPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'} ${T('Customer')}</button>
+                    <button type="submit" class="btn btn-primary">Save ${T('Customer')}</button>
+                    ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(T('customer'))}
                 </div>
             </form>`);
     },
@@ -547,6 +555,9 @@ const CustomersPage = {
 
     async save(e, id, force, withSubs) {
         e.preventDefault();
+        // Save & New (#1316): a new customer only; kept across the
+        // duplicate question (_forceCreate sends the form again)
+        const andNew = !id && typeof SaveAndNew !== 'undefined' && (SaveAndNew.asked(e) || e.andNew === true);
         const form = new FormData(e.target);
         const data = Object.fromEntries(form.entries());
         if (data.credit_limit) data.credit_limit = parseFloat(data.credit_limit);
@@ -582,12 +593,14 @@ const CustomersPage = {
                 await API.post('/customers', data, force ? { query: { force: true } } : undefined);
                 toast(`${T('Customer')} created`);
             }
-            App.refresh();
+            if (andNew) await SaveAndNew.next(() => CustomersPage.showForm());
+            else App.refresh();
         } catch (err) {
             // Phase 11: backend returns 409 with {duplicates:[...]} when a
             // similarly-named active customer already exists.
             if (err.status === 409 && err.detail && err.detail.duplicates) {
                 CustomersPage._confirmDuplicate(e.target, id, data, err.detail.duplicates);
+                CustomersPage._pendingNew = andNew;
                 return;
             }
             // Making a parent inactive asks about its active sub-customers
@@ -596,6 +609,7 @@ const CustomersPage = {
                 if (confirm(err.detail.message)) await CustomersPage.save(e, id, force, true);
                 return;
             }
+            AmountProblem.show(e.target, err);
             toast(err.message, 'error');
         }
     },
@@ -626,10 +640,11 @@ const CustomersPage = {
     async _forceCreate(id) {
         const formEl = CustomersPage._pendingForm;
         if (!formEl) { closeModal(); return; }
-        const fakeEvt = { preventDefault: () => {}, target: formEl };
+        const fakeEvt = { preventDefault: () => {}, target: formEl, andNew: CustomersPage._pendingNew === true };
         closeModal();
         await CustomersPage.save(fakeEvt, id, true);
         CustomersPage._pendingForm = null;
+        CustomersPage._pendingNew = false;
     },
 };
 

@@ -439,7 +439,7 @@ def plan_import(db: Session, text: str, reason: str | None = None) -> dict:
         "format": None,
         "rows": [],
         "errors": [
-            "The file is not the SlowBooks opening-balance template (an "
+            "The file is not the SlowBooks Pro opening-balance template (an "
             "Employee and a Gross column). Download the template and fill it "
             "in."
         ],

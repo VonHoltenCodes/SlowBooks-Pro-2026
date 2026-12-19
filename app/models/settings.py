@@ -5,6 +5,7 @@
 from sqlalchemy import Column, Integer, String, Text, DateTime, func
 
 from app.database import Base
+from app.services.statements_pack import PACK_SETTINGS
 
 
 class Settings(Base):
@@ -42,6 +43,20 @@ DEFAULT_SETTINGS = {
     # presets and default periods, the dashboard's profit card and nonprofit
     # FY-to-date; payroll forms (W-2, 941) stay on the calendar year by law.
     "fiscal_year_start_month": "1",
+    # The fiscal calendar (#1504, app/services/fiscal_calendar.py): months
+    # (the default, as above) | periods_13 (13 four-week periods) | 445 |
+    # 454 | 544 (12 periods in quarters of 13 weeks). A period calendar's
+    # 52/53-week year ends on fiscal_year_end_weekday (monday..sunday), the
+    # last one in fiscal_year_end_month ("1"-"12") or the one nearest that
+    # month's end (fiscal_year_end_rule: last | nearest); the 53rd week goes
+    # to fiscal_extra_week_period ("last" or a period number). A company on
+    # months may move to a period calendar once; after that none of these
+    # change (fiscal_year.calendar_refusals). No stored data changes.
+    "fiscal_calendar": "months",
+    "fiscal_year_end_weekday": "saturday",
+    "fiscal_year_end_month": "12",
+    "fiscal_year_end_rule": "last",
+    "fiscal_extra_week_period": "last",
     # Which basis the Profit & Loss and Balance Sheet run on unless the
     # report says otherwise (#483, docs/design/cash-basis.md): accrual |
     # cash. Every other report reads accrual until it takes the switch.
@@ -90,6 +105,14 @@ DEFAULT_SETTINGS = {
     # (0 to 1000, blank is 0) prefills a new line in the markup per line form.
     "estimate_style": "commercial_bid",
     "estimate_default_markup_pct": "",
+    # Bill job costs (#1206): the item a billed job cost goes on when its
+    # bill line has none, the item a markup shown on its own line goes on,
+    # and the markup percent the Job costs to bill panel starts with (0 to
+    # 999.9999, blank is 0). All empty until the company sets them; the
+    # panel asks for an item when none is set.
+    "job_cost_item_id": "",
+    "job_cost_markup_item_id": "",
+    "job_cost_markup_pct": "",
     "operator_name": "",
     "operator_email": "",
     # Desktop: "true" signs the company out whenever the app is quit, so the
@@ -124,6 +147,10 @@ DEFAULT_SETTINGS = {
     # Feature 10: Closing Date Enforcement
     "closing_date": "",
     "closing_date_password": "",
+    # with no closing-date password, a change in the closed period is
+    # refused ("refuse") or warned about and saved once a signed-in person
+    # confirms it ("warn", #1277)
+    "closing_date_no_password": "refuse",
     # Feature 8: SMTP Email
     "smtp_host": "",
     "smtp_port": "587",
@@ -132,6 +159,16 @@ DEFAULT_SETTINGS = {
     "smtp_from_email": "",
     "smtp_from_name": "",
     "smtp_use_tls": "true",
+    # how the SMTP sign-in is made: "password", "google" or "microsoft"
+    "email_auth": "password",
+    "email_oauth_client_id": "",
+    "email_oauth_tenant": "",
+    "email_oauth_client_secret": "",
+    "email_oauth_refresh_token": "",
+    "email_oauth_account": "",
+    "email_oauth_connected_at": "",
+    "email_oauth_refreshed_at": "",
+    "email_oauth_pending": "",
     # Copied on every email the program sends (#611): comma-separated
     # addresses; Cc shows to the recipient, Bcc does not.
     "smtp_always_cc": "",
@@ -145,6 +182,10 @@ DEFAULT_SETTINGS = {
     # when a logo prints: without one the heading stays, so a document never
     # goes out nameless. The address block prints either way.
     "invoice_logo_only": "false",
+    # How big the logo prints on the forms: small | medium | large | xlarge.
+    # Small is the size it always printed, 60 px tall and 200 px wide at most
+    # (pdf_service.LOGO_SIZES).
+    "invoice_logo_size": "small",
     # the Amount Due box beside Bill To on invoices and pledges (#680)
     "invoice_show_amount_due": "true",
     # The company's own logo in SlowBooks Pro (2.32.0): "true" shows the logo
@@ -152,6 +193,15 @@ DEFAULT_SETTINGS = {
     # the company in the lists of companies (app/services/company_logo.py).
     # Off by default; an administrator's, offered only once a logo is set.
     "company_logo_in_app": "false",
+    # The installed app's icon (2.33.0): which picture the manifest's icons
+    # and the apple-touch-icon are drawn from (app/services/app_icon.py):
+    # the turtle, a dark turtle, a turtle silhouette, the turtle in a
+    # Santa hat, the company logo
+    # (company_logo) or an icon an administrator uploaded (custom:<id>), and
+    # the colour transparent parts are drawn on (white, black or dark). An
+    # administrator's.
+    "app_icon": "turtle",
+    "app_icon_background": "white",
     # Report PDF paper size: letter | a4
     "pdf_paper_size": "letter",
     # Pre-printed check stock (#440, from discussion #354). "plain" prints
@@ -262,6 +312,14 @@ DEFAULT_SETTINGS = {
     # after the others' last sync. "" = not kept yet (a connection from
     # before 2.32.0): its mapped feeds are seeded from simplefin_last_sync.
     "simplefin_feed_last_sync": "",
+    # What a sync brings in, for this company (Settings → Connections → Bank
+    # Feeds, What syncs…). simplefin_only_accounts: JSON [simplefin id, ...]
+    # of the accounts the company syncs; every request asks for only those
+    # and every answer is cut down to them. "" = every account the connection
+    # offers, as before. simplefin_not_before: YYYY-MM-DD, the earliest day a
+    # sync brings in; "" = no floor, as before.
+    "simplefin_only_accounts": "",
+    "simplefin_not_before": "",
     # Mercury read-only feed; mapping and sync state are managed by its routes.
     "mercury_api_token": "",
     "mercury_webhook_secret": "",
@@ -277,6 +335,13 @@ DEFAULT_SETTINGS = {
     # registers, reports), and a deposit already in it keeps it. The default
     # deposit account above must be on the list, or the list empty.
     "deposit_account_ids": "[]",
+    # Pay Bills (#1423): the bank or credit card account id Pay Bills opens
+    # on in Pay From Account, from the same list it offers (the chart's
+    # active bank and credit card accounts). "" = none: the picker opens on
+    # Select..., as before. One since made inactive or deleted is skipped,
+    # and Pay Bills opens as with none. A bill payment already saved keeps
+    # its own account.
+    "default_pay_from_account_id": "",
     # Customer deposits and retainers (#1237): a JSON list of liability
     # account ids (active, not a bank or credit card, not a control account)
     # that Record Payment offers in Deposit To, in a group of their own, to
@@ -306,11 +371,30 @@ DEFAULT_SETTINGS = {
     # show; the count goes below zero until the receiving bill is entered).
     # "true" refuses it with a 422 naming the item and how many short.
     "inventory_refuse_oversell": "false",
+    # Payment holds from the paperwork (#1569): "true" lets SlowBooks Pro put
+    # a Sub's open bill on payment hold when its certificate of insurance has
+    # expired, its W-9 is not on file, or an earlier paid bill of the job has
+    # no unconditional lien waiver on file, saying it placed the hold and
+    # why. "false" (the default) only shows those reasons as suggestions on
+    # the bill and in Pay Bills; no bill's behavior changes.
+    "program_payment_holds": "false",
     # Sidebar items a company doesn't use, hidden from the menu (#334): a
     # JSON list of nav-link pages ("payroll", "hr-onboarding", …) and nav
     # sections ("section:Payroll & HR"). The pages stay reachable by
     # address. Empty = everything shows.
     "hidden_menu": "[]",
+    # The company's optional areas (#1320, Settings → Company → Features):
+    # "true" shows the area, "false" hides it from the window (sidebar,
+    # pages, Fast Rack, form fields, report cards). On by default, so an
+    # upgraded company looks as it did; nothing is deleted and the API is
+    # unchanged. app/services/features.py holds the table and the rules.
+    "feature_estimates": "true",
+    "feature_purchase_orders": "true",
+    "feature_payroll": "true",
+    "feature_budgets": "true",
+    "feature_fixed_assets": "true",
+    "feature_reseller_permits": "true",
+    "feature_foreign_currency": "true",
     # Direct deposit (discussion #211): what the bank needs at the top of
     # an ACH file, saved once so a processed pay run downloads its file
     # from the page. The bank's routing number is the file's destination
@@ -363,4 +447,15 @@ DEFAULT_SETTINGS = {
     # billed with its property): property, tenant or both. The property,
     # whose A/R the invoice sits on, unless chosen otherwise.
     "invoice_reminders_billed_sub_to": "property",
+    # Outbound email safe mode: when "true", every outgoing email (invoices,
+    # statements, collection reminders, portal invites, test emails) is
+    # redirected to email_safe_mode_redirect_to with CC/BCC stripped so
+    # staging or parallel-run testing can never email live contacts.
+    "email_safe_mode_enabled": "false",
+    "email_safe_mode_redirect_to": "",
+    # The Financial Statements Pack's choices (#1446): cash flows, trial
+    # balance, cover page, the accountant's report and its letter, the page
+    # legend and the basis wording (app/services/statements_pack.py). The
+    # defaults print the pack as it printed before.
+    **PACK_SETTINGS,
 }

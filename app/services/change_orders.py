@@ -688,6 +688,48 @@ def _next_sov_line_no(job: Job) -> int:
     return (max((r.line_no for r in job.sov_lines), default=0)) + 1
 
 
+def _on_billing_schedule(db: Session, job: Job) -> bool:
+    """A job on a billing schedule keeps no schedule of values line (#1090):
+    an owner change order approved there moves the contract and the budget
+    and writes no line. restore_sov_lines writes it if the billing schedule
+    is deleted."""
+    from app.services.billing_schedules import schedule_for_job
+
+    return schedule_for_job(db, job.id) is not None
+
+
+def _add_sov_line(db: Session, job: Job, co: ChangeOrder, sell_total) -> None:
+    """The schedule of values line an approved owner change order appends."""
+    db.add(
+        SovLine(
+            job_id=job.id,
+            line_no=_next_sov_line_no(job),
+            description=f"{co.number} {co.title or ''}".strip(),
+            kind="change_order",
+            scheduled_value=sell_total,
+            change_order_id=co.id,
+            **change_order_sov_fields(db, job, co),
+        )
+    )
+
+
+def restore_sov_lines(db: Session, job: Job) -> None:
+    """Write the line of every approved contract-funded owner change order
+    that has none, from its frozen figures: the job was on a billing
+    schedule (#1090), which keeps no schedule of values line, and is not any
+    more."""
+    cos = sorted(
+        _approved_owner_cos(db, job.id, "contract"),
+        key=lambda c: (c.approved_on or date.min, c.id),
+    )
+    for co in cos:
+        if co.allowance_return or _co_sov_line_ids(db, co):
+            continue
+        _add_sov_line(db, job, co, co_totals(co, job)["sell_total"])
+        db.flush()
+        db.expire(job, ["sov_lines"])
+
+
 def _apply_allowance_return(db: Session, co: ChangeOrder, job: Job, sell_total):
     """The schedule-of-values side of returning an allowance's unspent amount.
     The unbilled part comes off the allowance line itself, so its balance to
@@ -845,18 +887,8 @@ def apply_change_order(
             job.contract_amount = _q(base + sell_total)
             if co.allowance_return:
                 _apply_allowance_return(db, co, job, sell_total)
-            else:
-                db.add(
-                    SovLine(
-                        job_id=job.id,
-                        line_no=_next_sov_line_no(job),
-                        description=f"{co.number} {co.title or ''}".strip(),
-                        kind="change_order",
-                        scheduled_value=sell_total,
-                        change_order_id=co.id,
-                        **change_order_sov_fields(db, job, co),
-                    )
-                )
+            elif not _on_billing_schedule(db, job):
+                _add_sov_line(db, job, co, sell_total)
             _write_change_budgets(db, job.id, co, with_revenue=True)
         elif co.funding == "contingency":
             limit = job.contingency_amount

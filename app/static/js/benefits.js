@@ -111,15 +111,15 @@ const BenefitsPage = {
             <div class="form-grid">
                 <div class="form-group"><label>Employee rate</label><input name="rate_employee_rate" type="number" step="0.0001" value="0"></div>
                 <div class="form-group"><label>Employer rate</label><input name="rate_employer_rate" type="number" step="0.0001" value="0"></div>
-                <div class="form-group"><label>Per-period cap ($)</label><input name="rate_per_period_cap" type="number" step="0.01"></div>
-                <div class="form-group"><label>Annual cap ($)</label><input name="rate_annual_cap" type="number" step="0.01"></div>
-                <div class="form-group"><label>Wage-base ceiling ($ YTD)</label><input name="rate_wage_base_ceiling" type="number" step="0.01"></div>
-                <div class="form-group"><label>Employer annual cap ($)</label><input name="rate_employer_annual_cap" type="number" step="0.01"></div>
+                <div class="form-group"><label>Per-period cap ($)</label><input name="rate_per_period_cap" class="money" data-field="per_period_cap" type="number" step="any"></div>
+                <div class="form-group"><label>Annual cap ($)</label><input name="rate_annual_cap" class="money" data-field="annual_cap" type="number" step="any"></div>
+                <div class="form-group"><label>Wage-base ceiling ($ YTD)</label><input name="rate_wage_base_ceiling" class="money" data-field="wage_base_ceiling" type="number" step="any"></div>
+                <div class="form-group"><label>Employer annual cap ($)</label><input name="rate_employer_annual_cap" class="money" data-field="employer_annual_cap" type="number" step="any"></div>
                 <div class="form-group"><label>Match limit (% of gross)</label><input name="rate_employer_match_limit_pct" type="number" step="0.01"></div>
                 <div class="form-group"><label>Tiers JSON</label><input name="rate_tiers_json" placeholder='[{"up_to_pct":3,"match_pct":100}]'></div>
             </div>`;
         openModal(id ? `Edit ${escapeHtml(c.code)}` : 'Add Benefit Code', `
-            <form onsubmit="BenefitsPage.saveCode(event, ${id})">
+            <form onsubmit="BenefitsPage.saveCode(event, ${id})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Code *</label><input name="code" required value="${escapeHtml(c.code)}" style="text-transform:uppercase;"></div>
                     <div class="form-group"><label>Name *</label><input name="name" required value="${escapeHtml(c.name)}"></div>
@@ -146,7 +146,7 @@ const BenefitsPage = {
                 ${rateBlock}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Save' : 'Add Code'}</button>
+                    <button type="submit" class="btn btn-primary">Save Benefit Code</button>
                 </div>
             </form>`);
     },
@@ -187,7 +187,7 @@ const BenefitsPage = {
             toast(id ? 'Code saved' : 'Code added');
             closeModal();
             App.navigate('#/hr/benefits');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(f, err); toast(err.message, 'error'); }
     },
 
     async retireCode(id) {
@@ -225,21 +225,21 @@ const BenefitsPage = {
                 <tbody>${rows}</tbody>
             </table></div>
             <h3 style="margin:16px 0 8px;font-size:14px;">Add a dated change</h3>
-            <form onsubmit="BenefitsPage.saveRate(event, ${codeId})">
+            <form onsubmit="BenefitsPage.saveRate(event, ${codeId})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Effective from *</label><input name="effective_from" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>Employee rate</label><input name="employee_rate" type="number" step="0.0001" value="${code.current_rate ? code.current_rate.employee_rate : 0}"></div>
                     <div class="form-group"><label>Employer rate</label><input name="employer_rate" type="number" step="0.0001" value="${code.current_rate ? code.current_rate.employer_rate : 0}"></div>
-                    <div class="form-group"><label>Per-period cap</label><input name="per_period_cap" type="number" step="0.01" value="${code.current_rate?.per_period_cap ?? ''}"></div>
-                    <div class="form-group"><label>Annual cap</label><input name="annual_cap" type="number" step="0.01" value="${code.current_rate?.annual_cap ?? ''}"></div>
-                    <div class="form-group"><label>Wage-base ceiling</label><input name="wage_base_ceiling" type="number" step="0.01" value="${code.current_rate?.wage_base_ceiling ?? ''}"></div>
-                    <div class="form-group"><label>Employer annual cap</label><input name="employer_annual_cap" type="number" step="0.01" value="${code.current_rate?.employer_annual_cap ?? ''}"></div>
+                    <div class="form-group"><label>Per-period cap</label><input name="per_period_cap" class="money" type="number" step="any" value="${code.current_rate?.per_period_cap ?? ''}"></div>
+                    <div class="form-group"><label>Annual cap</label><input name="annual_cap" class="money" type="number" step="any" value="${code.current_rate?.annual_cap ?? ''}"></div>
+                    <div class="form-group"><label>Wage-base ceiling</label><input name="wage_base_ceiling" class="money" type="number" step="any" value="${code.current_rate?.wage_base_ceiling ?? ''}"></div>
+                    <div class="form-group"><label>Employer annual cap</label><input name="employer_annual_cap" class="money" type="number" step="any" value="${code.current_rate?.employer_annual_cap ?? ''}"></div>
                     <div class="form-group"><label>Match limit (% of gross)</label><input name="employer_match_limit_pct" type="number" step="0.01" value="${code.current_rate?.employer_match_limit_pct ?? ''}"></div>
                     <div class="form-group"><label>Tiers JSON</label><input name="tiers_json" value="${escapeHtml(code.current_rate?.tiers_json || '')}"></div>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button>
-                    <button type="submit" class="btn btn-primary">Add Rate</button>
+                    <button type="submit" class="btn btn-primary">Save Rate</button>
                 </div>
             </form>`);
     },
@@ -250,7 +250,7 @@ const BenefitsPage = {
         const data = { effective_from: raw.effective_from, employee_rate: parseFloat(raw.employee_rate) || 0, employer_rate: parseFloat(raw.employer_rate) || 0, tiers_json: raw.tiers_json || null };
         for (const k of ['per_period_cap', 'annual_cap', 'wage_base_ceiling', 'employer_annual_cap', 'employer_match_limit_pct']) data[k] = BenefitsPage._num(raw[k]);
         try { await API.post(`/benefits/codes/${codeId}/rates`, data); toast('Rate added'); closeModal(); App.navigate('#/hr/benefits'); }
-        catch (err) { toast(err.message, 'error'); }
+        catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
     },
 
     async deleteRate(codeId, rateId) {
@@ -302,7 +302,7 @@ const BenefitsPage = {
                 </table></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save</button>
+                    <button type="submit" class="btn btn-primary">Save Group</button>
                 </div>
             </form>`);
     },
@@ -422,22 +422,22 @@ const BenefitsPage = {
         let r = { employee_id: empId || '', benefit_code_id: '', employee_rate: '', employer_rate: '', per_period_cap: '', annual_cap: '', balance_remaining: '', start_date: '', end_date: '', notes: '' };
         if (id) r = (await API.get(`/benefits/enrollments?employee_id=${empId}&include_inactive=true`)).find(x => x.id === id) || r;
         openModal(id ? 'Edit Enrollment' : 'Enroll Employee', `
-            <form onsubmit="BenefitsPage.saveEnrollment(event, ${id})">
+            <form onsubmit="BenefitsPage.saveEnrollment(event, ${id})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Employee *</label><select name="employee_id" required ${id ? 'disabled' : ''}><option value="">Select…</option>${emps.map(e => `<option value="${e.id}" ${String(e.id) === String(r.employee_id) ? 'selected' : ''}>${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}</option>`).join('')}</select></div>
                     <div class="form-group"><label>Benefit code *</label><select name="benefit_code_id" required ${id ? 'disabled' : ''}><option value="">Select…</option>${codes.map(c => `<option value="${c.id}" ${String(c.id) === String(r.benefit_code_id) ? 'selected' : ''}>${escapeHtml(c.code)} — ${escapeHtml(c.name)}</option>`).join('')}</select></div>
                     <div class="form-group"><label>Employee rate (blank = code / group)</label><input name="employee_rate" type="number" step="0.0001" value="${r.employee_rate ?? ''}"></div>
                     <div class="form-group"><label>Employer rate (blank = code / group)</label><input name="employer_rate" type="number" step="0.0001" value="${r.employer_rate ?? ''}"></div>
-                    <div class="form-group"><label>Per-period cap</label><input name="per_period_cap" type="number" step="0.01" value="${r.per_period_cap ?? ''}"></div>
-                    <div class="form-group"><label>Annual cap</label><input name="annual_cap" type="number" step="0.01" value="${r.annual_cap ?? ''}"></div>
-                    <div class="form-group"><label>Balance remaining (loans)</label><input name="balance_remaining" type="number" step="0.01" value="${r.balance_remaining ?? ''}"></div>
+                    <div class="form-group"><label>Per-period cap</label><input name="per_period_cap" class="money" type="number" step="any" value="${r.per_period_cap ?? ''}"></div>
+                    <div class="form-group"><label>Annual cap</label><input name="annual_cap" class="money" type="number" step="any" value="${r.annual_cap ?? ''}"></div>
+                    <div class="form-group"><label>Balance remaining (loans)</label><input name="balance_remaining" class="money" type="number" step="any" value="${r.balance_remaining ?? ''}"></div>
                     <div class="form-group"><label>Start date</label><input name="start_date" type="date" value="${r.start_date || ''}"></div>
                     <div class="form-group"><label>End date</label><input name="end_date" type="date" value="${r.end_date || ''}"></div>
                     <div class="form-group"><label>Notes</label><input name="notes" value="${escapeHtml(r.notes || '')}"></div>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Save' : 'Enroll'}</button>
+                    <button type="submit" class="btn btn-primary">Save Enrollment</button>
                 </div>
             </form>`);
     },
@@ -454,7 +454,7 @@ const BenefitsPage = {
             else await API.post('/benefits/enrollments', { ...data, employee_id: empId, benefit_code_id: parseInt(f.benefit_code_id.value) });
             toast('Enrollment saved'); closeModal();
             BenefitsPage._enrollEmpId = String(empId); App.navigate('#/hr/benefits');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(f, err); toast(err.message, 'error'); }
     },
 
     async endEnrollment(id, empId) {

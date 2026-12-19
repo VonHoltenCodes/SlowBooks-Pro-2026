@@ -282,8 +282,12 @@ def test_the_views_the_links_open():
 
     # a register line with no document of its own opens its journal entry;
     # the register reads oldest to newest (2.23.5, #329); each opens over
-    # the register (App.openOver), so Close comes back to it
-    over = "onclick=\"return App.openOver(event, this.getAttribute('href'))\""
+    # the register (App.openOver), so Close comes back to it; the link is
+    # marked as the one a double-click on its row opens (#1317)
+    over = (
+        "data-row-open "
+        "onclick=\"return App.openOver(event, this.getAttribute('href'))\""
+    )
     assert got["register"] == [
         f'<td><a href="/#/deposits/31" {over}>Deposit to Checking</a></td>',
         f'<td><a href="#/journal/57" {over}>Sales tax payment</a></td>',

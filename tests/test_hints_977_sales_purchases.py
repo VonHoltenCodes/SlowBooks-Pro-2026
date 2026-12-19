@@ -98,7 +98,7 @@ MOVED = [
         204,
         "app.js",
         "Enter invoice details and press <strong>Save &amp; Next</strong> (or"
-        " Ctrl+Enter) to save and immediately start a new invoice.",
+        " ${saveKey}) to save and immediately start a new invoice.",
         "Quick Entry Mode",
     ),
     (
@@ -145,7 +145,7 @@ MOVED = [
     (
         218,
         "bill_quick_entry.js",
-        "Enter the bill and press <strong>Save &amp; Next</strong> (or Ctrl+Enter)"
+        "Enter the bill and press <strong>Save &amp; Next</strong> (or ${saveKey})"
         " to save it and start the next one. Each line is an account and an amount.",
         "Bill Quick Entry",
     ),

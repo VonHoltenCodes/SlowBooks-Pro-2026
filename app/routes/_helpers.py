@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Iterable, Type, TypeVar
 
 from fastapi import HTTPException, Request
@@ -20,6 +21,19 @@ def get_or_404(db: Session, model: Type[T], obj_id: int, name: str = None) -> T:
         label = name or model.__name__
         raise HTTPException(status_code=404, detail=f"{label} not found")
     return obj
+
+
+def empty_tax_rate_is_zero(update_data: dict) -> dict:
+    """An edit that sends ``tax_rate: null`` sets the rate to 0 (#1366).
+
+    A document's rate was a nullable column, and a null sent on an edit was
+    stored as NULL and read back as 0 (no tax). The column is NOT NULL now;
+    the null still means 0, as it did, instead of a refusal. Call it before
+    ``reject_null_updates``. Returns ``update_data`` so callers can inline
+    it."""
+    if "tax_rate" in update_data and update_data["tax_rate"] is None:
+        update_data["tax_rate"] = Decimal("0")
+    return update_data
 
 
 def reject_null_updates(

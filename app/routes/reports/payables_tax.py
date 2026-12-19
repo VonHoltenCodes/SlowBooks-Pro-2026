@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Query, Request
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 from sqlalchemy.orm import Session
 from sqlalchemy import func as sqlfunc
 
@@ -31,7 +31,7 @@ class SalesTaxPaymentRequest(StrictModel):
     # shadows the type, so `Optional[date]` became `Optional[None]` and every
     # real date was refused with "date: Input should be None" (2.17.3).
     date: Optional[dt_date] = None
-    amount: Decimal
+    amount: WholeCents("A sales tax payment")
     pay_from_account_id: int
     check_number: Optional[str] = ""
     reference: Optional[str] = None
@@ -434,7 +434,10 @@ def _use_tax_section(db: Session, start_date, end_date, basis: str = "accrual"):
     from app.services.purchase_posting import use_tax_rate
     from app.services.terminology import terms_from_db
 
-    account = db.query(Account).filter(Account.name == "Use Tax Payable").first()
+    from app.services import system_accounts
+
+    # 2220 under any name it was renamed to (#1432); a read creates nothing
+    account = system_accounts.find(db, system_accounts.construction("2220"))
     construction = terms_from_db(db).is_construction
     if account is None:
         return None if not construction else _empty_use_tax(db, use_tax_rate)

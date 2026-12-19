@@ -379,8 +379,8 @@ def test_the_migration_adds_the_columns_and_walks_back(tmp_path):
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision(REVISION).down_revision == BELOW
     assert script.get_heads() == [
-        "c1128e5a7d0f"
-    ]  # the estimate void (#1128) is the head
+        "a1569c3e7d2b"
+    ]  # lien waivers received, program holds
     command.upgrade(cfg, BELOW)  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

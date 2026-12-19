@@ -17,6 +17,7 @@ function baseContext(construction) {
         Terms: {
             mode: construction ? 'construction' : 'business',
             isConstruction() { return this.mode === 'construction'; },
+            isNonprofit() { return this.mode === 'nonprofit'; },
             text: (s) => s,
         },
         escapeHtml: (s) => String(s ?? ''),

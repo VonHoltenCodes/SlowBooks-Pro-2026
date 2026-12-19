@@ -130,3 +130,12 @@ def test_the_page_offers_the_package():
     assert (
         "window.open('/api/reports/accountants-package?${qs}','_blank')" in reports_js
     )
+
+
+def test_the_readme_names_both_ways_into_a_closed_period(client, seed_accounts):
+    """W-260: the exceptions file lists changes made with the password or
+    past the warning; its README line says both."""
+    _, z = _zip(client)
+    readme = z.read("README.txt").decode("utf-8")
+    line = next(ln for ln in readme.splitlines() if "closing-date-exceptions_" in ln)
+    assert "with the password or past the warning" in line

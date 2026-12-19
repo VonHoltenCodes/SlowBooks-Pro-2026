@@ -120,7 +120,7 @@ const CreditMemosPage = {
                         <select name="customer_id" id="cm-customer-select" required onchange="CreditMemosPage.customerSelected(this.value)"><option value="">Select...</option>${custOpts}</select></div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
-                    <div class="form-group"><label>For ${T('Invoice')}</label>
+                    <div class="form-group"><label>${escapeHtml(CreditMemosPage.forLabel())}</label>
                         <select name="original_invoice_id" id="cm-invoice-select" onchange="CreditMemosPage.invoiceSelected(this.value)"><option value="">None</option></select></div>
                     <div class="form-group"><label>Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${defaultPct}" oninput="CreditMemosPage.recalc()"></div>
@@ -141,7 +141,7 @@ const CreditMemosPage = {
                     <textarea name="notes"></textarea></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Create Credit Memo</button>
+                    <button type="submit" class="btn btn-primary">Save Credit Memo</button>
                 </div>
             </form>`);
         typeof LineOrder !== 'undefined' && LineOrder.attach('#cm-lines', { add: () => CreditMemosPage.addLine(), changed: () => CreditMemosPage.recalc() });
@@ -205,7 +205,7 @@ const CreditMemosPage = {
         if (row && SalesLines.fillFromItem(row, CreditMemosPage._items, { allowNegative: false })) CreditMemosPage.recalc();
     },
 
-    // The customer's invoices, for "For Invoice" (optional).
+    // The customer's invoices, for the "For Invoice" picker (optional).
     async customerSelected(customerId) {
         CreditMemosPage._invoices = [];
         const sel = $('#cm-invoice-select');
@@ -220,7 +220,22 @@ const CreditMemosPage = {
         } catch (e) { return; }
         if (!sel || $('#cm-customer-select')?.value !== String(customerId)) return;
         sel.innerHTML = '<option value="">None</option>' + CreditMemosPage._invoices.map(i =>
-            `<option value="${i.id}">#${escapeHtml(i.invoice_number)} · ${formatDate(i.date)} · ${SalesLines.money(i.total, i.currency)}</option>`).join('');
+            `<option value="${i.id}">${escapeHtml(CreditMemosPage.optionLead(i))}#${escapeHtml(i.invoice_number)} · ${formatDate(i.date)} · ${SalesLines.money(i.total, i.currency)}</option>`).join('');
+    },
+
+    // The document picker's label. A nonprofit's list holds pledges and
+    // program-fee invoices alike, so it names both, in the words of the
+    // nonprofit's "New Pledge or Invoice"; every other company keeps the
+    // dictionary's word (NEW-293).
+    forLabel() {
+        return Terms.isNonprofit() ? 'For Pledge or Invoice' : `For ${T('Invoice')}`; // literal face
+    },
+
+    // On a nonprofit each option names its own document, as the Edit form's
+    // fallback option and the printed memo do; other companies' options
+    // read as before, by number alone.
+    optionLead(inv) {
+        return Terms.isNonprofit() ? `${invoiceDocName(inv)} ` : '';
     },
 
     // Crediting a particular invoice puts its tax back at the rate it was
@@ -353,11 +368,11 @@ const CreditMemosPage = {
             <tr>
                 <td>${escapeHtml(inv.invoice_number)}</td>
                 <td class="amount">${formatCurrency(inv.balance_due)}</td>
-                <td><input type="number" step="0.01" class="apply-amt money" data-inv="${inv.id}" data-label="${escapeHtml(inv.invoice_number)}" data-noun="${escapeHtml(invoiceDocName(inv))}" data-balance="${inv.balance_due}" value="0" style="width:80px;"></td>
+                <td><input type="number" step="any" class="apply-amt money" data-inv="${inv.id}" data-label="${escapeHtml(inv.invoice_number)}" data-noun="${escapeHtml(invoiceDocName(inv))}" data-balance="${inv.balance_due}" value="0" style="width:80px;"></td>
             </tr>`).join('');
         if (!rows) rows = '<tr><td colspan="3">No open invoices for this customer</td></tr>';
 
-        openModal(`Apply Credit ${cm.memo_number}`, `
+        openModal(`Apply Credit ${cm.memo_number}`, `<div data-amount-form>
             <p style="margin-bottom:8px;">Credit remaining: <strong id="cm-apply-remaining" data-remaining="${cm.balance_remaining}">${formatCurrency(cm.balance_remaining)}</strong></p>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">${T('Invoice')}</th><th scope="col" class="amount">Balance</th><th scope="col" class="amount">Apply</th></tr></thead>
@@ -366,7 +381,7 @@ const CreditMemosPage = {
             <div class="form-actions">
                 <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                 <button class="btn btn-primary" onclick="CreditMemosPage.doApply(${cmId})">Apply Credit</button>
-            </div>`);
+            </div></div>`);
     },
 
     // Every row is checked before anything is sent, so a bad row does not
@@ -413,12 +428,12 @@ const CreditApply = {
             // pledge is a Pledge, its program-fee invoice an Invoice)
             const rowNoun = input.dataset.noun || noun;
             if (Math.abs(Math.round(amt * 100) - amt * 100) > 1e-6) {
-                toast(`${rowNoun} ${label}: an amount is in whole cents; ${raw} isn't. Nothing was applied.`, 'error');
+                CreditApply.refuse(input, `${rowNoun} ${label}: an amount is in whole cents; ${raw} isn't. Nothing was applied.`);
                 return null;
             }
             const balance = parseFloat(input.dataset.balance);
             if (!isNaN(balance) && amt > balance + 1e-9) {
-                toast(`${rowNoun} ${label}: ${formatCurrency(amt)} is more than its ${formatCurrency(balance)} balance. Nothing was applied.`, 'error');
+                CreditApply.refuse(input, `${rowNoun} ${label}: ${formatCurrency(amt)} is more than its ${formatCurrency(balance)} balance. Nothing was applied.`);
                 return null;
             }
             rows.push({ id: parseInt(input.dataset.inv || input.dataset.bill), amount: Math.round(amt * 100) / 100, label, noun: rowNoun });
@@ -431,6 +446,14 @@ const CreditApply = {
             return null;
         }
         return rows;
+    },
+    // A row refused before anything is sent: the sentence as a toast, and
+    // on the dialog's own line tied to the row's box, which takes the
+    // keyboard (#1442, the shared AmountProblem).
+    refuse(input, message) {
+        toast(message, 'error');
+        const host = input && input.closest ? input.closest('[data-amount-form]') : null;
+        if (host) AmountProblem.say(host, input, message);
     },
     // The server refused a row: its sentence, and what was applied before it.
     failed(row, err, applied, noun) {

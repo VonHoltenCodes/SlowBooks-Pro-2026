@@ -348,3 +348,28 @@ def _detail_type_on_update(_mapper, connection, target):
         # after linking the parent): that value stands, as a declared one does
         target.__dict__.pop("_detail_type_defaulted", None)
     _settle_detail_type(connection, target, parent_changed)
+
+
+@event.listens_for(Account, "before_update")
+def _system_account_kept_on_rename(_mapper, connection, target):
+    """A rename of an account the app posts to on its own records it as that
+    role's account first, so the old name is never looked for again (#1432,
+    app/services/system_accounts.py)."""
+    from sqlalchemy import inspect
+
+    history = inspect(target).attrs.name.history
+    if not history.deleted or not history.added:
+        return
+    old = history.deleted[0]
+    if old and old != history.added[0]:
+        from app.services import system_accounts
+
+        system_accounts.record_before_rename(connection, target, old)
+
+
+@event.listens_for(Account, "after_delete")
+def _system_account_forgotten_on_delete(_mapper, connection, target):
+    """A deleted account is no role's account any more (#1432)."""
+    from app.services import system_accounts
+
+    system_accounts.forget_deleted(connection, target.id)

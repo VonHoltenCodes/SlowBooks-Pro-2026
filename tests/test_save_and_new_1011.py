@@ -2,8 +2,9 @@
 
 The charge form keeps the card picked for the session (CCChargesPage._lastCard)
 and starts its picker on it; Save & New beside Save Charge posts the charge
-and opens a blank form with the card and the date kept; Ctrl+Enter presses
-it, as on Quick Entry. A read-only sign-in has it hidden (data-write); an
+and opens a blank form with the card and the date kept. Ctrl+Enter pressed
+it until #1316; since then the key presses Save Charge, as on every other
+form, and Save & New has no key. A read-only sign-in has it hidden (data-write); an
 edit (void and replace) keeps its own card and has none. The behaviour runs
 under node in tests/js/cc_charge_save_and_new_1011.test.cjs."""
 
@@ -39,13 +40,14 @@ def test_save_and_new_sits_after_save_charge():
     )
 
 
-def test_save_and_new_is_a_write_control_with_its_shortcut():
+def test_save_and_new_is_a_write_control_with_no_shortcut():
     tag = re.search(r"<button[^>]*data-save-new[^>]*>", _actions(), re.S).group(0)
     assert 'type="submit"' in tag
     assert "btn btn-primary" in tag
     assert "data-write" in tag
-    assert 'aria-keyshortcuts="Control+Enter"' in tag
-    assert "Ctrl+Enter" in tag
+    # #1316: Ctrl+Enter is Save Charge's (utils.js SaveKeys), not Save & New's
+    assert "aria-keyshortcuts" not in tag
+    assert "Ctrl+Enter" not in tag
 
 
 def test_the_card_picker_starts_on_the_last_card():
@@ -68,12 +70,10 @@ def test_save_remembers_the_card_and_reopens_on_save_and_new():
     assert "if (CCChargesPage._saving) return;" in save
 
 
-def test_ctrl_enter_is_wired_on_the_form():
-    assert 'onkeydown="CCChargesPage._keys(event)"' in _form_html()
-    keys = _method("_keys(e) {")
-    assert "e.ctrlKey && e.key === 'Enter'" in keys
-    assert "requestSubmit(more)" in keys
-    assert "classList.contains('hidden')" in keys
+def test_the_form_has_no_key_handler_of_its_own():
+    # the one document handler (utils.js SaveKeys) takes Ctrl+Enter here
+    assert "onkeydown" not in _form_html()
+    assert "    _keys(e) {" not in JS
 
 
 def test_an_edit_keeps_its_card_and_has_no_save_and_new():

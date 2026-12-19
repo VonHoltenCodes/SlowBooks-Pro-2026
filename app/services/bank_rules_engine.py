@@ -10,11 +10,13 @@
 
 import logging
 import re
+from decimal import Decimal, InvalidOperation
 from typing import Mapping, Optional
 
 from sqlalchemy.orm import Session
 
 from app.models.banking import BankTransaction
+from app.services.accounting import _q
 
 logger = logging.getLogger(__name__)
 
@@ -174,17 +176,127 @@ def _matches(rule_type: str, pattern: str, payee: str, literal: bool = False) ->
     return False
 
 
-def _hit(rule, payee: str, vendor_names: dict | None = None) -> bool:
-    """The rule's pattern matches the payee (lower-cased) — or, for a rule
-    that names a vendor (#493), the vendor's own name does, the same way:
-    a vendor renamed after its rule was made is still found."""
+# An amount on a rule (#1351). A rule matched on text alone files every
+# line from the same merchant one way, and one merchant often bills two
+# things (a monthly plan and one-off purchases). A rule may also ask for an
+# amount: amount_min and amount_max, the smallest and the largest, each
+# included and either one left out for no bound (the same figure in both is
+# that amount exactly), compared without the sign to the cent; and
+# amount_direction, "out" for money out only (a negative statement amount)
+# or "in" for money in only. A rule with an amount matches only when its
+# pattern and its amount both do; the order rules are tried in is unchanged
+# (priority, then the older rule), so a rule with an amount for a merchant
+# goes at or above the merchant's rule without one. A line with no amount
+# matches no rule that asks for one: it comes in uncategorized rather than
+# misfiled.
+def has_amount(rule) -> bool:
+    """Whether the rule asks for an amount or a direction."""
+    return any(
+        getattr(rule, key, None) is not None
+        for key in ("amount_min", "amount_max", "amount_direction")
+    )
+
+
+def _amount_ok(rule, amount) -> bool:
+    """True when the rule asks for no amount, or `amount` (the statement
+    line's signed amount) is one it asks for."""
+    if not has_amount(rule):
+        return True
+    if amount is None:
+        return False
+    try:
+        signed = Decimal(str(amount))
+    except InvalidOperation:
+        return False
+    if not signed.is_finite():
+        return False
+    direction = rule.amount_direction
+    if direction == "out" and not signed < 0:
+        return False
+    if direction == "in" and not signed > 0:
+        return False
+    a = _q(abs(signed))
+    if rule.amount_min is not None and a < _q(rule.amount_min):
+        return False
+    if rule.amount_max is not None and a > _q(rule.amount_max):
+        return False
+    return True
+
+
+# A rule's second pattern, on the description (the text the bank prints
+# beside the payee: a meter number, a service address, a reference). How it
+# joins the payee pattern: "none" (every rule before the description pattern
+# was added: the payee alone), "and" (both must match) or "or" (either may).
+# A blank side has no say: with "and" or "or" and no payee pattern, the
+# description alone decides.
+DESCRIPTION_JOINS = ("none", "and", "or")
+
+DESCRIPTION_EMPTY = (
+    "A description pattern needs some of the text the bank prints; a pattern "
+    "of only * or spaces would match nothing. To match a star the bank "
+    "prints, type \\*."
+)
+
+
+def rule_problem(
+    pattern: str | None, join: str | None, description_pattern: str | None
+) -> str | None:
+    """The sentence when a rule's patterns can match nothing, else None.
+    Payee only: its payee pattern needs text. With the description: the
+    description pattern needs text, and a payee pattern, which may then be
+    left blank, needs text when one is given."""
+    if (join or "none") == "none":
+        return pattern_problem(pattern)
+    if pattern_problem(description_pattern):
+        return DESCRIPTION_EMPTY
+    if (pattern or "").strip():
+        return pattern_problem(pattern)
+    return None
+
+
+def _payee_hit(rule, payee: str, vendor_names: dict | None) -> bool | None:
+    """The payee pattern matches the payee (lower-cased) — or, for a rule
+    that names a vendor (#493), the vendor's own name does, the same way: a
+    vendor renamed after its rule was made is still found. None when the
+    pattern is blank (it then has no say)."""
+    if not (rule.pattern or "").strip():
+        return None
     if _matches(rule.rule_type, rule.pattern, payee):
         return True
     if rule.vendor_id and vendor_names:
-        return _matches(
-            rule.rule_type, vendor_names.get(rule.vendor_id), payee, literal=True
-        )
+        name = vendor_names.get(rule.vendor_id)
+        return _matches(rule.rule_type, name, payee, literal=True)
     return False
+
+
+def _hit(
+    rule,
+    payee: str,
+    vendor_names: dict | None = None,
+    amount=None,
+    description: str = "",
+) -> bool:
+    """The rule matches a line of this payee and description (both
+    lower-cased): by its payee pattern alone, or joined to its description
+    pattern by AND or OR (DESCRIPTION_JOINS). A rule that asks for an amount
+    also needs the line's `amount` to be one it asks for, whichever patterns
+    match."""
+    if not _amount_ok(rule, amount):
+        return False
+    join = getattr(rule, "description_join", None) or "none"
+    by_payee = _payee_hit(rule, payee, vendor_names)
+    if join not in ("and", "or"):
+        return by_payee is True
+    dpat = getattr(rule, "description_pattern", None)
+    by_desc = (
+        _matches(rule.description_rule_type or "contains", dpat, description)
+        if (dpat or "").strip()
+        else None
+    )
+    said = [x for x in (by_payee, by_desc) if x is not None]
+    if not said:
+        return False
+    return all(said) if join == "and" else any(said)
 
 
 def _active_rules(db: Session):
@@ -207,22 +319,31 @@ def _vendor_names(db: Session, rules) -> dict:
     return {v.id: v.name for v in db.query(Vendor).filter(Vendor.id.in_(ids))}
 
 
-def rule_for(db: Session, payee: str | None):
-    """The active rule a statement line with this payee follows (highest
-    priority first, first hit wins), or None."""
+def rule_for(
+    db: Session, payee: str | None, amount=None, description: str | None = None
+):
+    """The active rule a statement line with this payee (and signed amount,
+    and description)
+    follows (highest priority first, first hit wins), or None."""
     rules = _active_rules(db)
     names = _vendor_names(db, rules)
     text = (payee or "").lower()
-    return next((r for r in rules if _hit(r, text, names)), None)
+    desc = (description or "").lower()
+    return next((r for r in rules if _hit(r, text, names, amount, desc)), None)
 
 
-def rule_dimensions(db: Session, payee: str | None) -> tuple[int | None, int | None]:
+def rule_dimensions(
+    db: Session,
+    payee: str | None,
+    amount=None,
+    description: str | None = None,
+) -> tuple[int | None, int | None]:
     """(class id, job id) the rule a statement line with this payee follows
     names (#675), each None when it names none or when the class has since
     been archived or the job made inactive (the line then comes in without
     it, as a line no rule names does). Like the vendor, they are not kept on
     the statement line: Add asks the rule (bank_matching.add)."""
-    rule = rule_for(db, payee)
+    rule = rule_for(db, payee, amount, description)
     if rule is None:
         return None, None
     from app.models.classes import TxnClass
@@ -238,6 +359,27 @@ def rule_dimensions(db: Session, payee: str | None) -> tuple[int | None, int | N
         if job is not None and job.is_active is not False:
             job_id = job.id
     return class_id, job_id
+
+
+def rule_costs(db: Session, rule, job_id) -> tuple[int | None, str | None]:
+    """(cost code id, cost type) `rule` gives a line it puts on its job
+    (#1501): only when `job_id`, the job the line is added on, is the
+    rule's own, so a job picked on the row instead takes none of them (the
+    row's pick wins, as it does for the job). A code since deleted, or a
+    type the company no longer has, is passed over, as a rule's inactive
+    job is. A blank type is the code's own (job_line_costs)."""
+    if rule is None or not rule.job_id or job_id is None or rule.job_id != job_id:
+        return None, None
+    from app.models.cost_codes import CostCode
+    from app.services.job_costing import read_cost_type_map
+
+    code = rule.cost_code_id
+    if code is not None and db.get(CostCode, code) is None:
+        code = None
+    kind = rule.cost_type
+    if kind is not None and kind not in read_cost_type_map(db):
+        kind = None
+    return code, kind
 
 
 def rule_customer(db: Session, rule, amount):
@@ -263,7 +405,8 @@ def rule_memo(rule) -> str | None:
 def rule_picks(db: Session, rows) -> dict[int, dict]:
     """What the rule each unmatched statement line follows gives it besides
     the category, by line id: {"class_id", "job_id", "vendor_id",
-    "vendor_name", "customer_id", "customer_name", "memo"}, each None when
+    "vendor_name", "customer_id", "customer_name", "memo", "cost_code_id",
+    "cost_type"}, each None when
     the rule names none (or the class is archived, the job inactive). The
     customer is given to money in, and there the rule's vendor only when it
     names no customer (rule_customer, #1075). The review row is drawn with them, so it
@@ -283,7 +426,8 @@ def rule_picks(db: Session, rows) -> dict[int, dict]:
     out = {}
     for line in rows:
         text = (line.payee or "").lower()
-        rule = next((r for r in rules if _hit(r, text, names)), None)
+        desc = (line.description or "").lower()
+        rule = next((r for r in rules if _hit(r, text, names, line.amount, desc)), None)
         if rule is None:
             continue
         cls = db.get(TxnClass, rule.class_id) if rule.class_id else None
@@ -294,11 +438,14 @@ def rule_picks(db: Session, rows) -> dict[int, dict]:
             if rule.vendor_id and customer is None
             else None
         )
+        job_id = job.id if job is not None and job.is_active is not False else None
+        # where on its job the cost belongs (#1501), with the job alone
+        code, kind = rule_costs(db, rule, job_id)
         out[line.id] = {
             "class_id": cls.id if cls is not None and not cls.is_archived else None,
-            "job_id": (
-                job.id if job is not None and job.is_active is not False else None
-            ),
+            "job_id": job_id,
+            "cost_code_id": code,
+            "cost_type": kind,
             "vendor_id": vendor.id if vendor is not None else None,
             "vendor_name": vendor.name if vendor is not None else None,
             "customer_id": customer.id if customer is not None else None,
@@ -308,28 +455,140 @@ def rule_picks(db: Session, rows) -> dict[int, dict]:
     return out
 
 
-def apply_bank_rules(db: Session, bank_account_id: int | None = None) -> int:
-    """Categorise unmatched statement lines by the active rules (highest
-    priority first, first hit wins). Returns how many lines got a category.
-    Commits when anything changed. The vendor, class and job a rule names
-    are not kept on the line: Add asks the same rule again
-    (bank_matching.add, rule_dimensions)."""
-    rules = _active_rules(db)
-    if not rules:
-        return 0
-    names = _vendor_names(db, rules)
-    q = db.query(BankTransaction).filter(BankTransaction.match_status == "unmatched")
+# A statement line's category and the rule that set it (#1578). A rule that
+# sets a line's category names itself on the line (category_rule_id); a
+# category picked by hand names no rule. A run of the rules fills a line
+# with no category and keeps a category a rule set in step with the rules
+# as they are now: the rule the line follows now sets its category, and a
+# line no rule gives a category any more loses the one a rule set. It never
+# replaces a category picked by hand (set, with no rule named). Lines
+# already in the books, or excluded, are not touched.
+
+
+def _waiting_lines(db: Session, bank_account_id: int | None = None):
+    """The To Review lines a run may change: no category, or one a rule
+    set."""
+    from sqlalchemy import or_
+
+    q = db.query(BankTransaction).filter(
+        BankTransaction.match_status == "unmatched",
+        or_(
+            BankTransaction.category_account_id.is_(None),
+            BankTransaction.category_rule_id.isnot(None),
+        ),
+    )
     if bank_account_id:
         q = q.filter(BankTransaction.bank_account_id == bank_account_id)
-    categorised = 0
-    for txn in q.all():
-        payee = (txn.payee or "").lower()
-        for rule in rules:
-            if _hit(rule, payee, names):
-                if rule.account_id and txn.category_account_id != rule.account_id:
-                    txn.category_account_id = rule.account_id
-                    categorised += 1
-                break
-    if categorised:
-        db.commit()
-    return categorised
+    return q.order_by(BankTransaction.id).all()
+
+
+def _follows(rules, names, line):
+    """The rule `line` follows (first hit, highest priority first), or
+    None."""
+    payee = (line.payee or "").lower()
+    desc = (line.description or "").lower()
+    return next((r for r in rules if _hit(r, payee, names, line.amount, desc)), None)
+
+
+def settle_line(line: BankTransaction, rule) -> bool:
+    """Bring `line`'s category in step with `rule`, the rule it follows now
+    (None for none). A category picked by hand stays. Returns True when the
+    category changed (a new rule naming the same account is no change)."""
+    if line.category_account_id is not None and line.category_rule_id is None:
+        return False
+    if rule is not None and rule.account_id:
+        account_id, rule_id = rule.account_id, rule.id
+    else:
+        account_id = rule_id = None
+    changed = line.category_account_id != account_id
+    line.category_account_id = account_id
+    line.category_rule_id = rule_id
+    return changed
+
+
+def _run(db: Session, lines, rules, names) -> int:
+    return sum(_run_by_account(db, lines, rules, names).values())
+
+
+def _run_by_account(db: Session, lines, rules, names) -> dict[int, int]:
+    """{bank account id: lines whose category changed}, each account
+    that had a change."""
+    changed: dict[int, int] = {}
+    for line in lines:
+        if settle_line(line, _follows(rules, names, line)):
+            changed[line.bank_account_id] = changed.get(line.bank_account_id, 0) + 1
+    return changed
+
+
+def apply_bank_rules_by_account(
+    db: Session, bank_account_id: int | None = None
+) -> dict[int, int]:
+    """Run the active rules over the To Review lines of one bank or card
+    account, or of all of them (#1577): a line with no category is filled,
+    a category a rule set follows the rules as they are now, a category
+    picked by hand stays. Returns {bank account id: lines whose category
+    changed}. Commits."""
+    rules = _active_rules(db)
+    lines = _waiting_lines(db, bank_account_id)
+    changed = _run_by_account(db, lines, rules, _vendor_names(db, rules))
+    db.commit()
+    return changed
+
+
+def apply_bank_rules(db: Session, bank_account_id: int | None = None) -> int:
+    """apply_bank_rules_by_account, counted: how many lines' category
+    changed. The vendor, class and job a rule names are not kept on the
+    line: Add asks the same rule again (bank_matching.add,
+    rule_dimensions)."""
+    return sum(apply_bank_rules_by_account(db, bank_account_id).values())
+
+
+def rerun_rule(db: Session, rule) -> int:
+    """After `rule` is edited (or turned off): the To Review lines it set,
+    and the ones it now matches that have no category or one a rule set,
+    are brought in step with the rules as they are now. Lines it set but no
+    longer matches lose the category (or take another rule's); an inactive
+    rule matches nothing. Every account's lines, since a rule names no
+    account. Returns how many lines' category changed; does not commit."""
+    rules = _active_rules(db)
+    names = _vendor_names(db, rules + [rule])
+    hits = []
+    for line in _waiting_lines(db):
+        if line.category_rule_id == rule.id or (
+            rule.is_active and _follows([rule], names, line) is not None
+        ):
+            hits.append(line)
+    return _run(db, hits, rules, names)
+
+
+def release_rule(db: Session, rule) -> int:
+    """Before `rule` is deleted: the lines it set no longer name it. Those
+    not in the books lose the category it set, and the ones still in To
+    Review take what the other active rules give them; a line already in
+    the books keeps its category. Returns how many To Review lines'
+    category changed; does not commit."""
+    lines = (
+        db.query(BankTransaction)
+        .filter(BankTransaction.category_rule_id == rule.id)
+        .order_by(BankTransaction.id)
+        .all()
+    )
+    rules = [r for r in _active_rules(db) if r.id != rule.id]
+    names = _vendor_names(db, rules)
+    changed = 0
+    for line in lines:
+        in_books = line.transaction_line_id is not None or line.match_status in (
+            "added",
+            "auto",
+            "manual",
+        )
+        if in_books:
+            line.category_rule_id = None
+            continue
+        before = line.category_account_id
+        line.category_account_id = line.category_rule_id = None
+        if line.match_status == "unmatched":
+            settle_line(line, _follows(rules, names, line))
+            if line.category_account_id != before:
+                changed += 1
+    return changed

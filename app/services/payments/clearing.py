@@ -19,7 +19,6 @@ from typing import Mapping
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, AccountType
-from app.services.accounting import ensure_account
 from app.services.control_accounts import is_control
 from app.services.settings_service import get_setting_raw
 
@@ -31,9 +30,10 @@ PROVIDER_NAMES = ("stripe", "paypal", "square")
 DISPLAY_NAMES = {"stripe": "Stripe", "paypal": "PayPal", "square": "Square"}
 
 # Suggested account number + name per provider's clearing account. The number
-# is kept only when the chart hasn't used it (ensure_account), so an imported
-# chart that already owns 1210 gets an unnumbered "Stripe Clearing" instead.
-_CLEARING_ACCOUNTS = {
+# is kept only when the chart hasn't used it (system_accounts.ensure), so an
+# imported chart that already owns 1210 gets an unnumbered "Stripe Clearing"
+# instead. Made once and remembered by id, so a rename keeps it (#1432).
+CLEARING_ACCOUNTS = {
     "stripe": ("1210", "Stripe Clearing"),
     "paypal": ("1220", "PayPal Clearing"),
     "square": ("1230", "Square Clearing"),
@@ -89,9 +89,10 @@ def clearing_account_id(db: Session, provider_name: str) -> int:
     A chosen `<p>_clearing_account_id` wins — but only if it still checks out
     (it exists, it's an active ordinary asset account, not bank-feed, not a
     control account); otherwise, and when none is chosen, the default asset
-    account ("Stripe Clearing" / …) is found by name or created, keeping its
-    suggested number only if the chart hasn't used it. Never raises: a bad id
-    falls back rather than blocking the payment."""
+    account ("Stripe Clearing" / …) is found (under any name it was renamed
+    to, #1432) or created, keeping its suggested number only if the chart
+    hasn't used it. Never raises: a bad id falls back rather than blocking
+    the payment."""
     chosen = get_setting_raw(db, f"{provider_name}_clearing_account_id")
     if chosen:
         try:
@@ -105,13 +106,12 @@ def clearing_account_id(db: Session, provider_name: str) -> int:
             provider_name,
             chosen,
         )
-    number, name = _CLEARING_ACCOUNTS[provider_name]
-    # ensure_account find-or-creates by name, which isn't unique: two
-    # concurrent first payments could both create it (or trip the number's
-    # unique constraint). The window is tiny; left as is, like the 3900 helper.
-    return ensure_account(
-        db, number, name, AccountType.ASSET, detail_type="other_current_asset"
-    ).id
+    from app.services import system_accounts
+
+    # Two concurrent first payments could both create it (or trip the
+    # number's unique constraint). The window is tiny; left as is, like the
+    # 3900 helper.
+    return system_accounts.ensure(db, system_accounts.clearing(provider_name)).id
 
 
 def existing_clearing_account(db: Session, provider_name: str) -> Account | None:
@@ -128,13 +128,14 @@ def existing_clearing_account(db: Session, provider_name: str) -> Account | None
             acct = None
         if _is_valid_clearing_account(acct):
             return acct
-    _, name = _CLEARING_ACCOUNTS[provider_name]
-    return db.query(Account).filter(Account.name == name).first()
+    from app.services import system_accounts
+
+    return system_accounts.find(db, system_accounts.clearing(provider_name))
 
 
 def existing_fee_account(db: Session, provider_name: str) -> Account | None:
     """The provider's fee account if it already exists, creating nothing (#584):
-    the chosen account when valid, else the shared default by name, else None.
+    the chosen account when valid, else the shared default, else None.
     A missing fee account is fine — the payout creates it with `fee_account_id`
     at post time, only when a fee is actually booked."""
     chosen = get_setting_raw(db, f"{provider_name}_fee_account_id")
@@ -145,7 +146,9 @@ def existing_fee_account(db: Session, provider_name: str) -> Account | None:
             acct = None
         if _is_valid_fee_account(acct):
             return acct
-    return db.query(Account).filter(Account.name == FEE_ACCOUNT_NAME).first()
+    from app.services import system_accounts
+
+    return system_accounts.find(db, system_accounts.FEE_ROLE)
 
 
 def clearing_balance(db: Session, provider_name: str) -> Decimal:
@@ -184,7 +187,8 @@ def fee_account_id(db: Session, provider_name: str) -> int:
 
     A chosen `<p>_fee_account_id` wins — but only if it's still an active
     expense account; otherwise, and when none is chosen, the shared "Merchant
-    Account Fees" expense account is found by name or created. Never raises."""
+    Account Fees" expense account is found (under any name it was renamed
+    to, #1432) or created. Never raises."""
     chosen = get_setting_raw(db, f"{provider_name}_fee_account_id")
     if chosen:
         try:
@@ -198,6 +202,6 @@ def fee_account_id(db: Session, provider_name: str) -> int:
             provider_name,
             chosen,
         )
-    return ensure_account(
-        db, FEE_ACCOUNT_NUMBER, FEE_ACCOUNT_NAME, AccountType.EXPENSE
-    ).id
+    from app.services import system_accounts
+
+    return system_accounts.ensure(db, system_accounts.FEE_ROLE).id

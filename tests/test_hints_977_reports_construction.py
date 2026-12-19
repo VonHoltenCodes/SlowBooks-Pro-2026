@@ -30,7 +30,7 @@ MOVED = [
         "reports.js",
         "Click an amount for the transactions behind it; the Total column is the"
         " ${escapeHtml(T('Profit & Loss'))} for the whole period.",
-        "`${T('Profit & Loss')} by ${by === 'month' ? 'Month' : 'Quarter'}`",
+        "`${T('Profit & Loss')} by ${byName}`",
     ),
     (
         322,
@@ -338,8 +338,9 @@ FACTS = [
 
 # tortoises each file ends up with, all from the lines above
 # reports.js 25 since round 22 (W-194, W-195, W-198): Sales by Item's
-# unapplied row, Income by Customer's header line and its Not income column
-TORTOISES = {"reports.js": 25, "jobs.js": 8, "job_costs.js": 3}
+# unapplied row, Income by Customer's header line and its Not income column;
+# 26 with Unbilled Job Costs' note on what counts as billed (#1206)
+TORTOISES = {"reports.js": 26, "jobs.js": 8, "job_costs.js": 5}
 
 
 def _src(name):

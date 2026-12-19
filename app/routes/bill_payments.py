@@ -17,6 +17,7 @@ from app.schemas.bills import (
     BillPaymentDiscountAdd,
     BillPaymentDiscountResponse,
     BillPaymentMemoUpdate,
+    BillPaymentNumberUpdate,
     BillPaymentResponse,
 )
 from app.services.accounting import (
@@ -33,6 +34,8 @@ from app.services.closing_date import check_closing_date
 from app.services.dimensions import require_dimensions
 from app.services import request_keys
 from app.services.audit import _actor
+from app.services.bill_holds import held_message, refuse_if_held
+from app.services import program_holds
 from app.schemas.common import BIGINT_MAX
 
 router = APIRouter(prefix="/api/bill-payments", tags=["bill_payments"])
@@ -165,6 +168,28 @@ def create_bill_payment(
     # the payment's class (#686): one that exists and is not archived
     require_dimensions(db, data.class_id)
 
+    # A bill a paperwork fact stands for, in a company that lets SlowBooks
+    # Pro hold bills (#1569), is held now rather than paid: a certificate of
+    # insurance expires by the date alone. The hold is kept, the payment is
+    # not made, and the answer is the held bill's sentence. (A payment from
+    # the bank feed or a replaced payment meets holds already placed.)
+    # A hold SlowBooks Pro placed whose paperwork is now on file is lifted
+    # first, with the setting on or off (place rechecks before it places).
+    if request is not None:
+        asked = {a.bill_id for a in data.allocations}
+        newly_held = program_holds.place(
+            db,
+            db.query(Bill)
+            .filter(Bill.id.in_(sorted(asked)), Bill.vendor_id == data.vendor_id)
+            .order_by(Bill.id)
+            .all(),
+        )
+        if newly_held:
+            if isinstance(replay, request_keys.Reservation):
+                db.delete(replay.row)
+            db.commit()
+            raise HTTPException(status_code=409, detail=held_message(newly_held[0]))
+
     # A Sub whose certificate of insurance had expired by the payment date is
     # not paid without an explicit override, which the payment records (#553).
     # A Sub with no COI on file only warns in Pay Bills; it is not blocked.
@@ -282,6 +307,8 @@ def create_bill_payment(
                 status_code=400,
                 detail=f"Bill {bill.bill_number} belongs to a different vendor.",
             )
+        # a bill on payment hold is paid by no means until released (#1555)
+        refuse_if_held(bill)
         if alloc_data.amount > float(bill.balance_due):
             # in the words Receive payment uses for an invoice (W-192); the
             # same bill twice is met here with what the first left due
@@ -445,6 +472,10 @@ def create_bill_payment(
 
     db.flush()
     db.refresh(payment)
+    # a Sub paid without an unconditional waiver on file: its other open
+    # bills on the job wait for it, in a company that lets SlowBooks Pro
+    # hold bills (#1569)
+    program_holds.place_for_vendors(db, [vendor.id])
     resp = _validated(db, payment)
     resp.vendor_name = vendor.name
     resp.discounts = _discounts(db, payment)
@@ -512,6 +543,8 @@ def add_discount(
     bill = db.query(Bill).filter(Bill.id == data.bill_id).with_for_update().first()
     if not bill:
         raise HTTPException(status_code=404, detail="Bill not found")
+    # a discount settles the bill as a payment does: not while it is held
+    refuse_if_held(bill)
     number = bill.bill_number
     paid = next((a for a in payment.allocations if a.bill_id == bill.id), None)
     if paid is None:
@@ -575,6 +608,47 @@ def update_bill_payment_memo(
     if payment.is_voided:
         raise HTTPException(status_code=400, detail="A void payment has no check.")
     payment.notes = (data.notes or "").strip() or None
+    db.commit()
+    db.refresh(payment)
+    resp = _validated(db, payment)
+    if payment.vendor:
+        resp.vendor_name = payment.vendor.name
+    return resp
+
+
+@router.put("/{bill_payment_id}/number", response_model=BillPaymentResponse)
+def update_bill_payment_number(
+    bill_payment_id: int,
+    data: BillPaymentNumberUpdate,
+    db: Session = Depends(get_db),
+    allow_duplicate_check_number: bool = Query(False),
+):
+    """Change the payment's check number or reference in place: "EFT" on a
+    payment made online, or the number of the check that was written. The
+    number is not in the books (the posting carries none), so the payment
+    is not voided and replaced, and a closed period does not refuse it. A
+    number the paying account already has is asked about as Pay Bills
+    asks (#481); several payments may share a reference such as "EFT",
+    which is not a check number."""
+    payment = db.query(BillPayment).filter(BillPayment.id == bill_payment_id).first()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Bill payment not found")
+    if payment.is_voided:
+        raise HTTPException(
+            status_code=400,
+            detail="This bill payment is void; there is nothing to change.",
+        )
+    number = (data.check_number or "").strip() or None
+    if number and number != (payment.check_number or "").strip():
+        bank_id = payment.pay_from_account_id or get_checking_account_id(db)
+        refuse_duplicate(
+            db,
+            bank_id,
+            number,
+            allow=allow_duplicate_check_number,
+            exclude_bill_payment_id=payment.id,
+        )
+    payment.check_number = number
     db.commit()
     db.refresh(payment)
     resp = _validated(db, payment)

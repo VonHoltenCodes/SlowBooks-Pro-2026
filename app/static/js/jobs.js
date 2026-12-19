@@ -42,17 +42,20 @@ const JobsPage = {
         pending: 'Pending', awarded: 'Awarded', in_progress: 'In progress',
         closed: 'Closed', not_awarded: 'Not awarded',
     },
-    TAB_LABELS: { overview: 'Overview', costs: 'Cost Detail', budget: 'Budget', transactions: 'Transactions', time: 'Time' },
+    // Billing schedule (#1090) is every company type's: a customer's PO
+    // billed in milestones.
+    TAB_LABELS: { overview: 'Overview', costs: 'Cost Detail', budget: 'Budget', billing: 'Billing schedule', transactions: 'Transactions', time: 'Time' },
 
     // The detail tabs, with the Contract tab folded in (after Budget) only in
-    // construction mode (#552); other companies see today's five tabs exactly.
+    // construction mode (#552); other companies see the tabs above exactly.
     tabLabels() {
         if (!Terms.isConstruction()) return JobsPage.TAB_LABELS;
         const { overview, costs, budget, ...rest } = JobsPage.TAB_LABELS;
         // Contract (the owner's side), Buyout (the sub/supplier side, #553),
         // then Change orders (#554).
-        // Field tickets (T&M, material slips, deliveries) follow Pay apps.
-        return { overview, costs, budget, contract: 'Contract', buyout: 'Buyout', changeorders: 'Change orders', payapps: 'Pay apps', fieldtickets: 'Field tickets', ...rest };
+        // Field tickets (T&M, material slips, deliveries) follow Pay apps,
+        // then Lien papers: the waivers and notices received (#1569).
+        return { overview, costs, budget, contract: 'Contract', buyout: 'Buyout', changeorders: 'Change orders', payapps: 'Pay apps', fieldtickets: 'Field tickets', lienpapers: 'Lien papers', ...rest };
     },
 
     // =====================================================================
@@ -184,6 +187,10 @@ const JobsPage = {
     // (replaced, as a change inside a view is).
     async renderDetail(id, query) {
         JobsPage._job = null;
+        // the address may name the tab (?tab=billing, the dashboard's Ready
+        // to Invoice card); otherwise the one this job was left on
+        const asked = query && query.tab;
+        if (asked && JobsPage.tabLabels()[asked]) JobsPage._tabByJob[String(id)] = asked;
         const remembered = JobsPage._tabByJob[String(id)];
         JobsPage._tab = remembered && JobsPage.tabLabels()[remembered] ? remembered : 'overview';
         JobsPage._tree = null;
@@ -206,9 +213,14 @@ const JobsPage = {
             return `<div class="empty-state"><p>${escapeHtml(err.message)}</p><a href="#/jobs">${Terms.text('Back to jobs')}</a></div>`;
         }
         const job = JobsPage._job;
+        // Bill job costs (#1206): how many billable costs wait for an
+        // invoice; a failed count leaves the button off, never the page
+        const waiting = await API.get(`/jobs/${id}/unbilled-costs`).then(d => d.count || 0).catch(() => 0);
         // a date the address carried that was refused is not kept on the
         // bar (NEW-35 review): the address reads the period in use
-        if ((q.start_date || '') !== (dates.start_date || '') || (q.end_date || '') !== (dates.end_date || '')) JobsPage._syncAddress();
+        // (?tab= is used once and taken off, so a reload or Back after
+        // moving to another tab is not sent back to that one)
+        if (asked || (q.start_date || '') !== (dates.start_date || '') || (q.end_date || '') !== (dates.end_date || '')) JobsPage._syncAddress();
         const back = JobsPage._from
             ? ReportsPage._backButton(JobsPage._from, { start_date: JobsPage._period.start, end_date: JobsPage._period.end }, '', 'btn btn-sm btn-secondary')
             : '';
@@ -224,6 +236,7 @@ const JobsPage = {
                 </div>
                 <div>
                     <button class="btn btn-secondary" data-write onclick="InvoicesPage.showForm(null, ${job.customer_id}${Terms.isNonprofit() ? `, {jobId: ${job.id}}` : ''})">${Terms.isNonprofit() ? 'New Pledge or Invoice' : T('New Invoice')}</button>
+                    ${waiting ? `<button class="btn btn-secondary" data-write title="${escapeHtml(Terms.isNonprofit() ? 'Open a new invoice for this grant with its billable costs ready to add' : Terms.text('Open a new invoice for this job with its billable costs ready to add'))}" onclick="InvoicesPage.showForm(null,${job.customer_id},{jobId:${job.id},openJobCosts:true})">${escapeHtml(Terms.text(`Bill job costs (${waiting})`))}</button>` : ''}
                     <button class="btn btn-secondary" data-write onclick="JobCostsPage.showForm(null, ${job.id})">${T('Job')} Cost Entry</button>
                     <button class="btn btn-secondary" onclick="JobsPage.showForm(${job.id})">Edit</button>
                 </div>
@@ -333,6 +346,8 @@ const JobsPage = {
                 case 'changeorders': return await JobsPage.changeOrdersHtml();
                 case 'payapps': return await JobsPage.payAppsHtml();
                 case 'fieldtickets': return await FieldTickets.html(JobsPage._job);
+                case 'lienpapers': return await LienPapers.jobTabHtml(JobsPage._job);
+                case 'billing': return await BillingSchedulePage.html(JobsPage._job);
                 case 'transactions': return await JobsPage.transactionsHtml();
                 case 'time': return await JobsPage.timeHtml();
                 default: return await JobsPage.overviewHtml();
@@ -365,6 +380,16 @@ const JobsPage = {
         const contract = job.contract_amount ? parseFloat(job.contract_amount) : null;
         const billedPct = contract ? (t.act_revenue / contract * 100) : null;
         const margin = t.act_revenue ? ((t.act_revenue - t.actual) / t.act_revenue * 100) : null;
+        // a nonprofit's grant: the award less what has been spent, in place
+        // of a margin (a restricted grant nets to zero; it has no profit).
+        // It is the whole award's: with a Period chosen, the cost is the
+        // grant's to date, read without the period, not the period's.
+        let spent = Number(t.actual) || 0;
+        if (Terms.isNonprofit() && contract !== null && JobsPage._periodQs()) {
+            const whole = await API.get(`/jobs/${job.id}/cost-tree`).catch(() => null);
+            spent = whole && whole.totals ? Number(whole.totals.actual) || 0 : null;
+        }
+        const remaining = contract !== null && spent !== null ? contract - spent : null;
         const uncommittedRow = construction && t.uncommitted_budget ? `<tr title="Budget no cost or commitment has taken up yet, code by code: trades not yet bought">
             <td><em>Budget not yet committed</em></td><td></td><td></td><td></td>
             <td class="amount">${JobsPage.money(t.uncommitted_budget)}</td>
@@ -390,7 +415,7 @@ const JobsPage = {
         const tile = (label, value, title) => `<a href="${retainageLink}" style="color:inherit;text-decoration:none">${stat(label, value, null, title)}</a>`;
         return `
             <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:16px">
-                ${stat('Contract', contract !== null ? formatCurrency(contract) : '—')}
+                ${stat(Terms.isNonprofit() ? 'Award' : 'Contract', contract !== null ? formatCurrency(contract) : '—')}
                 ${stat('Budget', JobsPage.money(t.revised), null, 'Original + changes')}
                 ${stat('Committed', JobsPage.money(t.committed), null, 'Open POs not yet billed')}
                 ${stat('Actual cost', JobsPage.money(t.actual))}
@@ -398,8 +423,8 @@ const JobsPage = {
                 ${construction ? stat('Budget not yet committed', JobsPage.money(t.uncommitted_budget), null, 'Budget, code by code, that no cost or commitment has taken up: trades not yet bought. Counted in Projected.') : ''}
                 ${stat('Variance', JobsPage.money(t.variance), t.revised ? (t.variance < 0 ? 'var(--text-danger)' : 'var(--text-success)') : null, 'Budget − projected')}
                 ${stat(construction ? 'Revenue billed (gross of retainage)' : 'Revenue', JobsPage.money(t.act_revenue), null, construction ? 'Posted revenue: everything billed, including the retainage the owner holds back' : '')}
-                ${stat(construction ? 'Billed margin' : 'Margin', JobsPage.pct(margin), margin !== null && margin < 0 ? 'var(--text-danger)' : null, construction ? '(revenue billed − cost) / revenue billed: not the job margin, which is on the WIP schedule' : '(revenue − cost) / revenue')}
-                ${stat('Billed vs contract', JobsPage.pct(billedPct))}
+                ${Terms.isNonprofit() ? stat('Award remaining', remaining !== null ? formatCurrency(remaining) : '—', remaining !== null && remaining < 0 ? 'var(--text-danger)' : null, 'Award amount less actual cost to date, whatever the period') : stat(construction ? 'Billed margin' : 'Margin', JobsPage.pct(margin), margin !== null && margin < 0 ? 'var(--text-danger)' : null, construction ? '(revenue billed − cost) / revenue billed: not the job margin, which is on the WIP schedule' : '(revenue − cost) / revenue')}
+                ${stat(Terms.isNonprofit() ? 'Billed vs award' : 'Billed vs contract', JobsPage.pct(billedPct))}
                 ${construction ? stat('Committed total', JobsPage.money(t.committed_total), null, 'Every subcontract and PO issued on this job (not period-scoped)') : ''}
                 ${construction ? stat('Billed to date (subs)', JobsPage.money(t.billed_to_date), null, 'Billed against commitments so far — the sub/supplier side, not the owner billing on the Contract tab') : ''}
                 ${construction ? tile('Retainage owed to me', formatCurrency(ret.receivable.outstanding), 'Held by the owner on this job (account 1150), not yet released. Opens the Retainage report.') : ''}
@@ -580,7 +605,7 @@ const JobsPage = {
     linesHtml(lines, depth) {
         if (!lines.length) return `<tr><td colspan="11" style="padding-left:${16 + depth * 18}px;color:var(--text-muted);font-size:11px">No posted lines.</td></tr>`;
         return lines.map(l => `<tr class="clickable" onclick="JobsPage.openSource('${escapeHtml(l.source_type || '')}', ${l.source_id === null ? 'null' : l.source_id}, ${l.transaction_id})" style="font-size:11px;color:var(--gray-600)">
-            <td style="padding-left:${16 + depth * 18}px">${escapeHtml(l.date)} · <strong>${escapeHtml(JobsPage.sourceLabel(l.source_type, l.doc_label))}</strong>${l.reference ? ` ${escapeHtml(l.reference)}` : ''} · ${escapeHtml(l.description || '')} <span style="color:var(--text-muted)">(${escapeHtml(l.account_name)})</span>${l.is_billable ? ' <span class="badge" style="font-size:9px">billable</span>' : ''}</td>
+            <td style="padding-left:${16 + depth * 18}px">${escapeHtml(l.date)} · <strong>${escapeHtml(JobsPage.sourceLabel(l.source_type, l.doc_label))}</strong>${l.reference ? ` ${escapeHtml(l.reference)}` : ''} · ${escapeHtml(l.description || '')} <span style="color:var(--text-muted)">(${escapeHtml(l.account_name)})</span>${l.is_billable ? ' <span class="badge" style="font-size:9px">billable</span>' : ''}${l.billed ? ` <span class="badge" style="font-size:9px" title="${escapeHtml('Billed on ' + (l.billed_on || 'an invoice'))}">${l.billed === 'part' ? 'part billed' : 'billed'}<span class="visually-hidden"> on ${escapeHtml(l.billed_on || 'an invoice')}</span></span>` : ''}</td>
             <td colspan="4"></td>
             <td class="amount">${l.kind === 'cost' ? formatCurrency(l.amount) : ''}</td>
             <td colspan="3"></td>
@@ -657,7 +682,9 @@ const JobsPage = {
         const job = JobsPage._job;
         const [rows, codes, types, estimates] = await Promise.all([
             API.get(`/jobs/${job.id}/budgets`),
-            API.get('/cost-codes'),
+            // inactive codes too: one this job has a budget on stays on the
+            // screen (and in the save), #1412
+            API.get('/cost-codes?include_inactive=true'),
             API.get('/cost-types'),
             API.get(`/estimates?customer_id=${job.customer_id}`).catch(() => []),
         ]);
@@ -695,15 +722,25 @@ const JobsPage = {
             else if (k[0] === 't') byType[k.slice(1)] = line(k);
         }
         const whole = groups.w ? line('w') : null;
-        const codeRows = codes.map(c => {
-            const r = byCode[c.id] || {};
-            return `<tr data-budget-code="${c.id}">
-                <td style="padding-left:${8 + (c.depth || 0) * 18}px"><code>${escapeHtml(c.code)}</code> ${escapeHtml(c.name)} <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(c.cost_type)}</span></td>
-                <td><input type="number" step="0.01" class="bud-cost" data-write value="${r.amount ?? ''}" style="width:110px;text-align:right"></td>
-                <td><input type="number" step="0.01" class="bud-rev" data-write value="${r.revenue_amount ?? ''}" style="width:110px;text-align:right"></td>
-                <td style="font-size:10px;color:var(--text-muted)">${r.source ? escapeHtml(r.source) : ''}</td>
-            </tr>`;
-        }).join('');
+        // The code lines are the codes that carry a figure on this job,
+        // active or inactive (an inactive one says so, #1412); another active
+        // code is added with Add a code, or all of them at once (#1413).
+        // Change-order rows are not the editor's, so they bring no line.
+        JobsPage._budgetCodes = codes;
+        const inUse = codes.filter(c => byCode[c.id]);
+        const addable = codes.filter(c => c.is_active !== false && !byCode[c.id]);
+        const anyActive = codes.some(c => c.is_active !== false);
+        const codeRows = inUse.map(c => JobsPage.budgetCodeRow(c, byCode[c.id])).join('');
+        const emptyRow = !anyActive
+            ? `<tr data-budget-empty><td colspan="4" style="color:var(--text-muted)">${codes.length ? 'No active cost codes' : 'No cost codes yet'} — add them under Settings → Cost Codes, or budget by type below.</td></tr>`
+            : `<tr data-budget-empty><td colspan="4" style="color:var(--text-muted)">${Terms.text('No cost code has a budget on this job yet.')} Add a code below${(typeof featureOn !== 'function' || featureOn('estimates')) ? ', load an estimate' : ''}, or budget by type.</td></tr>`;
+        const addRow = anyActive ? `<tr data-budget-add data-write><td colspan="4">
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <label for="budget-add-code">Add a code:</label>
+                    <select id="budget-add-code"><option value="">Pick a cost code…</option>${addable.map(c => JobsPage.budgetCodeOption(c)).join('')}</select>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="JobsPage.addBudgetCode()">Add</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="JobsPage.addAllBudgetCodes()">Add all active codes</button>
+                </div></td></tr>` : '';
         const typeRows = types.map(t => {
             const r = byType[t.code] || {};
             return `<tr data-budget-type="${t.code}">
@@ -715,17 +752,19 @@ const JobsPage = {
         }).join('');
         const estOpts = (estimates || []).filter(e => e.job_id === job.id || !e.job_id)
             .map(e => `<option value="${e.id}">${escapeHtml(e.estimate_number || ('#' + e.id))} · ${escapeHtml(e.date || '')} · ${formatCurrency(e.total)}${e.job_id === job.id ? ` (${Terms.text('this job')})` : ''}</option>`).join('');
+        // no estimate to seed from with Estimates turned off (#1320)
         return `
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px" data-write>
+            ${(typeof featureOn !== 'function' || featureOn('estimates')) ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px" data-write>
                 <span>Seed from an estimate:</span>
                 <select id="budget-estimate"><option value="">Pick an estimate…</option>${estOpts}</select>
                 <button class="btn btn-sm btn-secondary" onclick="JobsPage.seedBudget()">Load estimate lines as budget</button>
                 ${hint('Cost = qty × unit cost (or the line amount when no cost is entered); revenue = the line amount. Rows you edit here become manual and survive re-seeding.', 'Load estimate lines as budget')}
-            </div>
+            </div>` : ''}
             <div class="table-container"><table class="data-table" style="font-size:12px">
                 <thead><tr><th scope="col">Cost code</th><th scope="col">Budget cost</th><th scope="col">Est. revenue</th><th scope="col">Source</th></tr></thead>
                 <tbody>
-                    ${codeRows || '<tr><td colspan="4" style="color:var(--text-muted)">No cost codes yet — add them under Settings → Cost Codes, or budget by type below.</td></tr>'}
+                    ${codeRows || emptyRow}
+                    ${addRow}
                     <tr><td colspan="4" style="background:var(--gray-50);font-weight:600;font-size:11px">By cost type</td></tr>
                     ${typeRows}
                     <tr data-budget-whole="1"><td><em>${Terms.text('Whole job (not by code or type)')}</em></td>
@@ -735,6 +774,55 @@ const JobsPage = {
                 </tbody>
             </table></div>
             <div class="form-actions" data-write><button class="btn btn-primary" onclick="JobsPage.saveBudget()">Save Budget</button></div>`;
+    },
+
+    // One cost code's line on the Budget tab; data-code-order keeps a code
+    // added later in the company list's order.
+    budgetCodeRow(c, r = {}) {
+        const order = (JobsPage._budgetCodes || []).findIndex(x => x.id === c.id);
+        const label = `${c.code} ${c.name}`;
+        const inactive = c.is_active === false ? ' <span style="font-size:10px;color:var(--text-muted)">(inactive code)</span>' : '';
+        return `<tr data-budget-code="${c.id}" data-code-order="${order}">
+                <td style="padding-left:${8 + (c.depth || 0) * 18}px"><code>${escapeHtml(c.code)}</code> ${escapeHtml(c.name)} <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(c.cost_type)}</span>${inactive}</td>
+                <td><input type="number" step="0.01" class="bud-cost" data-write aria-label="${escapeHtml('Budget cost, ' + label)}" value="${r.amount ?? ''}" style="width:110px;text-align:right"></td>
+                <td><input type="number" step="0.01" class="bud-rev" data-write aria-label="${escapeHtml('Est. revenue, ' + label)}" value="${r.revenue_amount ?? ''}" style="width:110px;text-align:right"></td>
+                <td style="font-size:10px;color:var(--text-muted)">${r.source ? escapeHtml(r.source) : ''}</td>
+            </tr>`;
+    },
+
+    budgetCodeOption(c) {
+        return `<option value="${c.id}">${escapeHtml(c.code)} ${escapeHtml(c.name)}</option>`;
+    },
+
+    // Add a code (#1413): puts the picked active code's line on the tab, in
+    // the list's order, and moves the keyboard to its Budget cost box. It is
+    // saved by Save Budget like any other line; left blank it saves nothing.
+    addBudgetCode(id) {
+        const sel = document.getElementById('budget-add-code');
+        const codeId = id ?? parseInt(sel?.value);
+        if (!codeId) { toast('Pick a cost code first', 'error'); sel?.focus(); return null; }
+        const codes = JobsPage._budgetCodes || [];
+        const c = codes.find(x => x.id === codeId);
+        if (!c || document.querySelector(`[data-budget-code="${codeId}"]`)) return null;
+        document.querySelector('[data-budget-empty]')?.remove();
+        const order = codes.indexOf(c);
+        const next = [...document.querySelectorAll('[data-budget-code]')].find(tr => parseInt(tr.dataset.codeOrder) > order);
+        (next || document.querySelector('[data-budget-add]')).insertAdjacentHTML('beforebegin', JobsPage.budgetCodeRow(c));
+        sel?.querySelector(`option[value="${codeId}"]`)?.remove();
+        if (sel) sel.value = '';
+        const box = document.querySelector(`[data-budget-code="${codeId}"] .bud-cost`);
+        if (id === undefined) box?.focus();
+        return box;
+    },
+
+    // Every active code not yet on the tab, for a company whose list is the
+    // job's list; the keyboard goes to the first one added.
+    addAllBudgetCodes() {
+        const sel = document.getElementById('budget-add-code');
+        const ids = [...(sel?.options || [])].map(o => parseInt(o.value)).filter(Boolean);
+        if (!ids.length) { toast('Every active cost code is already on this budget'); return; }
+        const boxes = ids.map(i => JobsPage.addBudgetCode(i));
+        boxes.find(Boolean)?.focus();
     },
 
     async saveBudget() {
@@ -798,22 +886,22 @@ const JobsPage = {
             .map(([k, v]) => `<option value="${k}" ${c.contract_type === k ? 'selected' : ''}>${v}</option>`).join('');
         const v = x => (x === null || x === undefined) ? '' : x;
         const src = c.contract_estimate_id ? `<div class="form-group"><label>Source estimate</label><div style="padding-top:6px;font-size:12px;color:var(--text-muted)">#${c.contract_estimate_id}</div></div>` : '';
-        return `<form id="contract-terms" data-write onsubmit="JobsPage.saveContract(event)">
+        return `<form id="contract-terms" data-write onsubmit="JobsPage.saveContract(event)" data-amount-form>
             <div class="form-grid">
                 <div class="form-group"><label for="c-type">Contract type</label>
                     <select id="c-type" name="contract_type"><option value="">— none —</option>${typeOpts}</select></div>
                 <div class="form-group"><label for="c-amount">Contract sum</label>
-                    <input id="c-amount" name="contract_amount" type="number" step="0.01" min="0" value="${v(c.contract_amount)}"></div>
+                    <input id="c-amount" name="contract_amount" class="money" type="number" step="any" value="${v(c.contract_amount)}"></div>
                 <div class="form-group"><label for="c-date">Contract date</label>
                     <input id="c-date" name="contract_date" type="date" value="${v(c.contract_date)}"></div>
                 <div class="form-group"><label for="c-feepct">Fee %</label>
                     <input id="c-feepct" name="fee_pct" type="number" step="0.0001" min="0" value="${v(c.fee_pct)}"></div>
                 <div class="form-group"><label for="c-feeamt">Fixed fee</label>
-                    <input id="c-feeamt" name="fee_amount" type="number" step="0.01" min="0" value="${v(c.fee_amount)}" placeholder="wins over fee %"></div>
+                    <input id="c-feeamt" name="fee_amount" class="money" type="number" step="any" value="${v(c.fee_amount)}" placeholder="wins over fee %"></div>
                 <div class="form-group"><label for="c-cap">Cap / GMP max</label>
-                    <input id="c-cap" name="cap_amount" type="number" step="0.01" min="0" value="${v(c.cap_amount)}"></div>
+                    <input id="c-cap" name="cap_amount" class="money" type="number" step="any" value="${v(c.cap_amount)}"></div>
                 <div class="form-group"><label for="c-cont">Contingency</label>
-                    <input id="c-cont" name="contingency_amount" type="number" step="0.01" min="0" value="${v(c.contingency_amount)}"></div>
+                    <input id="c-cont" name="contingency_amount" class="money" type="number" step="any" value="${v(c.contingency_amount)}"></div>
                 <div class="form-group"><label for="c-ret">Retainage %</label>
                     <input id="c-ret" name="retainage_pct" type="number" step="0.01" min="0" max="100" value="${v(c.retainage_pct)}"></div>
                 <div class="form-group"><label for="c-comarkup">Markup on change orders (%)</label>
@@ -825,7 +913,7 @@ const JobsPage = {
                     </select></div>
                 ${src}
             </div>
-            <div class="form-actions"><button type="submit" class="btn btn-primary">Save contract terms</button></div>
+            <div class="form-actions"><button type="submit" class="btn btn-primary">Save Contract Terms</button></div>
         </form>`;
     },
 
@@ -859,7 +947,7 @@ const JobsPage = {
         const balance = (contract.contract_amount || 0) - total;
         const balColor = Math.abs(balance) > 0.005 ? 'var(--text-danger)' : 'var(--text-success)';
         return `<h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 6px 0">Schedule of values</h4>
-            <div class="table-container"><table class="data-table" id="sov-grid" style="font-size:12px">
+            <div id="sov-area" data-amount-form><div class="table-container"><table class="data-table" id="sov-grid" style="font-size:12px">
                 <thead><tr>
                     <th scope="col" style="width:52px">Item #</th>
                     <th scope="col">Description</th>
@@ -879,9 +967,9 @@ const JobsPage = {
             </table></div>
             <div class="form-actions" data-write style="justify-content:flex-start;gap:8px">
                 <button class="btn btn-sm btn-secondary" onclick="JobsPage.addSovRow()">+ Add row</button>
-                <button class="btn btn-primary" onclick="JobsPage.saveSov()">Save schedule of values</button>
+                <button class="btn btn-primary" onclick="JobsPage.saveSov()">Save Schedule of Values</button>
                 <button class="btn btn-secondary" ${hasAccepted ? '' : 'disabled title="Accept an estimate on this job first"'} onclick="JobsPage.buildSov()">Build from accepted estimate</button>
-            </div>`;
+            </div></div>`;
     },
 
     sovRowHtml(line, i, packages, codes, usage) {
@@ -924,7 +1012,7 @@ const JobsPage = {
             <td><select class="sov-acct" data-write aria-label="Revenue account">${acctOpts}</select></td>
             <td><input class="sov-tax" data-write type="checkbox" aria-label="Taxable" ${line.is_taxable === false ? '' : 'checked'}></td>
             <td><select class="sov-kind" data-write>${kindOpts}</select></td>
-            <td><input class="sov-value money" data-write type="number" step="0.01" value="${line.scheduled_value ?? ''}" style="width:110px;text-align:right" oninput="JobsPage.retotalSov()" title="A deduct alternate may be negative"></td>
+            <td><input class="sov-value money" data-write type="number" step="any" value="${line.scheduled_value ?? ''}" style="width:110px;text-align:right" oninput="JobsPage.retotalSov()" title="A deduct alternate may be negative"></td>
             <td style="white-space:nowrap">
                 <button class="btn btn-sm btn-secondary" data-write title="Move up" onclick="JobsPage.moveSovRow(this,-1)">↑</button>
                 <button class="btn btn-sm btn-secondary" data-write title="Move down" onclick="JobsPage.moveSovRow(this,1)">↓</button>
@@ -1014,16 +1102,20 @@ const JobsPage = {
             toast('Contract terms saved');
             for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
             await JobsPage.setTab('contract');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async saveSov() {
+        // a scheduled value finer than a cent, at its box (#1442); a deduct
+        // alternate may be a minus
+        const area = $('#sov-area');
+        if (AmountProblem.rows(area, $$('#sov-body .sov-value'), { negative: true })) return;
         try {
             const saved = await API.put(`/jobs/${JobsPage._job.id}/sov`, { lines: JobsPage._readSov() });
             toast('Schedule of values saved');
             for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
             await JobsPage.setTab('contract');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(area, err); toast(err.message, 'error'); }
     },
 
     async buildSov() {
@@ -1242,7 +1334,7 @@ const JobsPage = {
             </table></div>
             ${ro ? '' : `<div class="form-actions" data-write style="justify-content:flex-start;gap:8px">
                 <button type="button" class="btn btn-sm btn-secondary" onclick="JobsPage.coAddLine()">+ Add line</button>
-                <button type="submit" class="btn btn-primary">${co.id ? 'Save change order' : 'Create change order'}</button>
+                <button type="submit" class="btn btn-primary">Save Change Order</button>
                 <button type="button" class="btn btn-secondary" onclick="JobsPage.setTab('changeorders')">Cancel</button>
             </div>`}
         </form>
@@ -1445,11 +1537,11 @@ const JobsPage = {
         const contractDate = ((JobsPage._contract && JobsPage._contract.contract) || {}).contract_date || '';
         const spentWarning = (costPosted !== null && costPosted !== undefined && costPosted > (used || 0))
             ? `<p id="co-return-cost-warning" class="report-warning" style="color:var(--text-danger)">${formatCurrency(costPosted)} of cost has posted on this allowance's cost code, but its allowance-funded change orders record only ${formatCurrency(used || 0)} as used. Returning ${formatCurrency(remaining)} may give the owner back money that was spent. Enter only what is really unspent, or record the owner's selections as allowance-funded change orders first.</p>` : '';
-        openModal('Return unspent allowance', `<form id="co-return-form" onsubmit="JobsPage.coReturnAllowanceSubmit(event, ${sovLineId})">
+        openModal('Return unspent allowance', `<form id="co-return-form" onsubmit="JobsPage.coReturnAllowanceSubmit(event, ${sovLineId})" data-amount-form>
             <p>Return unspent allowance to the owner: up to the ${formatCurrency(remaining)} left on it. This makes a draft change order for minus the amount, with no markup.</p>
             ${spentWarning}
             <div class="form-group"><label for="co-return-amount">Amount to return</label>
-                <input id="co-return-amount" type="number" required step="0.01" min="0.01" max="${remaining}" value="${remaining}"></div>
+                <input id="co-return-amount" class="money" data-field="amount" type="number" required step="any" value="${remaining}"></div>
             <div class="form-group"><label for="co-return-date">Change order date ${hint('Approving it cannot take effect before this date, so use the day the allowance closed out (for a month-end return, a date in that month). It cannot be before the contract date or in a closed period.', 'Change order date')}</label>
                 <input id="co-return-date" type="date" required value="${iso}"${contractDate ? ` min="${escapeHtml(contractDate)}"` : ''}></div>
             <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -1465,7 +1557,7 @@ const JobsPage = {
             toast('Draft change order made: submit and approve it to take effect');
             closeModal();
             await JobsPage.setTab('changeorders');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show($('#co-return-form'), err, { amount: ['Return an amount'] }); toast(err.message, 'error'); }
     },
     coReject(id) { JobsPage._coAction(id, 'reject', 'Reject this change order?'); },
     coVoid(id) { JobsPage._coAction(id, 'void', 'Void this change order? Every effect is reversed.'); },
@@ -1663,7 +1755,7 @@ const JobsPage = {
         const ro = !(a.status === 'draft' || a.status === 'submitted');
         if (!ro && !(a.lines || []).length) return JobsPage.paEmptyHtml(a);
         const d = ro ? 'disabled' : '';
-        return `<form id="pa-form" data-write onsubmit="JobsPage.paSave(event, ${a.id})">
+        return `<form id="pa-form" data-write onsubmit="JobsPage.paSave(event, ${a.id})" data-amount-form>
             <h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 6px 0">Pay application ${escapeHtml(a.number)}</h4>
             ${JobsPage.paGridHtml(a.lines, a.totals, { pct: a.retainage_pct, disabled: ro })}
             <div class="form-grid" style="margin-top:10px">
@@ -1673,9 +1765,9 @@ const JobsPage = {
                 <div class="form-group"><label>Sales tax</label>
                     <label style="font-weight:normal"><input id="pa-tax-on" ${d} type="checkbox" ${a.charge_tax !== false && !a.contractor_pays_tax ? 'checked' : ''} ${a.tax_exempt || a.contractor_pays_tax ? 'disabled' : ''} onchange="JobsPage.paRecalc()"> Charge tax${a.tax_exempt ? ' (owner is tax-exempt)' : (a.contractor_pays_tax ? ' (off: the contractor pays tax on materials on this job)' : '')}</label></div>
                 <div class="form-group"><label>Tax rate %</label><input id="pa-tax-rate" ${d} type="number" step="0.0001" min="0" value="${Math.round(Number(a.tax_rate || 0) * 1000000) / 10000}" oninput="JobsPage.paRecalc()"></div>
-                <div class="form-group"><label>Release retainage</label><input id="pa-release" ${d} type="number" step="0.01" min="0" value="${a.release_retainage ?? 0}" oninput="JobsPage.paRecalc()"></div>
+                <div class="form-group"><label>Release retainage</label><input id="pa-release" ${d} class="money" data-field="release_retainage" type="number" step="any" value="${a.release_retainage ?? 0}" oninput="JobsPage.paRecalc()"></div>
                 <div class="form-group"><label>Deposit applied <span style="color:var(--text-muted)">(${formatCurrency(a.unapplied_deposits)} unapplied)</span></label>
-                    <input id="pa-deposit" ${d} type="number" step="0.01" min="0" value="${a.deposit_applied ?? 0}" oninput="JobsPage.paRecalc()"></div>
+                    <input id="pa-deposit" ${d} class="money" data-field="deposit_applied" type="number" step="any" value="${a.deposit_applied ?? 0}" oninput="JobsPage.paRecalc()"></div>
                 <div class="form-group"><label>Lien waiver</label><select id="pa-lien" ${d}>
                     <option value="">—</option>
                     ${Object.entries(JobsPage.LIEN_WAIVERS).map(([k, v]) => `<option value="${k}" ${a.lien_waiver_status === k ? 'selected' : ''}>${v}</option>`).join('')}
@@ -1683,7 +1775,7 @@ const JobsPage = {
             </div>
             ${JobsPage.paWaiverWarning(a.sub_waivers)}
             ${ro ? '' : `<div class="form-actions" data-write style="justify-content:flex-start;gap:8px">
-                <button type="submit" class="btn btn-primary">Save</button>
+                <button type="submit" class="btn btn-primary">Save Pay Application</button>
                 <button type="button" class="btn btn-secondary" onclick="JobsPage.paSubmit(${a.id})">Submit</button>
                 <button type="button" class="btn btn-secondary" onclick="JobsPage.paApprove(${a.id})">Approve</button>
                 <button type="button" class="btn btn-danger" data-write data-destructive onclick="JobsPage.paDelete(${a.id}, false)">Delete</button>
@@ -1708,8 +1800,8 @@ const JobsPage = {
                 <td>${escapeHtml(l.description || '')}</td>
                 <td class="amount">${formatCurrency(l.scheduled_value)}</td>
                 <td class="amount">${formatCurrency(l.previous)}</td>
-                <td><input class="pa-tp" ${d} type="number" step="0.01" min="0" value="${l.this_period ?? 0}" style="width:96px;text-align:right" oninput="JobsPage.paRecalc()"></td>
-                <td><input class="pa-st" ${d} type="number" step="0.01" min="0" value="${l.stored ?? 0}" style="width:90px;text-align:right" oninput="JobsPage.paRecalc()"></td>
+                <td><input class="pa-tp money" ${d} type="number" step="any" value="${l.this_period ?? 0}" style="width:96px;text-align:right" oninput="JobsPage.paRecalc()"></td>
+                <td><input class="pa-st money" ${d} type="number" step="any" value="${l.stored ?? 0}" style="width:90px;text-align:right" oninput="JobsPage.paRecalc()"></td>
                 <td class="amount pa-completed">${formatCurrency(r.completed)}</td>
                 <td class="amount pa-pct">${r.pct_complete}%</td>
                 <td class="amount pa-balance">${formatCurrency(r.balance)}</td>
@@ -1823,35 +1915,46 @@ const JobsPage = {
         };
     },
 
+    // The lines' This period and Stored boxes (#1442): a figure finer than
+    // a cent is said at its box before the form is sent. A minus is the
+    // server's to weigh against the line (a deduct line bills one, #555).
+    paRowsRefused() {
+        const form = $('#pa-form');
+        return !!form && AmountProblem.rows(form, $$('#pa-body .pa-tp, #pa-body .pa-st'), { negative: true });
+    },
+
     async paSave(e, id) {
         if (e) e.preventDefault();
+        if (JobsPage.paRowsRefused()) return;
         try {
             const saved = await API.put(`/pay-applications/${id}`, JobsPage.paReadForm());
             toast('Pay application saved');
             for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
             await JobsPage.setTab('payapps');
             JobsPage.paEdit(id);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show($('#pa-form'), err, { release_retainage: ['Retainage to date would be'], deposit_applied: ['Deposit applied'] }); toast(err.message, 'error'); }
     },
 
     async paSubmit(id) {
+        if (JobsPage.paRowsRefused()) return;
         try {
             if ($('#pa-form')) await API.put(`/pay-applications/${id}`, JobsPage.paReadForm());
             await API.post(`/pay-applications/${id}/submit`, {});
             toast('Pay application submitted');
             await JobsPage.setTab('payapps');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show($('#pa-form'), err); toast(err.message, 'error'); }
     },
 
     async paApprove(id) {
         if (!confirm('Approve this pay application? Creates the invoice for the job\'s customer.')) return;
+        if (JobsPage.paRowsRefused()) return;
         try {
             if ($('#pa-form')) await API.put(`/pay-applications/${id}`, JobsPage.paReadForm());
             const approved = await API.post(`/pay-applications/${id}/approve`, {});
             toast('Pay application approved — invoice created');
             for (const w of (approved && approved.warnings) || []) toast(w, 'warning');
             await JobsPage.setTab('payapps');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show($('#pa-form'), err); toast(err.message, 'error'); }
     },
 
     // Lien waivers (#555): one per payment, job and type, made here and printed.
@@ -1929,9 +2032,9 @@ const JobsPage = {
         const bankOpts = (banks.length ? banks : accounts.filter(a => a.account_type === 'asset'))
             .map(a => `<option value="${a.id}">${escapeHtml(a.account_number || '')} ${escapeHtml(a.name)}</option>`).join('');
         openModal('Record deposit', `
-            <form id="pa-dep-form" data-write onsubmit="JobsPage.paSaveDeposit(event)">
+            <form id="pa-dep-form" data-write onsubmit="JobsPage.paSaveDeposit(event)" data-amount-form>
                 <div class="form-group"><label>Date</label><input name="date" type="date" value="${todayISO()}" required></div>
-                <div class="form-group"><label>Amount</label><input name="amount" type="number" step="0.01" min="0.01" required></div>
+                <div class="form-group"><label>Amount</label><input name="amount" class="money" type="number" step="any" required></div>
                 <div class="form-group"><label>Deposit to</label><select name="account" required>${bankOpts}</select></div>
                 <div class="form-group"><label>Memo</label><input name="memo" maxlength="200"></div>
                 <div class="form-actions">
@@ -1954,7 +2057,7 @@ const JobsPage = {
             toast('Deposit recorded');
             closeModal();
             await JobsPage.setTab('payapps');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(f, err); toast(err.message, 'error'); }
     },
 
     async paVoidDeposit(id) {
@@ -2027,20 +2130,20 @@ const JobsPage = {
         const statusOpts = Object.entries(JobsPage.STATUS_LABELS)
             .map(([k, v]) => `<option value="${k}" ${job.status === k ? 'selected' : ''}>${v}</option>`).join('');
         const html = `
-            <form id="job-form" onsubmit="JobsPage.save(event, ${id})">
+            <form id="job-form" onsubmit="JobsPage.save(event, ${id})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" required><option value="">Select...</option>${custOpts}</select></div>
                     <div class="form-group"><label>${T('Job')} name *</label>
-                        <input name="name" required maxlength="200" value="${escapeHtml(job.name)}" placeholder="Kitchen remodel"></div>
+                        <input name="name" required maxlength="200" value="${escapeHtml(job.name)}" placeholder="${Terms.isNonprofit() ? 'After-school literacy program' : 'Kitchen remodel'}"></div>
                     <div class="form-group"><label>${T('Job')} #</label>
                         <input name="job_number" maxlength="50" value="${escapeHtml(job.job_number || '')}"></div>
                     <div class="form-group"><label>Status</label>
                         <select name="status">${statusOpts}</select></div>
                     <div class="form-group"><label>${T('Job')} type</label>
-                        <input name="job_type" maxlength="100" value="${escapeHtml(job.job_type || '')}" placeholder="Remodel, New build, Service…"></div>
-                    <div class="form-group"><label>Contract amount</label>
-                        <input name="contract_amount" type="number" step="0.01" min="0" value="${job.contract_amount ?? ''}"></div>
+                        <input name="job_type" maxlength="100" value="${escapeHtml(job.job_type || '')}" placeholder="${Terms.isNonprofit() ? 'Operating, Program, Capital…' : 'Remodel, New build, Service…'}"></div>
+                    <div class="form-group"><label>${Terms.isNonprofit() ? 'Award amount' : 'Contract amount'}</label>
+                        <input name="contract_amount" class="money" type="number" step="any" value="${job.contract_amount ?? ''}"></div>
                     ${JobsPage.salesTaxGroupHtml(job)}
                     <div class="form-group"><label>Start date</label>
                         <input name="start_date" type="date" value="${job.start_date || ''}"></div>
@@ -2060,7 +2163,7 @@ const JobsPage = {
                 <div class="form-actions">
                     ${id ? `<button data-destructive type="button" class="btn btn-secondary" onclick="JobsPage.remove(${id})" style="margin-right:auto;">Delete</button>` : ''}
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? `Save ${T('Job')}` : `Create ${T('Job')}`}</button>
+                    <button type="submit" class="btn btn-primary">Save ${T('Job')}</button>
                 </div>
             </form>`;
         openModal(id ? `Edit ${T('Job')}` : `New ${T('Job')}`, html);
@@ -2183,7 +2286,7 @@ const JobsPage = {
             toast(id ? `${T('Job')} saved` : `${T('Job')} created`);
             closeModal();
             App.navigate(`#/jobs/${id || saved.id}`);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async remove(id) {
