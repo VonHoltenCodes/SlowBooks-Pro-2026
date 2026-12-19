@@ -8,7 +8,13 @@
 //    explanation) is kept instead.
 // 2. Combobox.shortName, the closed Job box's cut: the customer is cut and
 //    the job kept, a name that fits is left alone, and a name with no ": "
-//    or a job too long for the box is cut at its end.
+//    is cut at its end.
+//
+// Round 15, NEW-312: with a Class column the box (110px) had no room for
+// "R…: O1 Job A" and a job of fifteen characters overflowed the wider box,
+// and either fell back to the end cut, "Riverfront…", the customer alone on
+// every line. The cut now gives up the customer first: "…: Job", then the
+// job alone, then the job cut at its end.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -115,11 +121,64 @@ test('shortName: no ": " in the name is a plain end cut', () => {
     assert.equal(Combobox.shortName('Arcade Marquee Rebuild', measure, 10), 'Arcade Ma…');
 });
 
-test('shortName: a job too long for the box is a plain end cut', () => {
+test('shortName: with no room for a letter of the customer, "…: Job"', () => {
     const { Combobox } = load();
-    assert.equal(Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, 16), 'Riverfront Arca…');
+    // 11 = "…" + ": O1 Job A"; "R…: O1 Job A" is 12 (Windows: 59px for 67)
+    assert.equal(Combobox.shortName('Riverfront Arcade: O1 Job A', measure, 11), '…: O1 Job A');
+    assert.equal(Combobox.shortName('Riverfront Arcade: O1 Job B', measure, 11), '…: O1 Job B');
+});
+
+test('shortName: with no room for "…: Job", the job alone', () => {
+    const { Combobox } = load();
+    for (const w of [8, 9, 10]) {
+        assert.equal(Combobox.shortName('Riverfront Arcade: O1 Job A', measure, w), 'O1 Job A');
+        assert.equal(Combobox.shortName('Riverfront Arcade: O1 Job B', measure, w), 'O1 Job B');
+    }
+});
+
+test('shortName: a job too long for the box is cut at the job\'s end, never the customer alone', () => {
+    const { Combobox } = load();
+    // the Mac's case: "H…: Ridgeway Kitchen" (20) in a box of 14
+    const a = Combobox.shortName('Harlow Construction: Ridgeway Kitchen', measure, 14);
+    const b = Combobox.shortName('Harlow Construction: Ashfield Mudroom', measure, 14);
+    assert.equal(a, 'Ridgeway Kitc…');
+    assert.equal(b, 'Ashfield Mudr…');
+    assert.notEqual(a, b);
     // the trailing space of the cut is dropped
-    assert.equal(Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, 12), 'Riverfront…');
+    assert.equal(Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, 16), 'Arcade Marquee…');
+    assert.equal(Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, 12), 'Arcade Marq…');
+    // round 14 read these "Riverfront Arca…" and "Riverfront…"
+    for (const w of [4, 8, 12, 16, 20]) {
+        const cut = Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, w);
+        assert.ok(!cut.startsWith('Riverfront'), `${w}: ${cut}`);
+    }
+});
+
+test('shortName: the Mac\'s long job without a Class column reads its job', () => {
+    const { Combobox } = load();
+    // "Q2 Gate Customer: Q2 Gate Kitchen" read "Q2 Gate Customer…"
+    const kitchen = Combobox.shortName('Q2 Gate Customer: Q2 Gate Kitchen', measure, 16);
+    const bath = Combobox.shortName('Q2 Gate Customer: Q2 Gate Bath', measure, 16);
+    assert.equal(kitchen, 'Q2 Gate Kitchen');
+    assert.equal(bath, 'Q…: Q2 Gate Bath');
+    assert.notEqual(kitchen, bath);
+    assert.ok(!kitchen.startsWith('Q2 Gate Customer'), kitchen);
+});
+
+test('shortName: each rung fits the width it was given', () => {
+    const { Combobox } = load();
+    const names = ['Riverfront Arcade: O1 Job A', 'Harlow Construction: Ridgeway Kitchen', 'Arcade Marquee Rebuild', 'A: B'];
+    for (const name of names) {
+        for (let w = 1; w <= name.length + 2; w++) {
+            const cut = Combobox.shortName(name, measure, w);
+            assert.ok(cut.length <= w, `${name} at ${w}: ${cut}`);
+        }
+    }
+});
+
+test('shortName: a name ending in ": " has no job and is cut at its end', () => {
+    const { Combobox } = load();
+    assert.equal(Combobox.shortName('Riverfront Arcade: ', measure, 8), 'Riverfr…');
 });
 
 test('shortName: empty is empty; a box too narrow for anything gets the mark', () => {

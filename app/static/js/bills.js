@@ -1555,7 +1555,9 @@ const BillsPage = {
     },
 
     // The lien waivers received for a bill (#1569): the list, and Back to
-    // the bill.
+    // the bill. A waiver saved or deleted there can hold or free another
+    // bill of the Sub: the Bills list behind the dialog is drawn again, so
+    // its ON HOLD marks are true when the dialog closes (round 15).
     async lienWaivers(id) {
         let bill;
         try { bill = await API.get(`/bills/${Number(id)}`); }
@@ -1564,7 +1566,13 @@ const BillsPage = {
             { bill_id: bill.id, vendor_id: bill.vendor_id, job_id: bill.job_id || null },
             `Lien waivers for bill ${bill.bill_number}`,
             () => BillsPage.view(bill.id),
+            () => BillsPage.listBehind(),
         );
+    },
+
+    // The Bills list, when it is the page behind a dialog, drawn again.
+    async listBehind() {
+        if (location.hash === '#/bills') await App.navigate('#/bills');
     },
 
     // The paperwork facts that say a Sub's bill should wait (#1569), while
