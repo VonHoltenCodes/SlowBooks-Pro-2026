@@ -345,3 +345,11 @@ test('an empty weight box still weighs 1, and a decimal weight is kept', () => {
     // preview shows that job getting nothing
     assert.equal(page.allocWeight({ value: '-2' }), -2);
 });
+
+// Round 15: the list's Job cell for an allocation to one job read "1 jobs".
+test("an allocation's Job cell counts one job as one", () => {
+    const { page } = setup();
+    assert.equal(page.allocationJobs(1), '1 job (allocation)');
+    assert.equal(page.allocationJobs(3), '3 jobs (allocation)');
+    assert.match(read('job_costs.js'), /JobCostsPage\.allocationJobs\(jc\.lines\.length\)/);
+});

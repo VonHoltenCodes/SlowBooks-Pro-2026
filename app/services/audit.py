@@ -232,12 +232,15 @@ def _after_flush(session, flush_context):
                     new_val = hist.added[0] if hist.added else None
                     if _same_value(insp, key, old_val, new_val):
                         continue  # set to what it already was: no change
-                    old_vals[key] = _serialize_value(old_val)
-                    new_vals[key] = _serialize_value(new_val)
-                    changed.append(key)
+                else:
+                    old_val = hist.deleted[0] if hist.deleted else None
+                    new_val = hist.added[0] if hist.added else None
+                if _blank(old_val) and _blank(new_val):
+                    # nothing before and nothing after: a form saves its
+                    # empty boxes as "" over a record made with none of
+                    # them set, and every one of them was listed as changed
+                    # beside the real change (round 15)
                     continue
-                old_val = hist.deleted[0] if hist.deleted else None
-                new_val = hist.added[0] if hist.added else None
                 old_vals[key] = _serialize_value(old_val)
                 new_vals[key] = _serialize_value(new_val)
                 changed.append(key)
@@ -339,6 +342,11 @@ def _read_stored(session, insp, keys) -> dict:
     conn = session.connection(bind_arguments={"mapper": mapper})
     row = conn.execute(select(*columns).where(where)).first()
     return dict(zip(keys, row)) if row is not None else {}
+
+
+def _blank(value) -> bool:
+    """A field with nothing in it: not set, or text with no characters."""
+    return value is None or (isinstance(value, str) and value == "")
 
 
 def _same_value(insp, key, stored, new) -> bool:
