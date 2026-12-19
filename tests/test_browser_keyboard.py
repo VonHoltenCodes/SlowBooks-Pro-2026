@@ -530,6 +530,26 @@ def _sidebar(page, handled, href):
     settle(page, handled)
 
 
+def _back_to(page, handled, href, button=False):
+    """Back (Alt+←, or the toolbar's button) to `href`, and its page drawn.
+    As with a sidebar link, the address changes first: the page left (a
+    register) stays on screen until the page gone back to has its data, and
+    the row it was left from takes the focus only once that page is drawn.
+    The quiet settle waits for could fall between the move's two asks (the
+    settings, then the page's data), with the register still showing and
+    nothing focused yet. The hashchange starts a move (App._navSeq);
+    awaiting it waits for its page."""
+    moves = page.evaluate("() => App._navSeq")
+    if button:
+        page.click("#back-btn")
+    else:
+        page.keyboard.press("Alt+ArrowLeft")
+    page.wait_for_function(AT, arg=href)
+    page.wait_for_function("(n) => App._navSeq > n", arg=moves)
+    page.evaluate(DRAWN)
+    settle(page, handled)
+
+
 # Settings with its form drawn and this visit's saved state taken: only
 # then is an edit an unsaved change, and only then has the page a text box
 # to edit. SettingsPage._markClean takes the saved state just after the
@@ -1815,12 +1835,7 @@ def test_back_from_a_register_or_a_drill_down_refocuses_the_charts_account(
             assert page.evaluate(ROW_KEY) != key  # left
 
         def back(key, words, button=False):
-            if button:
-                page.click("#back-btn")
-            else:
-                page.keyboard.press("Alt+ArrowLeft")
-            page.wait_for_function(AT, arg="#/accounts")
-            settle(page, handled)
+            _back_to(page, handled, "#/accounts", button)
             assert page.evaluate(ROW_KEY) == key
             assert page.evaluate(WORDS) == words
 
@@ -2704,15 +2719,21 @@ def test_a_link_in_running_text_has_the_halo_where_the_gate_reads_its_ground(
         # (Settings' developer.intuit.com link left with the QuickBooks
         # Online connector in 2.23.2)
         # (the SimpleFIN card's line, link and all, is in its tortoise's
-        # note since #977: opened first, as a reader does)
-        for route, link, note in (
+        # note since #977: opened first, as a reader does; the card is in
+        # bank feed setup since #1322, Settings' Bank Feeds section, which
+        # is brought into view as Banking's link to it does)
+        for route, link, note, section in (
             (
-                "#/banking",
+                "#/settings",
                 'a[href="https://bridge.simplefin.org"]',
                 'button[aria-label="About Bank Feeds (SimpleFIN)"]',
+                "settings-h-bank-feeds",
             ),
         ):
             _visit(page, handled, route)
+            page.evaluate("(id) => SettingsPage.showSetting(id)", section)
+            page.wait_for_selector(note)
+            settle(page, handled)
             page.click(note)
             _keyed(page, f"document.querySelector('#page-content {link}')")
             _both_themes(page, (route, link), GOLD)
@@ -3016,7 +3037,10 @@ def test_a_click_on_blank_content_then_tab_goes_on_from_there(browser, company, 
     first control and scrolled back to the top (2.22.0 review). The content
     is a place only while the skip link puts focus there: a click on a row's
     plain cell, then Tab, goes to the next control after that point, with
-    the page where it was, as before the skip link's change."""
+    the page where it was, as before the skip link's change. Since #1317 a
+    row that opens is selected by the click and is its list's one Tab stop
+    among its rows, but the click leaves the focus where it was, so this
+    holds for such a row too."""
     page, handled = _open_at(browser, company, "#/accounts")
     try:
         page.wait_for_selector("#page-content tbody tr[data-account-row]")
@@ -3238,9 +3262,7 @@ def test_back_after_a_mouse_click_keys_on_the_link_not_on_focus(
         page.wait_for_function("() => location.hash.startsWith('#/banking/')")
         settle(page, handled)
         assert page.evaluate("() => window.__focusAtClick") == other[0]
-        page.keyboard.press("Alt+ArrowLeft")
-        page.wait_for_function(AT, arg="#/accounts")
-        settle(page, handled)
+        _back_to(page, handled, "#/accounts")
         assert page.evaluate(ROW_KEY) == bank[0]
         assert page.evaluate(WORDS) == bank[2]
         # a drill-down's line, the same
@@ -3709,8 +3731,8 @@ def test_every_report_center_card_is_reached_and_opened_by_the_keyboard(
         page.click('#all-reports-toggle[aria-expanded="false"]')
         cards = page.evaluate(CARD_LIST)
         assert (
-            len(cards) == 31
-        ), cards  # 2.24.0: four accountant's cards (#341–#343, #337); #395: one; #414: one; #435: two; #436: one; #477: one; #795: one; #893: one
+            len(cards) == 32
+        ), cards  # 2.24.0: four accountant's cards (#341–#343, #337); #395: one; #414: one; #435: two; #436: one; #477: one; #795: one; #893: one; #1206: one
         for c in cards:
             view = c["key"].split(":", 1)[1]
             assert c["href"] == f"#/reports/{view}", c
@@ -3989,6 +4011,12 @@ def test_every_field_keeps_a_fields_focus_style_on_every_page_and_dialog(
         for route, sel in FIELD_KINDS:
             _visit(page, handled, route)
             if route == "#/settings":  # the field's group, shown (#720)
+                # the field in the page first: the AI panel's are drawn
+                # when /analytics/ai-config answers, which can be after the
+                # page settles; asked for before that, showSetting has
+                # nothing to open, and the group the last step opened (a
+                # list's) stays on with the field drawn hidden in another
+                page.wait_for_selector(sel, state="attached")
                 page.evaluate(
                     "(s) => SettingsPage.showSetting(document.querySelector(s), { focus: false })",
                     sel,

@@ -70,7 +70,29 @@ WA_LNI_RATES_2025 = {
     "7100": {"total": Decimal("0.2141"), "employee": Decimal("0.09320")},
 }
 
-WA_LNI_RATES_BY_YEAR = {2025: WA_LNI_RATES_2025, 2026: WA_LNI_RATES}
+# A run dated 2027 (#835): L&I's "2027 Hourly Rates by Risk Classification
+# Code and Fund", the same two columns ("Comp. Rate*" and "Payroll
+# Deduction*", which "assume an experience factor of 1.0000"), listed on
+# lni.wa.gov/Rates as "Adopted 2027 base rates by classification code and
+# fund". https://www.lni.wa.gov/insurance/_docs/2027RatesByClassCodeFund.pdf
+# (read 2026-12-08; the PDF prints class 0101 as 101 and so on).
+WA_LNI_RATES_2027 = {
+    "4904": {"total": Decimal("0.2309"), "employee": Decimal("0.10425")},
+    "5206": {"total": Decimal("0.8966"), "employee": Decimal("0.20975")},
+    "6303": {"total": Decimal("0.3151"), "employee": Decimal("0.11760")},
+    "0101": {"total": Decimal("1.9777"), "employee": Decimal("0.36740")},
+    "0510": {"total": Decimal("4.7452"), "employee": Decimal("0.80930")},
+    "0507": {"total": Decimal("6.0407"), "employee": Decimal("1.05940")},
+    "3905": {"total": Decimal("0.5478"), "employee": Decimal("0.16920")},
+    "3909": {"total": Decimal("0.9695"), "employee": Decimal("0.25300")},
+    "7100": {"total": Decimal("0.2418"), "employee": Decimal("0.10435")},
+}
+
+WA_LNI_RATES_BY_YEAR = {
+    2025: WA_LNI_RATES_2025,
+    2026: WA_LNI_RATES,
+    2027: WA_LNI_RATES_2027,
+}
 
 # Fallback when an employee has no class code or an unknown one. This is a
 # placeholder, not an L&I figure: the right rate is the one on the

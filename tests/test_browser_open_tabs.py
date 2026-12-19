@@ -65,18 +65,20 @@ def test_the_screens_opened_are_listed_newest_first_linked_and_marked(
     checking = accounts["1000"]["id"]
     page, handled = _open_at(browser, company, "#/banking")
     try:
-        # the Banking page is the first screen; the Dashboard is never listed
-        assert _tabs(page) == [{"label": "Banking", "key": "/banking", "here": True}]
+        # the Bank Accounts page is the first screen; the Dashboard is never listed
+        assert _tabs(page) == [
+            {"label": "Bank Accounts", "key": "/banking", "here": True}
+        ]
         state = page.evaluate(STATE)
         assert state["expanded"] == "false" and state["hidden"]
         assert state["controls"] == "recent-menu"
-        assert state["name"].startswith("Recent: Banking")
+        assert state["name"].startswith("Recent: Bank Accounts")
         # one line: no per-screen rows show while the dropdown is closed
         assert not page.is_visible("#recent-screens .recent-screens__link")
         # the register: named for its account, the page's own heading
         _visit(page, handled, f"#/banking/{checking}")
         tabs = _tabs(page)
-        assert [t["label"] for t in tabs] == ["Checking", "Banking"]
+        assert [t["label"] for t in tabs] == ["Checking", "Bank Accounts"]
         assert [t["here"] for t in tabs] == [True, False]
         assert page.evaluate(STATE)["name"].startswith("Recent: Checking")
         # a dialog report, with its period
@@ -87,7 +89,7 @@ def test_the_screens_opened_are_listed_newest_first_linked_and_marked(
         assert [t["label"] for t in tabs] == [
             "Profit & Loss · last month",
             "Checking",
-            "Banking",
+            "Bank Accounts",
         ]
         assert tabs[0]["here"] and tabs[0]["key"] == _hash(page).lstrip("#")
         # the same report on another period is the same screen, renamed
@@ -95,7 +97,11 @@ def test_the_screens_opened_are_listed_newest_first_linked_and_marked(
         page.wait_for_function("() => /this_year_to_date/.test(location.hash)")
         settle(page, handled)
         labels = [t["label"] for t in _tabs(page)]
-        assert labels == ["Profit & Loss · this year to date", "Checking", "Banking"]
+        assert labels == [
+            "Profit & Loss · this year to date",
+            "Checking",
+            "Bank Accounts",
+        ]
         # the Report Center it opened over is not listed as a screen of its own
         assert "Reports" not in labels
 
@@ -136,7 +142,7 @@ def test_the_screens_opened_are_listed_newest_first_linked_and_marked(
         assert [t["label"] for t in tabs] == [
             "Checking",
             "Profit & Loss · this year to date",
-            "Banking",
+            "Bank Accounts",
         ]
         assert [t["here"] for t in tabs] == [True, False, False]
         assert page.evaluate(STATE)["hidden"]
@@ -230,13 +236,24 @@ def test_the_dropdown_by_keyboard(browser, company, books):
         page.keyboard.press("ArrowDown")
         assert page.evaluate(STATE)["expanded"] == "true"
         assert page.evaluate(FOCUSED) == "/invoices"
-        # Enter on a screen opens it
+        # Enter on a screen opens it, and the list closes at once (#1445: it
+        # used to close only when the new screen was drawn, so a quiet
+        # stretch could end with it still open). Wait for what is asserted.
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
+        page.wait_for_function("() => document.getElementById('recent-menu').hidden")
+        # the list closed under the keyboard: the button has it, not <body>
+        assert page.evaluate(FOCUSED) == "recent-toggle"
         page.wait_for_function("() => location.hash === '#/vendors'")
+        # the screen drawn: listed first and marked, the list still closed
+        # and the button still has the keyboard after the redraw
+        page.wait_for_function(
+            """() => { const a = document.querySelector('#recent-menu .recent-screens__link');
+                return !!a && a.dataset.key === '/vendors' && a.getAttribute('aria-current') === 'page'; }"""
+        )
+        # and the page finished loading before the next steps use the keyboard
         settle(page, handled)
         assert page.evaluate(STATE)["hidden"]
-        # the list closed under the keyboard: the button has it, not <body>
         assert page.evaluate(FOCUSED) == "recent-toggle"
         assert _tabs(page)[0] == {"label": "Vendors", "key": "/vendors", "here": True}
         # Tab out of the open list moves on and closes it behind

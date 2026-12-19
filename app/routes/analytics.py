@@ -1,10 +1,11 @@
 # ============================================================================
-# SlowBooks Pro 2026 — Analytics API
+# SlowBooks Pro — Analytics API
 # Built 2026-04-14; integrated 2026-04-15; enhanced 2026-04-15 (Phase 1).
 #
 # Read-only endpoints powered by AnalyticsEngine. Every endpoint accepts a
 # period window via either:
-#   * `?period=month|quarter|year` (MTD / QTD / YTD)
+#   * `?period=month|quarter|year` (MTD / QTD / YTD); on a period calendar
+#     (#1504) also `period` (PTD) and `fiscal_quarter` (fiscal QTD)
 #   * explicit `?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 # Explicit dates override `period`. Defaults to MTD.
 #
@@ -27,8 +28,10 @@ from app.services.terminology import said
 from app.schemas.common import StrictModel
 from sqlalchemy.orm import Session
 
+from app import EDITION_NAME
 from app.database import get_db
-from app.services.fiscal_year import fiscal_year_start
+from app.services import fiscal_calendar as fc
+from app.services.fiscal_year import fiscal_calendar, fiscal_year_start
 from app.routes._roles import require_admin
 from app.services.rate_limit import limiter
 from app.services.analytics import AnalyticsEngine
@@ -90,6 +93,20 @@ def _csv_safe(value: str) -> str:
     return _shared_csv_safe(str(value))
 
 
+# The refusal for a fiscal quarter on a year without quarters (#1504).
+NO_FISCAL_QUARTERS = (
+    "A fiscal quarter does not apply: this company's fiscal year is 13 "
+    "four-week periods, which has no quarters. Choose period to date or year "
+    "to date instead."
+)
+PERIOD_HELP = (
+    "month, quarter or year (to date; mtd, qtd and ytd also work). On a "
+    "period fiscal calendar also period (the fiscal period to date, the "
+    "default there) and fiscal_quarter (not on 13 four-week periods). "
+    "Default: month to date."
+)
+
+
 def _resolve_period(
     period: Optional[str],
     start_date: Optional[date],
@@ -102,6 +119,12 @@ def _resolve_period(
     other defaults to a sensible bound. If neither is provided the named
     period (month/quarter/year, case-insensitive, mtd/qtd/ytd also OK) is
     resolved. Default is month-to-date.
+
+    On a period calendar (#1504) two more names apply, and no name means
+    the first: ``period`` (``ptd``), the fiscal period to date, and
+    ``fiscal_quarter`` (``fqtd``), the fiscal quarter to date, refused with
+    a sentence on 13 four-week periods, which have no quarters. On months
+    they are unknown names and read as month-to-date, as before.
     """
     today = date.today()
     # "year" is the company's fiscal year when one is set (#444); without a
@@ -114,6 +137,17 @@ def _resolve_period(
         s = start_date or fy_start
         e = end_date or today
         return s, e, "custom"
+
+    cal = fiscal_calendar(db) if db is not None else None
+    if cal is not None and cal.is_weeks:
+        p = (period or "period").strip().lower()
+        if p in ("period", "ptd"):
+            return fc.period_to_date(cal, today)[0], today, "period"
+        if p in ("fiscal_quarter", "fqtd"):
+            for _, q_start, q_end in fc.quarters(cal, today) or ():
+                if q_start <= today <= q_end:
+                    return q_start, today, "fiscal_quarter"
+            raise HTTPException(status_code=422, detail=NO_FISCAL_QUARTERS)
 
     p = (period or "month").strip().lower()
     if p in ("month", "mtd"):
@@ -134,7 +168,7 @@ def _resolve_period(
 
 @router.get("/dashboard")
 def get_dashboard(
-    period: Optional[str] = Query("month"),
+    period: Optional[str] = Query(None, description=PERIOD_HELP),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
@@ -162,15 +196,22 @@ def get_dashboard(
 def _revenue_trend_note(db: Session) -> Optional[str]:
     """The trend's caption in construction mode, where a WIP schedule can be
     posted: the same words as the dashboard's Monthly Revenue card (#805)."""
-    from app.services.dashboard_widgets import MONTHLY_REVENUE_WIP_NOTE
+    from app.services.dashboard_widgets import (
+        MONTHLY_REVENUE_WIP_NOTE,
+        PERIOD_REVENUE_WIP_NOTE,
+    )
     from app.services.terminology import terms_from_db
 
-    return MONTHLY_REVENUE_WIP_NOTE if terms_from_db(db).is_construction else None
+    if not terms_from_db(db).is_construction:
+        return None
+    if fiscal_calendar(db).is_weeks:
+        return PERIOD_REVENUE_WIP_NOTE
+    return MONTHLY_REVENUE_WIP_NOTE
 
 
 @router.get("/revenue")
 def get_revenue(
-    period: Optional[str] = Query("month"),
+    period: Optional[str] = Query(None, description=PERIOD_HELP),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
@@ -191,7 +232,7 @@ def get_revenue(
 
 @router.get("/expenses")
 def get_expenses(
-    period: Optional[str] = Query("month"),
+    period: Optional[str] = Query(None, description=PERIOD_HELP),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
@@ -233,7 +274,7 @@ def get_profitability(db: Session = Depends(get_db)):
 @router.get("/export.csv")
 def export_csv(
     request: Request,
-    period: Optional[str] = Query("month"),
+    period: Optional[str] = Query(None, description=PERIOD_HELP),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
@@ -257,7 +298,7 @@ def export_csv(
     # Branded header — written as comment-style rows above the data table.
     # Excel/Sheets will treat them as text rows above the headerline. The
     # _csv_safe wrapping prevents formula-injection on company_name.
-    writer.writerow(["# SlowBooks Pro 2026 — Analytics Snapshot"])
+    writer.writerow([f"# {EDITION_NAME} — Analytics Snapshot"])
     writer.writerow([f"# Company: {_csv_safe(company_name)}"])
     writer.writerow([f"# Period: {label} ({s.isoformat()} to {e.isoformat()})"])
     writer.writerow([f"# Generated: {datetime.now(timezone.utc).isoformat()}"])
@@ -336,7 +377,7 @@ def export_csv(
 
 @router.get("/export.pdf")
 def export_pdf(
-    period: Optional[str] = Query("month"),
+    period: Optional[str] = Query(None, description=PERIOD_HELP),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
@@ -905,7 +946,7 @@ def test_ai_config(request: Request, db: Session = Depends(get_db)):
 @limiter.limit("10/minute")
 def ai_insights(
     request: Request,
-    period: Optional[str] = Query("month"),
+    period: Optional[str] = Query(None, description=PERIOD_HELP),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     force: bool = Query(False, description="Bypass the 10-minute cache"),
@@ -1010,7 +1051,7 @@ def list_ai_actions(db: Session = Depends(get_db)):
 def run_ai_action(
     request: Request,
     action_key: str,
-    period: Optional[str] = Query("month"),
+    period: Optional[str] = Query(None, description=PERIOD_HELP),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),

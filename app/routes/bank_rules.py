@@ -11,11 +11,13 @@ from app.routes._helpers import reject_null_updates
 from app.models.accounts import Account
 from app.models.bank_rules import BankRule
 from app.models.classes import TxnClass
+from app.models.cost_codes import CostCode
 from app.models.contacts import Customer, Vendor
 from app.models.jobs import Job
 from app.models.banking import BankTransaction
 from app.schemas.bank_rules import BankRuleCreate, BankRuleUpdate, BankRuleResponse
 from app.services.account_label import account_label
+from app.services.accounting import _q
 from app.services.dimensions import require_dimensions
 from app.services.settings_service import use_account_numbers
 
@@ -55,6 +57,12 @@ def _out(db: Session, rules: list[BankRule]) -> list[BankRuleResponse]:
         if customer_ids
         else {}
     )
+    code_ids = {r.cost_code_id for r in rules if r.cost_code_id}
+    codes = (
+        {c.id: c.label for c in db.query(CostCode).filter(CostCode.id.in_(code_ids))}
+        if code_ids
+        else {}
+    )
     numbered = use_account_numbers(db)
     out = []
     for r in rules:
@@ -66,6 +74,7 @@ def _out(db: Session, rules: list[BankRule]) -> list[BankRuleResponse]:
         resp.class_name = classes.get(r.class_id)
         resp.job_name = jobs.get(r.job_id)
         resp.customer_name = customers.get(r.customer_id)
+        resp.cost_code_name = codes.get(r.cost_code_id)
         out.append(resp)
     return out
 
@@ -102,6 +111,29 @@ def _check_refs(db: Session, fields: dict, rule: BankRule | None = None) -> None
                 f"this one has {len(memo)}.",
             )
         fields["memo"] = memo
+    # a rule's amount (#1351), kept to the cent; the smallest can't pass
+    # the largest, as the rule (or the edit) has them, or it would match
+    # nothing
+    for key in ("amount_min", "amount_max"):
+        if fields.get(key) is not None:
+            fields[key] = _q(fields[key])
+    lo = (
+        fields["amount_min"]
+        if "amount_min" in fields
+        else getattr(rule, "amount_min", None)
+    )
+    hi = (
+        fields["amount_max"]
+        if "amount_max" in fields
+        else getattr(rule, "amount_max", None)
+    )
+    if lo is not None and hi is not None and _q(lo) > _q(hi):
+        raise HTTPException(
+            status_code=422,
+            detail=f"The rule's Amount from ({_q(lo):,.2f}) is more than its "
+            f"Amount to ({_q(hi):,.2f}), so it would match nothing; swap them "
+            "or clear one.",
+        )
     customer_id = fields.get("customer_id")
     if customer_id is not None:
         customer = db.get(Customer, customer_id)
@@ -134,6 +166,38 @@ def _check_refs(db: Session, fields: dict, rule: BankRule | None = None) -> None
                 detail=f"The job {job.full_name} belongs to another customer "
                 "than this rule's.",
             )
+    _check_costs(db, fields, rule, job_id)
+
+
+def _check_costs(db: Session, fields: dict, rule: BankRule | None, job_id) -> None:
+    """A rule's cost code and cost type (#1501), as the rule will have them,
+    checked as an entry's are (job_line_costs): a code on the chart, a type
+    the company has, and only with the rule's job. An edit that takes the
+    rule off its job and names neither takes them off too, as taking an
+    entry off its job does. The type is kept as given (a blank one is the
+    code's own when a line is added)."""
+    from app.services.job_costing import job_line_costs
+
+    sent = "cost_code_id" in fields or "cost_type" in fields
+    code = (
+        fields["cost_code_id"]
+        if "cost_code_id" in fields
+        else getattr(rule, "cost_code_id", None)
+    )
+    kind = (
+        fields["cost_type"]
+        if "cost_type" in fields
+        else getattr(rule, "cost_type", None)
+    )
+    if code is None and kind is None:
+        return
+    if not sent:
+        # an edit that leaves them out keeps them while the rule has a job
+        if job_id is None:
+            fields["cost_code_id"] = fields["cost_type"] = None
+        return
+    # an inactive code is taken, as on any line (job_line_costs)
+    job_line_costs(db, code, kind, job_id)
 
 
 @router.get("", response_model=list[BankRuleResponse])

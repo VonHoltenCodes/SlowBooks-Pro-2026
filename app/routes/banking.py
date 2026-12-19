@@ -76,6 +76,7 @@ from app.services.closing_date import check_closing_date
 from app.services import pending_attachments
 from app.services.dimensions import require_dimensions
 from app.services.entry_text import BANK_ENTRY_HEADER
+from app.services.job_costing import job_line_costs
 
 router = APIRouter(prefix="/api/banking", tags=["banking"])
 
@@ -324,6 +325,17 @@ def post_legacy_balance(
     return _feeds_out(db, [ba])[0]
 
 
+def _cost_code_labels(db: Session, ids) -> dict:
+    """Each cost code's own code and name by id (#1501), an inactive one's
+    too: the form shows it by them, never by its id."""
+    from app.models.cost_codes import CostCode
+
+    wanted = {i for i in ids if i}
+    if not wanted:
+        return {}
+    return {c.id: c.label for c in db.query(CostCode).filter(CostCode.id.in_(wanted))}
+
+
 # Bank Transactions
 def _statement_out(rows: list, db: Session) -> list[dict]:
     from app.services.bank_matching import entry_vendors
@@ -352,6 +364,13 @@ def _statement_out(rows: list, db: Session) -> list[dict]:
     from app.services.bank_rules_engine import rule_picks
 
     by_rule = rule_picks(db, rows)
+    # the names of the cost codes picked or given (#1501), so a code made
+    # inactive since, which the cost code list leaves out, is shown by name
+    codes = _cost_code_labels(
+        db,
+        [r.pick_cost_code_id for r in rows]
+        + [p.get("cost_code_id") for p in by_rule.values()],
+    )
 
     def _payout(r):
         if r.match_status != "unmatched" or not r.amount or r.amount <= 0:
@@ -385,6 +404,8 @@ def _statement_out(rows: list, db: Session) -> list[dict]:
             "pick_customer_id": r.pick_customer_id,
             "pick_payee": r.pick_payee,
             "pick_memo": r.pick_memo,
+            "pick_cost_code_id": r.pick_cost_code_id,
+            "pick_cost_type": r.pick_cost_type,
             "rule_class_id": by_rule.get(r.id, {}).get("class_id"),
             "rule_job_id": by_rule.get(r.id, {}).get("job_id"),
             "rule_vendor_id": by_rule.get(r.id, {}).get("vendor_id"),
@@ -392,6 +413,10 @@ def _statement_out(rows: list, db: Session) -> list[dict]:
             "rule_customer_id": by_rule.get(r.id, {}).get("customer_id"),
             "rule_customer_name": by_rule.get(r.id, {}).get("customer_name"),
             "rule_memo": by_rule.get(r.id, {}).get("memo"),
+            "rule_cost_code_id": by_rule.get(r.id, {}).get("cost_code_id"),
+            "rule_cost_type": by_rule.get(r.id, {}).get("cost_type"),
+            "pick_cost_code_name": codes.get(r.pick_cost_code_id),
+            "rule_cost_code_name": codes.get(by_rule.get(r.id, {}).get("cost_code_id")),
         }
         for r in rows
     ]
@@ -497,6 +522,9 @@ def statement_add(
                 amount=bt.amount,
                 category_account_id=data.category_account_id,
                 customer_id=data.customer_id,
+                job_id=data.job_id,
+                cost_code_id=data.cost_code_id,
+                cost_type=data.cost_type,
             ),
         )
     require_dimensions(db, data.class_id, data.job_id, data.customer_id)
@@ -511,6 +539,8 @@ def statement_add(
         vendor_id=data.vendor_id,
         splits=splits,
         customer_id=_entry_customer(db, data.customer_id),
+        cost_code_id=data.cost_code_id,
+        cost_type=data.cost_type,
     )
     db.commit()
     db.refresh(bt)
@@ -655,8 +685,9 @@ def statement_set_category(
     txn_id: int, data: StatementCategory, db: Session = Depends(get_db)
 ):
     """Save the category picked for a statement line in the review list,
-    and the class, job and name picked beside it (#904): each field sent is
-    saved, one left out is left as it was."""
+    and the class, job and name picked beside it (#904), and the cost code
+    and cost type beside the job (#1501): each field sent is saved, one
+    left out is left as it was."""
     from app.services import bank_matching as m
 
     bt = _statement_line(db, txn_id)
@@ -697,8 +728,10 @@ def feed_add_all(
     account_id: int, data: FeedAddAll = None, db: Session = Depends(get_db)
 ):
     """Add every unmatched line that already carries a category, each with
-    the class, job and vendor or customer its review row chose (#671)."""
+    the class, job and vendor or customer its review row chose (#671), and
+    the cost code and cost type (#1501)."""
     from app.services import bank_matching as m
+    from app.services.job_costing import refuse_unknown_line_costs
 
     ba = db.query(BankAccount).filter(BankAccount.id == account_id).first()
     if not ba:
@@ -708,6 +741,9 @@ def feed_add_all(
         # a class or job a row picked must exist and be live, as one Add
         # checks; refused before anything posts (2.31.4 gate, W-95)
         require_dimensions(db, p.class_id, p.job_id, p.customer_id)
+        # a cost code not on the chart or a type the company does not have,
+        # likewise (#1501); one with no job is that line's own refusal
+        refuse_unknown_line_costs(db, [p])
         _review_memo(p.memo)
         picks[p.id] = {
             "class_id": p.class_id,
@@ -716,6 +752,8 @@ def feed_add_all(
             "customer_id": _entry_customer(db, p.customer_id),
             "payee": p.payee or None,
             "memo": (p.memo or "").strip() or None,
+            "cost_code_id": p.cost_code_id,
+            "cost_type": p.cost_type,
         }
     out = m.add_all(db, ba, picks, only=data.line_ids if data else None)
     db.commit()
@@ -919,8 +957,14 @@ def _category_and_splits(
     """The other side of a register entry as the request names it: the
     category account, and the split lines ([(account, amount, memo, dims), …])
     when there are any — the same checks for a new entry and an edit. A
-    line's name is its own, else the entry's (#606)."""
+    line's name is its own, else the entry's (#606). A line's cost code and
+    cost type (#1501) are its own, else the entry's when the line names
+    neither, checked as a bill line's are against its job (its own, else
+    the entry's `job_id`)."""
     splits = None
+    entry_job = getattr(data, "job_id", None)
+    entry_code = getattr(data, "cost_code_id", None)
+    entry_type = getattr(data, "cost_type", None)
     default_customer = _entry_customer(
         db, getattr(data, "customer_id", None), own_customers
     )
@@ -931,7 +975,7 @@ def _category_and_splits(
         # entry (#387): a processor's fee on a deposit, a refund netted
         # against a check. A line of zero says nothing and is refused.
         splits = []
-        for part in data.splits:
+        for n, part in enumerate(data.splits, 1):
             cat = (
                 db.query(Account).filter(Account.id == part.category_account_id).first()
             )
@@ -955,6 +999,14 @@ def _category_and_splits(
                     status_code=400,
                     detail="A split line of 0.00 posts nothing; enter its share or remove the line",
                 )
+            own_costs = part.cost_code_id is not None or part.cost_type is not None
+            costs = job_line_costs(
+                db,
+                part.cost_code_id if own_costs else entry_code,
+                part.cost_type if own_costs else entry_type,
+                part.job_id if part.job_id is not None else entry_job,
+                f"Split line {n}: ",
+            )
             splits.append(
                 (
                     cat,
@@ -967,6 +1019,7 @@ def _category_and_splits(
                             db, part.customer_id, own_customers
                         )
                         or default_customer,
+                        **costs,
                     },
                 )
             )
@@ -1019,6 +1072,12 @@ def create_bank_transaction(
     vendor = _entry_vendor(db, data.vendor_id, data.payee)
     customer_id = _entry_customer(db, data.customer_id)
     require_dimensions(db, data.class_id, data.job_id, customer_id)
+    # where on the job the cost belongs (#1501); a split's lines carry theirs
+    costs = (
+        None
+        if splits
+        else job_line_costs(db, data.cost_code_id, data.cost_type, data.job_id)
+    )
     if data.amount < 0:
         refuse_duplicate(
             db, account.id, data.check_number, allow=allow_duplicate_check_number
@@ -1036,6 +1095,7 @@ def create_bank_transaction(
         job_id=data.job_id,
         splits=splits,
         customer_id=None if splits else customer_id,
+        costs=costs,
     )
     _link_vendor(txn, vendor)
     db.flush()
@@ -1136,6 +1196,15 @@ def _entry_detail(
         value = getattr(ln, key)
         return value if value is not None and value != getattr(txn, key) else None
 
+    # a plain entry's cost code and cost type (#1501) are its category
+    # line's; a split's lines say their own
+    plain = others[0] if len(others) == 1 else None
+    out["cost_code_id"] = plain.cost_code_id if plain is not None else None
+    out["cost_type"] = plain.cost_type if plain is not None else None
+    # each code's own code and name, an inactive code's too, which the cost
+    # code list leaves out: the form shows it by them, never by its id
+    out["cost_code_names"] = _cost_code_labels(db, [ln.cost_code_id for ln in others])
+
     out["splits"] = (
         [
             {
@@ -1147,6 +1216,8 @@ def _entry_detail(
                 "class_id": own(ln, "class_id"),
                 "job_id": own(ln, "job_id"),
                 "customer_id": ln.customer_id,
+                "cost_code_id": ln.cost_code_id,
+                "cost_type": ln.cost_type,
             }
             for ln in others
         ]
@@ -1244,6 +1315,10 @@ def update_bank_entry(
     new_amount = data.amount if data.amount is not None else now["amount"]
     # the names the entry already carries (#606): kept without a new check
     own_customers = {ln.customer_id for ln in txn.lines if ln.customer_id}
+    new_job = data.job_id if "job_id" in given else txn.job_id
+    # the cost code and cost type (#1501) go together: either one sent sets
+    # both; neither sent keeps the entry's, unless it comes off its job
+    costs_given = "cost_code_id" in given or "cost_type" in given
     if "splits" in given or "category_account_id" in given:
         category, splits = _category_and_splits(
             db,
@@ -1253,11 +1328,19 @@ def update_bank_entry(
                 category_account_id=data.category_account_id,
                 amount=new_amount,
                 customer_id=data.customer_id,
+                job_id=new_job,
+                cost_code_id=data.cost_code_id if costs_given else None,
+                cost_type=data.cost_type if costs_given else None,
             ),
             own_customers,
         )
     else:
         kept = [BankSplit(**sp) for sp in now["splits"]] if now["splits"] else None
+        for part in kept or []:
+            if part.job_id is None and new_job is None:
+                # a line on the entry's job comes off it with the entry,
+                # and its cost code and cost type with it
+                part.cost_code_id = part.cost_type = None
         category, splits = _category_and_splits(
             db,
             account,
@@ -1265,9 +1348,18 @@ def update_bank_entry(
                 splits=kept,
                 category_account_id=now["category_account_id"],
                 amount=new_amount,
+                job_id=new_job,
             ),
             own_customers,
         )
+    if splits:
+        costs = None
+    elif costs_given:
+        costs = job_line_costs(db, data.cost_code_id, data.cost_type, new_job)
+    elif new_job is None:
+        costs = None
+    else:
+        costs = {"cost_code_id": now["cost_code_id"], "cost_type": now["cost_type"]}
     if not splits and category.bank_kind:
         raise HTTPException(
             status_code=400,
@@ -1295,6 +1387,7 @@ def update_bank_entry(
         new_amount,
         category,
         splits=splits,
+        costs=costs,
     )
     moves = sorted(
         (ln["account_id"], _q(ln["credit"] - ln["debit"]))
@@ -1349,7 +1442,6 @@ def update_bank_entry(
     # a job picked now is checked as a new entry's is: it exists, is
     # active and belongs to the entry's customer; the job the entry keeps
     # is checked only against a customer picked now
-    new_job = keep("job_id", txn.job_id)
     line_customer = None if splits else new_customer
     if new_job != txn.job_id:
         require_dimensions(db, None, new_job, line_customer)
@@ -1377,6 +1469,7 @@ def update_bank_entry(
         job_id=new_job,
         splits=splits,
         customer_id=line_customer,
+        costs=costs,
     )
     if relink:
         _link_vendor(txn, vendor)

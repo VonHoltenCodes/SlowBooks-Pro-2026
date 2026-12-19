@@ -1,5 +1,5 @@
 # ============================================================================
-# SlowBooks Pro 2026 — "It's like QuickBooks, but we own the source code"
+# SlowBooks Pro — "It's like QuickBooks, but we own the source code"
 # An independent, from-scratch replacement for Intuit QuickBooks Pro 2003.
 # No Intuit source code or binaries were decompiled, disassembled, or used.
 # Everything derives from published SDK documentation (QBFC 5.0, qbXML 4.0),
@@ -22,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -93,6 +93,7 @@ from app.routes import construction as construction_routes
 from app.routes import trade_packages as trade_packages_routes
 from app.routes import change_orders as change_orders_routes
 from app.routes import field_tickets as field_tickets_routes
+from app.routes import billing_schedules as billing_schedules_routes
 from app.routes import pay_applications as pay_applications_routes
 from app.routes import lien_waivers as lien_waivers_routes
 from app.routes import donors as donors_routes
@@ -122,6 +123,7 @@ from app.routes import analytics
 
 # Phase 9.7: Single-user authentication
 from app.routes import auth as auth_routes
+from app.routes import oidc as oidc_routes
 
 # System info + update check (desktop installs)
 from app.routes import system as system_routes
@@ -160,7 +162,7 @@ from app.services.auth import (
     end_sign_in_keeping_company as _end_sign_in_keeping_company,
 )
 
-from app import __version__
+from app import PRODUCT_NAME, __version__
 from app.config import (
     CORS_ALLOW_ORIGINS,
     FORCE_HTTPS,
@@ -627,6 +629,9 @@ async def lifespan(app: FastAPI):
     fail-hard production guard — keep them on the startup side of the yield
     so a misconfigured deploy never serves a single request."""
     _run_startup_security_checks()
+    from app.services import oidc, served_companies as oidc_companies
+
+    oidc.validate_server(FORCE_HTTPS, oidc_companies.enabled())
     try:
         from app.services.company_service import warn_if_manifest_missing
 
@@ -805,6 +810,11 @@ async def lifespan(app: FastAPI):
     from app.services import scheduler as _scheduler
 
     _auto_enter = _scheduler.start()
+    # Sign in with Google or Microsoft: a weekly refresh keeps the saved
+    # sign-in from expiring while email goes unsent
+    from app.services import email_oauth_keepalive as _email_keepalive
+
+    _email_keepalive_task = _email_keepalive.start()
     # Connect to AI assistant (#1087): a kept link opens its line in a thread of its
     # own once the app is up; the relay being down never holds the start.
     from app.services import switchboard_link as _claude_line
@@ -817,13 +827,14 @@ async def lifespan(app: FastAPI):
         _claude_line.stop_retry(timeout=1.0)
         _claude_line.stop_owed_retry(timeout=1.0)
         await _scheduler.stop(_auto_enter)
+        await _email_keepalive.stop(_email_keepalive_task)
 
 
 # FastAPI 0.121+ serializes return values to JSON bytes directly via Pydantic
 # (fast, and the reason ORJSONResponse was deprecated in 0.136). We let it use
 # its default response class rather than pinning the now-deprecated ORJSON one.
 app = FastAPI(
-    title="SlowBooks Pro 2026",
+    title=PRODUCT_NAME,
     version=__version__,
     lifespan=lifespan,
     # every write that names a class names one of this company's (W-199)
@@ -1279,6 +1290,10 @@ _AUTH_EXEMPT_EXACT = {
     "/openapi.json",
     "/analytics",  # redirect to SPA hash route
     "/favicon.ico",
+    # The service worker (install as an app). A browser fetches it before any
+    # sign-in and it has to answer at the site root to cover the whole site.
+    # It is one static file that holds no data and caches nothing from /api.
+    "/sw.js",
     "/robots.txt",  # for search engines: no sign-in, no company opened
     "/api/stripe/webhook",  # legacy alias — Stripe auth via signature
     "/api/mercury/webhook",  # Mercury raw-body HMAC authenticates deliveries
@@ -2003,6 +2018,7 @@ if FORCE_HTTPS:
 
 # Phase 9.7: Auth routes MUST be included (they're exempt from the session gate)
 app.include_router(auth_routes.router)
+app.include_router(oidc_routes.router)
 
 # Original API routes
 app.include_router(dashboard.router)
@@ -2019,6 +2035,7 @@ app.include_router(construction_routes.router)
 app.include_router(trade_packages_routes.router)
 app.include_router(change_orders_routes.router)
 app.include_router(field_tickets_routes.router)
+app.include_router(billing_schedules_routes.router)
 app.include_router(pay_applications_routes.router)
 app.include_router(lien_waivers_routes.router)
 app.include_router(donors_routes.router)
@@ -2228,6 +2245,49 @@ index_path = Path(__file__).parent.parent / "index.html"
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():
     return FileResponse(static_dir / "favicon.ico")
+
+
+# The service worker for "install as an app" (static/sw.js). It is served from
+# the site root, not /static/, because a worker's scope is its own folder: from
+# /static/ it could not cover the app. Service-Worker-Allowed is stated anyway,
+# and no-cache makes a browser look for a new copy on each visit.
+#
+# The worker keeps the offline page and its icon in a cache named by VERSION.
+# The file on disk says 'dev'; here it becomes a digest of those two files, so
+# an upgrade that changes the offline page changes /sw.js too, a browser
+# installs the new worker, and the new copies replace the old cache.
+_SW_SHELL = ("offline.html", "img/pwa-icon-192.png")
+_SW_VERSION_LINE = "const VERSION = 'dev';"
+
+
+def _service_worker_source() -> str:
+    import hashlib
+
+    source = (static_dir / "sw.js").read_text(encoding="utf-8")
+    digest = hashlib.sha256()
+    for name in _SW_SHELL:
+        digest.update((static_dir / name).read_bytes())
+    stamped = f"const VERSION = '{digest.hexdigest()[:16]}';"
+    return source.replace(_SW_VERSION_LINE, stamped, 1)
+
+
+# Not in the desktop app's own window: pywebview's page at http://127.0.0.1
+# is a secure context, so a worker would register there too, and the desktop
+# app has nothing to install. A 404 makes register() fail there, and makes a
+# browser drop a worker an earlier build registered when it next checks.
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker(request: Request):
+    from app.routes.auth import _desktop_window
+
+    if _desktop_window(request):
+        return PlainTextResponse(
+            "Not Found", status_code=404, headers={"Cache-Control": "no-store"}
+        )
+    return Response(
+        _service_worker_source(),
+        media_type="text/javascript",
+        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
+    )
 
 
 # robots.txt allows crawling on purpose. Every response says

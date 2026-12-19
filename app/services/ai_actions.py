@@ -1,5 +1,5 @@
 """
-SlowBooks Pro 2026 — Predefined AI analysis actions
+SlowBooks Pro — Predefined AI analysis actions
 
 A curated set of "analyze X" actions exposed in the Analytics dropdown.
 Each action:

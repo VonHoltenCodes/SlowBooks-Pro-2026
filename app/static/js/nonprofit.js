@@ -42,7 +42,7 @@ const ReleasesPage = {
         const fundOpts = ReleasesPage._funds.map(f => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join('');
         const year = new Date().getFullYear();
         openModal('Release from Restriction', `
-            <form onsubmit="ReleasesPage.save(event)">
+            <form onsubmit="ReleasesPage.save(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Class')} *</label>
                         <select name="class_id" required onchange="ReleasesPage.suggest()">${fundOpts}</select></div>
@@ -53,7 +53,7 @@ const ReleasesPage = {
                     <div class="form-group"><label>Period end</label>
                         <input name="period_end" type="date" value="${todayISO()}" onchange="ReleasesPage.suggest()"></div>
                     <div class="form-group"><label>Amount *</label>
-                        <input name="amount" class="money" type="number" step="0.01" min="0.01" required></div>
+                        <input name="amount" class="money" type="number" step="any" required></div>
                     <div class="form-group" style="display:flex;align-items:flex-end;">
                         <button type="button" class="btn btn-secondary" onclick="ReleasesPage.suggest()">Suggest</button></div>
                     <div class="form-group full-width" id="release-hint" style="font-size:11px; color:var(--gray-500);"></div>
@@ -62,7 +62,7 @@ const ReleasesPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Release</button>
+                    <button type="submit" class="btn btn-primary">Save Release</button>
                 </div>
             </form>`);
         ReleasesPage.suggest();
@@ -97,7 +97,7 @@ const ReleasesPage = {
             toast(`${rel.number}: ${formatCurrency(rel.amount)} released from ${rel.class_name}`);
             closeModal();
             App.navigate('#/releases');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async view(id) {
@@ -318,7 +318,7 @@ const AllocationsPage = {
                 <div id="alloc-preview" style="margin-top:10px;font-size:12px;color:var(--gray-500)">Pick a rule to preview what would move.</div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Allocation</button>
+                    <button type="submit" class="btn btn-primary">Save Allocation</button>
                 </div>
             </form>`);
         if (ruleId) AllocationsPage.preview();

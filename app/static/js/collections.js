@@ -146,7 +146,7 @@ const CollectionsPage = {
         const num = r.invoice_number || `#${r.invoice_id}`;
         return `<tr>
             <td><a href="#/customers/${r.customer_id}">${escapeHtml(r.customer_name)}</a>${r.billed_to_name ? `<div style="font-size:11px;color:var(--text-muted)">billed to ${escapeHtml(r.billed_to_name)}</div>` : ''}</td>
-            <td><a href="#/invoices/${r.invoice_id}">${escapeHtml(num)}</a></td>
+            <td><a href="#/invoices/${r.invoice_id}" data-row-open>${escapeHtml(num)}</a></td>
             <td>${escapeHtml(formatDate(r.date))}</td>
             <td>${escapeHtml(formatDate(r.due_date))}</td>
             <td class="amount">${CollectionsPage._daysHtml(r.days_overdue)}</td>

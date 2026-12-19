@@ -28,13 +28,12 @@ from app.schemas.deductions import GrossUpRequest, GrossUpResponse
 from app.services.payroll_accounts import PayrollAccountProblem, posting_accounts
 from app.services.payroll_service import (
     META_TABLES_YEAR,
-    TABLES_YEAR,
+    TABLE_YEARS,
     _q,
     calculate_withholdings,
-    has_tables,
     legacy_tables_note,
+    tables_refusal,
     tables_year_note,
-    tables_year_refusal,
     wage_base_note,
 )
 from app.services.state_tax.wa import salaried_lni_hours
@@ -273,6 +272,21 @@ def _entries(count: int) -> str:
     return f"{count} time entry" if count == 1 else f"{count} time entries"
 
 
+def _run_states(db: Session, stubs) -> set[str]:
+    """Every work and withholding state the stubs will be figured in, read
+    as the run reads them, for the tables check before anything is written."""
+    states: set[str] = set()
+    for stub_input in stubs:
+        emp = db.query(Employee).filter(Employee.id == stub_input.employee_id).first()
+        if not emp:
+            continue
+        work = (stub_input.work_state or emp.work_state or "").strip().upper()
+        if work:
+            states.add(work)
+            states.add((withholding_state(work, emp.residence_state) or work).upper())
+    return states
+
+
 @router.post("", response_model=PayRunResponse, status_code=201)
 def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
     try:
@@ -305,12 +319,13 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
             ),
         )
 
-    # every table is the pay date's year's (#818): a year SlowBooks keeps
-    # none for is refused before anything is written
-    if not has_tables(data.pay_date.year):
-        raise HTTPException(
-            status_code=422, detail=tables_year_refusal(data.pay_date.year)
-        )
+    # every table is the pay date's year's (#818): a year SlowBooks keeps no
+    # federal schedules for, or a year after the newest a stub's work or
+    # withholding state has tables for (#835), is refused before anything
+    # is written
+    refusal = tables_refusal(data.pay_date.year, _run_states(db, data.stubs))
+    if refusal:
+        raise HTTPException(status_code=422, detail=refusal)
 
     run = PayRun(
         period_start=data.period_start,
@@ -1507,8 +1522,6 @@ def gross_up_paycheck(data: GrossUpRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="target_net must be positive")
 
     year = date.today().year
-    # figured with the newest tables when today's year has none yet
-    figure_year = year if has_tables(year) else TABLES_YEAR
     ytd = employee_ytd(db, emp.id, year)
     ytd_suppl = (
         _ytd_supplemental(db, emp.id, year) if data.supplemental else Decimal("0")
@@ -1516,6 +1529,16 @@ def gross_up_paycheck(data: GrossUpRequest, db: Session = Depends(get_db)):
     work_state = (emp.work_state or "").strip().upper()
     wh_state = (
         withholding_state(work_state, emp.residence_state) if work_state else None
+    )
+    # figured with the newest tables the employee's states have when today's
+    # year has none yet (an estimate; a pay run itself is refused, #835)
+    figure_year = next(
+        (
+            y
+            for y in sorted({year, *TABLE_YEARS}, reverse=True)
+            if y <= year and not tables_refusal(y, (work_state, wh_state))
+        ),
+        max(TABLE_YEARS),
     )
     bases = wage_base_ytd(db, emp.id, year, work_state)
     active = db.query(Employee).filter(Employee.is_active.is_(True)).all()

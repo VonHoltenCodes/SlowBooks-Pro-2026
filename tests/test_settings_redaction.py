@@ -21,9 +21,17 @@ def _set_settings(client, **kwargs):
     return r.json()
 
 
-def test_get_redacts_each_secret_key(client):
-    written = {k: f"real-{k}-value" for k in SECRET_KEYS}
-    _set_settings(client, **written)
+def test_get_redacts_each_secret_key(client, db_session):
+    from app.routes.settings import _OAUTH_MANAGED_KEYS
+    from app.services.settings_service import set_setting
+
+    writable = {
+        k: f"real-{k}-value" for k in SECRET_KEYS if k not in _OAUTH_MANAGED_KEYS
+    }
+    _set_settings(client, **writable)
+    for key in sorted(set(SECRET_KEYS) & _OAUTH_MANAGED_KEYS):
+        set_setting(db_session, key, f"real-{key}-value")
+    db_session.commit()
 
     got = client.get("/api/settings").json()
     for k in SECRET_KEYS:

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.database import get_db
 from app.routes._helpers import clamp_pagination, reject_null_updates
-from app.routes.invoices.helpers import _due_date_from_terms
+from app.routes.invoices.helpers import _due_date_from_terms, refuse_due_before_date
 from app.models.bills import Bill, BillLine, BillStatus
 from app.models.contacts import Vendor
 from app.models.items import Item
@@ -545,7 +545,12 @@ def create_bill(data: BillCreate, db: Session = Depends(get_db)):
     # An explicit pick of a list entry (#664): validated before anything is
     # written.
     term_id = picked_term_id(db, terms, data.payment_term_id)
+    # A due date the person set (#1496) is the bill's; without one it
+    # follows the terms. One set before the bill date is refused, as an
+    # invoice's is.
     due_date = data.due_date or _due_date_from_terms(db, data.date, terms)
+    if data.due_date is not None:
+        refuse_due_before_date(data.date, data.due_date, "bill")
 
     # A new bill has no lines yet for an id to point at.
     if any(ln.id is not None for ln in data.lines):
@@ -665,11 +670,12 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
 
     # The edit form sends a cleared number as null; the generate step below
     # fills it in, so it is the one NOT NULL column null may reach.
-    update_data = reject_null_updates(
-        Bill,
-        data.model_dump(exclude_unset=True, exclude={"lines"}),
-        allow_null=("bill_number",),
-    )
+    sent_fields = data.model_dump(exclude_unset=True, exclude={"lines"})
+    # A null rate keeps the bill's rate, as it always has (the re-post
+    # below took the stored one); the column is NOT NULL now (#1366).
+    if "tax_rate" in sent_fields and sent_fields["tax_rate"] is None:
+        del sent_fields["tax_rate"]
+    update_data = reject_null_updates(Bill, sent_fields, allow_null=("bill_number",))
     # a discount taken under its terms and date keeps them (#664)
     from app.services.early_pay_discounts import refuse_moving_its_terms
 
@@ -688,6 +694,10 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
     # A renumbered bill: the vendor's invoice number, blank → generated, and
     # never a second copy of one the vendor already has (as on create).
     new_date = update_data.get("date") or bill.date
+    # A due date sent with the edit is kept as sent (#1496), so it may not
+    # fall before the date the bill has after the edit.
+    if update_data.get("due_date") is not None:
+        refuse_due_before_date(new_date, update_data["due_date"], "bill")
     if "bill_number" in update_data:
         number = (update_data["bill_number"] or "").strip()
         if not number:
@@ -807,9 +817,24 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
             effective_lines.append(BillLineCreate.model_construct(**fields))
     amount_paid = bill.amount_paid or Decimal("0")
     retally: dict[int, Decimal] = {}
+    # Bill job costs (#1206): a line billed to the customer comes back
+    # still billable, on its job and for no less than is billed, and the
+    # bill stays in the company's currency; checked here, before anything
+    # is torn down.
+    from app.services import job_cost_billing
+
+    billed_cost_plan: list[dict] = []
     if needs_repost:
         tax_rate = data.tax_rate if data.tax_rate is not None else bill.tax_rate
         subtotal, tax_amount, total = compute_line_totals(effective_lines, tax_rate)
+        billed_cost_plan = job_cost_billing.plan_bill_edit(
+            db,
+            bill,
+            effective_lines,
+            update_data.get("job_id", bill.job_id),
+            tax_amount=tax_amount,
+            currency=update_data.get("currency", bill.currency),
+        )
         # the same refusal create gives, before anything is torn down: a
         # figure past the money column would otherwise be stored as it came
         refuse_total_past_column(subtotal, tax_amount, total)
@@ -980,6 +1005,9 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
                         "without an id.)",
                     )
 
+        # the links to the customer's invoices come off the old lines and
+        # go onto the rebuilt ones below (#1206)
+        job_cost_billing.detach_bill_edit(db, billed_cost_plan)
         # each old line leaves a DELETE event with its amounts (#289)
         audited_bulk_delete(db, db.query(BillLine).filter(BillLine.bill_id == bill.id))
         db.flush()
@@ -1024,6 +1052,7 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
         )
         db.flush()
         db.refresh(bill)
+        job_cost_billing.carry_bill_edit(db, bill, billed_cost_plan)
 
         # Its payments recognized the expense as the lines stood; rewrite that
         # from the lines as they now stand (#483).
@@ -1081,6 +1110,12 @@ def void_bill(bill_id: int, db: Session = Depends(get_db)):
                 "bill payment(s) first, then void the bill."
             ),
         )
+    # A cost billed to a customer stays while it is billed (#1206).
+    from app.services import job_cost_billing
+
+    billed = job_cost_billing.bill_void_blocker(db, bill)
+    if billed is not None:
+        raise HTTPException(status_code=409, detail=billed)
     # Voids post a reversing entry dated to the bill — must respect the
     # closing date like invoice/payment/journal voids already do, or a bill
     # can be reversed into a locked period.

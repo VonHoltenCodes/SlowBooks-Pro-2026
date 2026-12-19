@@ -74,7 +74,7 @@ const FixedAssetsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Create Type</button>
+                    <button type="submit" class="btn btn-primary">Save Asset Type</button>
                 </div>
             </form>`);
     },
@@ -134,7 +134,7 @@ const FixedAssetsPage = {
             <div class="form-group acq acq-opening_balance hidden"><label>The day your books began</label>
                 <input name="acq_as_of" type="date"></div>
             <div class="form-group acq acq-opening_balance hidden"><label>Depreciation already taken by then</label>
-                <input name="acq_taken" type="number" step="0.01" min="0" value="0"></div>
+                <input name="acq_taken" data-field="accumulated_depreciation" class="money" type="number" step="any" value="0"></div>
             <div class="form-group full-width acq acq-opening_balance hidden" style="font-size:10px; color:var(--gray-500);">
                 Posts the cost to the asset account against Opening Balance Equity (3900), less what was already depreciated.</div>
             <div class="form-group full-width acq acq-in_books hidden" style="font-size:10px; color:var(--gray-500);">
@@ -168,7 +168,7 @@ const FixedAssetsPage = {
         const typeOpts = types.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');
         const acquisition = await FixedAssetsPage._acquisitionFields(true);
         openModal('Register Fixed Asset', `
-            <form onsubmit="FixedAssetsPage.saveAsset(event)">
+            <form onsubmit="FixedAssetsPage.saveAsset(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Name *</label>
                         <input name="name" required></div>
@@ -177,16 +177,16 @@ const FixedAssetsPage = {
                     <div class="form-group"><label>Purchase Date *</label>
                         <input name="purchase_date" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>Purchase Price *</label>
-                        <input name="purchase_price" type="number" step="0.01" min="0.01" required></div>
+                        <input name="purchase_price" class="money" type="number" step="any" required></div>
                     <div class="form-group"><label>Salvage Value ${hint('No more than the purchase price.', 'Salvage Value')}</label>
-                        <input name="salvage_value" type="number" step="0.01" min="0" value="0"></div>
+                        <input name="salvage_value" class="money" type="number" step="any" value="0"></div>
                     ${acquisition}
                     <div class="form-group full-width"><label>Description</label>
                         <textarea name="description"></textarea></div>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Register Asset</button>
+                    <button type="submit" class="btn btn-primary">Save Asset</button>
                 </div>
             </form>`);
     },
@@ -212,7 +212,7 @@ const FixedAssetsPage = {
             toastPosted(acquisition.method === 'in_books' ? 'Asset registered' : 'Asset registered and its purchase posted');
             closeModal();
             App.navigate('#/fixed-assets');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { purchase_price: ['Enter the purchase price'], salvage_value: ['Salvage value'], accumulated_depreciation: ['Depreciation already taken'] }); toast(err.message, 'error'); }
     },
 
     async showPostPurchaseForm(assetId) {
@@ -226,7 +226,7 @@ const FixedAssetsPage = {
                 <div class="form-grid">${acquisition}</div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post Purchase</button>
+                    <button type="submit" class="btn btn-primary">Save Purchase</button>
                 </div>
             </form>`);
     },
@@ -276,12 +276,12 @@ const FixedAssetsPage = {
         const accounts = await API.get('/accounts?account_type=asset');
         const opts = accounts.map(a => `<option value="${a.id}">${accountLabel(a, null, ' ')}</option>`).join('');
         openModal('Dispose Asset', `
-            <form onsubmit="FixedAssetsPage.dispose(event, ${assetId})">
+            <form onsubmit="FixedAssetsPage.dispose(event, ${assetId})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Disposal Date *</label>
                         <input name="disposal_date" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>Proceeds</label>
-                        <input name="proceeds" type="number" step="0.01" value="0"></div>
+                        <input name="proceeds" class="money" type="number" step="any" value="0"></div>
                     <div class="form-group full-width"><label>Deposit Proceeds To *</label>
                         <select name="deposit_account_id" required>${opts}</select></div>
                 </div>
@@ -305,7 +305,7 @@ const FixedAssetsPage = {
             toast(gl === 0 ? 'Asset disposed' : `Asset disposed (${gl > 0 ? 'gain' : 'loss'} ${formatCurrency(Math.abs(gl))})`);
             closeModal();
             App.navigate('#/fixed-assets');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     showImportForm() {

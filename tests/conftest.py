@@ -1,5 +1,5 @@
 # ============================================================================
-# SlowBooks Pro 2026 — pytest configuration
+# SlowBooks Pro — pytest configuration
 #
 # One in-memory SQLite database for the whole run, built once; each test
 # runs inside a transaction on it that is rolled back at the end (issue
@@ -90,6 +90,8 @@ if os.environ.get("SLOWBOOKS_SQLITE_FSYNC") != "1":
 # would run against a lifespan test's single shared connection from its own
 # thread. Off for the suite; the tests of the task call it directly.
 os.environ["SLOWBOOKS_AUTO_ENTER"] = "0"
+# The weekly email sign-in keep-alive task is off for the suite; its tests call it directly.
+os.environ["SLOWBOOKS_EMAIL_KEEPALIVE"] = "0"
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 

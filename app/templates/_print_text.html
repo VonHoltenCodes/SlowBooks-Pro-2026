@@ -42,6 +42,15 @@
     .header > :first-child { flex: 1 1 0%; min-width: 0; }
     .header > :last-child { flex: none; }
     .header h1 { white-space: nowrap; }
+{#- A logo printed bigger than Small (Settings, Company Logo, Logo size
+    when printed) is as wide as its size allows, and no wider than the block
+    it is in: the title beside it keeps its width, so a wide logo at Extra
+    large gives way to SALES RECEIPT, DONATION RECEIPT or APPLICATION FOR
+    PAYMENT rather than printing under it. Small never meets a title and
+    keeps the rule it always printed with. #}
+{%- if logo_size is defined and logo_size and logo_size.yields %}
+    .header > :first-child > .company-logo { max-width: min({{ logo_size.width }}, 100%); }
+{%- endif %}
     /* The row of addresses under it: each has its share of the row whatever
        is typed in it, so a wide word wraps there and the box beside the
        addresses (an invoice's Amount Due) is where it is with any text. */

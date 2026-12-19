@@ -1,5 +1,5 @@
 # ============================================================================
-# SlowBooks Pro 2026 — Authentication
+# SlowBooks Pro — Authentication
 #
 # Passwords hashed with argon2id, sessions via Starlette SessionMiddleware
 # (signed cookie). Two shapes, one code path:
@@ -200,7 +200,7 @@ def set_password(db: Session, plain: str) -> None:
 
     admin = (
         db.query(User)
-        .filter(User.role == ROLE_ADMIN, User.is_active)
+        .filter(User.auth_source == "local", User.role == ROLE_ADMIN, User.is_active)
         .order_by(User.id)
         .first()
     )
@@ -238,7 +238,7 @@ def _users_query(db: Session):
 def count_active_users(db: Session) -> int:
     from app.models.users import User
 
-    return _users_query(db).filter(User.is_active).count()
+    return _users_query(db).filter(User.auth_source == "local", User.is_active).count()
 
 
 def is_multi_user(db: Session) -> bool:
@@ -291,11 +291,17 @@ def authenticate(db: Session, password: str, username: str | None = None):
             return None
         user = (
             _users_query(db)
-            .filter(User.username == username.strip().lower(), User.is_active)
+            .filter(
+                User.auth_source == "local",
+                User.username == username.strip().lower(),
+                User.is_active,
+            )
             .first()
         )
     else:
-        user = _users_query(db).filter(User.is_active).first()
+        user = (
+            _users_query(db).filter(User.auth_source == "local", User.is_active).first()
+        )
 
     if user is None or not verify_password(password, user.password_hash):
         return None
@@ -371,6 +377,15 @@ def _check_against_the_books(session: dict):
             return ("skip", None, None)
         user = db.get(User, user_id)
         if user is None or not user.is_active:
+            return ("revoked", None, None)
+        if user.auth_source == "oidc":
+            from app.services import oidc, served_companies
+
+            if served_companies.enabled() or not oidc.current_session(
+                session, user, time.time()
+            ):
+                return ("revoked", None, None)
+        elif "oidc_started" in session:
             return ("revoked", None, None)
         # an invited sign-in past its end date (#345): the same day test the
         # login path refuses it by, so an ended sign-in stops answering now

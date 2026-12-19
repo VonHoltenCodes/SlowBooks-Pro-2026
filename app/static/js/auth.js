@@ -1,5 +1,5 @@
 /**
- * SlowBooks Pro 2026 — Auth overlay (Phase 9.7)
+ * SlowBooks Pro — Auth overlay (Phase 9.7)
  *
  * Injects a full-screen login/setup overlay when the API returns 401, or
  * when /api/auth/status reports first-time setup is needed.
@@ -332,6 +332,7 @@
         );
     }
 
+    let oidcLabel = "";
     function loginViewHTML() {
         // Name the books: with several companies on one machine, "Unlock
         // SlowBooks" did not say whose password it wanted (explore 2.17.3,
@@ -355,6 +356,7 @@
             "</p>" +
             recoveryNoticeHTML() +
             companySelectHTML() +
+            (oidcLabel ? '<a class="btn btn-secondary" style="display:block;margin-bottom:14px" href="/api/auth/oidc/login">' + escapeText(oidcLabel) + "</a>" : "") +
             (multiUser ? userSelectHTML() + '<div style="height:10px"></div>' : "") +
             field("auth-password", "Password", {
                 type: "password",
@@ -1074,6 +1076,7 @@
             try {
                 const status = await checkStatus();
                 multiUser = status.multi_user === true;
+                oidcLabel = status.oidc_label || "";
                 desktopWindow = status.desktop === true;
                 usernames = Array.isArray(status.usernames) ? status.usernames : [];
                 companies = Array.isArray(status.companies) ? status.companies : [];
@@ -1082,6 +1085,7 @@
                 // password?" has its answer by the time it is pressed
                 if (forgotOffersReset()) windowCanReset();
                 companyLogo = typeof status.company_logo_url === "string" ? status.company_logo_url : "";
+                if (window.SlowBooksAppIcon) window.SlowBooksAppIcon(status.app_manifest_url, status.app_touch_icon_url);
                 existingCompany = {
                     name: status.company_name || "",
                     hasData: status.has_data === true,

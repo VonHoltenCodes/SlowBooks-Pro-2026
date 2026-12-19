@@ -40,7 +40,7 @@ from app.schemas.accounts import (
     RetypedSubAccount,
 )
 from app.routes._helpers import get_or_404, reject_null_updates
-from app.services.account_label import account_label, label_for
+from app.services.account_label import label_for
 from app.services.settings_service import use_account_numbers
 from app.routes._roles import require_admin
 
@@ -412,10 +412,8 @@ def _update_detail_type(db: Session, account: Account, fields: dict) -> list[dic
     elif (
         "parent_id" in fields
         and _shares_parent(parent)
-        and not control_accounts.is_control(
-            account.account_number,
-            account.account_type,
-            account.name,
+        and not control_accounts.is_control_account(
+            account,
             control_accounts.also_name_ok(db),
         )
     ):
@@ -430,19 +428,17 @@ def _update_detail_type(db: Session, account: Account, fields: dict) -> list[dic
     if (
         detail != current
         and asked
-        and control_accounts.is_control(
-            account.account_number,
-            account.account_type,
-            account.name,
+        and control_accounts.is_control_account(
+            account,
             control_accounts.also_name_ok(db),
         )
     ):
-        name, purpose = control_accounts.describe(account.account_number)
+        purpose = control_accounts.describe(account.account_number)[1]
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"{account_label(account.account_number, name, use_account_numbers(db), ' ')} "
-                f"is a control account — the software relies on it to post "
+            detail=_control_named(db, account)
+            + (
+                f" is a control account — the software relies on it to post "
                 f"{purpose}. Its detail "
                 f"type stays {detail_label(current)}. You can rename it."
             ),
@@ -542,9 +538,7 @@ def _seeded_unused(db: Session) -> tuple[list[dict], list[dict]]:
     nonprofit = control_accounts.also_name_ok(db)
     for a in seeded:
         row = {"id": a.id, "account_number": a.account_number or "", "name": a.name}
-        if control_accounts.is_control(
-            a.account_number, a.account_type, a.name, nonprofit
-        ):
+        if control_accounts.is_control_account(a, nonprofit):
             kept.append({**row, "reason": "a control account"})
         elif a.account_number in _FOUND_BY_NUMBER:
             kept.append({**row, "reason": _FOUND_BY_NUMBER[a.account_number]})
@@ -652,8 +646,8 @@ def _in_company_words(db: Session, accounts):
             # the response model flags the registry names alone; a
             # nonprofit's 2010 under the name it is made under is the
             # control account too (control_accounts.ON_DEMAND_ALSO)
-            if not r.is_control and control_accounts.is_control(
-                r.account_number, r.account_type, r.name, also_name_ok=True
+            if not r.is_control and control_accounts.is_control_account(
+                r, also_name_ok=True
             ):
                 r.is_control = True
                 r.control_purpose = control_accounts.describe(r.account_number)[1]
@@ -698,10 +692,8 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db)):
     # creates it — otherwise the same account differs from a fresh company's.
     # 4800 and 5900 are not seeded, so they restore is_system=False, unchanged.
     if (
-        control_accounts.is_control(
-            account.account_number,
-            account.account_type,
-            account.name,
+        control_accounts.is_control_account(
+            account,
             control_accounts.also_name_ok(db),
         )
         and account.account_number in control_accounts.seeded_numbers()
@@ -720,6 +712,15 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db)):
     return _in_company_words(db, [account])[0]
 
 
+def _control_named(db: Session, account: Account):
+    """A control account named in its refusal as the chart names it now (the
+    person may have renamed it: #1454, a renamed 2010 Accrued Job Costs read
+    its default name), with its number when the company uses numbers. Kept
+    as data, so the vocabulary pass at the boundary words only our own words
+    around it."""
+    return said("{}", label_for(account, db))
+
+
 @router.put("/{account_id}", response_model=AccountResponse)
 def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(get_db)):
     account = get_or_404(db, Account, account_id)
@@ -736,20 +737,18 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
     # and stays allowed; only the number and the type are load-bearing.
     # (Not gated on is_system: every seeded account carries that flag, and
     # renumbering an ordinary expense account is a reasonable request.)
-    if control_accounts.is_control(
-        account.account_number,
-        account.account_type,
-        account.name,
+    if control_accounts.is_control_account(
+        account,
         control_accounts.also_name_ok(db),
     ):
-        name, purpose = control_accounts.describe(account.account_number)
+        purpose = control_accounts.describe(account.account_number)[1]
         for field, what in (("account_number", "number"), ("account_type", "type")):
             if field in fields and fields[field] != getattr(account, field):
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"{account_label(account.account_number, name, use_account_numbers(db), ' ')} "
-                        f"is a control account — the software relies on it to "
+                    detail=_control_named(db, account)
+                    + (
+                        f" is a control account — the software relies on it to "
                         f"post {purpose}. "
                         f"Changing its {what} would stop new documents reaching "
                         f"the ledger. You can rename it."
@@ -897,18 +896,16 @@ def delete_account(account_id: int, db: Session = Depends(get_db)):
     # renamed, not removed. The other forty-two are ordinary accounts. Gated
     # on number AND type: an imported 3900 expense is not Opening Balance
     # Equity, so it deletes like any ordinary account.
-    if control_accounts.is_control(
-        account.account_number,
-        account.account_type,
-        account.name,
+    if control_accounts.is_control_account(
+        account,
         control_accounts.also_name_ok(db),
     ):
-        name, purpose = control_accounts.describe(account.account_number)
+        purpose = control_accounts.describe(account.account_number)[1]
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"{account_label(account.account_number, name, use_account_numbers(db), ' ')} "
-                f"is a control account — the software relies on it for "
+            detail=_control_named(db, account)
+            + (
+                f" is a control account — the software relies on it for "
                 f"{purpose}, so it cannot "
                 f"be deleted. You can rename it, or deactivate it to hide it "
                 f"from new entries."

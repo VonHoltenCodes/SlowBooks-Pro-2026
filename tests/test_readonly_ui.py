@@ -111,7 +111,9 @@ MARKED = {
         r'data-write onclick="App\.setAccountActive\(\$\{a\.id\}, true\)">Reactivate',
         r'data-write onclick="App\.deleteAccount\(\$\{a\.id\}\)">Delete',
         r'<div class="settings-section" data-write>\s*<div class="settings-h-row"><h3>Import</h3>',
-        r"data-write>Save & Next \(Ctrl\+Enter\)",
+        # the key named in the label follows the computer (Ctrl+Enter, or
+        # Cmd+Enter on a Mac), so the mark is pinned on the label's template
+        r"data-write>Save & Next \(\$\{saveKey\}\)",
     ],
     "settings.js": [
         r'id="settings-savebar" data-write',
@@ -206,6 +208,13 @@ def test_a_read_only_sign_in_on_a_fake_page():
     # opens is cleaned too
     assert got["observed"] == ["page-content", "modal-body"]
     assert got["late_dialog"] == {"late_fees_hidden": True, "letters_hidden": True}
+    # a payment's attachments (customer and bill payments) fill in late too:
+    # their X goes like an invoice's, and so does Attach (2.33.0, NEW-299)
+    assert got["late_attachments"] == {
+        "payment_x_hidden": True,
+        "attach_hidden": True,
+        "invoice_x_hidden": True,
+    }
     # Payroll by its address says whose page it is, and loads nothing
     assert got["payroll_readonly"] == {"says": True, "rendered": []}
     assert got["payroll_admin"] == {"rendered": ["payroll"], "page": "<payroll>"}

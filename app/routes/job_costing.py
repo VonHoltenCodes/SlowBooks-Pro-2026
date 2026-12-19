@@ -30,10 +30,11 @@ from app.schemas.job_costing import (
     JobCostResponse,
     JobCostReversesOn,
 )
-from app.services import accrued_job_costs
+from app.services import accrued_job_costs, system_accounts
 from app.services.journal_controls import JOB_COST, refuse_control_line
 from app.services.closing_date import check_closing_date
 from app.services.job_costing import (
+    OFFSET_ACCOUNTS,
     allocate_cost,
     cost_type_map,
     ensure_default_cost_types,
@@ -130,20 +131,6 @@ def delete_cost_type(type_id: int, db: Session = Depends(get_db)):
     return {"message": "Cost type deleted"}
 
 
-_OFFSET_ACCOUNTS = (
-    # (key, name, type, number) — the applied-cost pattern: job cost is debited,
-    # the applied account is credited, and the real payroll / equipment /
-    # overhead expense sits alongside it, so the company P&L is unchanged
-    # while every job carries its share. Every offset must therefore be a
-    # P&L (contra-expense) account: a balance-sheet offset would leave the
-    # job cost on the P&L a second time once the real expense posts (the
-    # pay run still debits Wages for the same hours).
-    ("applied_labor", "Applied Labor Cost", AccountType.EXPENSE, "6900"),
-    ("applied_burden", "Applied Labor Burden", AccountType.EXPENSE, "6910"),
-    ("applied_equipment", "Applied Equipment Cost", AccountType.EXPENSE, "6920"),
-    ("applied_overhead", "Applied Overhead", AccountType.EXPENSE, "6930"),
-)
-
 # Default cost (debit) account per cost type, by seed-chart number, so a
 # stock company shows Materials / Labor / Subs on its P&L instead of one
 # lump. Anything unmapped (or a chart without these) falls through to
@@ -154,7 +141,6 @@ _DEFAULT_COST_ACCOUNTS = {
     "subcontract": "5300",  # Subcontractor Costs
 }
 _COGS_UMBRELLA = "5000"
-_JOB_COSTS_FALLBACK = ("Job Costs", AccountType.COGS, "5100")
 
 
 def _default_cost_account(db: Session, ct: CostType, cache: dict) -> Account:
@@ -166,18 +152,8 @@ def _default_cost_account(db: Session, ct: CostType, cache: dict) -> Account:
             if acct and acct.account_type == AccountType.COGS:
                 return acct
     if "job_cost" not in cache:
-        name, atype, number = _JOB_COSTS_FALLBACK
-        acct = db.query(Account).filter(Account.name == name).first()
-        if not acct:
-            taken = (
-                db.query(Account.id).filter(Account.account_number == number).first()
-            )
-            acct = Account(
-                name=name, account_type=atype, account_number=None if taken else number
-            )
-            db.add(acct)
-            db.flush()
-        cache["job_cost"] = acct
+        # made once and remembered by id, so a rename keeps it (#1432)
+        cache["job_cost"] = system_accounts.ensure(db, system_accounts.JOB_COSTS)
     return cache["job_cost"]
 
 
@@ -187,20 +163,11 @@ def setup_offset_accounts(db: Session = Depends(get_db)):
     type at them, so Job Cost Entries and time postings work out of the box.
     Existing choices on a cost type are left alone."""
     ensure_default_cost_types(db)
-    found: dict[str, Account] = {}
-    for key, name, atype, number in _OFFSET_ACCOUNTS:
-        acct = db.query(Account).filter(Account.name == name).first()
-        if not acct:
-            # Keep the suggested number only if the chart hasn't used it
-            taken = (
-                db.query(Account.id).filter(Account.account_number == number).first()
-            )
-            acct = Account(
-                name=name, account_type=atype, account_number=None if taken else number
-            )
-            db.add(acct)
-            db.flush()
-        found[key] = acct
+    # each made once (its suggested number kept only if the chart hasn't used
+    # it) and remembered by id, so a renamed one stays the offset (#1432)
+    found: dict[str, Account] = {
+        key: system_accounts.ensure(db, key) for key, *_rest in OFFSET_ACCOUNTS
+    }
     cache: dict = {}
     for ct in db.query(CostType).all():
         if not ct.default_account_id:

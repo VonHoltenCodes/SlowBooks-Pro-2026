@@ -8,8 +8,8 @@ from decimal import Decimal
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from pydantic import Field
-from app.schemas.common import StrictModel
+from pydantic import Field, field_validator
+from app.schemas.common import StrictModel, WholeCents
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -68,7 +68,8 @@ class AssetAcquisition(StrictModel):
     account_id: Optional[int] = None
     reference: Optional[str] = Field(None, max_length=100)
     as_of: Optional[date] = None
-    accumulated_depreciation: Decimal = Decimal("0")
+    # in whole cents: 10.005 was posted as 10.01 without a word (#1442)
+    accumulated_depreciation: WholeCents("Depreciation already taken") = Decimal("0")
     bill_id: Optional[int] = None
     expense_id: Optional[int] = None
 
@@ -77,8 +78,8 @@ class AssetCreate(StrictModel):
     name: str
     asset_type_id: int
     purchase_date: date
-    purchase_price: Decimal
-    salvage_value: Decimal = Decimal("0")
+    purchase_price: WholeCents("A purchase price")
+    salvage_value: WholeCents("A salvage value") = Decimal("0")
     description: Optional[str] = None
     # The register form always says; an API caller that doesn't gets the
     # old behaviour (nothing posted), as the CSV import does.
@@ -89,8 +90,8 @@ class AssetUpdate(StrictModel):
     name: Optional[str] = None
     asset_type_id: Optional[int] = None
     purchase_date: Optional[date] = None
-    purchase_price: Optional[Decimal] = None
-    salvage_value: Optional[Decimal] = None
+    purchase_price: Optional[WholeCents("A purchase price")] = None
+    salvage_value: Optional[WholeCents("A salvage value")] = None
     description: Optional[str] = None
 
 
@@ -100,8 +101,16 @@ class DepreciationRunRequest(StrictModel):
 
 class DisposalRequest(StrictModel):
     disposal_date: date
-    proceeds: Decimal = Decimal("0")
+    proceeds: WholeCents("The proceeds amount") = Decimal("0")
     deposit_account_id: int
+
+    # a minus made an entry that did not balance, a 500 (#1442)
+    @field_validator("proceeds")
+    @classmethod
+    def _not_negative(cls, v):
+        if v is not None and v < 0:
+            raise ValueError("The proceeds can't be negative.")
+        return v
 
 
 def _type_payload(t: FixedAssetType) -> dict:

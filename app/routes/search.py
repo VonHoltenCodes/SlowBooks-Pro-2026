@@ -24,6 +24,11 @@
 # newest first, and the name matches after them, so a name that holds the
 # text typed ("84 Lumber" for 84, "Co" in every "Co.") never pushes a
 # document matched by its own number or amount out of the section.
+#
+# Contacts (#1231): a contact's name, title, email, phone or mobile finds
+# its customer or vendor, listed after the ones matched by their own name,
+# and the result names the contact that matched. Phones match on their
+# digits, and only for text written as a phone number (phone_digits).
 # ============================================================================
 
 import re
@@ -37,7 +42,7 @@ from app.database import get_db
 from app.models.accounts import Account
 from app.models.bills import Bill, BillPayment, BillStatus
 from app.models.classes import TxnClass
-from app.models.contacts import Customer, Vendor
+from app.models.contacts import Contact, Customer, Vendor
 from app.models.credit_memos import CreditMemo
 from app.models.items import Item
 from app.models.invoices import Invoice, InvoiceStatus
@@ -49,6 +54,11 @@ from app.services.bank_register import (
     references_for,
     source_link,
     voided_transaction_ids,
+)
+from app.services.contacts import (
+    contact_matching,
+    matched_contact_names,
+    phone_digits,
 )
 
 router = APIRouter(prefix="/api/search", tags=["search"])
@@ -100,6 +110,18 @@ def _named_customers(pattern):
     )
 
 
+def _by_contact(owner_column, pattern, digits):
+    """The customers (or vendors) with an active contact whose name, title
+    or email holds the text, or whose phone or mobile holds the digits of a
+    number typed as a phone number (#1231), as a subquery the way the name
+    matches are."""
+    return select(owner_column).where(
+        owner_column.isnot(None),
+        Contact.is_active,
+        contact_matching(pattern, digits),
+    )
+
+
 @router.get("")
 def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
     pattern = f"%{q}%"
@@ -107,40 +129,75 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
     results = {}
     vendors_named = _named_vendors(pattern)
     customers_named = _named_customers(pattern)
+    digits = phone_digits(q)
 
-    # Customers
+    # Customers, and (#1231) a customer found by one of its active
+    # contacts: the contact's name, title, email, phone or mobile. A
+    # customer matched by its own name, company or email comes first; one
+    # found only by a contact says which contact (``contact``). Inactive
+    # customers stay out, as before, and so do inactive contacts.
+    direct = (
+        Customer.name.ilike(pattern)
+        | Customer.company.ilike(pattern)
+        | Customer.email.ilike(pattern)
+    )
     customers = (
-        db.query(Customer)
+        db.query(Customer, case((direct, True), else_=False))
         .filter(
             Customer.is_active,
-            (
-                Customer.name.ilike(pattern)
-                | Customer.company.ilike(pattern)
-                | Customer.email.ilike(pattern)
-            ),
+            direct | Customer.id.in_(_by_contact(Contact.customer_id, pattern, digits)),
         )
+        .order_by(_direct_first(direct), Customer.id)
         .limit(LIMIT_PER)
         .all()
     )
     if customers:
+        named = matched_contact_names(
+            db,
+            Contact.customer_id,
+            [c.id for c, own in customers if not own],
+            pattern,
+            digits,
+        )
         results["customers"] = [
-            {"id": c.id, "name": c.name, "company": c.company, "email": c.email}
-            for c in customers
+            {
+                "id": c.id,
+                "name": c.name,
+                "company": c.company,
+                "email": c.email,
+                "contact": None if own else named.get(c.id),
+            }
+            for c, own in customers
         ]
 
-    # Vendors
+    # Vendors, and a vendor found by one of its active contacts, the same way
+    direct = Vendor.name.ilike(pattern) | Vendor.company.ilike(pattern)
     vendors = (
-        db.query(Vendor)
+        db.query(Vendor, case((direct, True), else_=False))
         .filter(
             Vendor.is_active,
-            (Vendor.name.ilike(pattern) | Vendor.company.ilike(pattern)),
+            direct | Vendor.id.in_(_by_contact(Contact.vendor_id, pattern, digits)),
         )
+        .order_by(_direct_first(direct), Vendor.id)
         .limit(LIMIT_PER)
         .all()
     )
     if vendors:
+        named = matched_contact_names(
+            db,
+            Contact.vendor_id,
+            [v.id for v, own in vendors if not own],
+            pattern,
+            digits,
+        )
         results["vendors"] = [
-            {"id": v.id, "name": v.name, "company": v.company} for v in vendors
+            {
+                "id": v.id,
+                "name": v.name,
+                "company": v.company,
+                "contact": None if own else named.get(v.id),
+            }
+            for v, own in vendors
         ]
 
     # Items

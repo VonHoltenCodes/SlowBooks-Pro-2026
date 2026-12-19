@@ -175,13 +175,43 @@ const BillsPage = {
             ${(p.discounts || []).length ? `<p style="font-size:12px; margin:8px 0;"><strong>Discounts taken:</strong> ${p.discounts.map(d =>
                 `${formatCurrency(d.amount)} on bill ${escapeHtml(d.bill_number || String(d.bill_id))} (vendor credit ${escapeHtml(d.credit_number)}${d.override ? ', against the terms' : ''})`).join('; ')}</p>` : ''}
             ${p.discount_override_note ? `<div class="terms-note" style="margin:8px 0; padding:6px 10px; border-radius:4px; background:#fff4d6; color:#7a5500;">${escapeHtml(p.discount_override_note)}</div>` : ''}
+            ${BillsPage._numberHtml(p)}
             ${BillsPage._checkMemoHtml(p)}
             ${!p.is_voided && ahead > 0 ? `<p style="font-size:11px; color:var(--text-muted);">${formatCurrency(ahead)} paid ahead, not applied to a bill.</p>` : ''}
+            ${typeof RecordAttachments === 'undefined' ? '' : RecordAttachments.html('bill_payment', p.id)}
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('bill_payment', p.id)}
             <div class="form-actions">
                 ${p.is_voided ? '' : `${BillsPage._printCheckButton(p, true)}<button data-destructive type="button" class="btn btn-danger" onclick="BillsPage.voidBillPayment(${p.id}, ${firstBill})">Void</button>`}
                 <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
+        if (typeof RecordAttachments !== 'undefined') RecordAttachments.load($('#modal-body'));
+    },
+
+    // The payment's check number or reference, changed in place: "EFT" on a
+    // payment made online, or the number of the check written. Nothing
+    // posted changes, so Save keeps the payment (no void and replace).
+    _numberHtml(p) {
+        if (p.is_voided) return '';
+        const locked = typeof App !== 'undefined' && App.isLocked && App.isLocked();
+        return `<div class="form-group" style="margin-bottom:12px;">
+                <label for="bill-payment-number">Check no. / reference</label>
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <input id="bill-payment-number" maxlength="50" value="${escapeHtml(p.check_number || '')}" style="width:12em;" ${locked ? 'disabled' : ''}>
+                    ${locked ? '' : `<button type="button" class="btn btn-sm btn-secondary" data-write onclick="BillsPage.saveNumber(${p.id})">Save</button>`}
+                </div>
+            </div>`;
+    },
+
+    async saveNumber(id) {
+        const field = document.getElementById('bill-payment-number');
+        if (!field) return;
+        try {
+            const saved = await CheckNumberWarn.send(
+                q => API.put(`/bill-payments/${id}/number`, { check_number: field.value }, q ? { query: q } : undefined), field);
+            if (!saved) return;
+            toast(saved.check_number ? `Saved: ${saved.check_number}` : 'Number cleared');
+            BillsPage.viewPayment(id);
+        } catch (err) { toast(err.message, 'error'); }
     },
 
     // The check's memo line, editable before the check prints (#602): it
@@ -367,15 +397,32 @@ const BillsPage = {
 
     // Under Terms: the due date the terms give the bill, the discount they
     // offer, or the sentence saying they aren't understood (#664), from the
-    // server's one parser.
-    async termsHint() {
+    // server's one parser. The Due Date box takes that date too while the
+    // person has not set their own (#1496); `opening` when the form has just
+    // been drawn, so an Edit's stored date that its terms don't give stays.
+    async termsHint(opening = false) {
         const form = $('#bill-form');
         const hint = $('#bill-terms-hint');
         if (!form || !hint) return;
-        const d = await PaymentTerms.dates(form.date.value, form.terms.value, 'bill', BillsPage._formBillId);
+        BillsPage._termsDates = await PaymentTerms.followDue(form.querySelector('[name="due_date"]'),
+            form.date.value, form.terms.value, 'bill', BillsPage._formBillId, opening);
+        BillsPage.drawTermsHint();
+    },
+    _termsDates: null,
+    // The line under Terms from what the terms gave: "Due <date>" while the
+    // Due Date box follows them; once the box is set by hand (its own line
+    // says so, beside "Use terms date") the bill is due on the box's date,
+    // so the line says what the terms give instead of a second due date.
+    drawTermsHint() {
+        const form = $('#bill-form');
+        const hint = $('#bill-terms-hint');
+        if (!form || !hint) return;
+        const d = BillsPage._termsDates;
         if (!d) { hint.innerHTML = ''; return; }
+        const box = form.querySelector('[name="due_date"]');
+        const lead = box && box.dataset.byHand ? 'Terms give' : 'Due';
         const extra = PaymentTerms.hintHtml(d);
-        hint.innerHTML = `Due ${escapeHtml(formatDate(d.due_date))}${extra ? ` &middot; ${extra}` : ''}`;
+        hint.innerHTML = `${lead} ${escapeHtml(formatDate(d.due_date))}${extra ? ` &middot; ${extra}` : ''}`;
     },
 
     // A vendor brings its terms (Enter Bill always said Net 30, so a Net 15
@@ -410,6 +457,7 @@ const BillsPage = {
         BillsPage._summaryFor = id;
         box.hidden = true;
         box.innerHTML = '';
+        BillsPage.fitSummary();
         if (!id) return;
         let s;
         try { s = await API.get(`/vendors/${id}/summary`); } catch (e) { return; }
@@ -427,8 +475,27 @@ const BillsPage = {
             ${s.notes ? `<h4>Notes</h4><p class="bill-vendor-summary__notes">${escapeHtml(s.notes)}</p>` : ''}
             <p><a href="#/vendors/${s.vendor_id}">Open ${escapeHtml(s.name)}'s page</a></p>`;
         box.hidden = false;
+        BillsPage.fitSummary();
     },
     _summaryFor: null,
+
+    // The summary beside the form, or below it where the line table would
+    // not fit beside it (#1452). Measured with the summary beside the form:
+    // a line table that scrolls sideways there puts the summary below, and
+    // the lines take the dialog's width. Run when the summary is shown or
+    // hidden and when the window is resized (app.js).
+    fitSummary() {
+        const wrap = document.querySelector('#modal-body .bill-with-summary');
+        if (!wrap) return;
+        const box = wrap.querySelector('.bill-vendor-summary');
+        wrap.classList.remove('bill-with-summary--stacked');
+        if (!box || box.hidden) return;
+        const lines = wrap.querySelector('.bill-lines-table');
+        const scroller = lines && lines.closest('.table-container');
+        if (scroller && scroller.scrollWidth > scroller.clientWidth + 1) {
+            wrap.classList.add('bill-with-summary--stacked');
+        }
+    },
 
     // Enter Bill, or with an id the same form filled from the bill, to
     // edit it (#225): a posted bill can be changed the way an invoice can,
@@ -436,9 +503,14 @@ const BillsPage = {
     // page sets `_startVendor` just before opening the form (#223, NEW-21);
     // read once and cleared.
     _startVendor: null,
+    // The date a new bill starts on: Save & New sets it to the date just
+    // used (#1316), and the form takes it once; otherwise today.
+    _startDate: null,
     async showForm(id = null) {
         const startVendor = id ? null : BillsPage._startVendor;
         BillsPage._startVendor = null;
+        const startDate = id ? null : BillsPage._startDate;
+        BillsPage._startDate = null;
         const [vendors, items, accounts, bill] = await Promise.all([
             API.get('/vendors?active_only=true'),
             API.get('/items?active_only=true'),
@@ -467,13 +539,14 @@ const BillsPage = {
         BillsPage._vendors = vendors;
         // the bill being edited, whose own terms answer by its own rule
         BillsPage._formBillId = bill ? bill.id : null;
+        BillsPage._termsDates = null;
         const terms = bill && bill.terms ? bill.terms : 'Net 30';
         await PaymentTerms.load();
         PendingFiles.reset();  // files attached before the first save (#796)
 
         openModal(bill ? `Edit Bill ${bill.bill_number}` : 'Enter Bill', `
             <div class="bill-with-summary"><div class="bill-with-summary__form">
-            <form id="bill-form" aria-labelledby="modal-title" data-skip-to="#bill-lines" data-skip-text="Skip to the line items" onsubmit="BillsPage.save(event, ${bill ? bill.id : 'null'})">
+            <form id="bill-form" aria-labelledby="modal-title" data-skip-to="#bill-lines" data-skip-text="Skip to the line items" onsubmit="BillsPage.save(event, ${bill ? bill.id : 'null'})" data-amount-form>
                 ${bill ? '' : ScanHelper.scanRowHtml()}
                 <div class="form-grid">
                     <div class="form-group"><label>Vendor *</label>
@@ -481,18 +554,19 @@ const BillsPage = {
                     <div class="form-group"><label>Bill Number</label>
                         <input name="bill_number" placeholder="from the receipt, or left blank" value="${bill ? escapeHtml(bill.bill_number || '') : ''}"></div>
                     <div class="form-group"><label>Date *</label>
-                        <input name="date" type="date" required value="${bill ? bill.date : todayISO()}" onchange="BillsPage.termsHint()"></div>
+                        <input name="date" type="date" required value="${bill ? bill.date : (startDate || todayISO())}" onchange="BillsPage.termsHint()"></div>
                     <div class="form-group"><label>Terms</label>
                         <select name="terms" title="The vendor's terms; the due date follows from them" onchange="BillsPage.termsHint()">
                             ${PaymentTerms.optionsHtml(terms, null, !bill || bill.payment_term_id != null)}
                         </select>
                         <div class="hint" id="bill-terms-hint"></div></div>
+                    ${PaymentTerms.dueHtml('bill-due-date', bill ? bill.due_date : '', 'BillsPage.termsHint()')}
                     ${classGroup}${jobGroup}
                     ${currencyFormGroupsHtml(bill ? bill.currency : undefined, bill ? bill.exchange_rate : undefined)}
                 </div>
                 <h3 style="margin:12px 0 8px;font-size:14px;">Line Items</h3>
                 <div class="table-container table-container--scroll"><table class="line-items-table bill-lines-table">
-                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
+                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-billable" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
                     <tbody id="bill-lines">${bill ? '' : BillsPage.lineHtml(0)}</tbody>
                 </table></div>
                 <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="BillsPage.addLine()">+ Add Line</button>
@@ -506,13 +580,17 @@ const BillsPage = {
                 ${bill ? '' : PendingFiles.stripHtml()}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="ScanHelper.discard(); closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${bill ? 'Save Changes' : 'Save Bill'}</button>
+                    <button type="submit" class="btn btn-primary">Save Bill</button>
+                    ${bill || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('bill')}
                 </div>
             </form></div>
             <aside id="bill-vendor-summary" class="bill-vendor-summary" aria-label="Vendor summary" aria-live="polite" hidden></aside></div>`, { wide: true, onClose: () => PendingFiles.discard() });
         BillsPage._summaryFor = null;
         typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
-        BillsPage.termsHint();
+        // a date typed in the Due Date box changes what the line under Terms says
+        const dueBox = document.getElementById('bill-due-date');
+        if (dueBox && typeof dueBox.addEventListener === 'function') dueBox.addEventListener('input', () => BillsPage.drawTermsHint());
+        BillsPage.termsHint(true);
         if (bill) {
             const vendorSel = document.getElementById('bill-vendor');
             if (vendorSel) vendorSel.value = bill.vendor_id;
@@ -551,15 +629,21 @@ const BillsPage = {
         const rate = line && !amountOnly ? Number(l.rate) : '';
         const amount = line ? Number(l.amount).toFixed(2) : '';
         const acctOpts = PurchaseAccounts.options(BillsPage._accounts, stock ? null : (l.account_id || BillsPage._defaultExpenseAccountId));
+        // The Account picker takes its cell's width (the type-ahead box keeps
+        // a select's own width: style.css's 200px least width and the room
+        // the table gives it), not the width of its longest account name as
+        // the browser measures it, which made the column 313px wide, wider on
+        // a Mac's fonts, and the lines too wide for the dialog beside the
+        // vendor summary (#1452).
         return `<tr data-billline="${idx}" data-line-id="${l.id || ''}" data-po-line="${l.purchase_order_line_id || ''}">
                 <td><select class="line-item" onchange="BillsPage.itemSelected(this)">${ItemQuickAdd.options(BillsPage._items, l.item_id)}</select></td>
-                <td>${AccountQuickAdd.picker(`<select class="line-account"${stock ? ' disabled title="Stock items are recorded in Inventory"' : ''}><option value="">Choose...</option>${acctOpts}</select>`, 'bill', { disabled: stock })}</td>
+                <td>${AccountQuickAdd.picker(`<select class="line-account" style="width:100%;"${stock ? ' disabled title="Stock items are recorded in Inventory"' : ''}><option value="">Choose...</option>${acctOpts}</select>`, 'bill', { disabled: stock })}</td>
                 <td><input class="line-desc" value="${escapeHtml(l.description || '')}"></td>
                 ${CostCodes.cellHtml('line-cost-code', l.cost_code_id)}${CostTypes.cellHtml('line-cost-type', l.cost_type)}${BillsPage.useTaxCellHtml(l)}${Nonprofit.cellHtml('line-function', l.function, l.class_id)}
                 <td style="text-align:center;"><input type="checkbox" class="line-billable" title="Billable"${l.is_billable ? ' checked' : ''}></td>
                 <td><input class="line-qty" type="number" step="0.0001" value="${qty}" oninput="BillsPage.qtyChanged(this)"></td>
                 <td><input class="line-rate money" type="number" step="0.0001" value="${rate}" oninput="BillsPage.recalc()"></td>
-                <td class="col-amount line-amount"><input class="line-amt money" type="number" step="0.01" value="${amount}" title="The line's amount; type a quantity and rate instead to price it" oninput="BillsPage.recalc()" onchange="BillsPage.amtChanged(this)"></td>
+                <td class="col-amount line-amount"><input class="line-amt money" type="number" step="any" value="${amount}" title="The line's amount; type a quantity and rate instead to price it" oninput="BillsPage.recalc()" onchange="BillsPage.amtChanged(this)"></td>
             </tr>`;
     },
 
@@ -639,6 +723,8 @@ const BillsPage = {
         const row = document.querySelector('#bill-lines tr');
         if (fieldKey === 'date') {
             form.querySelector('[name="date"]').value = value;
+            // set here, not typed: the due date follows it (#1496)
+            BillsPage.termsHint();
         } else if (fieldKey === 'merchant') {
             const match = VendorQuickAdd.prefill('bill-vendor', value, BillsPage._vendors);
             if (match) BillsPage.vendorSelected(match.id);
@@ -665,7 +751,10 @@ const BillsPage = {
     _applyScan(result) {
         const form = document.querySelector('#modal-body form');
         if (!form) return;
-        if (result.date) form.querySelector('[name="date"]').value = result.date;
+        if (result.date) {
+            form.querySelector('[name="date"]').value = result.date;
+            BillsPage.termsHint();  // the due date follows it (#1496)
+        }
         // The vendor's invoice number; left blank, the server generates one.
         const num = form.querySelector('[name="bill_number"]');
         if (result.reference && num && !num.value) num.value = result.reference;
@@ -879,6 +968,12 @@ const BillsPage = {
     async save(e, id = null) {
         e.preventDefault();
         const form = e.target;
+        // Save & New (#1316): a new bill only
+        const andNew = !id && typeof SaveAndNew !== 'undefined' && SaveAndNew.asked(e);
+        // a line's amount finer than a cent, at its box (#1442): the total
+        // is added up in cents. A minus is the server's to refuse, in its
+        // own words (a vendor credit is the way to take money off)
+        if (AmountProblem.rows(form, $$('#bill-lines .line-amt'), { negative: true })) return;
         const { lines, missing } = BillsPage.collectLines();
         // A bill for $0.00 is asked about like every document's, and then
         // refused (item picks used to leave the rate at 0 and save one
@@ -904,6 +999,9 @@ const BillsPage = {
                 vendor_id: vendorId,
                 bill_number: form.bill_number.value.trim() || null,
                 date: form.date.value,
+                // the Due Date box as it stands: the terms' date, or the
+                // person's own (#1496); blank leaves it to the terms
+                due_date: form.due_date ? (form.due_date.value || null) : null,
                 terms: termSel.terms,
                 payment_term_id: termSel.payment_term_id,
                 notes: form.notes.value || null,
@@ -926,8 +1024,14 @@ const BillsPage = {
                 for (const w of (result && result.warnings) || []) toast(w, 'warning');
             }
             closeModal();
-            App.navigate('#/bills');
-        } catch (err) { toast(err.message, 'error'); }
+            if (andNew) {
+                // the list redrawn with the bill in it, then the next bill,
+                // on this one's date (#1316)
+                await App.navigate('#/bills');
+                BillsPage._startDate = body.date || null;
+                await BillsPage.showForm();
+            } else App.navigate('#/bills');
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async void(id) {
@@ -1032,7 +1136,10 @@ const BillsPage = {
         const onlyVendor = vendorId ? (vendors.find(v => v.id == vendorId) || {}).name : null;
 
         const vendorOpts = vendors.map(v => `<option value="${v.id}">${escapeHtml(v.name)}</option>`).join('');
-        const acctOpts = accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
+        // Pay From Account opens on Settings' default pay-from account
+        // (#1423) when it is on the list; none chosen, on Select... as before
+        const startFrom = typeof PayFromAccounts !== 'undefined' ? PayFromAccounts.startId(accounts) : '';
+        const acctOpts = accounts.map(a => `<option value="${a.id}"${String(a.id) === startFrom ? ' selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
 
         // Construction shows a Sub's compliance flags and a lien-waiver select
         // (#553); an expired COI asks for an override on Pay. Other companies keep
@@ -1046,8 +1153,8 @@ const BillsPage = {
                 <td>${formatDate(b.due_date)}</td>
                 <td class="amount">${formatCurrency(b.balance_due)}</td>
                 <td>${b.discount_date ? formatDate(b.discount_date) : ''}</td>
-                <td><input type="number" step="0.01" min="0" class="pay-discount money" data-bill="${b.id}" value="" aria-label="Discount on bill ${escapeHtml(b.bill_number)}" oninput="BillsPage.payDiscountChanged()" style="width:70px;"></td>
-                <td><input type="number" step="0.01" class="pay-amount money" data-bill="${b.id}" data-vendor="${b.vendor_id}" data-vendor-name="${escapeHtml(b.vendor_name || '')}" data-coi-expires="${con && b.vendor_compliance && b.vendor_compliance.is_sub && b.vendor_compliance.coi_expires ? b.vendor_compliance.coi_expires : ''}" value="0" style="width:80px;"></td>
+                <td><input type="number" step="any" class="pay-discount money" data-bill="${b.id}" value="" aria-label="Discount on bill ${escapeHtml(b.bill_number)}" oninput="BillsPage.payDiscountChanged()" style="width:70px;"></td>
+                <td><input type="number" step="any" class="pay-amount money" data-bill="${b.id}" data-vendor="${b.vendor_id}" data-vendor-name="${escapeHtml(b.vendor_name || '')}" data-coi-expires="${con && b.vendor_compliance && b.vendor_compliance.is_sub && b.vendor_compliance.coi_expires ? b.vendor_compliance.coi_expires : ''}" value="0" style="width:80px;"></td>
                 ${con ? `<td>${BillsPage.lienWaiverSelectHtml(b)}</td>` : ''}
             </tr>`).join('');
 
@@ -1057,7 +1164,7 @@ const BillsPage = {
             : '';
 
         openModal('Pay Bills', `
-            <form onsubmit="BillsPage.savePay(event)">
+            <form onsubmit="BillsPage.savePay(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Pay From Account</label>
                         <select name="pay_from_account_id"><option value="">Select...</option>${acctOpts}</select></div>
@@ -1137,6 +1244,9 @@ const BillsPage = {
     async savePay(e) {
         e.preventDefault();
         const form = e.target;
+        // a Discount or Payment figure finer than a cent, or a minus, at its
+        // box (#1442): each vendor's total is added up from them
+        if (AmountProblem.rows(form, $$('.pay-discount, .pay-amount'))) return;
         // One payment per vendor, as one check per vendor: a payment to one
         // vendor cannot pay another vendor's bill (the server refuses it).
         const byVendor = new Map();
@@ -1248,6 +1358,7 @@ const BillsPage = {
                 closeModal();
                 App.navigate('#/bills');
             } else {
+                AmountProblem.show(form, err);
                 toast(err.message, 'error');
             }
         } finally {
@@ -1266,12 +1377,12 @@ const BillsPage = {
         ]);
         const cents = PaymentTerms.suggestedCents(bill, p.date);
         openModal(`Take a discount on bill ${escapeHtml(bill.bill_number)}`, `
-            <form id="take-bill-discount-form" onsubmit="BillsPage.saveTakeDiscount(event, ${paymentId}, ${billId})">
+            <form id="take-bill-discount-form" onsubmit="BillsPage.saveTakeDiscount(event, ${paymentId}, ${billId})" data-amount-form>
                 <p style="font-size:13px; margin:0 0 8px;">${escapeHtml(PaymentTerms.dueSentence(bill.discount_line))}
                     ${formatCurrency(bill.balance_due)} is still due on it; the discount is dated ${formatDate(p.date)}, as the payment is.</p>
                 <div class="form-grid">
                     <div class="form-group"><label for="take-bill-discount-amount">Discount</label>
-                        <input id="take-bill-discount-amount" name="discount" class="money" type="number" step="0.01" min="0.01" required value="${cents > 0 ? (cents / 100).toFixed(2) : ''}"></div>
+                        <input id="take-bill-discount-amount" name="discount" class="money" type="number" step="any" required value="${cents > 0 ? (cents / 100).toFixed(2) : ''}"></div>
                     <div class="form-group"><label for="take-bill-discount-account">Discount account</label>
                         <select id="take-bill-discount-account" name="account" data-no-search required>${PaymentTerms.discountAccountOptions(accounts, 'purchases')}</select></div>
                 </div>
@@ -1287,7 +1398,7 @@ const BillsPage = {
         const form = e.target;
         const body = {
             bill_id: billId,
-            discount: Math.round((parseFloat(form.discount.value) || 0) * 100) / 100,
+            discount: parseFloat(form.discount.value) || 0,
             discount_account_id: parseInt(form.account.value) || null,
         };
         const send = () => API.post(`/bill-payments/${paymentId}/discount`, body);
@@ -1300,7 +1411,7 @@ const BillsPage = {
             PaymentTerms.rememberDiscountAccount('purchases', body.discount_account_id);
             toastPosted('Discount taken');
             BillsPage.viewPayment(paymentId);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { discount: ['A discount'] }); toast(err.message, 'error'); }
     },
 
     // From the bill's view: the payment is reversed and every bill it paid

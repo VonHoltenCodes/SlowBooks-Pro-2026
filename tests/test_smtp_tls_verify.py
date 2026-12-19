@@ -151,11 +151,17 @@ class StubSMTP:
     every line received; `raw` every byte."""
 
     def __init__(
-        self, certfile=None, keyfile=None, offer_starttls=True, auth_after_tls=False
+        self,
+        certfile=None,
+        keyfile=None,
+        offer_starttls=True,
+        auth_after_tls=False,
+        auth_reply="235 2.7.0 Authentication successful",
     ):
         self.offer_starttls = offer_starttls
         # offer AUTH only once STARTTLS is done, as Gmail does on 587
         self.auth_after_tls = auth_after_tls
+        self.auth_reply = auth_reply
         self.context = None
         if certfile:
             self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -234,7 +240,7 @@ class StubSMTP:
                 tls = True
                 f = conn.makefile("rb")
             elif verb == "AUTH":
-                say("235 2.7.0 Authentication successful")
+                say(self.auth_reply)
             elif verb in ("MAIL", "RCPT", "RSET", "NOOP"):
                 say("250 OK")
             elif verb == "DATA":

@@ -10,11 +10,13 @@
 
 import logging
 import re
+from decimal import Decimal, InvalidOperation
 from typing import Mapping, Optional
 
 from sqlalchemy.orm import Session
 
 from app.models.banking import BankTransaction
+from app.services.accounting import _q
 
 logger = logging.getLogger(__name__)
 
@@ -174,10 +176,61 @@ def _matches(rule_type: str, pattern: str, payee: str, literal: bool = False) ->
     return False
 
 
-def _hit(rule, payee: str, vendor_names: dict | None = None) -> bool:
+# An amount on a rule (#1351). A rule matched on text alone files every
+# line from the same merchant one way, and one merchant often bills two
+# things (a monthly plan and one-off purchases). A rule may also ask for an
+# amount: amount_min and amount_max, the smallest and the largest, each
+# included and either one left out for no bound (the same figure in both is
+# that amount exactly), compared without the sign to the cent; and
+# amount_direction, "out" for money out only (a negative statement amount)
+# or "in" for money in only. A rule with an amount matches only when its
+# pattern and its amount both do; the order rules are tried in is unchanged
+# (priority, then the older rule), so a rule with an amount for a merchant
+# goes at or above the merchant's rule without one. A line with no amount
+# matches no rule that asks for one: it comes in uncategorized rather than
+# misfiled.
+def has_amount(rule) -> bool:
+    """Whether the rule asks for an amount or a direction."""
+    return any(
+        getattr(rule, key, None) is not None
+        for key in ("amount_min", "amount_max", "amount_direction")
+    )
+
+
+def _amount_ok(rule, amount) -> bool:
+    """True when the rule asks for no amount, or `amount` (the statement
+    line's signed amount) is one it asks for."""
+    if not has_amount(rule):
+        return True
+    if amount is None:
+        return False
+    try:
+        signed = Decimal(str(amount))
+    except InvalidOperation:
+        return False
+    if not signed.is_finite():
+        return False
+    direction = rule.amount_direction
+    if direction == "out" and not signed < 0:
+        return False
+    if direction == "in" and not signed > 0:
+        return False
+    a = _q(abs(signed))
+    if rule.amount_min is not None and a < _q(rule.amount_min):
+        return False
+    if rule.amount_max is not None and a > _q(rule.amount_max):
+        return False
+    return True
+
+
+def _hit(rule, payee: str, vendor_names: dict | None = None, amount=None) -> bool:
     """The rule's pattern matches the payee (lower-cased) — or, for a rule
     that names a vendor (#493), the vendor's own name does, the same way:
-    a vendor renamed after its rule was made is still found."""
+    a vendor renamed after its rule was made is still found. A rule that
+    asks for an amount also needs the line's `amount` to be one it asks
+    for."""
+    if not _amount_ok(rule, amount):
+        return False
     if _matches(rule.rule_type, rule.pattern, payee):
         return True
     if rule.vendor_id and vendor_names:
@@ -207,22 +260,24 @@ def _vendor_names(db: Session, rules) -> dict:
     return {v.id: v.name for v in db.query(Vendor).filter(Vendor.id.in_(ids))}
 
 
-def rule_for(db: Session, payee: str | None):
-    """The active rule a statement line with this payee follows (highest
-    priority first, first hit wins), or None."""
+def rule_for(db: Session, payee: str | None, amount=None):
+    """The active rule a statement line with this payee (and signed amount)
+    follows (highest priority first, first hit wins), or None."""
     rules = _active_rules(db)
     names = _vendor_names(db, rules)
     text = (payee or "").lower()
-    return next((r for r in rules if _hit(r, text, names)), None)
+    return next((r for r in rules if _hit(r, text, names, amount)), None)
 
 
-def rule_dimensions(db: Session, payee: str | None) -> tuple[int | None, int | None]:
+def rule_dimensions(
+    db: Session, payee: str | None, amount=None
+) -> tuple[int | None, int | None]:
     """(class id, job id) the rule a statement line with this payee follows
     names (#675), each None when it names none or when the class has since
     been archived or the job made inactive (the line then comes in without
     it, as a line no rule names does). Like the vendor, they are not kept on
     the statement line: Add asks the rule (bank_matching.add)."""
-    rule = rule_for(db, payee)
+    rule = rule_for(db, payee, amount)
     if rule is None:
         return None, None
     from app.models.classes import TxnClass
@@ -238,6 +293,27 @@ def rule_dimensions(db: Session, payee: str | None) -> tuple[int | None, int | N
         if job is not None and job.is_active is not False:
             job_id = job.id
     return class_id, job_id
+
+
+def rule_costs(db: Session, rule, job_id) -> tuple[int | None, str | None]:
+    """(cost code id, cost type) `rule` gives a line it puts on its job
+    (#1501): only when `job_id`, the job the line is added on, is the
+    rule's own, so a job picked on the row instead takes none of them (the
+    row's pick wins, as it does for the job). A code since deleted, or a
+    type the company no longer has, is passed over, as a rule's inactive
+    job is. A blank type is the code's own (job_line_costs)."""
+    if rule is None or not rule.job_id or job_id is None or rule.job_id != job_id:
+        return None, None
+    from app.models.cost_codes import CostCode
+    from app.services.job_costing import read_cost_type_map
+
+    code = rule.cost_code_id
+    if code is not None and db.get(CostCode, code) is None:
+        code = None
+    kind = rule.cost_type
+    if kind is not None and kind not in read_cost_type_map(db):
+        kind = None
+    return code, kind
 
 
 def rule_customer(db: Session, rule, amount):
@@ -263,7 +339,8 @@ def rule_memo(rule) -> str | None:
 def rule_picks(db: Session, rows) -> dict[int, dict]:
     """What the rule each unmatched statement line follows gives it besides
     the category, by line id: {"class_id", "job_id", "vendor_id",
-    "vendor_name", "customer_id", "customer_name", "memo"}, each None when
+    "vendor_name", "customer_id", "customer_name", "memo", "cost_code_id",
+    "cost_type"}, each None when
     the rule names none (or the class is archived, the job inactive). The
     customer is given to money in, and there the rule's vendor only when it
     names no customer (rule_customer, #1075). The review row is drawn with them, so it
@@ -283,7 +360,7 @@ def rule_picks(db: Session, rows) -> dict[int, dict]:
     out = {}
     for line in rows:
         text = (line.payee or "").lower()
-        rule = next((r for r in rules if _hit(r, text, names)), None)
+        rule = next((r for r in rules if _hit(r, text, names, line.amount)), None)
         if rule is None:
             continue
         cls = db.get(TxnClass, rule.class_id) if rule.class_id else None
@@ -294,11 +371,14 @@ def rule_picks(db: Session, rows) -> dict[int, dict]:
             if rule.vendor_id and customer is None
             else None
         )
+        job_id = job.id if job is not None and job.is_active is not False else None
+        # where on its job the cost belongs (#1501), with the job alone
+        code, kind = rule_costs(db, rule, job_id)
         out[line.id] = {
             "class_id": cls.id if cls is not None and not cls.is_archived else None,
-            "job_id": (
-                job.id if job is not None and job.is_active is not False else None
-            ),
+            "job_id": job_id,
+            "cost_code_id": code,
+            "cost_type": kind,
             "vendor_id": vendor.id if vendor is not None else None,
             "vendor_name": vendor.name if vendor is not None else None,
             "customer_id": customer.id if customer is not None else None,
@@ -325,7 +405,7 @@ def apply_bank_rules(db: Session, bank_account_id: int | None = None) -> int:
     for txn in q.all():
         payee = (txn.payee or "").lower()
         for rule in rules:
-            if _hit(rule, payee, names):
+            if _hit(rule, payee, names, txn.amount):
                 if rule.account_id and txn.category_account_id != rule.account_id:
                     txn.category_account_id = rule.account_id
                     categorised += 1

@@ -59,6 +59,7 @@ TITLES = {
     "/api/reports/job-cost-by-vendor/print": "Job Cost by Vendor",
     "/api/reports/job-profitability/print": "Job Profitability",
     "/api/reports/job-budget-vs-actual/print": "Job Budget vs Actual",
+    "/api/reports/unbilled-job-costs/print": "Unbilled Job Costs",
     "/api/reports/sales-tax/print": "Sales Tax Report",
     "/api/reports/books-check/print": "Books Check",
     "/api/reports/ar-aging/print": "Accounts Receivable Aging",
@@ -111,6 +112,9 @@ def urls(client, seed_accounts, seed_customer, completed):  # noqa: F811
         if "customer-statement" in url:
             qs = "?as_of_date=2026-09-30"
         if path in AS_OF_ONLY:
+            qs = "?as_of=2026-12-31"
+        if "unbilled-job-costs" in url:
+            # reads an as-of date, in every company type (#1206)
             qs = "?as_of=2026-12-31"
         if "-aging/" in url:
             # the agings refuse a filter they do not read, by name

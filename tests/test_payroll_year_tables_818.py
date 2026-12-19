@@ -182,13 +182,13 @@ def test_paid_leave_oregon_stops_at_each_years_social_security_base():
 # --- a year with no tables --------------------------------------------------
 def test_a_year_with_no_tables_is_a_sentence_naming_the_year():
     msg = tables_year_refusal(2024)
-    assert "not for 2024" in msg and "2025 and 2026" in msg
+    assert "not for 2024" in msg and "2025, 2026 and 2027" in msg
     assert msg.endswith(".")
     with pytest.raises(PayrollYearError) as e:
         calculate_withholdings(D("2000"), year=2024)
     assert str(e.value) == msg
     with pytest.raises(PayrollYearError):
-        federal_income_tax(D("2000"), 26, year=2027)
+        federal_income_tax(D("2000"), 26, year=2028)
 
 
 # --- through the pay run ----------------------------------------------------

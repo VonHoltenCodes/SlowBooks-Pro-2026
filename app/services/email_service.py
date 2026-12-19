@@ -41,6 +41,7 @@ def _get_smtp_settings(db: Session) -> dict:
         "smtp_use_tls",
         "smtp_always_cc",
         "smtp_always_bcc",
+        "email_auth",
     ]
     from app.services.settings_service import _maybe_decrypt
 
@@ -395,7 +396,21 @@ def send_email(
     password = smtp.get("smtp_password", "")
     from_email = smtp.get("smtp_from_email", user)
     from_name = smtp.get("smtp_from_name", "SlowBooks Pro")
+    from_email = (from_email or "").replace("\r", "").replace("\n", "")
+    from_name = (from_name or "").replace("\r", "").replace("\n", "")
     use_tls = smtp.get("smtp_use_tls", "true").lower() == "true"
+    method = (smtp.get("email_auth") or "password").lower()
+    oauth = method in ("google", "microsoft")
+    if oauth and not from_email.strip():
+        # A Google or Microsoft sign-in sends as the signed-in mailbox: an
+        # empty From Email (a Save that posted the box before the page knew
+        # the sign-in had filled it) falls back to that account rather than
+        # failing every send as not set up. A password setup still needs it.
+        from app.services import email_oauth
+        from app.services.settings_service import get_setting_raw
+
+        account = (get_setting_raw(db, email_oauth.K_ACCOUNT) or "").strip() or user
+        from_email = (account or "").replace("\r", "").replace("\n", "")
 
     # Sanitize email headers to prevent injection
     to_email = (to_email or "").replace("\r", "").replace("\n", "").strip()
@@ -482,6 +497,22 @@ def send_email(
         if unsendable:
             # each once (Test Email goes from and to one address)
             raise address_letters_error(list(dict.fromkeys(unsendable)))
+        oauth_user = oauth_token = ""
+        company_key = ""
+        if oauth:
+            from app import database
+            from app.services import email_oauth
+
+            company_key = (
+                database.served_company() or database.started_company_file() or ""
+            )
+            if not email_oauth.host_allowed(host, method):
+                oe = email_oauth.OAuthError("host", method)
+                raise MailLocalError("oauth", oe.kind, oe.sentence()) from None
+            try:
+                oauth_user, oauth_token = email_oauth.access_token(db, company_key)
+            except email_oauth.OAuthError as oe:
+                raise MailLocalError("oauth", oe.kind, oe.sentence()) from None
         try:
             server = _connect(host, port)
         except UnicodeError:
@@ -494,7 +525,7 @@ def send_email(
             # verified every time; a failure raises before the login below
             _secure(server, host)
 
-        if user and password:
+        if not oauth and user and password:
             if not use_tls:
                 server.ehlo_or_helo_if_needed()
                 if not server.has_extn("auth") and server.has_extn("starttls"):
@@ -510,6 +541,37 @@ def send_email(
                 # SMTP sign-in is ASCII: smtplib fails before it sends
                 # anything, and its error names a character of the password
                 raise sign_in_letters_error() from None
+            signed_in = True
+
+        if oauth:
+            if not use_tls:
+                raise MailLocalError(
+                    "oauth",
+                    "needs_tls",
+                    "Signing in with Google or Microsoft needs STARTTLS. Turn on "
+                    "Use TLS under Settings, Email.",
+                )
+            from app.services import email_oauth
+
+            try:
+                server.ehlo_or_helo_if_needed()
+                server.auth(
+                    "XOAUTH2",
+                    email_oauth.XOAuth2(oauth_user, oauth_token),
+                    initial_response_ok=True,
+                )
+            except smtplib.SMTPAuthenticationError as ae:
+                words = (
+                    ae.smtp_error.decode("utf-8", "replace")
+                    if isinstance(ae.smtp_error, bytes)
+                    else str(ae.smtp_error)
+                )
+                email_oauth.forget(company_key)
+                if "smtpclientauthentication" in words.lower().replace(" ", ""):
+                    oe = email_oauth.OAuthError("smtp_auth_off", method)
+                else:
+                    oe = email_oauth.OAuthError("refused", method, str(ae.smtp_code))
+                raise MailLocalError("oauth", oe.kind, oe.sentence()) from None
             signed_in = True
 
         everyone = [to_email] + cc_list + bcc_list
@@ -789,6 +851,10 @@ def invoice_email_context(invoice, company_settings: dict, pay_url: str = None) 
     from app.services.terminology import terms_for
 
     terms = terms_for(company_settings)
+    # An invoice kept off online payment (#1295) is sent with no pay link,
+    # whatever the caller built: checked here, where preview and send meet.
+    if getattr(invoice, "no_online_payment", False):
+        pay_url = None
     return {
         "invoice": invoice,
         "inv": invoice,  # the file template's name for it

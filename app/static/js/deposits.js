@@ -79,7 +79,7 @@ const DepositsPage = {
             html += `</tbody></table></div>`;
         }
         // money never invoiced, on the same slip (#792)
-        html += `<div id="dep-other" data-write>
+        html += `<div id="dep-other" data-write data-amount-form>
                 <h3 style="margin:16px 0 4px; font-size:14px;">Other deposits ${hint("Money that was never invoiced (a reimbursement, a vendor's refund, a rebate) goes on the same slip: choose the account it goes to.", 'Other deposits')}</h3>
                 ${DepositsPage._otherTableHtml(DepositsPage._ctx, 'dep-other-rows', [])}
                 <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center;">
@@ -142,7 +142,8 @@ const DepositsPage = {
             n += 1;
             const cents = Math.round((parseFloat(r.amount) || 0) * 100);
             if (!r.account_id) return { error: `Other deposits, line ${n}: choose the account the money goes to. Nothing was saved.` };
-            if (cents <= 0) return { error: `Other deposits, line ${n}: enter the amount that came in (more than $0.00), or remove the line. Nothing was saved.` };
+            // said at the line's amount box too, when the row has one (#1442)
+            if (cents <= 0) return { error: `Other deposits, line ${n}: enter the amount that came in (more than $0.00), or remove the line. Nothing was saved.`, ...(r.box ? { box: r.box } : {}) };
             const line = {
                 ...DepositsPage.resolveName(r.name, ctx && ctx.customers, ctx && ctx.vendors),
                 account_id: parseInt(r.account_id, 10),
@@ -214,7 +215,7 @@ const DepositsPage = {
             <td><select class="dep-other-method" aria-label="Line ${n} payment method"${dis}>${methodOpts}</select></td>
             ${c.classes.length ? `<td><select class="dep-other-class" aria-label="Line ${n} ${T('class').toLowerCase()}"${dis}>${classOpts}</select></td>` : ''}
             ${c.construction ? `<td><select class="dep-other-job" aria-label="Line ${n} ${T('job').toLowerCase()}"${dis}>${jobOpts}</select></td>` : ''}
-            <td class="amount"><input class="dep-other-amount money" type="number" step="0.01" min="0.01" value="${amount}" style="width:100px;" aria-label="Line ${n} amount" oninput="DepositsPage.recalcAll()"${dis}></td>
+            <td class="amount"><input class="dep-other-amount money" type="number" step="any" value="${amount}" style="width:100px;" aria-label="Line ${n} amount" oninput="DepositsPage.recalcAll()"${dis}></td>
             <td>${locked ? '' : `<button type="button" class="btn btn-sm btn-secondary" data-write onclick="DepositsPage.removeOtherLine(this)" aria-label="Remove line ${n}">×</button>`}</td>
         </tr>`;
     },
@@ -247,6 +248,7 @@ const DepositsPage = {
             class_id: val(tr, '.dep-other-class'),
             job_id: val(tr, '.dep-other-job'),
             amount: val(tr, '.dep-other-amount'),
+            box: tr.querySelector('.dep-other-amount'),
         }));
     },
 
@@ -364,6 +366,9 @@ const DepositsPage = {
     // holds now, ticked, plus any still waiting). Save sends a PUT that
     // reposts the deposit and moves the payments. A deposit on a reconciled
     // bank statement keeps its amount and date; only its reference changes.
+    // The dialog opens wide, as the other dialogs with a line table do: in
+    // the 700px one the other lines' Amount sat past its right edge at a
+    // 1280px window (#1487).
     async editDeposit(id) {
         const [d, pending] = await Promise.all([
             API.get(`/deposits/${id}`),
@@ -397,7 +402,7 @@ const DepositsPage = {
                 <td class="amount">${formatCurrency(p.amount)}</td>
             </tr>`).join('');
         openModal(`Edit deposit — ${formatDate(d.date)}`, `
-            <form onsubmit="event.preventDefault();DepositsPage.saveEdit(${d.id})">
+            <form onsubmit="event.preventDefault();DepositsPage.saveEdit(${d.id})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Date</label>
                         <input name="date" type="date" value="${escapeHtml(d.date)}" ${locked ? 'disabled' : ''}></div>
@@ -415,10 +420,10 @@ const DepositsPage = {
                     <div id="dep-edit-total" style="font-weight:700;">Selected: ${formatCurrency(d.amount)}</div>
                     <div class="form-actions" style="margin:0;">
                         <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                        <button type="submit" class="btn btn-primary">Save</button>
+                        <button type="submit" class="btn btn-primary">Save Deposit</button>
                     </div>
                 </div>
-            </form>`);
+            </form>`, { wide: true });
     },
 
     recalcEdit() {
@@ -443,8 +448,10 @@ const DepositsPage = {
         // the other lines (#792): the whole list, unless the deposit is
         // reconciled and its lines stay as they are
         if (!form.date.disabled) {
+            // a line's amount finer than a cent, or a minus, at its box (#1442)
+            if (AmountProblem.rows(form, $$('#dep-edit-other-rows .dep-other-amount'))) return;
             const built = DepositsPage.buildOtherLines(DepositsPage._otherRows('dep-edit-other-rows'), DepositsPage._ctx);
-            if (built.error) { toast(built.error, 'error'); return; }
+            if (built.error) { DepositsPage._refuse(form, built); return; }
             body.other_lines = built.lines;
         }
         if (!form.date.disabled) body.date = form.date.value;
@@ -457,7 +464,14 @@ const DepositsPage = {
             toastPosted(saved && saved.note ? `Deposit saved. ${saved.note}` : 'Deposit saved');
             closeModal();
             App.navigate(location.hash.startsWith('#/banking') ? location.hash : '#/deposits');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
+    },
+
+    // An other line refused before the deposit is sent: the toast, and the
+    // sentence at the line's amount box when it is about the amount (#1442).
+    _refuse(host, built) {
+        if (host && built.box) AmountProblem.say(host, built.box, built.error);
+        toast(built.error, 'error');
     },
 
     toggleAll() {
@@ -488,8 +502,12 @@ const DepositsPage = {
                 cents += Math.round((parseFloat(cb.dataset.amount) || 0) * 100);
             }
         });
+        // the other lines' amount boxes (#1442): a figure finer than a cent,
+        // or a minus, is said at its box, on the slip's own line
+        const host = $('#dep-other');
+        if (AmountProblem.rows(host, $$('#dep-other-rows .dep-other-amount'))) return;
         const built = DepositsPage.buildOtherLines(DepositsPage._otherRows('dep-other-rows'), DepositsPage._ctx);
-        if (built.error) { toast(built.error, 'error'); return; }
+        if (built.error) { DepositsPage._refuse(host, built); return; }
         cents += built.lines.reduce((sum, ln) => sum + Math.round(parseFloat(ln.amount) * 100), 0);
         const total = cents / 100;
 
@@ -513,7 +531,7 @@ const DepositsPage = {
             });
             toastPosted(`Deposited ${formatCurrency(total)}`);
             App.navigate('#/deposits');
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(host, err); toast(err.message, 'error'); }
     },
 
     async voidDeposit(id) {

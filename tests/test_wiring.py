@@ -270,6 +270,9 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # window.pywebview.api.reset_admin_password.
     ("POST", "/api/auth/reset-at-computer"),
     ("GET", "/api/auth/reset-at-computer"),  # the names, asked the same way
+    # Switch company (#1401): the launcher asks the company's server, with
+    # the same secret, to hold the AI assistant's calls before it stops it.
+    ("POST", "/api/auth/window-closing"),
     # A garnishment order is ended, never deleted; DELETE stays so an API
     # client is told why (405) and where to go (POST .../end).
     ("DELETE", "/api/deductions/garnishments/{order_id}"),
@@ -286,6 +289,12 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # (company_logo_url, logo_url in /api/companies) that the sign-in
     # screen and Company Files put in an <img src>, not a literal.
     ("GET", "/api/auth/company-logo"),
+    # The identity provider redirects the browser here after authorization.
+    ("GET", "/api/auth/oidc/callback"),
+    # The installed app's manifest (2.33.0): its address comes as a value
+    # (app_manifest_url in /api/auth/status) that pwa.js puts in the page's
+    # <link rel="manifest">, and the browser fetches it, not a literal.
+    ("GET", "/api/auth/app-manifest"),
     ("POST", "/api/payroll/gross-up"),
     ("POST", "/api/time-entries/classify"),
     # Legacy: superseded by /api/payroll/forms/* — kept until next major release.
@@ -320,6 +329,9 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     ("GET", "/api/analytics/expenses"),
     ("GET", "/api/analytics/cash-flow"),
     ("GET", "/api/analytics/profitability"),
+    # The Weekly Revenue card comes through /api/dashboard/data like every
+    # card; this one answers any month (?month=YYYY-MM) for API readers.
+    ("GET", "/api/dashboard/weekly-revenue"),
     # Employee self-service "submit timecard" — meant to be called from
     # the employee portal, not the admin TimeEntriesPage (which uses
     # /approve and /reject). Portal time-entry UI is future work.

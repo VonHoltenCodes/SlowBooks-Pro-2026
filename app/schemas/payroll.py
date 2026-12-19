@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional
 from pydantic import BaseModel, model_validator
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 
 from app.models.payroll import EmployeeRole, FilingStatus, PayFrequency, PayType
 from app.schemas.benefits import PayStubBenefitResponse
@@ -16,8 +16,8 @@ class EmployeeCreate(StrictModel):
     last_name: str
     ssn_last_four: Optional[str] = None
     pay_type: PayType = PayType.HOURLY
-    pay_rate: float = 0
-    cost_rate: Optional[float] = None
+    pay_rate: WholeCents("A pay rate", float) = 0
+    cost_rate: Optional[WholeCents("A cost rate", float)] = None
     burden_pct: Optional[float] = None
     employee_group_id: Optional[int] = None
     # Typed against the model enums so a bad value is a 422 at the edge
@@ -26,10 +26,10 @@ class EmployeeCreate(StrictModel):
     filing_status: FilingStatus = FilingStatus.SINGLE
     # 2020+ Form W-4
     multiple_jobs: bool = False
-    dependents_amount: float = 0
-    other_income_annual: float = 0
-    deductions_annual: float = 0
-    extra_withholding: float = 0
+    dependents_amount: WholeCents("The dependents amount", float) = 0
+    other_income_annual: WholeCents("Other income", float) = 0
+    deductions_annual: WholeCents("The deductions amount", float) = 0
+    extra_withholding: WholeCents("Extra withholding", float) = 0
     address1: Optional[str] = None
     address2: Optional[str] = None
     city: Optional[str] = None
@@ -39,7 +39,7 @@ class EmployeeCreate(StrictModel):
     residence_state: Optional[str] = None
     wc_class_code: Optional[str] = None
     state_allowances: int = 0
-    state_extra_withholding: float = 0
+    state_extra_withholding: WholeCents("State extra withholding", float) = 0
     state_rate_override: Optional[float] = None
     local_tax_rate: Optional[float] = None
     email: Optional[str] = None
@@ -54,17 +54,17 @@ class EmployeeUpdate(StrictModel):
     last_name: Optional[str] = None
     ssn_last_four: Optional[str] = None
     pay_type: Optional[PayType] = None
-    pay_rate: Optional[float] = None
-    cost_rate: Optional[float] = None
+    pay_rate: Optional[WholeCents("A pay rate", float)] = None
+    cost_rate: Optional[WholeCents("A cost rate", float)] = None
     burden_pct: Optional[float] = None
     employee_group_id: Optional[int] = None
     pay_frequency: Optional[PayFrequency] = None
     filing_status: Optional[FilingStatus] = None
     multiple_jobs: Optional[bool] = None
-    dependents_amount: Optional[float] = None
-    other_income_annual: Optional[float] = None
-    deductions_annual: Optional[float] = None
-    extra_withholding: Optional[float] = None
+    dependents_amount: Optional[WholeCents("The dependents amount", float)] = None
+    other_income_annual: Optional[WholeCents("Other income", float)] = None
+    deductions_annual: Optional[WholeCents("The deductions amount", float)] = None
+    extra_withholding: Optional[WholeCents("Extra withholding", float)] = None
     address1: Optional[str] = None
     address2: Optional[str] = None
     city: Optional[str] = None
@@ -74,7 +74,9 @@ class EmployeeUpdate(StrictModel):
     residence_state: Optional[str] = None
     wc_class_code: Optional[str] = None
     state_allowances: Optional[int] = None
-    state_extra_withholding: Optional[float] = None
+    state_extra_withholding: Optional[WholeCents("State extra withholding", float)] = (
+        None
+    )
     state_rate_override: Optional[float] = None
     local_tax_rate: Optional[float] = None
     email: Optional[str] = None
@@ -257,21 +259,23 @@ class YTDResponse(BaseModel):
 # ---------------------------------------------------------------------------
 class OpeningStateInput(StrictModel):
     """One state's figures for one quarter. SUTA is a state's own: its
-    wage base fills from its own wages."""
+    wage base fills from its own wages. Every figure here and in a
+    quarter or a benefit is in whole cents: 10.005 was stored as 10.01
+    without a word (#1442)."""
 
     state: str
-    wages: Decimal = Decimal("0")
-    withholding: Decimal = Decimal("0")
-    suta_wages: Decimal = Decimal("0")
-    suta_tax: Decimal = Decimal("0")
-    other_employee: Decimal = Decimal("0")
-    other_employer: Decimal = Decimal("0")
+    wages: WholeCents("State wages") = Decimal("0")
+    withholding: WholeCents("State withholding") = Decimal("0")
+    suta_wages: WholeCents("SUTA wages") = Decimal("0")
+    suta_tax: WholeCents("SUTA tax") = Decimal("0")
+    other_employee: WholeCents("Other (employee)") = Decimal("0")
+    other_employer: WholeCents("Other (employer)") = Decimal("0")
 
 
 class OpeningBenefitInput(StrictModel):
     benefit_code_id: int
-    employee_amount: Decimal = Decimal("0")
-    employer_amount: Decimal = Decimal("0")
+    employee_amount: WholeCents("A benefit's employee amount") = Decimal("0")
+    employer_amount: WholeCents("A benefit's employer amount") = Decimal("0")
 
 
 class OpeningQuarterInput(StrictModel):
@@ -279,20 +283,20 @@ class OpeningQuarterInput(StrictModel):
     payroll reports show it: the 941 for the quarter carries these."""
 
     quarter: int
-    gross: Decimal = Decimal("0")
-    federal_tax: Decimal = Decimal("0")
-    ss_wages: Decimal = Decimal("0")
-    ss_tax: Decimal = Decimal("0")
-    employer_ss_tax: Decimal = Decimal("0")
-    medicare_wages: Decimal = Decimal("0")
-    medicare_tax: Decimal = Decimal("0")
-    employer_medicare_tax: Decimal = Decimal("0")
-    futa_wages: Decimal = Decimal("0")
-    futa_tax: Decimal = Decimal("0")
-    pretax_deductions: Decimal = Decimal("0")
-    posttax_deductions: Decimal = Decimal("0")
-    garnishments: Decimal = Decimal("0")
-    net: Decimal = Decimal("0")
+    gross: WholeCents("Gross") = Decimal("0")
+    federal_tax: WholeCents("Federal withholding") = Decimal("0")
+    ss_wages: WholeCents("SS wages") = Decimal("0")
+    ss_tax: WholeCents("SS tax") = Decimal("0")
+    employer_ss_tax: WholeCents("Employer SS tax") = Decimal("0")
+    medicare_wages: WholeCents("Medicare wages") = Decimal("0")
+    medicare_tax: WholeCents("Medicare tax") = Decimal("0")
+    employer_medicare_tax: WholeCents("Employer Medicare tax") = Decimal("0")
+    futa_wages: WholeCents("FUTA wages") = Decimal("0")
+    futa_tax: WholeCents("FUTA tax") = Decimal("0")
+    pretax_deductions: WholeCents("Pre-tax deductions") = Decimal("0")
+    posttax_deductions: WholeCents("Post-tax deductions") = Decimal("0")
+    garnishments: WholeCents("Garnishments") = Decimal("0")
+    net: WholeCents("Net") = Decimal("0")
     states: list[OpeningStateInput] = []
 
 

@@ -50,7 +50,8 @@ def _fn(src, name):
 
 def test_the_replace_form_sets_the_payee_and_save_sends_it():
     src = JS.read_text()
-    rep = _fn(src, "replace")
+    # Edit fills the form through _openFilled, which Duplicate shares
+    rep = _fn(src, "replace") + _fn(src, "_openFilled")
     # the form keeps the expense's payee, and a payee with no vendor is
     # chosen in the vendor list as its own entry
     assert "form.dataset.replacePayee = x.payee" in rep

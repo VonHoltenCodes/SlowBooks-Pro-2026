@@ -226,7 +226,7 @@ Connections → AI assistants, and this server links itself to the SlowBooks rel
 port is opened, and there is no account, email or password: linking keeps a
 random credential, with the token, in one file in the data folder readable
 by the server's user only. The panel shows the address to add as a
-connector in Claude or Grok, `https://relay.sbplive.com/mcp`, and a
+connector in Claude, Grok or Muse, `https://relay.sbplive.com/mcp`, and a
 one-time sign-in code (ten minutes, once) to type on the relay's sign-in
 page. Disconnect closes the connection, unlinks and revokes every company's token. A
 non-administrator sees the state and nothing to press; no API token can
@@ -337,6 +337,18 @@ sentence that says to revoke it and make a bookkeeper, accountant or
 read-only token for the program; Settings, API Tokens flags it in the list
 until it is revoked. No new administrator token can be made.
 
+## Email through Google or Microsoft
+
+Email sign-in with Google or Microsoft works the same on Server Edition as on
+the desktop: the wizard runs in any browser that reaches the server, because
+nothing has to listen on the server — Google's sign-in has you copy the
+address of a page that cannot be reached and paste it, and Microsoft's shows a
+code to enter at microsoft.com/devicelogin. Each company on the server has its
+own sign-in. The weekly refresh only touches companies already open; it never
+opens or unlocks a company file, and SLOWBOOKS_EMAIL_KEEPALIVE=0 turns it off.
+See [Sign in with Google](setup-email-google.md) and
+[Sign in with Microsoft](setup-email-microsoft.md).
+
 ## Backups
 
 **Settings → Backups → Backup / Restore → Create Backup** writes the open company's
@@ -445,6 +457,34 @@ whoever reaches it, and the session cookie travels unencrypted.
   Follow the tunnel provider's own documentation for the steps.
 - **A cloud server** running the Docker image behind a real certificate is
   the right answer when the books should live off-site: [cloud-hosting.md](cloud-hosting.md).
+
+**Installing it as an app on a phone.** A phone or a computer can install
+SlowBooks Pro as an app (its own window and the turtle for an icon: Chrome and
+Edge offer Install app, Safari offers Share → Add to Home Screen; Settings →
+Preferences → Install app has the button or the steps), but only
+for an address that starts with `https://` or is `localhost`. Plain
+`http://` at the server's name on the office network is not offered it, and
+works as before. For a phone, give the server an HTTPS address first (a TLS
+proxy, [tls-proxy-setup.md](tls-proxy-setup.md), or a VPN's own HTTPS name
+for the host). The installed app does not keep a copy of the books to work
+offline: its service worker stores only the "can't be reached" page and its
+icon, and shows that page when the server is off or the phone is offline.
+The browser's own cache works as it does for any website, so what it has
+fetched can stay in it as it would in a browser tab; treat a shared phone or
+computer the same way.
+
+With **Settings → Company → App icon** (an administrator's) the installed app's
+icon can be the turtle (the default), a dark turtle, a turtle silhouette, the
+turtle in a Santa hat, the company logo or one of up to 10 images uploaded there, drawn on a white, black
+or dark square. On a server with several companies the icon follows the company
+the page is signed in to. A phone or a computer keeps one installed app per
+server address, so it shows one icon for that address, and an app installed
+before the change may need removing and installing again to show the new one.
+Installing as an app needs https:// (or the computer's own address).
+The icons are fetched by the browser, often without the sign-in cookie. With
+one company that is enough. With several, the page asks for the manifest with
+the cookie, so it names the company signed in to; an icon fetched without it
+is the started company's, or the turtle, never another company's picture.
 
 ## Honest limits (current release)
 

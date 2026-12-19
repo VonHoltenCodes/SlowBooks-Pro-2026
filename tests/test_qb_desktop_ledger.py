@@ -392,5 +392,6 @@ def test_a_journal_line_without_an_account_number_reads_cleanly():
     js = (Path(__file__).resolve().parents[1] / "app/static/js/journal.js").read_text(
         encoding="utf-8"
     )
-    # NEW-126; through the one label helper since #567
-    assert "`<tr><td>${accountLabel(l, l.account_name)}</td>" in js
+    # NEW-126; through the one label helper since #567, by the account's
+    # path since #1502
+    assert "`<tr><td>${accountLabel(l, l.account_path || l.account_name)}</td>" in js

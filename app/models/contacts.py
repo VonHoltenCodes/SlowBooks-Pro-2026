@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     Text,
     ForeignKey,
+    CheckConstraint,
     false,
     func,
     true,
@@ -163,3 +164,58 @@ class Vendor(Base):
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class Contact(Base):
+    """A person at a customer or a vendor (#1231): the buyer, the accounts
+    payable desk, the owner. A customer or vendor holds any number of them
+    beside its own email and phone, which stay as they are. A row belongs
+    to exactly one of the two.
+
+    The three ``receives_`` flags are a customer's contact's: who is copied
+    when an invoice or estimate, a statement, or a payment reminder or
+    collection letter is emailed (services/contacts.py). A contact made
+    inactive is kept, shown as inactive, and never written to."""
+
+    __tablename__ = "contacts"
+    __table_args__ = (
+        CheckConstraint(
+            "(customer_id IS NOT NULL AND vendor_id IS NULL) OR "
+            "(customer_id IS NULL AND vendor_id IS NOT NULL)",
+            name="ck_contacts_one_owner",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)
+    vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=True, index=True)
+    first_name = Column(String(100), nullable=True)
+    last_name = Column(String(100), nullable=True)
+    title = Column(String(100), nullable=True)
+    email = Column(String(200), nullable=True)
+    phone = Column(String(50), nullable=True)
+    mobile = Column(String(50), nullable=True)
+    notes = Column(Text, nullable=True)
+    is_primary = Column(Boolean, nullable=False, default=False, server_default=false())
+    receives_invoices = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    receives_statements = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    receives_reminders = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    is_active = Column(Boolean, nullable=False, default=True, server_default=true())
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    @property
+    def display_name(self) -> str:
+        """The contact as a list names it: the person's name, or the title
+        of a contact that is a desk and not a person."""
+        name = " ".join(p for p in (self.first_name, self.last_name) if p)
+        return name or (self.title or "")

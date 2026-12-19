@@ -24,11 +24,11 @@ def test_only_the_helper_says_import_complete():
 
 
 def test_the_report_csv_section_sends_statements_to_banking():
-    """A bank or card statement is imported under Banking, from the account
-    (#396): the Report CSV section says so, with a link, in the words the
-    Banking page uses for its button."""
+    """A bank or card statement is imported on Bank Accounts, from the
+    account (#396): the Report CSV section says so, with a link named as the
+    page's heading names it, in the words the page uses for its button."""
     section = JS.split("Import from Report CSV</h3>", 1)[1].split("</div>", 1)[0]
-    assert '<a href="#/banking">Banking</a>' in section
+    assert '<a href="#/banking">Bank Accounts</a>' in section
     assert "<strong>Import file</strong>" in section
     banking = (JS_PATH.parent / "banking.js").read_text(encoding="utf-8")
     assert ">Import file</button>" in banking

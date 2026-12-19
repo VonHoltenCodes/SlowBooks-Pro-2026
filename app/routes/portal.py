@@ -26,6 +26,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader
 from sqlalchemy.orm import Session
 
+from app import PRODUCT_NAME
 from app.config import FORCE_HTTPS
 from app.database import get_db
 from app.models.bank_accounts import BankAccountKind, DepositType, EmployeeBankAccount
@@ -48,6 +49,7 @@ router = APIRouter(tags=["portal"])
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
 _jinja_env = Environment(autoescape=True, loader=FileSystemLoader(str(TEMPLATE_DIR)))
+_jinja_env.globals["product_name"] = PRODUCT_NAME
 
 # Idle window: a token unused for this long is treated as revoked. Sliding
 # window — every authenticated request rolls last_used forward.
@@ -236,12 +238,18 @@ def _employee_from_cookie(request: Request, db: Session) -> Employee:
     return emp
 
 
-def _processed_stub_count(emp: Employee) -> int:
-    return sum(
-        1
+def _processed_stubs(emp: Employee) -> list:
+    """The pay stubs the portal shows the employee: those of processed runs.
+    A draft or voided run's stub is not theirs to see, here or as a PDF."""
+    return [
+        stub
         for stub in emp.pay_stubs
         if stub.pay_run and stub.pay_run.status.value == "processed"
-    )
+    ]
+
+
+def _processed_stub_count(emp: Employee) -> int:
+    return len(_processed_stubs(emp))
 
 
 # ---------------------------------------------------------------------------
@@ -537,13 +545,35 @@ def portal_dashboard(request: Request, db: Session = Depends(get_db)):
 @limiter.limit("30/minute")
 def portal_paystubs(request: Request, db: Session = Depends(get_db)):
     emp = _employee_from_cookie(request, db)
-    stubs = [
-        stub
-        for stub in emp.pay_stubs
-        if stub.pay_run and stub.pay_run.status.value == "processed"
-    ]
+    stubs = _processed_stubs(emp)
     stubs.sort(key=lambda s: s.pay_run.pay_date, reverse=True)
     return _render("paystubs.html", db, emp=emp, stubs=stubs)
+
+
+@router.get("/portal/paystubs/{stub_id}/pdf")
+@limiter.limit("30/minute")
+def portal_paystub_pdf(request: Request, stub_id: str, db: Session = Depends(get_db)):
+    """One of the employee's own pay stubs as a PDF: the Pay Stubs page's
+    Download link. The payroll office's /api/payroll/.../paystub/... answers
+    a SlowBooks Pro sign-in only, which an employee in the portal does not
+    have (#1426).
+
+    The portal session is checked first, as on every portal page. Then only
+    a stub the Pay Stubs page lists for this employee is served; any other
+    id (another employee's, a draft or voided run's, one that does not
+    exist, not a number) is the same not-found as a path the portal does
+    not have, so the answer tells nothing about stubs that are not theirs.
+    The id is taken as text for that reason: a typed int would answer a
+    non-number differently, and before the session check."""
+    emp = _employee_from_cookie(request, db)
+    stub = next((s for s in _processed_stubs(emp) if str(s.id) == stub_id), None)
+    if stub is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    from app.routes.payroll.exports import paystub_pdf_response
+
+    response = paystub_pdf_response(db, stub)
+    response.headers.update(_PORTAL_HEADERS)
+    return response
 
 
 @router.get("/portal/profile")

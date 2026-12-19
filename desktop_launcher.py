@@ -1,4 +1,4 @@
-"""SlowBooks Pro 2026 — native desktop launcher.
+"""SlowBooks Pro — native desktop launcher.
 
 Entry point for the no-Docker desktop install (Windows and macOS, but runs
 anywhere Python does). What it does, in order:
@@ -43,12 +43,20 @@ import re
 import secrets
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from datetime import datetime
 from html import escape as _html_escape
 from pathlib import Path
 from string import Template
+
+# The product's name with its edition year (app/__init__.py). A bundle too
+# broken to import it must still be able to say so in a dialog.
+try:
+    from app import PRODUCT_NAME
+except Exception:  # pragma: no cover - a damaged install
+    PRODUCT_NAME = "SlowBooks Pro"
 
 # PyInstaller: the read-only application files (app/, migrations/,
 # alembic.ini, .env.example) live in the bundle; everything writable
@@ -837,7 +845,7 @@ PICKER_HTML = """<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>SlowBooks Pro 2026</title>
+<title>@PRODUCT_NAME@</title>
 <style>
   body { font-family: "Segoe UI", system-ui, sans-serif; background: #f4f6f8;
          margin: 0; display: flex; justify-content: center; }
@@ -909,7 +917,7 @@ PICKER_HTML = """<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <h1>SlowBooks Pro 2026</h1>
+  <h1>@PRODUCT_NAME@</h1>
   <div class="sub">Choose a company to open, create a new one, or open a backup.</div>
   <div id="list"></div>
   <div class="newco">
@@ -1222,11 +1230,31 @@ window.addEventListener('pywebviewready', function () {
     window.pywebview.api.text_size().then(function (r) { applyTextSize(r && r.size); }, function () {});
   } catch (e) {}
 });
+// Switch company waits for an AI assistant's request still running in the
+// company left (#1401): the list waits with it, and says so.
+async function waitForClose() {
+  var waited = false;
+  for (;;) {
+    var r = null;
+    try { r = await window.pywebview.api.closing(); } catch (e) { r = null; }
+    if (!r || !r.closing) {
+      if (waited) setBusy(false);
+      if (r && r.text) setStatus(r.text, true);
+      else if (waited) setStatus('');
+      return;
+    }
+    waited = true;
+    setBusy(true);
+    setStatus(r.text);
+    await new Promise(function (ok) { setTimeout(ok, 500); });
+  }
+}
 window.addEventListener('pywebviewready', refresh);
+window.addEventListener('pywebviewready', waitForClose);
 </script>
 </body>
 </html>
-"""
+""".replace("@PRODUCT_NAME@", _html_escape(PRODUCT_NAME))
 
 
 def _documents_dir() -> Path:
@@ -1618,14 +1646,31 @@ class DocumentViewerApi:
 
 
 # The window's title (W-206): the product's name on the picker, and
-# "<company> — SlowBooks Pro 2026" while a company is open, as the page's
+# "<company> — <product name>" while a company is open, as the page's
 # own document.title reads (app.js showCompany). WebView2 and macOS's
 # WebKit window never take a page's title, so the page hands the company's
 # name over (set_window_title) and the picker puts the plain one back.
 # Nothing finds the window by its title: a second launch is caught by the
 # port (_server_already_running), the gate's tools find it by its process
 # (Windows) or owner name (macOS), and DevTools targets by the page's title.
-WINDOW_TITLE = "SlowBooks Pro 2026"
+WINDOW_TITLE = PRODUCT_NAME
+
+
+# Switch company and an AI assistant's call (#1401): how long the switch
+# waits for the calls running in the company being closed to answer, and
+# what the company list says meanwhile and when the wait ran out.
+SWITCH_HOLD_SECONDS = 30.0
+# How long closing the window waits for a switch already stopping the server
+# (stop_server's own 10 s and the kill after it).
+SWITCH_STOP_JOIN = 30.0
+SWITCH_WAITING = (
+    "Waiting for the AI assistant to finish a request in the company you left…"
+)
+SWITCH_CUT_OFF = (
+    "The AI assistant's request did not finish within "
+    f"{SWITCH_HOLD_SECONDS:.0f} seconds, so the company was closed anyway. "
+    "Check that its last change was made only once."
+)
 
 
 def window_title_for(company: str = "") -> str:
@@ -1669,9 +1714,28 @@ class PickerApi:
         # the backup file chosen on the first screen, kept while its
         # recovery key is asked for (#1312); never a path the page sends
         self._backup_choice: str | None = None
+        # Switch company waiting on an AI assistant's call (#1401): the
+        # server being closed, set while the wait runs, and what the
+        # picker says about it. Exactly one of the switch and the window's
+        # close stops it: whichever claims it first (_closing_stopper,
+        # under _own_lock); the switch's thread, for the close to wait on.
+        self._own_lock = threading.Lock()
+        self._closing_server: subprocess.Popen | None = None
+        self._closing_stopper = ""
+        self._closing_thread: threading.Thread | None = None
+        self._closing_text = ""
 
     def _prepare_server(self, recovery_key: str = "") -> None:
         """What the next server child is told about the window (#719)."""
+        # the company being closed has stopped first: its server holds the
+        # port (#1401; SWITCH_HOLD_SECONDS and stop_server bound the wait)
+        closing = self._closing_server
+        if closing is not None:
+            try:
+                closing.wait(timeout=SWITCH_HOLD_SECONDS + 30)
+            except subprocess.TimeoutExpired:
+                pass
+        self._closing_text = ""
         self._recovery_key = recovery_key
         _WINDOW_ENV.clear()
         _WINDOW_ENV.update(
@@ -1708,7 +1772,7 @@ class PickerApi:
             import webview
 
             webview.create_window(
-                title or "SlowBooks Pro 2026",
+                title or PRODUCT_NAME,
                 html=html,
                 zoomable=True,
                 text_select=True,
@@ -1742,7 +1806,7 @@ class PickerApi:
             import webview
 
             webview.create_window(
-                title or "SlowBooks Pro 2026", url, zoomable=True, text_select=True
+                title or PRODUCT_NAME, url, zoomable=True, text_select=True
             )
         except Exception as exc:
             return {"success": False, "error": str(exc)}
@@ -1848,7 +1912,7 @@ class PickerApi:
             except OSError:
                 url, api = dest.as_uri(), None
             webview.create_window(
-                title or "SlowBooks Pro 2026",
+                title or PRODUCT_NAME,
                 url,
                 js_api=api,
                 zoomable=True,
@@ -2076,13 +2140,44 @@ class PickerApi:
         URL back instead of navigating: pywebview resolves a JS promise on
         the page that made the call, and that page is about to be gone.
         """
-        import threading
-
-        stop_server(self._server)
-        self._server = None
+        # The open company's server becomes the one being closed: from here
+        # either this switch or the window's close stops it, never both.
+        with self._own_lock:
+            proc, self._server = self._server, None
+            if proc is not None:
+                self._closing_server, self._closing_stopper = proc, ""
         self._recovery_key = ""
         self._auto_open = False  # the person asked for the picker; show it
         window = self._window
+        # An AI assistant's call running in this company answers before its
+        # server stops, and a new one waits for the next company (#1401).
+        running = self._hold_assistant(proc, 0)
+        if not running:
+            if self._claim_closing(proc, "switch"):
+                stop_server(proc)
+            self._closed(proc)
+        else:
+            self._closing_text = SWITCH_WAITING
+
+            def _close():
+                try:
+                    left = self._hold_assistant(proc, SWITCH_HOLD_SECONDS)
+                    if self._claim_closing(proc, "switch"):
+                        stop_server(proc)
+                    if left:
+                        print(
+                            f"Switch company: {left} AI assistant call(s) still "
+                            f"running after {SWITCH_HOLD_SECONDS:.0f} s; the "
+                            "company was closed anyway."
+                        )
+                    self._closing_text = SWITCH_CUT_OFF if left else ""
+                finally:
+                    self._closed(proc)
+
+            closer = threading.Thread(target=_close, daemon=True)
+            with self._own_lock:
+                self._closing_thread = closer
+            closer.start()
 
         def _load():
             time.sleep(0.15)
@@ -2098,6 +2193,83 @@ class PickerApi:
 
         threading.Thread(target=_load, daemon=True).start()
         return {"success": True}
+
+    def _claim_closing(self, proc, who: str) -> bool:
+        """Whether ``who`` (the switch, or the window's close) is the one to
+        stop the server being closed: the first to ask, once."""
+        with self._own_lock:
+            if proc is None or self._closing_server is not proc:
+                return False
+            if self._closing_stopper:
+                return False
+            self._closing_stopper = who
+            return True
+
+    def _closed(self, proc) -> None:
+        """The switch is done with the server it was closing."""
+        with self._own_lock:
+            if self._closing_server is proc:
+                self._closing_server = None
+                self._closing_stopper = ""
+                self._closing_thread = None
+
+    def _stop_for_close(self) -> None:
+        """The window is closing: stop the company's server, once. A server
+        a Switch company is still closing is stopped here if the switch has
+        not begun to stop it; if it has, its stop is waited for instead."""
+        with self._own_lock:
+            proc, self._server = self._server, None
+            closing, closer = self._closing_server, self._closing_thread
+        if closing is not None and self._claim_closing(closing, "window"):
+            if proc is None:
+                proc = closing
+            else:  # a company opened while the last one was closing
+                stop_server(closing)
+        elif closing is not None and closer is not None:
+            closer.join(SWITCH_STOP_JOIN)  # the switch is stopping it
+        stop_server(proc)
+
+    def closing(self) -> dict:
+        """For the picker (#1401): whether the company left is still
+        closing, waiting on an AI assistant's call, and what to say."""
+        return {
+            "closing": self._closing_server is not None,
+            "text": self._closing_text,
+        }
+
+    def _hold_assistant(self, proc, wait: float) -> int:
+        """Ask the company's server to hold the AI assistant's new calls and
+        to wait up to ``wait`` seconds for those running (#1401). The number
+        still running; 0 when there is no connection, no server, or no
+        answer (the switch then goes on as before)."""
+        from app.services import desktop_window, switchboard_link
+
+        if proc is None or proc.poll() is not None:
+            return 0
+        try:
+            # only a kept connection runs the assistant's line
+            if not os.path.lexists(switchboard_link.link_path()):
+                return 0
+        except Exception:
+            return 0
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self._port}/api/auth/window-closing",
+            data=json.dumps({"wait": wait}).encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                desktop_window.SECRET_HEADER: self._window_secret,
+            },
+        )
+        # straight to this computer's server, never through a proxy
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(request, timeout=wait + 10) as resp:
+                out = json.loads(resp.read().decode("utf-8") or "{}")
+        except (OSError, ValueError):
+            return 0
+        left = out.get("in_flight") if isinstance(out, dict) else None
+        return left if isinstance(left, int) and left > 0 else 0
 
     def open_company(self, filename: str) -> dict:
         """Launch the company's server and hand the URL back to the picker
@@ -2507,7 +2679,7 @@ def _no_webview2_message() -> str:
     )
 
 
-def _ask_yes_no(message: str, title: str = "SlowBooks Pro 2026") -> bool:
+def _ask_yes_no(message: str, title: str = PRODUCT_NAME) -> bool:
     """A native Yes/No box (Windows only; False anywhere it cannot ask)."""
     if sys.platform != "win32":
         return False
@@ -2525,7 +2697,7 @@ def _ask_yes_no(message: str, title: str = "SlowBooks Pro 2026") -> bool:
         return False
 
 
-def _hold_until_dismissed(message: str, title: str = "SlowBooks Pro 2026") -> None:
+def _hold_until_dismissed(message: str, title: str = PRODUCT_NAME) -> None:
     """Block on a native OK box (Windows); elsewhere, wait for Ctrl+C."""
     if sys.platform == "win32":
         try:
@@ -2626,7 +2798,7 @@ def _show_error_box(message: str, mailto: str | None = None) -> None:
                     "-e",
                     "on run argv",
                     "-e",
-                    'display alert "SlowBooks Pro 2026" message (item 1 of argv) '
+                    f'display alert "{PRODUCT_NAME}" message (item 1 of argv) '
                     "as critical" + buttons,
                     "-e",
                     "end run",
@@ -2651,16 +2823,14 @@ def _show_error_box(message: str, mailto: str | None = None) -> None:
                 clicked = ctypes.windll.user32.MessageBoxW(
                     0,
                     message + "\n\nEmail support about this now?",
-                    "SlowBooks Pro 2026",
+                    PRODUCT_NAME,
                     MB_YESNO | MB_ICONERROR,
                 )
                 if clicked == IDYES:
                     os.startfile(mailto)  # noqa: S606 — a mailto we built
                 return
             MB_ICONERROR = 0x10
-            ctypes.windll.user32.MessageBoxW(
-                0, message, "SlowBooks Pro 2026", MB_ICONERROR
-            )
+            ctypes.windll.user32.MessageBoxW(0, message, PRODUCT_NAME, MB_ICONERROR)
     except Exception:
         pass
 
@@ -3371,7 +3541,7 @@ def run_window(port: int, log_fh=None) -> int:
         _show_error_box(msg)
         return 1
     finally:
-        stop_server(api._server)
+        api._stop_for_close()
     return 0
 
 
@@ -3461,10 +3631,9 @@ def _start_default_company(
 
     filename = company_service.get_last_opened()
     if filename is None:
-        companies = company_service.manifest_list_companies()
-        if companies:
-            filename = companies[0]["file"]
-        else:
+        # the first company added, not the first by name (#1384)
+        filename = company_service.first_listed_file()
+        if filename is None:
             print("No companies yet -- creating 'My Company'.")
             result = company_service.manifest_create_company("My Company")
             if not result["success"]:
@@ -4102,7 +4271,7 @@ def mac_print_pdf(data: bytes, title: str) -> None:
             operation = document.printOperationForPrintInfo_scalingMode_autoRotate_(
                 info, Quartz.kPDFPrintPageScaleNone, True
             )
-            operation.setJobTitle_(title or "SlowBooks Pro 2026")
+            operation.setJobTitle_(title or PRODUCT_NAME)
             panel = operation.printPanel()
             panel.setOptions_(
                 panel.options()

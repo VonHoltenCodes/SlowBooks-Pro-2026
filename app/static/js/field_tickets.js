@@ -151,7 +151,7 @@ const FieldTickets = {
             ${kind === 'delivery' ? '' : '<p id="ft-on-save-why" role="status" style="color:var(--text-muted); font-size:11px; margin:4px 0 0 0;"></p>'}
             ${ro ? '' : `<div class="form-actions" data-write style="justify-content:flex-start;gap:8px">
                 ${kind === 'delivery' ? '' : '<button type="button" class="btn btn-sm btn-secondary" onclick="FieldTickets.addLine()">+ Add line</button>'}
-                <button type="submit" class="btn btn-primary">${t.id ? 'Save ticket' : 'Create ticket'}</button>
+                <button type="submit" class="btn btn-primary">Save Ticket</button>
                 <button type="button" class="btn btn-secondary" onclick="FieldTickets.refresh()">Cancel</button>
             </div>`}
             ${t.id ? `<div style="margin-top:12px; border-top:1px solid var(--gray-300); padding-top:8px;">

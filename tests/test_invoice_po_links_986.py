@@ -328,9 +328,7 @@ def test_the_migration_adds_the_column_and_walks_back(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision(REVISION).down_revision == BELOW
-    assert script.get_heads() == [
-        "c1128e5a7d0f"
-    ]  # the estimate void (#1128) is the head
+    assert script.get_heads() == ["f31a1f780ca0"]  # OIDC transactions
     command.upgrade(cfg, BELOW)  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute("INSERT INTO vendors (id, name, is_active) VALUES (1, 'V', 1)")

@@ -21,19 +21,33 @@ company reports on.
 ## Federal withholding
 
 Federal income tax follows IRS Publication 15-T's percentage method for
-automated payroll systems: the 2026 STANDARD and Step 2 checkbox schedules
+automated payroll systems: the STANDARD and Step 2 checkbox schedules
 for single, married filing jointly and head of household, the Step 3
 credits and Step 4 amounts from the employee's W-4, the 22% supplemental
 rate (37% over $1,000,000), Social Security 6.2% to the year's wage base,
 Medicare 1.45% plus the 0.9% additional over $200,000, FUTA 0.6% on the first
 $7,000 (`app/services/payroll_service.py`, each constant with the publication
-it came from). The schedules are the year's own as published in December;
-check the January pay run against the new Pub 15-T each year. Only the
-Social Security wage base is kept per year: a pay run dated in another year
-(back-dated 2025 payroll entered during a conversion, say) is figured with
-this version's schedules and tables and carries a warning saying so, wherever
-the run is read (a run an earlier version made shows it too: that version
-kept one year's tables the same way).
+it came from). Tables are kept by year and a pay run uses its pay date's
+(#818): 2025, 2026 and 2027 federal schedules, and each state's tables for the
+years SlowBooks has them. A run dated earlier than a state's oldest tables
+(back-dated 2025 payroll entered during a conversion, say) uses the nearest
+year's and carries a warning saying so, wherever the run is read (a run an
+earlier version made shows it too: that version kept one year's tables).
+A run is refused, before anything is written, when its pay date's year has
+no federal schedules, or is later than the newest year a stub's work or
+withholding state has tables for (#835): a later year is never figured with
+an earlier year's tables. 2027 state tables are added state by state as each
+state publishes them (California, New York and Washington in their engines,
+the others in `app/services/state_tax/tables_2027.py`); a state without them
+refuses a 2027 pay date with a sentence naming it. The states with 2027
+tables are California, Colorado, Florida, Iowa, Kentucky, Missouri, Nebraska,
+Nevada, New Hampshire, New York, Oklahoma, Pennsylvania, South Carolina,
+South Dakota, Texas, Washington and Wyoming (#835, #1392). The 2027 federal schedules are
+Publication 15-T (2027)'s, final, dated Dec 2, 2026 (`FEDERAL_2027_SOURCE`
+names it): a 2027 pay date is figured when every stub's work and withholding
+state has 2027 tables (or the stub has no work state, so no state taxes),
+and refused, naming the states, when one does not. A 2028 pay date is
+refused until Pub 15-T (2028).
 
 Washington PFML's employer share and Paid Leave Oregon's apply by headcount:
 the pay run counts the company's active employees and charges the employer
@@ -213,6 +227,7 @@ All return `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 |---------------|------------|---------|
 | `GET /portal/{token}` | 30/min | Dashboard |
 | `GET /portal/{token}/paystubs` | 30/min | List processed pay stubs |
+| `GET /portal/paystubs/{stub_id}/pdf` | 30/min | One of the employee's own listed pay stubs as a PDF; any other stub id is not found |
 | `GET /portal/{token}/profile` | 30/min | W-4 + address form |
 | `POST /portal/{token}/profile` | 10/min | Save W-4 + address |
 | `GET /portal/{token}/bank` | 30/min | List direct-deposit accounts |

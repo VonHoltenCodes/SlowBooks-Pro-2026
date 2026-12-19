@@ -520,7 +520,10 @@ def test_a_foreign_account_on_2010_is_never_taken_over(
     client, job, seed_accounts, db_session
 ):
     acct = db_session.query(Account).filter(Account.account_number == "2010").one()
+    # an older chart's own account on 2010 (the seed had none before 2.32),
+    # never the software's (#1369)
     acct.name = "Line of Credit"
+    acct.is_system = False
     db_session.commit()
     a = _ids(seed_accounts)
     r = client.post("/api/job-costs", json=_cost_body(job, a["5300"], accrue=True))
@@ -691,9 +694,7 @@ def test_the_accrual_migration_is_its_own_step(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision("d897a2c4e6f1").down_revision == "c894a1e7d2b3"
-    assert script.get_heads() == [
-        "c1128e5a7d0f"
-    ]  # the estimate void (#1128) is the head
+    assert script.get_heads() == ["f31a1f780ca0"]  # OIDC transactions
     command.upgrade(cfg, "c894a1e7d2b3")  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

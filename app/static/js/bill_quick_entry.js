@@ -6,6 +6,9 @@
  * a bill line may be an amount alone since 2.26 (#391). An item can be
  * picked on a line too, and fills its account, words and cost.
  *
+ * The Due Date box follows the date and terms until a date is typed in it,
+ * as Enter Bill's does (#1496).
+ *
  * Save & Next (or Ctrl+Enter) posts /api/bills, adds the bill to the batch
  * log under the form and starts the next one with the vendor kept, the
  * focus back on the vendor picker. The Account cell has the shared account
@@ -40,26 +43,29 @@ const BillQuickEntry = {
         // files attached before the save (#881): this page's form holds
         // them, and leaving the page discards what is left (the route's mount)
         PendingFiles.reset();
+        // the save key as this system spells it (⌘Return on a Mac, #1316)
+        const saveKey = (typeof SaveKeys === 'undefined' ? 'Ctrl+Enter' : SaveKeys.shown().text);
         return `
             <div class="page-header">
                 <h2>Bill Quick Entry</h2>
                 <div style="font-size:10px; color:var(--text-muted);">
                     Batch bill entry — for entering a stack of vendor bills quickly
-                    ${hint('Enter the bill and press <strong>Save &amp; Next</strong> (or Ctrl+Enter) to save it and start the next one. Each line is an account and an amount.', 'Bill Quick Entry')}
+                    ${hint(`Enter the bill and press <strong>Save &amp; Next</strong> (or ${saveKey}) to save it and start the next one. Each line is an account and an amount.`, 'Bill Quick Entry')}
                 </div>
             </div>
-            <form id="bqe-form" aria-label="Bill Quick Entry" onsubmit="BillQuickEntry.save(event)">
+            <form id="bqe-form" aria-label="Bill Quick Entry" onsubmit="BillQuickEntry.save(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Vendor *</label>
                         ${VendorQuickAdd.html(vendors, { id: 'bqe-vendor', onchange: 'BillQuickEntry.vendorSelected(this.value)' })}</div>
                     <div class="form-group"><label for="bqe-date">Date *</label>
-                        <input name="date" id="bqe-date" type="date" required value="${todayISO()}"></div>
+                        <input name="date" id="bqe-date" type="date" required value="${todayISO()}" onchange="BillQuickEntry.dueFollow()"></div>
                     <div class="form-group"><label for="bqe-number">Bill Number</label>
                         <input name="bill_number" id="bqe-number" placeholder="from the bill, or left blank"></div>
                     <div class="form-group"><label for="bqe-terms">Terms</label>
-                        <select name="terms" id="bqe-terms" title="The vendor's terms; the due date follows from them">
+                        <select name="terms" id="bqe-terms" title="The vendor's terms; the due date follows from them" onchange="BillQuickEntry.dueFollow()">
                             ${PaymentTerms.optionsHtml('Net 30')}
                         </select></div>
+                    ${PaymentTerms.dueHtml('bqe-due-date', '', 'BillQuickEntry.dueFollow()')}
                 </div>
                 <h3 style="margin:12px 0 8px; font-size:14px;">Lines</h3>
                 <div class="table-container"><table class="line-items-table bill-lines-table">
@@ -71,7 +77,7 @@ const BillQuickEntry = {
                 <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                     <div id="bqe-total" aria-live="polite" style="font-size:16px; font-weight:700; color:var(--qb-navy);">Total: $0.00</div>
                     <div class="form-actions" style="margin:0;">
-                        <button type="submit" class="btn btn-primary" data-write>Save &amp; Next (Ctrl+Enter)</button>
+                        <button type="submit" class="btn btn-primary" data-write>Save &amp; Next (${saveKey})</button>
                     </div>
                 </div>
             </form>
@@ -83,6 +89,7 @@ const BillQuickEntry = {
     // entry grid has no Remove line button of its own. Returns the route's
     // cleanup, which discards any files left attached to the form (#881).
     mount() {
+        BillQuickEntry.dueFollow();
         if (typeof LineOrder !== 'undefined') {
             LineOrder.attach('#bqe-lines', { add: (under) => BillQuickEntry.addLine(under), changed: () => BillQuickEntry.recalc(), remove: true });
         }
@@ -112,7 +119,7 @@ const BillQuickEntry = {
                 <td>${AccountQuickAdd.picker(`<select class="line-account"><option value="">Choose...</option>${acctOpts}</select>`, 'bill-entry')}</td>
                 <td><input class="line-desc"></td>
                 ${BillQuickEntry.lineClasses() ? Nonprofit.classCellNoHeaderHtml('line-class', BillQuickEntry._classId) : ''}
-                <td class="col-amount"><input class="line-amt money" type="number" step="0.01" min="0" oninput="BillQuickEntry.recalc()"></td>
+                <td class="col-amount"><input class="line-amt money" type="number" step="any" oninput="BillQuickEntry.recalc()"></td>
             </tr>`;
     },
 
@@ -123,6 +130,16 @@ const BillQuickEntry = {
         $('#bqe-lines').insertAdjacentHTML('beforeend', BillQuickEntry.lineHtml(BillQuickEntry._lineCount++));
     },
 
+    // The terms' due date into the Due Date box while it follows them
+    // (#1496): on the page's first draw and whenever the date, terms or
+    // vendor changes. A date typed there stays until cleared or reset.
+    dueFollow() {
+        const form = $('#bqe-form');
+        if (!form) return null;
+        return PaymentTerms.followDue(form.querySelector('[name="due_date"]'),
+            form.date.value, form.terms.value, 'bill');
+    },
+
     // A vendor brings its terms and its default account, which fills every
     // line not already pointed somewhere (as Enter Bill does, F11).
     vendorSelected(vendorId) {
@@ -130,7 +147,10 @@ const BillQuickEntry = {
         const vendor = BillQuickEntry._vendors.find(v => v.id == vendorId);
         BillQuickEntry._defaultAccountId = (vendor && vendor.default_expense_account_id) || null;
         const terms = $('#bqe-terms');
-        if (vendor && vendor.terms && terms) PaymentTerms.choose(terms, vendor.terms);
+        if (vendor && vendor.terms && terms) {
+            PaymentTerms.choose(terms, vendor.terms);
+            BillQuickEntry.dueFollow();
+        }
         if (BillQuickEntry._defaultAccountId) {
             $$('#bqe-lines .line-account').forEach(sel => {
                 if (!sel.disabled && !sel.value) sel.value = BillQuickEntry._defaultAccountId;
@@ -197,6 +217,9 @@ const BillQuickEntry = {
         e.preventDefault();
         const form = e.target;
         if (form.dataset.saving) return;
+        // a line's amount finer than a cent, or a minus, at its box (#1442):
+        // the lines are added up in cents
+        if (AmountProblem.rows(form, $$('#bqe-lines .line-amt'))) return;
         const { lines, missing } = BillQuickEntry._lines();
         // $0.00 is asked about first, as the bill form asks (ZeroTotal); a
         // bill is never saved for nothing, so Yes is answered in a sentence
@@ -219,6 +242,9 @@ const BillQuickEntry = {
                 vendor_id: vendorId,
                 bill_number: form.bill_number.value.trim() || null,
                 date: form.date.value,
+                // the Due Date box as it stands (#1496); blank leaves it to
+                // the terms
+                due_date: form.due_date ? (form.due_date.value || null) : null,
                 terms: form.terms.value,
                 lines,
                 pending_attachments: PendingFiles.ids(),
@@ -230,6 +256,7 @@ const BillQuickEntry = {
             toastPosted(`Bill ${bill.bill_number} saved`);
             BillQuickEntry._next(form);
         } catch (err) {
+            AmountProblem.show(form, err);
             toast(err.message, 'error');
         } finally {
             delete form.dataset.saving;
@@ -256,8 +283,9 @@ const BillQuickEntry = {
                 <tbody>${rows}</tbody></table></div></div>`;
     },
 
-    // The next bill: the vendor, date and terms stay (a stack is often one
-    // vendor's, or one day's); the number and the lines start again.
+    // The next bill: the vendor, date, terms and due date stay (a stack is
+    // often one vendor's, or one day's, or paid on one day); the number and
+    // the lines start again.
     _next(form) {
         form.bill_number.value = '';
         BillQuickEntry._classId = BillQuickEntry.lastClass();

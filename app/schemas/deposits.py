@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, Field
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 
 
 class PendingDepositResponse(BaseModel):
@@ -41,7 +41,8 @@ class DepositOtherLineIn(StrictModel):
     method: Optional[str] = Field(default=None, max_length=30)
     class_id: Optional[int] = None
     job_id: Optional[int] = None
-    amount: Decimal
+    # in whole cents: 10.005 was deposited as 10.01 without a word (#1442)
+    amount: WholeCents("The amount")
 
 
 class DepositOtherLineResponse(BaseModel):

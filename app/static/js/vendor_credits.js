@@ -27,6 +27,7 @@ const VendorCreditsPage = {
                     <td class="amount">${formatCurrency(c.total)}</td>
                     <td class="amount">${formatCurrency(c.balance_remaining)}</td>
                     <td class="actions">
+                        <button class="btn btn-sm btn-secondary" onclick="VendorCreditsPage.view(${c.id})">View</button>
                         ${c.status === 'issued' ? `<button class="btn btn-sm btn-primary" onclick="VendorCreditsPage.showApply(${c.id})">Apply</button>` : ''}
                         ${c.status !== 'void' ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="VendorCreditsPage.void(${c.id})">Void</button>` : ''}
                     </td>
@@ -120,7 +121,7 @@ const VendorCreditsPage = {
                 ${PendingFiles.stripHtml()}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Create Vendor Credit</button>
+                    <button type="submit" class="btn btn-primary">Save Vendor Credit</button>
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
         typeof LineOrder !== 'undefined' && LineOrder.attach('#vc-lines', { add: () => VendorCreditsPage.addLine(), changed: () => VendorCreditsPage.recalc(), remove: true });
@@ -272,11 +273,11 @@ const VendorCreditsPage = {
                 <td>${escapeHtml(b.bill_number)}</td>
                 <td>${formatDate(b.date)}</td>
                 <td class="amount">${formatCurrency(b.balance_due)}</td>
-                <td><input type="number" step="0.01" class="vc-apply-amt money" data-bill="${b.id}" data-label="${escapeHtml(b.bill_number)}" data-balance="${b.balance_due}" value="0" style="width:90px;"></td>
+                <td><input type="number" step="any" class="vc-apply-amt money" data-bill="${b.id}" data-label="${escapeHtml(b.bill_number)}" data-balance="${b.balance_due}" value="0" style="width:90px;"></td>
             </tr>`).join('');
         if (!rows) rows = '<tr><td colspan="4">No open bills for this vendor. The credit stays on their account until there is one.</td></tr>';
 
-        openModal(`Apply Credit ${escapeHtml(vc.credit_number)}`, `
+        openModal(`Apply Credit ${escapeHtml(vc.credit_number)}`, `<div data-amount-form>
             <p style="margin-bottom:8px;">Credit remaining: <strong id="vc-apply-remaining" data-remaining="${vc.balance_remaining}">${formatCurrency(vc.balance_remaining)}</strong></p>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Bill</th><th scope="col">Date</th><th scope="col" class="amount">Balance</th><th scope="col" class="amount">Apply</th></tr></thead>
@@ -285,7 +286,7 @@ const VendorCreditsPage = {
             <div class="form-actions">
                 <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                 <button class="btn btn-primary" onclick="VendorCreditsPage.doApply(${vcId})">Apply Credit</button>
-            </div>`);
+            </div></div>`);
     },
 
     // Every row is checked before anything is sent (NEW-217, with the

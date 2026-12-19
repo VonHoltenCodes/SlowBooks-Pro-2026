@@ -76,18 +76,18 @@ const JobCostsPage = {
             && String(a.account_type || '').toLowerCase() === 'liability') || null;
     },
 
-    // How the page names 2010 in its sentences. A nonprofit reads its chart's
-    // own 2010 name when the chart has one (the user's data, never reworded),
-    // and "2010 Accrued Grant Costs", the name its first accrual makes, when
-    // it has none. Every other company reads the words it always has.
-    // Only a 2010 under one of the two names the software makes it under is
-    // the accrual account (the server's is_control): an older chart's own
-    // 2010 liability under another name is not, so it is never offered here.
+    // How the page names 2010 in its sentences: the accrual account as the
+    // chart names it now, on any company type (#1454: a renamed one read its
+    // default name; the server keeps it the accrual account, is_control,
+    // under any name, #1369), and with none yet the name its first accrual
+    // makes, "2010 Accrued Grant Costs" on a nonprofit and "2010 Accrued Job
+    // Costs" on every other company. An older chart's own 2010 liability
+    // that the server does not take as the accrual account is never named
+    // here, so the page never tells the person to pick it.
     _accruedWords() {
-        const acct = Terms.isNonprofit() ? JobCostsPage._accruedAccount() : null;
-        const name = String((acct && acct.name) || '').trim().toLowerCase();
-        const ours = name === 'accrued job costs' || name === 'accrued grant costs';
-        return ours ? accountWords(acct, null, ' ') : Terms.text('2010 Accrued Job Costs');
+        const acct = JobCostsPage._accruedAccount();
+        const name = String((acct && acct.name) || '').trim();
+        return name ? accountWords(acct, null, ' ') : Terms.text('2010 Accrued Job Costs');
     },
 
     // The offset choices: the chart, and 2010 when the chart has none yet
@@ -166,7 +166,7 @@ const JobCostsPage = {
                 <div style="margin-top:8px;text-align:right;font-weight:700" id="jc-total">Total: $0.00</div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Post ${T('Job')} Cost</button>
+                    <button type="submit" class="btn btn-primary">Save ${T('Job')} Cost</button>
                 </div>
             </form>`, { wide: true });
         JobCostsPage._lineCount = 1;
@@ -280,10 +280,10 @@ const JobCostsPage = {
         const typeOpts = JobCostsPage._opt(JobCostsPage._types, 'code', t => t.name, 'other', 'auto');
         const acctOpts = JobCostsPage._opt(JobCostsPage._accounts, 'id', a => accountWords(a, null, ' '), null, 'default');
         openModal(`Allocate a Cost Across ${T('Jobs')}`, `
-            <form onsubmit="JobCostsPage.saveAllocate(event)">
+            <form onsubmit="JobCostsPage.saveAllocate(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Date *</label><input name="date" type="date" required value="${todayISO()}"></div>
-                    <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="0.01" min="0.01" required></div>
+                    <div class="form-group"><label>Amount *</label><input name="amount" class="money" type="number" step="any" required></div>
                     <div class="form-group"><label>Spread by</label>
                         <select name="method">
                             <option value="hours">Labor hours in the period</option>
@@ -326,7 +326,7 @@ const JobCostsPage = {
             toast(`${jc.number}: ${formatCurrency(jc.total)} spread over ${jc.lines.length} ${T(jc.lines.length === 1 ? 'job' : 'jobs')}`);
             closeModal();
             JobCostsPage._afterChange();
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { amount: ['Allocation amount'] }); toast(err.message, 'error'); }
     },
 
     // ---- View / void --------------------------------------------------------------
@@ -378,7 +378,7 @@ const JobCostsPage = {
             <span>Accrued ${formatCurrency(jc.accrued)} to ${escapeHtml(JobCostsPage._accruedWords())}.</span>
             <label for="jc-view-reverses-on">Reverses on</label>
             <input id="jc-view-reverses-on" name="reverses_on" type="date" value="${escapeHtml(jc.reverses_on || '')}">
-            <button type="submit" class="btn btn-sm btn-secondary">Save date</button>
+            <button type="submit" class="btn btn-sm btn-secondary">Save Date</button>
             ${jc.reverses_on ? '' : '<span style="color:var(--text-muted)">No date: the accrual stays open.</span>'}
         </form>`;
     },

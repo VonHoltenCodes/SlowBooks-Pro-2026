@@ -19,8 +19,8 @@
 #     Social Security cap ($184,500)"; "The WA Cares premium rate is 0.58
 #     percent of each employee's gross wages — there is no Social Security
 #     cap." https://paidleave.wa.gov/employer-roles-responsibilities/
-#     (2027: 1.2%, employer 29.3% / employee 70.7%.)
-#   * WA ESD, "Taxable wage base": 2026 $78,200 (2027 $82,000).
+#     2027: see WA_YEARS[2027].
+#   * WA ESD, "Taxable wage base": 2026 $78,200 (2027: WA_YEARS[2027]).
 #     https://esd.wa.gov/employer-requirements/unemployment-taxes/how-we-determine-tax-rates/taxable-wage-base
 #   * WA L&I, "2026 Hourly Rates by Risk Classification Code and Fund" —
 #     see app/seed/wa_lni_rates.py.
@@ -76,6 +76,33 @@ WA_YEARS = {
         "pfml_wage_cap": PFML_WAGE_CAP,
         "wa_cares_rate": WA_CARES_RATE,
         "suta_wage_base": Decimal("78200"),
+    },
+    # 2027 (#835), every figure read 2026-12-08:
+    #   * PFML: ESD release 2026-10-16 (https://esd.wa.gov/node/3525): "The
+    #     premium rate will be 1.2%." "Employers will pay 29.3% of the total
+    #     premium and employees will pay 70.7%."
+    #   * PFML cap: RCW 50A.10.030(4), a maximum wage "equal to the maximum
+    #     wages subject to taxation for social security as determined by
+    #     the social security administration"; SSA, Cost-of-Living Increase
+    #     and Other Determinations for 2027 (Federal Register doc.
+    #     2026-21796): "The OASDI contribution and benefit base is $192,300
+    #     for remuneration paid in 2027".
+    #   * WA Cares: RCW 50B.04.080, "Beginning January 1, 2026, and
+    #     biennially thereafter, the premium rate shall be set by the pension
+    #     funding council at a rate no greater than .58 percent"; the
+    #     council's 2025-10-08 adoption "to maintain the current premium rate
+    #     of 0.58%" (leg.wa.gov), which sets 2026 and 2027.
+    #   * SUTA: ESD, Taxable wage base (https://esd.wa.gov/node/1254): "Beginning
+    #     in 2027, employers will pay unemployment payroll taxes on the first
+    #     $82,000 paid to each employee".
+    #   * L&I: WA_LNI_RATES_2027 (app/seed/wa_lni_rates.py).
+    2027: {
+        "pfml_total_rate": Decimal("0.012"),
+        "pfml_employee_share": Decimal("0.707"),
+        "pfml_employer_share": Decimal("0.293"),
+        "pfml_wage_cap": Decimal("192300"),
+        "wa_cares_rate": Decimal("0.0058"),
+        "suta_wage_base": Decimal("82000"),
     },
 }
 

@@ -83,6 +83,26 @@ def ensure_default_cost_types(db: Session) -> None:
         db.flush()
 
 
+OFFSET_ACCOUNTS = (
+    # (key, name, type, number) — the applied-cost pattern: job cost is debited,
+    # the applied account is credited, and the real payroll / equipment /
+    # overhead expense sits alongside it, so the company P&L is unchanged
+    # while every job carries its share. Every offset must therefore be a
+    # P&L (contra-expense) account: a balance-sheet offset would leave the
+    # job cost on the P&L a second time once the real expense posts (the
+    # pay run still debits Wages for the same hours). Each key is also its
+    # role in system_accounts.py: made once, remembered by id (#1432).
+    ("applied_labor", "Applied Labor Cost", AccountType.EXPENSE, "6900"),
+    ("applied_burden", "Applied Labor Burden", AccountType.EXPENSE, "6910"),
+    ("applied_equipment", "Applied Equipment Cost", AccountType.EXPENSE, "6920"),
+    ("applied_overhead", "Applied Overhead", AccountType.EXPENSE, "6930"),
+)
+
+# A cost type's default account when the chart has no cost-of-goods account
+# for it: one shared "Job Costs" account, made once (system_accounts.py).
+JOB_COSTS_FALLBACK = ("Job Costs", AccountType.COGS, "5100")
+
+
 # The job-cost account each starting cost type posts to when a line names
 # none; construction setup fills the cost type's default account with it.
 CONSTRUCTION_COST_TYPE_ACCOUNTS = (
@@ -92,6 +112,17 @@ CONSTRUCTION_COST_TYPE_ACCOUNTS = (
     ("equipment", "5400", "Equipment Cost"),
     ("other", "5500", "Other Job Costs"),
 )
+
+
+def _cost_account_by_name(db: Session, number: str, name: str) -> Account | None:
+    """The construction account `name` was made as (5400, 5500) under any
+    name it was renamed to (#1432); a seeded one (5100-5300) by its name."""
+    from app.services import system_accounts
+
+    role = system_accounts.construction(number)
+    if role in system_accounts.roles():
+        return system_accounts.find(db, role)
+    return db.query(Account).filter(Account.name == name).first()
 
 
 def map_construction_cost_types(db: Session) -> None:
@@ -112,7 +143,7 @@ def map_construction_cost_types(db: Session) -> None:
                 Account.account_type == AccountType.COGS,
             )
             .first()
-        ) or db.query(Account).filter(Account.name == name).first()
+        ) or _cost_account_by_name(db, number, name)
         if acct is not None:
             ctype.default_account_id = acct.id
     db.flush()
@@ -161,6 +192,19 @@ def read_cost_type_map(db: Session) -> dict[str, CostType]:
     return {r.code: r for r in rows}
 
 
+def account_cost_types(types: dict[str, CostType]) -> dict[int, str]:
+    """{account id: cost type code} for each account exactly one cost type
+    names as its default account (#1501). A job cost line with no cost type
+    of its own and no cost code reads under that type in the job's cost
+    reports; an account two or more types share names no type, so its lines
+    stay under Other. A read: the line keeps no type of its own."""
+    owners: dict[int, list[str]] = {}
+    for t in types.values():
+        if t.default_account_id:
+            owners.setdefault(t.default_account_id, []).append(t.code)
+    return {acct: codes[0] for acct, codes in owners.items() if len(codes) == 1}
+
+
 def line_cost_type(
     db: Session, cost_code_id: Optional[int], cost_type: Optional[str]
 ) -> Optional[str]:
@@ -197,6 +241,42 @@ def refuse_unknown_line_costs(db: Session, lines) -> None:
                 status_code=422, detail=f"Cost code {code_id} was not found"
             )
         line_cost_type(db, code_id, getattr(ln, "cost_type", None))
+
+
+NO_JOB_FOR_COSTS = (
+    "A cost code or cost type says where a job's cost belongs, so it needs "
+    "a job. Choose the job, or leave the cost code and cost type blank."
+)
+
+
+def job_line_costs(
+    db: Session,
+    cost_code_id: Optional[int],
+    cost_type: Optional[str],
+    job_id: Optional[int],
+    label: str = "",
+) -> dict:
+    """The cost code and cost type a bank entry's line carries (#1501), as
+    the journal line takes them: {"cost_code_id", "cost_type"}. Checked the
+    way a bill line's are (refuse_unknown_line_costs, line_cost_type): a
+    code that is not on the chart or a type the company does not have is
+    refused, and a blank type is the code's own. They only mean something on
+    a job, so either one on a line with no job is refused with a 422 that
+    says so (`label` names the line: "Split line 2: "). Neither given: both
+    None, and the job cost reports read the line by its account (#1501)."""
+    if cost_code_id is None and cost_type is None:
+        return {"cost_code_id": None, "cost_type": None}
+    if job_id is None:
+        raise HTTPException(status_code=422, detail=label + NO_JOB_FOR_COSTS)
+    from types import SimpleNamespace
+
+    refuse_unknown_line_costs(
+        db, [SimpleNamespace(cost_code_id=cost_code_id, cost_type=cost_type)]
+    )
+    return {
+        "cost_code_id": cost_code_id,
+        "cost_type": line_cost_type(db, cost_code_id, cost_type),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1685,10 +1765,23 @@ def job_cost_tree(
         out.append((("code", code_id, weights[-1][0]), rest))
         return out
 
+    # which of the billable lines are billed to the customer (#1206)
+    from app.services.job_cost_billing import journal_line_states
+
+    from app.services.terminology import terms_from_db
+
+    billed_states = journal_line_states(
+        db, [(ln, txn) for ln, txn, _ in lines], terms_from_db(db)
+    )
+    # a cost line with no cost type of its own and no cost code reads under
+    # the one cost type whose default account it posted to (#1501)
+    type_by_account = account_cost_types(types)
     for ln, txn, acct in lines:
         code_id, line_ct = void_dims.get(ln.id, (ln.cost_code_id, ln.cost_type))
-        k = key_for(code_id, line_ct)
         is_income = acct.account_type == AccountType.INCOME
+        if not is_income and eff_type(code_id, line_ct) is None:
+            line_ct = type_by_account.get(ln.account_id)
+        k = key_for(code_id, line_ct)
         if is_income and k == ("uncoded", "other") and not ln.cost_type:
             # revenue with no cost code and no cost type has a row of its
             # own (#1066), not Other's "No cost code"
@@ -1725,6 +1818,9 @@ def job_cost_tree(
                     "kind": kind,
                     "amount": float(part),
                     "is_billable": bool(ln.is_billable),
+                    # "billed" | "part" | None, and the invoices it is on
+                    "billed": billed_states.get(ln.id, {}).get("state"),
+                    "billed_on": billed_states.get(ln.id, {}).get("invoices"),
                 }
             )
     for code_id, line_ct, amt in committed_rows:

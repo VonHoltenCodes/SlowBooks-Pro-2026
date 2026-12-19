@@ -85,7 +85,7 @@ rewrite.
 | M1 | line dimensions · `jobs` table + API · posting carries job to every line · job pickers on invoice / bill / expense / card charge / estimate / journal · Jobs page + Customer Center jobs · **Job Profitability** report reconciling to the P&L · IIF + QBO `Customer:Job` split | built 2026-09-03 (301d480) |
 | M2 | cost codes + cost types · job cost detail by code · PO committed cost · billable flags on cost lines (bill lines, expenses; `billed_invoice_line_id` reserved for M3) | built 2026-09-03 |
 | M3 | **reshaped after the first lap** ("low customizability, no drill-down, no extra costs, no burden"): cost-code tree + CSV import · editable cost types w/ burden & accounts · Job Cost Entry (labor at loaded rate, equipment hours, mileage, burden, corrections) · allocations · time → job labor cost · employee cost rate/burden · budgets (per code / type / job, seeded from estimate incl. unit cost) · drill-down job page w/ Procore/QB columns · Job Budget vs Actual report | built 2026-09-03 |
-| M3b | change orders (budget "changes" column is ready for them) · progress invoicing · unbilled time & costs → invoice (billable flag + `billed_invoice_line_id` ready) · retainage | next |
+| M3b | change orders (budget "changes" column is ready for them) · progress invoicing · unbilled time & costs → invoice (costs built 2026-12 as Bill job costs, #1206, on the `invoice_line_costs` table; the reserved `billed_invoice_line_id` is unused; time is still to come) · retainage | next |
 | M4 | time entries → jobs, employee cost rates, payroll burden distribution (needs benefits-engine seam) | |
 | M5 | WIP schedule, over/under billing, estimates vs actuals, job cost by vendor · exporters write jobs/classes | |
 

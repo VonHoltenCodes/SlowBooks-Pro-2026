@@ -151,16 +151,16 @@ const TaxPage = {
         const taxBalance = taxLiability ? Math.abs(taxLiability.amount) : 0;
 
         const bankOpts = accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`).join('');
-        const noBank = accounts.length ? '' : '<small style="color:var(--danger);">No bank or credit card account yet. Add one under Banking first.</small>';
+        const noBank = accounts.length ? '' : '<small style="color:var(--danger);">No bank or credit card account yet. Add one on Bank Accounts first.</small>';
 
         openModal('Pay Sales Tax', `
-            <form onsubmit="TaxPage.submitPaySalesTax(event)">
+            <form onsubmit="TaxPage.submitPaySalesTax(event)" data-amount-form>
                 <div style="margin-bottom:12px; padding:8px; background:var(--primary-light); border-radius:4px;">
                     <strong>Sales Tax Payable Balance:</strong> ${formatCurrency(taxBalance)}
                 </div>
                 <div class="form-grid">
                     <div class="form-group"><label>Amount *</label>
-                        <input name="amount" type="number" step="0.01" required value="${taxBalance.toFixed(2)}"></div>
+                        <input name="amount" class="money" type="number" step="any" required value="${taxBalance.toFixed(2)}"></div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>Pay From Account *</label>
@@ -187,6 +187,6 @@ const TaxPage = {
             });
             toastPosted('Sales tax payment recorded');
             App.refresh();
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(form, err, { amount: ['Amount must'] }); toast(err.message, 'error'); }
     },
 };

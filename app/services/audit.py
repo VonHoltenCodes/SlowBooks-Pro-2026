@@ -38,6 +38,7 @@ _SKIP_TABLES = {
     "audit_log",  # primary audit table (recursion guard)
     "portal_accesses",  # portal cookie / token claim access log
     "login_attempts",  # admin failed-login tracking
+    "oidc_logins",  # ephemeral browser challenges
     "document_audits",  # hash-chain document audit
     "request_keys",  # retry-safe request identities (#292): the payment is the event
     "email_log",  # outbound email send log
@@ -160,11 +161,16 @@ def _after_flush(session, flush_context):
     # A change made into a closed period with the closing-date password
     # (#342): the override's own row is written by closing_date, and every
     # row this request changes after it carries the same source, so the
-    # Closing Date Exceptions report can list what the override touched.
+    # Closing Date Exceptions report can list what the override touched. A
+    # save made by confirming the closed-period warning (no password set,
+    # #1277) carries its own source, "closing_date_warned".
+    from app.services.closing_date import override_source
+
     source = "api"
     info = getattr(session, "info", None)
-    if isinstance(info, dict) and info.get("_closing_override_recorded"):
-        source = "closing_date_override"
+    closing_source = override_source(session)
+    if closing_source:
+        source = closing_source
     else:
         # a request running an import (#894): "import:<its name>", so a
         # document's Activity says which import made it

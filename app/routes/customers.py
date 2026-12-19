@@ -1,16 +1,31 @@
 from collections import defaultdict
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, aliased
 
 from app.database import get_db
-from app.models.contacts import Customer
-from app.schemas.contacts import CustomerCreate, CustomerUpdate, CustomerResponse
+from app.models.contacts import Contact, Customer
+from app.schemas.contacts import (
+    ContactResponse,
+    CustomerContactCreate,
+    CustomerContactUpdate,
+    CustomerCreate,
+    CustomerResponse,
+    CustomerUpdate,
+    SendToResponse,
+)
 from app.routes._helpers import get_or_404, reject_null_updates
 from app.services.contact_balances import ZERO, customer_balances
+from app.services.contacts import (
+    apply_contact,
+    contact_matches,
+    contact_or_404,
+    contacts_of,
+    send_addresses,
+)
 from app.services.sub_customers import (
     check_parent,
     likely_duplicates,
@@ -32,9 +47,11 @@ def _responses(db: Session, customers: list[Customer]) -> list[CustomerResponse]
     subs it has, the roll-up (its own balance plus every sub's) and, as
     every customer does, billed_balance: what sits on its A/R, its own
     balance plus that of the subs billed with it, the A/R Aging row's
-    figure (2.31.1 gate, W-61)."""
+    figure (2.31.1 gate, W-61). Each customer's contacts (#1231) are read
+    in one query for the page too."""
     ids = [c.id for c in customers]
     balances = customer_balances(db, ids)
+    contacts = contacts_of(db, Contact.customer_id, ids)
     parent_ids = {c.parent_customer_id for c in customers if c.parent_customer_id}
     if parent_ids:
         # into the identity map: c.parent then loads nothing
@@ -65,6 +82,9 @@ def _responses(db: Session, customers: list[Customer]) -> list[CustomerResponse]
             resp.rollup_balance = resp.balance + sum(
                 (sub_balances.get(sid, ZERO) for sid in sub_ids[c.id]), ZERO
             )
+        resp.contacts = [
+            ContactResponse.model_validate(p) for p in contacts.get(c.id, ())
+        ]
         out.append(resp)
     return out
 
@@ -97,7 +117,8 @@ def list_customers(
     """``tree``: sub-customers under their parents (each parent in name
     order, then its subs in name order), the order the pickers and the
     Customer Center list them in. A search matches a customer's own name
-    or its parent's, so a property's name finds its tenants (#638)."""
+    or its parent's, so a property's name finds its tenants (#638), and
+    the name, title or email of one of its contacts (#1231)."""
     q = db.query(Customer)
     if active_only:
         q = q.filter(Customer.is_active)
@@ -107,7 +128,11 @@ def list_customers(
         like = f"%{search}%"
         parent = aliased(Customer)
         q = q.outerjoin(parent, parent.id == Customer.parent_customer_id).filter(
-            or_(Customer.name.ilike(like), parent.name.ilike(like))
+            or_(
+                Customer.name.ilike(like),
+                parent.name.ilike(like),
+                Customer.id.in_(contact_matches(db, Contact.customer_id, like)),
+            )
         )
     rows = q.order_by(Customer.name).all()
     if tree:
@@ -294,6 +319,79 @@ def customer_credits(customer_id: int, db: Session = Depends(get_db)):
         "total": float(total),
         "credits": credits,
     }
+
+
+@router.get("/{customer_id}/contacts", response_model=list[ContactResponse])
+def list_customer_contacts(customer_id: int, db: Session = Depends(get_db)):
+    """The people at the customer (#1231): active ones first, the primary
+    contact first among them, then in the order they were added. Inactive
+    contacts are listed too, each saying so."""
+    customer = get_or_404(db, Customer, customer_id)
+    return contacts_of(db, Contact.customer_id, [customer.id]).get(customer.id, [])
+
+
+@router.post("/{customer_id}/contacts", response_model=ContactResponse, status_code=201)
+def create_customer_contact(
+    customer_id: int, data: CustomerContactCreate, db: Session = Depends(get_db)
+):
+    """Add a person to the customer. The ``receives_`` flags say which
+    emailed documents the person is copied on; the customer's own email
+    stays the address each is sent to."""
+    customer = get_or_404(db, Customer, customer_id)
+    contact = apply_contact(db, Contact(customer_id=customer.id), data.model_dump())
+    db.add(contact)
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
+@router.put("/{customer_id}/contacts/{contact_id}", response_model=ContactResponse)
+def update_customer_contact(
+    customer_id: int,
+    contact_id: int,
+    data: CustomerContactUpdate,
+    db: Session = Depends(get_db),
+):
+    """Change a contact; only the fields sent change. ``is_active`` false
+    keeps the contact, shown as inactive and never written to, and true
+    brings it back."""
+    get_or_404(db, Customer, customer_id)
+    contact = contact_or_404(db, Contact.customer_id, customer_id, contact_id)
+    values = reject_null_updates(Contact, data.model_dump(exclude_unset=True))
+    apply_contact(db, contact, values)
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
+@router.delete("/{customer_id}/contacts/{contact_id}")
+def deactivate_customer_contact(
+    customer_id: int, contact_id: int, db: Session = Depends(get_db)
+):
+    """Make a contact inactive. It is kept, for the record of who the
+    person was, and no email goes to it; nothing is deleted."""
+    get_or_404(db, Customer, customer_id)
+    contact = contact_or_404(db, Contact.customer_id, customer_id, contact_id)
+    apply_contact(db, contact, {"is_active": False})
+    db.commit()
+    return {"message": "Contact made inactive"}
+
+
+@router.get("/{customer_id}/send-to", response_model=SendToResponse)
+def customer_send_to(
+    customer_id: int,
+    document: Literal["invoice", "estimate", "statement", "reminder", "collection"],
+    db: Session = Depends(get_db),
+):
+    """Who an emailed document of this kind goes to by default (#1231):
+    ``to`` is the customer's own email, or, when it has none, its first
+    active contact that receives the document; ``cc`` is the other active
+    contacts that receive it. An estimate goes where invoices go and a
+    collection letter where reminders go. The send windows start from
+    this, and whoever sends can change it."""
+    customer = get_or_404(db, Customer, customer_id)
+    to, cc = send_addresses(db, customer, document)
+    return {"to": to or None, "cc": cc}
 
 
 @router.post("", response_model=CustomerResponse, status_code=201)

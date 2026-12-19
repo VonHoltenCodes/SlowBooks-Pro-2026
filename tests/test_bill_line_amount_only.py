@@ -92,9 +92,14 @@ def test_the_validator_rules_on_the_schema():
     for extra in ({}, {"quantity": None, "rate": None}, {"quantity": 0, "rate": 0}):
         ln = BillLineCreate(amount=125.5, **extra)
         assert (ln.quantity, ln.rate, ln.amount) == (1, 125.5, 125.5)
-    # a sub-cent amount is kept to the cent, as the line is stored
-    ln = BillLineCreate(amount=10.005)
-    assert (ln.rate, ln.amount) == (10.01, 10.01)
+    # a sub-cent amount is refused in a sentence, not rounded to the cent
+    # (#1442: the form's box no longer stops it)
+    try:
+        BillLineCreate(amount=10.005)
+    except ValueError as e:
+        assert "The amount is in whole cents; 10.005 isn't." in str(e)
+    else:
+        raise AssertionError("accepted 10.005")
     # nothing sent is a description-only line, as before
     ln = BillLineCreate(description="See attached")
     assert (ln.quantity, ln.rate, ln.amount) == (1, 0, 0)
@@ -167,7 +172,7 @@ def test_the_form_takes_an_amount_alone():
     row = row[: row.index("\n    },")]
     # Qty and Rate start blank; Amount is a box; a stored 1 x amount line is drawn as an amount
     assert 'class="line-qty" type="number" step="0.0001" value="${qty}"' in row
-    assert 'class="line-amt money" type="number" step="0.01" value="${amount}"' in row
+    assert 'class="line-amt money" type="number" step="any" value="${amount}"' in row
     assert "Number(l.quantity) === 1 && Number(l.rate) === Number(l.amount)" in row
     # the line code lives in collectLines() since #605 (save() calls it)
     save = js[js.index("    collectLines() {") :]

@@ -1375,6 +1375,73 @@ def test_a_delivery_in_a_closed_period_is_not_edited_deleted_or_voided(con, po):
     assert con.post(f"/api/field-tickets/{signed['id']}/void").status_code == 200
 
 
+def test_a_closed_period_that_warns_still_offers_the_void(con, po, db_session):
+    """With no password and Settings → Closing Date → Without a password set to
+    warn (#1277), a delivery dated in the closed period can still be voided
+    once the person confirms, so the tab keeps offering Void; refuse (the
+    default) does not offer it, and a password does."""
+    from app.models.audit import AuditLog
+    from app.services.closing_date import WARNED_SOURCE
+
+    job, order = po
+    conduit = order["lines"][0]["id"]
+    signed = _deliver(con, job["id"], order["id"], {conduit: 10}, date="2026-09-05")
+    _sign(con, signed["id"], name="Gate")
+    url = f"/api/field-tickets/{signed['id']}"
+    try:
+        con.put("/api/settings", json={"closing_date": "2026-09-30"})
+        assert con.get(url).json()["can_void"] is False
+        con.put("/api/settings", json={"closing_date_no_password": "warn"})
+        assert con.get(url).json()["can_void"] is True
+        # the void itself warns first, then goes through when confirmed
+        r = con.post(f"{url}/void")
+        assert r.status_code == 403
+        assert r.headers.get("X-Closing-Date-Override") == "confirm"
+        r = con.post(f"{url}/void", headers={"X-Closing-Date-Password": "confirm"})
+        assert r.status_code == 200, r.text
+        [ov] = db_session.query(AuditLog).filter(AuditLog.action == "OVERRIDE").all()
+        assert ov.source == WARNED_SOURCE
+    finally:
+        con.put(
+            "/api/settings",
+            json={"closing_date": "", "closing_date_no_password": "refuse"},
+        )
+
+
+def test_a_closed_period_with_a_password_offers_the_void_either_way(con, po):
+    from tests.test_closing_date_override import OVERRIDE_PW
+
+    job, order = po
+    conduit = order["lines"][0]["id"]
+    signed = _deliver(con, job["id"], order["id"], {conduit: 10}, date="2026-09-05")
+    _sign(con, signed["id"], name="Gate")
+    url = f"/api/field-tickets/{signed['id']}"
+    try:
+        for mode in ("refuse", "warn"):
+            con.put(
+                "/api/settings",
+                json={
+                    "closing_date": "2026-09-30",
+                    "closing_date_password": OVERRIDE_PW,
+                    "closing_date_no_password": mode,
+                },
+            )
+            assert con.get(url).json()["can_void"] is True
+            # and the confirm value is no password: it is asked for
+            r = con.post(f"{url}/void", headers={"X-Closing-Date-Password": "confirm"})
+            assert r.status_code == 403
+            assert r.headers.get("X-Closing-Date-Override") == "wrong-password"
+    finally:
+        con.put(
+            "/api/settings",
+            json={
+                "closing_date": "",
+                "closing_date_password": "",
+                "closing_date_no_password": "refuse",
+            },
+        )
+
+
 def test_a_delivery_cannot_be_created_in_a_closed_period(con, po):
     job, order = po
     conduit = order["lines"][0]["id"]

@@ -39,7 +39,7 @@ const VendorsPage = {
                 const inactive = v.is_active === false;
                 // a row opens the vendor's page, as a customer's does (#223);
                 // the buttons on it keep to themselves
-                const haystack = escapeHtml(`${v.name} ${v.company || ''} ${v.phone || ''} ${v.email || ''}`.toLowerCase());
+                const haystack = escapeHtml((`${v.name} ${v.company || ''} ${v.phone || ''} ${v.email || ''}` + ' ' + ContactsPanel.searchText(v.contacts)).toLowerCase());
                 html += `<tr class="clickable vendor-row${inactive ? ' row--dim' : ''}" data-vendor-row="${haystack}" onclick="VendorsPage.showDetails(${v.id})">
                     <td><strong>${escapeHtml(v.name)}</strong>${inactive ? ' <span class="badge badge-draft">inactive</span>' : ''}</td>
                     <td>${escapeHtml(v.company) || ''}</td>
@@ -70,7 +70,8 @@ const VendorsPage = {
     },
 
     // The search box narrows the list as you type (#335): name, company,
-    // phone or email; the note says how many of how many show.
+    // phone or email, or the name, title or email of one of the vendor's
+    // contacts (#1231); the note says how many of how many show.
     filterRows(text) {
         const needle = (text || '').trim().toLowerCase();
         const rows = [...document.querySelectorAll('tr[data-vendor-row]')];
@@ -200,6 +201,9 @@ const VendorsPage = {
                     placeholder="Internal notes about this vendor — visible to everyone with admin access."
                     onblur="VendorsPage._saveNotes(${id}, this.value)">${escapeHtml(vendor.notes || '')}</textarea>
             </div>
+
+            <!-- the people at the vendor (#1231) -->
+            ${ContactsPanel.sectionHtml('vendors', id, vendor.contacts)}
 
             ${creditsHtml}
 
@@ -472,7 +476,8 @@ const VendorsPage = {
                 </div>` : ''}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'} Vendor</button>
+                    <button type="submit" class="btn btn-primary">Save Vendor</button>
+                    ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('vendor')}
                 </div>
             </form>`);
     },
@@ -516,6 +521,9 @@ const VendorsPage = {
 
     async save(e, id, force) {
         e.preventDefault();
+        // Save & New (#1316): a new vendor only; kept across the duplicate
+        // question (_forceCreate sends the form again)
+        const andNew = !id && typeof SaveAndNew !== 'undefined' && (SaveAndNew.asked(e) || e.andNew === true);
         const data = Object.fromEntries(new FormData(e.target).entries());
         data.default_expense_account_id = data.default_expense_account_id ? parseInt(data.default_expense_account_id) : null;
         // the bank-feed rule (#493): a box left unticked turns it off
@@ -535,13 +543,15 @@ const VendorsPage = {
                 await API.post('/vendors', data, force ? { query: { force: true } } : undefined);
                 toast('Vendor created');
             }
-            App.refresh();
+            if (andNew) await SaveAndNew.next(() => VendorsPage.showForm());
+            else App.refresh();
         } catch (err) {
             // Phase 11: backend returns 409 with {duplicates:[...]} when a
             // similarly-named active vendor already exists. Show the matches
             // and let the user confirm-and-create-anyway.
             if (err.status === 409 && err.detail && err.detail.duplicates) {
                 VendorsPage._confirmDuplicate(e.target, id, data, err.detail.duplicates);
+                VendorsPage._pendingNew = andNew;
                 return;
             }
             toast(err.message, 'error');
@@ -587,10 +597,11 @@ const VendorsPage = {
         const formEl = VendorsPage._pendingForm;
         if (!formEl) { closeModal(); return; }
         // Synthesize a submit-like event and replay save() with force=true
-        const fakeEvt = { preventDefault: () => {}, target: formEl };
+        const fakeEvt = { preventDefault: () => {}, target: formEl, andNew: VendorsPage._pendingNew === true };
         closeModal();
         await VendorsPage.save(fakeEvt, id, true);
         VendorsPage._pendingForm = null;
+        VendorsPage._pendingNew = false;
     },
 };
 

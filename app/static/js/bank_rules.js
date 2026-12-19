@@ -22,16 +22,19 @@ const BankRulesPage = {
             const withJob = rules.some(r => r.job_id);
             // the Customer column (#1075) once a rule names one
             const withCustomer = rules.some(r => r.customer_id);
+            // the Amount column (#1351) once a rule asks for one
+            const withAmount = rules.some(r => BankRulesPage.amountText(r));
             html += `<div class="table-container"><table>
                 <thead><tr>
                     <th scope="col">Name</th><th scope="col">Pattern</th><th scope="col">Match Type</th>
-                    <th scope="col">Category Account</th><th scope="col">Vendor</th>${withCustomer ? `<th scope="col">${T('Customer')}</th>` : ''}${withClass ? `<th scope="col">${T('Class')}</th>` : ''}${withJob ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col">Priority</th><th scope="col">Active</th><th scope="col">Actions</th>
+                    ${withAmount ? '<th scope="col">Amount</th>' : ''}<th scope="col">Category Account</th><th scope="col">Vendor</th>${withCustomer ? `<th scope="col">${T('Customer')}</th>` : ''}${withClass ? `<th scope="col">${T('Class')}</th>` : ''}${withJob ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col">Priority</th><th scope="col">Active</th><th scope="col">Actions</th>
                 </tr></thead><tbody>`;
             for (const r of rules) {
                 html += `<tr>
                     <td><strong>${escapeHtml(r.name)}</strong></td>
                     <td><code>${escapeHtml(r.pattern)}</code>${BankRulesPage.patternReading(r.pattern)}</td>
                     <td>${escapeHtml(r.rule_type)}</td>
+                    ${withAmount ? `<td>${escapeHtml(BankRulesPage.amountText(r) || '—')}</td>` : ''}
                     <td>${r.account_name ? escapeHtml(r.account_name) : '—'}</td>
                     <td>${r.vendor_name ? escapeHtml(r.vendor_name) : '—'}</td>
                     ${withCustomer ? `<td>${r.customer_name ? escapeHtml(r.customer_name) : '—'}</td>` : ''}
@@ -68,7 +71,7 @@ const BankRulesPage = {
     // new_vendor, a name that is no vendor's (a statement line's Name box),
     // opens the Vendor box on "+ New Vendor" with it filled in (#1221).
     async showForm(id = null, prefill = null) {
-        let rule = { name: '', pattern: '', account_id: '', vendor_id: '', class_id: '', job_id: '', customer_id: '', memo: '', rule_type: 'contains', priority: 0, is_active: true };
+        let rule = { name: '', pattern: '', account_id: '', vendor_id: '', class_id: '', job_id: '', cost_code_id: '', cost_type: '', customer_id: '', memo: '', amount_min: '', amount_max: '', amount_direction: '', rule_type: 'contains', priority: 0, is_active: true };
         if (id) rule = await API.get(`/bank-rules/${id}`);
         let newVendor = '';
         if (prefill) {
@@ -86,6 +89,8 @@ const BankRulesPage = {
             API.get('/classes?include_archived=true').catch(() => []),
             API.get('/jobs?include_inactive=true').catch(() => []),
             API.get('/customers?tree=1').catch(() => []),
+            // the Cost Code and Cost Type beside the Job (#1501)
+            BankRulesPage._loadCosts(),
         ]);
         BankRulesPage._accounts = accounts;
         // the vendor a matched line is posted for (#493): active vendors,
@@ -110,7 +115,9 @@ const BankRulesPage = {
         const classGroup = classOpts ? `<div class="form-group"><label for="bank-rule-class">${T('Class')}</label>
                         <select id="bank-rule-class" name="class_id"><option value="">-- None --</option>${classOpts}</select></div>` : '';
         const jobGroup = jobOpts ? `<div class="form-group"><label for="bank-rule-job">${T('Job')}</label>
-                        <select id="bank-rule-job" name="job_id"><option value="">-- None --</option>${jobOpts}</select></div>` : '';
+                        <select id="bank-rule-job" name="job_id" onchange="BankRulesPage.syncCosts()"><option value="">-- None --</option>${jobOpts}</select></div>` : '';
+        const costGroups = jobOpts ? BankRulesPage.costGroupsHtml(rule) : '';
+        BankRulesPage._ruleCosts = { costCodeId: rule.cost_code_id ? String(rule.cost_code_id) : '', costType: rule.cost_type || '' };
         // "+ New Vendor", for a sign-in that can add one
         const vqa = BankRulesPage._vqa();
         const addVendor = !!(vqa && vqa.canAdd());
@@ -134,6 +141,17 @@ const BankRulesPage = {
                             <option value="starts_with" ${rule.rule_type==='starts_with'?'selected':''}>Starts With</option>
                             <option value="exact" ${rule.rule_type==='exact'?'selected':''}>Exact Match</option>
                         </select></div>
+                    <div class="form-group"><label for="bank-rule-amount-min">Amount from ${hint('A rule with an amount matches only lines of that amount, compared without the sign, to the cent. Leave both boxes blank for any amount; fill in one for no limit the other way; the same figure in both matches that amount exactly. Give it a priority at or above the same payee\'s rule without an amount.', 'Amount', 'bank-rule-amount-hint')}</label>
+                        <input id="bank-rule-amount-min" name="amount_min" class="money" type="number" step="any" inputmode="decimal" autocomplete="off" value="${escapeHtml(BankRulesPage.amountValue(rule.amount_min))}" aria-describedby="bank-rule-amount-hint bank-rule-amount-error" oninput="BankRulesPage.clearAmountProblem()"></div>
+                    <div class="form-group"><label for="bank-rule-amount-max">Amount to</label>
+                        <input id="bank-rule-amount-max" name="amount_max" class="money" type="number" step="any" inputmode="decimal" autocomplete="off" value="${escapeHtml(BankRulesPage.amountValue(rule.amount_max))}" aria-describedby="bank-rule-amount-hint bank-rule-amount-error" oninput="BankRulesPage.clearAmountProblem()"></div>
+                    <div class="form-group"><label for="bank-rule-direction">Direction</label>
+                        <select id="bank-rule-direction" name="amount_direction">
+                            <option value="" ${!rule.amount_direction ? 'selected' : ''}>Money in or out</option>
+                            <option value="out" ${rule.amount_direction === 'out' ? 'selected' : ''}>Money out</option>
+                            <option value="in" ${rule.amount_direction === 'in' ? 'selected' : ''}>Money in</option>
+                        </select></div>
+                    <div id="bank-rule-amount-error" role="alert" hidden style="grid-column:1 / -1; color:var(--danger); font-size:12px;"></div>
                     <div class="form-group"><label>Category Account</label>
                         ${AccountQuickAdd.picker(`<select name="account_id" id="rule-account"><option value="">-- None --</option>${acctOpts}</select>`, 'bank-rule')}</div>
                     <div class="form-group"><label for="bank-rule-vendor">Vendor ${hint("A line this rule matches is added for this vendor. The vendor's own name matches too.", 'Vendor', 'bank-rule-vendor-hint')}</label>
@@ -142,6 +160,7 @@ const BankRulesPage = {
                         <select id="bank-rule-customer" name="customer_id" aria-describedby="bank-rule-customer-hint"><option value="">-- None --</option>${customerOpts}</select></div>
                     ${classGroup}
                     ${jobGroup}
+                    ${costGroups}
                     <div class="form-group full-width"><label for="bank-rule-memo">Memo ${hint('The memo a line this rule matches is added with, unless one is typed on the line.', 'Memo', 'bank-rule-memo-hint')}</label>
                         <input id="bank-rule-memo" name="memo" maxlength="500" autocomplete="off" value="${escapeHtml(rule.memo || '')}" aria-describedby="bank-rule-memo-hint"></div>
                     <div class="form-group"><label>Priority</label>
@@ -154,7 +173,7 @@ const BankRulesPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Create'} Rule</button>
+                    <button type="submit" class="btn btn-primary">Save Bank Rule</button>
                 </div>
             </form>`);
         // a name that is no vendor's: "+ New Vendor" with it filled in, to
@@ -168,6 +187,61 @@ const BankRulesPage = {
                 BankRulesPage.vendorPicked();
             }
         }
+    },
+
+    // A rule's cost code and cost type (#1501): where on its job a matched
+    // line's cost belongs. Beside the Job box under the register form's
+    // gate (the Cost Code box once the company has cost codes, the Cost Type
+    // box beside it in construction mode), shown while a job is chosen: with
+    // no job the rule saves none, and the server refuses them.
+    async _loadCosts() {
+        if (typeof CostCodes === 'undefined') return;
+        try { await Promise.all([CostCodes.load(), CostTypes.load()]); } catch (e) { /* no boxes */ }
+    },
+    _costsOn() { return typeof CostCodes !== 'undefined' && CostCodes.any(); },
+    _typesOn() { return BankRulesPage._costsOn() && CostTypes.any(); },
+    costGroupsHtml(rule) {
+        if (!BankRulesPage._costsOn()) return '';
+        const shown = rule.job_id ? '' : ' style="display:none;"';
+        const code = rule.cost_code_id ? Number(rule.cost_code_id) : null;
+        let codeOpts = CostCodes.optionsHtml(code);
+        // the rule's own code, archived since, stays a choice
+        if (code && !(CostCodes._list || []).some(c => c.id === code)) {
+            codeOpts += `<option value="${code}" selected>${escapeHtml(rule.cost_code_name || `Cost code ${code}`)} (archived)</option>`;
+        }
+        let html = `<div class="form-group bank-rule-cost-group"${shown}><label for="bank-rule-cost-code">Cost Code ${hint("Where on the job a line this rule matches is costed. A cost code or type picked on the line wins.", 'Cost Code', 'bank-rule-cost-hint')}</label>
+                        <select id="bank-rule-cost-code" name="cost_code_id" aria-describedby="bank-rule-cost-hint">${codeOpts}</select></div>`;
+        if (BankRulesPage._typesOn()) {
+            html += `<div class="form-group bank-rule-cost-group"${shown}><label for="bank-rule-cost-type">Cost Type ${hint("(blank uses the cost code's own type)", 'Cost Type')}</label>
+                        <select id="bank-rule-cost-type" name="cost_type">${CostTypes.optionsHtml(rule.cost_type || null)}</select></div>`;
+        }
+        return html;
+    },
+    syncCosts() {
+        const job = document.getElementById('bank-rule-job');
+        const on = !!(job && job.value);
+        document.querySelectorAll('.bank-rule-cost-group').forEach(el => { el.style.display = on ? '' : 'none'; });
+    },
+    // The pair a save sends, from the form's fields (FormData): none with
+    // no job; with no Cost Code box, nothing (the rule keeps its own); with
+    // no Cost Type box, the type the rule had stays while its code does.
+    costsData(data, carried) {
+        if (!('cost_code_id' in data)) {
+            delete data.cost_type;
+            return data;
+        }
+        if (!data.job_id) {
+            data.cost_code_id = null;
+            data.cost_type = null;
+            return data;
+        }
+        const code = data.cost_code_id ? parseInt(data.cost_code_id, 10) : null;
+        let type;
+        if ('cost_type' in data) type = data.cost_type || null;
+        else type = String(code || '') === String((carried || {}).costCodeId || '') ? ((carried || {}).costType || null) : null;
+        data.cost_code_id = code;
+        data.cost_type = type;
+        return data;
     },
 
     // The Vendor box changed: the name box shows for "+ New Vendor" and
@@ -284,6 +358,90 @@ const BankRulesPage = {
         input.setCustomValidity('');
     },
 
+    // A rule's amount as the form shows it: the API's figure ("25.00"),
+    // or blank for none.
+    amountValue(v) {
+        return v === null || v === undefined ? '' : String(v);
+    },
+
+    // A box's figure as the API takes it: blank is none (null), anything
+    // else goes as typed, for the server to check in a sentence.
+    amountField(v) {
+        const text = String(v ?? '').trim();
+        return text === '' ? null : text;
+    },
+
+    // The two amount boxes are the app's amount box (class "money": the
+    // calculator tape and the decimal-point preference) with no browser
+    // limits of their own, so a minus or a figure finer than a cent reaches
+    // the server and its sentence is the one shown. The Amount-from-above-
+    // Amount-to sentence starts with this, and is about Amount from.
+    AMOUNT_ORDER_LEAD: "The rule's Amount from (",
+
+    // The amount box a refused save is about ('amount_min', 'amount_max'),
+    // and the server's sentence for it; null when the refusal is about
+    // something else.
+    amountProblem(err) {
+        if (!err || err.status !== 422) return null;
+        const detail = err.detail;
+        if (typeof detail === 'string') {
+            return detail.startsWith(BankRulesPage.AMOUNT_ORDER_LEAD) ? { field: 'amount_min', message: detail } : null;
+        }
+        if (!Array.isArray(detail)) return null;
+        let field = null;
+        const said = [];
+        for (const d of detail) {
+            const loc = (d && d.loc) || [];
+            const key = loc.includes('amount_min') ? 'amount_min' : loc.includes('amount_max') ? 'amount_max' : null;
+            if (!key) continue;
+            field = field || key;
+            said.push(d.message || d.msg);
+        }
+        return field ? { field, message: said.filter(Boolean).join(' ') || err.message } : null;
+    },
+
+    _amountBox(field) {
+        return document.getElementById(field === 'amount_max' ? 'bank-rule-amount-max' : 'bank-rule-amount-min');
+    },
+
+    // The sentence under the amount boxes, said to a screen reader (the
+    // boxes are described by it), the box marked invalid and the keyboard
+    // put on it.
+    showAmountProblem(problem) {
+        BankRulesPage.clearAmountProblem();
+        const out = document.getElementById('bank-rule-amount-error');
+        if (out) { out.textContent = problem.message; out.hidden = false; }
+        const box = BankRulesPage._amountBox(problem.field);
+        if (box) {
+            if (box.setAttribute) box.setAttribute('aria-invalid', 'true');
+            if (box.focus) box.focus();
+        }
+    },
+
+    clearAmountProblem() {
+        const out = document.getElementById('bank-rule-amount-error');
+        if (out) { out.textContent = ''; out.hidden = true; }
+        for (const field of ['amount_min', 'amount_max']) {
+            const box = BankRulesPage._amountBox(field);
+            if (box && box.removeAttribute) box.removeAttribute('aria-invalid');
+        }
+    },
+
+    // What a rule's amount asks for, in words, for the list ('' for none):
+    // "25.00 out", "20.00 to 30.00", "300.00 or more in".
+    amountText(r) {
+        const money = v => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const lo = r.amount_min === null || r.amount_min === undefined ? null : money(r.amount_min);
+        const hi = r.amount_max === null || r.amount_max === undefined ? null : money(r.amount_max);
+        let text = '';
+        if (lo !== null && hi !== null) text = lo === hi ? lo : `${lo} to ${hi}`;
+        else if (lo !== null) text = `${lo} or more`;
+        else if (hi !== null) text = `${hi} or less`;
+        const way = r.amount_direction === 'out' ? 'money out' : r.amount_direction === 'in' ? 'money in' : '';
+        if (!way) return text;
+        return text ? `${text}, ${way}` : `Any amount, ${way}`;
+    },
+
     // One save at a time: a second click or Enter while the first is still
     // out would post the vendor and the rule twice (#1221).
     async save(e, id) {
@@ -311,6 +469,7 @@ const BankRulesPage = {
             toast(problem, 'error');
             return;
         }
+        BankRulesPage.clearAmountProblem();
         let vendor = null;
         try { vendor = await BankRulesPage._newVendor(e.target); } catch (err) { toast(err.message, 'error'); return; }
         if (vendor) data.vendor_id = vendor.id;
@@ -318,10 +477,17 @@ const BankRulesPage = {
         data.vendor_id = data.vendor_id ? parseInt(data.vendor_id) : null;
         data.customer_id = data.customer_id ? parseInt(data.customer_id) : null;
         data.memo = (data.memo || '').trim() || null;
+        // a rule's amount (#1351): a blank box is no limit, and no
+        // direction is either; the server checks the figures
+        data.amount_min = BankRulesPage.amountField(data.amount_min);
+        data.amount_max = BankRulesPage.amountField(data.amount_max);
+        data.amount_direction = data.amount_direction || null;
         // a picker that isn't on the form (no classes, no jobs) leaves the
         // rule's own as it is
         if ('class_id' in data) data.class_id = data.class_id ? parseInt(data.class_id) : null;
         if ('job_id' in data) data.job_id = data.job_id ? parseInt(data.job_id) : null;
+        // where on that job the cost belongs (#1501)
+        BankRulesPage.costsData(data, BankRulesPage._ruleCosts);
         data.priority = parseInt(data.priority) || 0;
         data.is_active = data.is_active === 'true';
         const made = vendor && vendor.added ? `; vendor "${vendor.name}" added` : '';
@@ -329,6 +495,10 @@ const BankRulesPage = {
             if (id) { await API.put(`/bank-rules/${id}`, data); toast(`Rule updated${made}`); }
             else { await API.post('/bank-rules', data); toast(`Rule created${made}`); }
         } catch (err) {
+            // an amount the server refuses: its sentence under the boxes,
+            // on the box it is about; the form stays open as typed
+            const amount = BankRulesPage.amountProblem(err);
+            if (amount) BankRulesPage.showAmountProblem(amount);
             // the vendor is made and stays picked on the form; only the rule is not
             toast(made ? `Vendor "${vendor.name}" was added, but the rule was not saved: ${err.message}` : err.message, 'error');
             return;

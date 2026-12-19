@@ -686,16 +686,75 @@ jobs:
           # which is bash and is run from a Linux box; one module on Windows.
           # 481 with the pickers on the sign-in and setup screens:
           # test_browser_auth_pickers.py, one module without playwright.
-          # 485 with a nonprofit's grant reports and Cost Detail saved in its own
+          # 482 with the sidebar simplification (#1319):
+          # test_browser_sidebar_simplification_1319.py, one module without playwright.
+          # 483 with the double-click that opens a row (#1317):
+          # test_browser_row_open_1317.py, one module without playwright.
+          # 484 with the Banking overview and bank feed setup in Settings (#1322):
+          # the browser half of test_banking_overview_1322.py, one module-level
+          # skip without playwright.
+          # 485 with the billing schedule's change orders (#1090): one WeasyPrint test in
+          # test_billing_schedule_1090.py, where a read-only sign-in opens a listed change
+          # order as its PDF.
+          # 487 with Bill job costs (#1206): test_bill_job_costs_browser_1206.py,
+          # one module without playwright, and the Unbilled Job Costs report's
+          # real-PDF test in test_bill_job_costs_1206.py (no WeasyPrint stack).
+          # 488 with the save buttons (#1316): test_browser_save_buttons_1316.py,
+          # one module without playwright.
+          # 489 with P&L by week (#1342): test_pl_columns_by_week.py::
+          # test_the_pdf_names_the_weeks renders the PDF, WeasyPrint again.
+          # 495 with a nonprofit's grant reports and Cost Detail saved in its own
           # words: four WeasyPrint cases in test_nonprofit_grant_words_round2.py
-          # (two tests, each for a nonprofit and a business) that save a PDF.
-          # 487 with the window's frame held still on a long register:
+          # (two tests, each for a nonprofit and a business) that save a PDF, and
+          # two in test_nonprofit_grant_words_rc_round2.py (the Unbilled report's PDF).
+          # 497 with the window's frame held still on a long register:
           # test_browser_register_shell_scroll.py, one module without playwright;
           # and one WeasyPrint case in test_nonprofit_ledger_doc_names.py that
           # saves the P&L Detail PDF.
-          # 488 with the top bar on a phone: test_topbar_phone_fit.py, one module
+          # 498 with the top bar on a phone: test_topbar_phone_fit.py, one module
           # without playwright.
-          MAX_SKIPS: "488"
+          # 499 with Settings → Company → Features (#1320):
+          # test_browser_features_1320.py, one module without playwright.
+          # 500 with install as an app: test_install_as_app_browser.py, one
+          # module without playwright.
+          # 501 with the tax rate made NOT NULL (#1366): the PostgreSQL walk in
+          # test_tax_rate_not_null_1366.py, which runs only where
+          # SLOWBOOKS_TEST_POSTGRES_URL names a server (the suite's convention).
+          # 502 with the portal's own pay stub download (#1426):
+          # test_portal_paystub_pdf_1426.py::test_the_download_is_a_real_pdf
+          # renders the PDF, WeasyPrint again; the file's other tests run here.
+          # 503 with insert a line above and the long description (#1411):
+          # test_browser_line_insert_1411.py, one module without playwright.
+          # 504 with the Books Check note for accounts split in two (#1432):
+          # test_books_check_split_note_1432.py::
+          # test_the_books_check_pdf_writes_nothing_on_a_split_company renders
+          # the PDF, WeasyPrint again; the file's other tests run here.
+          # 505 with the Financial Statements Pack's accountant's choices
+          # (#1446): test_statements_pack_accountant.py::
+          # test_the_whole_pack_renders_as_a_pdf renders the PDF, WeasyPrint
+          # again; the file's other tests run here.
+          # 506 with the Retainage report's rows (#1453):
+          # test_retainage_report_hand_entered_1453.py::
+          # test_the_pdf_renders_for_a_bill_with_its_job_on_the_lines renders
+          # the PDF, WeasyPrint again; the file's other tests run here.
+          # 507 with the bill form's line layout (#1451, #1452):
+          # test_browser_bill_line_layout_1451_1452.py is a browser test file,
+          # and Playwright is not on this image, so the file skips as one.
+          # 508 with the Settings Install app button: tests/test_install_app_button_browser.py
+          # is a browser test file and skips as one module where Playwright is not installed.
+          # 509 with budgets by fiscal period (#1504): its migration test has a PostgreSQL
+          # run, tests/test_budgets_by_period_1504.py::test_the_migration_on_postgresql,
+          # which skips where no PostgreSQL server is set up, as this image has none.
+          # 510 with the register using a wide window (#1550): tests/test_browser_register_width.py
+          # is a browser test file and skips as one module where Playwright is not installed.
+          # 513 with a bill payment number edited in place, attachments on payments and
+          # Duplicate on an expense (#1546 #1547 #1549): test_browser_bill_payment_number.py,
+          # test_browser_payment_attachments.py and test_browser_expense_duplicate.py are
+          # browser test files, each skipping as one module where Playwright is not installed.
+          # 523 with a wide logo giving way to the form's heading: ten layout checks in
+          # test_logo_size.py measure the printed page with WeasyPrint, which is not
+          # installed on the Windows runner, so each skips there.
+          MAX_SKIPS: "523"
         run: |
           total=0
           for f in shards/*/skips.txt; do

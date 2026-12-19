@@ -89,7 +89,7 @@ const DeductionsPage = {
         const orderOptions = orderTypes.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
 
         openModal('Add Garnishment', `
-            <form onsubmit="DeductionsPage.saveGarnishment(event)">
+            <form onsubmit="DeductionsPage.saveGarnishment(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>Employee *</label>
                         <select name="employee_id" required>
@@ -108,7 +108,7 @@ const DeductionsPage = {
                             <option value="percent_disposable">Percent of disposable earnings</option>
                         </select></div>
                     <div class="form-group"><label>Amount ($ or %) *</label>
-                        <input name="amount" type="number" step="0.01" min="0" required value="0"></div>
+                        <input name="amount" class="money" type="number" step="any" required value="0"></div>
                     <div class="form-group"><label>Priority (1 = first)</label>
                         <input name="priority" type="number" min="0" value="1"></div>
                 </div>
@@ -118,7 +118,7 @@ const DeductionsPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Add Garnishment</button>
+                    <button type="submit" class="btn btn-primary">Save Garnishment</button>
                 </div>
             </form>`);
     },
@@ -141,7 +141,7 @@ const DeductionsPage = {
             toast('Garnishment added');
             closeModal();
             await DeductionsPage.loadGarnishments(data.employee_id);
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { AmountProblem.show(f, err); toast(err.message, 'error'); }
     },
 
     // A court-ordered withholding is ended, never deleted: it stops being

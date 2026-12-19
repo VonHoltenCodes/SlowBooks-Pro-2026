@@ -227,8 +227,64 @@ def _month_bounds(year: int, month: int) -> tuple[date, date]:
     return date(year, month, 1), date(year, month, monthrange(year, month)[1])
 
 
+# ── a period calendar (#1504) ────────────────────────────────────────────
+# On a 52/53-week calendar the cards that count by month count by the
+# company's fiscal periods instead: Monthly Revenue, the P&L month card, the
+# profit card's trend and the Balance Sheet Trend. Their data then carries
+# "unit": "period", and each point names its period ("P6" under the bar,
+# "Period 6, FY2026" in full). A company on months gets exactly the data it
+# always got. Weekly Revenue stays on the calendar month's Sunday-Saturday
+# weeks on every calendar.
+
+
+def _calendar(db: Session):
+    from app.services.fiscal_year import fiscal_calendar
+
+    return fiscal_calendar(db)
+
+
+def _period_point(p) -> dict:
+    """What every period point carries: the short name drawn under a bar,
+    the fiscal year, the full label and the period's dates."""
+    from app.services import fiscal_calendar as fc
+
+    return {
+        "month": f"P{p.number}",
+        "year": fc.year_label(p.year_start, p.year_end),
+        "label": p.label,
+        "start": p.start.isoformat(),
+        "end": p.end.isoformat(),
+    }
+
+
+def _last_periods(cal, today: date) -> list:
+    """The year's worth of periods ending with today's: as many as the
+    company's year has (12 or 13), oldest first."""
+    from app.services import fiscal_calendar as fc
+
+    out = [fc.period_of(cal, today)]
+    while len(out) < cal.period_count:
+        out.append(fc.previous_period(cal, out[-1].start))
+    out.reverse()
+    return out
+
+
+def _revenue_by_period(db: Session, cal, today: date) -> list[dict]:
+    return [
+        {
+            **_period_point(p),
+            "amount": float(_q(_money(_revenue_between(db, p.start, p.end)))),
+        }
+        for p in _last_periods(cal, today)
+    ]
+
+
 # The card's caption in construction mode, where a WIP schedule can be posted.
 MONTHLY_REVENUE_WIP_NOTE = "Billed revenue by month; WIP adjustments are on the P&L"
+# The same caption on a period calendar (#1504), whose bars are periods.
+PERIOD_REVENUE_WIP_NOTE = "Billed revenue by period; WIP adjustments are on the P&L"
+# Weekly Revenue leaves the WIP entries out the same way, and says so alike.
+WEEKLY_REVENUE_WIP_NOTE = "Billed revenue by week; WIP adjustments are on the P&L"
 
 
 def monthly_revenue(db: Session) -> dict:
@@ -238,10 +294,15 @@ def monthly_revenue(db: Session) -> dict:
     both are left out (#805). The pair is right on a P&L by period, but on a
     quick look at revenue by month it read as a rise one month and a fall
     the next that nobody billed. A book with no WIP entry is unchanged."""
-    from app.services.jobs_service import not_wip_entry
     from app.services.terminology import terms_from_db
 
     today = date.today()
+    cal = _calendar(db)
+    if cal.is_weeks:
+        data = {"unit": "period", "months": _revenue_by_period(db, cal, today)}
+        if terms_from_db(db).is_construction:
+            data["note"] = PERIOD_REVENUE_WIP_NOTE
+        return data
     out = []
     for i in range(11, -1, -1):
         year, month = today.year, today.month - i
@@ -249,29 +310,97 @@ def monthly_revenue(db: Session) -> dict:
             month += 12
             year -= 1
         start, end = _month_bounds(year, month)
-        total = (
-            db.query(
-                func.coalesce(
-                    func.sum(TransactionLine.credit - TransactionLine.debit), 0
-                )
-            )
-            .join(Transaction, TransactionLine.transaction_id == Transaction.id)
-            .join(Account, Account.id == TransactionLine.account_id)
-            .filter(Transaction.date >= start, Transaction.date <= end)
-            .filter(Account.account_type == AccountType.INCOME)
-            .filter(not_wip_entry())
-            .scalar()
-        )
         out.append(
             {
                 "month": start.strftime("%b"),
                 "year": year,
-                "amount": float(_q(_money(total))),
+                "amount": float(_q(_money(_revenue_between(db, start, end)))),
             }
         )
     data = {"months": out}
     if terms_from_db(db).is_construction:
         data["note"] = MONTHLY_REVENUE_WIP_NOTE
+    return data
+
+
+def _revenue_between(db: Session, start: date, end: date):
+    """Income from the ledger dated start to end, both included: credit less
+    debit on every income account, the WIP schedule's entries left out
+    (#805). Monthly and Weekly Revenue both read it, so a month's weeks add
+    up to its month."""
+    from app.services.jobs_service import not_wip_entry
+
+    return (
+        db.query(
+            func.coalesce(func.sum(TransactionLine.credit - TransactionLine.debit), 0)
+        )
+        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+        .join(Account, Account.id == TransactionLine.account_id)
+        .filter(Transaction.date >= start, Transaction.date <= end)
+        .filter(Account.account_type == AccountType.INCOME)
+        .filter(not_wip_entry())
+        .scalar()
+    )
+
+
+def week_buckets(year: int, month: int) -> list[tuple[date, date]]:
+    """The month's Sunday-to-Saturday weeks, each (first day, last day),
+    clipped to the month: the first starts on the 1st and the last ends on
+    the month's last day, whatever weekday those fall on."""
+    first, last = _month_bounds(year, month)
+    out = []
+    start = first
+    while start <= last:
+        # weekday(): Monday 0 .. Sunday 6, so Saturday is 5
+        end = min(start + timedelta(days=(5 - start.weekday()) % 7), last)
+        out.append((start, end))
+        start = end + timedelta(days=1)
+    return out
+
+
+def _week_label(start: date, end: date) -> str:
+    if start == end:
+        return f"{start.month}/{start.day}"
+    return f"{start.month}/{start.day}-{end.month}/{end.day}"
+
+
+def weekly_revenue(
+    db: Session,
+    year: int | None = None,
+    month: int | None = None,
+    today: date | None = None,
+) -> dict:
+    """This month's income by Sunday-to-Saturday week, read as Monthly
+    Revenue reads it: every posting dated in the week counts, one dated
+    later than today included, so the month's weeks add up to the month's
+    Monthly Revenue bar. "current" marks the week today falls in, "future"
+    a week not yet begun."""
+    from app.services.terminology import terms_from_db
+
+    today = today or date.today()
+    year = year or today.year
+    month = month or today.month
+    weeks = []
+    for start, end in week_buckets(year, month):
+        weeks.append(
+            {
+                "label": _week_label(start, end),
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "amount": float(_q(_money(_revenue_between(db, start, end)))),
+                "current": start <= today <= end,
+                "future": start > today,
+            }
+        )
+    data = {
+        "year": year,
+        "month": month,
+        "month_name": date(year, month, 1).strftime("%b"),
+        "weeks": weeks,
+        "total": round(sum(w["amount"] for w in weeks), 2),
+    }
+    if terms_from_db(db).is_construction:
+        data["note"] = WEEKLY_REVENUE_WIP_NOTE
     return data
 
 
@@ -348,8 +477,13 @@ def _pl_for(db: Session, start: date, end: date) -> dict:
 
 
 def pnl_month(db: Session) -> dict:
-    """This month vs last, from posted lines."""
+    """This month vs last, from posted lines. On a period calendar (#1504),
+    this fiscal period vs the one before it and the same period of the
+    prior fiscal year (period 7 against last year's period 7)."""
     today = date.today()
+    cal = _calendar(db)
+    if cal.is_weeks:
+        return _pnl_period(db, cal, today)
     this_start, this_end = _month_bounds(today.year, today.month)
     prev_end = this_start - timedelta(days=1)
     prev_start, _ = _month_bounds(prev_end.year, prev_end.month)
@@ -364,13 +498,25 @@ def pnl_month(db: Session) -> dict:
 def pnl_ytd(db: Session) -> dict:
     """Fiscal-year-to-date income, expenses and net, plus the cumulative net
     by month within the fiscal year (current month is month-to-date). Follows
-    the first-month-of-fiscal-year setting (#444); a January start is the
-    calendar year and reads exactly as before."""
+    the first-month-of-fiscal-year setting (#444) and a period calendar's
+    year (#1504); a January start is the calendar year and reads exactly as
+    before."""
     from app.services.fiscal_year import fiscal_year_bounds, fiscal_year_label
 
     today = date.today()
     fy_start, fy_end = fiscal_year_bounds(db, today)
     totals = _pl_for(db, fy_start, today)
+
+    cal = _calendar(db)
+    if cal.is_weeks:
+        return {
+            "unit": "period",
+            "year": fiscal_year_label(fy_start, fy_end),
+            "income": totals["income"],
+            "expenses": totals["expenses"],
+            "net": totals["net"],
+            "months": _ytd_by_period(db, cal, today),
+        }
 
     months = []
     running = 0.0
@@ -379,6 +525,11 @@ def pnl_ytd(db: Session) -> dict:
         start, end = _month_bounds(year, month)
         if start > today:
             break
+        # a period calendar's year starts on a day, not the 1st (#1504):
+        # its first month counts from that day, so the months add up to
+        # the card's total
+        if start < fy_start:
+            start = fy_start
         if end > today:
             end = today
         net = _pl_for(db, start, end)["net"]
@@ -398,6 +549,42 @@ def pnl_ytd(db: Session) -> dict:
         "net": totals["net"],
         "months": months,
     }
+
+
+def _pnl_period(db: Session, cal, today: date) -> dict:
+    from app.services import fiscal_calendar as fc
+
+    def row(p) -> dict:
+        return {**_period_point(p), **_pl_for(db, p.start, p.end)}
+
+    cur = row(fc.period_of(cal, today))
+    prev = row(fc.previous_period(cal, today))
+    ago = row(fc.same_period_prior_year(cal, today))
+    return {
+        "unit": "period",
+        "this_period": cur,
+        "last_period": prev,
+        "same_period_last_year": ago,
+        "net_change": cur["net"] - prev["net"],
+        "net_change_from_last_year": cur["net"] - ago["net"],
+    }
+
+
+def _ytd_by_period(db: Session, cal, today: date) -> list[dict]:
+    """The profit card's trend on a period calendar: one point per fiscal
+    period of the year so far, the current one to today, so the points add
+    up to the card's year-to-date net."""
+    from app.services import fiscal_calendar as fc
+
+    out = []
+    running = 0.0
+    for p in fc.periods(cal, today):
+        if p.start > today:
+            break
+        net = _pl_for(db, p.start, min(p.end, today))["net"]
+        running += net
+        out.append({**_period_point(p), "net": net, "cumulative": running})
+    return out
 
 
 def _totals_by_type_to(db: Session, date_end: date) -> dict:
@@ -427,6 +614,21 @@ def balance_sheet_trend(db: Session) -> dict:
     folds into equity so the series actually balances.
     """
     today = date.today()
+    cal = _calendar(db)
+    if cal.is_weeks:
+        # period ends instead of month ends (#1504), the current period to
+        # today, as many as the company's year has
+        points = [
+            (_period_point(p), min(p.end, today)) for p in _last_periods(cal, today)
+        ]
+        return {
+            "unit": "period",
+            "months": [
+                {**point, "as_of": e.isoformat(), **_balances_at(db, e)}
+                for point, e in points
+            ],
+            "as_of": today.isoformat(),
+        }
     ends = []
     year, month = today.year, today.month
     for _ in range(12):
@@ -441,31 +643,39 @@ def balance_sheet_trend(db: Session) -> dict:
 
     months = []
     for e in ends:
-        by_type = _totals_by_type_to(db, e)
-
-        def _net(acct_type: AccountType, debit_normal: bool) -> Decimal:
-            dr, cr = by_type.get(acct_type, (Decimal(0), Decimal(0)))
-            return (dr - cr) if debit_normal else (cr - dr)
-
-        assets = _net(AccountType.ASSET, True)
-        liabilities = _net(AccountType.LIABILITY, False)
-        equity_base = _net(AccountType.EQUITY, False)
-        net_income = (
-            _net(AccountType.INCOME, False)
-            - _net(AccountType.COGS, True)
-            - _net(AccountType.EXPENSE, True)
-        )
         months.append(
             {
                 "month": e.strftime("%b"),
                 "year": e.year,
                 "as_of": e.isoformat(),
-                "assets": float(assets),
-                "liabilities": float(liabilities),
-                "equity": float(equity_base + net_income),
+                **_balances_at(db, e),
             }
         )
     return {"months": months, "as_of": today.isoformat()}
+
+
+def _balances_at(db: Session, e: date) -> dict:
+    """Assets, liabilities and equity (current net income folded in) at the
+    end of ``e``."""
+    by_type = _totals_by_type_to(db, e)
+
+    def _net(acct_type: AccountType, debit_normal: bool) -> Decimal:
+        dr, cr = by_type.get(acct_type, (Decimal(0), Decimal(0)))
+        return (dr - cr) if debit_normal else (cr - dr)
+
+    assets = _net(AccountType.ASSET, True)
+    liabilities = _net(AccountType.LIABILITY, False)
+    equity_base = _net(AccountType.EQUITY, False)
+    net_income = (
+        _net(AccountType.INCOME, False)
+        - _net(AccountType.COGS, True)
+        - _net(AccountType.EXPENSE, True)
+    )
+    return {
+        "assets": float(assets),
+        "liabilities": float(liabilities),
+        "equity": float(equity_base + net_income),
+    }
 
 
 def cash_position(db: Session) -> dict:
@@ -729,6 +939,14 @@ def books_check(db: Session) -> dict:
     }
 
 
+def ready_to_invoice(db: Session) -> dict:
+    """Billing schedule milestones ready to invoice and not yet invoiced, on
+    every job (#1090), the longest waiting first."""
+    from app.services.billing_schedules import ready_to_invoice as ready
+
+    return ready(db)
+
+
 # ── registry ─────────────────────────────────────────────────────────────
 
 # id → (title, size, description, builder). Size is a layout hint the page
@@ -771,6 +989,12 @@ WIDGETS: dict[str, tuple[str, str, str, Callable[[Session], dict]]] = {
         "half",
         "Billed revenue by month, last 12 months",
         monthly_revenue,
+    ),
+    "weekly_revenue": (
+        "Weekly Revenue",
+        "half",
+        "This month's revenue by week, Sunday to Saturday",
+        weekly_revenue,
     ),
     "recent_invoices": (
         "Recent Invoices",
@@ -856,6 +1080,13 @@ WIDGETS: dict[str, tuple[str, str, str, Callable[[Session], dict]]] = {
         "What open subcontracts and purchase orders still have to bill",
         committed_unbilled,
     ),
+    "ready_to_invoice": (
+        "Ready to Invoice",
+        "half",
+        "Billing schedule milestones ready to invoice on every job, with the "
+        "day each became ready",
+        ready_to_invoice,
+    ),
     "books_check": (
         "Books Check",
         "half",
@@ -888,8 +1119,9 @@ DEFAULT_LAYOUT = [
     "active_customers",
     "payables",
     "bank_balances",
-    "ar_aging",
     "monthly_revenue",
+    "weekly_revenue",
+    "ar_aging",
     "recent_invoices",
     "recent_payments",
     "books_check",
@@ -904,6 +1136,7 @@ NONPROFIT_DEFAULT_LAYOUT = [
     "active_customers",
     "bank_balances",
     "monthly_revenue",
+    "weekly_revenue",
     "recent_payments",
     "pnl_month",
     "cash_position",
@@ -925,8 +1158,9 @@ CONSTRUCTION_DEFAULT_LAYOUT = [
     "committed_unbilled",
     "overdue_invoices",
     "bank_balances",
-    "ar_aging",
     "monthly_revenue",
+    "weekly_revenue",
+    "ar_aging",
     "recent_invoices",
     "recent_payments",
     "books_check",
@@ -941,8 +1175,45 @@ def default_layout(t=None) -> list[str]:
     return list(DEFAULT_LAYOUT)
 
 
-def catalog(t=None) -> list[dict]:
-    """The card catalog in the company's words (t = Terms; None = business)."""
+# Cards whose "invoice" is always an invoice: a billing schedule milestone
+# is billed on an invoice, never a pledge, on a nonprofit too (its invoice
+# prints as one, donor_documents.invoice_doc_kind), so the vocabulary swap
+# keeps the invoice words and rewords the rest ("job" -> "grant"). The
+# title, "Ready to Invoice", is no dictionary key and agrees as it is
+# (NEW-289).
+KEEPS_INVOICE_WORDS = {"ready_to_invoice"}
+
+
+# On a period calendar (#1504) the cards that count by month say "period":
+# id -> (title, description). Weekly Revenue keeps its calendar month.
+PERIOD_WORDING = {
+    "monthly_revenue": (
+        "Revenue by Period",
+        "Billed revenue by fiscal period, the last year of periods",
+    ),
+    "pnl_month": (
+        "P&L: This Period vs Last",
+        "Income, expenses and net for this period beside last period and "
+        "the same period last year",
+    ),
+    "pnl_ytd": (
+        "P&L: Year to Date",
+        "Income, expenses and net for the fiscal year so far, with "
+        "cumulative net by period",
+    ),
+    "balance_sheet_trend": (
+        "Balance Sheet Trend",
+        "Assets, liabilities and equity at each period end, the last year "
+        "of periods",
+    ),
+}
+
+
+def catalog(t=None, cal=None) -> list[dict]:
+    """The card catalog in the company's words (t = Terms; None = business).
+    ``cal`` is the company's fiscal calendar: on a period calendar the cards
+    that count by month are worded by period (PERIOD_WORDING)."""
+    weeks = cal is not None and cal.is_weeks
     if t is None:
         from app.services.terminology import Terms
 
@@ -950,7 +1221,12 @@ def catalog(t=None) -> list[dict]:
     construction = t.is_construction
 
     def describe(wid, desc):
-        text = t.text(desc)
+        if wid in KEEPS_INVOICE_WORDS:
+            from app.services.terminology import keeping_invoice_words
+
+            text = str.__str__(t.worded(keeping_invoice_words(desc)))
+        else:
+            text = t.text(desc)
         if wid == "receivables" and t.is_nonprofit:
             # the card counts pledges and program-fee invoices both (#952,
             # #969, #983); the vocabulary alone would call them all pledges
@@ -969,9 +1245,18 @@ def catalog(t=None) -> list[dict]:
             "size": size,
             "description": describe(wid, desc),
         }
-        for wid, (title, size, desc, _) in WIDGETS.items()
+        for wid, (title, size, desc, _) in _worded(WIDGETS, weeks)
         if construction or wid not in CONSTRUCTION_ONLY
     ]
+
+
+def _worded(widgets: dict, weeks: bool):
+    """(id, (title, size, description, builder)) in order, the period
+    wording swapped in on a period calendar."""
+    for wid, (title, size, desc, build_fn) in widgets.items():
+        if weeks and wid in PERIOD_WORDING:
+            title, desc = PERIOD_WORDING[wid]
+        yield wid, (title, size, desc, build_fn)
 
 
 def build(db: Session, ids: list[str]) -> dict[str, dict]:

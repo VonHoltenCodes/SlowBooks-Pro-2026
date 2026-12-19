@@ -55,77 +55,60 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
-**v2.32 — Connect to AI assistant, the Fast Rack, Books Check, Activity on
-every document, and tax-exempt jobs.** Settings → Connections → **Connect to
-AI assistant** connects an AI assistant, Claude or Grok, to the books with
-one button, nothing to install and no account (#1087), and one connection
-reaches every company you add to it, each through a token of its own and in
-its own audit log (#1208); Claude Desktop and Claude Code can use SlowBooks
-Switchboard instead (#829). The top bar's buttons are each sign-in's own
-Fast Rack, up to eight in the order you set, and the logo sits at the top of
-the sidebar (#978); the desktop app finds the words on the screen with
-Ctrl+F (#1092); Books Check ties every subledger to its control account and
-names the documents behind a difference (#893); every document, job,
-customer and vendor shows its Activity, what changed, who did it and when
-(#894); and job cost and journal entries stay off A/P and A/R, with accrued
-job costs that reverse themselves (#897). A job can be sales-tax exempt with
-its certificate on file, a document carries its own exempt switch and says
-so on the PDF, and the Sales Tax report lists exempt sales by reason (#864);
-a sales document made through the API starts at the company's tax rate, as
-the forms do (#1129); payment terms can fall due days after the end of the
-month (#1091); Make Deposits takes lines for money never invoiced (#792) and
-lists only customer money (#821), and a deposit prints onto the bank's
-pre-printed slips (#798, #883); every new document takes attachments before
-its first save (#796, #881); one inventory adjustment holds several items
-(#801). A construction estimate can price each line as cost plus a markup
-(#774), and its cost side is the contractor's own (#824); the Estimate
-Closing Rate report shows bids won, lost and open (#795), and an estimate
-made in error can be voided (#1128); the Reports page opens on the starred
-reports (#794) and Budget vs Actual shows every month (#797). The bank
-register sorts newest first and opens where you choose (#903), To review
-keeps each line's class, job and name (#904), and SimpleFIN refreshes its
-accounts, moves a mapping to a replacement card and takes a new token
-without disconnecting (#905). To review lines take a memo (#1049), can be
-ticked and added together (#1053), look further back for a match (#1050) and
-receive a payment or pay bills straight from the line (#1056); the name
-picked is the entry's payee (#1063), and a bank rule shows on its row
-(#1064) and can name a customer and carry a memo (#1075). Income by Customer
-and Sales by Item follow the cash basis (#1062) and count deposits from the
-bank (#1065); an invoice line takes a cost code and type, so a job's revenue
-reads by cost code (#1055), and the job's Cost Detail shows revenue on its
-rows (#1066) and hides zero balances (#1052). Explanations sit behind a
-small tortoise button beside the field or section, still read by a screen
-reader and found by Find a setting (#977); an item can post to a liability
-such as a security deposit (#1038); Quick Entry lines take a class (#1051);
-a printed document's dates sit beside its title (#1041) and its last page
-keeps a row with the totals (#1045, #1046, #1047); a long word or number on
-a printed page no longer pushes the figures off the paper (#1209); and a
-company whose file is gone can be removed from the list (#1054). Invoices
-import from a CSV in SlowBooks' own template (#882), and an import cuts a
-value too long for its column and says so (#902); an estimate's email reads
-a saved template of its own (#957); every password field has a show-password
-eye (#970); an invoice lists the purchase orders that fill it (#986); Save &
-New on Receive Payments and card charges (#1006, #1011); Print all from the
-Invoices list (#1007); a check's memo can be the bill's invoice number
-(#800) and its amount can drop the dollar sign (#799); payroll figures each
-run with its own year's tables (#818), a Washington or Oregon employer share
-follows the agency's letter (#825), salaried L&I goes on 160 hours (#826)
-and a California employer's 2026 Form 940 carries the credit reduction
-(#809); online payments can clear through an account per provider with the
-fee and the payout (#583, #584); a file from before 2.29.0 is sent to
-2.31.14 first (#769), and the Server Edition runs with debug off (#812). The
-desktop window's title names the open company and its text can be selected
-and copied (#1145, #1146). A local templates folder holds your own layouts
-for printed documents (#1235); Record Payment can apply a customer deposit
-or retainer held in a liability account to the customer's invoices (#1237);
-a check's amount can be filled with asterisks (#1239); and the company's own
-logo can show in the app, in the top bar, on the sign-in screen and in the
-company picker. Outgoing email now verifies the mail server's
-security certificate before it sends the password or any mail: a mail server
-with a self-signed or mismatched certificate will stop accepting mail from
-SlowBooks Pro until its certificate is fixed (#1150).
+**v2.33.0 — contacts on customers and vendors, billing schedules, bill job
+costs, a fiscal calendar of periods, a Bank Accounts overview, and lists and
+forms that work from the keyboard.** It carries everything in 2.32.1 through
+2.32.4, and a company file it has opened does not open in 2.32 again, so make
+a backup before you update. A customer or vendor holds any
+number of contacts, and a customer's contacts are copied on the invoices,
+statements or reminders they receive (#1231). A job's Billing schedule tab
+invoices a customer's purchase order in milestones, one invoice a milestone,
+with a Ready to Invoice dashboard card (#1090); on a nonprofit the tab holds
+the grant agreement, with its award number, date and amount, and the
+milestone's invoice prints the award number as Award #. Billable bill and
+expense lines go on the customer's invoice in full or in part, with a
+markup, and the Unbilled Job Costs report lists what is waiting (#1206).
+Bank Accounts lists every account with its balance, last reconciliation and
+lines to review, and bank feed setup is in Settings → Connections → Bank
+Feeds (#1322), where **What syncs…** chooses which SimpleFIN accounts a
+company brings in and the first day a sync imports. Bank rules can match on
+an amount as well as a payee. The sidebar has six sections where it had
+eight (#1319); a double-click or Enter opens a row, and a list's rows can be
+selected from the keyboard (#1317); and every form's main button reads Save
+and what it saves, with Save & New on the forms entered in runs, Ctrl+Enter
+(⌘Return on a Mac) saving any form and plain Enter no longer saving a record
+(#1316). Settings → Company → Features turns off the areas a company does not
+use (#1320). The dashboard has a Weekly Revenue card, and SlowBooks Pro
+reached in a browser over HTTPS installs as an app. A job's Budget tab
+lists the cost codes the job uses, with Add a code (#1413). Federal
+withholding for 2027 pay dates follows Publication 15-T (2027), in the
+17 states that have their 2027 tables so far. A document line goes in above
+or below any line, with Alt+Enter and Alt+Shift+Enter (#1411); Pay Bills
+opens on a default pay-from account (#1423); an amount box shows SlowBooks
+Pro's own sentence when a figure is refused (#1442); and renaming an account
+the app posts to on its own no longer splits it in two (#1432). The
+Financial Statements Pack takes an accountant's choices: the Statement of
+Cash Flows, a cover page, a legend on each page and a preparation legend or
+compilation report (#1446). A company can keep a fiscal calendar of periods,
+13 four-week periods or 4-4-5, 4-5-4 and 5-4-4, with the Profit & Loss, report
+dates, last year's comparison, the dashboard, Analytics and budgets by period
+(#1504). A bank entry, a line in the bank feed's To review and a bank rule
+carry a cost code and cost type for a job, and Job Cost Detail puts a cost on
+a cost type's default account under that type (#1501). A bill's due date can
+be set on the form, and stays when set by hand (#1496). Settings chooses the
+installed app's icon and has an Install app button (#1495, #1498,
+contributed by joshidell). Settings → Closing Date can warn instead
+of refusing a change in a closed period, and only a signed-in person can
+confirm it (#1277). A printed invoice shows its discount on a row of its own
+(#1009). An invoice paid by check or some other way can be kept off online
+payment with **No online payment (no pay link)** (#1295). Pre-printed
+deposit slips can print an office copy, and the slip's layout saves to a
+file and loads back (#1010). Profit & Loss has a column per week (#1341),
+companies are listed by name (#1384), Connect to AI assistant works with
+Muse, Meta's assistant, alongside Claude and Grok, and on the desktop Switch
+company waits for an AI assistant's request in progress to finish (#1401).
 
-Patch releases and everything before 2.32 are in [CHANGELOG.md](CHANGELOG.md).
+Patch releases and everything before 2.33 are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Wait — it does *that*?
 
@@ -140,7 +123,7 @@ against any of eight providers (Anthropic Claude and xAI Grok first, then
 Groq, Cloudflare Workers AI, OpenAI, Google Gemini, a Cloudflare Worker you
 host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at rest with versioned, rotatable ciphertext.
 And the whole app is agent-operable: every install serves a
-self-documenting local REST API (888 operations) — built for Claude
+self-documenting local REST API (935 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
 [AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
 Settings → Connections → **Connect to AI assistant** connects Claude or
@@ -372,9 +355,9 @@ Maintainers by platform are in [CONTRIBUTING.md](CONTRIBUTING.md). Everyone
 who has contributed is credited in the [CHANGELOG](CHANGELOG.md) entry that
 shipped their work and in the git history.
 
-Building something? `main` is the stable 2.32 line and takes bug and
+Building something? `main` is the stable 2.33 line and takes bug and
 security fixes only; new work goes to the
 [`release-candidate`](https://github.com/VonHoltenCodes/SlowBooks-Pro-2026/tree/release-candidate)
-branch, where the next version, 2.33.0, is built.
+branch, where the next version is built.
 [CONTRIBUTING.md](CONTRIBUTING.md#two-lines-stable-and-release-candidate)
 says which branch a pull request belongs on.

@@ -53,6 +53,8 @@ const ctx = {
   openModal: (title, html) => { modal = { title, html }; fakeInputs = inputs(); },
   $: (sel) => els[sel] || null,
   $$: (sel) => (sel === '.credit-take' ? fakeInputs : []),
+  // the shared refusal at a row (#1442): this probe reads the toasts
+  AmountProblem: { show: () => false, say() {}, clear() {}, rows: () => false },
   API: {
     get: async (path) => {
       if (path === '/invoices/5') return invoice;

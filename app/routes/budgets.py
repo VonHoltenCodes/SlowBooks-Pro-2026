@@ -1,12 +1,20 @@
 # ============================================================================
-# Budget vs Actual — monthly budgets per account with variance reporting
+# Budget vs Actual — budgets per account with variance reporting
 # Phase 10: Quick Wins + Medium Effort Features
 # ============================================================================
+#
+# On the Months fiscal calendar a budget is twelve calendar months of a
+# calendar year, as it always was. On a period fiscal calendar (#1504) it is
+# one amount per fiscal period of a fiscal year (FY2026 is year 2026), and
+# Budget vs Actual compares each period's budget with that period's actuals.
+# Monthly budgets entered before the company moved to a period calendar are
+# kept as entered and read as monthly budgets (basis=month), never spread
+# into periods: app/services/budget_periods.py says the rule and why.
 
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func as sqlfunc
@@ -16,35 +24,104 @@ from app.models.budgets import Budget
 from app.models.accounts import Account
 from app.models.transactions import Transaction, TransactionLine
 from app.schemas.budgets import BudgetCreate, BudgetResponse
+from app.services import budget_periods
+from app.services.fiscal_year import fiscal_calendar
 
 router = APIRouter(prefix="/api/budgets", tags=["budgets"])
 
+BASES = ("month", "period")
 
-@router.get("", response_model=list[BudgetResponse])
+
+def _check_basis(basis: str | None) -> None:
+    if basis is not None and basis not in BASES:
+        raise HTTPException(
+            status_code=422, detail="basis is month or period (or left out)."
+        )
+
+
+def _slot(db: Session, item: BudgetCreate, cal=None):
+    """The row a budget amount is saved to: the account's month of the
+    year, or its period (#1504). Refused with a sentence when the slot does
+    not fit the company's fiscal calendar (budget_periods.slot_problem)."""
+    cal = cal or fiscal_calendar(db)
+    problem = budget_periods.slot_problem(cal, item.year, item.month, item.period)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
+    q = db.query(Budget).filter(
+        Budget.account_id == item.account_id, Budget.year == item.year
+    )
+    if item.period is not None:
+        return q.filter(Budget.period == item.period).first()
+    return q.filter(Budget.month == item.month).first()
+
+
+@router.get("", response_model=list[BudgetResponse], response_model_exclude_none=True)
 def list_budgets(
     year: int = Query(default=None),
     account_id: int = Query(default=None),
+    basis: str = Query(
+        default=None,
+        description="month: the monthly budgets only; period: the budgets by "
+        "fiscal period only (#1504). Left out, both. A row by period has "
+        "`period` and no `month`, and its `year` is the fiscal year's name "
+        "(FY2026 is 2026).",
+    ),
     db: Session = Depends(get_db),
 ):
+    """Budget amounts, one row per account and month (Months fiscal
+    calendar) or per account and fiscal period (a period fiscal calendar).
+    GET /api/budgets/calendar says which the company enters and the year's
+    periods."""
+    _check_basis(basis)
     q = db.query(Budget)
     if year:
         q = q.filter(Budget.year == year)
     if account_id:
         q = q.filter(Budget.account_id == account_id)
-    return q.order_by(Budget.account_id, Budget.month).all()
+    if basis == "month":
+        q = q.filter(Budget.month.isnot(None))
+    elif basis == "period":
+        q = q.filter(Budget.period.isnot(None))
+    return q.order_by(Budget.account_id, Budget.month, Budget.period).all()
 
 
-@router.post("", response_model=BudgetResponse, status_code=201)
-def create_budget(data: BudgetCreate, db: Session = Depends(get_db)):
-    existing = (
-        db.query(Budget)
-        .filter(
-            Budget.account_id == data.account_id,
-            Budget.year == data.year,
-            Budget.month == data.month,
-        )
-        .first()
+@router.get("/calendar")
+def budget_calendar(
+    year: int = Query(
+        default=None,
+        description="The year: a calendar year on Months, the fiscal year's "
+        "name on a period calendar (FY2026 is 2026). Left out, this year.",
+    ),
+    db: Session = Depends(get_db),
+):
+    """How this company's budgets are entered (#1504): `basis` month (twelve
+    calendar months, the Months fiscal calendar) or period (one amount per
+    fiscal period). On a period calendar, the fiscal year's `periods` (name,
+    dates, weeks, quarter), whether it `has_quarters`, and `monthly_years`:
+    the years holding monthly budgets entered before the calendar changed,
+    kept as entered and readable with basis=month."""
+    cal = fiscal_calendar(db)
+    if year is None:
+        today = date.today()
+        year = budget_periods.year_of(cal, today) if cal.is_weeks else today.year
+    monthly = sorted(
+        {
+            y
+            for (y,) in db.query(Budget.year)
+            .filter(Budget.month.isnot(None))
+            .distinct()
+        }
     )
+    return budget_periods.calendar_answer(cal, year, monthly)
+
+
+@router.post(
+    "", response_model=BudgetResponse, status_code=201, response_model_exclude_none=True
+)
+def create_budget(data: BudgetCreate, db: Session = Depends(get_db)):
+    """Set one account's budget for a month (Months fiscal calendar) or a
+    fiscal period (a period fiscal calendar, #1504) of a year."""
+    existing = _slot(db, data)
     if existing:
         existing.amount = data.amount
         db.commit()
@@ -59,18 +136,20 @@ def create_budget(data: BudgetCreate, db: Session = Depends(get_db)):
 
 @router.post("/bulk")
 def bulk_upsert(items: list[BudgetCreate], db: Session = Depends(get_db)):
-    """Batch upsert budget entries."""
+    """Batch upsert budget entries: each a month (Months fiscal calendar)
+    or a fiscal period (a period fiscal calendar, #1504). One entry that
+    does not fit the calendar refuses the batch, and nothing is saved."""
+    cal = fiscal_calendar(db)
+    for n, item in enumerate(items, start=1):
+        problem = budget_periods.slot_problem(cal, item.year, item.month, item.period)
+        if problem:
+            raise HTTPException(
+                status_code=422,
+                detail=problem if len(items) == 1 else f"Entry {n}: {problem}",
+            )
     count = 0
     for item in items:
-        existing = (
-            db.query(Budget)
-            .filter(
-                Budget.account_id == item.account_id,
-                Budget.year == item.year,
-                Budget.month == item.month,
-            )
-            .first()
-        )
+        existing = _slot(db, item, cal)
         if existing:
             existing.amount = item.amount
         else:
@@ -80,15 +159,237 @@ def bulk_upsert(items: list[BudgetCreate], db: Session = Depends(get_db)):
     return {"saved": count}
 
 
+COLUMNS = ("month", "period", "quarter")
+
+
+def _variance_columns(db: Session, basis, columns):
+    """(calendar, basis, columns) for Budget vs Actual, or a 422 sentence
+    when the choice does not fit the company's fiscal calendar (#1504), as
+    the Profit & Loss refuses its column choices."""
+    _check_basis(basis)
+    if columns is not None and columns not in COLUMNS:
+        raise HTTPException(
+            status_code=422, detail="columns is month, period or quarter."
+        )
+    cal = fiscal_calendar(db)
+    if not cal.is_weeks:
+        if basis == "period" or columns in ("period", "quarter"):
+            raise HTTPException(
+                status_code=422,
+                detail="Budgets by fiscal period need a period fiscal calendar, "
+                "and this company's fiscal year is in months: Budget vs Actual "
+                "is by month.",
+            )
+        return cal, "month", "month"
+    basis = basis or "period"
+    if basis == "month":
+        if columns not in (None, "month"):
+            raise HTTPException(
+                status_code=422,
+                detail="Monthly budgets are compared by calendar month.",
+            )
+        return cal, "month", "month"
+    columns = columns or "period"
+    if columns == "month":
+        raise HTTPException(
+            status_code=422,
+            detail="A budget by fiscal period is compared by period or by "
+            "quarter, not by calendar month.",
+        )
+    if columns == "quarter" and not cal.has_quarters:
+        raise HTTPException(
+            status_code=422,
+            detail="Quarter columns are not available: this company's fiscal "
+            "calendar is 13 four-week periods, which has no quarters. Choose "
+            "Period.",
+        )
+    return cal, "period", columns
+
+
+def _signed(info: dict, amount):
+    """Actual as the budget reads it: debit less credit for expense and
+    cost of goods (positive = spent), flipped for income, liability and
+    equity (positive = earned)."""
+    if info.get("type") in ("income", "liability", "equity"):
+        return -amount
+    return amount
+
+
 @router.get("/variance")
 def budget_variance(
     year: int = Query(...),
+    basis: str = Query(
+        default=None,
+        description="On a period fiscal calendar (#1504): period (the "
+        "default) compares the budget by fiscal period for the fiscal year "
+        "named `year`; month reads the monthly budgets entered before the "
+        "calendar changed, for calendar year `year`. On Months, month only.",
+    ),
+    columns: str = Query(
+        default=None,
+        description="A budget by period: period (the default) or quarter (a "
+        "scheme with quarters; 13 four-week periods has none).",
+    ),
     db: Session = Depends(get_db),
 ):
-    """Compare budget vs actual TransactionLine sums per account per month."""
+    """Budget vs actual per account: by calendar month for a calendar year
+    on the Months fiscal calendar (each account's `months`), or by fiscal
+    period or quarter for a fiscal year on a period fiscal calendar (#1504:
+    `columns` heads each account's `cells`). A period's budget is compared
+    with the actuals dated in that period; a quarter sums its three periods;
+    the totals sum the year's periods. Nothing is prorated."""
+    cal, basis, columns = _variance_columns(db, basis, columns)
+    if basis == "period":
+        return _period_variance(db, cal, year, columns)
+    data = _monthly_variance(db, year)
+    if cal.is_weeks:
+        data["basis"] = "month"
+        data["note"] = MONTHLY_NOTE.format(
+            year=year, scheme=budget_periods.fc.SCHEME_NAMES[cal.scheme]
+        )
+    return data
+
+
+# what a period company is told about its monthly budgets (#1504)
+MONTHLY_NOTE = (
+    "Monthly budgets for January to December {year}, entered before this "
+    "company's fiscal calendar changed to {scheme}. They are kept as "
+    "entered, by calendar month, and are not converted into periods."
+)
+
+
+def _period_variance(db: Session, cal, year: int, columns: str) -> dict:
+    """Budget vs Actual for the period fiscal year named ``year``: each
+    account's budget by period beside the actuals dated in the period (or
+    by quarter, three periods each), with the year's totals."""
+    from decimal import Decimal
+
+    start, end = budget_periods.year_bounds(cal, year)
+    periods = budget_periods.year_periods(cal, year)
+    label = budget_periods.fc.year_label(start, end)
+    head = {
+        "year": year,
+        "label": label,
+        "basis": "period",
+        "columns_by": columns,
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
+        "sentence": budget_periods.fc.describe_year(cal, end),
+    }
+    if columns == "quarter":
+        spans = [
+            {
+                "key": f"q{n}",
+                "name": f"Q{n}",
+                "number": n,
+                "start_date": qs.isoformat(),
+                "end_date": qe.isoformat(),
+                "dates": budget_periods.span_words(qs, qe),
+                "periods": [p.number for p in periods if p.quarter == n],
+            }
+            for n, qs, qe in budget_periods.fc.quarters(cal, end)
+        ]
+    else:
+        spans = [
+            {
+                "key": f"p{p.number}",
+                **budget_periods.period_entry(p),
+                "periods": [p.number],
+            }
+            for p in periods
+        ]
+    head["columns"] = spans
+
+    budget_map: dict = {}
+    for b in (
+        db.query(Budget).filter(Budget.year == year, Budget.period.isnot(None)).all()
+    ):
+        budget_map.setdefault(b.account_id, {})[b.period] = Decimal(str(b.amount or 0))
+    account_ids = list(budget_map)
+    if not account_ids:
+        return {**head, "accounts": []}
+    account_info = {
+        a.id: {"name": a.name, "number": a.account_number, "type": a.account_type.value}
+        for a in db.query(Account).filter(Account.id.in_(account_ids)).all()
+    }
+    # actuals by account and day across the year, put in their period
+    by_day = (
+        db.query(
+            TransactionLine.account_id,
+            Transaction.date,
+            sqlfunc.sum(TransactionLine.debit - TransactionLine.credit),
+        )
+        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+        .filter(TransactionLine.account_id.in_(account_ids))
+        .filter(Transaction.date >= start, Transaction.date <= end)
+        .group_by(TransactionLine.account_id, Transaction.date)
+        .all()
+    )
+    actual_map: dict = {}
+    for acct_id, on, amount in by_day:
+        on = on if isinstance(on, date) else date.fromisoformat(str(on)[:10])
+        number = next(p.number for p in periods if p.start <= on <= p.end)
+        cell = actual_map.setdefault(acct_id, {})
+        cell[number] = cell.get(number, Decimal("0")) + Decimal(str(amount or 0))
+
+    paths = _account_paths(db)
+    result = []
+    for acct_id in account_ids:
+        info = account_info.get(acct_id, {})
+        cells = []
+        for span in spans:
+            budget = sum(
+                (budget_map[acct_id].get(n, Decimal("0")) for n in span["periods"]),
+                Decimal("0"),
+            )
+            actual = _signed(
+                info,
+                sum(
+                    (
+                        actual_map.get(acct_id, {}).get(n, Decimal("0"))
+                        for n in span["periods"]
+                    ),
+                    Decimal("0"),
+                ),
+            )
+            cells.append(
+                {
+                    "key": span["key"],
+                    "budget": float(budget),
+                    "actual": float(round(actual, 2)),
+                    "variance": float(round(budget - actual, 2)),
+                }
+            )
+        result.append(
+            {
+                "account_id": acct_id,
+                "account_name": info.get("name", ""),
+                "account_path": paths.get(acct_id) or info.get("name", ""),
+                "account_number": info.get("number", ""),
+                "account_type": info.get("type", ""),
+                "cells": cells,
+                "total_budget": float(
+                    sum((Decimal(str(c["budget"])) for c in cells), Decimal("0"))
+                ),
+                "total_actual": float(
+                    sum((Decimal(str(c["actual"])) for c in cells), Decimal("0"))
+                ),
+                "total_variance": float(
+                    sum((Decimal(str(c["variance"])) for c in cells), Decimal("0"))
+                ),
+            }
+        )
+    return {**head, "accounts": result}
+
+
+def _monthly_variance(db: Session, year: int) -> dict:
+    """Compare budget vs actual TransactionLine sums per account per month
+    (the monthly budgets: every budget on the Months fiscal calendar)."""
 
     # Get all budgets for the year
-    budgets = db.query(Budget).filter(Budget.year == year).all()
+    budgets = (
+        db.query(Budget).filter(Budget.year == year, Budget.month.isnot(None)).all()
+    )
     budget_map = {}
     for b in budgets:
         budget_map.setdefault(b.account_id, {})[b.month] = float(b.amount)
@@ -205,39 +506,80 @@ def _print_response(db: Session, section: dict) -> HTMLResponse:
 def print_budgets(
     year: int = Query(default=None),
     account_id: int = Query(default=None),
+    basis: str = Query(default=None),
     db: Session = Depends(get_db),
 ):
     """The Budgets sheet for a year, as a page that opens the print dialog:
-    every account the page has a row for, its twelve months. No year is
-    this year's sheet."""
+    every account the page has a row for, its twelve months, or on a
+    period fiscal calendar its fiscal periods and the year's total (#1504;
+    basis=month prints the monthly budgets entered before the calendar
+    changed). No year is this year's sheet."""
     from app.routes.accounts import list_accounts
     from app.routes.reports.financial import _money
 
-    year = year or date.today().year
+    _check_basis(basis)
+    cal = fiscal_calendar(db)
+    by_period = cal.is_weeks and basis != "month"
+    if basis == "period" and not cal.is_weeks:
+        raise HTTPException(
+            status_code=422,
+            detail="Budgets by fiscal period need a period fiscal calendar, "
+            "and this company's fiscal year is in months.",
+        )
+    if year is None:
+        year = (
+            budget_periods.year_of(cal, date.today())
+            if by_period
+            else date.today().year
+        )
     accounts = [a for a in list_accounts(db=db) if a.account_type in BUDGET_TYPES]
     if account_id:
         accounts = [a for a in accounts if a.id == account_id]
     amounts: dict = {}
-    for b in list_budgets(year=year, account_id=account_id, db=db):
-        amounts.setdefault(b.account_id, {})[b.month] = b.amount
+    rows_basis = "period" if by_period else ("month" if cal.is_weeks else None)
+    for b in list_budgets(year=year, account_id=account_id, basis=rows_basis, db=db):
+        amounts.setdefault(b.account_id, {})[
+            b.period if by_period else b.month
+        ] = b.amount
+    slots = (
+        [p.number for p in budget_periods.year_periods(cal, year)]
+        if by_period
+        else list(range(1, 13))
+    )
     paths = _account_paths(db)
     rows = []
     for a in accounts:
         mine = amounts.get(a.id, {})
+        cells = [_money(mine[m]) if mine.get(m) else "" for m in slots]
+        if by_period:
+            total = sum((mine.get(m) or 0 for m in slots), 0)
+            cells.append(_money(total) if total else "")
         rows.append(
             {
                 "cells": [
                     _account_words(db, paths.get(a.id) or a.name, a.account_number, " ")
                 ]
-                + [_money(mine[m]) if mine.get(m) else "" for m in range(1, 13)]
+                + cells
             }
         )
+    if by_period:
+        start, end = budget_periods.year_bounds(cal, year)
+        period = (
+            f"{budget_periods.fc.year_label(start, end)}: "
+            + budget_periods.span_words(start, end)
+        )
+        columns = ["Account"] + [f"Period {m}" for m in slots] + ["Total"]
+    else:
+        period = str(year)
+        if cal.is_weeks:
+            period += " by month, entered before the fiscal calendar changed"
+        columns = ["Account"] + MONTHS
     return _print_response(
         db,
         {
             "title": "Budgets",
-            "period": str(year),
-            "columns": ["Account"] + MONTHS,
+            "period": period,
+            "columns": columns,
             "rows": rows,
             "note": None if rows else "No budgetable accounts found.",
         },
@@ -247,16 +589,22 @@ def print_budgets(
 @router.get("/variance/print", response_class=HTMLResponse)
 def print_budget_variance(
     year: int = Query(...),
+    basis: str = Query(default=None),
+    columns: str = Query(default=None),
     db: Session = Depends(get_db),
 ):
     """Budget vs Actual for a year, as its dialog shows it, as a page that
     opens the print dialog: each account's Budget, Actual and Variance by
-    month with the total."""
+    month with the total, or on a period fiscal calendar by fiscal period
+    or quarter (#1504)."""
     from app.routes.reports.financial import _money
 
-    data = budget_variance(year=year, db=db)
+    data = budget_variance(year=year, basis=basis, columns=columns, db=db)
+    by_period = data.get("basis") == "period"
+    heads = [c["name"] for c in data["columns"]] if by_period else MONTHS
     rows = []
     for acct in data["accounts"]:
+        cells = acct["cells"] if by_period else acct["months"]
         rows.append(
             {
                 "cells": [
@@ -264,7 +612,7 @@ def print_budget_variance(
                         db, acct["account_path"], acct["account_number"], " — "
                     )
                 ]
-                + [""] * 13,
+                + [""] * (len(heads) + 1),
                 "style": "group",
             }
         )
@@ -276,18 +624,26 @@ def print_budget_variance(
             rows.append(
                 {
                     "cells": [label]
-                    + [_money(m[key]) for m in acct["months"]]
+                    + [_money(m[key]) for m in cells]
                     + [_money(acct["total_" + key])],
                     "indent": 1,
                     **({"style": "subtotal"} if key == "variance" else {}),
                 }
             )
+    if by_period:
+        period = f"{data['label']}: " + budget_periods.span_words(
+            date.fromisoformat(data["start_date"]), date.fromisoformat(data["end_date"])
+        )
+    else:
+        period = str(year)
+        if data.get("basis") == "month":
+            period += " by month, entered before the fiscal calendar changed"
     return _print_response(
         db,
         {
             "title": "Budget vs Actual",
-            "period": str(year),
-            "columns": [""] + MONTHS + ["Total"],
+            "period": period,
+            "columns": [""] + heads + ["Total"],
             "rows": rows,
             "note": (
                 None if rows else "No budgets set for this year. Enter budgets first."
