@@ -3280,7 +3280,12 @@ td > select[class$="-fund"] { min-width: 124px; }
    the line, and a job read "N…" or "O…" (round 12). 110px, as the Item and
    Cost Code boxes beside it: with a Class column too the row still fits at
    1280, the move column folding its controls as it does at the dialog's
-   cap; wider than this it scrolled the Amount away. */
+   cap; wider than this it scrolled the Amount away. And the page held
+   1100px however wide the window, so with a Class column the box stayed
+   110px up to 1920 (round 15, NEW-312): the line table asks for the wide
+   page (data-page-wide, bill_quick_entry.js), and from about 1366 every
+   column, the Job's too, takes a share of the window's spare room, up to
+   the wide page's 1600px. At 1280 nothing changes. */
 .bill-lines-table .cbx--line-job { min-width: 110px; }
 /* The per-line cost type (#550) is a plain select; keep it narrow so the
    ninth/tenth column doesn't push the line table into a scrollbar at the

@@ -14,6 +14,14 @@ scrolling sideways, with a Class column on the line and without. The open
 list shows each name whole, and the saved bill's lines carry the jobs
 chosen.
 
+Round 15 (NEW-312): with a Class column the box stayed 110px at every
+window width, too narrow for "R…: O1 Job A" in the Windows and Mac fonts,
+and a job of fifteen characters overflowed the wider box too; either way
+the cut fell back to the end cut, the customer alone on every line. The
+cut now drops the customer before the job ("…: Job", then the job alone,
+then the job cut at its end), and the line table takes the wide page, so
+the Job box grows with the window past 1280.
+
 Skipped, as one module, where playwright or its Chromium is not installed.
 """
 
@@ -159,7 +167,9 @@ def test_a_customers_jobs_read_apart_in_the_closed_box(
     # the closed boxes read apart: the customer cut, the job kept
     assert a["cut"] and b["cut"] and a["cut"] != b["cut"], closed
     assert a["cut"].endswith(": O1 Job A") and b["cut"].endswith(": O1 Job B"), closed
-    assert a["cut"].startswith("Riv") and "…" in a["cut"], closed
+    # (the customer's start where the font leaves room for it: in the
+    # Windows and Mac fonts the class column's box reads "…: O1 Job A")
+    assert "…" in a["cut"] or a["cut"] == "O1 Job A", closed
     assert a["cut_hidden_from_at"] and a["box_color"] == "rgba(0, 0, 0, 0)", closed
     # round 13's points hold
     assert [a["name"], b["name"]] == ["Job, line 1", "Job, line 2"], closed
@@ -190,3 +200,75 @@ def test_a_customers_jobs_read_apart_in_the_closed_box(
         (two_jobs[0]["id"], 40.0),
         (two_jobs[1]["id"], 60.0),
     ]
+
+
+LONG_CUSTOMER = "Harlow Construction"
+LONG_JOBS = ("Ridgeway Kitchen Remodel", "Ashfield Mudroom")
+
+
+@pytest.mark.parametrize("with_class", [False, True], ids=["no-class", "class"])
+def test_long_job_names_read_their_jobs_not_the_customer(
+    browser, company, books, with_class
+):
+    """Round 15, NEW-312: "Harlow Construction: Ridgeway Kitchen" and
+    "…: Ashfield Mudroom" both read "Harlow Constr…" in the 110px box of a
+    company with classes, and a job of fifteen characters read the customer
+    alone without one. Each line now reads its own job; at a wider window
+    the box is wider, the row still whole."""
+    if with_class:
+        _ok(company.post("/api/classes", json={"name": "Round Fifteen Division"}))
+    customer = _ok(company.post("/api/customers", json={"name": LONG_CUSTOMER}))
+    for name in LONG_JOBS:
+        _ok(
+            company.post(
+                "/api/jobs", json={"customer_id": customer["id"], "name": name}
+            )
+        )
+    page, handled = _open_at(browser, company, "#/bill-entry", width=1280)
+    page.wait_for_selector("#bqe-form")
+    settle(page, handled)
+    try:
+        page.evaluate("() => BillQuickEntry.addLine()")
+        settle(page, handled)
+        for row, job in zip((ROW1, ROW2), LONG_JOBS):
+            box = page.locator(f"{row} .cbx--line-job .cbx-input")
+            box.click()
+            page.keyboard.type(job)
+            page.wait_for_function(
+                "(name) => { const l = document.querySelectorAll('#cbx-listbox [role=option]');"
+                " return l.length > 0 && l[0].textContent.trim() === name"
+                " && l[0].getAttribute('aria-selected') === 'true'; }",
+                arg=f"{LONG_CUSTOMER}: {job}",
+            )
+            page.keyboard.press("Enter")
+        page.locator("#bqe-number").click()
+        _frames(page)
+        at_1280 = page.evaluate(JOB_READS)
+        fit_1280 = page.evaluate(JOB_BOX)
+        page.set_viewport_size({"width": 1600, "height": 800})
+        settle(page, handled)
+        _frames(page)
+        at_1600 = page.evaluate(JOB_READS)
+        fit_1600 = page.evaluate(JOB_BOX)
+    finally:
+        page.close()
+
+    full = [f"{LONG_CUSTOMER}: {job}" for job in LONG_JOBS]
+    for reads, fit in ((at_1280, fit_1280), (at_1600, fit_1600)):
+        seen = (reads, fit)
+        assert [r["value"] for r in reads] == full, seen
+        assert [r["title"] for r in reads] == full, seen
+        assert [r["name"] for r in reads] == ["Job, line 1", "Job, line 2"], seen
+        cuts = [r["cut"] or r["value"] for r in reads]
+        # the lines read apart, each by its own job, never the customer alone
+        assert cuts[0] != cuts[1], seen
+        for cut, job in zip(cuts, LONG_JOBS):
+            assert job[:5] in cut, seen
+        assert fit["has_class"] == with_class, seen
+        assert fit["amt_right"] <= fit["view"] and not fit["scrolls"], seen
+    # at 1280 the box is as round 13 left it; at 1600 it takes a share of
+    # the window's room (it stayed 110px with a Class column)
+    assert fit_1280["job"] >= 110, fit_1280
+    assert fit_1600["job"] > fit_1280["job"] and fit_1600["job"] >= 150, fit_1600
+    assert fit_1600["account_w"] >= fit_1280["account_w"], fit_1600
+    assert fit_1600["desc_w"] >= fit_1280["desc_w"], fit_1600

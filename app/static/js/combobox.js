@@ -91,16 +91,22 @@ const Combobox = {
 
     // A "Customer: Job" name cut to `width` as `measure` (text -> width)
     // finds it, for a closed box that opts in with data-cbx-fit (Bill Quick
-    // Entry's line Job, round 14, NEW-309): the cut goes in the customer,
-    // which keeps its start, and the job is kept whole, so a customer's
-    // jobs still read apart ("Riverfr…: O1 Job A", not "Riverfront Arca…").
-    // A name that fits comes back as it is; one with no ": ", or whose job
-    // alone does not fit, is cut at its end as any box cuts it.
+    // Entry's line Job, rounds 14 and 15, NEW-309 and NEW-312). The job is
+    // what tells a customer's jobs apart, so the cut gives up the customer
+    // first and the job last, taking the first of these that fits:
+    //   the whole name;
+    //   "Riverfr…: O1 Job A", the customer cut, at least its first letter;
+    //   "…: O1 Job A", the customer gone;
+    //   "O1 Job A", the job alone;
+    //   "Ridgeway Kitc…", the job alone cut at its end.
+    // A name with ": " and a job never reads as its customer alone. A name
+    // with no ": " (or nothing after it) is cut at its end as any box cuts
+    // it. Each rung is a binary search on `measure`, a few calls at most.
     shortName(full, measure, width) {
         const text = String(full || '');
         if (!text || measure(text) <= width) return text;
         const fits = s => measure(s) <= width;
-        // the most of `head` (1 to n characters) that fits before `tail`
+        // the most of `head` (`least` to n characters) that fits before `tail`
         const most = (head, tail, least) => {
             let lo = least, hi = head.length, best = -1;
             while (lo <= hi) {
@@ -110,9 +116,13 @@ const Combobox = {
             return best < 0 ? null : head.slice(0, best).trimEnd() + '…' + tail;
         };
         const at = text.indexOf(': ');
-        if (at > 0) {
-            const cut = most(text.slice(0, at), text.slice(at), 1);
+        const job = at > 0 ? text.slice(at + 2).trim() : '';
+        if (job) {
+            // the customer cut to as little as nothing ("…: Job")
+            const cut = most(text.slice(0, at), text.slice(at), 0);
             if (cut) return cut;
+            if (fits(job)) return job;
+            return most(job, '', 1) || '…';
         }
         return most(text, '', 0) || '…';
     },
