@@ -272,3 +272,73 @@ def test_long_job_names_read_their_jobs_not_the_customer(
     assert fit_1600["job"] > fit_1280["job"] and fit_1600["job"] >= 150, fit_1600
     assert fit_1600["account_w"] >= fit_1280["account_w"], fit_1600
     assert fit_1600["desc_w"] >= fit_1280["desc_w"], fit_1600
+
+
+# The bill's own boxes above the lines, and the line table under them.
+HEADER_BOXES = """() => {
+    const w = sel => Math.round(document.querySelector(sel).getBoundingClientRect().width);
+    return { date: w('#bqe-date'), number: w('#bqe-number'), grid: w('#bqe-form > .form-grid'),
+             table: w('#bqe-form .bill-lines-table') };
+}"""
+
+ALIKE_CUSTOMER = "Seawall Partners"
+ALIKE_JOBS = ("Harbor Street Phase 1", "Harbor Street Phase 2")
+
+
+@pytest.mark.parametrize("with_class", [False, True], ids=["no-class", "class"])
+def test_jobs_that_start_alike_read_apart(browser, company, books, with_class):
+    """Round 16, NEW-314: "Harbor Street Phase 1" and "Harbor Street Phase
+    2" both read "Harbor Street…" at 1280 and 1366 wide, cut at the end. A
+    job too long for the box is now cut in its middle, so each line shows
+    its job's start and its end."""
+    if with_class:
+        _ok(company.post("/api/classes", json={"name": "Round Sixteen Division"}))
+    customer = _ok(company.post("/api/customers", json={"name": ALIKE_CUSTOMER}))
+    for name in ALIKE_JOBS:
+        _ok(
+            company.post(
+                "/api/jobs", json={"customer_id": customer["id"], "name": name}
+            )
+        )
+    page, handled = _open_at(browser, company, "#/bill-entry", width=1280)
+    page.wait_for_selector("#bqe-form")
+    settle(page, handled)
+    seen, header = {}, {}
+    try:
+        page.evaluate("() => BillQuickEntry.addLine()")
+        settle(page, handled)
+        for row, job in zip((ROW1, ROW2), ALIKE_JOBS):
+            box = page.locator(f"{row} .cbx--line-job .cbx-input")
+            box.click()
+            page.keyboard.type(job)
+            page.wait_for_function(
+                "(name) => { const l = document.querySelectorAll('#cbx-listbox [role=option]');"
+                " return l.length > 0 && l[0].textContent.trim() === name"
+                " && l[0].getAttribute('aria-selected') === 'true'; }",
+                arg=f"{ALIKE_CUSTOMER}: {job}",
+            )
+            page.keyboard.press("Enter")
+        page.locator("#bqe-number").click()
+        for width in (1280, 1366, 1600):
+            page.set_viewport_size({"width": width, "height": 800})
+            settle(page, handled)
+            _frames(page)
+            seen[width] = page.evaluate(JOB_READS)
+            header[width] = page.evaluate(HEADER_BOXES)
+    finally:
+        page.close()
+
+    full = [f"{ALIKE_CUSTOMER}: {job}" for job in ALIKE_JOBS]
+    for width, reads in seen.items():
+        assert [r["value"] for r in reads] == full, (width, reads)
+        assert [r["title"] for r in reads] == full, (width, reads)
+        cuts = [r["cut"] or r["value"] for r in reads]
+        assert cuts[0] != cuts[1], (width, reads)
+        # each reads its own number at the end, and neither the customer alone
+        assert cuts[0].endswith("1") and cuts[1].endswith("2"), (width, reads)
+        assert not any(c.startswith("Seawall Partners…") for c in cuts), (width, reads)
+    # the wide page is the line table's: the bill's own boxes above it stay
+    # the usual page's width (a date box ran to 790px at 1920)
+    assert header[1600]["table"] > header[1280]["table"], header
+    assert header[1600]["grid"] <= 1098, header
+    assert header[1600]["date"] <= header[1366]["date"] + 2, header

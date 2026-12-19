@@ -3287,6 +3287,10 @@ td > select[class$="-fund"] { min-width: 124px; }
    column, the Job's too, takes a share of the window's spare room, up to
    the wide page's 1600px. At 1280 nothing changes. */
 .bill-lines-table .cbx--line-job { min-width: 110px; }
+/* The wide page is for the line table. The bill's own boxes above it keep
+   the usual page's width: on the wide page a date box ran to 790px at 1920
+   (round 16, both boxes' point). */
+#bqe-form > .form-grid { max-width: 1098px; }
 /* The per-line cost type (#550) is a plain select; keep it narrow so the
    ninth/tenth column doesn't push the line table into a scrollbar at the
    agent's window width. It truncates a long type name rather than widen. */

@@ -91,14 +91,18 @@ const Combobox = {
 
     // A "Customer: Job" name cut to `width` as `measure` (text -> width)
     // finds it, for a closed box that opts in with data-cbx-fit (Bill Quick
-    // Entry's line Job, rounds 14 and 15, NEW-309 and NEW-312). The job is
-    // what tells a customer's jobs apart, so the cut gives up the customer
-    // first and the job last, taking the first of these that fits:
+    // Entry's line Job, rounds 14 to 16, NEW-309, NEW-312 and NEW-314). The
+    // job is what tells a customer's jobs apart, so the cut gives up the
+    // customer first and the job last, taking the first of these that fits:
     //   the whole name;
     //   "Riverfr…: O1 Job A", the customer cut, at least its first letter;
     //   "…: O1 Job A", the customer gone;
     //   "O1 Job A", the job alone;
-    //   "Ridgeway Kitc…", the job alone cut at its end.
+    //   "Harbor…Phase 1", the job alone cut in its middle.
+    // The middle, because jobs that start alike differ at their ends
+    // ("Harbor Street Phase 1" and "Phase 2" both read "Harbor Street…" cut
+    // at the end, NEW-314) and jobs that end alike differ at their starts:
+    // both ends are kept, the start with the odd letter.
     // A name with ": " and a job never reads as its customer alone. A name
     // with no ": " (or nothing after it) is cut at its end as any box cuts
     // it. Each rung is a binary search on `measure`, a few calls at most.
@@ -122,7 +126,17 @@ const Combobox = {
             const cut = most(text.slice(0, at), text.slice(at), 0);
             if (cut) return cut;
             if (fits(job)) return job;
-            return most(job, '', 1) || '…';
+            // the most of both ends of the job that fits around the mark
+            const ends = k => {
+                const head = Math.ceil(k / 2);
+                return job.slice(0, head).trimEnd() + '…' + job.slice(job.length - (k - head)).trimStart();
+            };
+            let lo = 1, hi = job.length - 1, best = 0;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (fits(ends(mid))) { best = mid; lo = mid + 1; } else hi = mid - 1;
+            }
+            return best ? ends(best) : '…';
         }
         return most(text, '', 0) || '…';
     },

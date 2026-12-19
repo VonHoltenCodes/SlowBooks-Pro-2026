@@ -775,7 +775,10 @@ jobs:
           # 531 with Bill Quick Entry's Job box reading a customer's jobs apart (round 14,
           # NEW-309): test_browser_bill_quick_entry_job_names_r14.py is a browser module, and
           # skips on the Windows runner as one, as the one above.
-          MAX_SKIPS: "531"
+          # 532 with the Bills list drawn again behind a bill's dialogs (round 16, NEW-313):
+          # test_browser_bills_list_behind_r16.py is a browser module, and skips on the
+          # Windows runner as one, as the two above.
+          MAX_SKIPS: "532"
         run: |
           total=0
           for f in shards/*/skips.txt; do

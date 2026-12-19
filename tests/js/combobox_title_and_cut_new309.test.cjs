@@ -136,22 +136,47 @@ test('shortName: with no room for "…: Job", the job alone', () => {
     }
 });
 
-test('shortName: a job too long for the box is cut at the job\'s end, never the customer alone', () => {
+test('shortName: a job too long for the box is cut in the job\'s middle, never the customer alone', () => {
     const { Combobox } = load();
-    // the Mac's case: "H…: Ridgeway Kitchen" (20) in a box of 14
+    // the Mac's round 14 case: "H…: Ridgeway Kitchen" (20) in a box of 14
     const a = Combobox.shortName('Harlow Construction: Ridgeway Kitchen', measure, 14);
     const b = Combobox.shortName('Harlow Construction: Ashfield Mudroom', measure, 14);
-    assert.equal(a, 'Ridgeway Kitc…');
-    assert.equal(b, 'Ashfield Mudr…');
+    assert.equal(a, 'Ridgewa…itchen');
+    assert.equal(b, 'Ashfiel…udroom');
     assert.notEqual(a, b);
-    // the trailing space of the cut is dropped
-    assert.equal(Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, 16), 'Arcade Marquee…');
-    assert.equal(Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, 12), 'Arcade Marq…');
+    // a space beside the mark is dropped
+    assert.equal(Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, 16), 'Arcade M…Rebuild');
+    assert.equal(Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, 14), 'Arcade…Rebuild');
     // round 14 read these "Riverfront Arca…" and "Riverfront…"
     for (const w of [4, 8, 12, 16, 20]) {
         const cut = Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, w);
         assert.ok(!cut.startsWith('Riverfront'), `${w}: ${cut}`);
     }
+});
+
+// Round 16, NEW-314: cut at the end, two jobs that start alike read the same.
+test('shortName: jobs that start alike read apart, and so do jobs that end alike', () => {
+    const { Combobox } = load();
+    for (const w of [4, 8, 10, 12, 14, 16, 20]) {
+        // Windows' pair, and the Mac's
+        const p1 = Combobox.shortName('Riverfront Arcade: Harbor Street Phase 1', measure, w);
+        const p2 = Combobox.shortName('Riverfront Arcade: Harbor Street Phase 2', measure, w);
+        assert.notEqual(p1, p2, `${w}: ${p1}`);
+        assert.ok(p1.endsWith('1') && p2.endsWith('2'), `${w}: ${p1} / ${p2}`);
+        const ra = Combobox.shortName('Q2 Gate Customer: Riverside Kitchen Remodel A', measure, w);
+        const rb = Combobox.shortName('Q2 Gate Customer: Riverside Kitchen Remodel B', measure, w);
+        assert.notEqual(ra, rb, `${w}: ${ra}`);
+        // round 15's pair, which differs at the start
+        const k = Combobox.shortName('Harlow Construction: Ridgeway Kitchen Remodel', measure, w);
+        const m = Combobox.shortName('Harlow Construction: Ashfield Mudroom Addition', measure, w);
+        assert.notEqual(k, m, `${w}: ${k}`);
+        assert.ok(k.startsWith('R') && m.startsWith('A'), `${w}: ${k} / ${m}`);
+    }
+    assert.equal(Combobox.shortName('Riverfront Arcade: Harbor Street Phase 1', measure, 14), 'Harbor…Phase 1');
+    assert.equal(Combobox.shortName('Riverfront Arcade: Harbor Street Phase 2', measure, 14), 'Harbor…Phase 2');
+    // the least it reads: the first letter and the mark
+    assert.equal(Combobox.shortName('Riverfront Arcade: Harbor Street Phase 1', measure, 2), 'H…');
+    assert.equal(Combobox.shortName('Riverfront Arcade: Harbor Street Phase 1', measure, 3), 'H…1');
 });
 
 test('shortName: the Mac\'s long job without a Class column reads its job', () => {
