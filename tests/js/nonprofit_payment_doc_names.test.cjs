@@ -31,6 +31,9 @@ function page(mode) {
     vm.runInContext(read('terms.js') + '\nthis.Terms = Terms; this.T = T;', ctx);
     ctx.Terms.init({ company_type: mode });
     vm.runInContext(read('utils.js'), ctx);
+    // the sentence at the box (#1442) needs a DOM this probe has not got;
+    // the toast it reads says the same words
+    vm.runInContext('AmountProblem.say = () => {};', ctx);
     // utils.js's own page helpers, replaced by what the test reads
     ctx.toast = (m, kind) => toasts.push([m, kind || 'ok']);
     ctx.toastPosted = (m) => toasts.push([m, 'posted']);

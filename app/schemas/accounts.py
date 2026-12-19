@@ -119,14 +119,13 @@ class AccountResponse(BaseModel):
         """Derived from the number, so it can never drift from the registry
         the posting code and the route guard actually read (issue #122).
         The model does not know the company type, so it reads the registry
-        names alone; the accounts routes also flag a nonprofit's 2010 under
-        its other name (control_accounts.ON_DEMAND_ALSO). It only ever sets
+        names alone, plus the software's own 2010 under any name (is_system,
+        #1369); the accounts routes also flag a nonprofit's 2010 under its
+        other name (control_accounts.ON_DEMAND_ALSO). It only ever sets
         the flag, so that survives the response's second validation."""
         from app.services import control_accounts
 
-        if control_accounts.is_control(
-            self.account_number, self.account_type, self.name
-        ):
+        if control_accounts.is_control_account(self):
             self.is_control = True
             if self.control_purpose is None:
                 # The route may already have said it in the company's

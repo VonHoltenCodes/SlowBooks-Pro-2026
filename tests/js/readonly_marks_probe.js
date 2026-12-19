@@ -158,6 +158,33 @@ const state = () => ({
   observerCallback([]);
   out.late_dialog = { late_fees_hidden: lateFees.hidden, letters_hidden: letters.hidden };
 
+  // a payment's Attachments list fills in after the dialog opens (2.33.0
+  // gate, NEW-299): the X and Attach as utils.js's RecordAttachments draws
+  // them, beside an invoice's X as invoices.js draws it
+  const fromSource = (file, marker) => {
+    const src = fs.readFileSync(file, 'utf8');
+    const at = src.indexOf(marker);
+    const start = src.lastIndexOf('<', at);
+    const tag = src.slice(start, src.indexOf('>', at) + 1);
+    const [, name, rest] = /^<(\w+)([\s\S]*?)>$/.exec(tag);
+    const attrs = {};
+    for (const m of rest.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) attrs[m[1]] = m[2] ?? '';
+    return new El(name, attrs, [], name === 'button' ? 'X' : '');
+  };
+  const paymentX = fromSource('app/static/js/utils.js', 'onclick="RecordAttachments.remove(this)"');
+  const attachRow = fromSource('app/static/js/utils.js', 'gap:6px; align-items:center;" data-write');
+  attachRow.append(new El('input', { type: 'file' }));
+  attachRow.append(button('Attach', { onclick: 'RecordAttachments.upload(this)' }));
+  const invoiceX = fromSource('app/static/js/invoices.js', 'onclick="InvoicesPage.deleteAttachment(');
+  modal.append(new El('div', { class: 'record-attachments' }, [new El('div', {}, [paymentX]), attachRow]));
+  modal.append(new El('div', {}, [invoiceX]));
+  observerCallback([]);
+  out.late_attachments = {
+    payment_x_hidden: paymentX.hidden,
+    attach_hidden: attachRow.hidden,
+    invoice_x_hidden: invoiceX.hidden,
+  };
+
   // Payroll by its address: the administrator's page
   await App.navigate('#/payroll');
   out.payroll_readonly = { says: pageBox.innerHTML.includes('Payroll is for administrators'), rendered: rendered.slice() };

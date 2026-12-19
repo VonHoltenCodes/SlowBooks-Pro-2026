@@ -4,7 +4,7 @@ from decimal import Decimal
 from fastapi import Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 from typing import Optional
 from sqlalchemy.exc import IntegrityError
 from app.schemas.credit_memos import CreditMemoResponse
@@ -203,6 +203,16 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
     from app.services.field_tickets import release_invoice
 
     release_invoice(db, invoice)
+    # Job costs billed on this invoice are free to bill again (#1206).
+    from app.services import job_cost_billing
+
+    job_cost_billing.release_invoice(db, invoice)
+
+    # A billing schedule milestone billed on this invoice is ready to
+    # invoice again (#1090).
+    from app.services.billing_schedules import release_invoice as release_milestone
+
+    release_milestone(db, invoice)
 
     # ---- Phase 11: reverse inventory movements ----
     # Pass the ORIGINAL (invoice, id) so reverse_sale looks up the sale's
@@ -379,7 +389,9 @@ def apply_late_fees(db: Session = Depends(get_db)):
 
 class WriteOffRequest(StrictModel):
     date: dt_date
-    amount: Optional[Decimal] = None  # default: the whole open balance
+    amount: Optional[WholeCents("A write-off")] = (
+        None  # default: the whole open balance
+    )
     memo: Optional[str] = None
 
 
@@ -761,6 +773,8 @@ def duplicate_invoice(
         currency=original.currency,
         exchange_rate=original.exchange_rate,
         is_pledge=original.is_pledge,
+        # a copy of an invoice kept off online payment is kept off too (#1295)
+        no_online_payment=original.no_online_payment,
         fair_value_amount=original.fair_value_amount,
         fair_value_description=original.fair_value_description,
         notes=original.notes,

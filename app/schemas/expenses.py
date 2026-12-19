@@ -1,9 +1,8 @@
 from datetime import date as dt_date
-from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
-from app.schemas.common import StrictModel, clean_line_cost_type
+from app.schemas.common import StrictModel, WholeCents, clean_line_cost_type
 from app.schemas.attachments import PendingAttachmentIds
 
 
@@ -13,7 +12,7 @@ class ExpenseLineIn(StrictModel):
     and cost type it carries. Left out, class and job are the expense's."""
 
     account_id: int
-    amount: Decimal
+    amount: WholeCents("The amount")
     description: Optional[str] = Field(None, max_length=300)
     class_id: Optional[int] = None
     job_id: Optional[int] = None
@@ -37,7 +36,7 @@ class ExpenseCreate(StrictModel):
     payee: Optional[str] = Field(None, max_length=200)
     expense_account_id: Optional[int] = None
     paid_from_account_id: int
-    amount: Optional[Decimal] = None
+    amount: Optional[WholeCents("The amount paid")] = None
     lines: Optional[list[ExpenseLineIn]] = None
     reference: Optional[str] = Field(None, max_length=100)
     memo: Optional[str] = None

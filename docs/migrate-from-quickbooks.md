@@ -327,6 +327,10 @@ for you to tick the ones to accept and leave the rest:
   how many are dated on or before the closing date and which dates. They
   are left out and the rest imports; to bring them in, move the closing
   date (Settings > Company > Closing Date) and import the file again.
+  An import leaves them out whatever the closing date is set to do
+  without a password: the warning that lets a person save a change in a
+  closed period (Without a password > Warn, then let it be saved) applies
+  to one change made on a form, not to an import.
 
 Each list has Select all and Select none, and is one stop for Tab however
 long: the arrow keys move from row to row (in the accounts, Tab goes on to
@@ -512,8 +516,8 @@ QuickBooks' Automate Transaction Entry and Add to my Reminders List do. The quic
 document it entered, once that is imported: open the bill on its page and
 press **Memorize**, and the same on a journal entry's page; the form opens
 filled from the document, and only the schedule is left to set. Recurring
-invoices are their own page (Recurring Invoices) and are listed on the
-Memorized Transactions page too.
+invoices are listed on the Memorized Transactions page too; their own page
+(Recurring Invoices) is the link beside Show on that page.
 
 ### Other transaction reports
 
@@ -553,6 +557,11 @@ Desktop does not export transactions to IIF natively. Two other options:
   IIF) so account and item names resolve — deposit and check blocks
   whose accounts are missing are reported with a pointer to do exactly
   that. All four are safe to re-upload; duplicates are skipped.
+  Checks and deposits that look alike (several unnumbered payments to one
+  payee on one day, two equal deposits to one account on one day) each
+  come in: an upload skips only as many of them as the books already
+  hold. A check whose amount you changed in QuickBooks after an earlier
+  upload comes in as a new check; void the earlier one.
 - **A bank or credit card statement (CSV, OFX, QFX, QBO) is not an
   Interoperability import.** It goes in from the account itself, under
   **Banking → Bank Accounts → the account → Import file**. The vendors and accounts on the

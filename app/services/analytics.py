@@ -1,5 +1,5 @@
 # ============================================================================
-# SlowBooks Pro 2026 — Analytics Engine
+# SlowBooks Pro — Analytics Engine
 # Built 2026-04-14; integrated 2026-04-15.
 #
 # Net-new for 2026 — QuickBooks 2003's "Company Snapshot" was a handful of
@@ -126,9 +126,13 @@ class AnalyticsEngine:
         (#805): the trend is what was billed; the P&L carries the WIP
         adjustments.
         """
+        from app.services.fiscal_year import fiscal_calendar
         from app.services.jobs_service import not_wip_entry
 
         today = date.today()
+        cal = fiscal_calendar(self.db)
+        if cal.is_weeks:
+            return self._revenue_by_period(cal, today)
         end_cursor = _next_month_start(today)
         start_cursor = _month_start(today)
         for _ in range(months - 1):
@@ -162,6 +166,18 @@ class AnalyticsEngine:
                 result[key] += float(total or 0)
 
         return {k: round(v, 2) for k, v in result.items()}
+
+    def _revenue_by_period(self, cal, today: date) -> dict:
+        """The revenue trend on a period calendar (#1504): a year's worth
+        of fiscal periods ending with today's (12 or 13), keyed by the
+        period's label ("Period 6, FY2026"), oldest first, read as the
+        dashboard's Revenue by Period card reads them."""
+        from app.services.dashboard_widgets import _revenue_by_period
+
+        return {
+            row["label"]: round(row["amount"], 2)
+            for row in _revenue_by_period(self.db, cal, today)
+        }
 
     # ------------------------------------------------------------------
     # Expenses
@@ -474,9 +490,12 @@ class AnalyticsEngine:
         (`totals`, `revenue_by_customer`, `expenses_by_category`). The
         others have their own time semantics: `revenue_trend` is always the
         last 12 months, aging is as-of-today, `cash_forecast` is the next 90
-        days.
+        days. On a period calendar (#1504) the trend is by fiscal period
+        and the snapshot says so: ``revenue_trend_unit`` is "period".
         """
-        return {
+        from app.services.fiscal_year import fiscal_calendar
+
+        out = {
             "totals": self.totals(start_date, end_date),
             "revenue_by_customer": self.revenue_by_customer(start_date, end_date),
             "revenue_trend": self.revenue_trend(),
@@ -487,6 +506,9 @@ class AnalyticsEngine:
             "cash_forecast": self.cash_forecast(),
             "customer_profit": self.customer_profit(),
         }
+        if fiscal_calendar(self.db).is_weeks:
+            out["revenue_trend_unit"] = "period"
+        return out
 
 
 def _days(n: int):

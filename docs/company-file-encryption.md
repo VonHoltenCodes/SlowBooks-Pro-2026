@@ -113,7 +113,10 @@ keep it until those backups are gone.
 ## Backups and restores
 
 A backup of an encrypted company is encrypted under the same key; the
-backups page works as before. Restoring one of this company's own
+backups page works as before. So is the automatic backup made when the
+company closes ([backups.md](backups.md)): it is copied under the key the open
+company already holds, asks for nothing, and when that key is not at hand no
+copy is made. Restoring one of this company's own
 backups needs nothing more. Restoring a backup made under **another
 key** (another recovery key, or another install's secret) asks for the
 recovery key it was made under; the backup file itself is never changed.

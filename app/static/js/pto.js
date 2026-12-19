@@ -185,7 +185,7 @@ const PTOPage = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">${id ? 'Update' : 'Add'} Policy</button>
+                    <button type="submit" class="btn btn-primary">Save Policy</button>
                 </div>
             </form>`);
     },

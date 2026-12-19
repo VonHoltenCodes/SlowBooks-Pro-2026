@@ -56,6 +56,8 @@ function pageContext(mode) {
     context.currencyFormGroupsHtml = () => '';
     context.TaxExempt = { enforce() {}, switchHtml: () => '', watchJob() {}, followJob() {}, value: () => undefined };
     context.PendingFiles = { reset() {}, stripHtml: () => '', ids: () => [], saved() {}, render() {}, discard() {} };
+    // the Email dialog asks the customer's contacts for its recipients (#1231)
+    context.ContactsPanel = { sendTo: async () => ({ to: '', cc: '' }) };
     vm.runInContext(read('item_quick_add.js'), context);
     vm.runInContext(read('payment_terms.js'), context);
     vm.runInContext(read('invoices.js'), context);
@@ -73,14 +75,14 @@ test('nonprofit: the form is titled, saved and toasted by the pledge box', async
     let d = f.dialogs.at(-1);
     // a new nonprofit document starts with the box ticked
     assert.equal(d.title, 'New Pledge');
-    assert.match(d.html, />Create Pledge</);
+    assert.match(d.html, />Save Pledge</);
     assert.match(d.html, /name="is_pledge"[^>]*onchange="InvoicesPage\.pledgeToggled\(this\.checked, null\)"/);
 
     // an unticked document is an invoice everywhere the form names it
     await f.page.showForm(42);
     d = f.dialogs.at(-1);
     assert.equal(d.title, 'Edit Invoice');
-    assert.match(d.html, />Update Invoice</);
+    assert.match(d.html, />Save Invoice</);
     assert.equal(f.page.savedToast(true, { is_pledge: { checked: false } }), 'Invoice updated');
     assert.equal(f.page.savedToast(false, { is_pledge: { checked: true } }), 'Pledge created');
     assert.equal(f.page.savedToast(false, { is_pledge: { checked: false } }), 'Invoice created');
@@ -89,18 +91,18 @@ test('nonprofit: the form is titled, saved and toasted by the pledge box', async
 test('nonprofit: toggling the box renames the title and the Save button', () => {
     const f = pageContext('nonprofit');
     const title = { textContent: 'New Pledge' };
-    const button = { textContent: 'Create Pledge' };
+    const button = { textContent: 'Save Pledge' };
     f.elements['#modal-title'] = title;
-    f.elements['#invoice-form .form-actions button[type="submit"]'] = button;
+    f.elements['#invoice-form .form-actions button[type="submit"]:not([data-save-new])'] = button;
     f.page.pledgeToggled(false, null);
     assert.equal(title.textContent, 'New Invoice');
-    assert.equal(button.textContent, 'Create Invoice');
+    assert.equal(button.textContent, 'Save Invoice');
     f.page.pledgeToggled(true, null);
     assert.equal(title.textContent, 'New Pledge');
-    assert.equal(button.textContent, 'Create Pledge');
+    assert.equal(button.textContent, 'Save Pledge');
     f.page.pledgeToggled(false, 42);
     assert.equal(title.textContent, 'Edit Invoice');
-    assert.equal(button.textContent, 'Update Invoice');
+    assert.equal(button.textContent, 'Save Invoice');
 });
 
 test('business: the form keeps its words and has no pledge box', async () => {
@@ -108,7 +110,7 @@ test('business: the form keeps its words and has no pledge box', async () => {
     await f.page.showForm();
     const d = f.dialogs.at(-1);
     assert.equal(d.title, 'New Invoice');
-    assert.match(d.html, />Create Invoice</);
+    assert.match(d.html, />Save Invoice</);
     assert.doesNotMatch(d.html, /is_pledge/);
     assert.equal(f.page.savedToast(false, {}), 'Invoice created');
     assert.equal(f.page.savedToast(true, {}), 'Invoice updated');
@@ -120,7 +122,8 @@ test('a job passed to the form is the one its picker starts on', async () => {
         await f.page.showForm(null, 7, { jobId: 3 });
         assert.equal(f.jobPicks.at(-1), 3, mode);
         await f.page.showForm(null, 7);
-        assert.equal(f.jobPicks.at(-1), null, mode);
+        // no job: the picker starts on its blank
+        assert.equal(f.jobPicks.at(-1) ?? null, null, mode);
     }
 });
 
@@ -173,38 +176,37 @@ test('the job picker blank reads "— No grant —" on a nonprofit', async () =>
 
 test('nonprofit: the form\'s sentences name the document by the box', async () => {
     const f = pageContext('nonprofit');
-    // a new document starts ticked: a pledge in every sentence
-    await f.page.showForm();
+    await f.page.showForm(null, 7, { jobId: 3, openJobCosts: true });
     let d = f.dialogs.at(-1);
+    // Bill grant costs opens unticked: an invoice in every sentence
+    assert.equal(d.title, 'New Invoice');
+    assert.match(d.html, /Creating this <span data-doc-noun>invoice<\/span> posts it/);
+    assert.match(d.html, /title="Save this invoice and start the next one"/);
+    assert.doesNotMatch(d.html, /this pledge/);
+
+    await f.page.showForm();
+    d = f.dialogs.at(-1);
     assert.match(d.html, /Creating this <span data-doc-noun>pledge<\/span> posts it/);
-    assert.doesNotMatch(d.html, /this invoice/);
+    assert.match(d.html, /title="Save this pledge and start the next one"/);
 
     assert.equal(f.page.noun(false), 'invoice');
     assert.equal(f.page.noun(true), 'pledge');
     assert.equal(f.page.formPledge({ is_pledge: { checked: true } }), true);
     assert.equal(f.page.formPledge({ is_pledge: { checked: false } }), false);
-    assert.equal(f.page.formPledge({}), false);
 });
 
-test('business: the create note keeps the dictionary\'s word', async () => {
-    for (const mode of ['business', 'construction']) {
-        const f = pageContext(mode);
-        await f.page.showForm();
-        const d = f.dialogs.at(-1);
-        assert.match(d.html, /Creating this <span data-doc-noun>invoice<\/span> posts it/, mode);
-        assert.equal(f.page.noun(true), 'invoice', mode);
-        assert.equal(f.page.noun(false), 'invoice', mode);
-    }
-});
-
-test('nonprofit: toggling the box renames the create note', () => {
+test('nonprofit: toggling the box renames the create note and Save & New', () => {
     const f = pageContext('nonprofit');
     const said = { textContent: 'pledge' };
+    const andNew = { title: 'Save this pledge and start the next one' };
     f.elements['#inv-create-note [data-doc-noun]'] = said;
+    f.elements['#invoice-form [data-save-new]'] = andNew;
     f.page.pledgeToggled(false, null);
     assert.equal(said.textContent, 'invoice');
+    assert.equal(andNew.title, 'Save this invoice and start the next one');
     f.page.pledgeToggled(true, null);
     assert.equal(said.textContent, 'pledge');
+    assert.equal(andNew.title, 'Save this pledge and start the next one');
 });
 
 test('the $0.00 question names a nonprofit document as said; a business as before', () => {

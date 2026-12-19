@@ -12,7 +12,10 @@ the screens, the printed documents and the reports do.
 reloads in nonprofit words and the four accounts the mode needs are created
 if they are missing (3300 Net Assets Without Donor Restrictions, 3400 Net
 Assets With Donor Restrictions, 4400 In-Kind Contributions, 6960 Bad Debt
-Expense — the numbers yield to an existing chart). Switch back any time;
+Expense — the numbers yield to an existing chart). Each is remembered as
+the mode's account once it is made, or found under its name in an older
+file, so renaming one in the Chart of Accounts changes only its name: the
+postings and statements keep using it (2.33.0, #1432). Switch back any time;
 nothing is lost either way. The statements never add these accounts on a
 read (2.31.2): a company switched to nonprofit over the API with
 `PUT /api/settings` alone, or an older file that never ran setup, shows a
@@ -35,6 +38,10 @@ write-off posts; run Settings → Company → Company Type again, or
 | Class | Fund |
 | Job | Grant |
 | A/R Aging | Pledge Aging |
+| Contract (a job's contract amount) | Award (a grant's award amount) |
+| Margin (on a job's Overview) | Award remaining |
+| PO number, PO date, PO value (Billing schedule) | Award number, Award date, Award amount |
+| Customer's purchase order (Billing schedule) | Grant agreement |
 
 The QuickBooks import screens, the tax screens and the employee pages keep
 their own vocabulary on purpose. The API and the database never change
@@ -67,6 +74,42 @@ cost code, a period and an award amount, and rolls costs up the same way a
 contractor's job does. Tag the award and the program's bills to both the
 restricted fund and the grant, and the job page shows budget, committed,
 actual and variance for the grant while the fund reports show restriction.
+
+**On a nonprofit, a grant's page speaks of its award.** The Overview shows
+**Award** (the award amount set on the grant), **Award remaining** (the award
+amount less the grant's actual cost to date, whatever Period is chosen, red
+once the cost passes it) in place of a margin, since a restricted grant has
+no profit, and **Billed vs award**. The grant's edit window asks for the
+**Award amount**.
+
+- **New Pledge or Invoice**, at the top of the grant's page, opens the form
+  with this grant chosen. The form makes either: tick **This is a pledge**
+  for a promise to give, leave it clear for an invoice. The window's title,
+  its Save button, its notes and questions and the message after saving name
+  what the box says, and change as soon as it is ticked or cleared. Opened
+  again later, the document's window is titled by what it prints (Invoice
+  or Pledge).
+- **Bill grant costs (N)** opens the form with the box clear, so the
+  document that asks the donor to repay those costs saves and prints as an
+  INVOICE.
+- On the Cost Detail and Transactions tabs each document is listed by its
+  own name (Pledge or Invoice; a sales receipt reads Donation), and a cost
+  billed on one says which: "billed on pledge 1042" or "billed on invoice 1042".
+
+**A grant's Billing schedule tab holds the grant agreement**: its **Award
+number**, **Award date** and **Award amount**, and the milestones the award
+is paid in, such as "Year 1 payment" or one waiting on "Interim report
+accepted". Attach the grant agreement in the tab's Attachments panel. A
+milestone is billed on an invoice, never a pledge, so the tab keeps its
+invoice words (Invoice, Invoiced, Ready to invoice) and the document prints
+as INVOICE, with the award number in an **Award #** field where other
+invoices print **PO #**. On the invoice form and view that field reads
+**PO / Award #**, since a program-fee customer may send a real purchase
+order. The schedule's Activity names the same fields (Award number, Award
+date), and a milestone's own description and event are shown exactly as
+typed. The dashboard's **Ready to Invoice** card, offered under **+ Add a
+card** and not in the nonprofit layout, lists each milestone with its
+**Award #**.
 
 ## Recording gifts
 
@@ -288,7 +331,9 @@ whose `find_operations` and `call_operation` tools reach these paths under the t
 
 ## What is deliberately out
 
-Form 990 filing itself; a donor CRM (campaigns, appeals, events — a
+Form 990 filing itself (Tax Reports → Tax Lines can total the books by lines
+of your own, Own tax lines, as a worksheet for preparing it; v2.33.0, #1574);
+a donor CRM (campaigns, appeals, events — a
 donation's fund is the campaign); endowment spending-policy accounting
 (permanently restricted is a label here); grant compliance rules beyond the
 budgets jobs carry; a year-end closing entry.

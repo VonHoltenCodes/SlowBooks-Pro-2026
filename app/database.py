@@ -167,7 +167,11 @@ _event.listen(Session, "do_orm_execute", _lock_rows_on_sqlite)
 
 _served_company: ContextVar[str | None] = ContextVar("served_company", default=None)
 _company_engines: dict = {}
-_company_engines_lock = threading.Lock()
+# Reentrant: company_engine opens a company under it, and the open reads the
+# company list, which gives up the engines of companies taken off it
+# (drop_company_engines, under the same lock) on the same thread. A plain
+# Lock waited on itself there for ever.
+_company_engines_lock = threading.RLock()
 
 
 def served_company() -> str | None:
@@ -247,21 +251,29 @@ def current_url() -> str:
 def forget_company_engines() -> None:
     """Close and drop every other company's engine; the next request to one
     opens it again (tests start each case clean)."""
+    from app.services import app_icon
+
     with _company_engines_lock:
         for found in _company_engines.values():
             found.dispose()
         _company_engines.clear()
+    app_icon.forget_company(None)
 
 
 def drop_company_engines(filenames) -> None:
     """Close and drop the engines of companies no longer on the served list:
     a request naming one again is refused by the list, or opens it afresh if
     it comes back."""
+    from app.services import app_icon
+
+    names = list(filenames)
     with _company_engines_lock:
-        for name in list(filenames):
+        for name in names:
             found = _company_engines.pop(name, None)
             if found is not None:
                 found.dispose()
+    for name in names:
+        app_icon.forget_company(str(name))
 
 
 class CompanySession(Session):

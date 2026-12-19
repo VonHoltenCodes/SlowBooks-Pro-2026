@@ -3,6 +3,7 @@
 # Feature 8: Infrastructure B (smtplib + email.mime)
 # ============================================================================
 
+import html
 import logging
 import re
 import smtplib
@@ -41,6 +42,9 @@ def _get_smtp_settings(db: Session) -> dict:
         "smtp_use_tls",
         "smtp_always_cc",
         "smtp_always_bcc",
+        "email_safe_mode_enabled",
+        "email_safe_mode_redirect_to",
+        "email_auth",
     ]
     from app.services.settings_service import _maybe_decrypt
 
@@ -156,6 +160,113 @@ def _without(addresses: list, taken: list) -> list:
     """``addresses`` minus any already in ``taken`` (case-insensitive)."""
     lower = {a.lower() for a in taken}
     return [a for a in addresses if a.lower() not in lower]
+
+
+# -- Test mode (#1556) ---------------------------------------------------------
+# Settings `email_safe_mode_enabled` / `email_safe_mode_redirect_to`: while it
+# is on, every email goes to the one test address instead of the recipient,
+# with no copies. The subject and the top of the message say who it was for.
+
+TEST_MODE_NO_ADDRESS = (
+    "Test mode is on with no test address, so nothing was sent. Type a test "
+    "address under Settings, Email (SMTP), or turn test mode off."
+)
+# the email log's subject column is String(500)
+SUBJECT_MAX = 500
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _test_address(smtp: dict):
+    """None while test mode is off; else the test address, or "" when the
+    setting holds none that can be sent to (every send is then refused)."""
+    if (smtp.get("email_safe_mode_enabled") or "").strip().lower() != "true":
+        return None
+    address = _header_text(smtp.get("email_safe_mode_redirect_to") or "")
+    if len(address) > MAX_ADDRESS_LENGTH or not _ADDR_SPEC.fullmatch(address):
+        return ""
+    return address
+
+
+def email_test_address(db: Session):
+    """The address every email goes to while test mode is on, "" when it
+    is on with no usable address, None while it is off."""
+    return _test_address(_get_smtp_settings(db))
+
+
+def email_test_note(db: Session, many: bool = False) -> str:
+    """What the answer to a send says while test mode is on, else ""."""
+    address = email_test_address(db)
+    if address is None:
+        return ""
+    if not address:
+        return TEST_MODE_NO_ADDRESS
+    if many:
+        return (
+            f"Test mode is on: these emails went to {address}, not to the "
+            "recipients."
+        )
+    return f"Test mode is on: it went to {address}, not to the recipient."
+
+
+def _header_text(text: str) -> str:
+    """One line of text for a header: no CR, LF or other control
+    characters, runs of spaces made one."""
+    return " ".join(_CONTROL.sub(" ", text or "").split())
+
+
+def _copy_text(value) -> str:
+    """Typed copies (a list or a comma-separated string) as one line."""
+    if not value:
+        return ""
+    if isinstance(value, str):
+        return _header_text(value)
+    return _header_text(", ".join(str(v or "") for v in value))
+
+
+def email_test_subject(intended_to: str, subject: str) -> str:
+    """The subject a test-mode send goes out with: who it was for, then
+    the subject. Header-safe and at most SUBJECT_MAX characters."""
+    who = _cut(_header_text(intended_to), MAX_ADDRESS_LENGTH) or "no recipient"
+    return _cut(f"[Test mode, for {who}] {_header_text(subject)}".strip(), SUBJECT_MAX)
+
+
+def _cut(text: str, limit: int) -> str:
+    """``text`` at most ``limit`` characters, a cut one ending "..." (ASCII,
+    so a subject that was plain ASCII stays so)."""
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+_BODY_TAG = re.compile(r"<body\b[^>]*>", re.I)
+_HTML_TAG = re.compile(r"<html\b[^>]*>", re.I)
+
+
+def with_email_test_banner(
+    html_body: str, test_address: str, to: str, cc: str = "", bcc: str = ""
+) -> str:
+    """The message with a note at the top saying who it was for and where
+    it went. Inside <body> when the caller passed a whole document (the
+    invoice email does), never in front of its <!DOCTYPE> or <html>. Inline
+    styles: a mail program has none of the app's."""
+    copies = "".join(
+        f"; {label}: {html.escape(_clip(text, LOG_ADDRESSES_MAX))}"
+        for label, text in (("Cc", cc), ("Bcc", bcc))
+        if text
+    )
+    banner = (
+        '<div style="background:#fff8db;border:1px solid #8a5a00;'
+        "padding:10px 12px;margin:0 0 14px 0;font-family:Arial,sans-serif;"
+        'font-size:13px;color:#4a3200;">'
+        "<strong>SlowBooks Pro test mode:</strong> this email was for "
+        f"{html.escape(_clip(_header_text(to), MAX_ADDRESS_LENGTH) or 'no recipient')}"
+        f"{copies}. It was sent to {html.escape(test_address)} instead."
+        "</div>"
+    )
+    body = html_body or ""
+    for tag in (_BODY_TAG, _HTML_TAG):
+        found = tag.search(body)
+        if found:
+            return body[: found.end()] + banner + body[found.end() :]
+    return banner + body
 
 
 def smtp_tls_context() -> ssl.SSLContext:
@@ -395,11 +506,52 @@ def send_email(
     password = smtp.get("smtp_password", "")
     from_email = smtp.get("smtp_from_email", user)
     from_name = smtp.get("smtp_from_name", "SlowBooks Pro")
+    from_email = (from_email or "").replace("\r", "").replace("\n", "")
+    from_name = (from_name or "").replace("\r", "").replace("\n", "")
     use_tls = smtp.get("smtp_use_tls", "true").lower() == "true"
+    test_address = _test_address(smtp)
+    method = (smtp.get("email_auth") or "password").lower()
+    oauth = method in ("google", "microsoft")
+    if oauth and not from_email.strip():
+        # A Google or Microsoft sign-in sends as the signed-in mailbox: an
+        # empty From Email (a Save that posted the box before the page knew
+        # the sign-in had filled it) falls back to that account rather than
+        # failing every send as not set up. A password setup still needs it.
+        from app.services import email_oauth
+        from app.services.settings_service import get_setting_raw
+
+        account = (get_setting_raw(db, email_oauth.K_ACCOUNT) or "").strip() or user
+        from_email = (account or "").replace("\r", "").replace("\n", "")
 
     # Sanitize email headers to prevent injection
     to_email = (to_email or "").replace("\r", "").replace("\n", "").strip()
     subject = (subject or "").replace("\r", "").replace("\n", " ").strip()
+
+    # Test mode (#1556): every email goes to the one test address, with no
+    # copies; the subject and the top of the message say who it was for.
+    # On with no usable address, nothing is sent.
+    if test_address is not None:
+        from app.services.email_errors import MailLocalError, stored_text
+
+        if not test_address:
+            log = EmailLog(
+                entity_type=entity_type or "",
+                entity_id=entity_id or 0,
+                recipient=to_email,
+                subject=subject,
+                status="failed",
+                error_message=stored_text(
+                    MailLocalError("testmode", "no-address", TEST_MODE_NO_ADDRESS)
+                ),
+            )
+            db.add(log)
+            db.commit()
+            return False
+        intended = (to_email, _copy_text(cc), _copy_text(bcc))
+        to_email, cc, bcc = test_address, None, None
+        smtp = {**smtp, "smtp_always_cc": "", "smtp_always_bcc": ""}
+        subject = email_test_subject(intended[0], subject)
+        html_body = with_email_test_banner(html_body, test_address, *intended)
     # Routes taking typed copies check them first and answer 400; a list
     # over the cap reaching here (an always-copy setting, a caller that did
     # not check) is a failed send with the reason logged, never a crash.
@@ -482,6 +634,22 @@ def send_email(
         if unsendable:
             # each once (Test Email goes from and to one address)
             raise address_letters_error(list(dict.fromkeys(unsendable)))
+        oauth_user = oauth_token = ""
+        company_key = ""
+        if oauth:
+            from app import database
+            from app.services import email_oauth
+
+            company_key = (
+                database.served_company() or database.started_company_file() or ""
+            )
+            if not email_oauth.host_allowed(host, method):
+                oe = email_oauth.OAuthError("host", method)
+                raise MailLocalError("oauth", oe.kind, oe.sentence()) from None
+            try:
+                oauth_user, oauth_token = email_oauth.access_token(db, company_key)
+            except email_oauth.OAuthError as oe:
+                raise MailLocalError("oauth", oe.kind, oe.sentence()) from None
         try:
             server = _connect(host, port)
         except UnicodeError:
@@ -494,7 +662,7 @@ def send_email(
             # verified every time; a failure raises before the login below
             _secure(server, host)
 
-        if user and password:
+        if not oauth and user and password:
             if not use_tls:
                 server.ehlo_or_helo_if_needed()
                 if not server.has_extn("auth") and server.has_extn("starttls"):
@@ -510,6 +678,37 @@ def send_email(
                 # SMTP sign-in is ASCII: smtplib fails before it sends
                 # anything, and its error names a character of the password
                 raise sign_in_letters_error() from None
+            signed_in = True
+
+        if oauth:
+            if not use_tls:
+                raise MailLocalError(
+                    "oauth",
+                    "needs_tls",
+                    "Signing in with Google or Microsoft needs STARTTLS. Turn on "
+                    "Use TLS under Settings, Email.",
+                )
+            from app.services import email_oauth
+
+            try:
+                server.ehlo_or_helo_if_needed()
+                server.auth(
+                    "XOAUTH2",
+                    email_oauth.XOAuth2(oauth_user, oauth_token),
+                    initial_response_ok=True,
+                )
+            except smtplib.SMTPAuthenticationError as ae:
+                words = (
+                    ae.smtp_error.decode("utf-8", "replace")
+                    if isinstance(ae.smtp_error, bytes)
+                    else str(ae.smtp_error)
+                )
+                email_oauth.forget(company_key)
+                if "smtpclientauthentication" in words.lower().replace(" ", ""):
+                    oe = email_oauth.OAuthError("smtp_auth_off", method)
+                else:
+                    oe = email_oauth.OAuthError("refused", method, str(ae.smtp_code))
+                raise MailLocalError("oauth", oe.kind, oe.sentence()) from None
             signed_in = True
 
         everyone = [to_email] + cc_list + bcc_list
@@ -789,6 +988,10 @@ def invoice_email_context(invoice, company_settings: dict, pay_url: str = None) 
     from app.services.terminology import terms_for
 
     terms = terms_for(company_settings)
+    # An invoice kept off online payment (#1295) is sent with no pay link,
+    # whatever the caller built: checked here, where preview and send meet.
+    if getattr(invoice, "no_online_payment", False):
+        pay_url = None
     return {
         "invoice": invoice,
         "inv": invoice,  # the file template's name for it

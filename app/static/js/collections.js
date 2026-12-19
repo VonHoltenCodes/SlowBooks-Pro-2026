@@ -46,6 +46,7 @@ const CollectionsPage = {
                     <a href="#/settings" onclick="try { sessionStorage.setItem('settings_focus', 'settings-h-reminder-rules'); } catch (e) {}">Reminder rules</a>
                 </span>
             </div>
+            ${typeof EmailTestMode !== 'undefined' ? EmailTestMode.noticeHtml() : ''}
             <div id="coll-totals" role="status" style="margin:8px 0; font-size:13px;"></div>
             <div id="coll-results"></div>`;
     },
@@ -146,7 +147,7 @@ const CollectionsPage = {
         const num = r.invoice_number || `#${r.invoice_id}`;
         return `<tr>
             <td><a href="#/customers/${r.customer_id}">${escapeHtml(r.customer_name)}</a>${r.billed_to_name ? `<div style="font-size:11px;color:var(--text-muted)">billed to ${escapeHtml(r.billed_to_name)}</div>` : ''}</td>
-            <td><a href="#/invoices/${r.invoice_id}">${escapeHtml(num)}</a></td>
+            <td><a href="#/invoices/${r.invoice_id}" data-row-open>${escapeHtml(num)}</a></td>
             <td>${escapeHtml(formatDate(r.date))}</td>
             <td>${escapeHtml(formatDate(r.due_date))}</td>
             <td class="amount">${CollectionsPage._daysHtml(r.days_overdue)}</td>
@@ -190,7 +191,9 @@ const CollectionsPage = {
 
     _confirmDialog(title, bodyHtml, yesLabel, onYes) {
         CollectionsPage._pending = onYes;
-        openModal(title, `${bodyHtml}
+        // every question here is about sending email: openModal puts the
+        // test-mode notice at its top while test mode is on (#1556)
+        openModal(title, `<div data-sends-email>${bodyHtml}</div>
             <div class="form-actions">
                 <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                 <button type="button" class="btn btn-primary" onclick="CollectionsPage._yes()">${escapeHtml(yesLabel)}</button>
@@ -209,6 +212,8 @@ const CollectionsPage = {
     _showResult(title, res) {
         let headline = `Sent ${res.sent}, failed ${res.failed}, skipped ${res.skipped}`;
         if (res.taken) headline += ` (${res.taken} sent by another window)`;
+        // where they went while test mode is on (#1556)
+        if (res.test_mode_note) headline += `. ${res.test_mode_note.replace(/\.$/, '')}`;
         const errors = res.errors || [];
         // sent, though the mail server refused a copy
         const notes = res.notes || [];

@@ -23,6 +23,9 @@ R2 #232, R3 #233, R5 #235, R13 #242, v2.22.0):
 Skipped, as one module, where playwright or its Chromium is not installed.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("playwright.sync_api")
@@ -37,6 +40,9 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
+
+STATIC = Path(__file__).resolve().parent.parent / "app" / "static"
 
 SEPT = ("2026-09-01", "2026-09-30")
 BY_CLASS_URL = f"#/reports/profit-loss-by-class?start_date={SEPT[0]}&end_date={SEPT[1]}"
@@ -141,6 +147,14 @@ def divisions_fixture(company, books):
     return ids
 
 
+def _notes_shown(client):
+    """The version whose release notes the splash shows, picked as
+    bootstrap.js picks it: the running version's, or the file's first."""
+    notes = json.loads((STATIC / "whats-new.json").read_text(encoding="utf-8"))
+    version = client.get("/health").json().get("version")
+    return version if version in notes else next(iter(notes))
+
+
 def _open_at(browser, client, page_hash, width=1280, height=800):
     """A fresh document at the address: what a bookmark, a pasted link or a
     reload does."""
@@ -156,11 +170,18 @@ def _open_at(browser, client, page_hash, width=1280, height=800):
         browser, viewport={"width": width, "height": height}, bypass_csp=True
     )
     page.route("**/*", _served_by(client, handled, SERVED))
+    # The release notes count as read already, as in a browser that has
+    # opened this version before. The start-up splash opens again by itself
+    # when unread notes arrive, and they are fetched, so they could land
+    # after the splash was put away below and leave it over the page: the
+    # next click then waited on it until it timed out.
+    page.add_init_script(
+        "try { localStorage.setItem('slowbooks.whatsnew_ack', %s); } catch (e) {}"
+        % json.dumps(_notes_shown(client))
+    )
     page.goto(f"{ORIGIN}/{page_hash}")
     page.wait_for_function("window.App && document.readyState === 'complete'")
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     _first_page(page)
     settle(page, handled)
     return page, handled
@@ -935,6 +956,44 @@ def test_choosing_only_classes_with_no_activity_shows_the_empty_state_and_the_co
         assert (
             page.evaluate("() => document.getElementById('grid-choice').textContent")
             == "1 chosen"
+        )
+    finally:
+        page.close()
+
+
+# The release notes are fetched, and unread ones open the start-up splash
+# again by themselves. Landing after _open_at had put the splash away, they
+# left it over the page and the test's next click waited on it until it
+# timed out. Here they are held back until the page is open: the splash
+# stays shut, since _open_at's pages have read them.
+def test_open_at_keeps_the_splash_shut_when_the_notes_land_late(
+    browser, company, monkeypatch
+):
+    serve = _served_by
+    held = []
+
+    def _notes_held(client, handled, served):
+        inner = serve(client, handled, served)
+
+        def handler(route):
+            if "whats-new.json" in route.request.url:
+                held.append((inner, route))
+                return None
+            return inner(route)
+
+        return handler
+
+    monkeypatch.setitem(globals(), "_served_by", _notes_held)
+    page, handled = _open_at(browser, company, "#/")
+    try:
+        assert held, "the page never asked for the release notes"
+        for inner, route in held:
+            inner(route)
+        page.wait_for_function(
+            "() => !document.getElementById('splash-whatsnew').hidden"
+        )
+        assert page.evaluate(
+            "() => document.getElementById('splash').classList.contains('hidden')"
         )
     finally:
         page.close()

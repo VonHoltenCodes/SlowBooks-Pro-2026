@@ -60,7 +60,9 @@ class BillLineCreate(StrictModel):
     description: Optional[str] = None
     quantity: Optional[float] = None
     rate: Optional[float] = None
-    amount: Optional[float] = None
+    # in whole cents: the bill's total is added up in cents, and a line of
+    # 10.005 was stored as 10.01 without a word (#1442)
+    amount: Optional[WholeCents("The amount", float)] = None
     line_order: int = 0
 
     _cost_type = field_validator("cost_type")(clean_line_cost_type)
@@ -123,6 +125,17 @@ class VendorCompliance(BaseModel):
     coi_expired: bool = False
 
 
+class HoldSuggestion(BaseModel):
+    """A fact in the books that says a Sub's bill should wait (#1569): an
+    expired certificate of insurance, no W-9, or an earlier paid bill with
+    no unconditional lien waiver on file. Shown while the bill is not on
+    hold; with Settings -> program_payment_holds on, SlowBooks Pro places
+    the hold itself."""
+
+    kind: str
+    text: str
+
+
 class BillLineResponse(BaseModel):
     id: int
     item_id: Optional[int] = None
@@ -162,6 +175,8 @@ class BillCreate(StrictModel):
     po_id: Optional[int] = None
     tax_rate: TaxRateFloat = 0
     notes: Optional[str] = None
+    on_hold: bool = False
+    hold_reason: Optional[str] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     currency: Optional[str] = None
@@ -215,6 +230,8 @@ class BillUpdate(StrictModel):
     exchange_rate: Optional[Decimal] = None
     retainage_held: Optional[Decimal] = None
     lien_waiver_status: Optional[str] = None
+    on_hold: Optional[bool] = None
+    hold_reason: Optional[str] = None
     lines: Optional[list[BillLineCreate]] = None
 
     _lien = field_validator("lien_waiver_status")(_check_lien_waiver)
@@ -232,6 +249,10 @@ class BillUpdate(StrictModel):
         if v is not None and v < 0:
             raise ValueError("retainage_held cannot be negative")
         return v
+
+
+class BillHoldRequest(StrictModel):
+    reason: Optional[str] = None
 
 
 class BillResponse(BaseModel):
@@ -258,6 +279,14 @@ class BillResponse(BaseModel):
     retainage_manual: bool = False
     lien_waiver_status: Optional[str] = None
     notes: Optional[str] = None
+    on_hold: bool = False
+    hold_reason: Optional[str] = None
+    # "program" when SlowBooks Pro placed the hold from the paperwork
+    # (#1569); null for a person's hold or no hold.
+    hold_placed_by: Optional[str] = None
+    # The paperwork facts that stand for an open Sub's bill not on hold
+    # (#1569), as suggestions; set by the route.
+    hold_suggestions: list[HoldSuggestion] = []
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     currency: Optional[str] = None
@@ -348,6 +377,14 @@ class BillPaymentDiscountAdd(StrictModel):
 
 class BillPaymentMemoUpdate(StrictModel):
     notes: Optional[str] = None
+
+
+class BillPaymentNumberUpdate(StrictModel):
+    """A bill payment's check number or reference, changed in place: "EFT"
+    on a payment made online, the number of the check actually written.
+    Nothing in the books moves, so the payment is not voided and replaced."""
+
+    check_number: Optional[str] = Field(None, max_length=50)
 
 
 class BillPaymentAllocationResponse(BaseModel):

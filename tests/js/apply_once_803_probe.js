@@ -58,6 +58,8 @@ const ctx = {
   formatDate: (s) => s,
   formatCurrency: (n) => '$' + (Number(n) || 0).toFixed(2),
   toast: (msg, kind) => { toasts.push([msg, kind || 'ok']); },
+  // the shared refusal at a row (#1442): this probe reads the toasts
+  AmountProblem: { show: () => false, say() {}, clear() {}, rows: () => false, label: () => '' },
   closeModal: () => { modal = null; },
   openModal: (title, html) => {
     modal = { title, html };

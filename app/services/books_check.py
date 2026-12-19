@@ -428,10 +428,10 @@ def _strays(db: Session, account_id: int, as_of: date, words: str, receivable: b
         fix = "move it to an invoice or a credit memo"
     else:
         lines, party = payable_lines(db, as_of), "vendor"
-        fix = (
-            f"move it to a bill or to {control_accounts.ACCRUED_JOB_COSTS} "
-            "Accrued Job Costs"
-        )
+        from app.services.accrued_job_costs import account_words
+
+        # the accrual account as the chart names it now (#1454)
+        fix = f"move it to a bill or to {account_words(db)}"
     # On a QuickBooks Online import given its A/R Aging Detail, the open
     # invoices and unapplied payments are carried as documents and the
     # Journal's A/R lines stay unnamed on purpose (#915): the documents are
@@ -790,6 +790,8 @@ def _accrual_strays(db: Session, acct_id: int, as_of: date) -> list[dict]:
     explain."""
     from app.services.voids import voided_transaction_ids
 
+    # the account as the chart names it now (#1454)
+    words = _account_words(db, acct_id)
     rows = (
         db.query(
             Transaction,
@@ -814,13 +816,21 @@ def _accrual_strays(db: Session, acct_id: int, as_of: date) -> list[dict]:
         _txn_doc(
             t,
             net,
-            f"Posted to {control_accounts.ACCRUED_JOB_COSTS} Accrued Job Costs by "
-            "something other than a job "
-            "cost entry, so no accrual reverses it.",
+            f"Posted to {words} by something other than a job cost entry, so "
+            "no accrual reverses it.",
         )
         for t, net in rows
         if t.id not in voided
     ]
+
+
+def _accrued_name(db: Session, acct_id: int) -> str:
+    """2010's name as the chart has it now, without its number, as the other
+    rows name their account ("Accrued Job Costs", "Accrued Grant Costs" on a
+    nonprofit, or whatever it was renamed to: #1454, #1488)."""
+    acct = db.get(Account, acct_id)
+    name = str(acct.name or "").strip() if acct is not None else ""
+    return name or "Accrued Job Costs"
 
 
 def check_accrued_job_costs(db: Session, as_of: date, t) -> Optional[Check]:
@@ -836,6 +846,9 @@ def check_accrued_job_costs(db: Session, as_of: date, t) -> Optional[Check]:
     sub = sum((amount for _, amount in accruals), ZERO)
     ctl = _balance(db, [acct_id], as_of, False)
     words = _account_words(db, acct_id)
+    # the row is titled with the account as the chart names it, as its
+    # sentence is (#1488: a renamed 2010 kept "Accrued Job Costs" there)
+    name = _accrued_name(db, acct_id)
 
     def documents():
         out = []
@@ -859,9 +872,9 @@ def check_accrued_job_costs(db: Session, as_of: date, t) -> Optional[Check]:
 
     return _row(
         "accrued_job_costs",
-        "Open accruals = Accrued Job Costs",
+        f"Open accruals = {name}",
         "Open accruals",
-        "Accrued Job Costs",
+        name,
         sub,
         ctl,
         f"The open accrued job costs add up to {words} as of {as_of.isoformat()}.",
@@ -1537,6 +1550,7 @@ def _retainage_rows(db: Session, as_of: date, t) -> list[Check]:
     from app.services.retainage_report import (
         PAYABLE_ACCOUNT,
         RECEIVABLE_ACCOUNT,
+        retainage_account,
         retainage_report,
     )
 
@@ -1560,7 +1574,7 @@ def _retainage_rows(db: Session, as_of: date, t) -> list[Check]:
             "subcontractors' bills",
         ),
     ):
-        acct = db.query(Account).filter(Account.name == account_name).first()
+        acct = retainage_account(db, account_name)
         if acct is None:
             out.append(
                 _not_checked(
@@ -1616,6 +1630,125 @@ def _retainage_rows(db: Session, as_of: date, t) -> list[Check]:
             )
         )
     return out
+
+
+# ── The accounts the app posts to on its own (#1432) ─────────────────────
+
+_TYPE_WORDS = {
+    AccountType.ASSET: "an asset account",
+    AccountType.LIABILITY: "a liability account",
+    AccountType.EQUITY: "an equity account",
+    AccountType.INCOME: "an income account",
+    AccountType.COGS: "a cost of goods sold account",
+    AccountType.EXPENSE: "an expense account",
+}
+_DEBIT_NORMAL = (AccountType.ASSET, AccountType.EXPENSE, AccountType.COGS)
+
+
+def _split_balances(db: Session, splits, as_of: date) -> dict[int, Decimal]:
+    """{older account id: its balance to `as_of`, in its natural direction}
+    on the basis its role is posted on (the unapplied accounts hold cash
+    lines only): one grouped query for every split."""
+    from app.models.transactions import (
+        BASIS_ACCRUAL,
+        BASIS_CASH,
+        LEDGER_BASIS_OPTION,
+        READ_ALL,
+    )
+    from app.services import system_accounts
+
+    ids = {s.older.id for s in splits}
+    if not ids:
+        return {}
+    rows = (
+        db.query(
+            TransactionLine.account_id,
+            TransactionLine.basis,
+            func.coalesce(func.sum(TransactionLine.debit), 0),
+            func.coalesce(func.sum(TransactionLine.credit), 0),
+        )
+        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+        .filter(TransactionLine.account_id.in_(ids), Transaction.date <= as_of)
+        .group_by(TransactionLine.account_id, TransactionLine.basis)
+        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
+        .all()
+    )
+    out: dict[int, Decimal] = {}
+    for s in splits:
+        cash = system_accounts.EVIDENCE[s.role].cash_unlinked
+        left_out = BASIS_ACCRUAL if cash else BASIS_CASH
+        net = sum(
+            (
+                _d(dr) - _d(cr)
+                for acct_id, basis, dr, cr in rows
+                if acct_id == s.older.id and basis != left_out
+            ),
+            ZERO,
+        )
+        out[s.older.id] = _q(net if s.older.account_type in _DEBIT_NORMAL else -net)
+    return out
+
+
+def check_system_accounts(db: Session, as_of: date, t) -> Optional[Check]:
+    """A note, only when there is something to say (#1432): an account the
+    app posts to on its own that an older version split in two (renamed,
+    then a second one made under the old name and posted to since), or one
+    of a type its postings cannot have. Nothing is merged, moved or
+    re-posted, and nothing is blocked; the row says what is there and what
+    the person can do. No row when the chart has neither."""
+    from app.services import system_accounts
+
+    splits, wrong = system_accounts.findings(db, as_of)
+    if not splits and not wrong:
+        return None
+    specs = system_accounts.roles()
+    balances = _split_balances(db, splits, as_of)
+    parts = []
+    for s in splits:
+        words = system_accounts.EVIDENCE[s.role].words
+        older, current = _account_words(db, s.older.id), _account_words(
+            db, s.current.id
+        )
+        parts.append(
+            f"{older} and {current} both hold {words}: {older} held them "
+            "until it was renamed in an earlier version, which then made "
+            f"{current} under the old name and has posted there since. "
+            f"{older} holds {_money(balances[s.older.id])} of them as of "
+            f"{as_of.isoformat()}. The financial statements show both, but "
+            f"what the app reads for {words} is {current} alone."
+        )
+    if splits:
+        parts.append(
+            "Nothing has been moved or merged. To bring them together, enter "
+            "a journal entry (Journal Entries) that moves the older "
+            "account's balance to the one the app posts to; there is no step "
+            "that merges two accounts, and Reclassify Transactions leaves "
+            "the app's own postings where they are."
+        )
+    for w in wrong:
+        words = system_accounts.EVIDENCE[w.role].words
+        parts.append(
+            f"{_account_words(db, w.account.id)} is "
+            f"{_TYPE_WORDS[w.account.account_type]}, but the app posts {words} "
+            f"to it, which belong in "
+            f"{_TYPE_WORDS[specs[w.role].account_type]}. Change its Type in "
+            "the Chart of Accounts (open the account and edit it)."
+        )
+    total = _q(sum((abs(b) for b in balances.values()), ZERO))
+    return Check(
+        "system_accounts",
+        "Accounts the app posts to on its own",
+        "",
+        "",
+        None,
+        None,
+        # no money in it (an account of the wrong type, a split holding
+        # nothing): no difference figure, so the row reads "Needs a look"
+        # and not "Difference $0.00" (#1456); still a problem, still counted
+        total if total != ZERO else None,
+        False,
+        _words(t, " ".join(parts)),
+    )
 
 
 # ── Journal integrity ────────────────────────────────────────────────────
@@ -2031,7 +2164,11 @@ def tied_accounts(db: Session) -> dict[int, tuple[str, str]]:
     nothing posted to them out of turn."""
     from app.services.accrued_job_costs import account_id as accrued_id
     from app.services.inventory_service import get_inventory_asset_account_id
-    from app.services.retainage_report import PAYABLE_ACCOUNT, RECEIVABLE_ACCOUNT
+    from app.services.retainage_report import (
+        PAYABLE_ACCOUNT,
+        RECEIVABLE_ACCOUNT,
+        retainage_account,
+    )
     from app.services.undeposited_funds import uf_account_id
     from app.models.items import Item
 
@@ -2072,12 +2209,15 @@ def tied_accounts(db: Session) -> dict[int, tuple[str, str]]:
         "Sales Tax Payable",
         "the sales tax the invoices charge and the tax payments",
     )
-    put(accrued_id(db), "Accrued Job Costs", "the job cost accruals")
+    # the row's control label: the account as the chart names it (#1488)
+    accrued = accrued_id(db)
+    if accrued is not None:
+        put(accrued, _accrued_name(db, accrued), "the job cost accruals")
     for name, keeper in (
         (RECEIVABLE_ACCOUNT, "the retainage held on pay applications"),
         (PAYABLE_ACCOUNT, "the retainage held from subcontractors' bills"),
     ):
-        acct = db.query(Account).filter(Account.name == name).first()
+        acct = retainage_account(db, name)
         if acct is not None:
             put(acct.id, name, keeper)
     return out
@@ -2132,28 +2272,48 @@ def _books_check_rows(db: Session, as_of: date, today: date, t) -> dict:
         check_voided_live(db, as_of, t),
         check_missing_entries(db, as_of, t),
     ]
+    note = check_system_accounts(db, as_of, t)
+    if note is not None:
+        rows.append(note)
     for r in rows:
         r.name = _words(t, r.name)
         r.subledger_label = _words(t, r.subledger_label)
         r.control_label = _words(t, r.control_label)
     _label_invoices_by_their_face(db, rows, t)
     differences = sum(1 for r in rows if r.ok is False)
+    looks = sum(1 for r in rows if r.ok is False and r.difference is None)
     return {
         "as_of": as_of.isoformat(),
         "basis": "accrual",
         "rows": [r.as_dict() for r in rows],
+        # every row with a problem, money or not (the card's count and colour)
         "differences": differences,
         "checked": sum(1 for r in rows if r.ok is not None),
-        "summary": summary_sentence(differences, as_of, today),
+        "summary": summary_sentence(differences, as_of, today, looks),
     }
 
 
-def summary_sentence(differences: int, as_of: date, today: date) -> str:
+def summary_sentence(differences: int, as_of: date, today: date, looks: int = 0) -> str:
     """The dashboard card's sentence: "Your books agree with themselves as
-    of today", or "2 differences — open Books Check"."""
+    of today", or "2 differences — open Books Check". `differences` counts
+    every row with a problem; `looks` those of them with no money in them
+    (#1456: an account of the wrong type), which are not called a
+    difference: "1 check needs a look", "2 differences and 1 check that
+    needs a look"."""
     when = "today" if as_of == today else as_of.isoformat()
     if not differences:
         return f"Your books agree with themselves as of {when}."
-    noun = "difference" if differences == 1 else "differences"
     on = "" if as_of == today else f" as of {when}"
-    return f"{differences} {noun}{on} — open Books Check."
+    money = differences - looks
+    said = []
+    if money:
+        said.append(f"{money} {'difference' if money == 1 else 'differences'}")
+    if looks:
+        checks = "check" if looks == 1 else "checks"
+        need = "needs" if looks == 1 else "need"
+        said.append(
+            f"{looks} {checks} that {need} a look"
+            if money
+            else f"{looks} {checks} {need} a look"
+        )
+    return f"{' and '.join(said)}{on} — open Books Check."

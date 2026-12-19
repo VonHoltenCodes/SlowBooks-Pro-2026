@@ -112,6 +112,19 @@
         }
     }
 
+    // The absolute address of a web page that is not this app's own (another
+    // site, or the portal); '' for anything else.
+    function externalWebUrl(url) {
+        try {
+            const u = new URL(url, window.location.href);
+            if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+            if (u.origin === window.location.origin && !isPortalUrl(u.href)) return '';
+            return u.href;
+        } catch (e) {
+            return '';
+        }
+    }
+
     function filenameFromDisposition(disposition, fallback) {
         if (!disposition) return fallback;
         const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
@@ -445,7 +458,7 @@
     // but had no methods, and both branches above returned in silence.
     function bridgeMissing(what) {
         const msg = 'The desktop viewer is unavailable: the native bridge (window.pywebview.api) '
-            + 'has no methods, so SlowBooks cannot ' + what + '. Restart the app; if it persists, '
+            + 'has no methods, so SlowBooks Pro cannot ' + what + '. Restart the app; if it persists, '
             + 'report it with the launcher log.';
         console.error(msg);
         if (typeof toast === 'function') toast(msg, 'error');
@@ -473,6 +486,17 @@
     window.open = function (url, target, features) {
         if (url && inDesktopShell() && isSameOrigin(url) && !isPortalUrl(url)) {
             openSameOriginUrl(url);
+            return null;
+        }
+        // Another site's page (Google's sign-in, a state's permit lookup)
+        // and the employee portal belong in the system browser. WebView2
+        // hands a script's new window there; WKWebView drops it unless it
+        // came from a clicked link (2.33.0 gate NEW-296), so the launcher
+        // bridge opens it wherever the bridge is there.
+        const outside = url && inDesktopShell() ? externalWebUrl(url) : '';
+        if (outside && window.pywebview && window.pywebview.api
+                && window.pywebview.api.open_external) {
+            window.pywebview.api.open_external(outside);
             return null;
         }
         return realOpen(url, target, features);

@@ -2,7 +2,8 @@ import json
 from datetime import date
 from decimal import Decimal
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, joinedload
 
 from app.services.terminology import said
@@ -28,17 +29,24 @@ from app.schemas.deductions import GrossUpRequest, GrossUpResponse
 from app.services.payroll_accounts import PayrollAccountProblem, posting_accounts
 from app.services.payroll_service import (
     META_TABLES_YEAR,
-    TABLES_YEAR,
+    TABLE_YEARS,
     _q,
     calculate_withholdings,
     has_tables,
     legacy_tables_note,
+    tables_refusal,
     tables_year_note,
-    tables_year_refusal,
     wage_base_note,
 )
 from app.services.state_tax.wa import salaried_lni_hours
-from app.services.state_tax import employer_share
+from app.services.state_tax import (
+    employer_share,
+    parse_prior_state_tables,
+    prior_state_tables_notes,
+    prior_state_tables_text,
+    prior_state_years,
+    state_name,
+)
 from app.services.accounting import create_journal_entry
 from app.services.garnishment import (
     GarnishmentSpec,
@@ -46,6 +54,7 @@ from app.services.garnishment import (
     compute_disposable_earnings,
     total_garnished,
 )
+from app.services.audit import log_event
 from app.services.gross_up import gross_up
 from app.services.state_tax.reciprocity import withholding_state
 from app.services import benefits_engine
@@ -88,7 +97,11 @@ def _tables_notes(run: PayRun) -> list[str]:
     states: set[str] = set()
     for stub in run.stubs:
         states |= _stub_states(stub)
-    note = tables_year_note(year, states)
+    # a state a person chose to figure with an earlier year's tables is said
+    # by that choice's own line (#1590), not again by this sentence
+    note = tables_year_note(
+        year, states, parse_prior_state_tables(run.prior_state_tables)
+    )
     return [note] if note else []
 
 
@@ -115,7 +128,10 @@ def _with_employee_names(run: PayRun) -> PayRunResponse:
     notes = _tables_notes(run)
     if notes:
         resp.warnings = notes
-    resp.notes = _run_notes(run)
+    # a person's choice to figure a state with an earlier year's tables
+    # (#1590), said wherever the run is read
+    resp.tables_choice = prior_state_tables_notes(run.prior_state_tables)
+    resp.notes = resp.tables_choice + _run_notes(run)
     for stub_resp, stub in zip(resp.stubs, run.stubs):
         stub_resp.notes = stub_notes(stub)
         if stub.employee:
@@ -273,8 +289,40 @@ def _entries(count: int) -> str:
     return f"{count} time entry" if count == 1 else f"{count} time entries"
 
 
+def _run_states(db: Session, stubs) -> set[str]:
+    """Every work and withholding state the stubs will be figured in, read
+    as the run reads them, for the tables check before anything is written."""
+    states: set[str] = set()
+    for stub_input in stubs:
+        emp = db.query(Employee).filter(Employee.id == stub_input.employee_id).first()
+        if not emp:
+            continue
+        work = (stub_input.work_state or emp.work_state or "").strip().upper()
+        if work:
+            states.add(work)
+            states.add((withholding_state(work, emp.residence_state) or work).upper())
+    return states
+
+
+def _prior_tables_refusal(sentence: str, year: int, used: dict[str, int]):
+    """The 422 a run is refused with when a state has no tables of its
+    year: the sentence, and the states with the year of the tables each
+    would be figured with, for the pay run form's tick (#1590)."""
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": sentence,
+            "pay_date_year": year,
+            "prior_state_tables": [
+                {"state": code, "name": state_name(code), "year": got}
+                for code, got in used.items()
+            ],
+        },
+    )
+
+
 @router.post("", response_model=PayRunResponse, status_code=201)
-def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
+def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(get_db)):
     try:
         run_type = PayRunType(data.run_type)
     except ValueError:
@@ -305,21 +353,55 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
             ),
         )
 
-    # every table is the pay date's year's (#818): a year SlowBooks keeps
-    # none for is refused before anything is written
-    if not has_tables(data.pay_date.year):
-        raise HTTPException(
-            status_code=422, detail=tables_year_refusal(data.pay_date.year)
+    # every table is the pay date's year's (#818): a year SlowBooks Pro keeps
+    # no federal schedules for is refused before anything is written, and so
+    # is a year after the newest a stub's work or withholding state has
+    # tables for (#835) unless a person ticked to figure that state with its
+    # newest tables (#1590). The tick is a person's: a request made with an
+    # API token (an AI assistant's) is refused with a sentence saying so.
+    by_person = not getattr(request.state, "token_principal", None)
+    prior = bool(data.use_prior_state_tables) and by_person
+    run_states = _run_states(db, data.stubs)
+    refusal = tables_refusal(data.pay_date.year, run_states, prior, by_person)
+    if refusal:
+        used = (
+            prior_state_years(data.pay_date.year, run_states)
+            if has_tables(data.pay_date.year)
+            else {}
         )
+        if used:
+            return _prior_tables_refusal(refusal, data.pay_date.year, used)
+        raise HTTPException(status_code=422, detail=refusal)
+    prior_used = (
+        prior_state_years(data.pay_date.year, run_states)
+        if prior and has_tables(data.pay_date.year)
+        else {}
+    )
 
     run = PayRun(
         period_start=data.period_start,
         period_end=data.period_end,
         pay_date=data.pay_date,
         run_type=run_type,
+        prior_state_tables=prior_state_tables_text(prior_used),
     )
     db.add(run)
     db.flush()
+    if prior_used:
+        # the choice is on the audit trail with who made it (the row's
+        # username), the run and each state with its tables' year (#1590)
+        log_event(
+            db,
+            table_name="pay_runs",
+            record_id=run.id,
+            action="OVERRIDE",
+            new_values={
+                "prior_state_tables": run.prior_state_tables,
+                "pay_date": data.pay_date.isoformat(),
+                "states": {state_name(c): got for c, got in prior_used.items()},
+                "note": " ".join(prior_state_tables_notes(run.prior_state_tables)),
+            },
+        )
 
     year = data.pay_date.year
     # the company's active employees, for the state leave programs whose
@@ -559,6 +641,7 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
             ytd_supplemental=ytd_suppl,
             ytd_bases=bases,
             year=year,
+            prior_state_tables=bool(prior_used),
         )
 
         # Garnishments are applied to disposable earnings (gross less the
@@ -694,7 +777,7 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
     note = wage_base_note(year)
     if note:
         warnings.append(note)
-    note = tables_year_note(year, states_used)
+    note = tables_year_note(year, states_used, prior_used)
     if note:
         warnings.append(note)
 
@@ -1507,8 +1590,6 @@ def gross_up_paycheck(data: GrossUpRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="target_net must be positive")
 
     year = date.today().year
-    # figured with the newest tables when today's year has none yet
-    figure_year = year if has_tables(year) else TABLES_YEAR
     ytd = employee_ytd(db, emp.id, year)
     ytd_suppl = (
         _ytd_supplemental(db, emp.id, year) if data.supplemental else Decimal("0")
@@ -1516,6 +1597,17 @@ def gross_up_paycheck(data: GrossUpRequest, db: Session = Depends(get_db)):
     work_state = (emp.work_state or "").strip().upper()
     wh_state = (
         withholding_state(work_state, emp.residence_state) if work_state else None
+    )
+    # figured with the newest tables the employee's states have when today's
+    # year has none yet (an estimate; a pay run itself is refused unless a
+    # person chooses to figure the state with its newest tables, #835, #1590)
+    figure_year = next(
+        (
+            y
+            for y in sorted({year, *TABLE_YEARS}, reverse=True)
+            if y <= year and not tables_refusal(y, (work_state, wh_state))
+        ),
+        max(TABLE_YEARS),
     )
     bases = wage_base_ytd(db, emp.id, year, work_state)
     active = db.query(Employee).filter(Employee.is_active.is_(True)).all()

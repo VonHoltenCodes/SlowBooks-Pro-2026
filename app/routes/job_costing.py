@@ -12,13 +12,15 @@ from sqlalchemy.orm import Session, joinedload, object_session
 
 from app.services.terminology import said
 from app.database import get_db
-from app.routes._helpers import reject_null_updates
+from app.routes._helpers import reject_null_updates, refuse_unknown_filters
 from app.models.accounts import Account, AccountType
 from app.models.cost_codes import CostCode
 from app.models.job_costing import CostType, Equipment, JobCost, JobCostLine
 from app.models.jobs import Job
+from app.schemas.common import whole_cents
 from app.schemas.job_costing import (
     AllocationCreate,
+    AllocationPreview,
     CostTypeCreate,
     CostTypeResponse,
     CostTypeUpdate,
@@ -30,11 +32,13 @@ from app.schemas.job_costing import (
     JobCostResponse,
     JobCostReversesOn,
 )
-from app.services import accrued_job_costs
+from app.services import accrued_job_costs, system_accounts
 from app.services.journal_controls import JOB_COST, refuse_control_line
 from app.services.closing_date import check_closing_date
 from app.services.job_costing import (
+    OFFSET_ACCOUNTS,
     allocate_cost,
+    allocation_preview,
     cost_type_map,
     ensure_default_cost_types,
     next_job_cost_number,
@@ -130,20 +134,6 @@ def delete_cost_type(type_id: int, db: Session = Depends(get_db)):
     return {"message": "Cost type deleted"}
 
 
-_OFFSET_ACCOUNTS = (
-    # (key, name, type, number) — the applied-cost pattern: job cost is debited,
-    # the applied account is credited, and the real payroll / equipment /
-    # overhead expense sits alongside it, so the company P&L is unchanged
-    # while every job carries its share. Every offset must therefore be a
-    # P&L (contra-expense) account: a balance-sheet offset would leave the
-    # job cost on the P&L a second time once the real expense posts (the
-    # pay run still debits Wages for the same hours).
-    ("applied_labor", "Applied Labor Cost", AccountType.EXPENSE, "6900"),
-    ("applied_burden", "Applied Labor Burden", AccountType.EXPENSE, "6910"),
-    ("applied_equipment", "Applied Equipment Cost", AccountType.EXPENSE, "6920"),
-    ("applied_overhead", "Applied Overhead", AccountType.EXPENSE, "6930"),
-)
-
 # Default cost (debit) account per cost type, by seed-chart number, so a
 # stock company shows Materials / Labor / Subs on its P&L instead of one
 # lump. Anything unmapped (or a chart without these) falls through to
@@ -154,7 +144,6 @@ _DEFAULT_COST_ACCOUNTS = {
     "subcontract": "5300",  # Subcontractor Costs
 }
 _COGS_UMBRELLA = "5000"
-_JOB_COSTS_FALLBACK = ("Job Costs", AccountType.COGS, "5100")
 
 
 def _default_cost_account(db: Session, ct: CostType, cache: dict) -> Account:
@@ -166,18 +155,8 @@ def _default_cost_account(db: Session, ct: CostType, cache: dict) -> Account:
             if acct and acct.account_type == AccountType.COGS:
                 return acct
     if "job_cost" not in cache:
-        name, atype, number = _JOB_COSTS_FALLBACK
-        acct = db.query(Account).filter(Account.name == name).first()
-        if not acct:
-            taken = (
-                db.query(Account.id).filter(Account.account_number == number).first()
-            )
-            acct = Account(
-                name=name, account_type=atype, account_number=None if taken else number
-            )
-            db.add(acct)
-            db.flush()
-        cache["job_cost"] = acct
+        # made once and remembered by id, so a rename keeps it (#1432)
+        cache["job_cost"] = system_accounts.ensure(db, system_accounts.JOB_COSTS)
     return cache["job_cost"]
 
 
@@ -187,20 +166,11 @@ def setup_offset_accounts(db: Session = Depends(get_db)):
     type at them, so Job Cost Entries and time postings work out of the box.
     Existing choices on a cost type are left alone."""
     ensure_default_cost_types(db)
-    found: dict[str, Account] = {}
-    for key, name, atype, number in _OFFSET_ACCOUNTS:
-        acct = db.query(Account).filter(Account.name == name).first()
-        if not acct:
-            # Keep the suggested number only if the chart hasn't used it
-            taken = (
-                db.query(Account.id).filter(Account.account_number == number).first()
-            )
-            acct = Account(
-                name=name, account_type=atype, account_number=None if taken else number
-            )
-            db.add(acct)
-            db.flush()
-        found[key] = acct
+    # each made once (its suggested number kept only if the chart hasn't used
+    # it) and remembered by id, so a renamed one stays the offset (#1432)
+    found: dict[str, Account] = {
+        key: system_accounts.ensure(db, key) for key, *_rest in OFFSET_ACCOUNTS
+    }
     cache: dict = {}
     for ct in db.query(CostType).all():
         if not ct.default_account_id:
@@ -351,6 +321,87 @@ def list_job_costs(
     ]
 
 
+def _allocation_jobs(db: Session, job_ids: list[int]) -> list[int]:
+    """The jobs an allocation spreads over: those named, else every active
+    job; none at all is refused."""
+    if not job_ids:
+        job_ids = [j.id for j in db.query(Job).filter(Job.is_active.is_(True)).all()]
+    if not job_ids:
+        raise HTTPException(status_code=422, detail="No jobs to allocate to")
+    return job_ids
+
+
+def _weight_pairs(values: list[str], example: str) -> list[tuple[str, Decimal]]:
+    """`key:number` pairs from a preview's query, such as 12:50."""
+    out = []
+    for raw in values:
+        key, sep, num = str(raw).partition(":")
+        try:
+            if not sep or not key.strip():
+                raise ValueError
+            value = Decimal(num.strip())
+            if not value.is_finite():
+                raise ValueError
+        except (ArithmeticError, ValueError):
+            raise HTTPException(
+                status_code=422,
+                detail=said("{} is not a weight: write each as ", raw) + example + ".",
+            )
+        out.append((key.strip(), value))
+    return out
+
+
+@job_costs_router.get(
+    "/allocation-preview",
+    response_model=AllocationPreview,
+    dependencies=[Depends(refuse_unknown_filters)],
+)
+def preview_allocation(
+    amount: Decimal = Query(...),
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
+    job_ids: list[int] = Query(default=[]),
+    weights: list[str] = Query(default=[]),
+    type_weights: list[str] = Query(default=[]),
+    leave_out_material: bool = False,
+    db: Session = Depends(get_db),
+):
+    """What each job would get by each way of spreading `amount`, side by
+    side, before anything posts (#1567). A read: anyone who can open the
+    allocation screen can preview, and nothing is written."""
+    try:
+        whole_cents("An amount to allocate")(amount)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    explicit = {}
+    for key, w in _weight_pairs(weights, "job id:weight, such as 12:50"):
+        if not key.isdigit():
+            raise HTTPException(
+                status_code=422, detail=said("{} is not a job id.", key)
+            )
+        explicit[int(key)] = w
+    # the jobs named, else those given a weight, else every active job
+    job_ids = _allocation_jobs(db, job_ids or list(explicit))
+    # Weights below: a job given none weighs 1, as on the allocation form
+    explicit = {j: explicit.get(j, Decimal("1")) for j in job_ids}
+    type_percents = dict(
+        _weight_pairs(type_weights, "cost type:percent, such as material:35")
+    )
+    try:
+        return allocation_preview(
+            db,
+            amount=amount,
+            job_ids=job_ids,
+            start_date=start_date,
+            end_date=end_date,
+            explicit=explicit,
+            type_percents=type_percents,
+            leave_out_material=leave_out_material,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
 @job_costs_router.get("/{jc_id}", response_model=JobCostResponse)
 def get_job_cost(jc_id: int, db: Session = Depends(get_db)):
     return _jc_response(_jc_get(db, jc_id))
@@ -458,11 +509,7 @@ def create_job_cost(data: JobCostCreate, db: Session = Depends(get_db)):
 @job_costs_router.post("/allocate", response_model=JobCostResponse, status_code=201)
 def allocate(data: AllocationCreate, db: Session = Depends(get_db)):
     check_closing_date(db, data.date)
-    job_ids = [t.job_id for t in data.targets]
-    if not job_ids:
-        job_ids = [j.id for j in db.query(Job).filter(Job.is_active.is_(True)).all()]
-    if not job_ids:
-        raise HTTPException(status_code=422, detail="No jobs to allocate to")
+    job_ids = _allocation_jobs(db, [t.job_id for t in data.targets])
     explicit = (
         {t.job_id: t.weight for t in data.targets} if data.method == "percent" else None
     )
@@ -485,6 +532,8 @@ def allocate(data: AllocationCreate, db: Session = Depends(get_db)):
             end_date=data.end_date,
             explicit=explicit,
             refuse_controls=True,
+            type_percents=data.type_weights,
+            leave_out_material=data.leave_out_material,
         )
         accrued_job_costs.settle_reverses_on(
             db, jc, "reverses_on" in data.model_fields_set, data.reverses_on

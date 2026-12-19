@@ -1,5 +1,5 @@
 from app.models.accounts import Account
-from app.models.contacts import Customer, Vendor
+from app.models.contacts import Contact, Customer, Vendor
 from app.models.items import Item
 from app.models.transactions import Transaction, TransactionLine
 from app.models.invoices import Invoice, InvoiceLine
@@ -16,6 +16,10 @@ from app.models.change_orders import (  # noqa: F401 — registers the tables
 from app.models.field_tickets import (  # noqa: F401 — registers the tables
     FieldTicket,
     FieldTicketLine,
+)
+from app.models.billing_schedules import (  # noqa: F401 — registers the tables
+    BillingMilestone,
+    BillingSchedule,
 )
 from app.models.preferences import UserPreference  # noqa: F401 — registers the table
 from app.models.cost_codes import CostCode  # noqa: F401 — registers the table
@@ -70,7 +74,12 @@ from app.models.memorized import (  # noqa: F401 — registers the tables
 from app.models.email_log import EmailLog
 
 # Phase 5: Advanced Integration
-from app.models.tax import TaxCategoryMapping
+from app.models.tax import (  # noqa: F401 — registers the tables
+    TaxCategoryMapping,
+    TaxLine,
+    TaxLineAssignment,
+    TaxWorksheet,
+)
 from app.models.backups import Backup
 
 # Phase 6: Ambitious
@@ -131,6 +140,7 @@ __all__ = [
     "Account",
     "Customer",
     "Vendor",
+    "Contact",
     "Item",
     "Transaction",
     "TransactionLine",
@@ -168,6 +178,9 @@ __all__ = [
     "EmailLog",
     # Phase 5
     "TaxCategoryMapping",
+    "TaxWorksheet",
+    "TaxLine",
+    "TaxLineAssignment",
     "Backup",
     # Phase 6
     "Company",
@@ -226,6 +239,9 @@ from app.models.accountants_copies import AccountantsCopy  # noqa: E402,F401
 from app.models.pay_applications import PayApplication  # noqa: E402,F401
 from app.models.pay_applications import PayApplicationLine  # noqa: E402,F401
 from app.models.lien_waivers import LienWaiver  # noqa: E402,F401
+from app.models.lien_waivers import IncomingLienWaiver  # noqa: E402,F401
+from app.models.lien_waivers import LienNotice  # noqa: E402,F401
+from app.models.bills import BillHoldRelease  # noqa: E402,F401
 from app.models.job_deposits import JobDeposit  # noqa: E402,F401
 from app.models.collections import (  # noqa: F401 — registers the tables
     CustomerStatement,

@@ -140,7 +140,7 @@ clearing account) or, for a partial refund, with a credit memo.
 
 | Issue | What to check |
 |-------|---------------|
-| No Pay Online link on the emailed invoice | Stripe Payments is Enabled and the keys are saved; the invoice is in USD; the sender is a bookkeeper or administrator |
+| No Pay Online link on the emailed invoice | Stripe Payments is Enabled and the keys are saved; the invoice is in USD; the sender is a bookkeeper or administrator; the invoice's **No online payment** box is not ticked |
 | The customer says the link doesn't open | The link carries the address you had SlowBooks open at: a desktop or LAN address reaches nobody outside. See the top of this page |
 | Payment made, invoice not Paid | Click **Check Payment Status** on the invoice. On a server, open the event destination's **Event deliveries** in Workbench: a `400 Invalid webhook signature` means the Webhook Secret in SlowBooks is not this destination's (a test secret in live, or the CLI's); an "ignored" answer means the destination sends thin events, not snapshots |
 | Test cards refused | Sandbox keys (`pk_test_`, `sk_test_`) with a sandbox destination; live keys with a live one |

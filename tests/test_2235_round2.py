@@ -144,7 +144,7 @@ def test_a_split_line_half_filled_is_refused_not_dropped():
     # split lines; a refusal there stops the save with its sentence
     data = js[js.index("_entryData(form, accountId) {") :][:300]
     assert "const splits = BankingPage._splitLines(form);" in data
-    save = js[js.index("async saveEntry(e, accountId) {") :][:400]
+    save = js[js.index("async saveEntry(e, accountId) {") :][:800]
     assert (
         "try { data = BankingPage._entryData(form, accountId); } catch (err) { toast(err.message, 'error'); return; }"
         in save
@@ -181,7 +181,7 @@ def test_a_business_companys_sidebar_choices_leave_out_the_nonprofit_pages():
     body = js[js.index("_hiddenMenuChoices(raw) {") :][:3200]
     # an item hidden for another reason is left out; one the menu setting
     # hid stays on the list so it can be shown again (#457)
-    assert "if (d.hiddenKind || d.hiddenRole) return;" in body
+    assert "if (d.hiddenKind || d.hiddenRole || d.hiddenFeature) return;" in body
     assert "parent.closest('[hidden]')" in body
     app = _js("app.js")
     assert "$$('[data-nonprofit]').forEach(el => kind(el, !np));" in app

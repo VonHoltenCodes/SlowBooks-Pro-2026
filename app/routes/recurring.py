@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.services.settings_service import default_sales_tax_rate
 from app.database import get_db
-from app.routes._helpers import reject_null_updates
+from app.routes._helpers import empty_tax_rate_is_zero, reject_null_updates
 from app.routes.invoices.helpers import refuse_zero_total, resolve_line_taxable
 from app.models.invoices import Invoice
 from app.models.recurring import RecurringInvoice, RecurringInvoiceLine
@@ -142,6 +142,7 @@ def create_recurring(data: RecurringCreate, db: Session = Depends(get_db)):
         notes=data.notes,
         class_id=data.class_id,
         job_id=data.job_id,
+        no_online_payment=data.no_online_payment,
     )
     db.add(rec)
     db.flush()
@@ -177,7 +178,8 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
     if "end_date" in data.model_fields_set:
         _refuse_end_before_start(rec.start_date, data.end_date)
     changes = reject_null_updates(
-        RecurringInvoice, data.model_dump(exclude_unset=True, exclude={"lines"})
+        RecurringInvoice,
+        empty_tax_rate_is_zero(data.model_dump(exclude_unset=True, exclude={"lines"})),
     )
     # A changed job must be the schedule's customer's (NEW-36); a job sent
     # unchanged, or left alone, is not judged (the lines carry none).
@@ -185,7 +187,7 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
 
     if data.lines is not None:
         resolve_line_taxable(db, data.lines, rec.customer)
-        tax_rate = data.tax_rate if data.tax_rate is not None else rec.tax_rate
+        tax_rate = changes.get("tax_rate", rec.tax_rate)
         refuse_zero_total(
             compute_line_totals(data.lines, tax_rate)[2], _schedule_noun(db)
         )

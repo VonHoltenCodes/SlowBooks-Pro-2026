@@ -64,7 +64,9 @@ def test_a_negative_credit_limit_is_refused(client, seed_accounts):
     r = client.put(f"/api/customers/{cid}", json={"credit_limit": None})
     assert r.status_code == 200 and r.json()["credit_limit"] is None
     form = _form()
-    assert 'name="credit_limit" type="number" step="0.01" min="0"' in form
+    # the app's amount box, no browser limit (#1442): the server's sentence
+    # above is the one the form shows, at the box
+    assert 'name="credit_limit" class="money" type="number" step="any"' in form
     assert "data.credit_limit = null" in form
 
 

@@ -42,6 +42,7 @@ const ReportsPage = {
         'cash-flow':            { label: 'Cash Flow Statement', open: (p) => ReportsPage.cashFlow(p) },
         'job-profitability':    { label: () => T('Job Profitability'),  open: (p) => ReportsPage.jobProfitability(p) },
         'job-budget-vs-actual': { label: () => T('Job Budget vs Actual'), open: (p) => ReportsPage.jobBudgetVsActual(p) },
+        'unbilled-job-costs':   { label: () => `Unbilled ${T('Job')} Costs`, open: (p) => ReportsPage.unbilledJobCosts(p), asOf: true },
         'wip-schedule':         { label: 'WIP Schedule',       open: (p) => ReportsPage.wipSchedule(p), asOf: true, construction: true },
         'cost-to-complete':     { label: 'Cost to Complete',   open: (p) => ReportsPage.costToComplete(p), asOf: true, construction: true },
         'change-order-log':     { label: 'Change Order Log',   open: (p) => ReportsPage.changeOrderLog(p), asOf: true, construction: true },
@@ -53,7 +54,7 @@ const ReportsPage = {
         'retainage':            { label: 'Retainage',          open: (p) => ReportsPage.retainage(p), asOf: true, construction: true },
         'compliance':           { label: 'Sub Compliance',     open: (p) => ReportsPage.subCompliance(p), asOf: true, construction: true },
         'estimate-closing-rate': { label: 'Estimate Closing Rate', open: (p) => ReportsPage.estimateClosingRate(p), keep: ['customer_id', 'job_type', 'before_tax'] },
-        'budget-vs-actual':     { label: 'Budget vs Actual',   open: (p) => { if (/^\d{4}$/.test(p.year || '')) BudgetsPage._year = parseInt(p.year, 10); return BudgetsPage.showVariance(p); } },
+        'budget-vs-actual':     { label: 'Budget vs Actual',   open: (p) => { if (/^\d{4}$/.test(p.year || '')) { BudgetsPage._year = parseInt(p.year, 10); BudgetsPage._fyChosen = true; } return BudgetsPage.showVariance(p); } },
         'financial-statements': { label: 'Financial Statements Pack', open: (p) => ReportsPage.financialStatementsPdf(p) },
         'fixed-asset-reconciliation': { label: 'Fixed Asset Reconciliation', open: () => ReportsPage.fixedAssetReconciliation() },
         'reconciliation-reports': { label: 'Reconciliation Reports', open: () => ReportsPage.reconciliationReports() },
@@ -423,6 +424,7 @@ const ReportsPage = {
             card('profit-loss-unclassified', `${T('P&L')} Unclassified`, Terms.text('Income and expenses with no class yet — the end-of-month cleanup list')),
             card('job-budget-vs-actual', T('Job Budget vs Actual'), Terms.text('Budget, committed, actual, projected, variance per job')),
             card('job-profitability', T('Job Profitability'), Terms.text('Income, costs and margin per job')),
+            card('unbilled-job-costs', `Unbilled ${T('Job')} Costs`, Terms.text('Costs marked billable to a job and not yet on an invoice')),
             card('profit-loss-by-job', `${T('P&L')} by ${T('Job')}`, Terms.text('Every account down the side, a column per job')),
             card('financial-statements', 'Financial Statements Pack (PDF)', Terms.text('Profit & Loss + Balance Sheet + Trial Balance, one audit-ready PDF')),
             card('fixed-asset-reconciliation', 'Fixed Asset Reconciliation', 'Register totals vs GL by asset type'),
@@ -441,7 +443,7 @@ const ReportsPage = {
             card('trial-balance', 'Trial Balance', 'Debits and credits by account'),
             card('books-check', 'Books Check', Terms.text('Every subledger beside its control account: the agings, deposits, inventory, payroll and sales tax tied to the ledger, with the documents behind a difference')),
             card('adjusting-entries', 'Adjusting Journal Entries', 'The accountant\'s adjustments for a period, with who posted each'),
-            card('closing-date-exceptions', 'Closing Date Exceptions', 'Every change made into a closed period with the password, before and after'),
+            card('closing-date-exceptions', 'Closing Date Exceptions', 'Every change made into a closed period, with the password or past the warning, before and after'),
             card('accountants-package', "Accountant's Package", 'One zip: statements, ledger, agings, reconciliations, adjustments, exceptions and the audit log'),
             card('reclassify', 'Reclassify Transactions', 'Move many lines from one account to another, or onto a class, as one audited change'),
             card('possible-duplicates', 'Possible Duplicates', 'Bank and card entries that look entered twice: same amount, same or similar payee, a few days apart'),
@@ -467,10 +469,12 @@ const ReportsPage = {
         }
         // In their sections (#936), the sections in their fixed order, each
         // section's cards alphabetical by the title shown (the company's
-        // own words), ignoring case.
+        // own words), ignoring case. A report of an area the company turned
+        // off (#1320) has no card; a star on it stays saved.
         const order = ReportsPage._sections().map(s => s.key);
         const rank = (c) => order.indexOf(c.section);
-        return cards.sort((a, b) => (rank(a) - rank(b))
+        const off = (c) => typeof App !== 'undefined' && typeof App.featureOff === 'function' && App.featureOff('reports', c.view);
+        return cards.filter(c => !off(c)).sort((a, b) => (rank(a) - rank(b))
             || a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }));
     },
 
@@ -500,7 +504,7 @@ const ReportsPage = {
         'estimate-closing-rate': 'customers', 'customer-statement': 'customers',
         'pledges': 'customers', 'giving-statements': 'customers',
         'ap-aging': 'vendors', 'purchases-by-item': 'vendors', '1099-summary': 'payroll',
-        'job-budget-vs-actual': 'jobs', 'job-profitability': 'jobs',
+        'job-budget-vs-actual': 'jobs', 'job-profitability': 'jobs', 'unbilled-job-costs': 'jobs',
         'wip-schedule': 'jobs', 'cost-to-complete': 'jobs', 'change-order-log': 'jobs',
         'buyout': 'jobs', 'job-cost-by-vendor': 'jobs', 'cost-to-complete-forecast': 'jobs',
         'commitment-status': 'jobs', 'field-ticket-log': 'jobs', 'retainage': 'jobs',
@@ -869,7 +873,7 @@ const ReportsPage = {
                 // so that Back from the document puts focus on this link,
                 // not on the period select (W-7).
                 const src = link
-                    ? `<a href="${escapeHtml(link)}" data-row-key="line:${escapeHtml(String(e.line_id || e.transaction_id || ''))}" onclick="ReportsPage._leaveFrom(this)" style="color:var(--text-link); text-decoration:none;">${escapeHtml(sourceWord(e.source_type || 'journal', e.source_kind, e.doc_label))} #${num}</a>`
+                    ? `<a href="${escapeHtml(link)}" data-row-open data-row-key="line:${escapeHtml(String(e.line_id || e.transaction_id || ''))}" onclick="ReportsPage._leaveFrom(this)" style="color:var(--text-link); text-decoration:none;">${escapeHtml(sourceWord(e.source_type || 'journal', e.source_kind, e.doc_label))} #${num}</a>`
                     : (e.source_type ? escapeHtml(sourceWord(e.source_type, e.source_kind, e.doc_label)) : '');
                 const mark = e.reconciliation_id ? 'R' : (e.cleared ? '✓' : '');
                 return `<tr${e.voided ? ' class="row--void" style="color:var(--text-muted); text-decoration:line-through;"' : ''}>
@@ -1015,7 +1019,7 @@ const ReportsPage = {
                 return `<tr${e.voided ? ' class="row--void" style="color:var(--text-muted); text-decoration:line-through;"' : ''}>
                     <td>${formatDate(e.date)}</td>
                     <td>${escapeHtml(e.account_label || '')}</td>
-                    <td><a href="${escapeHtml(link)}" data-row-key="line:${escapeHtml(String(e.line_id))}" aria-label="${escapeHtml(words)}" onclick="ReportsPage._leaveFrom(this)" style="color:var(--text-link); text-decoration:none;">${escapeHtml(e.type)}</a>${e.voided ? ' <span class="badge badge-void" style="text-decoration:none;">void</span>' : ''}${TxnEdit.button(e)}</td>
+                    <td><a href="${escapeHtml(link)}" data-row-open data-row-key="line:${escapeHtml(String(e.line_id))}" aria-label="${escapeHtml(words)}" onclick="ReportsPage._leaveFrom(this)" style="color:var(--text-link); text-decoration:none;">${escapeHtml(e.type)}</a>${e.voided ? ' <span class="badge badge-void" style="text-decoration:none;">void</span>' : ''}${TxnEdit.button(e)}</td>
                     <td>${escapeHtml(e.num || '')}</td>
                     <td>${escapeHtml(e.name || '')}</td>
                     <td>${escapeHtml(e.memo || '')}</td>
@@ -1160,8 +1164,25 @@ const ReportsPage = {
         // Fiscal-year presets only when the company has a non-January fiscal
         // year set (#444); a January start IS the calendar year, so the
         // calendar presets already cover it.
+        // A period calendar's year (#1504) never is the calendar year.
         const fym = App.settings && App.settings.fiscal_year_start_month;
-        if (fym && String(fym) !== "1") {
+        // A period calendar's periods and fiscal quarters (#1504), the
+        // quarters only where the scheme has them (13 four-week periods
+        // have none); the dates come from fiscal_calendar.js.
+        if (ReportsPage._weeksCalendar()) {
+            options.push(
+                ["this_period", "This Period"],
+                ["last_period", "Last Period"],
+                ["period_to_date", "Period to Date"],
+            );
+            if (ReportsPage._fiscalQuarters()) {
+                options.push(
+                    ["this_fiscal_quarter", "This Fiscal Quarter"],
+                    ["last_fiscal_quarter", "Last Fiscal Quarter"],
+                );
+            }
+        }
+        if ((fym && String(fym) !== "1") || ReportsPage._weeksCalendar()) {
             options.push(
                 ["this_fiscal_year", "This Fiscal Year"],
                 ["this_fiscal_year_to_date", "This Fiscal Year to Date"],
@@ -1194,18 +1215,65 @@ const ReportsPage = {
         return ReportsPage._firstDate;
     },
 
-    // Most recent first-of-start-month on or before `today` (a Date).
-    // Mirrors app/services/fiscal_year._fy_start (#444).
-    _fiscalYearStart(today) {
+    // The company's fiscal calendar (#1504), read from its settings by
+    // fiscal_calendar.js; null where that file is not loaded (a page probe),
+    // which then reads the start month alone, as before.
+    _fiscalCal() {
+        return typeof FiscalCalendar !== 'undefined'
+            ? FiscalCalendar.fromSettings((typeof App !== 'undefined' && App.settings) || {})
+            : null;
+    },
+
+    // True when the company is on a 52/53-week period calendar (#1504).
+    _weeksCalendar() {
+        const cal = ReportsPage._fiscalCal();
+        return !!(cal && FiscalCalendar.isWeeks(cal));
+    },
+
+    // True on a period calendar whose year has fiscal quarters (4-4-5,
+    // 4-5-4, 5-4-4); false on 13 four-week periods and on months (#1504).
+    _fiscalQuarters() {
+        const cal = ReportsPage._fiscalCal();
+        return !!(cal && FiscalCalendar.isWeeks(cal) && FiscalCalendar.PERIOD_WEEKS[cal.scheme].length === 12);
+    },
+
+    // [first day, last day] of the fiscal year containing `on` (a Date).
+    // Mirrors app/services/fiscal_calendar.year_bounds (#444, #1504).
+    _fiscalYearBounds(on) {
+        const cal = ReportsPage._fiscalCal();
+        if (cal) return FiscalCalendar.yearBounds(cal, on);
         const m0 = ReportsPage._fiscalYearStartMonth() - 1;  // JS 0-based month
-        const year = today.getMonth() >= m0 ? today.getFullYear() : today.getFullYear() - 1;
-        return new Date(year, m0, 1);
+        const year = on.getMonth() >= m0 ? on.getFullYear() : on.getFullYear() - 1;
+        return [new Date(year, m0, 1), new Date(year + 1, m0, 0)];
+    },
+
+    // First day of the fiscal year containing `today` (a Date): the most
+    // recent first-of-start-month on months, the day after the last year
+    // end on a period calendar. Mirrors app/services/fiscal_year (#444).
+    _fiscalYearStart(today) {
+        return ReportsPage._fiscalYearBounds(today)[0];
+    },
+
+    // A fiscal year back (dir -1) or on (1) from `dt`, on a period
+    // calendar (#1504): the same day of the year, a year's last day staying
+    // its last (a 52-week year next to a 53-week one differs by a week).
+    _shiftFiscalYear(dt, dir) {
+        const [s, e] = ReportsPage._fiscalYearBounds(dt);
+        const [ts, te] = ReportsPage._fiscalYearBounds(
+            dir > 0 ? new Date(e.getFullYear(), e.getMonth(), e.getDate() + 1)
+                : new Date(s.getFullYear(), s.getMonth(), s.getDate() - 1));
+        if (dt.getTime() === e.getTime()) return te;
+        const offset = Math.round((Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()) - Date.UTC(s.getFullYear(), s.getMonth(), s.getDate())) / 86400000);
+        const moved = new Date(ts.getFullYear(), ts.getMonth(), ts.getDate() + offset);
+        return moved > te ? te : moved;
     },
 
     // The period a report opens on: the fiscal year to date (#444). A
-    // January start is the calendar year, whose own preset says so.
+    // January start on months is the calendar year, whose own preset says
+    // so; a period calendar's year never is (#1504).
     defaultPeriod() {
-        return ReportsPage._fiscalYearStartMonth() === 1 ? "this_year_to_date" : "this_fiscal_year_to_date";
+        return ReportsPage._fiscalYearStartMonth() === 1 && !ReportsPage._weeksCalendar()
+            ? "this_year_to_date" : "this_fiscal_year_to_date";
     },
 
     // How far Previous / Next period move a preset, in months: a month, a
@@ -1229,10 +1297,25 @@ const ReportsPage = {
         return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + 1).getDate() === 1;
     },
 
+    // The step of a period preset on a period calendar (#1504): a period,
+    // or a fiscal quarter; null for any other choice.
+    _FISCAL_UNIT_STEPS: {
+        this_period: { fiscalPeriods: 1 }, last_period: { fiscalPeriods: 1 }, period_to_date: { fiscalPeriods: 1 },
+        this_fiscal_quarter: { fiscalQuarters: 1 }, last_fiscal_quarter: { fiscalQuarters: 1 },
+    },
+
     // A custom range's own step: whole months (first of a month to the end
     // of one) step by their count of months, any other range by its days.
+    // On a period calendar (#1504) a range of whole fiscal years, quarters
+    // or periods steps by them first: a period is not a month.
     _rangeStep(range) {
         const s = ReportsPage._parseIso(range.start), e = ReportsPage._parseIso(range.end);
+        if (ReportsPage._weeksCalendar()) {
+            const whole = FiscalCalendar.wholeUnits(ReportsPage._fiscalCal(), s, e);
+            if (whole && whole.unit === 'year') return { fiscalYears: whole.count };
+            if (whole && whole.unit === 'quarter') return { fiscalQuarters: whole.count };
+            if (whole && whole.unit === 'period') return { fiscalPeriods: whole.count };
+        }
         if (s.getDate() === 1 && ReportsPage._isMonthEnd(e)) {
             return { months: (e.getFullYear() - s.getFullYear()) * 12 + e.getMonth() - s.getMonth() + 1 };
         }
@@ -1244,6 +1327,11 @@ const ReportsPage = {
     // Jul 31, Mar 31 back is Feb 28).
     _shiftDate(iso, step, dir) {
         const dt = ReportsPage._parseIso(iso);
+        if (step.fiscalYears > 1) return ReportsPage._isoDate(FiscalCalendar.shift(ReportsPage._fiscalCal(), dt, 'year', dir * step.fiscalYears));
+        if (step.fiscalYears) return ReportsPage._isoDate(ReportsPage._shiftFiscalYear(dt, dir));
+        // a period or fiscal quarter on a period calendar (#1504)
+        if (step.fiscalPeriods) return ReportsPage._isoDate(FiscalCalendar.shift(ReportsPage._fiscalCal(), dt, 'period', dir * step.fiscalPeriods));
+        if (step.fiscalQuarters) return ReportsPage._isoDate(FiscalCalendar.shift(ReportsPage._fiscalCal(), dt, 'quarter', dir * step.fiscalQuarters));
         if (step.days) return ReportsPage._isoDate(new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + dir * step.days));
         const first = new Date(dt.getFullYear(), dt.getMonth() + dir * step.months, 1);
         const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
@@ -1320,27 +1408,49 @@ const ReportsPage = {
                 start = new Date(year - 1, 0, 1);
                 end = new Date(year - 1, month, Math.min(day, new Date(year - 1, month + 1, 0).getDate()));
                 break;
-            case "this_fiscal_year": {
-                const s = ReportsPage._fiscalYearStart(today);
-                start = s;
-                end = new Date(s.getFullYear() + 1, s.getMonth(), 0);  // day before next FY
+            case "this_fiscal_year":
+                [start, end] = ReportsPage._fiscalYearBounds(today);
                 break;
-            }
             case "this_fiscal_year_to_date":
                 start = ReportsPage._fiscalYearStart(today);
                 end = today;
                 break;
             case "last_fiscal_year": {
                 const s = ReportsPage._fiscalYearStart(today);
-                start = new Date(s.getFullYear() - 1, s.getMonth(), 1);
-                end = new Date(s.getFullYear(), s.getMonth(), 0);  // day before this FY
+                [start, end] = ReportsPage._fiscalYearBounds(new Date(s.getFullYear(), s.getMonth(), s.getDate() - 1));
                 break;
             }
             case "last_fiscal_year_to_date": {
                 const s = ReportsPage._fiscalYearStart(today);
+                if (ReportsPage._weeksCalendar()) {
+                    // the same day of last year's period year (#1504)
+                    start = ReportsPage._shiftFiscalYear(s, -1);
+                    end = ReportsPage._shiftFiscalYear(today, -1);
+                    break;
+                }
                 start = new Date(s.getFullYear() - 1, s.getMonth(), 1);
                 // the same point one year earlier, as Last Year to Date does
                 end = new Date(year - 1, month, Math.min(day, new Date(year - 1, month + 1, 0).getDate()));
+                break;
+            }
+            // a period calendar's periods and fiscal quarters (#1504)
+            case "this_period":
+            case "last_period":
+            case "period_to_date": {
+                const cal = ReportsPage._fiscalCal();
+                let p = FiscalCalendar.periodOf(cal, today);
+                if (period === "last_period") p = FiscalCalendar.periodOf(cal, FiscalCalendar._addDays(p.start, -1));
+                start = p.start;
+                end = period === "period_to_date" ? today : p.end;
+                break;
+            }
+            case "this_fiscal_quarter":
+            case "last_fiscal_quarter": {
+                const cal = ReportsPage._fiscalCal();
+                let q = FiscalCalendar.unitBounds(cal, today, 'quarter');
+                if (q && period === "last_fiscal_quarter") q = FiscalCalendar.unitBounds(cal, FiscalCalendar._addDays(q[0], -1), 'quarter');
+                if (!q) { start = ReportsPage._fiscalYearStart(today); end = today; break; }
+                [start, end] = q;
                 break;
             }
             case "all_dates":
@@ -1421,10 +1531,11 @@ const ReportsPage = {
         // loadContent(period, range, params) on every change.
         // opts.actions (html) — buttons ahead of Save and Close (a
         // "Back to …"). opts.wide — the wide dialog (openModal's), for a
-        // grid with a column per class or job. opts.fileOnly — the render
-        // only opens a file (a PDF the desktop app saves and shows in a
-        // viewer): it runs when asked, never by Refresh reports
-        // automatically, or each return to the window made another copy.
+        // grid with a column per class or job. opts.fileOnly — the body
+        // is choices for a file made by a button (the statements pack),
+        // with no figures of its own: it is drawn again when asked, never
+        // by Refresh reports automatically, which would redraw the choices
+        // under the user's hands.
         const reportType = opts.reportType || null;
         // The dates of the address or the saved report: a date that is not
         // one, or From after To (NEW-35), is said so and ignored — the view
@@ -1577,7 +1688,11 @@ const ReportsPage = {
             // All dates is every date there is: no earlier or later one
             if (select.value === 'all_dates') return;
             const months = ReportsPage._PERIOD_MONTHS[select.value];
-            if (months) stepUnit = { months };
+            // a fiscal preset on a period calendar steps a period year (#1504)
+            if (months) stepUnit = (/fiscal_year/.test(select.value) && ReportsPage._weeksCalendar()) ? { fiscalYears: 1 } : { months };
+            // and a period preset a period, a fiscal quarter's a quarter
+            const fiscalUnit = ReportsPage._FISCAL_UNIT_STEPS[select.value];
+            if (fiscalUnit && ReportsPage._weeksCalendar()) stepUnit = fiscalUnit;
             if (useAsOfOnly) {
                 const asOf = ReportsPage.getAsOfDate(select.value, endInput.value || todayISO());
                 endInput.value = ReportsPage._shiftDate(asOf, stepUnit || { months: 12 }, dir);
@@ -1646,7 +1761,7 @@ const ReportsPage = {
     // when it is showing and the preference is on.
     _changed() {
         if (!ReportsPage.autoRefresh || !ReportsPage._liveShown()) return;
-        if (ReportsPage._live.fileOnly) return;  // a file is made when asked
+        if (ReportsPage._live.fileOnly) return;  // choices for a file, no figures
         clearTimeout(ReportsPage._refreshSoon);
         ReportsPage._refreshSoon = setTimeout(() => {
             if (ReportsPage._liveShown()) ReportsPage.refresh();
@@ -1681,14 +1796,19 @@ const ReportsPage = {
         const plParams = { ...opts.params, ...ReportsPage._compareParams(prefill) };
         // One column per month or quarter (#478): a param like the others,
         // and the grid of P&L by Class in place of the statement's table.
-        const by = prefill && ['month', 'quarter'].includes(prefill.columns) ? prefill.columns : '';
+        // On a period calendar (#1504) a column per fiscal Period too, and
+        // Quarter is the fiscal quarter, left out where the year has none.
+        const choices = ReportsPage._plColumnChoices();
+        const by = prefill && choices.includes(prefill.columns) ? prefill.columns : '';
         if (by) { plParams.columns = by; delete plParams.compare; delete plParams.hide_changes; }
         const columnsBox = `<div class="form-group">
                     <label for="report-columns-select">Columns</label>
                     <select id="report-columns-select" data-no-search onchange="ReportsPage.setParam('columns', this.value)">
                         <option value="" ${by ? '' : 'selected'}>Total only</option>
-                        <option value="month" ${by === 'month' ? 'selected' : ''}>Month</option>
-                        <option value="quarter" ${by === 'quarter' ? 'selected' : ''}>Quarter</option>
+                        ${choices.includes('period') ? `<option value="period" ${by === 'period' ? 'selected' : ''}>Period</option>
+                        ` : ''}<option value="month" ${by === 'month' ? 'selected' : ''}>Month</option>
+                        ${choices.includes('quarter') ? `<option value="quarter" ${by === 'quarter' ? 'selected' : ''}>${ReportsPage._weeksCalendar() ? 'Fiscal quarter' : 'Quarter'}</option>
+                        ` : ''}<option value="week" ${by === 'week' ? 'selected' : ''}>Week (Sunday–Saturday)</option>
                     </select>
                 </div>`;
         await ReportsPage.openPeriodModal(T("Profit & Loss"), ReportsPage.defaultPeriod(), async (_period, range, params) => {
@@ -1753,6 +1873,14 @@ const ReportsPage = {
         }, "Dates", false, { reportType: 'profit_loss', view: 'profit-loss', prefill, params: plParams, toolbar: opts.toolbar + columnsBox + ReportsPage._compareToolbar(plParams, 'Compare to same period last year'), wide: plParams.compare === 'prior_year' || !!plParams.columns, afterRender: () => { if (plParams.columns) ReportsPage._gridFit(); } });
     },
 
+    // The P&L's column choices: month, quarter and week; on a period
+    // calendar (#1504) period too, and quarter only where its year has
+    // fiscal quarters. The server refuses the others in a sentence.
+    _plColumnChoices() {
+        if (!ReportsPage._weeksCalendar()) return ['month', 'quarter', 'week'];
+        return ReportsPage._fiscalQuarters() ? ['period', 'month', 'quarter', 'week'] : ['period', 'month', 'week'];
+    },
+
     // The P&L by month or quarter (#478): the period run once per column
     // and once for the Total, on P&L by Class's grid (frozen Account column,
     // Go to, ‹ Prev / Next ›, ←/→). An amount opens that account's lines
@@ -1765,7 +1893,8 @@ const ReportsPage = {
         delete params.hide_changes;
         ReportsPage._cmpSync(params);
         const box = $('#cmp-prior');
-        if (box) { box.checked = false; box.disabled = true; box.title = `Off while the ${T('P&L')} has a column per month or quarter`; }
+        const per = ReportsPage._weeksCalendar() ? 'period, month, quarter or week' : 'month, quarter or week';
+        if (box) { box.checked = false; box.disabled = true; box.title = `Off while the ${T('P&L')} has a column per ${per}`; }
         const modal = $('#modal');
         if (modal) modal.classList.add('modal--wide');
         // _cmpSync measured the dialog narrow and raised the sidebar over
@@ -1776,16 +1905,18 @@ const ReportsPage = {
         ReportsPage._viewReturn['profit-loss'] = { ...ReportsPage._cmpKeep(params), start_date: range.start, end_date: range.end };
         const args = (...xs) => xs.map(x => JSON.stringify(x)).join(',');
         const scope = params.exclude_adjusting ? { exclude_adjusting: 'true' } : {};
-        const noun = by === 'month' ? 'month' : 'quarter';
+        const noun = { month: 'month', quarter: 'quarter', week: 'week', period: 'period' }[by] || 'quarter';
+        // on a period calendar the quarters are fiscal quarters (#1504)
+        const byName = by === 'quarter' && ReportsPage._weeksCalendar() ? 'Fiscal Quarter' : noun.charAt(0).toUpperCase() + noun.slice(1);
         const set = (section, c) => `ReportsPage.openSetDrillDown(${args({ section }, null, c.start_date, c.end_date, null, null, 'profit-loss', scope)})`;
         return `${ReportsPage._exportButtons('profit-loss', qs)}
             <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">
                 ${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}, a column per ${noun}${params.exclude_adjusting ? ', adjusting entries left out' : ''}${data.basis === 'cash' ? ', cash basis' : ''}${data.hide_zero ? ', zero balances hidden' : ''}.
-                ${hint(`Click an amount for the transactions behind it; the Total column is the ${escapeHtml(T('Profit & Loss'))} for the whole period.`, `${T('Profit & Loss')} by ${by === 'month' ? 'Month' : 'Quarter'}`)}
+                ${hint(`Click an amount for the transactions behind it; the Total column is the ${escapeHtml(T('Profit & Loss'))} for the whole period.`, `${T('Profit & Loss')} by ${byName}`)}
             </div>
             ${ReportsPage._basisNote(data)}
             ${ReportsPage._pivotGrid({
-                title: `${T('Profit & Loss')} by ${by === 'month' ? 'Month' : 'Quarter'}`,
+                title: `${T('Profit & Loss')} by ${byName}`,
                 noun,
                 kind: 'period',
                 columns: data.columns.map(c => ({ ...c, id: c.key })),
@@ -1846,7 +1977,7 @@ const ReportsPage = {
         const entryRow = (e, depth) => {
             const link = e.source_link || `/#/journal/${e.transaction_id}`;
             const name = `${e.type}${e.num ? ` ${e.num}` : ''}, ${formatDate(e.date)}`;
-            const type = `<a href="${escapeHtml(link)}" data-row-key="line:${escapeHtml(String(e.line_id))}" aria-label="${escapeHtml(name)}" onclick="ReportsPage._leaveFrom(this)" style="color:var(--text-link); text-decoration:none;">${escapeHtml(e.type)}</a>`;
+            const type = `<a href="${escapeHtml(link)}" data-row-open data-row-key="line:${escapeHtml(String(e.line_id))}" aria-label="${escapeHtml(name)}" onclick="ReportsPage._leaveFrom(this)" style="color:var(--text-link); text-decoration:none;">${escapeHtml(e.type)}</a>`;
             return `<tr${e.voided ? ' class="row--void" style="color:var(--text-muted); text-decoration:line-through;"' : ''}>
                 <td style="padding-left:${pad(depth)}px;">${type}${e.voided ? ' <span class="badge badge-void" style="text-decoration:none;">void</span>' : ''}${TxnEdit.button(e)}</td>
                 <td>${formatDate(e.date)}</td>
@@ -2290,7 +2421,7 @@ const ReportsPage = {
                         const word = sourceWord(e.source_type, e.source_kind, e.doc_label);
                         const link = e.source_link || (e.transaction_id ? `/#/journal/${e.transaction_id}` : '');
                         const src = link
-                            ? `<a href="${escapeHtml(link)}" class="gl-line-link" data-row-key="line:${escapeHtml(String(e.line_id || e.transaction_id || ''))}" onclick="ReportsPage._leaveFrom(this)" style="color:var(--text-link); text-decoration:none;">${escapeHtml(word)}</a>`
+                            ? `<a href="${escapeHtml(link)}" class="gl-line-link" data-row-open data-row-key="line:${escapeHtml(String(e.line_id || e.transaction_id || ''))}" onclick="ReportsPage._leaveFrom(this)" style="color:var(--text-link); text-decoration:none;">${escapeHtml(word)}</a>`
                             : escapeHtml(word);
                         html += `<tr${e.voided ? ' class="row--void" style="color:var(--text-muted);"' : ''}>
                             <td>${formatDate(e.date)}</td>
@@ -2859,7 +2990,8 @@ const ReportsPage = {
     },
 
     // What moved inside a closed period (#342): each use of the
-    // closing-date password, with the rows it changed before and after.
+    // closing-date password, or each save confirmed at the closed-period
+    // warning (#1277), with the rows it changed before and after.
     async closingDateExceptions(prefill) {
         await ReportsPage.openPeriodModal("Closing Date Exceptions", ReportsPage.defaultPeriod(), async (_period, range) => {
             // the period's days and every time shown are the page's clock's:
@@ -2875,16 +3007,16 @@ const ReportsPage = {
                     return c.fields.map((f, i) =>
                         `<tr><td style="padding-left:24px;">${i === 0 ? record : ''}</td>
                              <td>${escapeHtml(f.field)}</td><td>${escapeHtml(f.before)}</td><td>${escapeHtml(f.after)}</td></tr>`).join('');
-                }).join('') || `<tr><td colspan="4" style="padding-left:24px; color:var(--gray-500);">The password was used; the rows it changed were not marked before 2.24.0.</td></tr>`;
+                }).join('') || `<tr><td colspan="4" style="padding-left:24px; color:var(--gray-500);">${ev.how === 'warning' ? 'No changed rows were recorded for this save.' : 'The password was used; the rows it changed were not marked before 2.24.0.'}</td></tr>`;
                 return `<tr style="font-weight:600; background:var(--gray-50);">
-                        <td colspan="4">${when(ev)} · ${escapeHtml(ev.who)} · closing date ${formatDate(ev.closing_date)} · a ${formatDate(ev.transaction_date)} change</td>
+                        <td colspan="4">${when(ev)} · ${escapeHtml(ev.who)} · closing date ${formatDate(ev.closing_date)} · a ${formatDate(ev.transaction_date)} change · ${ev.how === 'warning' ? 'confirmed at the warning (no password set)' : 'with the password'}</td>
                     </tr>${changes}`;
             }).join('');
             return `${ReportsPage._exportButtons('closing-date-exceptions', qs)}
                 <p style="margin-bottom:12px; color:var(--gray-500);">${formatDate(data.start_date)} &mdash; ${formatDate(data.end_date)} · ${data.count} ${data.count === 1 ? 'override' : 'overrides'}, ${data.changes} ${data.changes === 1 ? 'change' : 'changes'}${data.closing_date ? ` · closing date now ${formatDate(data.closing_date)}` : ' · no closing date set'}${data.timezone ? ` · times in ${escapeHtml(data.timezone)}` : ''}</p>
                 <div class="table-container"><table>
                     <thead><tr><th scope="col">Change</th><th scope="col">Field</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
-                    <tbody>${events || '<tr><td colspan="4" style="text-align:center; color:var(--gray-400);">Nothing was changed inside a closed period with the password in this period</td></tr>'}</tbody>
+                    <tbody>${events || '<tr><td colspan="4" style="text-align:center; color:var(--gray-400);">Nothing was changed inside a closed period, with the password or past the warning, in this period</td></tr>'}</tbody>
                 </table></div>`;
         }, "Dates", false, { reportType: 'closing_date_exceptions', view: 'closing-date-exceptions', prefill });
     },
@@ -3262,7 +3394,9 @@ const ReportsPage = {
     },
 
     async batchEmailStatements() {
-        if (!confirm('Email statements to all customers with overdue invoices?')) return;
+        const ask = 'Email statements to all customers with overdue invoices?';
+        // while test mode is on (#1556) the question says where they will go
+        if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
         try {
             const result = await API.post('/reports/batch-email-statements');
             if (!result.sent && !result.failed) {
@@ -3272,7 +3406,8 @@ const ReportsPage = {
             // Only what actually went out is "sent"; a customer who didn't
             // get one is named, with the reason (explore 2.17.3, W-H7).
             ReportsPage._sendResult('Statements',
-                `Sent ${result.sent} statement${result.sent === 1 ? '' : 's'}.`, result.errors || [], result.notes || []);
+                ReportsPage._withTestMode(`Sent ${result.sent} statement${result.sent === 1 ? '' : 's'}.`, result),
+                result.errors || [], result.notes || []);
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -3280,6 +3415,13 @@ const ReportsPage = {
     // of them may read "… may or may not have been sent." (the message was
     // handed over and the connection lost), so the heading never says
     // flatly that they were not sent; it reads the same for one and many.
+    // a batch's headline, with where the emails went while test mode is on
+    // (#1556: the run's test_mode_note)
+    _withTestMode(headline, res) {
+        const note = res && res.test_mode_note;
+        return note ? `${headline} ${note}` : headline;
+    },
+
     _notSentHeading(count) {
         return Terms.text(`Not sent, or not confirmed (${count}):`);
     },
@@ -3307,14 +3449,16 @@ const ReportsPage = {
 
     async sendCollectionLetters() {
         const letterType = $('#collection-letter-type')?.value || '30';
-        if (!confirm(`Send ${letterType}-day collection letters to all qualifying customers?`)) return;
+        const ask = `Send ${letterType}-day collection letters to all qualifying customers?`;
+        if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
         try {
             const result = await API.post('/reports/collection-letters', {
                 letter_type: letterType,
                 send_email: true,
             });
             ReportsPage._sendResult('Collection Letters',
-                `Generated ${result.generated} letter${result.generated === 1 ? '' : 's'}, emailed ${result.emailed}.`, result.errors || [], result.notes || []);
+                ReportsPage._withTestMode(`Generated ${result.generated} letter${result.generated === 1 ? '' : 's'}, emailed ${result.emailed}.`, result),
+                result.errors || [], result.notes || []);
         } catch (err) { toast(err.message, 'error'); }
     },
 };
@@ -3936,6 +4080,32 @@ ReportsPage.fixedAssetReconciliation = async function () {
         <td class="amount">${formatCurrency(t.accumulated_depreciation)}</td>
         <td class="amount">${formatCurrency(t.book_value)}</td>
     </tr>`).join('');
+    const gl = data.gl_reconciliation || {};
+    const glRows = (gl.accounts || []).map(a => {
+        const vColor = Math.abs(a.variance || 0) < 0.005 ? 'var(--text-success)' : 'var(--text-warning)';
+        return `<tr>
+            <td>${escapeHtml(a.kind)}</td>
+            <td>${escapeHtml(a.account_label || a.account_name || '')}</td>
+            <td class="amount">${formatCurrency(a.register_amount)}</td>
+            <td class="amount">${formatCurrency(a.gl_balance)}</td>
+            <td class="amount" style="color:${vColor};font-weight:600;">${formatCurrency(a.variance)}</td>
+        </tr>`;
+    }).join('');
+    const glHtml = gl.accounts && gl.accounts.length ? `
+        <h3 style="margin:16px 0 8px;font-size:14px;">The register against its ledger accounts</h3>
+        <div class="table-container"><table>
+            <thead><tr><th scope="col">Kind</th><th scope="col">Account</th><th scope="col" class="amount">Register</th><th scope="col" class="amount">Ledger</th><th scope="col" class="amount">Difference</th></tr></thead>
+            <tbody>${glRows}</tbody>
+            <tfoot><tr style="font-weight:700; background:var(--gray-50);">
+                <td colspan="2">Net book value</td>
+                <td class="amount">${formatCurrency(data.total_book_value)}</td>
+                <td class="amount">${formatCurrency(gl.gl_total_book_value)}</td>
+                <td class="amount">${formatCurrency(gl.nbv_variance)}</td>
+            </tr></tfoot>
+        </table></div>
+        <div style="font-size:11px; color:var(--gray-500); margin-top:6px;">
+            Depreciation in the register runs through <strong>${escapeHtml(gl.register_last_depreciation_date || '—')}</strong>. A difference is the ledger less the register: an asset whose purchase is not posted, a journal entry made by hand, or depreciation not yet run.
+        </div>` : '';
     openModal('Fixed Asset Reconciliation', `
         <div class="report-hint-row" style="margin-bottom:6px;">${hint(`Compare against the mapped fixed-asset and accumulated-depreciation
             GL accounts — differences mean unposted acquisitions or manual GL edits.`, 'Fixed Asset Reconciliation')}</div>
@@ -3949,7 +4119,8 @@ ReportsPage.fixedAssetReconciliation = async function () {
                 <td class="amount">${formatCurrency(data.total_accumulated)}</td>
                 <td class="amount">${formatCurrency(data.total_book_value)}</td>
             </tr></tfoot>
-        </table></div>`);
+        </table></div>
+        ${glHtml}`, { wide: true });
 };
 
 // Reconciliation Reports (#395): every completed bank reconciliation, by
@@ -3976,28 +4147,242 @@ ReportsPage.reconciliationReports = async function () {
                 <button type="button" class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/pdf', '_blank')">Save PDF</button>
             </td>
         </tr>`).join('')}</tbody></table></div>`
-        : '<p>No completed reconciliations yet. Finish one from Banking → Reconcile and it is listed here.</p>';
+        : '<p>No completed reconciliations yet. Finish one from Bank Accounts → the account → Reconcile and it is listed here.</p>';
     openModal('Reconciliation Reports', `${body}
         <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
 };
 
-// Financial statements pack — one PDF with P&L, Balance Sheet, Trial Balance.
+// Financial statements pack — one PDF with P&L, Balance Sheet, Trial Balance,
+// and the accountant's choices (#1446): cash flows, trial balance, a cover,
+// an accountant's report, a page legend and basis wording, kept per company.
 ReportsPage.financialStatementsPdf = async function (prefill) {
+    const s = await API.get('/settings').catch(() => App.settings || {});
+    ReportsPage._pack = ReportsPage._packFromSettings(s || {});
     await ReportsPage.openPeriodModal("Financial Statements Pack", ReportsPage.defaultPeriod(), async (_period, range) => {
-        const qs = `start_date=${range.start}&end_date=${range.end}`;
-        window.open(`/api/reports/financial-statements/pdf?${qs}`, '_blank');
-        // Said for both: a browser opens a tab, the desktop app saves the PDF,
-        // opens it in a window of its own and says where it saved it (F24).
+        ReportsPage._pack.range = range;
+        // Nothing opens here: the dates above and the choices below come
+        // first, and Save PDF or Print, a click of its own, makes the file
+        // as they stand. (It used to open the PDF as the dialog drew, and
+        // again at every change of dates, before a choice could be made.)
+        // A browser opens a tab; the desktop app saves the PDF, opens it in
+        // a window of its own and says where it saved it (F24).
         // Print (#683) beside Save PDF: the pack as a page to print.
         return `<div style="text-align:right; margin-bottom:6px;">
-                <button type="button" class="btn btn-sm btn-secondary" onclick="window.open('/api/reports/financial-statements/print?${qs}','_blank')">Print</button>
-                <button type="button" class="btn btn-sm btn-secondary" onclick="window.open('/api/reports/financial-statements/pdf?${qs}','_blank')">Save PDF</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('print')">Print</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('pdf')">Save PDF</button>
             </div>
-            <div style="font-size:12px;">The statements pack has opened as a PDF —
-            ${T('P&L')} and Trial Balance for ${escapeHtml(range.start)} — ${escapeHtml(range.end)},
-            ${T('Balance Sheet')} as of ${escapeHtml(range.end)}. Paper size follows
-            Settings → PDF Paper Size.</div>`;
+            <div style="font-size:12px;" id="pack-opened">Pick the dates above and the pages below,
+            then press Save PDF or Print. The pack is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)},
+            the ${T('Balance Sheet')} as of ${escapeHtml(range.end)}. Paper size follows
+            Settings → PDF Paper Size.</div>
+            ${ReportsPage.packOptionsHtml()}`;
     }, "Dates", false, { view: 'financial-statements', prefill, fileOnly: true });
+};
+
+// The standard page legends, by the accountant's report chosen.
+ReportsPage.PACK_LEGENDS = {
+    none: '',
+    preparation: 'No assurance is provided on these financial statements.',
+    compilation: "See accountant's compilation report.",
+};
+
+// The pack's choices as the company saved them (statements_pack_* settings).
+ReportsPage._packFromSettings = function (s) {
+    const yes = (k, dflt) => String(s[k] ?? dflt) === 'true';
+    return {
+        cashBasis: s.report_basis === 'cash',
+        cash_flows: yes('statements_pack_cash_flows', 'false'),
+        trial_balance: yes('statements_pack_trial_balance', 'true'),
+        cover: yes('statements_pack_cover', 'false'),
+        report: ['preparation', 'compilation'].includes(s.statements_pack_report) ? s.statements_pack_report : 'none',
+        legend: s.statements_pack_legend || '',
+        basis_wording: s.statements_pack_basis_wording || '',
+        report_text: s.statements_pack_report_text || '',
+        firm_name: s.statements_pack_firm_name || '',
+        firm_location: s.statements_pack_firm_location || '',
+        signature: s.statements_pack_signature || '',
+        report_date: s.statements_pack_report_date || '',
+        omit_disclosures: yes('statements_pack_omit_disclosures', 'false'),
+        other_basis: yes('statements_pack_other_basis', 'false'),
+        not_independent: yes('statements_pack_not_independent', 'false'),
+        range: null,
+    };
+};
+
+// The pack's address for the choices shown: the dates and every choice,
+// so Print and Save PDF print what the panel says (a sign-in that may not
+// save them still prints them). The report's text is the saved one.
+ReportsPage.packQuery = function () {
+    const p = ReportsPage._pack;
+    const q = new URLSearchParams({
+        start_date: p.range.start,
+        end_date: p.range.end,
+        cash_flows: String(p.cash_flows && !p.cashBasis),
+        trial_balance: String(p.trial_balance),
+        cover: String(p.cover),
+        accountant_report: p.report,
+        legend: p.legend,
+        basis_wording: p.basis_wording,
+    });
+    return q.toString();
+};
+
+ReportsPage.packOpen = function (how) {
+    const qs = ReportsPage.packQuery();
+    if (how === 'print') window.open(`/api/reports/financial-statements/print?${qs}`, '_blank');
+    else window.open(`/api/reports/financial-statements/pdf?${qs}`, '_blank');
+};
+
+// A field of the panel changed: kept in ReportsPage._pack, which outlives
+// the panel (a change of dates redraws it).
+ReportsPage.packSet = function (el) {
+    const p = ReportsPage._pack;
+    const key = el.dataset.pack;
+    p[key] = el.type === 'checkbox' ? el.checked : el.value;
+    if (key === 'report') {
+        // the legend follows the report chosen while it is blank or one of
+        // the standard lines; a line of the accountant's own stays
+        const legend = document.getElementById('pack-legend');
+        if (!p.legend || Object.values(ReportsPage.PACK_LEGENDS).includes(p.legend)) {
+            p.legend = ReportsPage.PACK_LEGENDS[p.report] || '';
+            if (legend) legend.value = p.legend;
+        }
+        const letter = document.getElementById('pack-letter-fields');
+        if (letter) letter.hidden = p.report !== 'compilation';
+    }
+};
+
+// The panel: the choices, and for a compilation the accountant's report.
+ReportsPage.packOptionsHtml = function () {
+    const p = ReportsPage._pack;
+    const on = (b) => (b ? 'checked' : '');
+    const set = 'onchange="ReportsPage.packSet(this)"';
+    const typed = 'oninput="ReportsPage.packSet(this)"';
+    const box = (id, key, label, extra = '') => `<div class="form-group">
+            <label for="${id}" style="display:flex; align-items:center; gap:6px; font-weight:400;">
+                <input type="checkbox" id="${id}" data-pack="${key}" ${on(p[key])} ${set} ${extra}> ${label}</label></div>`;
+    const field = (id, key, label, attrs = '') => `<div class="form-group">
+            <label for="${id}">${label}</label>
+            <input type="text" id="${id}" data-pack="${key}" value="${escapeHtml(p[key])}" ${typed} ${attrs}></div>`;
+    const cashNote = p.cashBasis
+        ? `<p id="pack-cash-flows-note" class="hint" style="margin:0 0 6px;">The Statement of Cash Flows is drawn on the accrual basis, and this company's reports run on the cash basis (Settings → Company), so the pack leaves it out.</p>`
+        : '';
+    const kinds = [['none', 'None'], ['preparation', 'Preparation (no report; the legend says no assurance is provided)'], ['compilation', 'Compilation (a report ahead of the statements)']];
+    return `<details id="pack-options" style="margin-top:12px;" ${ReportsPage._packOpen ? 'open' : ''} ontoggle="ReportsPage._packOpen = this.open">
+        <summary>Pack choices</summary>
+        <fieldset style="border:0; padding:0; margin:10px 0 0;">
+            <legend style="font-weight:600;">Pages in the pack</legend>
+            ${box('pack-cash-flows', 'cash_flows', 'Statement of Cash Flows', p.cashBasis ? 'disabled aria-describedby="pack-cash-flows-note"' : '')}
+            ${cashNote}
+            ${box('pack-trial-balance', 'trial_balance', 'Trial Balance')}
+            ${box('pack-cover', 'cover', 'Cover page')}
+        </fieldset>
+        <div class="form-grid">
+            ${field('pack-basis-wording', 'basis_wording', 'Basis wording (printed under each title)', 'maxlength="80" placeholder="Modified Cash Basis"')}
+            <div class="form-group">
+                <label for="pack-report">Accountant&#39;s report</label>
+                <select id="pack-report" data-pack="report" ${set}>
+                    ${kinds.map(([v, words]) => `<option value="${v}" ${p.report === v ? 'selected' : ''}>${words}</option>`).join('')}
+                </select>
+            </div>
+            ${field('pack-legend', 'legend', 'Page legend (printed at the foot of every statement page)', 'maxlength="200"')}
+        </div>
+        <div id="pack-letter-fields" ${p.report === 'compilation' ? '' : 'hidden'}>
+            <p class="hint" style="margin:8px 0;">The wording of the report is the accountant&#39;s responsibility; SlowBooks Pro prints what is entered.</p>
+            <div class="form-grid">
+                ${field('pack-firm-name', 'firm_name', 'Firm name', 'maxlength="120" data-admin')}
+                ${field('pack-firm-location', 'firm_location', 'City and state', 'maxlength="120" data-admin')}
+                ${field('pack-signature', 'signature', 'Signature line', 'maxlength="120" data-admin placeholder="Name, credentials"')}
+                <div class="form-group">
+                    <label for="pack-report-date">Report date (blank: the day it prints)</label>
+                    <input type="date" id="pack-report-date" data-pack="report_date" value="${escapeHtml(p.report_date)}" ${set} data-admin>
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="pack-report-text">Report text</label>
+                <textarea id="pack-report-text" data-pack="report_text" rows="12" maxlength="8000" aria-describedby="pack-placeholders" ${typed} data-admin>${escapeHtml(p.report_text)}</textarea>
+                <p id="pack-placeholders" class="hint" style="margin:4px 0 0;">Filled in when the pack prints: {company} the company's name, {statements} the statements in the pack with their dates, {as_of} the end date, {period} the period, {basis} the basis wording. A blank line starts a new paragraph. The report prints as saved: use Save choices before Print or Save PDF. With no text, the pack prints no report page.</p>
+            </div>
+            <fieldset style="border:0; padding:0; margin:6px 0;">
+                <legend style="font-weight:600;">Paragraphs for the standard wording</legend>
+                ${box('pack-omit-disclosures', 'omit_disclosures', 'Management elected to omit substantially all disclosures', 'data-admin')}
+                ${box('pack-other-basis', 'other_basis', 'The statements are on a cash or income tax basis', 'data-admin')}
+                ${box('pack-not-independent', 'not_independent', 'The accountant is not independent', 'data-admin')}
+            </fieldset>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packStandardWording()" data-admin>Use standard wording</button>
+        </div>
+        <div class="form-actions" style="justify-content:flex-start;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="ReportsPage.packSave(this)" data-admin>Save choices</button>
+            <span class="hint hidden" data-admin-note>Only an administrator saves these choices. Print and Save PDF use the choices shown here, with the report text as saved.</span>
+        </div>
+    </details>`;
+};
+
+// "Use standard wording": the report's text for a compilation, with the
+// placeholders the pack fills in, and the optional paragraphs ticked. It
+// replaces the text in the box (asked first when there is some); nothing
+// is saved until Save choices.
+ReportsPage.packStandardWording = function () {
+    const p = ReportsPage._pack;
+    const box = document.getElementById('pack-report-text');
+    if (box && box.value.trim() && !confirm("Replace the report's text with the standard wording?")) return;
+    const gaap = 'accounting principles generally accepted in the United States of America';
+    const named = (p.basis_wording || 'income tax basis').trim().toLowerCase().replace(/\s+of accounting$/, '');
+    const framework = p.other_basis ? `the ${named} of accounting` : gaap;
+    const flows = p.cash_flows && !p.cashBasis;
+    const parts = [
+        'To Management\n{company}',
+        'Management is responsible for the accompanying financial statements of {company}, which comprise {statements}, '
+            + `in accordance with ${framework}. We have performed a compilation engagement in accordance with Statements on Standards `
+            + 'for Accounting and Review Services promulgated by the Accounting and Review Services Committee of the AICPA. '
+            + 'We did not audit or review the financial statements nor were we required to perform any procedures to verify '
+            + 'the accuracy or completeness of the information provided by management. Accordingly, we do not express an '
+            + 'opinion, a conclusion, nor provide any form of assurance on these financial statements.',
+    ];
+    if (p.other_basis) {
+        parts.push(`The financial statements are prepared in accordance with ${framework}, which is a basis of accounting other than ${gaap}.`);
+    }
+    if (p.omit_disclosures) {
+        const what = flows ? 'the disclosures' : 'the disclosures and the statement of cash flows';
+        parts.push(`Management has elected to omit substantially all of ${what} ordinarily included in financial statements prepared in accordance with ${framework}. `
+            + `If the omitted ${what.replace(/^the /, '')} were included in the financial statements, they might influence the user's conclusions about `
+            + "the company's financial position, results of operations, and cash flows. Accordingly, the financial statements are not designed for "
+            + 'those who are not informed about such matters.');
+    }
+    if (p.not_independent) parts.push('We are not independent with respect to {company}.');
+    p.report_text = parts.join('\n\n');
+    if (box) { box.value = p.report_text; box.focus(); }
+};
+
+// Save choices: the panel's choices and report as the company's settings
+// (PUT /settings, an administrator's), so the pack opens with them next time.
+ReportsPage.packSave = async function (button) {
+    const p = ReportsPage._pack;
+    const str = (b) => (b ? 'true' : 'false');
+    if (button) button.disabled = true;
+    try {
+        await API.put('/settings', {
+            statements_pack_cash_flows: str(p.cash_flows),
+            statements_pack_trial_balance: str(p.trial_balance),
+            statements_pack_cover: str(p.cover),
+            statements_pack_report: p.report,
+            statements_pack_legend: p.legend,
+            statements_pack_basis_wording: p.basis_wording,
+            statements_pack_report_text: p.report_text,
+            statements_pack_firm_name: p.firm_name,
+            statements_pack_firm_location: p.firm_location,
+            statements_pack_signature: p.signature,
+            statements_pack_report_date: p.report_date,
+            statements_pack_omit_disclosures: str(p.omit_disclosures),
+            statements_pack_other_basis: str(p.other_basis),
+            statements_pack_not_independent: str(p.not_independent),
+        });
+        toast('Pack choices saved for this company');
+    } catch (err) {
+        toast(err.message, 'error');
+    } finally {
+        if (button) button.disabled = false;
+    }
 };
 
 // With customer_id (from the customer's page, #238) the API keeps that
@@ -4043,22 +4428,25 @@ ReportsPage.jobProfitability = async function (prefill) {
             <td class="amount">${formatCurrency(j.total_costs)}</td>
             <td class="amount" style="font-weight:700;">${formatCurrency(j.net_income)}</td>
             <td class="amount">${pct(j.margin_pct)}</td>
+            <td class="amount">${j.unbilled === null || j.unbilled === undefined ? '' : formatCurrency(j.unbilled)}</td>
         </tr>`).join('');
         const exportQs = `start_date=${data.start_date}&end_date=${data.end_date}${filter}`;
         return `${ReportsPage._exportButtons('job-profitability', exportQs)}${filtered}
             <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">
                 ${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}${ReportsPage._basisWords(data)}${params.customer_id ? '' : ` · ${Terms.text('"No job" holds untagged activity')} <em>and</em> ${Terms.text('the applied-cost credits behind Job Cost Entries (labor, equipment, overhead applied to jobs), so its costs can be negative and the totals still match the P&L')}`}
             </div>${ReportsPage._basisNote(data)}
+            <div class="hint" id="jp-unbilled-help" style="margin-bottom:8px;">${escapeHtml(Terms.text(`Unbilled: the costs marked billable to a job and not yet billed as of ${data.end_date}, the same figures as Unbilled Job Costs on that date. It counts a cost dated before ${data.start_date} that is still waiting, so a job can show here for that alone.`))}</div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col" class="amount">Contract</th><th scope="col" class="amount">${T('Income')}</th>
-                <th scope="col" class="amount">Costs</th><th scope="col" class="amount">Net</th><th scope="col" class="amount">Margin</th></tr></thead>
-                <tbody>${rows.length ? rows : '<tr><td colspan="7">No activity in this period</td></tr>'}</tbody>
+                <th scope="col" class="amount">Costs</th><th scope="col" class="amount">Net</th><th scope="col" class="amount">Margin</th><th scope="col" class="amount" aria-describedby="jp-unbilled-help">Unbilled</th></tr></thead>
+                <tbody>${rows.length ? rows : '<tr><td colspan="8">No activity in this period</td></tr>'}</tbody>
                 <tfoot><tr style="font-weight:700; background:var(--gray-50);">
                     <td colspan="3">${params.customer_id ? `Total — ${escapeHtml(who)}` : 'Total'}</td>
                     <td class="amount">${formatCurrency(data.total_income)}</td>
                     <td class="amount">${formatCurrency(data.total_costs)}</td>
                     <td class="amount">${formatCurrency(data.total_net_income)}</td>
                     <td></td>
+                    <td class="amount">${formatCurrency(data.total_unbilled || 0)}</td>
                 </tr></tfoot>
             </table></div>`;
     // No row is spotlighted: with customer_id the server already filters
@@ -4412,6 +4800,36 @@ ReportsPage.commitmentStatus = async function (prefill) {
 };
 
 
+// Unbilled Job Costs (#1206): per customer and job, the bill lines and
+// expense lines marked billable that still have something to bill. A job's
+// heading opens the job, where Bill job costs starts its invoice.
+ReportsPage.unbilledJobCosts = async function (prefill) {
+    await ReportsPage.openPeriodModal(`Unbilled ${T('Job')} Costs`, ReportsPage.defaultPeriod(), async (_period, params) => {
+        const data = await API.get(`/reports/unbilled-job-costs?as_of=${params.as_of_date}`);
+        const m = ReportsPage._money;
+        const body = data.jobs.map(job => {
+            const name = `${job.customer_name}: ${job.job_name}`;
+            const head = `<tr ${ReportsPage._jobRowOpen(job.job_id)} style="font-weight:600; background:var(--gray-50); cursor:pointer;"><td colspan="8">${escapeHtml(name)}</td></tr>`;
+            const rows = job.costs.map(c => `<tr>
+                <td>${escapeHtml(c.date)}</td><td>${escapeHtml(c.vendor_name)}</td>
+                <td>${escapeHtml(`${c.source === 'bill' ? 'Bill' : 'Expense'} ${c.number || ''}`.trim())}</td>
+                <td>${escapeHtml(c.account_name)}</td><td>${escapeHtml(c.description)}</td>
+                <td class="amount">${m(c.amount)}</td><td class="amount">${m(c.billed)}</td><td class="amount">${m(c.unbilled)}</td></tr>`).join('');
+            const total = `<tr style="font-weight:600;"><td colspan="5">Total ${escapeHtml(name)}</td><td class="amount">${m(job.amount)}</td><td class="amount">${m(job.billed)}</td><td class="amount">${m(job.unbilled)}</td></tr>`;
+            return head + rows + total;
+        }).join('');
+        return `${ReportsPage._exportButtons('unbilled-job-costs', `as_of=${params.as_of_date}`)}
+            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">Costs dated by ${escapeHtml(data.as_of)} that are marked billable and not yet billed in full. ${hint(Terms.text("A bill line or an expense line with Billable ticked, on a job. Billed is what invoices dated by then have put on the customer's invoices; an invoice that is voided lets its costs go. Add job costs on an invoice bills them."), `Unbilled ${T('Job')} Costs`)}</div>
+            <div class="table-container"><table>
+                <thead><tr><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">Memo</th>
+                <th scope="col" class="amount">Cost</th><th scope="col" class="amount">Billed</th><th scope="col" class="amount">Unbilled</th></tr></thead>
+                <tbody>${body || `<tr><td colspan="8">${escapeHtml(Terms.text('No job costs waiting to be billed'))}</td></tr>`}</tbody>
+                <tfoot><tr style="font-weight:700; background:var(--gray-50);"><td colspan="5">Grand total</td><td class="amount">${m(data.total_amount)}</td><td class="amount">${m(data.total_billed)}</td><td class="amount">${m(data.total_unbilled)}</td></tr></tfoot>
+            </table></div>`;
+    }, "As Of", true, { view: 'unbilled-job-costs', prefill, spotlight: false });
+};
+
+
 // Field ticket log: per job, the T&M tickets not yet billed — unsigned and
 // signed — at their bill rates. A row opens the job's Field tickets tab.
 ReportsPage.fieldTicketLog = async function (prefill) {
@@ -4531,12 +4949,13 @@ ReportsPage.givingStatements = function (prefill) {
 
 ReportsPage.emailGivingStatements = async function () {
     const year = parseInt($('#gs-year').value);
-    if (!confirm(`Email ${year} giving statements to every ${T('customer')} with a gift that year?`)) return;
+    const ask = `Email ${year} giving statements to every ${T('customer')} with a gift that year?`;
+    if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
     const box = $('#gs-result');
     box.textContent = 'Sending…';
     try {
         const r = await API.post('/donors/giving-statements/batch-email', { year });
-        box.innerHTML = `Sent ${r.sent}, failed ${r.failed}, skipped ${r.skipped}.` + (r.errors.length ? ` ${escapeHtml(ReportsPage._notSentHeading(r.errors.length))}<ul>${r.errors.map(e => `<li>${escapeHtml(e)}</li>`).join('')}</ul>` : '') +
+        box.innerHTML = escapeHtml(ReportsPage._withTestMode(`Sent ${r.sent}, failed ${r.failed}, skipped ${r.skipped}.`, r)) + (r.errors.length ? ` ${escapeHtml(ReportsPage._notSentHeading(r.errors.length))}<ul>${r.errors.map(e => `<li>${escapeHtml(e)}</li>`).join('')}</ul>` : '') +
             ((r.notes || []).length ? `<ul>${r.notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : '');
     } catch (err) { box.textContent = err.message; }
 };
@@ -5018,7 +5437,11 @@ ReportsPage.booksCheckBody = function (data) {
     const result = (r) => r.status === 'pass'
         ? '<strong style="color:var(--text-success);">PASS</strong>'
         : r.status === 'difference'
-            ? `<strong style="color:var(--text-warning);">Difference ${escapeHtml(formatCurrency(r.difference))}</strong>`
+            // a problem with no money in it (an account of the wrong type,
+            // #1456) has no difference figure: not "Difference $0.00"
+            ? (r.difference === null || r.difference === undefined
+                ? '<strong style="color:var(--text-warning);">Needs a look</strong>'
+                : `<strong style="color:var(--text-warning);">Difference ${escapeHtml(formatCurrency(r.difference))}</strong>`)
             : '<span style="color:var(--gray-500);">Not checked</span>';
     const docRow = (r, d, i) => {
         const href = ReportsPage.booksCheckHref(d);

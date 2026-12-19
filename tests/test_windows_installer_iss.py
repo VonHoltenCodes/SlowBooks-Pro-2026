@@ -125,7 +125,10 @@ def test_the_app_id_is_the_one_every_release_was_installed_under():
 
 
 def test_the_install_folder_follows_the_mode():
-    assert _directives().get("DefaultDirName") == r"{autopf}\SlowBooks Pro 2026"
+    # the folder every copy since the first was installed in: a path, which
+    # the edition year in the product's name does not move (#define InstallName)
+    assert _directives().get("DefaultDirName") == r"{autopf}\{#InstallName}"
+    assert '#define InstallName "SlowBooks Pro 2026"' in _text()
 
 
 def test_no_path_is_fixed_to_one_mode():

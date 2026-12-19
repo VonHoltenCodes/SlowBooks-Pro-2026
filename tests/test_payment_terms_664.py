@@ -684,8 +684,8 @@ def test_the_migration_seeds_the_list_from_the_terms_in_use(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_heads() == [
-        "c1128e5a7d0f"
-    ]  # the estimate void (#1128) is the head
+        "a1569c3e7d2b"
+    ]  # lien waivers received, program holds
     assert script.get_revision("e5c1a7d3f9b2").down_revision == "95209e8d293c"
 
     command.upgrade(cfg, "95209e8d293c")
@@ -898,15 +898,21 @@ def test_no_form_keeps_its_own_terms_or_days():
     assert "daysMap" not in inv
     # the invoice being edited answers by its own rule while its terms are
     # unchanged (#665)
+    # (through the shared due-date box since #1496, which asks the same
+    # question and fills the box only while its date is not set by hand)
     assert (
-        "PaymentTerms.dates(dateEl.value, termsEl.value, 'invoice', "
-        "InvoicesPage._formInvoiceId)" in inv
+        "PaymentTerms.followDue(dueDateEl, dateEl.value, termsEl.value, "
+        "'invoice', InvoicesPage._formInvoiceId, opening)" in inv
+    )
+    assert "await PaymentTerms.dates(date, terms, documentKind, docId)" in _js(
+        "payment_terms.js"
     )
     assert "PaymentTerms.viewHtml(inv)" in inv
     assert (
-        "PaymentTerms.dates(form.date.value, form.terms.value, 'bill', "
-        "BillsPage._formBillId)" in _js("bills.js")
+        "form.date.value, form.terms.value, 'bill', BillsPage._formBillId, opening);"
+        in _js("bills.js")
     )
+    assert "PaymentTerms.followDue(form.querySelector(" in _js("bills.js")
     for name, call in (
         ("customers.js", "PaymentTerms.optionsHtml(c.terms)"),
         ("vendors.js", "PaymentTerms.optionsHtml(v.terms)"),

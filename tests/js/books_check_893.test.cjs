@@ -69,6 +69,20 @@ test('PASS is green, a difference is in the warning colour with its sentence', (
     assert.match(html, /\/api\/reports\/books-check\/csv\?as_of=2026-11-12/);
 });
 
+test('a problem with no money in it reads Needs a look, not Difference $0.00 (#1456)', () => {
+    const { R } = load();
+    const row = {
+        key: 'system_accounts', name: 'Accounts the app posts to on its own', status: 'difference', ok: false,
+        subledger_label: '', control_label: '', subledger: null, control: null, difference: null,
+        sentence: '6480 Use Tax Payable is an expense account, but the app posts the use tax accrued on purchases to it.',
+        documents: [], more_documents: 0,
+    };
+    const html = R.booksCheckBody({ ...DATA, rows: [row], summary: '1 check needs a look — open Books Check.' });
+    assert.match(html, /books-check-difference[\s\S]*color:var\(--text-warning\);">Needs a look</);
+    assert.doesNotMatch(html, /Difference \$/);
+    assert.match(html, /1 check needs a look — open Books Check\./);
+});
+
 test('each named document links to its page, and the link opens it', () => {
     const { R, navigated } = load();
     const html = R.booksCheckBody(DATA);

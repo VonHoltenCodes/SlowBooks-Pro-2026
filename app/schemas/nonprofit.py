@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 
 from app.models.classes import FUNCTIONS
 from app.models.nonprofit import ALLOCATION_BASES
@@ -24,10 +24,19 @@ class ReleaseCreate(StrictModel):
     date: dt_date
     class_id: int
     # None = release what the fund spent in the period (the suggestion)
-    amount: Optional[Decimal] = None
+    amount: Optional[WholeCents("A release")] = None
     period_start: Optional[dt_date] = None
     period_end: Optional[dt_date] = None
     memo: Optional[str] = None
+
+    # A figure typed at zero or below is said as such, not as a fund with
+    # nothing to release (#1442: the form's box no longer stops it itself).
+    @field_validator("amount")
+    @classmethod
+    def _above_zero(cls, v):
+        if v is not None and v <= 0:
+            raise ValueError("A release must be more than zero.")
+        return v
 
 
 class ReleaseResponse(BaseModel):

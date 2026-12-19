@@ -21,10 +21,13 @@ const DashboardPage = {
             API.get('/dashboard/widgets'),
             API.get('/preferences/dashboard').catch(() => ({ value: null })),
         ]);
-        DashboardPage._catalog = catalog.widgets;
-        const known = new Set(catalog.widgets.map(w => w.id));
+        // a card of an area the company turned off (#1320) is not offered or
+        // drawn; the layout stored keeps it until it is saved again
+        const off = (id) => typeof App !== 'undefined' && typeof App.featureOff === 'function' && App.featureOff('widgets', id);
+        DashboardPage._catalog = catalog.widgets.filter(w => !off(w.id));
+        const known = new Set(DashboardPage._catalog.map(w => w.id));
         const saved = pref && pref.value && Array.isArray(pref.value.order) ? pref.value.order.filter(id => known.has(id)) : null;
-        DashboardPage._order = saved && saved.length ? saved : catalog.default_order.slice();
+        DashboardPage._order = saved && saved.length ? saved : catalog.default_order.filter(id => known.has(id));
         DashboardPage._editing = false;
         DashboardPage._dirty = false;
         await DashboardPage._load();
@@ -244,10 +247,21 @@ const DashboardPage = {
         monthly_revenue(d) {
             const max = Math.max(...d.months.map(m => m.amount), 1);
             // the figure above each bar (#265); the bar keeps 80% of the height
-            return `<div style="display:flex;align-items:flex-end;gap:4px;height:132px">${d.months.map(m => `<div style="flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:flex-end" title="${m.month} ${m.year}: ${formatCurrency(m.amount)}">
+            return `<div style="display:flex;align-items:flex-end;gap:4px;height:132px">${d.months.map(m => `<div style="flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:flex-end" title="${escapeHtml(m.label || `${m.month} ${m.year}`)}: ${formatCurrency(m.amount)}">
                 <div style="font-size:9px;color:var(--gray-500);line-height:12px">${m.amount ? compactMoney(m.amount) : ''}</div>
                 <div style="width:80%;margin:0 auto;background:var(--qb-blue);height:${Math.max(2, m.amount / max * 80)}%;border-radius:2px 2px 0 0"></div>
                 <div style="font-size:9px;color:var(--gray-500);margin-top:2px">${m.month}</div></div>`).join('')}</div>${d.note ? `
+                <div class="dash-card__note" style="font-size:11px;color:var(--gray-500);margin-top:4px">${escapeHtml(d.note)}</div>` : ''}`;
+        },
+        // one bar per Sunday-Saturday week of this month, drawn as
+        // monthly_revenue draws its months
+        weekly_revenue(d) {
+            const max = Math.max(...d.weeks.map(w => w.amount), 1);
+            return `<div style="display:flex;align-items:flex-end;gap:4px;height:132px">${d.weeks.map(w => `<div style="flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:flex-end" title="${w.label}${w.current ? ' (this week)' : ''}: ${formatCurrency(w.amount)}">
+                <div style="font-size:9px;color:var(--gray-500);line-height:12px">${w.amount ? compactMoney(w.amount) : ''}</div>
+                <div style="width:80%;margin:0 auto;background:var(--qb-blue);height:${Math.max(2, w.amount / max * 80)}%;border-radius:2px 2px 0 0"></div>
+                <div style="font-size:9px;color:var(--gray-500);margin-top:2px">${w.label}</div></div>`).join('')}</div>
+                <div class="dash-card__note" style="font-size:11px;color:var(--gray-500);margin-top:4px">${escapeHtml(d.month_name)} ${d.year}, Sunday–Saturday weeks</div>${d.note ? `
                 <div class="dash-card__note" style="font-size:11px;color:var(--gray-500);margin-top:4px">${escapeHtml(d.note)}</div>` : ''}`;
         },
         recent_invoices(d) {
@@ -261,6 +275,7 @@ const DashboardPage = {
                 <tbody>${d.items.map(p => `<tr><td>${escapeHtml(p.date)}</td><td>${escapeHtml(p.customer)}</td><td>${escapeHtml(p.method || '')}</td><td class="amount">${formatCurrency(p.amount)}</td></tr>`).join('')}</tbody></table>`;
         },
         pnl_month(d) {
+            if (d.unit === 'period') return DashboardPage._pnlPeriod(d);
             const row = (m) => `<tr><td>${escapeHtml(m.label)}</td><td class="amount">${formatCurrency(m.income)}</td><td class="amount">${formatCurrency(m.expenses)}</td><td class="amount" style="font-weight:700;color:${m.net < 0 ? 'var(--text-danger)' : 'var(--text-success)'}">${formatCurrency(m.net)}</td></tr>`;
             return `<table class="data-table" style="font-size:12px"><thead><tr><th scope="col"></th><th scope="col" class="amount">${T('Income')}</th><th scope="col" class="amount">Expenses</th><th scope="col" class="amount">Net</th></tr></thead>
                 <tbody>${row(d.this_month)}${row(d.last_month)}</tbody></table>
@@ -268,7 +283,7 @@ const DashboardPage = {
         },
         pnl_ytd(d) {
             const max = Math.max(...d.months.map(m => Math.abs(m.cumulative)), 1);
-            const bars = d.months.map(m => `<div style="flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:flex-end" title="${m.month} cumulative: ${formatCurrency(m.cumulative)}">
+            const bars = d.months.map(m => `<div style="flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:flex-end" title="${escapeHtml(m.label || m.month)} cumulative: ${formatCurrency(m.cumulative)}">
                 <div style="width:80%;margin:0 auto;background:${m.cumulative < 0 ? '#a4242b' : 'var(--qb-blue)'};height:${Math.max(2, Math.abs(m.cumulative) / max * 100)}%;border-radius:2px 2px 0 0"></div>
                 <div style="font-size:9px;color:var(--gray-500);margin-top:2px">${m.month}</div></div>`).join('');
             return `<div class="card-value" style="color:${d.net < 0 ? 'var(--text-danger)' : 'var(--text-success)'}">${formatCurrency(d.net)}</div>
@@ -278,7 +293,7 @@ const DashboardPage = {
                     <tr><td>Expenses</td><td class="amount">${formatCurrency(d.expenses)}</td></tr>
                 </tbody></table>
                 <div style="display:flex;align-items:flex-end;gap:4px;height:70px;margin-top:8px">${bars}</div>
-                <div style="font-size:10px;color:var(--gray-500);margin-top:2px">cumulative net by month · <a href="${DashboardPage._reportLink('pnl', ReportsPage.defaultPeriod())}">Full ${T('P&L')}</a></div>`;
+                <div style="font-size:10px;color:var(--gray-500);margin-top:2px">cumulative net by ${d.unit === 'period' ? 'period' : 'month'} · <a href="${DashboardPage._reportLink('pnl', ReportsPage.defaultPeriod())}">Full ${T('P&L')}</a></div>`;
         },
         cash_position(d) {
             return `<div class="card-value">${formatCurrency(d.cash)}</div>
@@ -300,6 +315,17 @@ const DashboardPage = {
             return `<div class="card-value">${d.count}</div><div style="font-size:11px;color:var(--gray-500)">scanned, not yet on a document · they expire after ${d.ttl_hours} h</div>
                 <ul style="font-size:12px;margin:6px 0 0 0;padding-left:16px">${d.items.map(r => `<li>${escapeHtml(r.filename || r.intake_id)} <span style="color:var(--gray-500)">(${r.expires_in_hours} h left)</span></li>`).join('')}</ul>
                 <div style="font-size:11px;margin-top:4px"><a href="#/expenses">Enter Expenses →</a></div>`;
+        },
+        // Billing schedule milestones ready to invoice on every job (#1090),
+        // in invoice words on a nonprofit too: a milestone is billed on an
+        // invoice, never a pledge (NEW-289). The longest waiting first; a row opens its job's Billing schedule.
+        // Its milestone's link is the row's opener (data-row-open, #1317),
+        // so a double-click or Enter on the row opens it as on other lists.
+        ready_to_invoice(d) {
+            if (!d.count) return `<div style="color:var(--gray-500);font-size:12px">${'No milestone is ready to invoice.'}</div>`;
+            return `<div class="card-value">${formatCurrency(d.total)}</div><div style="font-size:11px;color:var(--gray-500)">${d.count} ${d.count === 1 ? 'milestone' : 'milestones'} ready to invoice</div>
+                <table class="data-table" id="dash-ready-to-invoice" style="font-size:12px;margin-top:6px"><caption class="visually-hidden">Milestones ready to invoice</caption><thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col">${Terms.isNonprofit() ? 'Award #' : 'PO'}</th><th scope="col">Milestone</th><th scope="col" class="amount">Amount</th><th scope="col">Ready since</th></tr></thead>
+                <tbody>${d.items.map(r => `<tr><td>${escapeHtml(r.customer || '')}</td><td>${escapeHtml(r.job || '')}</td><td>${escapeHtml(r.po_number || '')}</td><td><a href="#/jobs/${Number(r.job_id)}?tab=billing" data-row-open title="${Terms.text("Open this job's billing schedule")}">${escapeHtml(r.milestone)}</a></td><td class="amount">${formatCurrency(r.amount)}</td><td>${r.ready_on ? escapeHtml(formatDate(r.ready_on)) : ''}</td></tr>`).join('')}</tbody></table>`;
         },
         // Books Check (#893): the one sentence, PASS in green or the count of
         // differences in the warning colour, and the report as the link
@@ -361,8 +387,20 @@ const DashboardPage = {
                     <span>${chip('var(--chart-green)')} ${T('Equity')} ${formatCurrency(last.equity)}</span>
                 </div>
                 <div style="position:relative;height:200px"><canvas id="chart-bs-trend"></canvas></div>
-                <div style="font-size:10px;color:var(--gray-500);margin-top:2px">Month-end balances, last 12 months (this month to date) · <a href="${DashboardPage._reportLink('bs')}">Full ${T('Balance Sheet')}</a></div>`;
+                <div style="font-size:10px;color:var(--gray-500);margin-top:2px">${d.unit === 'period' ? `Period-end balances, last ${d.months.length} periods (this period to date)` : 'Month-end balances, last 12 months (this month to date)'} · <a href="${DashboardPage._reportLink('bs')}">Full ${T('Balance Sheet')}</a></div>`;
         },
+    },
+
+    // The P&L card on a period calendar (#1504): this fiscal period, the one
+    // before it and the same period of the prior fiscal year, each labeled
+    // "Period 6, FY2026"; the change is against last period and last year.
+    _pnlPeriod(d) {
+        const row = (m) => `<tr><td>${escapeHtml(m.label)}</td><td class="amount">${formatCurrency(m.income)}</td><td class="amount">${formatCurrency(m.expenses)}</td><td class="amount" style="font-weight:700;color:${m.net < 0 ? 'var(--text-danger)' : 'var(--text-success)'}">${formatCurrency(m.net)}</td></tr>`;
+        const change = (v, words) => `<span style="color:${v < 0 ? 'var(--text-danger)' : 'var(--text-success)'}">${v >= 0 ? '▲' : '▼'} ${formatCurrency(Math.abs(v))} ${words}</span>`;
+        const cur = d.this_period;
+        return `<table class="data-table" style="font-size:12px"><thead><tr><th scope="col"></th><th scope="col" class="amount">${T('Income')}</th><th scope="col" class="amount">Expenses</th><th scope="col" class="amount">Net</th></tr></thead>
+                <tbody>${row(cur)}${row(d.last_period)}${row(d.same_period_last_year)}</tbody></table>
+                <div style="font-size:11px;margin-top:4px">${change(d.net_change, 'vs last period')} · ${change(d.net_change_from_last_year, 'vs the same period last year')} · <a href="${DashboardPage._reportLink('pnl', 'custom', { start: cur.start, end: cur.end })}">Full ${T('P&L')}</a></div>`;
     },
 
     // A contractor tile's report, as of today
@@ -387,12 +425,14 @@ const DashboardPage = {
     // Activities / of Financial Position for a nonprofit. The period rides
     // with the dates, so a bookmark of the link is "this month" next month
     // too.
-    _reportLink(which, period) {
+    // A fiscal period's card passes its own dates (`range`, #1504): the link
+    // is that period's P&L, whatever presets the report offers.
+    _reportLink(which, period, range) {
         const np = Terms.isNonprofit();
         if (which === 'bs') {
             return ReportsPage.viewUrl(np ? 'statement-of-financial-position' : 'balance-sheet', { as_of_date: todayISO() });
         }
-        const range = ReportsPage.getDateRange(period);
+        range = range || ReportsPage.getDateRange(period);
         return ReportsPage.viewUrl(np ? 'statement-of-activities' : 'profit-loss', { period, start_date: range.start, end_date: range.end });
     },
 
@@ -413,7 +453,8 @@ const DashboardPage = {
             grid: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)',
         };
         const blue = (getComputedStyle(document.documentElement).getPropertyValue('--qb-blue') || '').trim() || '#4a7ebb';
-        const labels = d.months.map(m => `${m.month} ${String(m.year).slice(2)}`);
+        // a period point's year is its fiscal year's name ("FY2026", #1504)
+        const labels = d.months.map(m => d.unit === 'period' ? `${m.month} ${m.year}` : `${m.month} ${String(m.year).slice(2)}`);
         DashboardPage._bsChart = new Chart(canvas, {
             type: 'line',
             plugins: [chartFigures()],

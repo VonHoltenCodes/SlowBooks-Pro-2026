@@ -64,7 +64,7 @@ def test_the_logo_is_inert_markup():
 def test_the_version_line_stays_as_it_was():
     header = _header()
     assert (
-        '<div class="sidebar-edition">2026 Edition · <span id="app-version">' in header
+        '<div class="sidebar-edition">2027 Edition · <span id="app-version">' in header
     )
     # once, under the logo
     assert header.index("sidebar-brand") < header.index("sidebar-edition")

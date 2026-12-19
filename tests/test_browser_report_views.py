@@ -51,6 +51,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 SEPT = ("2026-09-01", "2026-09-30")
 PL_URL = f"#/reports/profit-loss?start_date={SEPT[0]}&end_date={SEPT[1]}"
@@ -74,9 +75,7 @@ def _open_at(browser, client, page_hash):
     page.route("**/*", _served_by(client, handled, SERVED))
     page.goto(f"{ORIGIN}/{page_hash}")
     page.wait_for_function("window.App && document.readyState === 'complete'")
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     settle(page, handled)
     return page, handled
 
@@ -680,9 +679,7 @@ def test_closing_a_view_leaves_its_address_for_the_page_under_it(
         # nor a reload
         page.reload()
         page.wait_for_function("window.App && document.readyState === 'complete'")
-        page.evaluate(
-            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         settle(page, handled)
         assert not page.evaluate(MODAL_SHOWN)
         assert _hash(page) == "#/reports"
@@ -1113,9 +1110,7 @@ def test_a_job_opened_from_the_list_starts_on_job_to_date_whatever_the_last_jobs
         del handled[:]
         page.reload()
         page.wait_for_function("window.App && document.readyState === 'complete'")
-        page.evaluate(
-            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         page.wait_for_selector("#job-tab-body")
         settle(page, handled)
         assert page.input_value("#job-period-start") == ""

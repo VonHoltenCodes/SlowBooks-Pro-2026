@@ -11,6 +11,7 @@ import uuid
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     Integer,
     String,
@@ -37,6 +38,14 @@ class InvoiceStatus(str, enum.Enum):
     PARTIAL = "partial"
     PAID = "paid"
     VOID = "void"
+
+
+def _new_pay_token(context):
+    """A new invoice's pay token: none for one kept off online payment
+    (#1295), whose row says so in the same INSERT."""
+    if context.get_current_parameters().get("no_online_payment"):
+        return None
+    return str(uuid.uuid4())
 
 
 class Invoice(Base):
@@ -96,7 +105,9 @@ class Invoice(Base):
     ship_to_country = Column(String(100), nullable=True)
 
     subtotal = Column(Numeric(15, 2), default=0)
-    tax_rate = Column(DocumentTaxRate, default=0)  # a fraction: 8.875% is 0.08875
+    tax_rate = Column(
+        DocumentTaxRate, nullable=False, default=0, server_default="0"
+    )  # a fraction: 8.875% is 0.08875
     tax_amount = Column(Numeric(15, 2), default=0)
     total = Column(Numeric(15, 2), default=0)
     amount_paid = Column(Numeric(15, 2), default=0)
@@ -121,9 +132,18 @@ class Invoice(Base):
         unique=True,
         nullable=True,
         index=True,
-        default=lambda: str(uuid.uuid4()),
+        default=_new_pay_token,
     )
     stripe_checkout_session_id = Column(String(255), nullable=True)
+    # No online payment (#1295): the invoice is paid some other way and is
+    # never collected online. It has no payment_token (cleared on every
+    # insert and update, see _no_pay_token), so no pay link, no /pay/
+    # page and no checkout reach it; a payment entered in the app or
+    # through the API applies to it by its id as on any invoice. Off on
+    # every invoice there was before.
+    no_online_payment = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     # Most recent checkout attempt: which provider, and its session/order id.
     # checkout_external_id is indexed because providers without metadata
     # passthrough (Square) resolve the invoice by this id on webhook/poll.
@@ -181,6 +201,18 @@ class Invoice(Base):
         order_by="InvoiceLine.line_order",
     )
     transaction = relationship("Transaction", foreign_keys=[transaction_id])
+
+
+@event.listens_for(Invoice, "before_insert")
+@event.listens_for(Invoice, "before_update")
+def _no_pay_token(_mapper, _connection, target):
+    """An invoice kept off online payment holds no pay token (#1295), on
+    whatever path saves it: the form and the API, Duplicate, a recurring
+    schedule, an importer. A token a maker set is cleared before the row is
+    written, and one held when the switch goes on goes with that save; the
+    column's default (_new_pay_token) makes none for it."""
+    if target.no_online_payment:
+        target.payment_token = None
 
 
 @event.listens_for(Invoice, "before_insert")
@@ -283,3 +315,66 @@ class InvoiceLine(Base):
 
     invoice = relationship("Invoice", back_populates="lines")
     item = relationship("Item")
+    # Bill job costs (#1206): the costs this line bills to the customer.
+    billed_costs = relationship(
+        "InvoiceLineCost",
+        back_populates="invoice_line",
+        cascade="all, delete-orphan",
+        order_by="InvoiceLineCost.id",
+        # read with the lines, in one query for all of them: an invoice
+        # list answers every line's costs without a query per line
+        lazy="selectin",
+    )
+
+
+class InvoiceLineCost(Base):
+    """Bill job costs (#1206): one cost, or part of one, billed to the
+    job's customer on an invoice line.
+
+    The cost is a bill line or an expense's debit line marked billable. A
+    row says how much of it, at cost, the invoice line bills; what a cost
+    has left to bill is its amount less the rows that name it. A cost can
+    be billed in parts on several invoices, and one invoice line can carry
+    several costs. A row is a record, never a posting: the invoice line
+    posts as any line does. Voiding the invoice, or saving it without the
+    line, deletes the row, so every row there is belongs to a live
+    invoice."""
+
+    __tablename__ = "invoice_line_costs"
+    __table_args__ = (
+        CheckConstraint(
+            "(bill_line_id IS NOT NULL AND transaction_line_id IS NULL) OR "
+            "(bill_line_id IS NULL AND transaction_line_id IS NOT NULL)",
+            name="ck_invoice_line_costs_one_source",
+        ),
+        CheckConstraint("amount > 0", name="ck_invoice_line_costs_amount"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    invoice_id = Column(
+        Integer,
+        ForeignKey("invoices.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    invoice_line_id = Column(
+        Integer,
+        ForeignKey("invoice_lines.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # exactly one of the two: the cost on a bill, or on an expense
+    bill_line_id = Column(
+        Integer, ForeignKey("bill_lines.id"), nullable=True, index=True
+    )
+    transaction_line_id = Column(
+        Integer, ForeignKey("transaction_lines.id"), nullable=True, index=True
+    )
+    # the part of the cost billed, at cost (before markup)
+    amount = Column(Numeric(15, 2), nullable=False)
+    # the markup it was billed at, a percent; kept for the record (the
+    # invoice line's own rate is what posts)
+    markup_pct = Column(Numeric(7, 4), nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    invoice_line = relationship("InvoiceLine", back_populates="billed_costs")

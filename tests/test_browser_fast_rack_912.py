@@ -42,6 +42,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 SHIPPED = [
     "home",
@@ -79,9 +80,7 @@ RACK = """() => [...document.querySelectorAll('#fast-rack .tb-btn')].map(b => ({
 
 def _no_splash(page):
     # a fresh profile: the terms keep the splash up, over the bar
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
 
 
 def _put(client, items):

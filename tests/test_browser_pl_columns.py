@@ -24,6 +24,7 @@ from tests.test_browser_report_views import (  # noqa: E402,F401  (the fixtures)
     settle,
 )
 from tests.test_theme_contrast import ORIGIN, SERVED, _served_by, new_page  # noqa: E402
+from tests.splash import NO_SPLASH  # noqa: E402
 
 YEAR = ("2026-01-01", "2026-09-30")
 URL = f"#/reports/profit-loss?start_date={YEAR[0]}&end_date={YEAR[1]}"
@@ -95,7 +96,7 @@ CLEAR = """() => { const m = document.getElementById('modal').getBoundingClientR
         raised: document.body.classList.contains('dialog-addressed') }; }"""
 
 
-@pytest.mark.parametrize("by", ["month", "quarter"])
+@pytest.mark.parametrize("by", ["month", "quarter", "week"])
 def test_switching_to_columns_leaves_the_sidebar_clear_of_the_wide_dialog(
     browser, company, books, by
 ):
@@ -168,9 +169,7 @@ def test_a_wheel_over_the_grid_reaches_net_income_on_a_short_window(
     try:
         page.goto(f"{ORIGIN}/{URL}&columns={by}")
         page.wait_for_function("window.App && document.readyState === 'complete'")
-        page.evaluate(
-            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         page.wait_for_selector("#report-content table.pivot-grid")
         settle(page, handled)
         before = page.evaluate(NET_IN_VIEW)

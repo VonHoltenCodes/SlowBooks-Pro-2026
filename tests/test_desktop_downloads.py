@@ -211,3 +211,27 @@ def test_the_iif_export_works_in_the_desktop_app(probe):
         "clicked": ["slowbooks_export.iif"],
         "toasts": ["Exported slowbooks_export.iif"],
     }
+
+
+def test_a_scripts_new_window_for_another_site_goes_to_the_system_browser(probe):
+    """WKWebView drops a script's window.open() of another site's page (it
+    hands only a clicked link to the system browser), so Sign in with
+    Google opened nothing in the Mac app (2.33.0 gate NEW-296). The shell
+    sends it through the launcher's open_external, as it does the portal."""
+    outside = probe["shim"]["outside"]
+    google = "https://accounts.example.com/o/oauth2/auth?client_id=1"
+    assert outside[google] == {"bridge": [["open_external", google]], "web_view": []}
+    assert outside["/portal/abc"] == {
+        "bridge": [["open_external", "http://127.0.0.1:3001/portal/abc"]],
+        "web_view": [],
+    }
+    # not a web page: left to the web view, never handed to the bridge
+    assert outside["javascript:void(0)"] == {
+        "bridge": [],
+        "web_view": ["javascript:void(0)"],
+    }
+    # a launcher without the bridge call keeps the web view's own handling
+    assert probe["shim"]["outside_no_bridge"] == {
+        "bridge": [],
+        "web_view": ["https://accounts.example.com/"],
+    }

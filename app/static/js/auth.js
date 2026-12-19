@@ -1,5 +1,5 @@
 /**
- * SlowBooks Pro 2026 — Auth overlay (Phase 9.7)
+ * SlowBooks Pro — Auth overlay (Phase 9.7)
  *
  * Injects a full-screen login/setup overlay when the API returns 401, or
  * when /api/auth/status reports first-time setup is needed.
@@ -344,7 +344,7 @@
             'box-shadow:0 20px 60px rgba(0,0,0,0.4);">' +
             companyLogoHTML() +
             '<h2 id="auth-title" style="margin:0 0 6px;font-size:20px;">' +
-            (name ? "Unlock " + escapeText(name) : "Unlock SlowBooks") +
+            (name ? "Unlock " + escapeText(name) : "Unlock SlowBooks Pro") +
             "</h2>" +
             '<p style="margin:0 0 20px;color:#555;font-size:13px;line-height:1.5;">' +
             (multiUser
@@ -1082,6 +1082,7 @@
                 // password?" has its answer by the time it is pressed
                 if (forgotOffersReset()) windowCanReset();
                 companyLogo = typeof status.company_logo_url === "string" ? status.company_logo_url : "";
+                if (window.SlowBooksAppIcon) window.SlowBooksAppIcon(status.app_manifest_url, status.app_touch_icon_url);
                 existingCompany = {
                     name: status.company_name || "",
                     hasData: status.has_data === true,

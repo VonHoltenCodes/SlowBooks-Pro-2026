@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Optional
 
@@ -285,8 +285,10 @@ def profit_loss(
     columns: Annotated[
         Optional[str],
         Query(
-            description="month or quarter: one column per month or quarter of "
-            "the period, and a Total column (#478)"
+            description="month, quarter or week: one column per month, quarter "
+            "or Sunday-to-Saturday week of the period, and a Total column (#478); "
+            "period on a period fiscal calendar, one column per fiscal period "
+            "(#1504), where quarter means the fiscal quarters"
         ),
     ] = None,
     basis: str = _BASIS_QUERY,
@@ -296,14 +298,16 @@ def profit_loss(
     basis = cash_basis.resolve_basis(db, basis if isinstance(basis, str) else None)
     hide_zero = _flag(hide_zero)
     columns = columns if isinstance(columns, str) and columns else None
-    if columns not in (None, "month", "quarter"):
+    if columns not in (None, *COLUMNS_BY):
         raise HTTPException(
-            status_code=422, detail="columns must be month, quarter or left out"
+            status_code=422, detail="columns must be month, quarter, week or left out"
         )
+    if columns:
+        _check_columns_on_calendar(db, columns)
     if columns and compare:
         raise HTTPException(
             status_code=400,
-            detail="A P&L by month or quarter has no prior-year comparison",
+            detail="A P&L by month, quarter or week has no prior-year comparison",
         )
     exclude_adjusting = _flag(exclude_adjusting)
     sort = sort if isinstance(sort, str) else "number"
@@ -332,7 +336,7 @@ def profit_loss(
         return _pl_columns(db, start_date, end_date, columns, period, sort, chart)
     if compare == "prior_year":
         current = period(start_date, end_date)
-        prior = period(_year_earlier(start_date), _year_earlier(end_date))
+        prior = period(*_prior_year_range(db, start_date, end_date))
         return _pl_layout(db, _pl_with_prior(db, current, prior, sort, chart), chart)
     return _pl_layout(db, period(start_date, end_date), chart)
 
@@ -340,6 +344,14 @@ def profit_loss(
 # A P&L by month or quarter (#478) has at most this many columns: five
 # years of months. Past it the request is refused, not a grid nobody reads.
 MAX_PERIOD_COLUMNS = 60
+# what each columns= choice is called on the page, the PDF and the CSV
+# (period only on a period fiscal calendar, #1504)
+COLUMNS_BY = {
+    "month": "Month",
+    "quarter": "Quarter",
+    "week": "Week",
+    "period": "Period",
+}
 # the grid's column keys (P&L by Class's, _pl_pivot) and the P&L's own
 _COLUMN_KEYS = {
     "income": "total_income",
@@ -357,15 +369,117 @@ _COLUMN_KEYS = {
 }
 
 
+def _span_name(lo: date, hi: date) -> str:
+    """A column's own dates: "Mar 1–14, 2026", "Mar 29–Apr 4, 2026", and
+    across New Year each with its year: "Dec 28, 2025–Jan 3, 2026"."""
+    if lo == hi:
+        return f"{lo:%b} {lo.day}, {lo.year}"
+    if lo.year != hi.year:
+        return f"{lo:%b} {lo.day}, {lo.year}–{hi:%b} {hi.day}, {hi.year}"
+    if (lo.year, lo.month) == (hi.year, hi.month):
+        return f"{lo:%b} {lo.day}–{hi.day}, {hi.year}"
+    return f"{lo:%b} {lo.day}–{hi:%b} {hi.day}, {hi.year}"
+
+
+def _week_columns(start: date, end: date) -> list[dict]:
+    """The period cut into Sunday-to-Saturday weeks, the first and last
+    clipped to the dates asked, each named by its own dates."""
+    out = []
+    lo = start
+    while lo <= end:
+        # weekday(): Monday 0 .. Sunday 6, so Saturday is 5
+        hi = min(lo + timedelta(days=(5 - lo.weekday()) % 7), end)
+        out.append(
+            {
+                "key": f"{lo.isoformat()}_{hi.isoformat()}",
+                "name": _span_name(lo, hi),
+                "start_date": lo.isoformat(),
+                "end_date": hi.isoformat(),
+            }
+        )
+        if len(out) > MAX_PERIOD_COLUMNS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"At most {MAX_PERIOD_COLUMNS} columns: choose a shorter "
+                "period or months",
+            )
+        lo = hi + timedelta(days=1)
+    return out
+
+
+def _check_columns_on_calendar(db, columns: str) -> None:
+    """Refuse a column choice the company's fiscal calendar does not have
+    (#1504): Period columns need a period calendar, and Quarter columns a
+    scheme with quarters (13 four-week periods have none)."""
+    from app.services.fiscal_year import fiscal_calendar
+
+    cal = fiscal_calendar(db)
+    if columns == "period" and not cal.is_weeks:
+        raise HTTPException(
+            status_code=422,
+            detail="Period columns need a period fiscal calendar, and this "
+            "company's fiscal year is in months. Choose Month, Quarter or Week.",
+        )
+    if columns == "quarter" and cal.is_weeks and not cal.has_quarters:
+        raise HTTPException(
+            status_code=422,
+            detail="Quarter columns are not available: this company's fiscal "
+            "calendar is 13 four-week periods, which has no quarters. Choose "
+            "Period, Month or Week.",
+        )
+
+
+def _fiscal_columns(cal, start: date, end: date, columns: str) -> list[dict]:
+    """On a period fiscal calendar (#1504): one column per fiscal period, or
+    per fiscal quarter, that overlaps the range, the first and last clipped
+    to it like weeks, each named by its period or quarter and its own
+    dates: "Period 3: Mar 1–28, 2026", "Q2: Mar 29–Jun 27, 2026"."""
+    from app.services import fiscal_ranges
+
+    if columns == "period":
+        spans = [
+            (p.name, lo, hi)
+            for p, lo, hi in fiscal_ranges.period_spans(cal, start, end)
+        ]
+    else:
+        spans = [
+            (f"Q{n}", lo, hi)
+            for n, _qs, _qe, lo, hi in fiscal_ranges.quarter_spans(cal, start, end)
+        ]
+    if len(spans) > MAX_PERIOD_COLUMNS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {MAX_PERIOD_COLUMNS} columns: choose a shorter period",
+        )
+    return [
+        {
+            "key": f"{lo.isoformat()}_{hi.isoformat()}",
+            "name": f"{name}: {_span_name(lo, hi)}",
+            "start_date": lo.isoformat(),
+            "end_date": hi.isoformat(),
+        }
+        for name, lo, hi in spans
+    ]
+
+
 def _period_columns(db, start: date, end: date, columns: str) -> list[dict]:
     """The period cut into months, or quarters of the fiscal year (#444),
     the first and last clipped to the dates asked: [{key, name, start_date,
     end_date}]. A whole month reads "Jan 2026", a whole quarter "Jan–Mar
-    2026", a clipped one by its own dates."""
+    2026", a clipped one by its own dates. On a period fiscal calendar
+    (#1504) Period columns are its fiscal periods and Quarter columns its
+    fiscal quarters (_fiscal_columns); Month stays calendar months, which
+    are still dates a person can ask about."""
     import calendar
 
-    from app.services.fiscal_year import start_month
+    from app.services.fiscal_year import fiscal_calendar, start_month
 
+    if columns == "week":
+        return _week_columns(start, end)
+    if columns in ("period", "quarter"):
+        cal = fiscal_calendar(db)
+        if cal.is_weeks:
+            return _fiscal_columns(cal, start, end, columns)
     step = 1 if columns == "month" else 3
     first_month = start_month(db) if columns == "quarter" else 1
     # the column the start date falls in: its month, or the fiscal quarter
@@ -693,6 +807,30 @@ def _pl_layout(db, data: dict, chart: dict) -> dict:
     return data
 
 
+def _prior_year_range(db, start: date, end: date) -> tuple[date, date]:
+    """The dates a prior-year comparison reads: on a period fiscal calendar
+    a range starting on a period's first day compares with the same periods
+    of the prior fiscal year (fiscal_ranges.prior_year_range, #1504); any
+    other range, and every range on months, the same dates one year
+    earlier."""
+    from app.services import fiscal_ranges
+    from app.services.fiscal_year import fiscal_calendar
+
+    prior = fiscal_ranges.prior_year_range(fiscal_calendar(db), start, end)
+    return prior or (_year_earlier(start), _year_earlier(end))
+
+
+def _prior_year_as_of(db, as_of: date) -> date:
+    """The Balance Sheet's comparison date: on a period fiscal calendar the
+    same day of the same period of the prior fiscal year (#1504); on months
+    the same date one year earlier."""
+    from app.services import fiscal_ranges
+    from app.services.fiscal_year import fiscal_calendar
+
+    prior = fiscal_ranges.prior_year_as_of(fiscal_calendar(db), as_of)
+    return prior or _year_earlier(as_of)
+
+
 def _year_earlier(d: date) -> date:
     """The same day one year earlier. A month's last day maps to that
     month's last day a year earlier (Feb 28 2025 -> Feb 29 2024, Feb 29
@@ -877,7 +1015,7 @@ def balance_sheet(
         data = _bs_with_prior(
             db,
             period(as_of_date),
-            period(_year_earlier(as_of_date)),
+            period(_prior_year_as_of(db, as_of_date)),
             sort,
             chart,
         )
@@ -2241,6 +2379,13 @@ def job_profitability_report(
     activity is the "No job" row, so the totals equal the plain Profit &
     Loss for the same period (the same reconciliation promise as P&L by
     Class). `basis` (#483): accrual or cash, else the company's default.
+
+    Each job row also carries `unbilled` (#1206): that job's figure from
+    Unbilled Job Costs as of end_date (None on the "No job" row), and
+    `total_unbilled` is that report's total. It is not a period figure and
+    does not tie to Profit & Loss: a job can appear with no posted activity
+    in the period (income, costs and net all zero) for its unbilled cost
+    alone. Voids are read as they stand today.
     """
     from app.services.jobs_service import job_profitability
 
@@ -2252,6 +2397,7 @@ def job_profitability_report(
     rows = job_profitability(
         db, start_date, end_date, customer_id=customer_id, basis=basis
     )
+    total_unbilled = _unbilled_onto(db, rows, customer_id, end_date)
     _contracts_as_of(db, rows, end_date)
     return {
         "start_date": start_date.isoformat(),
@@ -2262,7 +2408,69 @@ def job_profitability_report(
         "total_income": sum(r["income"] for r in rows),
         "total_costs": sum(r["total_costs"] for r in rows),
         "total_net_income": sum(r["net_income"] for r in rows),
+        "total_unbilled": total_unbilled,
     }
+
+
+def _unbilled_onto(db: Session, rows: list[dict], customer_id, end_date: date):
+    """Job Profitability's Unbilled column (#1206): each job's billable
+    costs not yet billed, as of the report's end date, read from Unbilled
+    Job Costs run as of that date (so the two always agree). That is a
+    balance, not a period figure: a cost dated before the start date that
+    is still unbilled counts, and a job whose only figure is unbilled cost
+    gets a row of its own. The "No job" row has none (a cost with no job is
+    never billable). Returns the total, Unbilled Job Costs' own."""
+    from app.models.jobs import Job
+    from app.services import job_cost_billing
+
+    waiting = job_cost_billing.unbilled_by_job(
+        db, customer_id=customer_id, as_of=end_date
+    )
+    by_job = waiting["jobs"]
+    shown = set()
+    for r in rows:
+        if r["job_id"] is None:
+            r["unbilled"] = None
+            continue
+        shown.add(r["job_id"])
+        group = by_job.get(r["job_id"])
+        r["unbilled"] = float(group["unbilled"]) if group else 0.0
+    added = False
+    for job_id, group in by_job.items():
+        if job_id in shown:
+            continue
+        job = db.get(Job, job_id)
+        rows.append(
+            {
+                "job_id": job_id,
+                "job_name": group["job_name"],
+                "customer_id": group["customer_id"],
+                "customer_name": group["customer_name"],
+                "status": job.status if job else None,
+                "contract_amount": (
+                    float(job.contract_amount) if job and job.contract_amount else None
+                ),
+                "contract_type": job.contract_type if job else None,
+                "income": 0.0,
+                "cogs": 0.0,
+                "expenses": 0.0,
+                "total_costs": 0.0,
+                "gross_profit": 0.0,
+                "net_income": 0.0,
+                "margin_pct": None,
+                "unbilled": float(group["unbilled"]),
+            }
+        )
+        added = True
+    if added:
+        rows.sort(
+            key=lambda x: (
+                x["job_id"] is not None,
+                x["customer_name"].lower(),
+                x["job_name"].lower(),
+            )
+        )
+    return float(waiting["total"])
 
 
 # ── Financial-report PDFs ────────────────────────────────────────────────
@@ -2548,9 +2756,16 @@ def _grid_sections(data: dict, title: str, columns: list, t=None) -> list[dict]:
     return sections
 
 
-def _pl_columns_title(data: dict, t) -> str:
-    """ "Profit & Loss by Month", one class's with its name (#478)."""
-    by = "Month" if data.get("columns_by") == "month" else "Quarter"
+def _pl_columns_title(data: dict, t, db: Session | None = None) -> str:
+    """ "Profit & Loss by Month", one class's with its name (#478). On a
+    period fiscal calendar the quarters are fiscal quarters, and the title
+    says so: "Profit & Loss by Fiscal Quarter" (#1504)."""
+    by = COLUMNS_BY.get(data.get("columns_by"), "Quarter")
+    if db is not None and data.get("columns_by") == "quarter":
+        from app.services.fiscal_year import fiscal_calendar
+
+        if fiscal_calendar(db).is_weeks:
+            by = "Fiscal Quarter"
     cls = data.get("class_name")
     return f"{t('Profit & Loss')} by {by}" + (f" — {cls}" if cls else "")
 
@@ -2693,6 +2908,67 @@ def _tb_section(data: dict) -> dict:
     }
 
 
+def _cf_section(data: dict, t=None) -> dict:
+    """The Statement of Cash Flows for the PDF (#1446), laid out as the
+    screen draws it: operating (net income, in the company's words — Change
+    in Net Assets for a nonprofit — the non-cash adjustments and the changes
+    in working capital), investing, financing, the net change and the cash
+    at the beginning and end of the period. Indirect method, accrual basis
+    (app/services/cash_flow.py)."""
+    t = t or Terms()
+
+    def heading(words, indent=0):
+        return {"cells": [words, ""], "style": "group", "indent": indent}
+
+    def lines(items, indent):
+        if not items:
+            return [{"cells": ["None", ""], "indent": indent}]
+        return [
+            {"cells": [i["account_name"], _money(i["amount"])], "indent": indent}
+            for i in items
+        ]
+
+    def total(words, amount):
+        return {"cells": [f"Total {words}", _money(amount)], "style": "subtotal"}
+
+    rows = [heading("Operating Activities")]
+    rows.append({"cells": [t("Net Income"), _money(data["net_income"])], "indent": 1})
+    if data.get("adjustments"):
+        rows.append(heading("Adjustments for non-cash items", 1))
+        rows.extend(lines(data["adjustments"], 2))
+    if data.get("working_capital"):
+        rows.append(heading("Changes in working capital", 1))
+        rows.extend(lines(data["working_capital"], 2))
+    rows.append(total("Operating Activities", data["total_operating"]))
+    rows.append(heading("Investing Activities"))
+    rows.extend(lines(data.get("investing") or [], 1))
+    rows.append(total("Investing Activities", data["total_investing"]))
+    rows.append(heading("Financing Activities"))
+    rows.extend(lines(data.get("financing") or [], 1))
+    rows.append(total("Financing Activities", data["total_financing"]))
+    rows.append(
+        {
+            "cells": ["Net Change in Cash", _money(data["net_change"])],
+            "style": "subtotal",
+        }
+    )
+    rows.append(
+        {"cells": ["Cash at beginning of period", _money(data["beginning_cash"])]}
+    )
+    rows.append(
+        {
+            "cells": ["Cash at end of period", _money(data["ending_cash"])],
+            "style": "grand-total",
+        }
+    )
+    return {
+        "title": "Statement of Cash Flows",
+        "period": f"{data['start_date']} — {data['end_date']}",
+        "columns": ["", "Amount"],
+        "rows": rows,
+    }
+
+
 def _gl_section(data: dict) -> dict:
     rows = []
     for a in data["accounts"]:
@@ -2763,12 +3039,17 @@ def _csv_download(text: str, filename: str, request: Request):
     return _csv_response(text, filename, request)
 
 
-def _pdf_response(sections, db, filename: str, landscape: bool = False):
+def _pdf_response(sections, db, filename: str, landscape: bool = False, pack=None):
     from fastapi.responses import Response
     from app.services.pdf_service import generate_report_pdf
     from app.services.settings_service import get_all_settings
 
-    pdf_bytes = generate_report_pdf(sections, get_all_settings(db), landscape=landscape)
+    # the pack's own front matter and legend (#1446) only when it has some:
+    # every other report renders as it always did
+    extra = {"pack": pack} if pack else {}
+    pdf_bytes = generate_report_pdf(
+        sections, get_all_settings(db), landscape=landscape, **extra
+    )
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -2819,7 +3100,7 @@ def profit_loss_pdf(
     if data.get("columns_by"):
         # by month or quarter (#478): the by-class grid's landscape pages
         return _pdf_response(
-            _grid_sections(data, _pl_columns_title(data, t), data["columns"], t),
+            _grid_sections(data, _pl_columns_title(data, t, db), data["columns"], t),
             db,
             _pl_filename(data, t, "pdf", data["columns_by"]),
             landscape=True,
@@ -3254,8 +3535,8 @@ def profit_loss_csv_route(
     t = terms_from_db(db)
     if data.get("columns_by"):
         # by month or quarter (#478): the by-class grid's spreadsheet
-        data["report_name"] = _pl_columns_title(data, t)
-        data["dimension"] = "Month" if data["columns_by"] == "month" else "Quarter"
+        data["report_name"] = _pl_columns_title(data, t, db)
+        data["dimension"] = COLUMNS_BY.get(data["columns_by"], "Quarter")
         return _csv_download(
             profit_loss_by_class_csv(
                 data, data["columns"], _company_name(db), t, layout=layout
@@ -3315,38 +3596,150 @@ def balance_sheet_pdf(
     )
 
 
+def _given(value):
+    """A query value as given, or None: a route called directly (not by
+    FastAPI) holds its Query() default object, which is not a choice."""
+    return value if isinstance(value, (bool, str)) else None
+
+
 @router.get("/financial-statements/pdf")
 def financial_statements_pdf(
     start_date: date = Query(default=None),
     end_date: date = Query(default=None),
     db: Session = Depends(get_db),
     basis: str = _BASIS_QUERY,
+    cash_flows: Optional[bool] = Query(
+        default=None,
+        description="Include the Statement of Cash Flows (accrual basis only: "
+        "left out of a cash-basis pack); omitted, the company's saved choice "
+        "(statements_pack_cash_flows, off unless chosen)",
+    ),
+    include_trial_balance: Optional[bool] = Query(
+        default=None,
+        alias="trial_balance",
+        description="Include the Trial Balance; omitted, the saved choice "
+        "(statements_pack_trial_balance, on unless turned off)",
+    ),
+    cover: Optional[bool] = Query(
+        default=None,
+        description="Print a cover page; omitted, the saved choice "
+        "(statements_pack_cover)",
+    ),
+    accountant_report: Optional[str] = Query(
+        default=None,
+        pattern="^(none|preparation|compilation)$",
+        description="none, preparation or compilation; omitted, the saved "
+        "choice (statements_pack_report). A compilation prints the "
+        "accountant's report saved with the company ahead of the statements",
+    ),
+    legend: Optional[str] = Query(
+        default=None,
+        max_length=200,
+        description="The line printed at the foot of every statement page; "
+        "omitted, the saved one (statements_pack_legend), or the report "
+        "kind's standard line when that is blank",
+    ),
+    basis_wording: Optional[str] = Query(
+        default=None,
+        max_length=80,
+        description="A line under each statement's title, such as Income Tax "
+        "Basis; omitted, the saved one (statements_pack_basis_wording)",
+    ),
 ):
     """The statements pack: P&L, Balance Sheet, and Trial Balance in one
     audit-ready document (each statement on its own page). It takes the
-    same `basis` the screens do, so a P&L switched to cash saves a cash pack."""
-    pl = profit_loss(start_date, end_date, db, basis=basis)
-    bs = balance_sheet(date.fromisoformat(pl["end_date"]), db, basis=basis)
-    tb = trial_balance(
-        date.fromisoformat(pl["start_date"]),
-        date.fromisoformat(pl["end_date"]),
-        db,
-        basis=pl["basis"],
+    same `basis` the screens do, so a P&L switched to cash saves a cash pack.
+
+    The pack's choices (#1446) are company settings, each overridable here
+    for one print: the Statement of Cash Flows (accrual only), the Trial
+    Balance, a cover page, the accountant's report (a compilation prints the
+    saved letter; a preparation only the legend), the page legend and the
+    basis wording. With the saved defaults the pack is as it always was."""
+    from app.services import statements_pack as sp
+    from app.services.settings_service import get_all_settings
+
+    settings = get_all_settings(db)
+    chosen = sp.choices(
+        settings,
+        cash_flows=_given(cash_flows),
+        trial_balance=_given(include_trial_balance),
+        cover=_given(cover),
+        report=_given(accountant_report),
+        legend=_given(legend),
+        basis_wording=_given(basis_wording),
     )
+    pl = profit_loss(start_date, end_date, db, basis=basis)
+    start = date.fromisoformat(pl["start_date"])
+    end = date.fromisoformat(pl["end_date"])
+    bs = balance_sheet(end, db, basis=basis)
     t = terms_from_db(db)
+    # (section, "position" | "period" | None): what each statement covers,
+    # for the report's {statements}; the Trial Balance is a schedule, not a
+    # statement, and is not named there
     if t.is_nonprofit:
         from app.routes.reports.nonprofit import nonprofit_statement_sections
 
-        sections = nonprofit_statement_sections(
-            db,
-            date.fromisoformat(pl["start_date"]),
-            date.fromisoformat(pl["end_date"]),
-            pl["basis"],
-        ) + [_tb_section(tb)]
+        activities, position = nonprofit_statement_sections(db, start, end, pl["basis"])
+        parts = [(activities, "period"), (position, "position")]
     else:
-        sections = [_pl_section(pl, t), _bs_section(bs, t), _tb_section(tb)]
+        parts = [(_pl_section(pl, t), "period"), (_bs_section(bs, t), "position")]
+    # The statement of cash flows reads the ledger on the accrual basis: a
+    # cash-basis pack leaves it out rather than print a mismatched statement.
+    if chosen["cash_flows"] and pl["basis"] != "cash":
+        from app.services.cash_flow import statement_of_cash_flows
+
+        parts.append(
+            (
+                _cf_section(
+                    statement_of_cash_flows(db, start, end, t("Net Income")), t
+                ),
+                "period",
+            )
+        )
+    if chosen["trial_balance"]:
+        tb = trial_balance(start, end, db, basis=pl["basis"])
+        parts.append((_tb_section(tb), None))
+    sections = [section for section, _ in parts]
+
+    pack = {"legend": chosen["legend"], "basis_wording": chosen["basis_wording"]}
+    # on a period calendar a range that is exactly a fiscal period, quarter
+    # or year is named as one ("For the 52 weeks ended ...", #1504)
+    from app.services.fiscal_year import fiscal_calendar
+
+    cal = fiscal_calendar(db)
+    if chosen["report"] == "compilation":
+        values = {
+            "company": settings.get("company_name") or "",
+            "statements": sp.statements_phrase(
+                [(s["title"], kind) for s, kind in parts if kind], start, end, cal
+            ),
+            "as_of": sp.long_date(end),
+            "period": sp.period_words(start, end),
+            "basis": chosen["basis_wording"],
+        }
+        # a report with no text yet is no page: a signature under nothing
+        # is not a report (the legend still prints)
+        written = sp.letter(settings, values)
+        if written["paragraphs"]:
+            pack["letter"] = written
+    if chosen["cover"]:
+        contents = [s["title"] for s in sections]
+        if pack.get("letter"):
+            contents.insert(0, "Accountant's Compilation Report")
+        pack["cover"] = {
+            "period": sp.cover_period(start, end, cal),
+            "contents": contents,
+        }
+    plain = not (pack.get("letter") or pack.get("cover") or pack["legend"])
+    if plain and not pack["basis_wording"]:
+        pack = None  # the pack exactly as before these choices
+    # the choices go along only when there are some: the plain pack is the
+    # call it always was
     return _pdf_response(
-        sections, db, f"financial-statements_{pl['start_date']}_{pl['end_date']}.pdf"
+        sections,
+        db,
+        f"financial-statements_{pl['start_date']}_{pl['end_date']}.pdf",
+        **({"pack": pack} if pack else {}),
     )
 
 
@@ -3517,10 +3910,10 @@ def closing_date_exceptions_route(
     tz_offset: int = Query(default=0, ge=-900, le=900),
     db: Session = Depends(get_db),
 ):
-    """Every change made into a closed period with the closing-date
-    password, in the period the changes were made: when, who, the closing
-    date in force, and each row it touched with its fields before and
-    after. Ordinary posting after the closing date is not here.
+    """Every change made into a closed period, with the closing-date
+    password or confirmed at the closed-period warning, in the period the
+    changes were made: when, who, the closing date in force, how it was
+    made, and each row it touched with its fields before and after. Ordinary posting after the closing date is not here.
     ``tz_offset`` is the page's clock offset from UTC in minutes (what
     JavaScript's getTimezoneOffset gives): the period's days and every
     time shown are the person's own."""

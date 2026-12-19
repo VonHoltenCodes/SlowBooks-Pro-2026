@@ -88,6 +88,65 @@ const Combobox = {
     _inPopup(node) {
         return !!(this._pop && node && this._pop.contains(node));
     },
+
+    // A "Customer: Job" name cut to `width` as `measure` (text -> width)
+    // finds it, for a closed box that opts in with data-cbx-fit (Bill Quick
+    // Entry's line Job, rounds 14 to 16, NEW-309, NEW-312 and NEW-314). The
+    // job is what tells a customer's jobs apart, so the cut gives up the
+    // customer first and the job last, taking the first of these that fits:
+    //   the whole name;
+    //   "Riverfr…: O1 Job A", the customer cut, at least its first letter;
+    //   "…: O1 Job A", the customer gone;
+    //   "O1 Job A", the job alone;
+    //   "Harbor…Phase 1", the job alone cut in its middle.
+    // The middle, because jobs that start alike differ at their ends
+    // ("Harbor Street Phase 1" and "Phase 2" both read "Harbor Street…" cut
+    // at the end, NEW-314) and jobs that end alike differ at their starts:
+    // both ends are kept, the start with the odd letter.
+    // A name with ": " and a job never reads as its customer alone. A name
+    // with no ": " (or nothing after it) is cut at its end as any box cuts
+    // it. Each rung is a binary search on `measure`, a few calls at most.
+    shortName(full, measure, width) {
+        const text = String(full || '');
+        if (!text || measure(text) <= width) return text;
+        const fits = s => measure(s) <= width;
+        // the most of `head` (`least` to n characters) that fits before `tail`
+        const most = (head, tail, least) => {
+            let lo = least, hi = head.length, best = -1;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (fits(head.slice(0, mid).trimEnd() + '…' + tail)) { best = mid; lo = mid + 1; } else hi = mid - 1;
+            }
+            return best < 0 ? null : head.slice(0, best).trimEnd() + '…' + tail;
+        };
+        const at = text.indexOf(': ');
+        const job = at > 0 ? text.slice(at + 2).trim() : '';
+        if (job) {
+            // the customer cut to as little as nothing ("…: Job")
+            const cut = most(text.slice(0, at), text.slice(at), 0);
+            if (cut) return cut;
+            if (fits(job)) return job;
+            // the most of both ends of the job that fits around the mark
+            const ends = k => {
+                const head = Math.ceil(k / 2);
+                return job.slice(0, head).trimEnd() + '…' + job.slice(job.length - (k - head)).trimStart();
+            };
+            let lo = 1, hi = job.length - 1, best = 0;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (fits(ends(mid))) { best = mid; lo = mid + 1; } else hi = mid - 1;
+            }
+            return best ? ends(best) : '…';
+        }
+        return most(text, '', 0) || '…';
+    },
+
+    // One canvas to measure the cut against, made on first use.
+    _measurer(font) {
+        if (!this._ctx) this._ctx = document.createElement('canvas').getContext('2d');
+        this._ctx.font = font;
+        return s => this._ctx.measureText(s).width;
+    },
 };
 
 function _cbxText(opt) {
@@ -131,6 +190,9 @@ class ComboBox {
         sel.setAttribute('aria-hidden', 'true');
         sel.tabIndex = -1;
 
+        // the closed box's shortened reading (data-cbx-fit, shortName)
+        if (sel.hasAttribute('data-cbx-fit')) this._fitSetUp();
+
         this._wrapSetters();
         box.disabled = sel.disabled;
         box.required = sel.required;
@@ -156,7 +218,7 @@ class ComboBox {
         sel.addEventListener('invalid', e => e.preventDefault());
         new MutationObserver(recs => this._changed(recs)).observe(sel, {
             childList: true, subtree: true, characterData: true, attributes: true,
-            attributeFilter: ['disabled', 'required', 'hidden', 'style', 'class', 'label'],
+            attributeFilter: ['disabled', 'required', 'hidden', 'style', 'class', 'label', 'title'],
         });
     }
 
@@ -219,12 +281,90 @@ class ComboBox {
         this.wrap.hidden = _cbxHidden(this.sel);
     }
 
+    // A tooltip set on the select after the box was made (the chosen
+    // account's whole name, #1502, or a hint, "The vendor's terms…") is the
+    // box's: the select is out of sight. With none, the box's tooltip is
+    // the chosen name in full (round 14, NEW-309: a narrow line box cut a
+    // job's name and nothing showed the rest), none with nothing chosen.
+    // That one is taken off while the box has the keyboard, where the whole
+    // name is the box's value, so a screen reader does not hear it twice
+    // (as LineDesc does for a long description).
+    _mirrorTitle() {
+        const box = this.box;
+        const own = this.sel.getAttribute('title');
+        const doc = box.ownerDocument;
+        const focused = !!doc && doc.activeElement === box;
+        const t = own || (focused ? '' : this._chosenText());
+        if (t) box.setAttribute('title', t);
+        else box.removeAttribute('title');
+    }
+
+    // The chosen option's words, or '' with no choice (a "Select..." blank).
+    _chosenText() {
+        const sel = this.sel;
+        const opt = sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+        return opt && (opt.value !== '' || opt.hasAttribute('data-choice')) ? _cbxText(opt) : '';
+    }
+
+    // A closed box that opts in (data-cbx-fit) and whose chosen name is
+    // wider than it reads Combobox.shortName's cut instead of the end cut.
+    // The box's value stays the whole name, for the page's code and for a
+    // screen reader alike: the cut is a copy drawn over the box for the eye
+    // alone (aria-hidden) while the box's own words are made transparent,
+    // and with the keyboard in the box (the stylesheet's :focus) the copy
+    // is gone and the box reads and works as every other. The cut is
+    // measured once per frame at most, after the layout: when the choice
+    // changes and when the box changes width (a Class column, the window).
+    _fitSetUp() {
+        const short = document.createElement('span');
+        short.className = 'cbx-short';
+        short.setAttribute('aria-hidden', 'true');
+        this.wrap.appendChild(short);
+        this._short = short;
+        if (typeof ResizeObserver === 'function') {
+            new ResizeObserver(() => this._fitLater()).observe(this.box);
+        }
+    }
+
+    _fitLater() {
+        if (!this._short || this._fitting) return;
+        this._fitting = requestAnimationFrame(() => { this._fitting = 0; this._fit(); });
+    }
+
+    _fit() {
+        const box = this.box, short = this._short, wrap = this.wrap;
+        const text = this._chosenText();
+        let cut = text;
+        let cs = null, room = 0, font = '';
+        if (text && box.isConnected && box.offsetParent !== null) {
+            cs = getComputedStyle(box);
+            room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 1;
+            font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+            if (room > 0) cut = Combobox.shortName(text, Combobox._measurer(font), room);
+        }
+        if (!cs || cut === text) {
+            wrap.classList.remove('cbx--shortened');
+            short.textContent = '';
+            return;
+        }
+        short.textContent = cut;
+        const s = short.style;
+        s.left = `${box.offsetLeft + box.clientLeft + parseFloat(cs.paddingLeft)}px`;
+        s.top = `${box.offsetTop + box.clientTop}px`;
+        s.width = `${room + 1}px`;
+        // the font first: the shorthand puts the line height back to normal
+        s.font = font;
+        s.height = s.lineHeight = `${box.clientHeight}px`;
+        wrap.classList.add('cbx--shortened');
+    }
+
     _changed(recs) {
         let options = false;
         for (const r of recs) {
             if (r.type !== 'attributes' || r.target !== this.sel) { options = true; continue; }
             if (r.attributeName === 'disabled') this.box.disabled = this.sel.disabled;
             else if (r.attributeName === 'required') this.box.required = this.sel.required;
+            else if (r.attributeName === 'title') this._mirrorTitle();
             else if (r.attributeName !== 'label') this._mirrorHidden();
         }
         if (options) this._items = null;
@@ -304,6 +444,8 @@ class ComboBox {
         box.placeholder = blank && !chosen(blank) ? _cbxText(blank) : '';
         if (!this.editing) box.value = chosen(opt) ? _cbxText(opt) : '';
         box.setCustomValidity(sel.required && !sel.value ? 'Choose one from the list.' : '');
+        this._mirrorTitle();
+        if (this._short) this._fitLater();
     }
 
     open(query) {
@@ -492,6 +634,30 @@ class ComboBox {
             if (open) { e.preventDefault(); this._move(e.key === 'PageDown' ? 10 : -10); }
             return;
         case 'Enter':
+            // Ctrl+Enter (⌘Return on a Mac), the save key (utils.js
+            // SaveKeys, #1316), saves from a picker as from any field. A
+            // closed box leaves the key to the form. An open list takes its
+            // highlighted name first, and the form saves once that name's
+            // own work is done (SaveKeys.saveWhenSettled: an invoice's
+            // terms and due date, a payment's open invoices). Words
+            // typed that match no name (the list says "No match", or offers
+            // only "+ New Vendor") save nothing: the box stays open with
+            // them, so the form is never sent with the old choice under
+            // text that names something else. Quick Entry's own Ctrl+Enter
+            // is left as it was.
+            if (this._saveKey(e)) {
+                if (!open && !this.editing) return;
+                const it = open && this.active >= 0 ? this.shown[this.active] : null;
+                if (it && !it.action) {
+                    e.preventDefault();
+                    const form = SaveKeys.formOf(this.box);
+                    this._accept(it);
+                    if (!e.repeat) SaveKeys.saveWhenSettled(form);
+                    return;
+                }
+                e.preventDefault();
+                return;
+            }
             // With "Enter key moves between fields" on, a closed box with
             // nothing half-typed (a name chosen, or empty) leaves Enter to the
             // form, which moves on (utils.js _ownsEnter); an open list keeps
@@ -505,7 +671,13 @@ class ComboBox {
             else if (this.active >= 0) this._accept(this.shown[this.active]);
             return;
         case 'Tab':
-            if (open && this.active >= 0) this._accept(this.shown[this.active]);
+            // A box emptied by hand and left by Tab goes back to no choice,
+            // as one left by a click elsewhere does (_left): the whole list
+            // shows with the old choice highlighted, and taking that
+            // brought it back, so only picking the blank cleared it. A box
+            // with no blank choice goes back to what was chosen.
+            if (this.editing && !this.box.value.trim()) this._left();
+            else if (open && this.active >= 0) this._accept(this.shown[this.active]);
             else if (open) this._revert();
             return;  // and on to the next field
         case 'Escape':
@@ -519,6 +691,13 @@ class ComboBox {
             return;
         default:
         }
+    }
+
+    // Whether `e` is the save key in a box whose form these keys save
+    // (not Quick Entry's, nor sign-in's, which keep their own).
+    _saveKey(e) {
+        if (typeof SaveKeys === 'undefined' || !SaveKeys.isSaveKey(e)) return false;
+        return !!SaveKeys.formOf(this.box);
     }
 
     // Leaving the box: a name typed in full is taken, a box emptied goes

@@ -32,6 +32,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     browser_fixture,
     company_fixture,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 DESKTOP = (
     "() => { window.pywebview = { api: {} };"
@@ -98,9 +99,7 @@ def desk_fixture(browser, company, books):
     page, handled = _open(browser, company)
     _visit(page, handled, "#/customers")
     page.evaluate(DESKTOP)
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     page.evaluate(PAGE)
     yield page
     page.close()

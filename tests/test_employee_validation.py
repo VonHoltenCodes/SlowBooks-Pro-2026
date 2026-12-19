@@ -74,6 +74,8 @@ def test_the_form_asks_for_the_right_shapes():
     js = (JS / "employees.js").read_text(encoding="utf-8")
     form = js[js.index("async showForm(") : js.index("async save(")]
     assert 'name="ssn_last_four" maxlength="4" pattern="[0-9]{4}"' in form
-    assert 'name="pay_rate" type="number" step="0.01" min="0"' in form
+    # the app's amount box (#1442): a minus or a figure finer than a cent is
+    # refused in the server's words, at the box, not by the browser's bubble
+    assert 'name="pay_rate" class="money" type="number" step="any"' in form
     assert 'name="work_state" maxlength="2" pattern="[A-Za-z]{2}"' in form
     assert 'name="residence_state" maxlength="2" pattern="[A-Za-z]{2}"' in form

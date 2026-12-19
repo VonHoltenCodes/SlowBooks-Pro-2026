@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 
 from app.models.job_costing import ALLOCATION_METHODS
 
@@ -225,7 +225,7 @@ class AllocationTarget(StrictModel):
 
 class AllocationCreate(StrictModel):
     date: dt_date
-    amount: Decimal
+    amount: WholeCents("An amount to allocate")
     method: str = "equal"
     memo: Optional[str] = None
     cost_code_id: Optional[int] = None
@@ -239,6 +239,12 @@ class AllocationCreate(StrictModel):
     # allocation reverses itself on reverses_on (default the next month's 1st)
     accrue: bool = False
     reverses_on: Optional[dt_date] = None
+    # method "cost_type" (#1567): the percent, 0 to 100, each cost type's
+    # cost counts at ({"material": 35, "subcontract": 10}); a type left out
+    # counts in full. Recorded on the entry's lines.
+    type_weights: Optional[dict[str, Decimal]] = None
+    # method "self_performed": leave Material out with Subcontract
+    leave_out_material: bool = False
 
     @field_validator("method")
     @classmethod
@@ -247,6 +253,44 @@ class AllocationCreate(StrictModel):
         if v not in ALLOCATION_METHODS:
             raise ValueError(f"method must be one of {', '.join(ALLOCATION_METHODS)}")
         return v
+
+
+class AllocationPreviewShare(BaseModel):
+    job_id: int
+    # what the method weighs the job by: hours, revenue or cost in the
+    # period, 1 for Equally, the job's weight for Weights below
+    base: Decimal
+    share: Decimal
+
+
+class AllocationPreviewMethod(BaseModel):
+    method: str
+    label: str
+    # how a self-performed or cost-type run is figured, the sentence the
+    # entry would carry (#1567); None for the other ways
+    basis: Optional[str] = None
+    # heaviest first, the last carrying the rounding cent, as the
+    # allocation would post them; empty when the method has nothing to
+    # spread by, and `refusal` says why
+    shares: list[AllocationPreviewShare] = []
+    total: Decimal = Decimal("0")
+    refusal: Optional[str] = None
+
+
+class AllocationPreviewJob(BaseModel):
+    job_id: int
+    job_name: str
+
+
+class AllocationPreview(BaseModel):
+    """GET /api/job-costs/allocation-preview (#1567): what each job would
+    get by each way of spreading the amount, side by side. Writes nothing."""
+
+    amount: Decimal
+    start_date: Optional[dt_date] = None
+    end_date: Optional[dt_date] = None
+    jobs: list[AllocationPreviewJob]
+    methods: list[AllocationPreviewMethod]
 
 
 # ── Budgets ──────────────────────────────────────────────────────────────

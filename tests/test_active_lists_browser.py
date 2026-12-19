@@ -19,6 +19,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 LISTS = {
     "customers": "#/customers",
@@ -36,9 +37,7 @@ VISIBLE_BUTTONS = """(label) => [...document.querySelectorAll('#page-content but
 def _start(browser, company, show="active"):
     page, handled = _open(browser, company)
     # the start-up splash sits over the page until it's dismissed
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     # the harness opens the lists on All; these start where a person does
     page.evaluate(
         "(v) => Object.keys(ActiveLists.KINDS).forEach(k => localStorage.setItem('slowbooks-show-' + k, v))",

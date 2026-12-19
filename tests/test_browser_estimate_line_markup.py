@@ -83,12 +83,12 @@ def _first_row(page):
 
 
 def _saved(client, est_id, page_test=None):
-    """Open an estimate, click Update with nothing changed, return it."""
+    """Open an estimate, click Save Estimate with nothing changed, return it."""
 
     def test(page):
         if page_test:
             page_test(page)
-        page.get_by_role("button", name="Update Estimate").click()
+        page.get_by_role("button", name="Save Estimate").click()
         page.locator("#est-form").wait_for(state="hidden")
 
     _estimate_form(client, test, est_id)
@@ -137,7 +137,7 @@ def test_markup_per_line_prices_each_line_and_saves_its_markup(client, seed_cust
         row.locator(".line-markup").fill("33.3333")  # four places are valid
         assert page.locator("#est-form").evaluate("el => el.checkValidity()")
         row.locator(".line-markup").fill("25")
-        page.get_by_role("button", name="Create Estimate").click()
+        page.get_by_role("button", name="Save Estimate").click()
         page.locator("#est-form").wait_for(state="hidden")
 
     _estimate_form(client, test)

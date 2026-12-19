@@ -227,6 +227,16 @@ def delete_cost_code(code_id: int, db: Session = Depends(get_db)):
     from app.services.memorized_service import refuse_if_memorized
 
     refuse_if_memorized(db, "Cost code", "cost_code_id", code_id)
+    # a bank rule that gives it to the lines it matches (#1501)
+    from app.models.bank_rules import BankRule
+
+    rule = db.query(BankRule).filter(BankRule.cost_code_id == code_id).first()
+    if rule is not None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cost code is used by the bank rule {rule.name}: change "
+            "the rule, or mark the code inactive instead",
+        )
     db.delete(row)
     db.commit()
     return {"message": "Cost code deleted"}

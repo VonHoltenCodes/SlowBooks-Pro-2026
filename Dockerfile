@@ -1,5 +1,5 @@
 # ============================================================================
-# SlowBooks Pro 2026 — Docker Image
+# SlowBooks Pro — Docker Image
 # Runs on Linux, macOS, and Windows via Docker Desktop
 # ============================================================================
 

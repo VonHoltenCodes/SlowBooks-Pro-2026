@@ -5,7 +5,7 @@
 
 from datetime import datetime
 from decimal import Decimal
-from sqlalchemy import LargeBinary, event, inspect
+from sqlalchemy import LargeBinary, and_, event, inspect, select
 from sqlalchemy.orm import Session
 
 from app.models.audit import AuditLog
@@ -160,11 +160,16 @@ def _after_flush(session, flush_context):
     # A change made into a closed period with the closing-date password
     # (#342): the override's own row is written by closing_date, and every
     # row this request changes after it carries the same source, so the
-    # Closing Date Exceptions report can list what the override touched.
+    # Closing Date Exceptions report can list what the override touched. A
+    # save made by confirming the closed-period warning (no password set,
+    # #1277) carries its own source, "closing_date_warned".
+    from app.services.closing_date import override_source
+
     source = "api"
     info = getattr(session, "info", None)
-    if isinstance(info, dict) and info.get("_closing_override_recorded"):
-        source = "closing_date_override"
+    closing_source = override_source(session)
+    if closing_source:
+        source = closing_source
     else:
         # a request running an import (#894): "import:<its name>", so a
         # document's Activity says which import made it
@@ -197,6 +202,7 @@ def _after_flush(session, flush_context):
         )
 
     # Modified objects (UPDATE)
+    stored_before = flush_context.attributes.get(_STORED_BEFORE, {})
     for obj in session.dirty:
         table = getattr(obj, "__tablename__", None)
         if not table or table in _SKIP_TABLES:
@@ -212,14 +218,29 @@ def _after_flush(session, flush_context):
         new_vals = {}
         changed = []
         file_content = {c.key for c in insp.mapper.columns if _is_file_content(c)}
+        # what the row held before this flush, for the fields set while they
+        # were not loaded (read in _before_flush; see _unloaded_changes)
+        stored = stored_before.get(insp)
         for attr in insp.attrs:
             if attr.key in file_content:
                 continue
             hist = attr.history
             if hist.has_changes():
                 key = attr.key
-                old_val = hist.deleted[0] if hist.deleted else None
-                new_val = hist.added[0] if hist.added else None
+                if stored is not None and key in stored and not hist.deleted:
+                    old_val = stored[key]
+                    new_val = hist.added[0] if hist.added else None
+                    if _same_value(insp, key, old_val, new_val):
+                        continue  # set to what it already was: no change
+                else:
+                    old_val = hist.deleted[0] if hist.deleted else None
+                    new_val = hist.added[0] if hist.added else None
+                if _blank(old_val) and _blank(new_val):
+                    # nothing before and nothing after: a form saves its
+                    # empty boxes as "" over a record made with none of
+                    # them set, and every one of them was listed as changed
+                    # beside the real change (round 15)
+                    continue
                 old_vals[key] = _serialize_value(old_val)
                 new_vals[key] = _serialize_value(new_val)
                 changed.append(key)
@@ -283,8 +304,99 @@ def _after_flush(session, flush_context):
 _ACTOR_STAMPED_TABLES = {"email_log"}
 
 
+# flush_context.attributes key: {InstanceState: {attribute key: stored value}}
+_STORED_BEFORE = "slowbooks_audit_stored_before"
+
+
+def _unloaded_changes(insp) -> list:
+    """The column attributes of a changed object that were set while they
+    were not loaded: their history has the new value and no old one.
+
+    A route that commits and then edits an object it loaded before the
+    commit sets attributes on an expired object (a commit expires every
+    loaded object). SQLAlchemy then keeps no "before" for them, so the UPDATE
+    row said null for each and counted a field set to the value it already
+    had as changed (2.33.0 round 13, NEW-310: a portal W-4 save logged all
+    eleven fields, and a save that changed nothing still wrote a row). A
+    loaded NULL is not this case: its history's deleted is [None], and it
+    is logged as before."""
+    keys = []
+    for prop in insp.mapper.column_attrs:
+        if len(prop.columns) != 1 or _is_file_content(prop.columns[0]):
+            continue
+        hist = insp.attrs[prop.key].history
+        if hist.added and not hist.deleted and not hist.unchanged:
+            keys.append(prop.key)
+    return keys
+
+
+def _read_stored(session, insp, keys) -> dict:
+    """The row's stored values for those attributes, read by primary key with
+    a plain Core select on the session's connection: no ORM query, so no
+    autoflush and nothing about the object or the flush changes. The column
+    types turn the values into what a loaded attribute holds (Decimal, an
+    enum, a date), so they compare and serialize the way loaded ones do."""
+    mapper = insp.mapper
+    columns = [mapper.column_attrs[key].columns[0] for key in keys]
+    where = and_(*(col == val for col, val in zip(mapper.primary_key, insp.identity)))
+    conn = session.connection(bind_arguments={"mapper": mapper})
+    row = conn.execute(select(*columns).where(where)).first()
+    return dict(zip(keys, row)) if row is not None else {}
+
+
+def _blank(value) -> bool:
+    """A field with nothing in it: not set, or text with no characters."""
+    return value is None or (isinstance(value, str) and value == "")
+
+
+def _same_value(insp, key, stored, new) -> bool:
+    """The comparison SQLAlchemy makes for a loaded attribute (its column
+    type's compare_values), so a stored 16.00 and a new 16 are the same here
+    as they are when the object was loaded."""
+    column = insp.mapper.column_attrs[key].columns[0]
+    return bool(column.type.compare_values(stored, new))
+
+
+def _read_before_values(session, flush_context) -> None:
+    """For each changed object with fields set while unloaded, read what its
+    row holds now, before the flush writes over it; _after_flush uses it as
+    the before value. One select per such object, none for any other."""
+    stored = {}
+    for obj in session.dirty:
+        table = getattr(obj, "__tablename__", None)
+        if not table or table in _SKIP_TABLES:
+            continue
+        insp = inspect(obj)
+        identity = insp.identity
+        # one table and a known, whole primary key; anything else keeps the
+        # unknown before value (null) it always had
+        if (
+            identity is None
+            or None in identity
+            or len(insp.mapper.tables) != 1
+            or len(identity) != len(insp.mapper.primary_key)
+        ):
+            continue
+        keys = _unloaded_changes(insp)
+        if not keys:
+            continue
+        try:
+            values = _read_stored(session, insp, keys)
+        except Exception:
+            # the extra read only makes the log more exact: if it fails, the
+            # row is logged as before (no before value) and the save goes on.
+            # (It reads the very row the flush is about to update, so a
+            # failure in the database itself would stop that UPDATE too.)
+            continue
+        if values:
+            stored[insp] = values
+    if stored:
+        flush_context.attributes[_STORED_BEFORE] = stored
+
+
 def _before_flush(session, flush_context, instances):
-    """Name the actor on a new email-log row that does not name one."""
+    """Name the actor on a new email-log row that does not name one, and read
+    the before values the after_flush hook cannot know (_read_before_values)."""
     for obj in session.new:
         if getattr(obj, "__tablename__", None) not in _ACTOR_STAMPED_TABLES:
             continue
@@ -293,6 +405,7 @@ def _before_flush(session, flush_context, instances):
                 obj.username = _actor(session)
             except Exception:
                 pass  # attribution must never break a write
+    _read_before_values(session, flush_context)
 
 
 _HOOKED_FLAG = "_slowbooks_audit_hook_attached"

@@ -3,6 +3,18 @@
  * Feature 9: View all create/update/delete operations
  */
 const AuditPage = {
+    // A logged value as text. A value that is itself a list or a set of
+    // named values (the states a pay run figured with an earlier year's
+    // tables) is spelled out, not shown as "[object Object]" (NEW-304).
+    _show(value) {
+        if (value == null) return '';
+        if (Array.isArray(value)) return value.map(v => AuditPage._show(v)).join(', ');
+        if (typeof value === 'object') {
+            return Object.keys(value).map(k => `${k}: ${AuditPage._show(value[k])}`).join(', ');
+        }
+        return String(value);
+    },
+
     async render() {
         const tables = await API.get('/audit/tables');
         const tableOpts = tables.map(t => `<option value="${t}">${t}</option>`).join('');
@@ -25,6 +37,10 @@ const AuditPage = {
                     <option value="UPDATE">UPDATE</option>
                     <option value="DELETE">DELETE</option>
                     <option value="EXPORT">EXPORT</option>
+                    <option value="OVERRIDE">OVERRIDE</option>
+                    <option value="RESTORE">RESTORE</option>
+                    <option value="RESET">RESET</option>
+                    <option value="FAILED">FAILED</option>
                 </select>
                 <label style="font-size:10px;font-weight:700;color:var(--text-secondary);">From:</label>
                 <input type="date" id="audit-start" onchange="AuditPage.load()">
@@ -72,11 +88,11 @@ const AuditPage = {
                 changes = log.changed_fields.map(f => {
                     const oldV = log.old_values?.[f] ?? '';
                     const newV = log.new_values?.[f] ?? '';
-                    return `<strong>${escapeHtml(f)}</strong>: ${escapeHtml(String(oldV))} → ${escapeHtml(String(newV))}`;
+                    return `<strong>${escapeHtml(f)}</strong>: ${escapeHtml(AuditPage._show(oldV))} → ${escapeHtml(AuditPage._show(newV))}`;
                 }).join('<br>');
             } else if (log.action === 'INSERT' && log.new_values) {
                 const keys = Object.keys(log.new_values).filter(k => k !== 'id' && log.new_values[k] != null).slice(0, 3);
-                changes = keys.map(k => `<strong>${escapeHtml(k)}</strong>: ${escapeHtml(String(log.new_values[k]))}`).join('<br>');
+                changes = keys.map(k => `<strong>${escapeHtml(k)}</strong>: ${escapeHtml(AuditPage._show(log.new_values[k]))}`).join('<br>');
                 if (Object.keys(log.new_values).length > 3) changes += '<br>...';
             } else if (log.action === 'DELETE' && log.old_values) {
                 changes = '<em style="color:var(--qb-red);">Record deleted</em>';
@@ -85,7 +101,7 @@ const AuditPage = {
                 // RESTORE of a backup) say what happened in new_values.
                 changes = Object.keys(log.new_values)
                     .filter(k => log.new_values[k] != null)
-                    .map(k => `<strong>${escapeHtml(k)}</strong>: ${escapeHtml(String(log.new_values[k]))}`)
+                    .map(k => `<strong>${escapeHtml(k)}</strong>: ${escapeHtml(AuditPage._show(log.new_values[k]))}`)
                     .join('<br>');
             }
 

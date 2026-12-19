@@ -15,6 +15,7 @@ from app.models.settings import Settings, DEFAULT_SETTINGS
 from cryptography.fernet import InvalidToken
 
 from app.services.crypto import decrypt_value, encrypt_value, is_encrypted, is_readable
+from app.services import statements_pack as _statements_pack
 from app.services.terminology import said
 
 _SENSITIVE_KEYS = frozenset(
@@ -47,6 +48,10 @@ ENCRYPTED_SETTINGS_KEYS = frozenset(
         "mercury_webhook_secret",
         # the bank account an ACH file debits (discussion #211)
         "ach_company_account",
+        # Sign in with Google or Microsoft for outgoing email (email_oauth.py)
+        "email_oauth_client_secret",
+        "email_oauth_refresh_token",
+        "email_oauth_pending",
     }
 )
 
@@ -128,12 +133,16 @@ def unreadable_secret_keys(db: Session) -> list[str]:
 def get_all_settings(db: Session) -> dict:
     """Return all settings as a dict, merging DB rows over DEFAULT_SETTINGS.
 
-    Sensitive keys (password hashes, secrets) are excluded from the result.
+    Sensitive keys (password hashes, secrets) are excluded from the result,
+    and so are the records of the accounts the app posts to on its own
+    (system_accounts.py, #1432): ids of this company's own, no one's setting.
     """
+    from app.services.system_accounts import SETTING_PREFIX
+
     rows = db.query(Settings).all()
     result = dict(DEFAULT_SETTINGS)
     for row in rows:
-        if row.key not in _SENSITIVE_KEYS:
+        if row.key not in _SENSITIVE_KEYS and not row.key.startswith(SETTING_PREFIX):
             result[row.key] = _maybe_decrypt(row.key, row.value)
     return result
 
@@ -201,18 +210,27 @@ _PERCENT_SETTINGS = {
     "late_fee_rate": "Late fee rate",
     "use_tax_rate": "Use tax rate",
     "estimate_default_markup_pct": "Default markup",
+    "job_cost_markup_pct": "Default markup on job costs",
 }
 # A percent setting whose top is not 100: a markup on cost may be more.
-_PERCENT_MAX = {"estimate_default_markup_pct": Decimal("1000")}
+_PERCENT_MAX = {
+    "estimate_default_markup_pct": Decimal("1000"),
+    "job_cost_markup_pct": Decimal("999.9999"),
+}
 # A document keeps its tax rate to four places of a percent (New York
 # City's 8.875%, 7.0625%), so the default that fills it in can have no more.
 _FOUR_PLACE_PERCENTS = {
     "default_tax_rate",
     "use_tax_rate",
     "estimate_default_markup_pct",
+    "job_cost_markup_pct",
 }
 # Percents whose empty value means "follow another setting", kept empty.
-_BLANK_IS_DEFAULT = {"use_tax_rate", "estimate_default_markup_pct"}
+_BLANK_IS_DEFAULT = {
+    "use_tax_rate",
+    "estimate_default_markup_pct",
+    "job_cost_markup_pct",
+}
 # key -> (label, smallest allowed, largest allowed or None)
 _WHOLE_NUMBER_SETTINGS = {
     "invoice_next_number": ("Next invoice number", 1, None),
@@ -269,7 +287,11 @@ CHECK_LAYOUT_SIZE_MAX = Decimal("18")
 # amount ends, so the cents line up), "size" (points, 6 to 18) and "show"
 # (false leaves the field off). check_lines holds how many checks the slip
 # lists ("count", 1 to 30) and how far apart its lines are ("spacing", 0.1 to
-# 1 inch); check_number and check_amount place the first line. {field: label}
+# 1 inch); check_number and check_amount place the first line. office_copy
+# (#1010) prints every figure a second time on the same sheet, for the
+# slip's office copy: "show" (off by default) and "x" / "y", inches the copy
+# sits right of and below the slip's own figures (-11 to 11, 0.01 steps).
+# {field: label}
 DEPOSIT_SLIP_FIELDS = {
     "date": "Date",
     "account": "Account",
@@ -293,7 +315,12 @@ DEPOSIT_SLIP_DEFAULTS = {
     "checks_subtotal": {"x": 7.9, "y": 2.9, "size": 10, "show": True},
     "total": {"x": 7.9, "y": 3.2, "size": 10, "show": True},
     "check_lines": {"count": 8, "spacing": 0.25},
+    # off: a slip whose office copy is a carbon, or that has none, prints
+    # each figure once; on, a copy one slip's height below is a start
+    "office_copy": {"show": False, "x": 0, "y": 3.5},
 }
+DEPOSIT_SLIP_OFFICE_COPY_LABEL = "Office copy"
+DEPOSIT_SLIP_OFFICE_OFFSET_MAX = Decimal("11")
 DEPOSIT_SLIP_POSITION_MAX = Decimal("11")
 DEPOSIT_SLIP_LINES_MAX = 30
 DEPOSIT_SLIP_SPACING_MIN = Decimal("0.1")
@@ -345,6 +372,54 @@ _ADDRESS_LIST_SETTINGS = {
     "smtp_always_cc": "Always CC",
     "smtp_always_bcc": "Always BCC",
 }
+
+
+# Test mode for outgoing email (#1556): the switch and the one address every
+# email goes to while it is on.
+TEST_MODE_KEY = "email_safe_mode_enabled"
+TEST_ADDRESS_KEY = "email_safe_mode_redirect_to"
+TEST_ADDRESS_LABEL = "Test address"
+TEST_ADDRESS_NEEDED = (
+    "Test address: type the address every email goes to while Send all "
+    "email to a test address is on."
+)
+
+
+def _clean_test_address(text: str) -> str:
+    """The test address as stored: one bare address, or "" for none."""
+    from app.services.email_service import MAX_ADDRESS_LENGTH, parse_addresses
+
+    if not text:
+        return ""
+    kept, rejected = parse_addresses(text)
+    if rejected:
+        raise SettingValueError(
+            said(TEST_ADDRESS_LABEL + ": not an email address: {}.", text)
+        )
+    if len(kept) != 1:
+        raise SettingValueError(f"{TEST_ADDRESS_LABEL}: one email address only.")
+    if len(kept[0]) > MAX_ADDRESS_LENGTH:
+        raise SettingValueError(
+            f"{TEST_ADDRESS_LABEL} is too long: an email address is at most "
+            f"{MAX_ADDRESS_LENGTH} characters."
+        )
+    return kept[0]
+
+
+def email_test_refusal(saved: dict, cleaned: dict) -> str:
+    """The sentence refusing a save that leaves test mode on with no test
+    address, else "". `saved` holds the values the save does not change.
+    The send refuses as well (email_service); this says so at Save."""
+    on = cleaned.get(TEST_MODE_KEY, saved.get(TEST_MODE_KEY)) or ""
+    address = cleaned.get(TEST_ADDRESS_KEY, saved.get(TEST_ADDRESS_KEY)) or ""
+    if on.strip().lower() != "true":
+        return ""
+    try:
+        if _clean_test_address(address.strip()):
+            return ""
+    except SettingValueError:
+        pass
+    return TEST_ADDRESS_NEEDED
 
 
 _DEPOSIT_IDS_WANTED = (
@@ -549,6 +624,48 @@ def _deposit_slip_lines(attrs, problems: list) -> dict:
     return kept
 
 
+def _deposit_slip_office_copy(attrs, problems: list) -> dict:
+    """office_copy of the deposit slip layout (#1010): what differs from
+    its default (off, one slip's height below), problems named in
+    ``problems``."""
+    label = DEPOSIT_SLIP_OFFICE_COPY_LABEL
+    default = DEPOSIT_SLIP_DEFAULTS["office_copy"]
+    if not isinstance(attrs, dict):
+        problems.append(f"{label}: the layout must be an object.")
+        return {}
+    unknown = sorted(set(attrs) - {"show", "x", "y"})
+    if unknown:
+        problems.append(
+            f"{label}: {', '.join(map(str, unknown))} is not part of the office "
+            "copy (show, x, y)."
+        )
+        return {}
+    kept = {}
+    show = attrs.get("show")
+    if show in ("true", "false"):
+        show = show == "true"
+    if isinstance(show, bool):
+        if show != default["show"]:
+            kept["show"] = show
+    elif show not in (None, ""):
+        problems.append(f"{label} show must be true or false.")
+    for attr, what in (("x", "left/right offset"), ("y", "up/down offset")):
+        number = _layout_number(attrs.get(attr))
+        if number is None:
+            continue
+        if number is False or abs(number) > DEPOSIT_SLIP_OFFICE_OFFSET_MAX:
+            problems.append(
+                f"{label} {what} must be a number of inches from -11 to 11."
+            )
+        elif number != number.quantize(Decimal("0.01")):
+            problems.append(
+                f"{label} {what} can have up to two decimal places (0.01in steps)."
+            )
+        elif number != Decimal(str(default[attr])):
+            kept[attr] = _json_number(number)
+    return kept
+
+
 def _clean_deposit_slip_layout(value, text: str) -> str:
     """deposit_slip_layout (#798) as stored: compact JSON with each field's
     attributes that differ from DEPOSIT_SLIP_DEFAULTS, or "" for none. The
@@ -576,8 +693,11 @@ def _clean_deposit_slip_layout(value, text: str) -> str:
         attrs = layout[field]
         if attrs is None:
             continue
-        if field == "check_lines":
-            kept = _deposit_slip_lines(attrs, problems)
+        if field in ("check_lines", "office_copy"):
+            if field == "check_lines":
+                kept = _deposit_slip_lines(attrs, problems)
+            else:
+                kept = _deposit_slip_office_copy(attrs, problems)
             if kept:
                 stored[field] = kept
             continue
@@ -585,7 +705,7 @@ def _clean_deposit_slip_layout(value, text: str) -> str:
         if label is None:
             problems.append(
                 f"Deposit slip layout: {field!s} is not a field; the fields are "
-                + ", ".join([*DEPOSIT_SLIP_FIELDS, "check_lines"])
+                + ", ".join([*DEPOSIT_SLIP_FIELDS, "check_lines", "office_copy"])
                 + "."
             )
             continue
@@ -672,6 +792,130 @@ def deposit_slip_layout(text) -> dict:
     return out
 
 
+# The deposit slip layout as a file (#1010): a slip lined up once can be
+# saved, kept, and loaded back into Settings on another company or after a
+# reset. The file is JSON: "format" and "version" say what it is, "layout"
+# is the layout in the setting's own shape (every figure, or only what
+# differs from the defaults) and "nudge_x_in" / "nudge_y_in" the nudges
+# (left out, 0). A loaded file is someone's typing: it is read under a size
+# cap, a key it does not know is refused, and the layout and nudges go
+# through the very rules Save Settings applies.
+DEPOSIT_SLIP_FILE_FORMAT = "SlowBooks Pro deposit slip layout"
+DEPOSIT_SLIP_FILE_VERSION = 1
+DEPOSIT_SLIP_FILE_MAX_BYTES = 16 * 1024
+DEPOSIT_SLIP_FILE_NAME = "Deposit slip layout.json"
+_DEPOSIT_SLIP_FILE_KEYS = ("format", "version", "layout", "nudge_x_in", "nudge_y_in")
+_DEPOSIT_SLIP_FILE_REQUIRED = ("format", "version", "layout")
+_DEPOSIT_SLIP_FILE_NUDGES = {
+    "nudge_x_in": "deposit_slip_nudge_x_in",
+    "nudge_y_in": "deposit_slip_nudge_y_in",
+}
+
+
+def deposit_slip_layout_file(settings: dict) -> str:
+    """The deposit slip layout file (#1010) for ``settings`` (the layout and
+    nudges as stored): every figure written out in full, so the file reads
+    on its own, and the nudges."""
+    import json
+
+    def nudge(key):
+        try:
+            number = Decimal(str(settings.get(key) or "0"))
+        except InvalidOperation:
+            number = Decimal(0)
+        return _json_number(number) if number.is_finite() else 0
+
+    body = {
+        "format": DEPOSIT_SLIP_FILE_FORMAT,
+        "version": DEPOSIT_SLIP_FILE_VERSION,
+        "layout": deposit_slip_layout(settings.get("deposit_slip_layout")),
+        "nudge_x_in": nudge("deposit_slip_nudge_x_in"),
+        "nudge_y_in": nudge("deposit_slip_nudge_y_in"),
+    }
+    return json.dumps(body, indent=2) + "\n"
+
+
+def read_deposit_slip_layout_file(data: bytes) -> dict:
+    """A deposit slip layout file (#1010) as the settings it holds:
+    {"deposit_slip_layout", "deposit_slip_nudge_x_in",
+    "deposit_slip_nudge_y_in"}, each the value Save Settings would store.
+    Anything else is SettingValueError with a sentence saying why the file
+    was not loaded; nothing is stored here."""
+    import json
+
+    def refuse(why: str):
+        raise SettingValueError(f"This file was not loaded: {why}")
+
+    if len(data) > DEPOSIT_SLIP_FILE_MAX_BYTES:
+        refuse(
+            f"a deposit slip layout file is at most "
+            f"{DEPOSIT_SLIP_FILE_MAX_BYTES // 1024} KB, and this one is larger."
+        )
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        refuse("it is not a deposit slip layout file (it is not text).")
+
+    def no_repeats(pairs):
+        seen = {}
+        for key, value in pairs:
+            if key in seen:
+                raise ValueError(f"{key} is given twice")
+            seen[key] = value
+        return seen
+
+    def no_constants(name):
+        raise ValueError(f"{name} is not a number")
+
+    try:
+        body = json.loads(
+            text, object_pairs_hook=no_repeats, parse_constant=no_constants
+        )
+    except (ValueError, RecursionError) as exc:
+        why = str(exc) if "given twice" in str(exc) else "it is not JSON"
+        refuse(f"it is not a deposit slip layout file ({why}).")
+    if not isinstance(body, dict) or body.get("format") != DEPOSIT_SLIP_FILE_FORMAT:
+        refuse(
+            "it is not a deposit slip layout file (one saved by Save layout to "
+            f'a file says "format": "{DEPOSIT_SLIP_FILE_FORMAT}").'
+        )
+    unknown = sorted(set(body) - set(_DEPOSIT_SLIP_FILE_KEYS))
+    if unknown:
+        refuse(
+            f"{', '.join(unknown)} is not part of a deposit slip layout file "
+            f"({', '.join(_DEPOSIT_SLIP_FILE_KEYS)})."
+        )
+    missing = [key for key in _DEPOSIT_SLIP_FILE_REQUIRED if key not in body]
+    if missing:
+        refuse(f"it has no {', '.join(missing)}.")
+    version = body["version"]
+    if isinstance(version, bool) or version != DEPOSIT_SLIP_FILE_VERSION:
+        refuse(
+            f"it is version {version!s} of the layout file, and this version of "
+            f"SlowBooks Pro reads version {DEPOSIT_SLIP_FILE_VERSION}."
+        )
+    if not isinstance(body["layout"], dict):
+        refuse(
+            "its layout must be an object of figures, as Settings saves it "
+            '(such as {"date": {"x": 1.25, "y": 0.9}}).'
+        )
+    try:
+        out = {
+            "deposit_slip_layout": _clean_deposit_slip_layout(body["layout"], ""),
+        }
+        for key, setting in _DEPOSIT_SLIP_FILE_NUDGES.items():
+            value = body.get(key, 0)
+            if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+                raise SettingValueError(
+                    f"{_INCH_NUDGE_SETTINGS[setting]} must be a number of "
+                    "inches from -0.5 to 0.5."
+                )
+            out[setting] = clean_setting_value(setting, value)
+    except SettingValueError as exc:
+        refuse(str(exc))
+    return out
+
+
 def check_field_layout(text) -> dict:
     """The stored check_field_layout (#749) as {field: {attr: value}}, with
     anything that does not check out left out, so a damaged value prints
@@ -700,10 +944,100 @@ def check_field_layout(text) -> dict:
     return json.loads(cleaned) if cleaned else {}
 
 
+def _clean_simplefin_limit(key: str, value, text: str) -> str:
+    """What a company's bank feed brings in (simplefin_service): the account
+    list as a JSON list of ids, "" for every account, and the first day as
+    YYYY-MM-DD, "" for none. Saved through PUT /api/settings as well as the
+    Bank Feeds section's own route, so both store only what a sync can read."""
+    import json
+
+    from app.services.simplefin_service import SimpleFINError, clean_account_ids
+
+    if key == "simplefin_not_before":
+        if text == "":
+            return ""
+        try:
+            return date.fromisoformat(text).isoformat()
+        except ValueError:
+            raise SettingValueError(
+                "Do not import lines dated before must be a date "
+                "(YYYY-MM-DD), or empty to import every line the bank sends."
+            ) from None
+    if isinstance(value, list):
+        ids = value
+    elif text == "":
+        return ""
+    else:
+        try:
+            ids = json.loads(text)
+        except ValueError:
+            ids = None
+    wanted = (
+        "The accounts a bank feed syncs are a list of SimpleFIN account ids "
+        '(["ACT-1", "ACT-2"]), or empty for every account.'
+    )
+    if not isinstance(ids, list):
+        raise SettingValueError(wanted)
+    try:
+        ids = clean_account_ids(ids)
+    except SimpleFINError as exc:
+        raise SettingValueError(f"{exc}. {wanted}") from None
+    if not ids:
+        raise SettingValueError(
+            "Choose at least one account for the bank feed to sync, or empty "
+            "for every account."
+        )
+    return json.dumps(ids)
+
+
+# The fiscal calendar's settings (#1504): the values each takes, and the
+# sentence a save that sends anything else is refused with.
+_FISCAL_CALENDAR_CHOICES = {
+    "fiscal_calendar": (
+        frozenset({"months", "periods_13", "445", "454", "544"}),
+        "The fiscal calendar must be months, 13 four-week periods, 4-4-5, "
+        "4-5-4 or 5-4-4.",
+    ),
+    "fiscal_year_end_weekday": (
+        frozenset(
+            {
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday",
+            }
+        ),
+        "The weekday the fiscal year ends on must be a day of the week, "
+        "Monday to Sunday.",
+    ),
+    "fiscal_year_end_month": (
+        frozenset(str(n) for n in range(1, 13)),
+        "The month the fiscal year ends in must be a month, 1 to 12.",
+    ),
+    "fiscal_year_end_rule": (
+        frozenset({"last", "nearest"}),
+        "The fiscal year must end on the last chosen weekday of its month "
+        "(last) or on the one nearest the month's end (nearest).",
+    ),
+    "fiscal_extra_week_period": (
+        frozenset({"last", *(str(n) for n in range(1, 14))}),
+        "The period that takes the 53rd week must be the last period or a "
+        "period number, 1 to 13.",
+    ),
+}
+
+
 def clean_setting_value(key: str, value) -> str:
     """The string to store for ``key``, or SettingValueError saying what to
     type instead. Settings without a rule are stored as given."""
     text = "" if value is None else str(value).strip()
+    if key == "email_auth":
+        if text.lower() not in ("password", "google", "microsoft"):
+            raise SettingValueError("Sign-in method is Password, Google or Microsoft.")
+        return text.lower()
     if key == "deposit_account_ids":
         return _clean_deposit_account_ids(value, text)
     if key == "customer_deposit_account_ids":
@@ -731,6 +1065,8 @@ def clean_setting_value(key: str, value) -> str:
                 f"{label} is at most {LOG_ADDRESSES_MAX} characters of addresses."
             )
         return joined
+    if key == TEST_ADDRESS_KEY:
+        return _clean_test_address(text)
     if key in _PERCENT_SETTINGS:
         label = _PERCENT_SETTINGS[key]
         if text == "":
@@ -796,6 +1132,34 @@ def clean_setting_value(key: str, value) -> str:
                 "First month of the fiscal year must be a month, 1 to 12."
             )
         return str(number)
+    if key in _FISCAL_CALENDAR_CHOICES:
+        # the fiscal calendar (#1504); whether it may change at all is
+        # fiscal_year.calendar_refusals, which knows what is stored
+        allowed, refusal = _FISCAL_CALENDAR_CHOICES[key]
+        if text.lower() not in allowed:
+            raise SettingValueError(refusal)
+        return text.lower()
+    if key in _statements_pack.TEXT_LIMITS:
+        # the Financial Statements Pack's words (#1446): the legend and the
+        # letterhead print on one line; the report's text keeps its lines
+        label, cap = _statements_pack.TEXT_LIMITS[key]
+        if key in _statements_pack.ONE_LINE_KEYS:
+            text = _statements_pack.one_line(text)
+        else:
+            text = "\n".join(line.rstrip() for line in text.splitlines())
+        if len(text) > cap:
+            raise SettingValueError(f"{label} is at most {cap} characters.")
+        return text
+    if key == "statements_pack_report_date":
+        if text == "":
+            return ""
+        try:
+            return date.fromisoformat(text).isoformat()
+        except ValueError:
+            raise SettingValueError(
+                "The accountant's report date must be a date (YYYY-MM-DD), or "
+                "empty for the day the pack is printed."
+            ) from None
     if key in _MAX_LENGTH_SETTINGS:
         label, cap = _MAX_LENGTH_SETTINGS[key]
         if len(text) > cap:
@@ -826,6 +1190,8 @@ def clean_setting_value(key: str, value) -> str:
                 f"{label} can have up to two decimal places (0.01in steps)."
             )
         return "0" if number == 0 else format(number.normalize(), "f")
+    if key in ("simplefin_only_accounts", "simplefin_not_before"):
+        return _clean_simplefin_limit(key, value, text)
     if key in _DATE_SETTINGS:
         if text == "":
             return ""

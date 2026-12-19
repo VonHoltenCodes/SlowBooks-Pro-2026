@@ -1,5 +1,5 @@
 /* ============================================================================
- * SlowBooks Pro 2026 — Dark Mode Skin
+ * SlowBooks Pro — Dark Mode Skin
  * Feature 12: Toggle between QB2003 Blue theme and dark mode
  * Overrides CSS custom properties when [data-theme="dark"] is set on <html>
  * ============================================================================ */
@@ -175,6 +175,15 @@
 
 [data-theme="dark"] tbody tr:nth-child(even) { background: #181a22; }
 [data-theme="dark"] tbody tr:hover { background: #222838; }
+/* the selected row of a list (#1317): as the row under the pointer */
+[data-theme="dark"] tbody tr.row-selected { background: #222838; }
+[data-theme="dark"] tbody tr.row-selected {
+    --danger:     #e46969;
+    --qb-red:     #e46969;
+    --qb-orange:  #e08050;
+    --success:    #4caf7a;
+    --warning:    #e0a840;
+}
 /* the hovered row's status text (W-227): the dark theme's own values back
    (style.css darkens them for the light hover blue), and its light grey,
    4.12:1 on #222838, a step lighter */
@@ -495,6 +504,8 @@
 [data-theme="dark"] .badge-approved { background: #1a3a2a; color: #4caf7a; border-color: #2a6a4a; }
 [data-theme="dark"] .badge-denied { background: #3a1a1a; color: #e46969; border-color: #5a2a2a; }
 [data-theme="dark"] .badge-cancelled { background: #2a2e38; color: #a0a8b8; border-color: #3a4050; }
+[data-theme="dark"] .badge-hold { background: #3a3010; color: #e0a840; border-color: #5a5020; }
+[data-theme="dark"] tbody tr.row--held > td { background: #3a3010; }
 [data-theme="dark"] #audit-rows tr[data-found] td { background: #3a3010; }
 /* Check's mark and time (NEW-69 / NEW-70): tbody td sets the text colour, so
    the cell's own class says it here; measured on the panel, the even row,

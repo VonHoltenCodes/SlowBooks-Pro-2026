@@ -2,7 +2,7 @@ from datetime import date
 from typing import Optional
 
 from pydantic import BaseModel, field_validator
-from app.schemas.common import StrictModel
+from app.schemas.common import StrictModel, WholeCents
 
 from app.models.benefits import (
     BENEFIT_CATEGORIES,
@@ -25,10 +25,10 @@ class BenefitRateIn(StrictModel):
     effective_to: Optional[date] = None
     employee_rate: float = 0
     employer_rate: float = 0
-    per_period_cap: Optional[float] = None
-    annual_cap: Optional[float] = None
-    wage_base_ceiling: Optional[float] = None
-    employer_annual_cap: Optional[float] = None
+    per_period_cap: Optional[WholeCents("A per-period cap", float)] = None
+    annual_cap: Optional[WholeCents("An annual cap", float)] = None
+    wage_base_ceiling: Optional[WholeCents("A wage-base ceiling", float)] = None
+    employer_annual_cap: Optional[WholeCents("An employer annual cap", float)] = None
     employer_match_limit_pct: Optional[float] = None
     tiers_json: Optional[str] = None
 
@@ -178,9 +178,9 @@ class EmployeeBenefitCreate(StrictModel):
     benefit_code_id: int
     employee_rate: Optional[float] = None
     employer_rate: Optional[float] = None
-    per_period_cap: Optional[float] = None
-    annual_cap: Optional[float] = None
-    balance_remaining: Optional[float] = None
+    per_period_cap: Optional[WholeCents("A per-period cap", float)] = None
+    annual_cap: Optional[WholeCents("An annual cap", float)] = None
+    balance_remaining: Optional[WholeCents("A balance remaining", float)] = None
     start_date: Optional[date] = None
     end_date: Optional[date] = None
     notes: Optional[str] = None
@@ -189,9 +189,9 @@ class EmployeeBenefitCreate(StrictModel):
 class EmployeeBenefitUpdate(StrictModel):
     employee_rate: Optional[float] = None
     employer_rate: Optional[float] = None
-    per_period_cap: Optional[float] = None
-    annual_cap: Optional[float] = None
-    balance_remaining: Optional[float] = None
+    per_period_cap: Optional[WholeCents("A per-period cap", float)] = None
+    annual_cap: Optional[WholeCents("An annual cap", float)] = None
+    balance_remaining: Optional[WholeCents("A balance remaining", float)] = None
     start_date: Optional[date] = None
     end_date: Optional[date] = None
     is_active: Optional[bool] = None

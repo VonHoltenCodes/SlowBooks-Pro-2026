@@ -17,6 +17,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 from tests.test_browser_register_quick_add import CHART, REGISTER  # noqa: E402
 from tests.test_browser_ui import _open  # noqa: E402
 from tests.test_theme_contrast import browser_fixture  # noqa: E402,F401  (the fixture)
+from tests.splash import NO_SPLASH  # noqa: E402
 
 
 def _register_page(browser, posted, at="#/banking/1", register=None, companies=None):
@@ -765,9 +766,7 @@ def test_the_register_opens_on_the_from_date_it_last_used(browser):
         page.goto(page.url.split("#")[0] + "#/")
         page.reload()
         page.wait_for_function("window.App && document.readyState === 'complete'")
-        page.evaluate(
-            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         _open_register(page, 1, "2026-10-01")
 
         # another company's register 1 is not this one
@@ -1087,9 +1086,7 @@ def _reload(page):
     page.goto(page.url.split("#")[0] + "#/")
     page.reload()
     page.wait_for_function("window.App && document.readyState === 'complete'")
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
 
 
 def test_the_from_kept_is_the_company_files_not_its_names(browser):
@@ -1364,7 +1361,9 @@ def test_a_transfer_keeps_the_dates_and_comes_into_view(browser):
     page.route("**/api/transfers", transfers)
 
     def transfer(date):
-        page.locator("#page-content .page-header button", has_text="Transfer").click()
+        page.locator(
+            "#page-content .page-header button", has_text="New Transfer"
+        ).click()
         page.wait_for_selector("#modal-body [name='from_account_id']")
         assert page.input_value("#modal-body [name='from_account_id']") == "1"
         page.fill("#modal-body [name='date']", date)

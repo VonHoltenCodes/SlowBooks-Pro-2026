@@ -7,6 +7,9 @@
 #                         its own engine for PFML / Cares / L&I)
 #               flat      one rate on annual taxable wages after deductions
 #               brackets  progressive marginal schedule per filing status
+#               table     a state's withholding table as printed: rows of
+#                         (taxable wages at least, withholding below the row,
+#                         rate on the excess over the row's own lower amount)
 #   std_deduction   annual amount subtracted per filing status
 #   exemption       annual amount per state W-4 allowance (employee.state_allowances)
 #   base_exemption  annual amount every employee gets regardless of allowances
@@ -47,7 +50,7 @@ class OtherItem:
 class StateSpec:
     code: str
     name: str
-    method: str  # none | flat | brackets
+    method: str  # none | flat | brackets | table
     suta_wage_base: Decimal
     flat_rate: Decimal = Decimal("0")
     # {"single": [(lower, rate), ...], "married": [...], "head_of_household": [...]}
@@ -58,6 +61,9 @@ class StateSpec:
     employee_items: tuple = ()
     employer_items: tuple = ()
     default_rate: Decimal | None = None  # employee-elected % states (AZ)
+    # method "table": ((at_least, lower_withholding, rate), ...) ascending, the
+    # same for every filing status
+    table: tuple = ()
     year: str = "2025"
     source: str = ""
     notes: str = ""

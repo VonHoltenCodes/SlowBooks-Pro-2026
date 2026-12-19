@@ -441,7 +441,7 @@ _ROLE_HEADERS = {
 DATE_FORMATS = ("auto", "MM/DD/YYYY", "DD/MM/YYYY", "YYYY-MM-DD")
 
 UNKNOWN_LAYOUT_TEXT = (
-    "SlowBooks doesn't recognise this file's columns. Choose which column holds "
+    "SlowBooks Pro doesn't recognize this file's columns. Choose which column holds "
     "the date, the description and the amount, then preview again."
 )
 

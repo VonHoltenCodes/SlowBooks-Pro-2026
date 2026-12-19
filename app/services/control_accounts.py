@@ -195,6 +195,7 @@ def is_control(
     account_type,
     name: str | None = None,
     also_name_ok: bool = False,
+    is_system: bool = False,
 ) -> bool:
     """True when `number` is a control number AND `account_type` is the type
     the posting code expects for it.
@@ -207,6 +208,13 @@ def is_control(
     nonprofit's chart, `also_name_ok(db)`) the ON_DEMAND_ALSO name counts too;
     without it, a 2010 "Accrued Grant Costs" is ordinary, as it always was.
 
+    The name only tells an account of the chart's own from the software's.
+    The software's own 2010 (the seed's, `ensure`'s, or the one restored by
+    its registry name) carries is_system, and that one stays the control
+    account whatever it is renamed to and on any company type (#1369): its
+    open accruals keep reversing, new ones post, Books Check keeps its row.
+    A caller holding the account passes `is_control_account(acct, ...)`.
+
     The registry is keyed on number, but the posting code finds, e.g.,
     Opening Balance Equity by an EQUITY 3900. An account numbered 3900 that
     is an expense is an ordinary account the registry does not govern: it is
@@ -216,12 +224,32 @@ def is_control(
     if entry is None:
         return False
     also = ON_DEMAND_ALSO.get(str(number)) if also_name_ok else None
-    if str(number) in ON_DEMAND and (
-        name is None
-        or name.strip().casefold() not in {n.casefold() for n in (entry[0], also) if n}
+    if (
+        str(number) in ON_DEMAND
+        and not is_system
+        and (
+            name is None
+            or name.strip().casefold()
+            not in {n.casefold() for n in (entry[0], also) if n}
+        )
     ):
         return False
     return _type_value(account_type) == entry[1]
+
+
+def is_control_account(account, also_name_ok: bool = False) -> bool:
+    """`is_control` for an account row (a model or a response): its number,
+    type, name and is_system together, so the software's own 2010 Accrued Job
+    Costs is the control account under any name it is given (#1369)."""
+    if account is None:
+        return False
+    return is_control(
+        account.account_number,
+        account.account_type,
+        account.name,
+        also_name_ok,
+        is_system=bool(getattr(account, "is_system", False)),
+    )
 
 
 def expected_type(number: str | None) -> str:
@@ -354,7 +382,7 @@ def ensure(db: Session, number: str, name: str | None = None) -> int:
         db.add(acct)
         db.flush()
         return acct.id
-    if is_control(acct.account_number, acct.account_type, acct.name, nonprofit):
+    if is_control_account(acct, nonprofit):
         return acct.id
     err = MissingControlAccount(str(number), name, purpose)
     detail = (

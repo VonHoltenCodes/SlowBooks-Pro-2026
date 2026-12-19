@@ -1,5 +1,5 @@
 /* ============================================================================
- * SlowBooks Pro 2026 — UI Stylesheet
+ * SlowBooks Pro — UI Stylesheet
  * ============================================================================ */
 
 /* Skip links. The page's own, "Skip to main content", is a small icon
@@ -321,6 +321,11 @@ html, body { height: 100%; }
     padding-bottom: 8px;
     margin-bottom: -8px;
 }
+/* A section of a dialog that ends in its own row of buttons (the
+   employee window's Opening YTD) keeps that row's negative margin inside
+   it: pulled up by it, the rule and the next heading (Bank Accounts) sat
+   under the row's opaque ground and were clipped. */
+#modal-body .emp-section { padding-bottom: 8px; }
 /* A field the keyboard moves to comes into view clear of the two */
 .modal { scroll-padding-top: 40px; scroll-padding-bottom: 56px; }
 /* A width rule (@media max-width) reads the window, not the page: at
@@ -1028,6 +1033,13 @@ body.sidebar-hidden #sidebar { display: none; }
 #page-content {
     max-width: 1100px;
 }
+/* A register has eleven columns: with a cleared box and Edit and Void on a
+   row it needs more than 1100px, and its buttons sat past the edge however
+   wide the window (#1550). A page that says so (data-page-wide, read by
+   App.pageWidth) takes the room the window has, up to a readable limit. */
+#page-content.page-content--wide {
+    max-width: 1600px;
+}
 
 /* ========================================================================
  * STATUS BAR — "Ready" | company file path | current date
@@ -1318,6 +1330,80 @@ tbody tr:hover {
 }
 tbody tr:last-child td { border-bottom: none; }
 
+/* The selected row of a list (#1317, row_open.js): a click on a row that
+   opens selects it (the focus stays where the click put it), Tab reaches
+   the list's selected row (its first, while none is), the arrows, Home and
+   End move the selection and Enter opens it. The row has the ground of the
+   row under the pointer, with its status text the same darker values, and
+   a line of the focus ring's color over and under it, drawn on the cells,
+   so a list's selected row stands apart from the row under the pointer
+   while the focus is elsewhere. */
+tbody tr.row-selected { background: #e8f0f8; }
+tbody tr.row-selected {
+    --danger:     #b52b2b;
+    --qb-red:     #b52b2b;
+    --qb-orange:  #9a4a22;
+    --success:    #1f7a4d;
+    --warning:    #7a5c00;
+}
+tbody tr.row-selected > td,
+tbody tr.row-selected > th {
+    box-shadow: inset 0 2px 0 var(--focus-ring), inset 0 -2px 0 var(--focus-ring);
+}
+/* The row with the keyboard's focus draws the keyboard's ring: 2px of the
+   theme's gold with its halo of the theme's own ground on both sides, as
+   every control has it, drawn inside the row's cells (a row's own outline
+   and shadow are not drawn by every engine, and a table's container clips
+   what lies outside it). A mouse's click draws none, as on any control. */
+tbody tr[data-row-tab]:focus-visible {
+    outline: none;
+    box-shadow: none;
+}
+tbody tr[data-row-tab]:focus-visible > td,
+tbody tr[data-row-tab]:focus-visible > th {
+    box-shadow:
+        inset 0 2px 0 var(--focus-halo), inset 0 -2px 0 var(--focus-halo),
+        inset 0 4px 0 var(--focus-ring), inset 0 -4px 0 var(--focus-ring),
+        inset 0 6px 0 var(--focus-halo), inset 0 -6px 0 var(--focus-halo);
+}
+tbody tr[data-row-tab]:focus-visible > :first-child {
+    box-shadow:
+        inset 0 2px 0 var(--focus-halo), inset 0 -2px 0 var(--focus-halo), inset 2px 0 0 var(--focus-halo),
+        inset 0 4px 0 var(--focus-ring), inset 0 -4px 0 var(--focus-ring), inset 4px 0 0 var(--focus-ring),
+        inset 0 6px 0 var(--focus-halo), inset 0 -6px 0 var(--focus-halo), inset 6px 0 0 var(--focus-halo);
+}
+tbody tr[data-row-tab]:focus-visible > :last-child {
+    box-shadow:
+        inset 0 2px 0 var(--focus-halo), inset 0 -2px 0 var(--focus-halo), inset -2px 0 0 var(--focus-halo),
+        inset 0 4px 0 var(--focus-ring), inset 0 -4px 0 var(--focus-ring), inset -4px 0 0 var(--focus-ring),
+        inset 0 6px 0 var(--focus-halo), inset 0 -6px 0 var(--focus-halo), inset -6px 0 0 var(--focus-halo);
+}
+tbody tr[data-row-tab]:focus-visible > :first-child:last-child {
+    box-shadow:
+        inset 0 2px 0 var(--focus-halo), inset 0 -2px 0 var(--focus-halo),
+        inset 2px 0 0 var(--focus-halo), inset -2px 0 0 var(--focus-halo),
+        inset 0 4px 0 var(--focus-ring), inset 0 -4px 0 var(--focus-ring),
+        inset 4px 0 0 var(--focus-ring), inset -4px 0 0 var(--focus-ring),
+        inset 0 6px 0 var(--focus-halo), inset 0 -6px 0 var(--focus-halo),
+        inset 6px 0 0 var(--focus-halo), inset -6px 0 0 var(--focus-halo);
+}
+/* Forced colors (Windows High Contrast, which WebView2 honors) draw no
+   shadow and force the ground: the selected row and the focused row are
+   drawn by an outline on the cells, in the system's highlight color,
+   dashed for the selection, solid for the focus. */
+@media (forced-colors: active) {
+    tbody tr.row-selected > td,
+    tbody tr.row-selected > th {
+        outline: 2px dashed Highlight;
+        outline-offset: -2px;
+    }
+    tbody tr[data-row-tab]:focus-visible > td,
+    tbody tr[data-row-tab]:focus-visible > th {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+}
+
 td.actions {
     text-align: right;
     white-space: nowrap;
@@ -1370,6 +1456,22 @@ td.amount, th.amount {
     gap: 10px;
     margin-bottom: 16px;
 }
+/* Banking's overview (#1322): every account in a row of its own, the
+   account, its balance, when it was last reconciled and how many lines wait
+   for review side by side, wrapping under one another on a narrow page. The
+   row is a card that links to the register (.card-link below); the layout
+   is the list's, so anything that is a card in it is laid out the same. */
+.bank-overview { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+.bank-overview > .card { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.bank-overview-account { flex: 3 1 240px; min-width: 0; }
+.bank-overview-fact { flex: 1 1 130px; min-width: 0; }
+.bank-overview-label {
+    font-size: 10px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--text-muted);
+}
+.bank-overview-value { font-size: 13px; }
+.bank-overview .card-header { border-bottom: 0; margin-bottom: 2px; padding-bottom: 0; }
+.bank-overview .card-value { font-size: 16px; }
 /* A card that opens something is a link to its address, looking as the
    card did: no link colour or underline, a hand over it — the Report
    Center's reports (ReportsPage._card), Banking's accounts and the
@@ -1427,6 +1529,32 @@ a.card-link:focus-visible { box-shadow: 0 0 0 8px var(--focus-halo); }
     grid-column: 1 / -1;
 }
 
+/* The bank rule form's "Look for" and "Change to" groups: the patterns a
+   line is matched by, and what a matched line is given. A row of Look for
+   is a match type, a pattern and (the payee's row) the Description box. */
+.rule-section {
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    padding: 8px 12px 12px;
+    margin: 10px 0;
+}
+.rule-section > legend { font-weight: 700; font-size: 12px; padding: 0 4px; }
+.rule-look-row {
+    display: grid;
+    grid-template-columns: minmax(0, 9em) minmax(0, 1fr) minmax(0, 11em);
+    gap: 8px 12px;
+    align-items: start;
+}
+.rule-look-row + .rule-look-row { margin-top: 8px; }
+/* the amount a rule asks for (#1351): from, to, direction */
+.rule-amount-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 12px;
+    margin-top: 8px;
+}
+.rule-look-row[hidden] { display: none; }
+
 .form-group label {
     font-size: 10px;
     font-weight: 700;
@@ -1456,6 +1584,17 @@ a.card-link:focus-visible { box-shadow: 0 0 0 8px var(--focus-halo); }
     background: #ffffff;
     /* WS_EX_CLIENTEDGE sunken effect */
     box-shadow: inset 1px 1px 2px rgba(0,0,0,0.12);
+}
+
+/* A placeholder ("blank = any payee", "Pick a category…") had the browser's
+   own light grey, about 2.6:1 on the white field. The light text token is
+   4.5:1 or more on the field at rest (#ffffff) and in focus (#fffff8), and
+   still well lighter than typed text; opacity 1, or a browser that fades a
+   placeholder (Firefox) would take it under AA again. The dark theme's rule
+   (dark.css) uses the same token, its own value there. */
+::placeholder {
+    color: var(--text-light);
+    opacity: 1;
 }
 
 /* A checkbox and a radio are not fields: the border and ground here do not
@@ -1554,6 +1693,13 @@ input:is([type="checkbox"], [type="radio"], [type="file"]):focus-visible {
 .badge-service { background: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }
 .badge-material{ background: #fef3c7; color: #92400e; border: 1px solid #fbbf24; }
 .badge-labor   { background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; }
+/* A bill on payment hold (#1555): the caution amber of a part-paid badge,
+   beside its status. On Pay Bills its row takes the Find highlight's tint
+   (measured for text in both themes) and its controls are disabled; the
+   text keeps its own colour, never faded. */
+.badge-hold    { background: #fef3c7; color: #92400e; border: 1px solid #fbbf24; }
+tbody tr.row--held > td { background: #fef3c7; }
+.hold-note { font-size: 11px; color: var(--text-warning); }
 
 /* ========================================================================
  * MODAL — in the spirit of QB2003's popup data entry windows
@@ -1630,16 +1776,18 @@ a:hover { text-decoration: underline; }
 }
 
 /* A dialog for a form with a wide line-item table: as wide as the window
-   allows, up to 1324px. Opened with openModal(title, html, { wide: true }).
+   allows, up to 1348px. Opened with openModal(title, html, { wide: true }).
    The width too, not only the cap: the 90% of .modal left the bill's lines,
    with 2.31.0's move column, scrolling at the 1264px window the gate's
    agents use, the Amount column out of view at rest. 1324, not 1300:
    #1189's Remove line is a fifth control in the bill's move column (NEW-278
    gave it the purchase order and vendor credit), and the bill's column is
-   wider for it (.bill-lines-table .col-order below). */
+   wider for it (.bill-lines-table .col-order below). 1348, not 1324:
+   #1411's Insert line above is a sixth, and the bill's column is 24px
+   wider again for it. */
 .modal.modal--wide {
     width: calc(100% - 12px);
-    max-width: 1324px;
+    max-width: 1348px;
 }
 /* The register entry's split lines (NEW-204, 2.31.6 gate): six columns
    share the dialog's width, the controls filling their cells, so the table
@@ -1657,11 +1805,12 @@ a:hover { text-decoration: underline; }
    the 1264px window and at the dialog's cap alike (2.31.1 gate, NEW-187):
    with the move controls able to fold (.line-order-controls) and the line
    cells' 2px sides, it fits at 1264px, the table scrolling only below. The
-   cap is 1324px, not 1280: a construction bill's twelve columns left the
+   cap is 1348px, not 1280: a construction bill's twelve columns left the
    move column 97px at 1280, and one font set's wider glyphs folded its
    controls there (2.31.11 gate, L-1); the twenty to 1300 were the four
-   controls' slack, and #1189's Remove line is a fifth, so 24px more carry
-   it at the cap too, with the controls' own widths fixed. */
+   controls' slack, #1189's Remove line is a fifth and #1411's Insert line
+   above a sixth, so 24px more for each carry them at the cap too, with the
+   controls' own widths fixed. */
 .modal.modal--wide #modal-body {
     padding-left: 8px;
     padding-right: 8px;
@@ -1710,6 +1859,31 @@ a:hover { text-decoration: underline; }
 .pay-run-table td:first-child { background: var(--panel-bg); }
 .pay-run-table tbody tr:nth-child(even) td:first-child { background: #f7f9fb; }
 .pay-run-table tbody tr:hover td:first-child { background: #e8f0f8; }
+
+/* Allocate a Cost's preview (NEW-306's round): a column per way of
+   spreading is wider than the dialog at a 1280-wide window, so the Job
+   column stays put while the ways scroll, and the chosen way comes first
+   (JobCostsPage.previewHtml). The held cell takes its row's ground: an odd
+   row is given the panel's (an even one has the theme's stripe, a row under
+   the pointer its highlight), and the Total row the panel's, so no column
+   shows through it in either theme. */
+.alloc-preview-table tbody tr:nth-child(odd):not(:hover),
+.alloc-preview-table tfoot tr { background: var(--panel-bg); }
+.alloc-preview-table thead th:first-child,
+.alloc-preview-table tbody th:first-child,
+.alloc-preview-table tfoot th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 12em;
+    max-width: 20em;
+    text-align: left;
+    box-shadow: inset -1px 0 0 var(--panel-border);
+}
+.alloc-preview-table tbody th:first-child,
+.alloc-preview-table tfoot th:first-child { background: inherit; }
+.alloc-preview-table thead th:first-child { z-index: 2; }
+.alloc-preview-table .alloc-chosen { font-weight: 700; }
 
 /* The P&L by Class / by Job grid (R1, #231): a column per class or job
    inside the wide dialog. The container scrolls both ways and has a height
@@ -2201,17 +2375,24 @@ a:hover { text-decoration: underline; }
 .line-items-table .col-rate   { width: 80px; }
 .line-items-table .col-amount { width: 80px; text-align: right; white-space: nowrap; }
 .line-items-table .col-actions{ width: 30px; text-align: center; }
-.line-items-table .col-order  { width: 120px; white-space: nowrap; text-align: center; }
+.line-items-table .col-order  { width: 144px; white-space: nowrap; text-align: center; }
 .line-order-cell { text-align: center; }
-/* The bill's move column carries five controls since #1189 (handle, up,
-   down, insert, Remove line): 106px of them, with the 16px to spare the
-   2.31.11 gate (L-1) asks for at the dialog's cap. The other grids keep
-   120px. */
-.bill-lines-table .col-order { width: 130px; }
-/* The move controls sit in a row where the table has the room and fold two
-   by two where it is tight: the column's least width is two controls, so a
-   crowded line table gives up this column's spare width before it scrolls
-   (2.31.1 gate, NEW-187). Each control keeps its size; 2px apart, their
+/* The move column carries Insert line above beside Insert line below since
+   #1411: on the purchase order and vendor credit (with Remove line) six
+   controls, 130px of them, so the column is 144px; on the other grids five,
+   106px. The bill's carries six since #1189 and #1411 (handle, up, down,
+   insert above, insert below, Remove line): 130px, with the 16px to spare
+   the 2.31.11 gate (L-1) asks for at the dialog's cap, and 8 more. */
+.bill-lines-table .col-order { width: 154px; }
+/* The insert buttons' glyph is a plus and an arrow: kept to the 22px
+   button, 1px apart. */
+.line-order-cell .line-order-insert { font-size: 10px; letter-spacing: -1px; }
+/* The move controls sit in a row where the table has the room and fold
+   where it is tight: the column's least width is three controls (70px; it
+   was two until a sixth control, #1411, folded the construction bill's
+   into three rows at 1264px), so six controls fold into two rows at most,
+   whatever the font, and a crowded line table gives up this column's spare
+   width before it scrolls (2.31.1 gate, NEW-187). Each control keeps its size; 2px apart, their
    centres stay 24px apart. The sizes are set here, not by the font: the
    handle is a grip drawn in CSS (two by three dots) and each button is 22px
    with its glyph centred (.btn is a flex box, so justify-content, not
@@ -2225,7 +2406,7 @@ a:hover { text-decoration: underline; }
     justify-content: center;
     align-items: center;
     gap: 2px;
-    min-width: 46px;
+    min-width: 70px;
     vertical-align: middle;
 }
 .line-order-cell .btn { padding: 0; width: 22px; min-width: 22px; justify-content: center; }
@@ -2239,6 +2420,31 @@ a:hover { text-decoration: underline; }
     background: radial-gradient(circle, var(--gray-600) 1px, transparent 1.6px) 0 0 / 5px 5px;
 }
 tr.line-order-dragging { opacity: 0.5; }
+
+/* A long line description, read whole (#1411): while its box has the
+   keyboard and its words run past the box, the whole text shows under the
+   box, wrapped to the column (line_order.js LineDesc). It takes none of the
+   table's width (contain: inline-size; overflow-wrap: anywhere for an
+   engine without it), so the table never grows sideways, at any text size;
+   the row grows down, and its fields keep level at the top. A dashed edge,
+   not a color alone, sets it apart from a field. */
+.line-desc-full {
+    margin-top: 2px;
+    padding: 2px 4px;
+    font-size: 11px;
+    font-family: var(--font);
+    line-height: 1.4;
+    color: var(--text-primary);
+    background: var(--panel-bg);
+    border: 1px dashed var(--input-border);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    contain: inline-size;
+    text-align: left;
+    cursor: text;
+}
+tr.line-desc-open > td { vertical-align: top; }
 tr.line-order-over-top > td { box-shadow: inset 0 2px 0 var(--qb-blue); }
 tr.line-order-over-bottom > td { box-shadow: inset 0 -2px 0 var(--qb-blue); }
 
@@ -2930,6 +3136,9 @@ tr.clickable { cursor: pointer; }
     text-shadow: none; cursor: auto;
 }
 .hint-pop[hidden] { display: none; }
+/* the Due Date box's "Use terms date" shows only while the date is set by hand (#1496) */
+.due-reset[hidden] { display: none; }
+.due-reset { margin-left: 4px; }
 /* a field's note takes focus as it opens (NEW-263): the ring shows it from the keyboard */
 .hint-pop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .hint-pop-mark { flex: 0 0 auto; }
@@ -3066,22 +3275,67 @@ td > select[class$="-fund"] { min-width: 124px; }
 .bill-lines-table .cbx--line-item { min-width: 110px; }
 .bill-lines-table .cbx--line-account { min-width: 200px; }
 .bill-lines-table .cbx--line-cost-code { min-width: 110px; }
+/* Bill Quick Entry's per-line Job (#1587): its cell took what the others
+   left, about 90px at a 1280-wide window and 33px with a Class column on
+   the line, and a job read "N…" or "O…" (round 12). 110px, as the Item and
+   Cost Code boxes beside it: with a Class column too the row still fits at
+   1280, the move column folding its controls as it does at the dialog's
+   cap; wider than this it scrolled the Amount away. And the page held
+   1100px however wide the window, so with a Class column the box stayed
+   110px up to 1920 (round 15, NEW-312): the line table asks for the wide
+   page (data-page-wide, bill_quick_entry.js), and from about 1366 every
+   column, the Job's too, takes a share of the window's spare room, up to
+   the wide page's 1600px. At 1280 nothing changes. */
+.bill-lines-table .cbx--line-job { min-width: 110px; }
+/* The wide page is for the line table. The bill's own boxes above it keep
+   the usual page's width: on the wide page a date box ran to 790px at 1920
+   (round 16, both boxes' point). */
+#bqe-form > .form-grid { max-width: 1098px; }
 /* The per-line cost type (#550) is a plain select; keep it narrow so the
    ninth/tenth column doesn't push the line table into a scrollbar at the
    agent's window width. It truncates a long type name rather than widen. */
 .line-items-table .line-cost-type { width: 84px; min-width: 84px; max-width: 84px; }
+/* The journal entry's and the memorized journal entry's lines (#1502): with
+   Job and Class columns the 700px dialog left a line's Account box about
+   112px, "Rental One: Ins…", its "(inactive)" mark out of sight. Such a
+   grid opens wide (JournalPage.wideLines), and the Account column takes
+   30% of it, the box never under 240px (on the visible type-ahead box,
+   cbx--je-account, not the hidden select); a name longer still is the
+   box's tooltip (JournalPage.titleAccount). The plain four-column grid
+   keeps the 700px dialog, where the box was already about 243px. */
+.modal--wide .je-lines-table th:first-child { width: 30%; }
+.modal--wide .je-lines-table .cbx--je-account { min-width: 240px; }
 /* The per-line Use tax box (#731) is a construction company's twelfth column
    and put its bill's line table 11px past the 1264px window: a header that
    stays on one line made the column 53px wide for a 13px checkbox. Its
    header may fold at its space, "Use" over "tax", so the column's least
    width is its longer word, every word still shown and read. Its sides are
-   3px, not 6, so the column takes its checkbox's room and no more; the move
+   2px (3px until #1411), not 6, so the column takes its checkbox's room and no more; the move
    column's room at the dialog's cap is .line-order-controls' business. */
-.line-items-table th.col-usetax { white-space: normal; text-align: center; padding-left: 3px; padding-right: 3px; }
+.line-items-table th.col-usetax { white-space: normal; text-align: center; padding-left: 2px; padding-right: 2px; }
+/* The bill's Bill? column likewise (#1411), and both headers' sides are
+   2px, a line cell's own: each column is its word and its checkbox, not
+   6px of air on each side. With the line controls folding three a row
+   (.line-order-controls, 70px at least) the construction bill's line table
+   needed 8px more at the 1264px window; these and the amount box's 80px
+   (below) give them, and a few to spare for a wider font, set in px. */
+.line-items-table th.col-billable { text-align: center; padding-left: 2px; padding-right: 2px; }
 .bill-lines-table .line-desc { min-width: 140px; }
 .bill-lines-table .line-qty { min-width: 64px; }
 .bill-lines-table .line-rate { min-width: 84px; }
-.bill-lines-table .line-amt { min-width: 84px; text-align: right; }
+/* 80px, the Amount column's own width (.col-amount), since #1411 (84px
+   before): "99,999.99" still shows whole at every text size */
+.bill-lines-table .line-amt { min-width: 80px; text-align: right; }
+/* A nonprofit's Function cell (Nonprofit.cellHtml, on the bill and the
+   journal entry): the Function picker and Split side by side, the picker
+   taking the room Split leaves. The picker's width is set here, in px, so
+   the column the table gives the cell and the room the picker takes in it
+   are the same sum in every engine: with a share of the cell left to the
+   browser's measure of the picker's words, Chromium on a Mac drew the
+   picker a few px wider than its column and over Split (#1451). */
+.np-function { display: flex; align-items: center; gap: 4px; }
+.line-items-table .np-function > select { flex: 1 0 auto; width: 60px; min-width: 60px; }
+.np-function > .np-split { flex: none; white-space: nowrap; }
 
 /* A picker with an Add button beside it, and the new-account panel the
    button opens (#485, the register's #386 panel shared): in a line's cell
@@ -3188,6 +3442,23 @@ td > select[class$="-fund"] { min-width: 124px; }
     border: 1px solid #fca5a5;
     padding: 6px 8px;
     color: var(--qb-red);
+}
+
+/* Test mode for outgoing email (#1556): "every email goes to <address>",
+   wherever the app sends mail. The theme's own warning text on its own
+   panel ground (7:1 or better in light and dark), so no theme needs a
+   color of its own. */
+.email-test-mode-notice {
+    margin: 0 0 10px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--warning);
+    border-left-width: 4px;
+    border-radius: 4px;
+    background: var(--panel-bg);
+    color: var(--text-warning);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
 }
 
 .iif-warnings {
@@ -4003,6 +4274,26 @@ tbody tr.row--dim > td.amount { color: var(--text-muted); }
     text-overflow: ellipsis;
 }
 
+/* A closed box that opts in to the "Customer: Job" cut (data-cbx-fit,
+   combobox.js _fit; Bill Quick Entry's line Job, round 14 NEW-309): the cut
+   is drawn over the box, whose own words (still the whole name, for a
+   screen reader) are made transparent. With the keyboard in the box the
+   copy goes and the box reads as every other. In forced colors the box's
+   words can't be hidden, so the box keeps its plain end cut. */
+.cbx-short {
+    position: absolute;
+    display: none;
+    overflow: hidden;
+    white-space: pre;
+    pointer-events: none;
+    color: var(--text-primary);
+}
+.cbx--shortened > .cbx-input:not(:focus) { color: transparent; }
+.cbx--shortened > .cbx-input:not(:focus) ~ .cbx-short { display: block; }
+@media (forced-colors: active) {
+    .cbx--shortened > .cbx-input:not(:focus) ~ .cbx-short { display: none; }
+}
+
 .cbx-popup {
     position: fixed;
     z-index: 450;   /* over a dialog (200) and a toast (300), under the splash */
@@ -4161,6 +4452,14 @@ tbody tr.row--dim > td.amount { color: var(--text-muted); }
 .bill-vendor-summary__table td { padding: 2px 4px 2px 0; }
 .bill-vendor-summary__none { margin: 0; color: var(--text-muted); }
 .bill-vendor-summary__notes { white-space: pre-wrap; margin: 0; }
+/* The summary gives way, below the form, wherever the line table would
+   not fit beside it (#1452: at a 1280px window the bill's line table
+   needs about 1,110px and had 970 beside the summary, so Amount and the
+   line buttons sat past the edge). Measured, not a window width: the
+   table's least width differs by company (cost codes, Fund and Function,
+   Use tax) and by font (BillsPage.fitSummary). */
+.bill-with-summary.bill-with-summary--stacked { flex-direction: column; align-items: stretch; }
+.bill-with-summary--stacked .bill-vendor-summary { flex-basis: auto; width: 100%; border-left: 0; border-top: 1px solid var(--border, #ccc); padding: 8px 0 0; }
 @media (max-width: 900px) {
     /* stacked, the form takes the dialog's width (stretch), not its lines'
        table's: at flex-start it grew to the table and the whole dialog

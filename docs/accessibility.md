@@ -91,6 +91,29 @@ or Alt+D.*
   opens its report, and Back returns to the Report Center with focus on
   the card.
 
+- **A list row is selected and opened from the keyboard** (v2.33.0,
+  #1317): a double-click on a row opens it, and the keyboard has its own
+  way to the same place. Each list that selects rows has one Tab stop among
+  them (a roving tabindex): its selected row, or its first row while none
+  is. Tab reaches it, and it draws the keyboard's gold ring; the Up and Down
+  arrows move the selection and the stop to the row above or below, Home
+  and End to the first and the last, and Enter opens the row, as its View
+  or Edit button does. Tab from the row goes on into that row's own buttons
+  and then on through the list as before, so the rows add one stop to a
+  list, not one a row. A screen reader names the row by its cells. Every
+  row that opens also has a View or Edit button (Vendor Credits' and Credit
+  Card Charges' rows had neither, and have View now; a Collections row opens
+  by its invoice number's link), which Enter or Space presses. A click on a
+  row selects it and leaves the focus where the click put it, so Tab after
+  the click goes on from the point clicked (2.22.0); Enter then opens the
+  row clicked, and an arrow, Home or End gives the row it chooses the focus.
+  A list's selected row keeps a gold line over and under it while the focus
+  is elsewhere, apart from the row under the pointer. In Windows High
+  Contrast (forced colors, which WebView2 honors) no shadow is drawn: the
+  selected row's cells are outlined dashed and the focused row's solid, in
+  the system's highlight color. Lists whose rows open on one click (Customers, Vendors, Jobs,
+  Job Costs, In-Kind gifts, Classes) are as they were.
+
 - **Notifications** ("Invoice saved") announce through a polite live region.
 - **Sortable lists say how they are sorted** (v2.31.1): a column heading that
   sorts a list (the Invoices list, among others) is a button, and the sort is
@@ -179,9 +202,26 @@ Tab.*
 | Ctrl+K (⌘K on a Mac), or `/` outside a field | Search |
 | Ctrl+F (⌘F on a Mac), in the desktop app (in a browser Ctrl+F stays the browser's find in page) | Find on this screen (#1092) |
 | Enter / Shift+Enter, Ctrl+G (⌘G) or F3 / Shift+F3, with Find open | Next / previous match |
-| Ctrl+S | Save the open form |
-| Ctrl+Enter | Submit Quick Entry |
+| Enter, on a selected list row (v2.33.0) | Open the row, as its View or Edit button does |
+| ↑ / ↓, on a selected list row (v2.33.0) | Select the row above / below |
+| Home / End, on a selected list row (v2.33.0) | Select the list's first / last row |
+| Ctrl+S (⌘S on a Mac) | Save the open form |
+| Ctrl+Enter (⌘Return on a Mac) | Save the form you are in, from any field, through its main button (v2.33.0, #1316), on Record Payment and Enter Credit Card Charge too (it was their Save & New until v2.33.0). In a type-ahead picker with its list open it takes the highlighted name first; words that match no name save nothing |
+| Ctrl+Enter (⌘Return on a Mac), on a Quick Entry screen | Save & Next |
+| Enter, in a form field | Never saves a record: on a form whose main button reads Save and its thing it stays in the field, or moves to the next one with *Enter key moves between fields* on, and from the last field to the Save button, where Enter presses it. A notes box takes a new line, so on a form that ends in one (New Invoice, Enter Bill, Enter Credit Card Charge, New Customer) Tab goes on to Save; a focused button is pressed. A form whose main button says something else (Pay Selected Bills, Generate PDF, Begin Reconciliation, a password or passphrase prompt) is sent by Enter |
+| Alt+Enter (⌥Return on a Mac), on a document's line | Insert a blank line below that line, the keyboard on its first field (v2.33.0, #1411) |
+| Alt+Shift+Enter (⌥⇧Return on a Mac), on a document's line | Insert a blank line above that line (v2.33.0, #1411) |
 | Escape | Close the dialog (in a date field: leave the field first) |
+
+The insert keys work from any field or button on a line of a document's
+line grid (invoices, estimates, sales receipts, credit memos, recurring
+invoices, bills, memorized bills, Bill Quick Entry, purchase orders and
+vendor credits), and only where that line's insert button could be
+pressed: a read-only sign-in has none, and a locked line does nothing. An
+open picker list and the amount calculator keep Alt+Enter for themselves.
+A long line description is shown whole under its box while the box has
+the keyboard; that copy is hidden from a screen reader, which reads the
+box's whole value already (v2.33.0, #1411).
 
 On a Mac the Alt key is Option; the letter shortcuts go by the key, not
 the character Option types, so Option-D toggles the theme even though it
@@ -207,9 +247,12 @@ and colors are left as they are.
 ## What we know is still open
 
 - Keyboard ordering is offered everywhere a mouse drag exists: document
-  lines have **Move line up**, **Move line down** and **Insert line below**
-  beside the drag handle (v2.31.0), and the dashboard's cards use arrow
-  buttons.
+  lines have **Move line up**, **Move line down**, **Insert line above**
+  and **Insert line below** beside the drag handle (v2.31.0; above, and
+  the Alt+Enter and Alt+Shift+Enter keys, since v2.33.0, #1411), and the
+  dashboard's cards use arrow buttons. The insert buttons are named by
+  their line ("Insert line above, line 3") and their glyphs (a plus and
+  an arrow) are hidden from a screen reader, which reads the name.
 
 ## Tell us
 

@@ -1,5 +1,5 @@
 # ============================================================================
-# SlowBooks Pro 2026 — AI Insights service (Phase 9.5)
+# SlowBooks Pro — AI Insights service (Phase 9.5)
 #
 # Runs the analytics dashboard through an LLM and returns a structured
 # "3 observations / 3 risks / 3 recommendations" report. Six providers
@@ -340,7 +340,7 @@ PROVIDERS: Dict[str, ProviderSpec] = {
         docs_url="https://github.com/VonHoltenCodes/SlowBooks-Pro-2026/tree/main/cloudflare",
         free_tier_hint=(
             "Deploy cloudflare/worker.js in your own CF account — "
-            "real API credentials stay in Cloudflare, SlowBooks only "
+            "real API credentials stay in Cloudflare, SlowBooks Pro only "
             "holds a shared secret"
         ),
         needs_worker_url=True,
@@ -365,7 +365,7 @@ PROVIDERS: Dict[str, ProviderSpec] = {
         wire_format="openai",
         docs_url="",
         free_tier_hint=(
-            "Point SlowBooks at any OpenAI-compatible chat endpoint on the "
+            "Point SlowBooks Pro at any OpenAI-compatible chat endpoint on the "
             "public internet. Paste the base URL (e.g. https://api.example.com/v1) — "
             "/chat/completions is appended automatically. HTTPS only; "
             "localhost, LAN and other private addresses are refused (SSRF guard), "
@@ -472,10 +472,14 @@ def build_insights_prompt(dashboard: Dict[str, Any], company_name: str = "") -> 
         f"  {month}: ${float(val or 0):,.0f}"
         for month, val in list(revenue_trend.items())[-6:]  # last 6 months
     ]
+    # on a period fiscal calendar the trend is by fiscal period (#1504)
+    trend_unit = (
+        "periods" if dashboard.get("revenue_trend_unit") == "period" else "months"
+    )
 
     period = dashboard.get("period", {}) or {}
     period_label = (
-        f"{period.get('name', 'month').upper()} "
+        f"{period.get('name', 'month').replace('_', ' ').upper()} "
         f"({period.get('start', '?')} → {period.get('end', '?')})"
         if period
         else "(unspecified window)"
@@ -508,7 +512,7 @@ def build_insights_prompt(dashboard: Dict[str, Any], company_name: str = "") -> 
         "  (none)"
     ]
 
-    lines += ["", "=== RECENT REVENUE TREND (last 6 months) ==="]
+    lines += ["", f"=== RECENT REVENUE TREND (last 6 {trend_unit}) ==="]
     lines += trend_lines or ["  (no data)"]
 
     lines += ["", "=== ACCOUNTS RECEIVABLE (worst outstanding balances) ==="]

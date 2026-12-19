@@ -1,5 +1,5 @@
 """Editing a bill from the screen (#225): Edit on the row opens the form
-filled from the bill, and Save Changes puts the new total in the list.
+filled from the bill, and Save Bill puts the new total in the list.
 
 Reuses the contrast sweep's books and harness (tests/test_theme_contrast.py).
 Skipped, as one module, where playwright or its Chromium is not installed.
@@ -73,7 +73,7 @@ def test_edit_opens_the_bill_filled_in_and_save_changes_the_total(
             assert shown[1] == str(stored["account_id"] or "")
             assert float(shown[2]) == float(stored["quantity"])
             assert float(shown[3]) == float(stored["rate"])
-        assert filled["button"] == "Save Changes"
+        assert filled["button"] == "Save Bill"
 
         # change the first line's rate and save
         page.fill("#bill-lines tr .line-rate", "999")
@@ -198,7 +198,7 @@ def test_memorize_bill_from_the_screen_saves_the_template(
     browser, company, books, client
 ):
     """Memorize Bill draws the bill's lines in the bill grid, which keeps
-    each stored line's id for Save Changes; the template is saved without
+    each stored line's id for Save; the template is saved without
     them (a line id is not a template's), so Memorize saves."""
     bill = client.get(f"/api/bills/{books['bill']}").json()
     before = len(client.get("/api/memorized").json())
@@ -225,7 +225,7 @@ def test_memorize_bill_from_the_screen_saves_the_template(
             ln["description"] for ln in bill["lines"]
         ]
 
-        # and Save Changes on the template it made, whose own lines the
+        # and Save on the template it made, whose own lines the
         # grid draws with their ids too
         page.evaluate(
             f"async () => {{ await MemorizedPage.showBillForm({mem['id']}); }}"

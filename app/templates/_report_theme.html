@@ -6,23 +6,58 @@
    on its side for a grid with a column per class or job (#232). #}
 <style>
 {% include '_print_text.html' %}
-    {# The footer takes the company name from the page itself (string-set
-       on .report-company below), not from text written into this style
-       block: <style> is raw text, so autoescaping printed "Explore Signs
-       &amp; Co" on every page, and a quote in a name would have ended the
-       CSS string. A margin box does not inherit the body's font either —
-       it fell back to a serif or monospace face — so it names the font. #}
+    {# The footer's company name is written into this style block as a CSS
+       string with every character but a letter, digit or space hex-escaped
+       (the css_line filter, statements_pack.css_string): <style> is raw
+       text, so autoescaping would print "&amp;" as itself, and an escaped
+       quote, backslash or "</style" cannot end the string or the block. It
+       was taken from the page with string-set and string(company) once,
+       but Chromium, which prints the Windows window's Print and a browser's,
+       has no string() and dropped the whole footer, the pack's legend with
+       it (#1483); a plain string and counter(page) it draws. A margin box
+       does not inherit the body's font either — it fell back to a serif or
+       monospace face — so it names the font. #}
     @page {
         size: {{ 'A4' if paper_size == 'a4' else 'letter' }}{{ ' landscape' if landscape else '' }};
         margin: 18mm 16mm 20mm 16mm;
         @bottom-center {
-            content: string(company) " — page " counter(page) " of " counter(pages);
+            {# The Financial Statements Pack's page legend (#1446), when it has
+               one, on its own line above the company and page number: a CSS
+               string with every character but a letter, digit or space
+               hex-escaped (statements_pack.css_string), so a quote or a
+               "</style" in it cannot end the string or this block. Every
+               other report has none: the footer is as it was. #}
+            content: {% if pack_legend_css %}{{ pack_legend_css }} "\A" {% endif %}{{ company.get('company_name', '') | css_line }} " — page " counter(page) " of " counter(pages);
+            {% if pack_legend_css %}white-space: pre-wrap;{% endif %}
             font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
             font-size: 8px;
             color: #888;
         }
     }
-    .report-company { string-set: company content(); }
+    {% if pack %}
+    {# The pack's cover and the accountant's report (#1446) are pages of
+       their own, before the statements, with no footer: the legend is for
+       the statements, and the report is a letter. #}
+    @page pack-front {
+        @bottom-center { content: none; }
+    }
+    .pack-front { page: pack-front; break-after: page; page-break-after: always; }
+    .pack-cover { text-align: center; padding-top: 30%; }
+    .pack-cover .pack-cover-company { font-size: 24px; font-weight: 700; margin: 0 0 10px; }
+    .pack-cover .pack-cover-title { font-size: 18px; margin: 0 0 6px; }
+    .pack-cover .pack-cover-period, .pack-cover .pack-cover-basis { font-size: 12px; color: #333; margin: 0 0 4px; }
+    .pack-cover .pack-cover-contents { margin: 28px auto 0; display: inline-block; text-align: left; font-size: 12px; }
+    .pack-cover .pack-cover-contents h2 { font-size: 12px; border: 0; margin: 0 0 6px; }
+    .pack-cover .pack-cover-contents ul { margin: 0; padding-left: 18px; }
+    .pack-letter { font-size: 11.5px; line-height: 1.5; }
+    .pack-letter .pack-letterhead { text-align: center; margin-bottom: 26px; }
+    .pack-letter .pack-letterhead-firm { font-size: 15px; font-weight: 700; }
+    .pack-letter .pack-letter-title { font-size: 13px; font-weight: 700; text-align: center; margin: 0 0 18px; border: 0; }
+    .pack-letter .pack-letter-body p { margin: 0 0 12px; white-space: pre-line; }
+    .pack-letter .pack-signature { margin-top: 34px; }
+    .pack-letter .pack-signature-rule { width: 3.2in; border-bottom: 1px solid #1a1a2e; height: 30px; margin-bottom: 4px; }
+    .report-basis { font-size: 11px; font-weight: 600; margin: 2px 0 0; }
+    {% endif %}
     body {
         font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
         font-size: 10.5px;

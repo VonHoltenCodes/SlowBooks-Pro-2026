@@ -713,9 +713,10 @@ function _tabTo(el) {
 // Two QuickBooks Desktop preferences, per user (the preference data_entry,
 // set under Settings → My Preferences), both off by default so nothing
 // changes for anyone who leaves them alone:
-//   enter_moves   Enter in a form field moves to the next field; Enter on
-//                 the last field (or on Save) saves. A type-ahead box and
-//                 a text area keep their own Enter.
+//   enter_moves   Enter in a form field moves to the next field; on the
+//                 last field of a form that saves a record it moves to the
+//                 Save button (#1316), and Enter there presses it. A
+//                 type-ahead box and a text area keep their own Enter.
 //   auto_decimal  a money field (class "money") typed without a decimal
 //                 point takes the last two digits as cents: 12345 is
 //                 $123.45, 5 is $0.05.
@@ -810,6 +811,224 @@ document.addEventListener('submit', (e) => {
     e.target.querySelectorAll('input.money').forEach(placeDecimal);
 }, true);
 
+// ---- An amount refused in SlowBooks Pro's own words (#1442) ---------------
+// An amount box is the app's amount box (class "money", type "number") with
+// no browser limits of its own: no min, step "any". A minus, a zero where an
+// amount is wanted or a figure finer than a cent is sent, and the server's
+// sentence is the one shown; the browser's own bubble stopped the save
+// before, and in the desktop app's window it never showed, so Save did
+// nothing visible. A form opts in with data-amount-form, and its save hands
+// a refusal to AmountProblem.show(form, err) beside its toast:
+//   - the sentence goes under the box it is about, said to a screen reader
+//     (role="alert", the box described by it); the box is marked invalid and
+//     has the keyboard; typing in it takes the sentence away
+//   - the box is the field a 422 entry's loc names, found in the form by
+//     data-field or name; a sentence about a line of a table, or about no
+//     one field, goes on the form's own line above its buttons
+//   - a route's own sentence (a 400, or a 422 in words) is put at a box by
+//     how it starts: AmountProblem.show(form, err, { amount: ['Transfer
+//     amount'] }); a 400 about no box stays a toast only
+// A required amount left blank, or one the browser cannot read as a number,
+// is said the same way, in the words the server uses for those ("Amount is
+// required.", "Amount must be a number."), in place of the browser's bubble.
+// The Bank Rule form (#1428) has its own fixed line under its two boxes.
+const AmountProblem = {
+    _seq: 0,
+    // The field a 422 entry is about: the last name in its loc, or null for
+    // an entry about a line (its loc has the line's number) or the whole body.
+    field(loc) {
+        const parts = (Array.isArray(loc) ? loc : []).filter(p => p !== 'body');
+        if (!parts.length || parts.some(p => typeof p !== 'string')) return null;
+        return parts[parts.length - 1];
+    },
+    // The form's field of that name (data-field first, then name).
+    box(form, field) {
+        if (!form || !field || typeof form.querySelector !== 'function') return null;
+        const key = String(field).replace(/["\\\]]/g, '');
+        const el = form.querySelector(`[data-field="${key}"]`) || form.querySelector(`[name="${key}"]`);
+        return el && el.type !== 'hidden' ? el : null;
+    },
+    // The field a route's own sentence is about, by how it starts: `about`
+    // is { field: ['Transfer amount', ...] }.
+    aboutField(detail, about) {
+        if (typeof detail !== 'string' || !about) return null;
+        for (const [field, leads] of Object.entries(about)) {
+            if ((leads || []).some(lead => detail.startsWith(lead))) return field;
+        }
+        return null;
+    },
+    // A refused save: the box it is about (or null) and the sentence, or null
+    // when it is not shown on the form. A 422 always is: at the field its loc
+    // names, or on the form's own line. A route's own sentence (a 400 or a
+    // 422 with words, not a list) goes at the field `about` names for it; a
+    // 400 about no amount is left to the toast, as a 409's dialog or a 403's
+    // password is left to its own way of being shown.
+    read(form, err, about) {
+        if (!err || (err.status !== 422 && err.status !== 400)) return null;
+        const detail = err.detail;
+        if (Array.isArray(detail)) {
+            if (err.status !== 422) return null;
+            const boxOf = d => AmountProblem.box(form, AmountProblem.field(d && d.loc));
+            const first = detail.map(boxOf).find(Boolean) || null;
+            if (!first) return { box: null, message: err.message };
+            const said = detail.filter(d => boxOf(d) === first).map(d => d && (d.message || d.msg)).filter(Boolean);
+            return { box: first, message: said.join(' ') || err.message };
+        }
+        const field = AmountProblem.aboutField(detail, about);
+        const box = field ? AmountProblem.box(form, field) : null;
+        if (!box && err.status !== 422) return null;
+        return { box, message: err.message };
+    },
+    // Shows a refused save on its form; true when it was a 422 and is shown.
+    show(form, err, about) {
+        const problem = AmountProblem.read(form, err, about);
+        if (!problem || !problem.message) return false;
+        AmountProblem.say(form, problem.box, problem.message);
+        return true;
+    },
+    // The sentence on the form, at `box` when there is one.
+    say(form, box, message) {
+        if (!form) return;
+        AmountProblem.clear(form);
+        const line = document.createElement('div');
+        line.id = `amount-problem-${++AmountProblem._seq}`;
+        line.className = 'amount-problem';
+        line.setAttribute('role', 'alert');
+        line.style.cssText = 'color:var(--danger); font-size:12px; margin-top:4px;';
+        line.textContent = message;
+        const group = box && box.closest ? box.closest('.form-group') : null;
+        if (group && form.contains(group)) {
+            group.appendChild(line);
+        } else {
+            // its own line above the buttons. Where the buttons sit in a
+            // footer row beside the totals (a flex row: the journal entry
+            // form, Quick Entry, Edit Deposit), the line goes above that row:
+            // inside it, it took a place in the row and squeezed Save Journal
+            // Entry onto three lines (#1455)
+            const actions = form.querySelector('.form-actions');
+            const row = actions ? actions.parentNode : null;
+            const inRow = row && row !== form && row.style && /flex/.test(row.style.display || '');
+            const before = inRow ? row : actions;
+            if (before && before.parentNode) before.parentNode.insertBefore(line, before);
+            else form.appendChild(line);
+        }
+        const kept = box ? box.getAttribute('aria-describedby') : null;
+        if (box) {
+            box.setAttribute('aria-describedby', kept ? `${kept} ${line.id}` : line.id);
+            box.setAttribute('aria-invalid', 'true');
+        }
+        form._amountProblem = { box, line, kept };
+        if (box && typeof box.focus === 'function') box.focus();
+    },
+    clear(form) {
+        const p = form && form._amountProblem;
+        if (!p) return;
+        form._amountProblem = null;
+        if (p.line && p.line.parentNode) p.line.parentNode.removeChild(p.line);
+        if (p.box) {
+            if (p.kept) p.box.setAttribute('aria-describedby', p.kept);
+            else p.box.removeAttribute('aria-describedby');
+            p.box.removeAttribute('aria-invalid');
+        }
+    },
+    // What the box is called, for "<name> is required.": its label's own
+    // words (not its hint's), or what the calculator tape calls it.
+    label(el) {
+        const clean = s => String(s || '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim();
+        const words = (node) => {
+            let s = '';
+            for (const n of node.childNodes || []) {
+                if (n.nodeType === 3) s += n.textContent;
+                else if (n.nodeType === 1 && !(n.classList && n.classList.contains('hint-wrap'))
+                    && n.getAttribute('aria-hidden') !== 'true' && n.tagName !== 'BUTTON') s += words(n);
+            }
+            return s;
+        };
+        const aria = clean(el.getAttribute('aria-label'));
+        if (aria) return aria;
+        const label = el.labels && el.labels[0];
+        const named = label ? clean(words(label)) : '';
+        return named || QuickMath.boxName(el);
+    },
+    // The amount boxes in the rows of a table (a bill's lines, a payment's
+    // Apply column, a deposit's other lines): their form adds them up in
+    // cents before it sends them, so a figure finer than a cent would be
+    // rounded there and never reach the server's refusal. The save hands its
+    // row boxes here first, before its own sums: the first one finer than a
+    // cent, or with a minus where the rows take none, is said at that box in
+    // the server's words ("Apply to 1001 is in whole cents; 10.005 isn't.")
+    // and as a toast. True when one was refused (the save stops there).
+    rows(form, boxes, { negative = false } = {}) {
+        for (const box of boxes || []) {
+            const message = AmountProblem.rowProblem(box, negative);
+            if (!message) continue;
+            AmountProblem.say(form, box, message);
+            toast(message, 'error');
+            return true;
+        }
+        return false;
+    },
+    // What is wrong with one row's figure, or null.
+    rowProblem(box, negative) {
+        if (!box || box.disabled || box.readOnly) return null;
+        const raw = String(box.value == null ? '' : box.value).trim();
+        if (raw === '') {
+            return box.validity && box.validity.badInput ? `${AmountProblem.label(box)} must be a number.` : null;
+        }
+        const n = Number(raw);
+        if (!Number.isFinite(n)) return `${AmountProblem.label(box)} must be a number.`;
+        if (AmountProblem.finerThanCents(raw, n)) {
+            return `${AmountProblem.label(box)} is in whole cents; ${AmountProblem.plain(raw, n)} isn't.`;
+        }
+        if (!negative && n < 0) return `${AmountProblem.label(box)} can't be negative.`;
+        return null;
+    },
+    // Whether a figure has a digit other than 0 past the cents, judged on
+    // the digits typed (as the server judges them), not on a float.
+    finerThanCents(raw, n) {
+        const m = /^[+-]?\d*(?:\.(\d*))?$/.exec(raw);
+        if (m) return /[1-9]/.test((m[1] || '').slice(2));
+        const c = n * 100;
+        return Math.abs(c - Math.round(c)) > 1e-9 * Math.max(1, Math.abs(c));
+    },
+    // The figure as the server's sentence writes it: no trailing zeros.
+    plain(raw, n) {
+        if (!/^[+-]?\d*(?:\.\d*)?$/.test(raw)) return String(n);
+        const s = raw.replace(/^\+/, '');
+        return s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s;
+    },
+    // The browser's own check, said in the app's words: only for an amount
+    // box that is the first field the browser would stop on.
+    invalid(e) {
+        const el = e.target;
+        const form = el && el.form;
+        if (!form || !form.hasAttribute || !form.hasAttribute('data-amount-form')) return;
+        if (AmountProblem._said === form) { e.preventDefault(); return; }
+        const first = [...form.elements].find(f => f.willValidate && f.validity && !f.validity.valid);
+        if (first !== el || el.tagName !== 'INPUT' || el.type !== 'number'
+            || !(el.classList && el.classList.contains('money'))) return;
+        const v = el.validity;
+        const name = AmountProblem.label(el);
+        const message = v.badInput ? `${name} must be a number.` : v.valueMissing ? `${name} is required.` : '';
+        if (!message) return;
+        e.preventDefault();
+        // the other fields the browser stops on wait for the next Save
+        AmountProblem._said = form;
+        setTimeout(() => { AmountProblem._said = null; }, 0);
+        AmountProblem.say(form, el, message);
+        toast(message, 'error');
+    },
+};
+// invalid does not bubble: caught on the way down
+document.addEventListener('invalid', (e) => { AmountProblem.invalid(e); }, true);
+document.addEventListener('input', (e) => {
+    // a form, or a dialog of rows saved by a button (data-amount-form)
+    const form = e.target && (e.target.form || (e.target.closest && e.target.closest('form, [data-amount-form]')));
+    const p = form && form._amountProblem;
+    if (p && (!p.box || p.box === e.target)) AmountProblem.clear(form);
+}, true);
+document.addEventListener('submit', (e) => { AmountProblem.clear(e.target); }, true);
+
 // The fields Enter moves between: what Tab reaches, less the buttons and
 // links (Enter on one of those does what it says).
 function _enterFields(root) {
@@ -834,9 +1053,10 @@ function _ownsEnter(el) {
 }
 
 // Enter moves to the next field when the preference is on. Returns true
-// when the key was taken (moved); false leaves Enter to do what it did
-// before: save from the last field, or the control's own. `root` holds the
-// fields in order (a form, the register's quick row).
+// when the key was taken (moved); false leaves Enter to the caller: in a
+// form that saves a record the last field goes on to Save (SaveKeys,
+// below), in the register's quick row the last amount posts. `root` holds the fields in order (a form, the
+// register's quick row).
 function enterMovesOn(e, root) {
     if (!DataEntryPrefs.enter_moves || e.key !== 'Enter') return false;
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return false;
@@ -845,27 +1065,227 @@ function enterMovesOn(e, root) {
     if (_ownsEnter(el) || !root || !root.contains(el)) return false;
     const fields = _enterFields(root);
     const i = fields.indexOf(el);
-    if (i < 0 || i === fields.length - 1) return false;  // the last one saves
+    if (i < 0 || i === fields.length - 1) return false;  // the last one stays
     e.preventDefault();
     _tabTo(fields[i + 1]);
     return true;
 }
 
-// The one handler for every form (a dialog's, Settings, Quick Entry). The
-// last field saves: a form with a Save button is sent, as Enter sent it
-// before; a select, whose Enter never sent a form, sends it too.
-document.addEventListener('keydown', (e) => {
-    if (!DataEntryPrefs.enter_moves || e.key !== 'Enter' || e.defaultPrevented) return;
-    const el = e.target;
-    const form = el && el.form;
-    if (!form || el.closest('#reg-quick-entry')) return;
-    if (enterMovesOn(e, form)) return;
-    if (el.tagName === 'SELECT' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
-        && form.querySelector('button[type="submit"], input[type="submit"], button:not([type])')) {
-        e.preventDefault();
-        form.requestSubmit();
-    }
-});
+// The save keys (#1316), one rule for every form (a dialog's, Settings, a
+// page's own): Ctrl+Enter (⌘Return on a Mac) saves through the form's main
+// button, from any of its fields, a notes box included; on Record Payment
+// and the card charge too, whose Save & New has no key of its own. Plain
+// Enter never saves a record: in a form with lines it belongs to the line,
+// in a notes box it breaks the line, and a save there would post a
+// half-finished document. It moves on when the Enter preference is on, and
+// from the last field on to the main button, and otherwise stays where it
+// is. Enter on a button still presses that button. Which
+// forms save a record is read off the form itself (SaveKeys.savesRecord):
+// a main button that reads "Save <Thing>". Every other form (Pay Bills, a
+// statement's Generate PDF, Begin Reconciliation, a passphrase) keeps plain
+// Enter as the browser has it. The Quick Entry screens and the register's
+// quick row keep their own keys, and sign-in is not a save.
+const SaveKeys = {
+    EXEMPT: '#qe-form, #bqe-form, #auth-form',
+    // A form whose main button reads "Save …" but which asks one thing
+    // rather than saving a record (Set your password, a bank connection's
+    // new token or webhook secret) says so with this mark, and plain Enter
+    // answers it
+    PROMPT: 'data-enter-submits',
+    // Whether this is a Mac, as the app tells (App.isMac, navigator.platform)
+    mac() {
+        return typeof App !== 'undefined' && !!App && typeof App.isMac === 'function' && !!App.isMac();
+    },
+    // The save keys' modifier: Ctrl, or on a Mac ⌘ or Ctrl (one of them,
+    // not both); never with Alt or Shift
+    _mod(e) {
+        if (!e || e.altKey || e.shiftKey || e.isComposing) return false;
+        return SaveKeys.mac() ? (e.metaKey !== e.ctrlKey) : (e.ctrlKey && !e.metaKey);
+    },
+    // Ctrl+Enter, or ⌘Return on a Mac (where Ctrl+Return saves too)
+    isSaveKey(e) {
+        return !!e && e.key === 'Enter' && SaveKeys._mod(e);
+    },
+    // Ctrl+S, or ⌘S on a Mac (Ctrl+S there too): the open dialog's form
+    // is sent (app.js)
+    isSaveS(e) {
+        return !!e && (e.key === 's' || e.key === 'S') && SaveKeys._mod(e);
+    },
+    // The key as a person reads it, and as aria-keyshortcuts spells it
+    shown() {
+        return SaveKeys.mac() ? { text: '⌘Return', aria: 'Meta+Enter' } : { text: 'Ctrl+Enter', aria: 'Control+Enter' };
+    },
+    // The form a key in `el` belongs to, or null where these keys are not
+    // the rule (Quick Entry, the register's quick row, sign-in)
+    formOf(el) {
+        const form = el && (el.form || (el.closest && el.closest('form')));
+        if (!form || !form.matches || form.matches(SaveKeys.EXEMPT)) return null;
+        if (el.closest && el.closest('#reg-quick-entry')) return null;
+        return form;
+    },
+    // The form's main button: its first submit that is not Save & New. A
+    // button outside the form names it with form="…" (Settings).
+    mainButton(form) {
+        const own = [...form.querySelectorAll('button[type="submit"], input[type="submit"], button:not([type])')];
+        const out = form.id ? [...document.querySelectorAll(`button[type="submit"][form="${form.id}"]`)] : [];
+        return own.concat(out).find(b => !b.hasAttribute('data-save-new')) || null;
+    },
+    // Whether the form saves a record, the one thing that decides what
+    // plain Enter does in it: its main button reads "Save <Thing>" (Save
+    // Customer, Save Transfer), or it is an edit opened from a report line,
+    // whose Save reads Void and Replace (Replace.mark). A form whose main
+    // button says something else (Pay Selected Bills, Generate PDF, Begin
+    // Reconciliation, Make this change) does not, and neither does a form
+    // with no button to send it, or one marked a prompt (PROMPT).
+    savesRecord(form) {
+        if (!form || (form.hasAttribute && form.hasAttribute(SaveKeys.PROMPT))) return false;
+        if (form.dataset && form.dataset.replaceOf) return true;
+        const button = SaveKeys.mainButton(form);
+        return !!button && /^Save\b/.test(String(button.textContent || '').trim());
+    },
+    // Sends the form through its main button; a button that is disabled or
+    // hidden (a read-only sign-in, a save under way) sends nothing.
+    save(form) {
+        const button = SaveKeys.mainButton(form);
+        if (!button || button.disabled || (button.closest && button.closest('.hidden, [hidden]'))) return false;
+        form.requestSubmit(button);
+        return true;
+    },
+    // Ctrl+Enter that took a picker's highlighted name (combobox.js): the
+    // form is sent once the name's own change work is done, as if the key
+    // had come a moment later. That work runs after a tick (an invoice's
+    // totals and tax) or over the network (its terms' due date, a payment's
+    // open invoices), and a save sent at once carried the old values with
+    // the new name.
+    async saveWhenSettled(form) {
+        if (!form || !form.dataset || form.dataset.savePending) return;
+        form.dataset.savePending = '1';
+        try {
+            for (;;) {
+                await new Promise(resolve => setTimeout(resolve, 0));
+                if (typeof API === 'undefined' || typeof API.busy !== 'function' || !API.busy()) break;
+                await API.idle();
+            }
+        } finally {
+            delete form.dataset.savePending;
+        }
+        if (!form.isConnected) return;
+        SaveKeys.save(form);
+    },
+    // A form that keeps its own keys (Quick Entry, sign-in) still walks its
+    // fields when the Enter preference is on, as it did before these keys:
+    // Enter moves on, and from the last field, a select, it sends the form
+    // (a select's Enter never sends one by itself).
+    ownKeys(e) {
+        if (!DataEntryPrefs.enter_moves) return;
+        const el = e.target;
+        const form = el && el.form;
+        if (!form || !form.matches || !form.matches(SaveKeys.EXEMPT)) return;
+        if (enterMovesOn(e, form)) return;
+        if (el.tagName === 'SELECT' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+            && form.querySelector('button[type="submit"], input[type="submit"], button:not([type])')) {
+            e.preventDefault();
+            form.requestSubmit();
+        }
+    },
+    handle(e) {
+        if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing) return;
+        const el = e.target;
+        const form = SaveKeys.formOf(el);
+        if (!form) { SaveKeys.ownKeys(e); return; }
+        if (SaveKeys.isSaveKey(e)) {
+            e.preventDefault();
+            // a key held down is one save, not one for every repeat, and
+            // none while a picker's save waits (saveWhenSettled)
+            if (!e.repeat && !(form.dataset && form.dataset.savePending)) SaveKeys.save(form);
+            return;
+        }
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (_ownsEnter(el)) return;  // a notes box's new line, a button's press, an open list's pick
+        if (enterMovesOn(e, form)) return;
+        // the last field of a form that saves a record, with the Enter
+        // preference on, goes on to its main button; Enter there presses
+        // it, as on any button
+        if (DataEntryPrefs.enter_moves && SaveKeys.savesRecord(form)) {
+            e.preventDefault();
+            SaveKeys.toSave(form, el);
+            return;
+        }
+        // a form that saves no record (Pay Bills, Generate PDF, a
+        // passphrase) is sent by Enter, as the browser does it; from its
+        // last field, a select, with the Enter preference on, it is sent
+        // here (a select's Enter never sends a form by itself)
+        if (!SaveKeys.savesRecord(form)) {
+            if (DataEntryPrefs.enter_moves && el.tagName === 'SELECT') {
+                e.preventDefault();
+                SaveKeys.save(form);
+            }
+            return;
+        }
+        e.preventDefault();  // plain Enter never saves a record
+    },
+    // Enter in the last field of a form that saves a record, with the
+    // Enter preference on: focus goes to the main button, when it can be
+    // pressed. Any other field stays where it is.
+    toSave(form, el) {
+        const fields = _enterFields(form);
+        if (!fields.length || fields[fields.length - 1] !== el) return false;
+        const button = SaveKeys.mainButton(form);
+        if (!button || button.disabled || (button.closest && button.closest('.hidden, [hidden]'))) return false;
+        _tabTo(button);
+        return document.activeElement === button;
+    },
+    // The main button of each form under `root` (or of `root`, a form) says
+    // its key: openModal, and Replace.mark after it changes the button's
+    // words. A title a page wrote is left alone.
+    label(root) {
+        if (!root || !root.querySelectorAll) return;
+        const key = SaveKeys.shown();
+        const forms = root.matches && root.matches('form') ? [root] : root.querySelectorAll('form');
+        for (const form of forms) {
+            if (form.matches(SaveKeys.EXEMPT)) continue;
+            const button = SaveKeys.mainButton(form);
+            if (!button) continue;
+            const ours = button.dataset && button.dataset.saveKey === '1';
+            if (button.hasAttribute('aria-keyshortcuts') && !ours) continue;
+            button.setAttribute('aria-keyshortcuts', key.aria);
+            if (!button.title || ours) {
+                button.title = `${button.textContent.trim()} (${key.text})`;
+                if (button.dataset) button.dataset.saveKey = '1';
+            }
+        }
+    },
+};
+if (typeof document !== 'undefined') document.addEventListener('keydown', SaveKeys.handle);
+
+// Save & New (#1316; Receive Payment's #1006 and the card charge's #1011
+// were the first): a second submit beside the main one on the forms people
+// enter in runs. It saves as the main button does, then opens a fresh form
+// of the same kind. A form opened to change a record has no Save & New.
+const SaveAndNew = {
+    // The button, after the form's main one so the main one stays the
+    // form's first submit. `thing` is the record's word, lower case.
+    html(thing) {
+        return `<button type="submit" class="btn btn-primary" data-write data-save-new
+                        title="Save this ${escapeHtml(thing)} and start the next one">Save &amp; New</button>`;
+    },
+    // Whether this submit came from Save & New
+    asked(e) {
+        return !!(e && e.submitter && e.submitter.hasAttribute && e.submitter.hasAttribute('data-save-new'));
+    },
+    // After the save: the page under is redrawn as App.refresh redraws it,
+    // then `open` puts the fresh form over it. A document under the form (a
+    // customer's page the invoice was started from) is left as it is: its
+    // route would open it again over the new form.
+    async next(open) {
+        const { route, param } = App.matchRoute(App.parseHash(location.hash || '#/').path);
+        if (!App._dialogUnder && !(route && route.document && param !== null)) {
+            closeModal({ keepAddress: true });
+            await App.navigate(location.hash);
+        }
+        await open();
+    },
+};
 
 // The date keys (#566), QuickBooks-style, in every <input type="date">:
 // + and - step the date a day, T is today, M and H the first and last day
@@ -1200,6 +1620,55 @@ const QuickMath = {
 };
 document.addEventListener('keydown', QuickMath.handle, true);
 
+// Test mode for outgoing email (#1556): while Settings → Email (SMTP) has
+// "Send all email to a test address" on, every email goes to that address
+// instead of the recipient. Every place that sends says so before the send
+// (a dialog's form or block marked data-sends-email gets the notice from
+// openModal; a confirm() adds confirmText), and the answer to a send says
+// where it went (the server's `note`, or a batch's `test_mode_note`). Read
+// from the shell's copy of the settings, which a Save and a change made
+// elsewhere both refresh.
+const EmailTestMode = {
+    // null while it is off; the test address ('' when none is set) while on
+    address(settings) {
+        const s = settings || (typeof App !== 'undefined' && App.settings) || {};
+        if (String(s.email_safe_mode_enabled || '').trim().toLowerCase() !== 'true') return null;
+        return String(s.email_safe_mode_redirect_to || '').trim();
+    },
+    // the sentence, or '' while it is off
+    text(settings) {
+        const address = EmailTestMode.address(settings);
+        if (address === null) return '';
+        return address
+            ? `Test mode is on: every email goes to ${address}, not to the recipient.`
+            : 'Test mode is on with no test address: no email will be sent.';
+    },
+    noticeHtml(settings) {
+        const text = EmailTestMode.text(settings);
+        return text ? `<div class="email-test-mode-notice" role="note">${escapeHtml(text)}</div>` : '';
+    },
+    // a confirm() question with the sentence under it while test mode is on
+    confirmText(question, settings) {
+        const text = EmailTestMode.text(settings);
+        return text ? `${question}\n\n${text}` : question;
+    },
+    // a batch's headline with where the emails went, when the run says
+    withResult(headline, res) {
+        const note = res && res.test_mode_note;
+        return note ? `${headline} ${note}` : headline;
+    },
+    // the notice at the top of each marked form or block in `root` (just
+    // drawn by openModal, so none is there yet)
+    mark(root) {
+        const html = EmailTestMode.noticeHtml();
+        if (!html || !root || typeof root.querySelectorAll !== 'function') return;
+        for (const el of root.querySelectorAll('[data-sends-email]')) {
+            if (el && typeof el.insertAdjacentHTML === 'function') el.insertAdjacentHTML('afterbegin', html);
+        }
+    },
+};
+window.EmailTestMode = EmailTestMode;
+
 // opts.wide: a form whose rows are wider than a dialog — the line-item
 // tables with ten or eleven columns (job cost entry). The default 700px
 // dialog clipped the last columns of that table with no scrollbar (#174).
@@ -1217,6 +1686,10 @@ function openModal(title, html, opts) {
     // in (app.js App.lockForms).
     if (window.App && typeof window.App.lockForms === 'function') window.App.lockForms($('#modal-body'));
     if (window.App && typeof window.App.hideWriteControls === 'function') window.App.hideWriteControls($('#modal-body'));
+    // each form's main button says the key that saves it (#1316)
+    SaveKeys.label($('#modal-body'));
+    // a form that sends email says where it will go while test mode is on
+    EmailTestMode.mark($('#modal-body'));
     // A long form names where its lines are (data-skip-to, with the link's
     // words in data-skip-text) and gets a skip link as its first child
     // (#266) — placed here, so the page scripts call nothing new and the
@@ -1826,6 +2299,26 @@ const DepositAccounts = {
     },
 };
 
+// Pay Bills' Pay From Account (#1423), from Settings → Connections → Bill
+// Payments: default_pay_from_account_id is the account Pay Bills opens on
+// ("" = none: Select..., as before). Pure functions of the settings and the
+// accounts the form already offers; a page loaded alone (the node probes)
+// may not have this object, so pages ask with typeof.
+const PayFromAccounts = {
+    // the default's id as a string, '' for none
+    defaultId(s) {
+        const set = s || (typeof App !== 'undefined' && App.settings) || {};
+        const v = String(set.default_pay_from_account_id || '').trim();
+        return /^\d+$/.test(v) ? v : '';
+    },
+    // the default, when it is one of `accounts` and still active; ''
+    // otherwise (one deactivated or deleted since opens as with none)
+    startId(accounts, s) {
+        const d = PayFromAccounts.defaultId(s);
+        return d && (accounts || []).some(a => String(a.id) === d && a.is_active !== false) ? d : '';
+    },
+};
+
 // ---- QuickBooks Desktop's transaction warnings (#481) --------------------
 // Company settings (Settings → Transaction Warnings), off until a company
 // turns them on. They arrive with the company settings the shell loads
@@ -2246,11 +2739,14 @@ const Nonprofit = {
     // The Function picker and Split share the cell side by side, the picker
     // taking what room Split leaves: a picker as wide as the cell (the line
     // tables' rule for a field) pushed Split out over the next column's
-    // control, where the mouse could not reach it.
+    // control, where the mouse could not reach it. The picker's least width
+    // is set in the stylesheet (.np-function), not left to the browser's
+    // measure of its words, which a Mac's fonts made wider than the room
+    // the column gave it, over Split (#1451).
     cellHtml(cls, selected, fundSelected) {
-        const split = Nonprofit.enabled() && (Nonprofit._rules || []).length ? `<button type="button" class="btn btn-sm btn-secondary np-split" style="flex:none;" title="Split this line by an allocation rule" onclick="Nonprofit.splitRow(this)">Split</button>` : '';
+        const split = Nonprofit.enabled() && (Nonprofit._rules || []).length ? `<button type="button" class="btn btn-sm btn-secondary np-split" title="Split this line by an allocation rule" onclick="Nonprofit.splitRow(this)">Split</button>` : '';
         return Nonprofit.classCellHtml(cls, fundSelected) + (Nonprofit.enabled()
-            ? `<td><span class="np-function" style="display:flex;align-items:center;gap:4px;"><select class="${cls}" style="flex:1 1 5em;min-width:5em;">${Nonprofit.optionsHtml(selected, '—')}</select>${split}</span></td>`
+            ? `<td><span class="np-function"><select class="${cls}">${Nonprofit.optionsHtml(selected, '—')}</select>${split}</span></td>`
             : '');
     },
     fromRow(row, cls) { return row.querySelector(`.${cls}`)?.value || null; },
@@ -2600,6 +3096,12 @@ function jobIdFromForm(form) {
     return v ? parseInt(v) : null;
 }
 
+// Is one of the company's optional areas shown (#1320, App.FEATURES)? Yes
+// when the shell is not loaded (a page probe), so nothing hides by mistake.
+function featureOn(key) {
+    return typeof App === 'undefined' || !App || typeof App.featureOn !== 'function' || App.featureOn(key);
+}
+
 // ---------------------------------------------------------------------------
 // Multi-currency: currency + exchange-rate inputs for document forms.
 // Selecting a foreign currency prefills the rate from /api/fx/rate
@@ -2608,6 +3110,13 @@ function jobIdFromForm(form) {
 const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'JPY', 'CHF', 'MXN', 'INR', 'CNY'];
 
 function currencyFormGroupsHtml(selected, rate) {
+    // Foreign currencies turned off (#1320): no fields, and the form still
+    // sends what the document has, so an edit never changes its currency
+    // or its rate (a new one is in the home currency, as the fields start).
+    if (!featureOn('foreign_currency')) {
+        return `<input type="hidden" name="currency" value="${escapeHtml(selected ? String(selected).toUpperCase() : '')}">
+            <input type="hidden" name="exchange_rate" value="${escapeHtml(rate ? String(rate) : '')}">`;
+    }
     const sel = (selected || 'USD').toUpperCase();
     const opts = CURRENCIES.map(c => `<option ${c === sel ? 'selected' : ''}>${c}</option>`).join('');
     return `<div class="form-group"><label>Currency</label>
@@ -2723,7 +3232,7 @@ async function copyToClipboard(text, label = 'Text', el = null) {
         toast(
             `Copying needs a secure connection, and this page was opened over `
             + `plain HTTP on a network address. ${manual} `
-            + `(Opening SlowBooks on this machine copies normally.)`,
+            + `(Opening SlowBooks Pro on this machine copies normally.)`,
             'error',
         );
         return false;
@@ -3086,6 +3595,7 @@ const Replace = {
         form.dataset.replaceKind = kind;
         const submit = form.querySelector('button[type="submit"]');
         if (submit) submit.textContent = 'Void and Replace';
+        SaveKeys.label(form);  // the button's tooltip follows its new words
         const note = `<p class="replace-note" role="note" style="margin:0 0 8px; font-size:11px; color:var(--gray-500);">Saving voids ${escapeHtml(word)} #${Number(id)} and posts this one in its place; the two are linked. A reconciled line or a closed period stops it, as a void does.</p>`;
         form.insertAdjacentHTML('afterbegin', note);
         const title = document.getElementById('modal-title');
@@ -3182,7 +3692,7 @@ const PendingFiles = {
         try {
             let resp;
             try { resp = await fetch('/api/attachments/pending', { method: 'POST', body: fd }); }
-            catch (err) { throw new Error("SlowBooks isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
+            catch (err) { throw new Error("SlowBooks Pro isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             PendingFiles._files.push(await resp.json());
             input.value = '';
@@ -3294,3 +3804,71 @@ function activityPanelHtml(type, id) { return ActivityPanel.html(type, id); }
 
 window.ActivityPanel = ActivityPanel;
 window.activityPanelHtml = activityPanelHtml;
+
+
+/**
+ * A record's Attachments box for a view dialog (a customer payment's, a bill
+ * payment's): the files kept on it, each to open or delete, and Attach
+ * File. RecordAttachments.html(type, id) goes in the dialog; load() fills
+ * it once the dialog is open. Its writes carry data-write: app.js's
+ * read-only pass names page methods (InvoicesPage.deleteAttachment), not
+ * RecordAttachments', and it hides the list's X when the list fills in.
+ */
+const RecordAttachments = {
+    html(type, id) {
+        return `<div class="record-attachments" data-type="${escapeHtml(type)}" data-id="${Number(id)}" style="margin-top:12px; border-top:1px solid var(--gray-300); padding-top:8px;">
+            <div style="font-weight:700; font-size:12px; margin-bottom:4px;">Attachments</div>
+            <div class="record-attachments-list" style="margin-bottom:8px; font-size:11px;">Loading...</div>
+            <div style="display:flex; gap:6px; align-items:center;" data-write>
+                <input type="file" id="${escapeHtml(type)}-attach-file" aria-label="File to attach" style="font-size:11px;">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="RecordAttachments.upload(this)">Attach</button>
+            </div>
+        </div>`;
+    },
+
+    load(root) {
+        (root || document).querySelectorAll('.record-attachments').forEach(box => RecordAttachments._list(box));
+    },
+
+    async _list(box) {
+        const el = box.querySelector('.record-attachments-list');
+        try {
+            const files = await API.get(`/attachments/${box.dataset.type}/${box.dataset.id}`);
+            el.innerHTML = files.length === 0
+                ? '<span style="color:var(--text-muted);">No attachments</span>'
+                : files.map(a => `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
+                    ${a.missing ? `<span>${escapeHtml(a.filename)}</span>` : `<a href="/api/attachments/download/${a.id}" target="_blank">${escapeHtml(a.filename)}</a>`}
+                    ${a.file_size == null ? '' : `<span style="color:var(--gray-400);">(${formatFileSize(a.file_size)})</span>`}
+                    <button data-destructive data-write type="button" aria-label="Delete attachment" class="btn btn-sm btn-danger" data-attachment="${a.id}" onclick="RecordAttachments.remove(this)" style="padding:0 4px; font-size:10px;">X</button>
+                </div>`).join('');
+        } catch (e) { el.textContent = ''; }
+    },
+
+    async upload(button) {
+        const box = button.closest('.record-attachments');
+        const input = box.querySelector('input[type="file"]');
+        if (!input || !input.files[0]) { toast('Select a file first', 'error'); return; }
+        const fd = new FormData();
+        fd.append('file', input.files[0]);
+        try {
+            let resp;
+            try { resp = await fetch(`/api/attachments/${box.dataset.type}/${box.dataset.id}`, { method: 'POST', body: fd }); }
+            catch (err) { throw new Error("SlowBooks Pro isn't responding (network error)."); }
+            if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
+            toast('Attachment uploaded');
+            input.value = '';
+            RecordAttachments._list(box);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async remove(button) {
+        if (!confirm('Delete this attachment?')) return;
+        const box = button.closest('.record-attachments');
+        try {
+            await API.del(`/attachments/${button.dataset.attachment}`);
+            toast('Attachment deleted');
+            RecordAttachments._list(box);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+};
+window.RecordAttachments = RecordAttachments;

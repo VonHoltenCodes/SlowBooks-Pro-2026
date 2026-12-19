@@ -160,3 +160,22 @@ def test_the_page_offers_the_report():
     assert "'closing-date-exceptions':" in reports_js
     assert "card('closing-date-exceptions', 'Closing Date Exceptions'" in reports_js
     assert "ReportsPage._exportButtons('closing-date-exceptions', qs)" in reports_js
+
+
+def test_the_empty_report_and_the_package_say_password_or_warning():
+    """W-260: the report lists changes made with the password AND those
+    confirmed at the warning (#1277), so the empty state and the package's
+    README line must not say "with the password" alone."""
+    reports_js = (ROOT / "app/static/js/reports.js").read_text(encoding="utf-8")
+    card = "Every change made into a closed period, with the password or past the warning, before and after"
+    assert card in reports_js
+    assert (
+        "Nothing was changed inside a closed period, with the password or past "
+        "the warning, in this period" in reports_js
+    )
+    assert "closed period with the password in this period" not in reports_js
+    package = (ROOT / "app/routes/reports/package.py").read_text(encoding="utf-8")
+    assert (
+        "changes made into a closed period, with the password or past the warning"
+        in package
+    )
