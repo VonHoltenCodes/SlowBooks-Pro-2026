@@ -80,8 +80,8 @@ def test_the_waiver_recorded_lifts_the_hold_it_was_waiting_for(
         == 0
     )
     assert (
-        "Hold released by SlowBooks Pro: the paperwork it was placed for is now "
-        "on file." in _hold_events(client, second["id"])
+        "Hold released by SlowBooks Pro: the paperwork it was placed for is on "
+        "file or no longer needed." in _hold_events(client, second["id"])
     )
     # the bill pays
     _ok(_pay(client, seed_accounts, v["id"], second["id"], amount=100), 201)
