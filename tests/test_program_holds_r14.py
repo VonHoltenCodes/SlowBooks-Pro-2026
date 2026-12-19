@@ -13,7 +13,7 @@ audit log as SlowBooks Pro's ("paperwork missing"), however the placing was
 reached; the change of the person that set it off stays theirs.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from app.models.audit import AuditLog
 from app.models.bills import Bill, BillHoldRelease
@@ -144,7 +144,9 @@ def test_a_current_or_cleared_date_lifts_the_hold_as_before(
 ):
     v, bill = _held_for_coi(client, seed_accounts, "Birchwood Drywall")
     _age(db_session)
-    _set_coi(client, v["id"], TODAY)
+    # today as it is now, not as it was at import: a certificate dated the
+    # day the suite started has expired once a run crosses midnight
+    _set_coi(client, v["id"], date.today())
     got = _ok(client.get(f"/api/bills/{bill['id']}"))
     assert got["on_hold"] is False and got["hold_placed_by"] is None
     assert (
