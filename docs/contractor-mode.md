@@ -1530,8 +1530,12 @@ above) and when a waiver, a W-9 or a certificate date is recorded, those facts
 are read again. With none left, SlowBooks Pro releases its own hold; the audit
 log names SlowBooks Pro with the source "paperwork on file", and the bill's
 Activity says "Hold released by SlowBooks Pro: the paperwork it was placed for
-is now on file." With some left, the hold stays and its reason names only what
-is still missing ("Hold kept by SlowBooks Pro for what is still missing").
+is on file or no longer needed." With some left, the hold stays and its reason
+names only what is still missing ("Hold kept by SlowBooks Pro for what is still
+missing"). With the setting on, a hold whose own facts are all gone while
+another fact stands for the bill (the W-9 arrives, and the certificate has
+expired since) is kept the same way, naming what is missing now, because the
+bill would be held again at once; with the setting off it is released.
 A certificate whose date is changed to another date that is still past is
 the same missing paper: the hold stays, and its reason takes the new date
 ("Hold kept by SlowBooks Pro with the certificate of insurance date now on

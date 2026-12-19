@@ -148,8 +148,8 @@ def test_a_current_or_cleared_date_lifts_the_hold_as_before(
     got = _ok(client.get(f"/api/bills/{bill['id']}"))
     assert got["on_hold"] is False and got["hold_placed_by"] is None
     assert (
-        "Hold released by SlowBooks Pro: the paperwork it was placed for is now "
-        "on file." in _hold_events(client, bill["id"])
+        "Hold released by SlowBooks Pro: the paperwork it was placed for is on "
+        "file or no longer needed." in _hold_events(client, bill["id"])
     )
 
     w, other = _held_for_coi(client, seed_accounts, "Elm Street Plumbing")

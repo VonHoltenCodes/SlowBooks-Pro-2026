@@ -1097,7 +1097,10 @@ def _held(value) -> bool:
 # a hold SlowBooks Pro placed, lifted or narrowed itself is written under
 # this name (app/services/program_holds.ACTOR)
 _PROGRAM_ACTOR = "SlowBooks Pro"
-_PAPERWORK_ON_FILE = "the paperwork it was placed for is now on file"
+# true of every way a hold's facts go: a paper recorded, a certificate date
+# of today or later (or none) on file, the payment that needed a waiver
+# voided (round 15: "is now on file" was not true of the last)
+_PAPERWORK_ON_FILE = "the paperwork it was placed for is on file or no longer needed"
 
 
 def _only_date_moved(old: dict, new: dict) -> bool:
@@ -2576,7 +2579,9 @@ def _audit_events(
                             heads.append(head)
                     elif r.username == _PROGRAM_ACTOR and "hold_reason" in changed:
                         # SlowBooks Pro kept its hold for what is still
-                        # missing, the rest now on file (R13)
+                        # missing, the rest now on file (R13), or for
+                        # another paper missing now where every one it was
+                        # placed for is in (round 15, P14-1)
                         hold_skip = {"hold_reason", "hold_placed_by", "hold_facts"}
                         if _only_date_moved(old, new):
                             # nothing arrived: the certificate's date on

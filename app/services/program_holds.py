@@ -43,6 +43,13 @@
 # the audit log the same way, as SlowBooks Pro's). Only a date of today or
 # later, or none, lifts it.
 #
+# A hold whose own facts are all gone while another fact stands for the
+# bill is kept too, with the setting on (round 15, P14-1): the bill would
+# be held again at once for that fact, so one row keeps the hold naming
+# what is missing now, where round 14 wrote a release and a new hold in
+# the same second though the bill was never payable. With the setting off
+# nothing new holds a bill, so that hold is released as before.
+#
 # A hold SlowBooks Pro places is its own act too (round 14): the audit log
 # names SlowBooks Pro, with "paperwork missing" as its source, however the
 # placing was reached; the change of the person that set it off is flushed
@@ -339,19 +346,28 @@ def recheck(db: Session, bills: list[Bill], today: _date | None = None) -> list[
     """Read again the facts each hold SlowBooks Pro placed on these bills
     stands on: with none left, lift the hold; with some, keep it naming
     only those (an expired certificate with another past date on file is
-    still the same fact, named with that date). Writes as SlowBooks Pro
-    (see the header), with the setting on or off. A person's hold, and a
-    bill not open, are left alone. Returns the bills lifted (flushed, not
-    committed)."""
+    still the same fact, named with that date). With the setting on, a
+    hold with none of its own facts left is kept all the same while
+    another fact stands for the bill, naming that one: the bill would be
+    held again at once (P14-1). Writes as SlowBooks Pro (see the header),
+    with the setting on or off. A person's hold, and a bill not open, are
+    left alone. Returns the bills lifted (flushed, not committed)."""
     held = [b for b in bills if placed_by_program(b) and _is_open(b) and _held_for(b)]
     if not held:
         return []
     ctx = _Context(db, (b.vendor_id for b in held), today or _date.today())
+    places = enabled(db)
+    released = _released(db, (b.id for b in held)) if places else {}
     changes = []
     for b in held:
         standing = {f["key"]: f for f in ctx.facts(b)}
         cut = len(b.hold_facts or "") >= 500
         remaining, changed = _still_standing(_held_for(b), standing, cut)
+        if changed and not remaining and places:
+            # what `place` would hold this bill for the moment it was
+            # lifted: the facts standing now that no person released
+            gone = released.get(b.id, set())
+            remaining = [f for k, f in standing.items() if k not in gone]
         if changed:
             changes.append((b, remaining))
     if not changes:
