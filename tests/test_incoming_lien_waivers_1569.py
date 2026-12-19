@@ -150,9 +150,11 @@ def test_a_waiver_takes_its_job_and_purchase_order_from_the_bill(
     assert w["bill_number"] == "R-7" and w["vendor_name"] == v["name"]
     assert w["amount"] == "1000.00" and w["through_date"] == "2026-10-31"
     assert w["received_date"] == "2026-11-04" and w["signed_by"] == "Dana Whitfield"
-    # no received date: today
+    # no received date: today, read here and not at import, since a run of
+    # the suite can cross midnight
+    before = date.today().isoformat()
     w2 = _ok(_waiver(client, v["id"], waiver_type="conditional_final"), 201)
-    assert w2["received_date"] == TODAY.isoformat()
+    assert w2["received_date"] in (before, date.today().isoformat())
     # each way in lists it
     for q in (f"vendor_id={v['id']}", f"job_id={job['id']}", f"bill_id={bill['id']}"):
         ids = [x["id"] for x in _ok(client.get(f"/api/incoming-lien-waivers?{q}"))]
