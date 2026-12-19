@@ -47,6 +47,9 @@ const BillQuickEntry = {
         BillQuickEntry._batch = [];
         const hasJobs = BillQuickEntry._jobs.length > 0;
         const codeHead = typeof CostCodes !== 'undefined' && CostCodes.headHtml ? CostCodes.headHtml() : '';
+        // the line table asks for the wide page (data-page-wide, App.pageWidth):
+        // at 1100px its boxes stayed at their least widths however wide the
+        // window, the Job box 110px with a Class column (round 15, NEW-312)
         // files attached before the save (#881): this page's form holds
         // them, and leaving the page discards what is left (the route's mount)
         PendingFiles.reset();
@@ -75,7 +78,7 @@ const BillQuickEntry = {
                     ${PaymentTerms.dueHtml('bqe-due-date', '', 'BillQuickEntry.dueFollow()')}
                 </div>
                 <h3 style="margin:12px 0 8px; font-size:14px;">Lines</h3>
-                <div class="table-container"><table class="line-items-table bill-lines-table">
+                <div class="table-container" data-page-wide><table class="line-items-table bill-lines-table">
                     <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th>${hasJobs ? `<th scope="col">${T('Job')}</th>` : ''}${codeHead}<th scope="col">Description</th>${BillQuickEntry.lineClasses() ? Nonprofit.classHeadHtml() : ''}<th scope="col" class="col-amount">Amount</th></tr></thead>
                     <tbody id="bqe-lines">${BillQuickEntry.lineHtml(BillQuickEntry._lineCount++)}</tbody>
                 </table></div>
@@ -130,7 +133,8 @@ const BillQuickEntry = {
         // read only its customer, so a customer's jobs all looked alike
         // (round 14, NEW-309): the closed box cuts the customer part and
         // keeps the job (data-cbx-fit, combobox.js), and its tooltip is the
-        // whole name
+        // whole name; where even that does not fit, the job alone, cut at
+        // its end if it must be (round 15, NEW-312)
         const jobCell = BillQuickEntry._jobs.length
             ? `<td><select class="line-job" data-cbx-fit><option value="">None</option>${jobOpts}</select></td>`
             : '';
