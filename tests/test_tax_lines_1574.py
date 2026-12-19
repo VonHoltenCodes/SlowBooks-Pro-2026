@@ -978,7 +978,7 @@ def test_the_docs_and_the_changelog_describe_it():
     assert "| `/api/tax/worksheets/{worksheet}/accounts` |" in features
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     section = changelog[
-        changelog.index("### v2.33.0") : changelog.index("\n### Unreleased")
+        changelog.index("### v2.33.0") : changelog.index("\n### v2.32.4")
     ]
     ours = [p for p in section.strip().split("\n\n") if "(#1574)" in p]
     assert len(ours) == 1

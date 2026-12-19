@@ -1384,7 +1384,7 @@ def test_the_docs_state_the_api_tally_and_the_feature():
     assert "**Billing schedule**" in features
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     section = changelog[
-        changelog.index("### v2.33.0") : changelog.index("\n### Unreleased")
+        changelog.index("### v2.33.0") : changelog.index("\n### v2.32.4")
     ]
     # wherever the paragraph sits among the release's entries
     ours = [
