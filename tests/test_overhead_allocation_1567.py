@@ -560,3 +560,31 @@ def test_self_performed_with_no_subcontract_is_the_same_as_costs(
             b: 250.0,
         }
     )
+
+
+# ── round 15: an allocation with no memo says its way in words ───────────
+
+
+def test_an_allocation_with_no_memo_names_its_way_in_words(
+    client, seed_accounts, seed_customer
+):
+    """The way the form calls "Weights below" was "Allocation by percent"
+    in the list, and an equal one "Allocation by equal"."""
+    a, b = _two_jobs(client, seed_customer.id)
+    _, jc = _allocate(
+        client,
+        1000,
+        "percent",
+        targets=[{"job_id": a, "weight": 3}, {"job_id": b, "weight": 1}],
+    )
+    assert jc["memo"] == "Allocation by the weights given"
+    assert {ln["description"] for ln in jc["lines"]} == {
+        "Allocated by the weights given"
+    }
+    _, jc = _allocate(client, 1000, "equal")
+    assert jc["memo"] == "Allocation in equal shares"
+    assert {ln["description"] for ln in jc["lines"]} == {"Allocated in equal shares"}
+    # a memo typed is the entry's own
+    _, jc = _allocate(client, 1000, "equal", memo="July shop rent")
+    assert jc["memo"] == "July shop rent"
+    assert {ln["description"] for ln in jc["lines"]} == {"July shop rent"}

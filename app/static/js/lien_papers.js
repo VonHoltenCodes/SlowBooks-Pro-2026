@@ -87,9 +87,11 @@ const LienPapers = {
 
     // The list in a dialog, from a vendor's page or a bill: `filter` is
     // { vendor_id } or { bill_id, vendor_id, job_id }, `back` reopens the
-    // page it came from.
-    async openWaivers(filter, title, back) {
-        LienPapers._from = { filter, title, back };
+    // page it came from, `changed` is told of each waiver saved or deleted
+    // (a waiver holds or frees the Sub's other bills: the page behind shows
+    // them, round 15).
+    async openWaivers(filter, title, back, changed) {
+        LienPapers._from = { filter, title, back, changed };
         let rows;
         try { rows = await API.get(`/incoming-lien-waivers?${LienPapers._qs({ vendor_id: filter.vendor_id, bill_id: filter.bill_id })}`); }
         catch (err) { toast(err.message, 'error'); return; }
@@ -109,6 +111,13 @@ const LienPapers = {
         if (from && typeof from.back === 'function') from.back(); else closeModal();
     },
 
+    // A waiver was saved or deleted: the page the list was opened from
+    // hears of it before the list is drawn again.
+    async _changed() {
+        const from = LienPapers._from;
+        if (from && typeof from.changed === 'function') await from.changed();
+    },
+
     // After a save or a delete: the list the form came from, drawn again.
     async _return() {
         const from = LienPapers._from;
@@ -117,7 +126,7 @@ const LienPapers = {
             if (typeof JobsPage !== 'undefined' && JobsPage._job) await JobsPage.setTab('lienpapers');
             return;
         }
-        if (from && from.filter) { await LienPapers.openWaivers(from.filter, from.title, from.back); return; }
+        if (from && from.filter) { await LienPapers.openWaivers(from.filter, from.title, from.back, from.changed); return; }
         closeModal();
     },
 
@@ -237,6 +246,7 @@ const LienPapers = {
             else saved = await API.post('/incoming-lien-waivers', { vendor_id: num('vendor_id'), ...body });
             await LienPapers._paperAfterSave('incoming_lien_waiver', saved.id, document.getElementById('lw-file'), 'waiver');
             toast(id ? 'Lien waiver saved' : 'Lien waiver recorded');
+            await LienPapers._changed();
             await LienPapers._return();
         } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
@@ -246,6 +256,7 @@ const LienPapers = {
         try {
             await API.del(`/incoming-lien-waivers/${Number(id)}`);
             toast('Lien waiver deleted');
+            await LienPapers._changed();
             await LienPapers._return();
         } catch (err) { toast(err.message, 'error'); }
     },

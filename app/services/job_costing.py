@@ -1084,6 +1084,19 @@ ALLOCATION_LABELS = {
 }
 
 
+# What an allocation with no memo says of how it was divided. The method's
+# own word reads for most ("by costs"); for these two it did not ("by
+# percent" for the way the form calls Weights below, "by equal"; round 15).
+_ALLOCATION_WORDS = {
+    "percent": "by the weights given",
+    "equal": "in equal shares",
+}
+
+
+def allocation_words(method: str) -> str:
+    return _ALLOCATION_WORDS.get(method, f"by {method}")
+
+
 def _period_words(start_date: Optional[date], end_date: Optional[date]) -> str:
     if start_date and end_date:
         return f"from {start_date.isoformat()} to {end_date.isoformat()}"
@@ -1313,7 +1326,7 @@ def allocate_cost(
         number=next_job_cost_number(db),
         date=txn_date,
         job_id=None,
-        memo=memo or basis or f"Allocation by {method}",
+        memo=memo or basis or f"Allocation {allocation_words(method)}",
         source="allocation",
     )
     db.add(jc)
@@ -1325,7 +1338,7 @@ def allocate_cost(
                 job_id=job_id,
                 cost_code_id=code.id if code else None,
                 cost_type=cost_type or (code.cost_type if code else "other"),
-                description=basis or memo or f"Allocated by {method}",
+                description=basis or memo or f"Allocated {allocation_words(method)}",
                 quantity=1,
                 rate=share,
                 amount=share,

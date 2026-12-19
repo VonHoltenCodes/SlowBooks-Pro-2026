@@ -16,12 +16,18 @@ const JobCostsPage = {
     _equipment: [],
     _lineCount: 0,
 
+    // An allocation's Job cell in the list: how many jobs it went to ("1
+    // jobs" until round 15).
+    allocationJobs(count) {
+        return Terms.text(`${count} ${count === 1 ? 'job' : 'jobs'} (allocation)`);
+    },
+
     async render() {
         const entries = await API.get('/job-costs');
         const rows = entries.map(jc => `<tr class="clickable${jc.status === 'void' ? ' row--dim' : ''}" onclick="JobCostsPage.view(${jc.id})">
             <td>${escapeHtml(jc.number)}</td>
             <td>${escapeHtml(jc.date)}</td>
-            <td>${escapeHtml(jc.job_name || (jc.source === 'allocation' ? Terms.text(`${jc.lines.length} jobs (allocation)`) : ''))}</td>
+            <td>${escapeHtml(jc.job_name || (jc.source === 'allocation' ? JobCostsPage.allocationJobs(jc.lines.length) : ''))}</td>
             <td>${escapeHtml({ manual: 'Entry', time_entry: 'Time', allocation: 'Allocation' }[jc.source] || jc.source)}</td>
             <td>${escapeHtml(jc.memo || '')}</td>
             <td class="amount">${formatCurrency(jc.total)}</td>
