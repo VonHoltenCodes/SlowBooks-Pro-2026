@@ -1571,9 +1571,12 @@ const InvoicesPage = {
     // invoice set, linked on save; Link a PO… offers the open orders that
     // fill no invoice yet. The controls that change a link carry data-write,
     // so a read-only or accountant sign-in sees the list and nothing more.
-    // A void invoice keeps its links and takes no new one.
+    // A void invoice keeps its links and takes no new one. With Purchase
+    // Orders turned off (Settings → Company → Features, #1636) the section
+    // is not drawn: the links stay on the invoice and show again when the
+    // area is turned back on.
     linkedPOsPanelHtml(inv) {
-        if (inv.is_sales_receipt) return '';
+        if (inv.is_sales_receipt || !featureOn('purchase_orders')) return '';
         const id = Number(inv.id);
         const pos = inv.linked_purchase_orders || [];
         const rows = pos.map(p => `<tr>

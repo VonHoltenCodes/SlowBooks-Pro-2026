@@ -29,6 +29,8 @@ function fixture(settings = {}) {
         // The form's currency listener and the view's credit note look
         // elements up (2.18.0); this fake dialog has none.
         $: () => null, $$: () => [],
+        // utils.js's helper: every optional area on
+        featureOn: () => true,
     };
     vm.createContext(context);
     // the tortoise helper the forms' teaching text sits behind (#977)

@@ -185,6 +185,31 @@ test('Foreign currencies off: the form keeps the document\'s currency and rate, 
     assert.match(blank, /name="exchange_rate" value=""/);
 });
 
+test('Purchase Orders off: an invoice draws no Linked purchase orders section (#1636)', () => {
+    const src = read('invoices.js');
+    const start = src.indexOf('    linkedPOsPanelHtml(inv) {');
+    const body = src.slice(start, src.indexOf('\n    },\n', start) + 7);
+    const ctx = { escapeHtml: s => String(s ?? ''), formatCurrency: n => String(n), on: true };
+    ctx.featureOn = (key) => key !== 'purchase_orders' || ctx.on;
+    ctx.PurchaseOrdersPage = { statusBadge: s => String(s) };
+    vm.createContext(ctx);
+    vm.runInContext(`const InvoicesPage = {\n    viewWord: () => 'invoice',\n${body}\n};\nthis.f = (inv) => InvoicesPage.linkedPOsPanelHtml(inv);`, ctx);
+    const bare = { id: 7, status: 'sent', linked_purchase_orders: [] };
+    const linked = { id: 8, status: 'sent', linked_purchase_orders: [{ id: 3, po_number: 'PO-0003', vendor_name: 'Harbor Supply', status: 'open', total: 120 }] };
+    // on: the section, its list and the two buttons
+    assert.match(ctx.f(bare), /id="inv-po-links"/);
+    assert.match(ctx.f(bare), /Create PO/);
+    assert.match(ctx.f(bare), /Link a PO/);
+    assert.match(ctx.f(linked), /PO-0003/);
+    // off: nothing, with or without links; the links themselves are kept
+    ctx.on = false;
+    assert.equal(ctx.f(bare), '');
+    assert.equal(ctx.f(linked), '');
+    assert.equal(linked.linked_purchase_orders.length, 1);
+    // and what the switch says it hides names the section
+    assert.match(load({}).App.FEATURES.purchase_orders.hides, /Linked purchase orders section/);
+});
+
 test('the Settings page draws one box per area, ticked while it shows', () => {
     const settings = read('settings.js');
     assert.match(settings, /id="settings-h-features">Features<\/h3>/);

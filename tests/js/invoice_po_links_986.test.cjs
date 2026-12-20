@@ -22,6 +22,9 @@ function pages() {
         formatCurrency: (v) => `$${Number(v || 0).toFixed(2)}`,
         formatDate: (v) => v, statusBadge: (v) => v,
         $: () => null, $$: () => [],
+        // utils.js's helper: every optional area on (off is #1636's test,
+        // tests/js/features_1320.test.cjs)
+        featureOn: () => true,
     };
     vm.createContext(context);
     for (const f of ['invoices.js', 'purchase_orders.js']) {
