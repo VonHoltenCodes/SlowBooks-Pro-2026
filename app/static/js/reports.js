@@ -1035,7 +1035,7 @@ const ReportsPage = {
                 data.class_name ? `${T('Class')}: <strong>${escapeHtml(data.class_name)}</strong>` : '',
                 data.job_name ? `${T('Job')}: <strong>${escapeHtml(data.job_name)}</strong>` : '',
                 data.exclude_adjusting ? 'adjusting entries left out' : '',
-                data.basis === 'cash' ? 'cash basis' : '',
+                ReportsPage._basisName(data),
             ].filter(Boolean).join(' &middot; ');
             const signed = ['gross_profit', 'net_operating_income', 'net_other_income', 'net_income'].includes(data.set.section);
             return `<div id="drilldown-body" style="font-size:11px; color:var(--gray-500);">
@@ -1915,7 +1915,7 @@ const ReportsPage = {
         const set = (section, c) => `ReportsPage.openSetDrillDown(${args({ section }, null, c.start_date, c.end_date, null, null, 'profit-loss', scope)})`;
         return `${ReportsPage._exportButtons('profit-loss', qs)}
             <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">
-                ${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}, a column per ${noun}${params.exclude_adjusting ? ', adjusting entries left out' : ''}${data.basis === 'cash' ? ', cash basis' : ''}${data.hide_zero ? ', zero balances hidden' : ''}.
+                ${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}, a column per ${noun}${params.exclude_adjusting ? ', adjusting entries left out' : ''}${ReportsPage._basisWords(data, ', ')}${data.hide_zero ? ', zero balances hidden' : ''}.
                 ${hint(`Click an amount for the transactions behind it; the Total column is the ${escapeHtml(T('Profit & Loss'))} for the whole period.`, `${T('Profit & Loss')} by ${byName}`)}
             </div>
             ${ReportsPage._basisNote(data)}
@@ -2098,21 +2098,33 @@ const ReportsPage = {
     _sortQs(params) {
         return (params && params.sort === 'name' ? '&sort=name' : '') + ReportsPage._adjQs(params) + ReportsPage._basisQs(params) + ReportsPage._hideZeroQs(params);
     },
-    // The statement's basis (#483): accrual, cash, or the company default
-    // when nothing is chosen. A report param like Sort by, so it rides on
-    // the address, the saved report and the PDF / CSV links.
+    // The statement's basis (#483): accrual, cash, or (sent as nothing)
+    // the company default when nothing is chosen. A report param like
+    // Sort by, so it rides on the address, the saved report and the
+    // PDF / CSV links.
     _basisQs(params) {
         const b = params && params.basis;
         return b === 'cash' || b === 'accrual' ? `&basis=${b}` : '';
     },
+    // The company's own basis (Settings → Company → Reports), which a
+    // report with no basis chosen runs on. The shell re-reads the settings
+    // before each page draws (App.refreshSettings), so this is current.
+    _companyBasis() {
+        const s = (typeof App !== 'undefined' && App && App.settings) || {};
+        return s.report_basis === 'cash' ? 'cash' : 'accrual';
+    },
     // The Basis select itself: a toolbar group, or (id, current value,
-    // change handler) wherever a view draws its own pickers.
+    // change handler) wherever a view draws its own pickers. Two choices,
+    // the basis the report will use picked (#1630): the one chosen, or the
+    // company's when none is. Untouched, the report sends no basis and
+    // keeps none in its address or saved report, so it follows the
+    // company's choice if that changes; a pick is sent and kept.
     _basisSelect(id, basis, onchange, group = false) {
+        const shown = basis === 'cash' || basis === 'accrual' ? basis : ReportsPage._companyBasis();
         const select = `<label for="${id}" style="font-size:11px;">Basis</label>
                     <select id="${id}" data-no-search onchange="${onchange}">
-                        <option value="" ${basis ? '' : 'selected'}>Company default</option>
-                        <option value="accrual" ${basis === 'accrual' ? 'selected' : ''}>Accrual</option>
-                        <option value="cash" ${basis === 'cash' ? 'selected' : ''}>Cash</option>
+                        <option value="accrual" ${shown === 'accrual' ? 'selected' : ''}>Accrual</option>
+                        <option value="cash" ${shown === 'cash' ? 'selected' : ''}>Cash</option>
                     </select>`;
         return group ? `<div class="form-group">${select}</div>` : select;
     },
@@ -2139,8 +2151,19 @@ const ReportsPage = {
             ? `<p class="basis-note" style="margin-bottom:12px; font-size:12px; color:var(--gray-600);">${escapeHtml(data.basis_note)}</p>`
             : '';
     },
-    _basisWords(data) {
-        return data && data.basis === 'cash' ? ' &middot; cash basis' : '';
+    // The basis a report ran on, in words (#1630): "cash basis" or
+    // "accrual basis", and nothing for a report with no basis. Only the
+    // cash basis was named before; the PDF and CSV say the same words
+    // (cash_basis.basis_words).
+    _basisName(data) {
+        const b = data && data.basis;
+        return b === 'cash' || b === 'accrual' ? `${b} basis` : '';
+    },
+    // " · cash basis" after a report's dates (or ", cash basis" where the
+    // line runs on with commas).
+    _basisWords(data, sep = ' &middot; ') {
+        const name = ReportsPage._basisName(data);
+        return name ? sep + name : '';
     },
     // "Without adjusting entries" (#341): the statement before the
     // accountant's corrections. Rides on the address and the exports.
@@ -3830,7 +3853,7 @@ ReportsPage.profitLossByClass = async function (prefill) {
         const dates = { period, start_date: range.start, end_date: range.end };
         return `${ReportsPage._exportButtons('profit-loss-by-class', qs)}
             <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">
-                ${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}${data.basis === 'cash' ? ', cash basis' : ''}.
+                ${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}${ReportsPage._basisWords(data, ', ')}.
                 ${hint("Click an amount for the transactions behind it, or a heading for that column's own report.", T('P&L by Class'))}
             </div>${ReportsPage._basisNote(data)}
             ${ReportsPage._pivotGrid({
@@ -3887,7 +3910,7 @@ ReportsPage.profitLossByJob = async function (prefill) {
         const jobUrl = (c) => `#/jobs/${c.job_id}?start_date=${range.start}&end_date=${range.end}&from=profit-loss-by-job`;
         return `${ReportsPage._exportButtons('profit-loss-by-job', qs)}
             <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">
-                ${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}${data.basis === 'cash' ? ', cash basis' : ''}.
+                ${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}${ReportsPage._basisWords(data, ', ')}.
                 ${hint(`Click an amount for the transactions behind it, or a heading for the ${escapeHtml(T('job'))}'s page on these dates.
                 ${Terms.text('"No job" holds untagged activity')} <em>and</em> ${Terms.text('the applied-cost credits behind Job Cost Entries, so its costs can be negative and the totals still match the P&L')}.`, `${T('P&L')} by ${T('Job')}`)}
             </div>${ReportsPage._basisNote(data)}
@@ -4178,7 +4201,7 @@ ReportsPage.financialStatementsPdf = async function (prefill) {
             <div style="font-size:12px;" id="pack-opened">Pick the dates above and the pages below,
             then press Save PDF or Print. The pack is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)},
             the ${T('Balance Sheet')} as of ${escapeHtml(range.end)}. Paper size follows
-            Settings → PDF Paper Size.</div>
+            Settings → Company → Reports → PDF Paper Size.</div>
             ${ReportsPage.packOptionsHtml()}`;
     }, "Dates", false, { view: 'financial-statements', prefill, fileOnly: true });
 };
@@ -4269,7 +4292,7 @@ ReportsPage.packOptionsHtml = function () {
             <label for="${id}">${label}</label>
             <input type="text" id="${id}" data-pack="${key}" value="${escapeHtml(p[key])}" ${typed} ${attrs}></div>`;
     const cashNote = p.cashBasis
-        ? `<p id="pack-cash-flows-note" class="hint" style="margin:0 0 6px;">The Statement of Cash Flows is drawn on the accrual basis, and this company's reports run on the cash basis (Settings → Company), so the pack leaves it out.</p>`
+        ? `<p id="pack-cash-flows-note" class="hint" style="margin:0 0 6px;">The Statement of Cash Flows is drawn on the accrual basis, and this company's reports run on the cash basis (Settings → Company → Reports), so the pack leaves it out.</p>`
         : '';
     const kinds = [['none', 'None'], ['preparation', 'Preparation (no report; the legend says no assurance is provided)'], ['compilation', 'Compilation (a report ahead of the statements)']];
     return `<details id="pack-options" style="margin-top:12px;" ${ReportsPage._packOpen ? 'open' : ''} ontoggle="ReportsPage._packOpen = this.open">
