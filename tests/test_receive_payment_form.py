@@ -255,3 +255,41 @@ def test_a_bill_payment_check_stub_names_the_bills_and_adds_up(
         "Paid ahead (not applied to a bill)",
     ]
     assert sum(Decimal(str(d["amount"])) for d in seen["details"]) == Decimal("200")
+
+
+def test_a_date_change_keeps_the_apply_amounts_the_person_typed(probe):
+    """#1639: $500 against two open invoices fills oldest first; the person
+    moves it all to the second invoice, then corrects the date. No discount
+    depends on the date, so nothing on the form changes."""
+    assert probe["date-drawn"]["apply"] == ["312.50", "187.50"]
+    kept = probe["date-kept"]
+    assert kept["apply"] == ["", "500.00"]
+    assert kept["discounts"] == ["", ""]
+    assert "Fully allocated ($500.00)" in kept["status"]
+    js = _read("payments.js")
+    assert 'onchange="PaymentsPage._dateChanged()"' in js
+    assert 'oninput="PaymentsPage._applyChanged(this)"' in js
+
+
+def test_a_date_that_moves_a_discount_leaves_typed_amounts_alone(probe):
+    """#1639: the date moves into an invoice's discount window after the
+    person typed Apply. The typed amounts stay, the discount nobody typed
+    follows the terms on the row that is paid, and the form says that row
+    is over its balance; a discount typed by hand stays through a date
+    that drops the terms' own."""
+    typed = probe["date-discount-typed"]
+    assert typed["apply"] == ["", "500.00"]
+    assert typed["discounts"] == ["", "10.00"]
+    assert "more than its balance of $500.00" in typed["status"]
+    kept = probe["date-discount-kept"]
+    assert kept["apply"] == ["", "500.00"]
+    assert kept["discounts"] == ["", "4.00"]
+
+
+def test_a_date_that_moves_a_discount_refills_an_untouched_apply_column(probe):
+    """With nothing typed, a date that drops a discount fills Apply again,
+    as before #1639."""
+    assert probe["date-untyped-in-window"]["discounts"] == ["", "10.00"]
+    after = probe["date-untyped-refilled"]
+    assert after["apply"] == ["312.50", "187.50"]
+    assert after["discounts"] == ["", ""]
