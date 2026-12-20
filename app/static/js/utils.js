@@ -599,6 +599,19 @@ function toastAction(message, actionLabel, onClick, ms = 8000, dismissLabel = nu
 // index.html; this is the behaviour half.)
 let _modalOpener = null;
 
+// Each close of a dialog counts (closeModal). A step that waited on the
+// server asks whether the dialog it came from was closed meanwhile before
+// it opens a dialog again: one closed while a save was still finishing
+// stays closed (the Bills list's waivers and holds, 2.33.1).
+let _modalCloses = 0;
+function modalCloseCount() { return _modalCloses; }
+
+// The control the open dialog hands focus back to when it closes, and a
+// stand-in for it: a page drawn again under the dialog replaces its
+// controls, the opener with them (BillsPage.listBehind).
+function modalOpener() { return _modalOpener; }
+function setModalOpener(el) { _modalOpener = el || null; }
+
 // What Tab can land on, before the browser's own rules thin it out.
 const _TAB_SEL = 'a[href], area[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable]:not([contenteditable="false"])';
 
@@ -1674,7 +1687,14 @@ window.EmailTestMode = EmailTestMode;
 // dialog clipped the last columns of that table with no scrollbar (#174).
 let _modalOnClose = null;
 function openModal(title, html, opts) {
-    _modalOpener = document.activeElement;
+    // A dialog drawn over an open one (a bill's Lien waivers, its hold
+    // form, the bill again after a save) keeps the first one's opener:
+    // the control focus is on now belongs to the dialog being replaced,
+    // so Close had nothing left to go back to and focus fell to the page.
+    const active = document.activeElement;
+    const replacing = !$('#modal-overlay').classList.contains('hidden')
+        && (!active || active === document.body || $('#modal-overlay').contains(active));
+    if (!replacing) _modalOpener = active;
     // opts.onClose runs once, however the dialog closes: a button, ×, Escape
     // or a page change. A dialog that asks a question treats every way out
     // but its yes as no (the first-run reminder preview, W-131).
@@ -1759,6 +1779,7 @@ function closeModal(opts) {
     $('#modal').classList.remove('modal--wide');
     delete $('#modal').dataset.address;
     if (window.App && typeof window.App.syncBack === 'function') window.App.syncBack();
+    if (wasOpen) _modalCloses++;
     const opener = _modalOpener;
     _modalOpener = null;
     const onClose = _modalOnClose;

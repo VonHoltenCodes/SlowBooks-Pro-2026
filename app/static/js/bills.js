@@ -42,7 +42,7 @@ const BillsPage = {
             ],
             sort: { id: 'bills', column: 'date', direction: 'desc' },
             items: bills,
-            row: b => `<tr class="bill-row" data-status="${b.status}">
+            row: b => `<tr class="bill-row" data-id="${Number(b.id)}" data-status="${b.status}">
                     <td><strong>${escapeHtml(b.bill_number)}</strong></td>
                     <td>${escapeHtml(b.vendor_name || '')}</td>
                     <td>${formatDate(b.date)}</td>
@@ -1580,11 +1580,19 @@ const BillsPage = {
     // never has (NEW-313). A bill opened over another page (a register
     // line) has that page under it, and nothing is drawn. The list keeps
     // its status filter, its sort (renderListPage) and Show all.
+    // The dialog closed while the list was read (Close puts the list's own
+    // address on the bar, App.dialogClosed) is not a move: the list is
+    // drawn all the same. Only a move to another page (App.navigate)
+    // leaves it alone; 2.33.0 took the address changed by Close for one,
+    // and the list stayed as it was.
+    // The row's View button is drawn again too: the dialog's Close, or
+    // focus already back on the list, goes to the new one (_standIn).
     async listBehind() {
         const here = location.hash || '#/';
         if ((App._dialogUnder || App.pageUnder(here)) !== '#/bills') return;
         const box = $('#page-content');
         if (!box) return;
+        const move = App._navSeq;
         const filter = $('#bill-status-filter');
         const kept = filter ? filter.value : '';
         BillsPage._showAll = !!BillsPage._allShown;
@@ -1592,10 +1600,36 @@ const BillsPage = {
         // the list as it was, if it can't be read: the change itself is saved
         try { html = await BillsPage.render(); } catch (err) { return; }
         // a move made while the list was read drew another page
-        if ((location.hash || '#/') !== here) return;
+        if (App._overtaken(move)) return;
+        const opener = typeof modalOpener === 'function' ? modalOpener() : null;
+        const focused = document.activeElement;
+        const openerOnList = !!opener && opener !== box && box.contains(opener);
+        const focusOnList = !!focused && focused !== box && box.contains(focused);
+        const openerBill = openerOnList ? BillsPage._billOf(opener) : null;
+        const focusBill = focusOnList ? BillsPage._billOf(focused) : null;
         box.innerHTML = html;
         const again = $('#bill-status-filter');
         if (kept && again) { again.value = kept; filterRows('bill-status-filter', '.bill-row'); }
+        if (openerOnList) setModalOpener(BillsPage._standIn(box, openerBill));
+        if (focusOnList) focusFor(BillsPage._standIn(box, focusBill), _byKeyboard());
+    },
+
+    // The bill of the list row a control sits in, or null.
+    _billOf(el) {
+        const row = el && el.closest ? el.closest('tr.bill-row') : null;
+        return row ? row.dataset.id : null;
+    },
+
+    // Where focus goes on the list drawn again, for a control of the list
+    // it replaced: the View button of the same bill's row, found by the
+    // bill's id. A row no longer shown (the status filter hides it now)
+    // leaves the status filter, the reason it is gone; a list with no
+    // filter, the page's + Enter Bill.
+    _standIn(box, billId) {
+        const row = billId ? box.querySelector(`tr.bill-row[data-id="${Number(billId)}"]`) : null;
+        const view = row ? row.querySelector('td.actions button') : null;
+        if (view && view.getClientRects().length) return view;
+        return box.querySelector('#bill-status-filter') || box.querySelector('.page-header button');
     },
 
     // The paperwork facts that say a Sub's bill should wait (#1569), while
@@ -1621,10 +1655,11 @@ const BillsPage = {
     // the bill with nothing written).
     async toggleHold(id, currentlyHeld, suggested = false) {
         if (currentlyHeld) {
+            const turn = modalCloseCount();
             try {
                 await API.post(`/bills/${id}/release-hold`, {});
                 toast('Hold released');
-                await BillsPage.afterHold(id);
+                await BillsPage.afterHold(id, turn);
             } catch (err) { toast(err.message, 'error'); }
             return;
         }
@@ -1648,16 +1683,21 @@ const BillsPage = {
     async confirmHold(e, id) {
         e.preventDefault();
         const reason = (e.target.reason.value || '').trim();
+        const turn = modalCloseCount();
         try {
             await API.post(`/bills/${id}/hold`, { reason: reason || null });
             toast('Bill put on hold');
-            await BillsPage.afterHold(id);
+            await BillsPage.afterHold(id, turn);
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    // The list behind the dialog shows the new hold, and the bill opens again.
-    async afterHold(id) {
+    // The list behind the dialog shows the new hold, and the bill opens
+    // again, unless the dialog was closed while the hold was saved or the
+    // list read (`turn`: modalCloseCount() before the save): then it
+    // stays closed over the list drawn again.
+    async afterHold(id, turn) {
         await BillsPage.listBehind();
+        if (turn !== undefined && modalCloseCount() !== turn) return;
         await BillsPage.view(id);
     },
 };
