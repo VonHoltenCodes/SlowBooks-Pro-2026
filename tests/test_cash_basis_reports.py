@@ -168,9 +168,12 @@ def test_drill_down_lines_follow_the_basis(client, scene):
     assert cash["period_credit"] == 200.0 and cash["basis"] == "cash"
     assert [e["date"] for e in cash["entries"]] == ["2026-04-10"]
     assert cash["entries"][0]["source_type"] == "payment"
-    # the opening balance is on the same basis
-    assert drill("accrual", start_date="2026-04-01")["opening_balance"] == 1600.0
+    # an income account brings nothing forward on either basis (#1635): the
+    # running total ends on the period's own figure
+    late = drill("accrual", start_date="2026-04-01")
+    assert late["from_zero"] is True and late["opening_balance"] == 0.0
     assert drill("cash", start_date="2026-04-01")["opening_balance"] == 0.0
+    assert cash["entries"][-1]["running_balance"] == 200.0
 
     # a P&L total's drill-down ends on the statement's figure
     pl = _get(

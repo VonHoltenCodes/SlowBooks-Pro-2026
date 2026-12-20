@@ -1510,9 +1510,21 @@ def account_transactions(
             if job is None:
                 raise HTTPException(status_code=404, detail="Job not found")
             job_name = job.name
+    # An income or expense account runs from zero (#1635): no balance
+    # brought forward, and the running total ends on the statement's figure,
+    # as a P&L total's drill-down does.
+    from_zero = acct.account_type not in _BALANCE_SHEET_TYPES
     out = account_register(
-        db, acct, start_date, end_date, class_id=class_id, job_id=job_id, basis=basis
+        db,
+        acct,
+        start_date,
+        end_date,
+        class_id=class_id,
+        job_id=job_id,
+        basis=basis,
+        from_zero=from_zero,
     )
+    out["from_zero"] = from_zero
     out["basis"] = basis
     out["basis_note"] = cash_basis.receivable_note(db, end_date, basis)
     out["start_date"] = start_date.isoformat()
@@ -3284,19 +3296,24 @@ def _account_transactions_section(data: dict, t, numbered: bool = True) -> dict:
         return _account_set_section(data, t)
     acct = data.get("account") or {}
     head = account_label(acct.get("number"), acct.get("name"), numbered, " ")
-    rows = [
-        {
-            "cells": [
-                "",
-                "",
-                "Balance brought forward",
-                "",
-                "",
-                _money(data.get("opening_balance", 0)),
-            ],
-            "style": "subtotal",
-        }
-    ]
+    # an income or expense account brings nothing forward (#1635)
+    rows = (
+        []
+        if data.get("from_zero")
+        else [
+            {
+                "cells": [
+                    "",
+                    "",
+                    "Balance brought forward",
+                    "",
+                    "",
+                    _money(data.get("opening_balance", 0)),
+                ],
+                "style": "subtotal",
+            }
+        ]
+    )
     for e in data.get("entries", []):
         rows.append(
             {

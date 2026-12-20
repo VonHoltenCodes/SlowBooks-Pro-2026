@@ -206,6 +206,10 @@ def account_transactions_csv(data: dict, company: str, words) -> str:
     if data.get("basis") == "cash":
         period += " (cash basis)"
     _preamble(w, company, f"Account detail — {head}", period)
+    # An income or expense account (#1635): no balance brought forward, a
+    # running total from zero and no Cleared column, as on the screen.
+    from_zero = bool(data.get("from_zero"))
+    tail = (lambda mark: []) if from_zero else (lambda mark: [mark])
     w.writerow(
         [
             "Date",
@@ -215,23 +219,24 @@ def account_transactions_csv(data: dict, company: str, words) -> str:
             "Source",
             "Debit",
             "Credit",
-            "Running balance",
-            "Cleared",
+            "Running total" if from_zero else "Running balance",
         ]
+        + tail("Cleared")
     )
-    w.writerow(
-        [
-            data["start_date"],
-            "",
-            "",
-            "Balance brought forward",
-            "",
-            "",
-            "",
-            _money(data.get("opening_balance", 0)),
-            "",
-        ]
-    )
+    if not from_zero:
+        w.writerow(
+            [
+                data["start_date"],
+                "",
+                "",
+                "Balance brought forward",
+                "",
+                "",
+                "",
+                _money(data.get("opening_balance", 0)),
+                "",
+            ]
+        )
     for e in data.get("entries", []):
         w.writerow(
             [
@@ -244,12 +249,12 @@ def account_transactions_csv(data: dict, company: str, words) -> str:
                 _money(e["debit"]) if e.get("debit") else "",
                 _money(e["credit"]) if e.get("credit") else "",
                 _money(e.get("running_balance", 0)),
-                (
-                    "R"
-                    if e.get("reconciliation_id")
-                    else ("cleared" if e.get("cleared") else "")
-                ),
             ]
+            + tail(
+                "R"
+                if e.get("reconciliation_id")
+                else ("cleared" if e.get("cleared") else "")
+            )
         )
     entries = data.get("entries", [])
     closing = (
@@ -265,8 +270,8 @@ def account_transactions_csv(data: dict, company: str, words) -> str:
             _money(data.get("period_debit", 0)),
             _money(data.get("period_credit", 0)),
             _money(closing),
-            "",
         ]
+        + tail("")
     )
     return out.getvalue()
 
