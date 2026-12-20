@@ -359,9 +359,7 @@ def test_the_migration_adds_the_columns_and_walks_back(tmp_path):
     db = tmp_path / "rules.db"
     cfg = _cfg(db)
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == [
-        "b7e2a4c61d90"
-    ]  # leases and the rent roll
+    assert script.get_heads() == ["b7e2a4c61d90"]  # leases and the rent roll
     assert script.get_revision("e7b3c1d9a5f2").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == BELOW
     command.upgrade(cfg, BELOW)

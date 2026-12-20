@@ -44,7 +44,9 @@ def _lease(client, **body):
 @pytest.fixture
 def building(client, seed_accounts):
     """Elm Street (the property) with three tenants under it, and the rent
-    and recoveries items."""
+    and recoveries items, in a property management company."""
+    r = client.put("/api/settings", json={"company_type": "property_management"})
+    assert r.status_code == 200, r.text
     prop = _customer(client, "Elm Street")
     t = {
         name: _customer(client, name, parent_customer_id=prop["id"])
@@ -428,18 +430,43 @@ def test_the_pages_are_wired_into_the_window():
     assert "'LeasesPage.setUpBilling', 'LeasesPage.remove'" in app_js
 
 
-def test_turning_the_area_off_says_the_leases_stay(client, building):
+def test_only_a_property_management_company_has_leases(client, building):
     _lease(
         client,
         customer_id=building["tenants"]["Acme Fence"]["id"],
         start_date="2026-01-01",
         monthly_rent="1000.00",
     )
-    r = client.get("/api/settings/features")
+    # every other company type is refused, reads included, and keeps its data
+    for other in ("business", "nonprofit", "construction"):
+        r = client.put("/api/settings", json={"company_type": other})
+        assert r.status_code == 200, r.text
+        for path in ("/api/leases", "/api/leases/rent-roll"):
+            r = client.get(path)
+            assert r.status_code == 409, (other, path, r.text)
+            assert "property management" in r.json()["detail"]
+    r = client.put("/api/settings", json={"company_type": "property_management"})
     assert r.status_code == 200, r.text
-    leases = {f["key"]: f for f in r.json()["features"]}["leases"]
-    assert leases["label"] == "Leases & Rent Roll"
-    assert "1 lease stays as entered" in (leases.get("note") or "")
+    assert len(client.get("/api/leases").json()) == 1
+    # an unknown type is still refused
+    r = client.put("/api/settings", json={"company_type": "landlord"})
+    assert r.status_code in (400, 422), r.text
+
+
+def test_the_pages_are_property_management_only():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    app_js = (root / "app/static/js/app.js").read_text(encoding="utf-8")
+    index = (root / "index.html").read_text(encoding="utf-8")
+    terms = (root / "app/static/js/terms.js").read_text(encoding="utf-8")
+    assert "LeasesPage.render(), property: true }" in app_js
+    assert "RentRollPage.render(), property: true }" in app_js
+    assert "route.property && !Terms.isPropertyManagement()" in app_js
+    assert '<li data-property-management><a href="#/leases"' in index
+    assert "'property_management'" in terms
+    # not one of the Features switches: the company type decides
+    assert "feature_leases" not in app_js
 
 
 def test_the_migration_adds_and_drops_the_two_tables(tmp_path):

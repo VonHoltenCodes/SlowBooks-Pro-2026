@@ -116,9 +116,10 @@ const App = {
         '/budgets':       { page: 'budgets',         label: 'Budget vs Actual',   render: () => BudgetsPage.render() },
         '/bank-rules':    { page: 'bank-rules',      label: 'Bank Rules',         render: () => BankRulesPage.render() },
         '/fixed-assets':  { page: 'fixed-assets',    label: 'Fixed Assets',       render: () => FixedAssetsPage.render() },
-        // Leases and the rent roll (leases.js): the rent roll lights Leases
-        '/leases':        { page: 'leases',          label: 'Leases',             render: () => LeasesPage.render() },
-        '/rent-roll':     { page: 'leases',          label: 'Rent Roll',          render: () => RentRollPage.render() },
+        // Leases and the rent roll (leases.js): property management
+        // companies only; the rent roll lights Leases
+        '/leases':        { page: 'leases',          label: 'Leases',             render: () => LeasesPage.render(), property: true },
+        '/rent-roll':     { page: 'leases',          label: 'Rent Roll',          render: () => RentRollPage.render(), property: true },
         '/migrate':       { page: 'migrate',         label: 'Migrate Data',       render: () => MigrationPage.render() },
         '/xero-import':   { page: 'migrate',         label: 'Migrate Data',       render: () => MigrationPage.render('xero') },
         '/myob-import':   { page: 'migrate',         label: 'Migrate Data',       render: () => MigrationPage.render('myob') },
@@ -886,6 +887,13 @@ const App = {
             App.setStatus(`${route.label} — construction companies only`);
             return;
         }
+        // Leases and the rent roll are a property management company's: a
+        // bookmark or a typed URL must not reach them in another company.
+        if (route.property && !Terms.isPropertyManagement()) {
+            $('#page-content').innerHTML = App._propertyOnlyHtml(route.label);
+            App.setStatus(`${route.label} — property management companies only`);
+            return;
+        }
         // An area the company turned off (#1320): its pages say so, by any
         // address. A posting's own address (a pay run opened from a
         // register line) still opens, so what is on the books stays
@@ -988,6 +996,18 @@ const App = {
             <h3>${escapeHtml(label)} is for nonprofit companies</h3>
             <p>This company is set up as a business, so there is nothing to record here.
                If it is a nonprofit, change its Company Type in Settings first.</p>
+            <p style="margin-top:12px;">
+                <a href="#/" class="btn btn-secondary">Return to Dashboard</a>
+                <a href="#/settings" class="btn btn-secondary">Open Settings</a>
+            </p>
+        </div>`;
+    },
+
+    _propertyOnlyHtml(label) {
+        return `<div class="empty-state">
+            <h3>${escapeHtml(label)} is for property management companies</h3>
+            <p>This company is not set up for property management, so there are no leases to keep here.
+               If it owns or manages rental property, change its Company Type in Settings first.</p>
             <p style="margin-top:12px;">
                 <a href="#/" class="btn btn-secondary">Return to Dashboard</a>
                 <a href="#/settings" class="btn btn-secondary">Open Settings</a>
@@ -2949,9 +2969,6 @@ const App = {
         reseller_permits: { setting: 'feature_reseller_permits', label: 'Reseller Permits',
             hides: "The Reseller Permits page and its Fast Rack button. A customer's page still lists the permits on file.",
             pages: ['reseller-permits'], rack: ['new_reseller_permit'] },
-        leases: { setting: 'feature_leases', label: 'Leases & Rent Roll',
-            hides: 'The Leases page and the Rent Roll. A lease\'s monthly bill is a recurring invoice and keeps running.',
-            pages: ['leases'] },
         foreign_currency: { setting: 'feature_foreign_currency', label: 'Foreign currencies',
             hides: 'The Currency and Exchange Rate fields on invoices, sales receipts and bills: every new document is in the home currency.' },
     },
@@ -3282,6 +3299,7 @@ const App = {
         };
         $$('[data-nonprofit]').forEach(el => kind(el, !np));
         $$('[data-construction]').forEach(el => kind(el, !con));
+        $$('[data-property-management]').forEach(el => kind(el, !Terms.isPropertyManagement()));
         // [data-business-only] means "not nonprofit": a contractor is a
         // business, so construction keeps these too — hide only for nonprofit.
         $$('[data-business-only]').forEach(el => kind(el, np));

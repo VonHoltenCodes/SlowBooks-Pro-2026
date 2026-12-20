@@ -378,9 +378,7 @@ def test_the_migration_adds_the_columns_and_walks_back(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision(REVISION).down_revision == BELOW
-    assert script.get_heads() == [
-        "b7e2a4c61d90"
-    ]  # leases and the rent roll
+    assert script.get_heads() == ["b7e2a4c61d90"]  # leases and the rent roll
     command.upgrade(cfg, BELOW)  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

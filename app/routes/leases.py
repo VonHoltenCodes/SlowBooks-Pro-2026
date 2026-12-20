@@ -24,7 +24,26 @@ from app.schemas.leases import (
 )
 from app.services import leases as svc
 
-router = APIRouter(prefix="/api/leases", tags=["leases"])
+
+def _property_management_only(db: Session = Depends(get_db)) -> None:
+    """Leases and the rent roll belong to a property management company
+    (Settings, Company, Company Type); every other company never has them."""
+    from app.services.terminology import terms_from_db
+
+    if not terms_from_db(db).is_property_management:
+        raise HTTPException(
+            status_code=409,
+            detail="Leases and the rent roll are for property management "
+            "companies. Set Company Type to Property management under "
+            "Settings → Company to use them.",
+        )
+
+
+router = APIRouter(
+    prefix="/api/leases",
+    tags=["leases"],
+    dependencies=[Depends(_property_management_only)],
+)
 
 STILL_BILLED = (
     "This lease's monthly bill is still running. Set the tenant's move-out "

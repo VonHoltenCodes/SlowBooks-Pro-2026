@@ -2,7 +2,8 @@
 
 For a landlord, or a property manager keeping a property's books: each
 tenant's lease, what it pays and for how long, the monthly bill, and the
-rent roll a lender or a buyer asks for.
+rent roll a lender or a buyer asks for. A company set to the Property
+management company type has them; no other company sees them.
 
 ## How it fits the books
 
@@ -64,8 +65,12 @@ keeps the leases whose term ends in the window. **Export CSV** downloads it.
 - `GET /api/leases/rent-roll` (`as_of`, `property_id`, `include_ended`,
   `expiring_within_days`, `format=json|csv`)
 
-Settings → Company → Features → **Leases & Rent Roll** hides the area from
-the window for a company that has no tenants; a lease's bill keeps running.
+Leases and the rent roll belong to a **Property management** company
+(Settings → Company → Company Type, beside Business, Nonprofit and
+Construction). Every other company type never shows them, and the API
+answers 409. A company switched away from Property management keeps its
+leases as entered, and a lease's monthly bill, an ordinary recurring
+invoice, keeps running.
 
 ## Not yet
 

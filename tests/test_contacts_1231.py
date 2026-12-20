@@ -1028,9 +1028,7 @@ def test_the_contacts_migration_makes_the_table_and_takes_it_away(tmp_path):
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == [
-        "b7e2a4c61d90"
-    ]  # leases and the rent roll
+    assert script.get_heads() == ["b7e2a4c61d90"]  # leases and the rent roll
     assert script.get_revision("c1231a7b9d2e").down_revision == "c1295b4d6e8a"
     command.upgrade(cfg, "c1295b4d6e8a")  # the step below it
     with sqlite3.connect(db) as conn:

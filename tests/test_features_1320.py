@@ -43,7 +43,6 @@ def test_every_switch_is_a_setting_that_defaults_on():
         "feature_estimates",
         "feature_fixed_assets",
         "feature_foreign_currency",
-        "feature_leases",
         "feature_payroll",
         "feature_purchase_orders",
         "feature_reseller_permits",
