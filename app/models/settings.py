@@ -394,6 +394,7 @@ DEFAULT_SETTINGS = {
     "feature_budgets": "true",
     "feature_fixed_assets": "true",
     "feature_reseller_permits": "true",
+    "feature_leases": "true",
     "feature_foreign_currency": "true",
     # Direct deposit (discussion #211): what the bank needs at the top of
     # an ACH file, saved once so a processed pay run downloads its file

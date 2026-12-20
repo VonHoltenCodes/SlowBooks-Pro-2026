@@ -432,6 +432,34 @@ def generate_due_invoices(
         # The invoice's date: the scheduled one, or the day Enter now asked for
         on = dated if (dated is not None and only_id is not None) else expected
 
+        # A lease's schedule bills the rent in effect on the installment's
+        # date: a rent step takes effect on its own (app/services/leases.py).
+        # The new rate is committed on its own, before the claim, which has
+        # to open its SAVEPOINT with nothing waiting to be flushed.
+        from app.services.leases import price_installment
+
+        if price_installment(db, rec, expected):
+            try:
+                db.commit()
+            except OperationalError as e:
+                if not _locked(e):
+                    raise
+                db.rollback()
+                if only_id is not None:
+                    raise InstallmentBusy(rec) from e
+                skipped.append(
+                    {
+                        "recurring_id": rec.id,
+                        "customer_name": rec.customer.name if rec.customer else None,
+                        "message": (
+                            f"The schedule for {_who(rec)} (due {on}) was not "
+                            "generated this time: the company file was busy "
+                            "saving another change. Run it again in a moment."
+                        ),
+                    }
+                )
+                continue
+
         # Compute totals via the shared helper: each line is rounded to 2dp
         # before summing so the stored subtotal matches the sum of stored
         # line amounts, and journal credits land on the same cents as the

@@ -60,6 +60,7 @@ FEATURES: tuple[Feature, ...] = (
     Feature("budgets", "Budgets"),
     Feature("fixed_assets", "Fixed Assets"),
     Feature("reseller_permits", "Reseller Permits"),
+    Feature("leases", "Leases & Rent Roll"),
     Feature("foreign_currency", "Foreign currencies"),
 )
 
@@ -166,6 +167,20 @@ def _fixed_assets_note(db: Session) -> Optional[str]:
     )
 
 
+def _leases_note(db: Session) -> Optional[str]:
+    from app.models.leases import Lease
+
+    count = db.query(Lease).count()
+    if not count:
+        return None
+    return (
+        f"{_n(count, 'lease stays', 'leases stay')} as entered and the rent "
+        "roll shows again when Leases & Rent Roll is turned back on. Leases "
+        "never post; a lease's monthly bill is a recurring invoice and keeps "
+        "running."
+    )
+
+
 def _reseller_permits_note(db: Session) -> Optional[str]:
     from app.models.reseller_permit import ResellerPermit
 
@@ -227,6 +242,7 @@ NOTES: dict[str, Callable[[Session], Optional[str]]] = {
     "budgets": _budgets_note,
     "fixed_assets": _fixed_assets_note,
     "reseller_permits": _reseller_permits_note,
+    "leases": _leases_note,
 }
 
 # An area whose records would go on affecting the books unseen: it cannot

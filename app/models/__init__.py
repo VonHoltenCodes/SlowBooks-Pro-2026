@@ -250,3 +250,8 @@ from app.models.collections import (  # noqa: F401 — registers the tables
 )
 from app.models.bank_check_details import BankCheckDetails  # noqa: E402,F401
 from app.models.deposit_lines import DepositOtherLine  # noqa: E402,F401
+
+# Leases and the rent roll: registered here so the recurring-invoice run
+# (which prices a lease's installment at the rent in effect) knows the tables
+# outside the web app too.
+from app.models.leases import Lease, LeaseRentStep  # noqa: E402,F401
