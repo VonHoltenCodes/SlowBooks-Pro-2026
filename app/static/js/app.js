@@ -2930,7 +2930,7 @@ const App = {
             hides: "The Estimates page and its Fast Rack buttons, estimates in Search, the Estimate Closing Rate report and a job budget's Seed from an estimate.",
             pages: ['estimates'], rack: ['new_estimate'], reports: ['estimate-closing-rate'], search: ['estimates'] },
         purchase_orders: { setting: 'feature_purchase_orders', label: 'Purchase Orders', construction: true,
-            hides: 'The Purchase Orders page, its Fast Rack buttons and the Open Purchase Orders card on the Home page.',
+            hides: "The Purchase Orders page, its Fast Rack buttons, the Open Purchase Orders card on the Home page and an invoice's Linked purchase orders section.",
             pages: ['purchase-orders'], rack: ['new_purchase_order'], widgets: ['open_pos'] },
         payroll: { setting: 'feature_payroll', label: 'Payroll & HR', construction: true,
             hides: "Employees, Payroll, Onboarding, Time Entries, Time Off, Benefits and Garnishments, their Fast Rack buttons, and the payroll sections of Settings. Tax Forms stays, for vendors' 1099s and the year-end forms of payroll already run.",
