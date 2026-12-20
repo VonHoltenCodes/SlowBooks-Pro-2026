@@ -331,7 +331,7 @@ const PaymentsPage = {
                         <select name="customer_id" required onchange="PaymentsPage.loadInvoices(this.value)">
                             <option value="">Select...</option>${custOpts}</select></div>
                     <div class="form-group"><label>Date *</label>
-                        <input name="date" type="date" required value="${todayISO()}" onchange="PaymentsPage._suggestDiscounts()"></div>
+                        <input name="date" type="date" required value="${todayISO()}" onchange="PaymentsPage._dateChanged()"></div>
                     <div class="form-group"><label>Amount *</label>
                         <input name="amount" class="money" type="number" step="any" required oninput="PaymentsPage._autoApply()"></div>
                     <div class="form-group"><label>Method</label>
@@ -473,7 +473,7 @@ const PaymentsPage = {
                 <td><input class="alloc-amount money" data-invoice="${inv.id}" data-max="${inv.balance_due}"
                     type="number" step="any"
                     aria-label="Apply to ${escapeHtml(inv.invoice_number)}"
-                    oninput="PaymentsPage._updateAllocStatus()"
+                    oninput="PaymentsPage._applyChanged(this)"
                     style="width:100px;"></td>
             </tr>`;
         }
@@ -556,6 +556,8 @@ const PaymentsPage = {
             const owed = PaymentsPage._cents(input.dataset.max) - planned;
             const take = Math.max(0, Math.min(left, owed));
             input.value = take > 0 ? (take / 100).toFixed(2) : '';
+            // filled here, so no longer an amount the person typed (#1639)
+            delete input.dataset.edited;
             // a discount comes with a payment: none on a row this one doesn't reach
             if (disc) disc.value = take > 0 && planned > 0 ? (planned / 100).toFixed(2) : '';
             left -= take;
@@ -579,6 +581,50 @@ const PaymentsPage = {
             delete input.dataset.edited;
         }
         PaymentsPage._autoApply();
+    },
+
+    // An Apply amount typed by hand is marked, so a date change knows the
+    // person has set the amounts (#1639).
+    _applyChanged(input) {
+        if (input && input.dataset) input.dataset.edited = '1';
+        PaymentsPage._updateAllocStatus();
+    },
+
+    // The payment date changed (#1639). Only the early-payment discounts
+    // depend on the date, so a date that moves no discount leaves the form
+    // as the person has it; before, any date change filled Apply again
+    // oldest first and dropped what had been typed. When a suggested
+    // discount does move: with nothing typed in Apply or Discount the
+    // column is filled again, as before; with an amount typed, every
+    // Apply and typed discount stays, and only the discounts the person
+    // did not type follow the terms, on the rows a payment is applied to.
+    _dateChanged() {
+        const host = $('#payment-invoices');
+        if (!host) return;
+        const payDate = $('#payment-form [name="date"]')?.value;
+        const discounts = [...host.querySelectorAll('.alloc-discount')];
+        const applies = [...host.querySelectorAll('.alloc-amount')];
+        let moved = false;
+        for (const input of discounts) {
+            const inv = (PaymentsPage._invoices || []).find(i => String(i.id) === input.dataset.invoice);
+            const cents = inv ? PaymentTerms.suggestedCents(inv, payDate) : 0;
+            const next = cents > 0 ? (cents / 100).toFixed(2) : '';
+            if ((input.dataset.suggested || '') !== next) moved = true;
+            input.dataset.suggested = next;
+        }
+        if (!moved) return;
+        if (![...applies, ...discounts].some(i => i.dataset.edited)) {
+            PaymentsPage._autoApply();
+            return;
+        }
+        for (const input of discounts) {
+            if (input.dataset.edited) continue;
+            const apply = applies.find(a => a.dataset.invoice === input.dataset.invoice);
+            input.value = apply && PaymentsPage._cents(apply.value) > 0 ? input.dataset.suggested : '';
+        }
+        const row = $('#discount-account-row');
+        if (row) row.hidden = !PaymentsPage._anyDiscount();
+        PaymentsPage._updateAllocStatus();
     },
 
     _discountCents(invoiceId) {
