@@ -2504,8 +2504,7 @@ def _period_words(data: dict) -> str:
     period = f"{data['start_date']} — {data['end_date']}"
     if data.get("exclude_adjusting"):
         period += " (adjusting entries left out)"
-    if data.get("basis") == "cash":
-        period += " (cash basis)"
+    period += cash_basis.basis_words(data.get("basis"))
     if data.get("hide_zero"):
         period += " (zero balances hidden)"
     return period
@@ -2745,8 +2744,7 @@ def _grid_sections(data: dict, title: str, columns: list, t=None) -> list[dict]:
             )
         )
         period = f"{data['start_date']} — {data['end_date']}"
-        if data.get("basis") == "cash":
-            period += " (cash basis)"
+        period += cash_basis.basis_words(data.get("basis"))
         if len(pages) > 1:
             period += (
                 f" · columns {idx[0] + 1}–{idx[-1] + 1} of {len(columns)}"
@@ -2877,8 +2875,7 @@ def _bs_section(data: dict, t=None, show_changes: bool = True) -> dict:
     period = f"As of {data['as_of_date']}"
     if prior:
         period += f" · compared with {prior['as_of_date']}"
-    if data.get("basis") == "cash":
-        period += " (cash basis)"
+    period += cash_basis.basis_words(data.get("basis"))
     if data.get("hide_zero"):
         period += " (zero balances hidden)"
     return {
@@ -3030,7 +3027,7 @@ def _gl_section(data: dict) -> dict:
     return {
         "title": title,
         "period": f"{data['start_date']} — {data['end_date']}"
-        + (" (cash basis)" if data.get("basis") == "cash" else ""),
+        + cash_basis.basis_words(data.get("basis")),
         "columns": ["Date", "Reference", "Description", "Debit", "Credit", "Balance"],
         "rows": rows,
         "note": data.get("basis_note"),
@@ -3352,8 +3349,7 @@ def _account_transactions_section(data: dict, t, numbered: bool = True) -> dict:
         period += f" · {t('Class')}: {data['class_name']} only"
     if data.get("job_name"):
         period += f" · {t('Job')}: {data['job_name']}"
-    if data.get("basis") == "cash":
-        period += " (cash basis)"
+    period += cash_basis.basis_words(data.get("basis"))
     return {
         "title": f"Account detail — {head}",
         "period": period,
@@ -3393,8 +3389,7 @@ def _account_set_section(data: dict, t) -> dict:
         period += f" · {t('Job')}: {data['job_name']}"
     if data.get("exclude_adjusting"):
         period += " · adjusting entries left out"
-    if data.get("basis") == "cash":
-        period += " (cash basis)"
+    period += cash_basis.basis_words(data.get("basis"))
     return {
         "title": f"Account detail — {data['set']['label']}",
         "period": period,

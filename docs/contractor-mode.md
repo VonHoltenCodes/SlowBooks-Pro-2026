@@ -2235,8 +2235,8 @@ PDF and CSV routes, so every contractor report exports the same way. In
 construction mode both read each job's **contract as of their end date** (the
 WIP schedule's revised contract on that day: a change order approved later is
 out, one voided since is back in); with no end date, today's. Job
-Profitability's PDF, print page and CSV say *(cash basis)* after the dates on
-a cash run, as the other cash-basis reports do.
+Profitability's PDF, print page and CSV say *(cash basis)* or *(accrual
+basis)* after the dates, as the other reports with a basis do.
 
 ## The dashboard
 

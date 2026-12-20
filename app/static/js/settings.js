@@ -1055,7 +1055,6 @@ const SettingsPage = {
                     <div class="settings-h-row"><h3 id="settings-h-invoice-defaults">${T('Invoice')} Defaults</h3>${hintList(`${T('Invoice')} Defaults`, [
                         { name: 'New lines and items are taxable', id: 'new-lines-taxable-help', text: `For a company that charges no sales tax. A line still takes its item's own setting, you can tick Tax on any line, and a tax-exempt ${T('customer')} is never charged.` },
                         { name: 'Refuse a sale of more than is on hand', id: 'inventory-refuse-oversell-help', text: `Off, ${Terms.text('an invoice or sales receipt')} that sells more of a stock item than is on hand is saved and the form says so; the count goes below zero until the receiving bill is entered. On, the sale is refused, naming the item and how many short.` },
-                        { name: 'PDF Paper Size', id: 'pdf-paper-size-help', text: 'Checks, mailing labels and the IRS forms print on Letter whatever this says: they are measured for that stock.' },
                     ])}</div>
                     <div class="form-grid">
                         <div class="form-group"><label>Default Terms</label>
@@ -1099,16 +1098,6 @@ const SettingsPage = {
                             <textarea name="invoice_notes">${escapeHtml(s.invoice_notes || '')}</textarea></div>
                         <div class="form-group full-width"><label>${`${T('Invoice')} Footer`}</label>
                             <input name="invoice_footer" value="${escapeHtml(s.invoice_footer || '')}"></div>
-                        <div class="form-group"><label>PDF Paper Size</label>
-                            <select name="pdf_paper_size" aria-describedby="pdf-paper-size-help" title="The paper every document and report PDF is drawn on; checks, labels and the tax forms stay on Letter, the stock they print on">
-                                <option value="letter" ${s.pdf_paper_size !== 'a4' ? 'selected' : ''}>US Letter</option>
-                                <option value="a4" ${s.pdf_paper_size === 'a4' ? 'selected' : ''}>A4</option>
-                            </select></div>
-                        <div class="form-group"><label>Report Basis</label>
-                            <select name="report_basis" title="${escapeHtml(`The basis the ${T('Profit & Loss')}, ${T('Balance Sheet')}, Trial Balance, General Ledger and related reports run on unless the report says otherwise`)}">
-                                <option value="accrual" ${s.report_basis !== 'cash' ? 'selected' : ''}>Accrual (income when billed)</option>
-                                <option value="cash" ${s.report_basis === 'cash' ? 'selected' : ''}>Cash (income when paid)</option>
-                            </select></div>
                     </div>
                 </div>
 
@@ -1161,6 +1150,28 @@ const SettingsPage = {
                             <select id="closing-date-no-password" name="closing_date_no_password" aria-describedby="closing-date-no-password-help">
                                 <option value="refuse"${s.closing_date_no_password !== 'warn' ? ' selected' : ''}>Refuse the change</option>
                                 <option value="warn"${s.closing_date_no_password === 'warn' ? ' selected' : ''}>Warn, then let it be saved</option>
+                            </select></div>
+                    </div>
+                </div>
+
+                <!-- Reports (#1630): the basis reports run on and the paper PDFs
+                     print on, moved here from Invoice Defaults with the same
+                     setting keys, so nothing changes for a company. -->
+                <div class="settings-section" data-group="company" id="settings-reports" role="group" aria-labelledby="settings-h-reports">
+                    <div class="settings-h-row"><h3 id="settings-h-reports">Reports</h3>${hintList('Reports', [
+                        { name: 'Report Basis', id: 'report-basis-help', text: `The basis reports run on unless one is picked on the report. Each report's Basis box shows the basis it will use, and picking the other there changes that report only. A report left as it opened follows this setting if it changes later.` },
+                        { name: 'PDF Paper Size', id: 'pdf-paper-size-help', text: 'Checks, mailing labels and the IRS forms print on Letter whatever this says: they are measured for that stock.' },
+                    ])}</div>
+                    <div class="form-grid">
+                        <div class="form-group"><label for="settings-report-basis">Report Basis</label>
+                            <select id="settings-report-basis" name="report_basis" aria-describedby="report-basis-help" title="${escapeHtml(`The basis the ${T('Profit & Loss')}, ${T('Balance Sheet')}, Trial Balance, General Ledger and related reports run on unless the report says otherwise`)}">
+                                <option value="accrual" ${s.report_basis !== 'cash' ? 'selected' : ''}>Accrual (income when billed)</option>
+                                <option value="cash" ${s.report_basis === 'cash' ? 'selected' : ''}>Cash (income when paid)</option>
+                            </select></div>
+                        <div class="form-group"><label for="settings-pdf-paper-size">PDF Paper Size</label>
+                            <select id="settings-pdf-paper-size" name="pdf_paper_size" aria-describedby="pdf-paper-size-help" title="The paper every document and report PDF is drawn on; checks, labels and the tax forms stay on Letter, the stock they print on">
+                                <option value="letter" ${s.pdf_paper_size !== 'a4' ? 'selected' : ''}>US Letter</option>
+                                <option value="a4" ${s.pdf_paper_size === 'a4' ? 'selected' : ''}>A4</option>
                             </select></div>
                     </div>
                 </div>

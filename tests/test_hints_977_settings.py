@@ -481,6 +481,7 @@ FIELDS = {
     "new-lines-taxable": "new-lines-taxable-help",
     "inventory-refuse-oversell": "inventory-refuse-oversell-help",
     "pdf_paper_size": "pdf-paper-size-help",
+    "report_basis": "report-basis-help",
     "ask-password-on-start": "ask-password-on-start-help",
     "closing-date": "closing-date-help",
     "closing_date_password": "closing-date-password-help",
@@ -588,8 +589,9 @@ def test_one_tortoise_per_section_and_none_per_row():
         assert count <= sections.count(group), group
     # the densest tab: four sections, four tortoises
     assert p.list_buttons["payroll"] == 4
-    # Company Information, Features (#1320), Company Logo, App icon, Closing Date
-    assert p.list_buttons["company"] == 5
+    # Company Information, Features (#1320), Company Logo, App icon, Closing
+    # Date, Reports (#1630)
+    assert p.list_buttons["company"] == 6
     # every heading's tortoise sits beside it, in the heading's row
     rows = re.findall(
         r'<div class="settings-h-row">\s*<h3[^>]*>[^<]*</h3>(.{0,80})',

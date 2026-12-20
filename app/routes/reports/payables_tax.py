@@ -530,8 +530,7 @@ def _empty_use_tax(db: Session, use_tax_rate):
 
 def _sales_tax_period(data: dict) -> str:
     period = f"{data['start_date']} — {data['end_date']}"
-    if data.get("basis") == "cash":
-        period += " (cash basis)"
+    period += cash_basis.basis_words(data.get("basis"))
     return period
 
 

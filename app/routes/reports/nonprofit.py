@@ -27,8 +27,8 @@ def _basis(db, requested) -> str:
     )
 
 
-def _cash_words(data: dict) -> str:
-    return " (cash basis)" if data.get("basis") == "cash" else ""
+def _basis_words(data: dict) -> str:
+    return cash_basis.basis_words(data.get("basis"))
 
 
 def _period(db, start_date, end_date):
@@ -109,7 +109,7 @@ def _sofp_section(data: dict) -> dict:
     )
     return {
         "title": "Statement of Financial Position",
-        "period": f"As of {data['as_of_date']}" + _cash_words(data),
+        "period": f"As of {data['as_of_date']}" + _basis_words(data),
         "columns": ["", "Amount"],
         "rows": rows,
         "note": data.get("basis_note"),
@@ -267,7 +267,7 @@ def _soa_section(data: dict) -> dict:
         columns += [f"Prior year ({data['prior']['start_date'][:4]})", "Change"]
     return {
         "title": "Statement of Activities",
-        "period": f"{data['start_date']} — {data['end_date']}" + _cash_words(data),
+        "period": f"{data['start_date']} — {data['end_date']}" + _basis_words(data),
         "columns": columns,
         "rows": rows,
         "note": data.get("basis_note"),
@@ -455,7 +455,7 @@ def _sfe_section(data: dict, numbered: bool = True) -> dict:
         columns += [f"Prior year ({data['prior']['start_date'][:4]})", "Change"]
     return {
         "title": "Statement of Functional Expenses",
-        "period": f"{data['start_date']} — {data['end_date']}" + _cash_words(data),
+        "period": f"{data['start_date']} — {data['end_date']}" + _basis_words(data),
         "columns": columns,
         "rows": rows,
         "note": data.get("basis_note"),
