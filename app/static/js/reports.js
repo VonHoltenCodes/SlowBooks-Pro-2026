@@ -885,11 +885,15 @@ const ReportsPage = {
                     <td class="amount">${e.debit > 0 ? formatCurrency(e.debit) : ''}</td>
                     <td class="amount">${e.credit > 0 ? formatCurrency(e.credit) : ''}</td>
                     <td class="amount">${formatCurrency(e.running_balance)}</td>
-                    <td style="text-align:center;">${mark ? `<span title="${mark === 'R' ? 'Reconciled' : 'Cleared'}">${mark}</span>` : ''}</td>
+                    ${data.from_zero ? '' : `<td style="text-align:center;">${mark ? `<span title="${mark === 'R' ? 'Reconciled' : 'Cleared'}">${mark}</span>` : ''}</td>`}
                 </tr>`;
             }).join('');
             const entries = data.entries || [];
             const closing = entries.length ? entries[entries.length - 1].running_balance : data.opening_balance;
+            // An income or expense account (#1635, `from_zero`): no opening
+            // figure, no balance brought forward and no cleared column; the
+            // running total starts at zero and ends on the statement's figure.
+            const fromZero = !!data.from_zero;
             // Save CSV / Save PDF, as the other reports have (#333): the
             // account and range on the screen, the class and job with them
             const exportQs = q.toString();
@@ -900,23 +904,23 @@ const ReportsPage = {
                     ${data.class_name ? `&middot; ${T('Class')}: <strong>${escapeHtml(data.class_name)}</strong>` : ''}
                     ${jobOn && data.job_name ? `&middot; ${T('Job')}: <strong>${escapeHtml(data.job_name)}</strong>` : ''}
                     &middot; ${formatDate(data.start_date)} → ${formatDate(data.end_date)}${ReportsPage._basisWords(data)}
-                    &middot; Opening: <strong>${formatCurrency(data.opening_balance)}</strong>
+                    ${fromZero ? '' : `&middot; Opening: <strong>${formatCurrency(data.opening_balance)}</strong>`}
                     &middot; Net: <strong>${formatCurrency(data.period_net)}</strong>
                 </p>${ReportsPage._basisNote(data)}
                 <div class="table-container"><table>
                     <thead><tr>
                         <th scope="col">Date</th><th scope="col">Payee</th><th scope="col">Ref</th><th scope="col">Memo</th><th scope="col">Source</th>
                         <th scope="col" class="amount">Debit</th><th scope="col" class="amount">Credit</th><th scope="col" class="amount">Running</th>
-                        <th scope="col" aria-label="Cleared" title="✓ cleared · R reconciled">✓</th>
+                        ${fromZero ? '' : '<th scope="col" aria-label="Cleared" title="✓ cleared · R reconciled">✓</th>'}
                     </tr></thead>
                     <tbody>
-                        <tr style="color:var(--text-muted);"><td></td><td colspan="6">Balance brought forward</td><td class="amount">${formatCurrency(data.opening_balance)}</td><td></td></tr>
-                        ${rows || '<tr><td colspan="9" style="text-align:center; color:var(--gray-400);">No entries in range</td></tr>'}
+                        ${fromZero ? '' : `<tr style="color:var(--text-muted);"><td></td><td colspan="6">Balance brought forward</td><td class="amount">${formatCurrency(data.opening_balance)}</td><td></td></tr>`}
+                        ${rows || `<tr><td colspan="${fromZero ? 8 : 9}" style="text-align:center; color:var(--gray-400);">No entries in range</td></tr>`}
                         <tr style="font-weight:600; background:var(--gray-50);">
                             <td colspan="5">Period total</td>
                             <td class="amount">${formatCurrency(data.period_debit)}</td>
                             <td class="amount">${formatCurrency(data.period_credit)}</td>
-                            <td class="amount">${formatCurrency(closing)}</td><td></td>
+                            <td class="amount">${formatCurrency(closing)}</td>${fromZero ? '' : '<td></td>'}
                         </tr>
                     </tbody>
                 </table></div></div>`;
