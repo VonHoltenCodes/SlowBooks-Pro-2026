@@ -610,7 +610,7 @@ def test_a_void_ends_the_programs_hold(
 def test_the_docs_say_it_and_name_no_computed_deadline():
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     section = changelog[
-        changelog.index("### v2.33.0") : changelog.index("\n### Unreleased")
+        changelog.index("### v2.33.0") : changelog.index("\n### v2.32.4")
     ]
     assert "(#1569)" in section
     notes = (ROOT / "docs/release-notes/2.33.0.md").read_text(encoding="utf-8")

@@ -335,7 +335,7 @@ def test_the_guides_put_the_setup_in_settings():
     assert "**Settings → Connections → Bank Feeds**" in banking
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     section = changelog[
-        changelog.index("\n### v2.33.0") : changelog.index("\n### Unreleased")
+        changelog.index("\n### v2.33.0") : changelog.index("\n### v2.32.4")
     ]
     # wherever the paragraph sits among the release's entries
     ours = [
