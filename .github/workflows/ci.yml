@@ -778,7 +778,10 @@ jobs:
           # 532 with the Bills list drawn again behind a bill's dialogs (round 16, NEW-313):
           # test_browser_bills_list_behind_r16.py is a browser module, and skips on the
           # Windows runner as one, as the two above.
-          MAX_SKIPS: "532"
+          # 533 with the two-choice Basis box and the Reports section of Settings (#1630):
+          # test_browser_report_basis_1630.py is a browser module, and skips on the
+          # Windows runner as one.
+          MAX_SKIPS: "533"
         run: |
           total=0
           for f in shards/*/skips.txt; do
