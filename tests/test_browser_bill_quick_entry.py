@@ -280,9 +280,11 @@ def test_the_job_box_is_named_and_readable_at_1280(browser, company, books, with
     # as wide as the Item and Cost Code boxes beside it (it was 33px with
     # a Class column on the line, and about 90 without)
     assert got["job"] >= 110, got
-    # and nothing else gave up its least width for it
+    # and nothing else gave up its least width for it, but the Account box,
+    # which gives the Job box 30px of its 200 since round 16 (P16-1)
+    assert got["job"] >= 140, got
     assert got["item_w"] >= 110 and got["code_w"] >= 110, got
-    assert got["account_w"] >= 200 and got["desc_w"] >= 140, got
+    assert got["account_w"] >= 170 and got["desc_w"] >= 140, got
     assert got["amt_w"] >= 80, got
     assert got["amt_right"] <= got["view"], got
     assert not got["scrolls"], got

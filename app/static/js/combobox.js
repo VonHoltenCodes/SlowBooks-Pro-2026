@@ -106,18 +106,35 @@ const Combobox = {
     // A name with ": " and a job never reads as its customer alone. A name
     // with no ": " (or nothing after it) is cut at its end as any box cuts
     // it. Each rung is a binary search on `measure`, a few calls at most.
-    shortName(full, measure, width) {
+    //
+    // Round 16 (P16-1, P16-2): a cut keeps whole words where a whole-word
+    // cut fits ("Ashfield…Addition", not "Ashfi…ition"; "Riverfront…: Job"),
+    // falling back to a cut inside a word only where none fits. And `others`,
+    // the other names in the box's list, are what the job's middle cut is
+    // read against: jobs that differ only in their middle ("Maple Court
+    // Unit 12 Kitchen" and "… Unit 14 Kitchen") read alike in any cut that
+    // drops the middle, so the cut keeps as much of the start or the end as
+    // tells the job from every other where the width allows it
+    // ("Maple…12 Kitchen"). In order, the job's cut is the first of: one
+    // that reads apart from the others, keeps both ends, keeps whole words
+    // at both ends, reads apart by an end of whole words, keeps whole words
+    // at one end, shows the most letters, keeps its two ends the most even,
+    // shows the most of the start.
+    shortName(full, measure, width, others) {
         const text = String(full || '');
         if (!text || measure(text) <= width) return text;
         const fits = s => measure(s) <= width;
-        // the most of `head` (`least` to n characters) that fits before `tail`
+        // the most of `head` (`least` to n characters) that fits before
+        // `tail`, cut after a whole word where one fits
         const most = (head, tail, least) => {
             let lo = least, hi = head.length, best = -1;
             while (lo <= hi) {
                 const mid = (lo + hi) >> 1;
                 if (fits(head.slice(0, mid).trimEnd() + '…' + tail)) { best = mid; lo = mid + 1; } else hi = mid - 1;
             }
-            return best < 0 ? null : head.slice(0, best).trimEnd() + '…' + tail;
+            if (best < 0) return null;
+            const word = Combobox._wordEnd(head, best);
+            return head.slice(0, word > 0 ? word : best).trimEnd() + '…' + tail;
         };
         const at = text.indexOf(': ');
         const job = at > 0 ? text.slice(at + 2).trim() : '';
@@ -126,19 +143,82 @@ const Combobox = {
             const cut = most(text.slice(0, at), text.slice(at), 0);
             if (cut) return cut;
             if (fits(job)) return job;
-            // the most of both ends of the job that fits around the mark
-            const ends = k => {
-                const head = Math.ceil(k / 2);
-                return job.slice(0, head).trimEnd() + '…' + job.slice(job.length - (k - head)).trimStart();
-            };
-            let lo = 1, hi = job.length - 1, best = 0;
-            while (lo <= hi) {
-                const mid = (lo + hi) >> 1;
-                if (fits(ends(mid))) { best = mid; lo = mid + 1; } else hi = mid - 1;
-            }
-            return best ? ends(best) : '…';
+            return Combobox._middleCut(job, fits, Combobox._otherJobs(job, others));
         }
         return most(text, '', 0) || '…';
+    },
+
+    // The end of the last whole word in `s` at or before `n` characters
+    // (0 with none): a word ends at a space or at the end of `s`.
+    _wordEnd(s, n) {
+        if (n >= s.length) return s.length;
+        for (let i = n; i > 0; i--) {
+            if (/\s/.test(s[i]) && !/\s/.test(s[i - 1])) return i;
+        }
+        return 0;
+    },
+
+    // The jobs of the other names in the list, each its job part (after
+    // ": ") as the middle cut shows it; the same job as this one's is left
+    // out, as no cut could tell the two apart.
+    _otherJobs(job, others) {
+        const seen = new Set();
+        for (const o of others || []) {
+            const s = String(o || '');
+            const at = s.indexOf(': ');
+            const j = (at > 0 ? s.slice(at + 2) : s).trim();
+            if (j && j !== job) seen.add(j);
+        }
+        return [...seen];
+    },
+
+    // The job cut in its middle to fit (`fits`), read against `others`
+    // (shortName's order). Each start of 1 to n-1 characters is tried with
+    // the most of the end that fits after it (a binary search), and with
+    // that end cut back to a whole word.
+    _middleCut(job, fits, others) {
+        const n = job.length;
+        const space = i => /\s/.test(job[i]);
+        // a start of `a` characters ends a word, an end of `b` starts one
+        const headWhole = a => a >= n || (space(a) && !space(a - 1));
+        const tailWhole = b => b > 0 && (b >= n || (space(n - b - 1) && !space(n - b)));
+        const read = (a, b) => job.slice(0, a).trimEnd() + '…' + (b ? job.slice(n - b).trimStart() : '');
+        // whether the cut reads apart from every other job, and whether the
+        // end that does it is whole words ("Mapl…12 Kitchen", where
+        // "Maple…2 Kitchen" would read as a Unit 2)
+        const apart = (a, b, hw, tw) => {
+            const head = job.slice(0, a), tail = b ? job.slice(n - b) : '';
+            if (others.some(o => o.length >= a + b && o.startsWith(head) && o.endsWith(tail))) return 0;
+            if (hw && tw) return 2;
+            if (hw && !others.some(o => o.startsWith(head))) return 2;
+            if (tw && !others.some(o => o.endsWith(tail))) return 2;
+            return 1;
+        };
+        let best = null;
+        const consider = (a, b) => {
+            const s = read(a, b);
+            const hw = headWhole(a), tw = tailWhole(b);
+            const evenness = -Math.abs(job.slice(0, a).trimEnd().length - (b ? job.slice(n - b).trimStart().length : 0));
+            const key = [apart(a, b, hw, tw) ? 1 : 0, b > 0 ? 1 : 0, hw && tw ? 1 : 0, apart(a, b, hw, tw) === 2 ? 1 : 0, hw || tw ? 1 : 0, s.length, evenness, a];
+            if (!best) { best = { s, key }; return; }
+            for (let i = 0; i < key.length; i++) {
+                if (key[i] !== best.key[i]) { if (key[i] > best.key[i]) best = { s, key }; return; }
+            }
+        };
+        for (let a = 1; a < n; a++) {
+            if (!fits(read(a, 0))) break;  // a longer start fits no better
+            let lo = 1, hi = n - a - 1, b = 0;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (fits(read(a, mid))) { b = mid; lo = mid + 1; } else hi = mid - 1;
+            }
+            consider(a, b);
+            // the end cut back to its whole words, where that is not all of it
+            let w = b;
+            while (w > 0 && !tailWhole(w)) w--;
+            if (w > 0 && w !== b) consider(a, w);
+        }
+        return best ? best.s : '…';
     },
 
     // One canvas to measure the cut against, made on first use.
@@ -340,7 +420,10 @@ class ComboBox {
             cs = getComputedStyle(box);
             room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 1;
             font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-            if (room > 0) cut = Combobox.shortName(text, Combobox._measurer(font), room);
+            // read against the list's other names, so jobs alike but for
+            // their middle read apart (round 16, P16-1)
+            const others = [...this.sel.options].filter(o => o.value !== '').map(_cbxText);
+            if (room > 0) cut = Combobox.shortName(text, Combobox._measurer(font), room, others);
         }
         if (!cs || cut === text) {
             wrap.classList.remove('cbx--shortened');
