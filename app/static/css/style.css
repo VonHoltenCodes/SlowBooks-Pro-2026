@@ -3285,8 +3285,15 @@ td > select[class$="-fund"] { min-width: 124px; }
    110px up to 1920 (round 15, NEW-312): the line table asks for the wide
    page (data-page-wide, bill_quick_entry.js), and from about 1366 every
    column, the Job's too, takes a share of the window's spare room, up to
-   the wide page's 1600px. At 1280 nothing changes. */
-.bill-lines-table .cbx--line-job { min-width: 110px; }
+   the wide page's 1600px. At 1280 nothing changes.
+   Round 16 (P16-1, P16-2): the Account column was the grid's widest and
+   the Job box at 110 to 152px read two jobs that differ in the middle
+   alike. On Bill Quick Entry alone the Account box gives 30px of its
+   200px least width to the Job box (170 and 140): an account's
+   "6400 - Office Supplies" still reads whole, and the row still fits at
+   1280 with a Class column. Enter Bill's Account box keeps its 200px. */
+.bill-lines-table .cbx--line-job { min-width: 140px; }
+#bqe-form .bill-lines-table .cbx--line-account { min-width: 170px; }
 /* The wide page is for the line table. The bill's own boxes above it keep
    the usual page's width: on the wide page a date box ran to 790px at 1920
    (round 16, both boxes' point). */

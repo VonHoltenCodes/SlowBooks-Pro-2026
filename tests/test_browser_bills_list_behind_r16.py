@@ -39,8 +39,9 @@ MARKS = """() => Object.fromEntries([...document.querySelectorAll('#page-content
     .map(r => [r.querySelector('td strong').textContent.trim(), !!r.querySelector('.badge-hold')]))"""
 
 
-def _in_the_app(client, test, slow=None):
-    """`slow`: (path, seconds), a request the server is slow to answer."""
+def _in_the_app(client, test, slow=None, hold=None):
+    """`slow`: (path, seconds), a request the server is slow to answer.
+    `hold`: a Held, whose armed request waits until the test releases it."""
     with sync_api.sync_playwright() as p:
         try:
             browser = p.chromium.launch()
@@ -57,6 +58,13 @@ def _in_the_app(client, test, slow=None):
                 return route.abort()
             if slow and url.path == slow[0]:
                 time.sleep(slow[1])
+            if hold and hold.takes(route.request.method, url):
+                hold.routes.append(route)
+                return
+            answer(route)
+
+        def answer(route):
+            url = urlsplit(route.request.url)
             response = client.request(
                 route.request.method,
                 url.path + ("?" + url.query if url.query else ""),
@@ -76,6 +84,8 @@ def _in_the_app(client, test, slow=None):
             )
 
         page.route("**/*", serve)
+        if hold:
+            hold.answer = answer
         try:
             page.goto("http://testserver/#/bills")
             page.locator("#splash-dismiss").click()
@@ -84,6 +94,35 @@ def _in_the_app(client, test, slow=None):
             assert errors == []
         finally:
             browser.close()
+
+
+class Held:
+    """The Bills list's own read (GET /api/bills?limit=501), held once it
+    is armed: the server has not answered it until the test says so."""
+
+    def __init__(self):
+        self.armed = False
+        self.routes = []
+        self.answer = None
+
+    def takes(self, method, url):
+        if not (self.armed and method == "GET" and url.path == "/api/bills"):
+            return False
+        if "limit=501" not in url.query:
+            return False
+        self.armed = False
+        return True
+
+    def wait(self, page):
+        """Until the held read has been asked for (up to five seconds)."""
+        for _ in range(50):
+            if self.routes:
+                return
+            page.wait_for_timeout(100)
+        raise AssertionError("the list was never read again")
+
+    def release(self):
+        self.answer(self.routes.pop())
 
 
 def _row(page, number):
@@ -228,3 +267,155 @@ def test_a_waiver_saved_before_the_bills_are_read_is_on_its_bill(
     (waiver,) = _ok(client.get(f"/api/incoming-lien-waivers?vendor_id={v['id']}"))
     assert waiver["bill_id"] == first["id"]
     assert _ok(client.get(f"/api/bills/{second['id']}"))["on_hold"] is False
+
+
+# 2.33.1: the dialog closed while the list behind it is read (P16-3), and
+# focus after Close (P16-4).
+
+# where focus is: the button's words, the bill of its row, and whether it
+# is the button drawn now
+FOCUS = """() => { const a = document.activeElement;
+    const r = a && a.closest('tr.bill-row');
+    return [a ? a.textContent.trim() : null,
+        r ? r.querySelector('td strong').textContent.trim() : null,
+        !!a && a.isConnected]; }"""
+
+OPEN = "() => !document.querySelector('#modal-overlay').classList.contains('hidden')"
+
+
+def _settled(page):
+    """Half a second for anything the app still had queued after the
+    list's read (2.33.0 opened the dialog again from there) to show."""
+    page.wait_for_timeout(500)
+
+
+def test_a_dialog_closed_while_the_list_is_read_stays_closed_over_the_new_list(
+    client, seed_accounts, seed_customer
+):
+    client.put("/api/settings", json={"company_type": "construction"})
+    _holds_on(client)
+    v, job, first, second = _paid_draw(client, seed_accounts, seed_customer.id)
+    _ok(_waiver(client, v["id"], bill_id=first["id"]), 201)
+    held = Held()
+
+    def test(page):
+        _row(page, "D-1").get_by_role("button", name="View").click()
+        page.get_by_role("button", name="Lien waivers").click()
+        page.locator("#modal-body", has_text="1 on file").wait_for()
+        held.armed = True
+        page.locator("#modal-body").get_by_role("button", name="Delete").click()
+        held.wait(page)
+        # Close while the server has not answered the list's read
+        page.locator("#modal-body").get_by_role("button", name="Close").click()
+        assert page.evaluate(OPEN) is False
+        assert page.evaluate("location.hash") == "#/bills"
+        held.release()
+        marks = _marks(page, {"D-2": True})
+        _settled(page)
+        # the dialog did not open again by itself, and the list is new
+        assert page.evaluate(OPEN) is False
+        assert marks == {"D-1": False, "D-2": True}
+        # focus is on the bill's View in the list drawn again
+        assert page.evaluate(FOCUS) == ["View", "D-1", True]
+
+    _in_the_app(client, test, hold=held)
+    assert _ok(client.get(f"/api/bills/{second['id']}"))["on_hold"] is True
+
+
+def test_a_move_while_the_list_is_read_draws_no_bills_over_the_page_moved_to(
+    client, seed_accounts, seed_customer
+):
+    client.put("/api/settings", json={"company_type": "construction"})
+    _holds_on(client)
+    v, job, first, second = _paid_draw(client, seed_accounts, seed_customer.id)
+    _ok(_waiver(client, v["id"], bill_id=first["id"]), 201)
+    held = Held()
+
+    def test(page):
+        _row(page, "D-1").get_by_role("button", name="View").click()
+        page.get_by_role("button", name="Lien waivers").click()
+        page.locator("#modal-body", has_text="1 on file").wait_for()
+        held.armed = True
+        page.locator("#modal-body").get_by_role("button", name="Delete").click()
+        held.wait(page)
+        page.evaluate("App.navigate('#/vendors')")
+        page.locator("#page-content h2", has_text="Vendors").wait_for()
+        held.release()
+        _settled(page)
+        assert page.evaluate("location.hash") == "#/vendors"
+        assert page.locator("#page-content tr.bill-row").count() == 0
+        assert page.evaluate(OPEN) is False
+
+    _in_the_app(client, test, hold=held)
+
+
+def test_close_after_a_waiver_change_returns_to_the_bills_view_button(
+    client, seed_accounts, seed_customer
+):
+    client.put("/api/settings", json={"company_type": "construction"})
+    _holds_on(client)
+    v, job, first, second = _paid_draw(client, seed_accounts, seed_customer.id)
+    _ok(_waiver(client, v["id"], bill_id=first["id"]), 201)
+
+    def test(page):
+        _row(page, "D-1").get_by_role("button", name="View").click()
+        page.get_by_role("button", name="Lien waivers").click()
+        page.locator("#modal-body", has_text="1 on file").wait_for()
+        page.locator("#modal-body").get_by_role("button", name="Delete").click()
+        page.locator("#modal-body", has_text="0 on file").wait_for()
+        _marks(page, {"D-2": True})
+        page.locator("#modal-body").get_by_role("button", name="Close").click()
+        assert page.evaluate(FOCUS) == ["View", "D-1", True]
+
+    _in_the_app(client, test)
+
+
+def test_close_after_a_hold_returns_to_the_bills_view_button(
+    client, seed_accounts, seed_customer
+):
+    client.put("/api/settings", json={"company_type": "construction"})
+    v, job, first, second = _paid_draw(client, seed_accounts, seed_customer.id)
+
+    def test(page):
+        _row(page, "D-2").get_by_role("button", name="View").click()
+        page.locator("#modal-body .form-actions").get_by_role(
+            "button", name="Put on hold"
+        ).click()
+        page.locator("#bill-hold-form").get_by_role(
+            "button", name="Put on hold"
+        ).click()
+        page.locator("#modal-body").get_by_role(
+            "button", name="Release hold"
+        ).wait_for()
+        assert _marks(page, {"D-2": True}) == {"D-1": False, "D-2": True}
+        page.locator("#modal-body").get_by_role("button", name="Close").click()
+        assert page.evaluate(FOCUS) == ["View", "D-2", True]
+
+    _in_the_app(client, test)
+
+
+def test_close_goes_to_the_status_filter_when_the_bills_row_is_not_shown(
+    client, seed_accounts, seed_customer
+):
+    client.put("/api/settings", json={"company_type": "construction"})
+    v, job, first, second = _paid_draw(client, seed_accounts, seed_customer.id)
+
+    def test(page):
+        _row(page, "D-2").get_by_role("button", name="View").click()
+        page.locator("#modal-body .form-actions").get_by_role(
+            "button", name="Put on hold"
+        ).click()
+        # the list under the dialog now shows paid bills only: D-2, unpaid,
+        # is not on it once it is drawn again
+        page.evaluate("document.querySelector('#bill-status-filter').value = 'paid'")
+        page.locator("#bill-hold-form").get_by_role(
+            "button", name="Put on hold"
+        ).click()
+        page.locator("#modal-body").get_by_role(
+            "button", name="Release hold"
+        ).wait_for()
+        assert _marks(page, {"D-2": True}) == {"D-1": False, "D-2": True}
+        page.locator("#modal-body").get_by_role("button", name="Close").click()
+        assert page.evaluate("document.activeElement.id") == "bill-status-filter"
+
+    _in_the_app(client, test)

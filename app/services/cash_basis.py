@@ -84,6 +84,14 @@ UNAPPLIED_EXPENSE = (
 )
 
 
+def basis_words(basis: str | None) -> str:
+    """What a report's PDF period or CSV preamble adds to name the basis it
+    ran on: " (cash basis)" or " (accrual basis)" (#1630; only the cash
+    basis was named before), and nothing for a report that has no basis.
+    The screen says the same words (reports.js `_basisName`)."""
+    return f" ({basis} basis)" if basis in REPORT_BASES else ""
+
+
 def default_basis_for(source_type: str | None) -> str:
     """The basis a line takes when it names none: accrual for the documents
     in ACCRUAL_SOURCE_TYPES, both for everything else."""

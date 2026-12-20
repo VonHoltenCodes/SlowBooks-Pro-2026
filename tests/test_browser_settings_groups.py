@@ -146,6 +146,8 @@ def test_the_list_is_the_groups_this_sign_in_can_see(
             "Company Logo",
             "App icon",
             "Closing Date",
+            # report basis and PDF paper size (#1630)
+            "Reports",
         ]
         assert got["panel"] == "settings-tab-company"
         if role != "admin":
@@ -340,6 +342,8 @@ def test_find_a_setting_finds_a_field_in_a_group_not_showing(browser, company, b
             "Company Logo",
             "App icon",
             "Closing Date",
+            # report basis and PDF paper size (#1630)
+            "Reports",
         ]
         assert got["status"] == ""
         # Escape clears it too; Enter opens the first match's group

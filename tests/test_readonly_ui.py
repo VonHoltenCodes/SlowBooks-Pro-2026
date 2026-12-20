@@ -72,7 +72,10 @@ def test_every_dialog_form_is_locked_except_a_document_picker():
         in app
     )
     utils = _js("utils.js")
-    modal = utils[utils.index("function openModal(") :][:900]
+    # the whole of openModal, however long its opening comment is: a fixed
+    # count of characters lost the line when a comment was added above it
+    start = utils.index("function openModal(")
+    modal = utils[start : utils.index("\nfunction ", start + 1)]
     assert "window.App.lockForms($('#modal-body'))" in modal
     reports = _js("reports.js")
     assert 'onsubmit="ReportsPage.openStatement(event)" data-readonly-ok' in reports

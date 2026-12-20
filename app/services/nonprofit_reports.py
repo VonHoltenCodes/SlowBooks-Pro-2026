@@ -698,8 +698,7 @@ def financial_position_csv(data: dict) -> str:
         ["Liabilities + Net Assets", f"{data['total_liabilities_and_net_assets']:.2f}"]
     )
     as_of = f"As of {data['as_of_date']}"
-    if data.get("basis") == "cash":
-        as_of += " (cash basis)"
+    as_of += cash_basis.basis_words(data.get("basis"))
     return _csv(["", as_of], rows)
 
 
@@ -777,7 +776,7 @@ def activities_csv(data: dict) -> str:
         + ext(t["change_total"], pt.get("change_total"))
     )
     header = [
-        "(cash basis)" if data.get("basis") == "cash" else "",
+        cash_basis.basis_words(data.get("basis")).strip(),
         "Without Donor Restrictions",
         "With Donor Restrictions",
         "Total",
@@ -846,7 +845,7 @@ def functional_expenses_csv(data: dict) -> str:
     )
     rows.append(["Total"] + [f"{data['totals'][k]:.2f}" for k in keys] + total_ext)
     header = [
-        "Expense (cash basis)" if data.get("basis") == "cash" else "Expense",
+        "Expense" + cash_basis.basis_words(data.get("basis")),
         "Total (A)",
         "Program services (B)",
         "Management and general (C)",

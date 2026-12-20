@@ -118,7 +118,10 @@ test('shortName: the customer is cut and the job kept', () => {
 
 test('shortName: no ": " in the name is a plain end cut', () => {
     const { Combobox } = load();
-    assert.equal(Combobox.shortName('Arcade Marquee Rebuild', measure, 10), 'Arcade Ma…');
+    // after a whole word since round 16 (P16-2); it read "Arcade Ma…"
+    assert.equal(Combobox.shortName('Arcade Marquee Rebuild', measure, 10), 'Arcade…');
+    // inside the first word where no whole word fits
+    assert.equal(Combobox.shortName('Arcade Marquee Rebuild', measure, 6), 'Arcad…');
 });
 
 test('shortName: with no room for a letter of the customer, "…: Job"', () => {
@@ -141,11 +144,15 @@ test('shortName: a job too long for the box is cut in the job\'s middle, never t
     // the Mac's round 14 case: "H…: Ridgeway Kitchen" (20) in a box of 14
     const a = Combobox.shortName('Harlow Construction: Ridgeway Kitchen', measure, 14);
     const b = Combobox.shortName('Harlow Construction: Ashfield Mudroom', measure, 14);
-    assert.equal(a, 'Ridgewa…itchen');
-    assert.equal(b, 'Ashfiel…udroom');
+    // a whole word at one end where no cut with whole words at both fits
+    // (round 16, P16-2); these read "Ridgewa…itchen" and "Ashfiel…udroom",
+    // cut inside both words
+    assert.equal(a, 'Ridgew…Kitchen');
+    assert.equal(b, 'Ashfie…Mudroom');
     assert.notEqual(a, b);
-    // a space beside the mark is dropped
-    assert.equal(Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, 16), 'Arcade M…Rebuild');
+    // a space beside the mark is dropped; whole words at both ends where
+    // they fit (round 16: at 16 this read "Arcade M…Rebuild")
+    assert.equal(Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, 16), 'Arcade…Rebuild');
     assert.equal(Combobox.shortName('Riverfront Arcade: Arcade Marquee Rebuild', measure, 14), 'Arcade…Rebuild');
     // round 14 read these "Riverfront Arca…" and "Riverfront…"
     for (const w of [4, 8, 12, 16, 20]) {

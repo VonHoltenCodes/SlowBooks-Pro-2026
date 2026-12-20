@@ -119,13 +119,17 @@ const LienPapers = {
     },
 
     // After a save or a delete: the list the form came from, drawn again.
-    async _return() {
+    // `turn` (modalCloseCount() before the save): a dialog closed while
+    // the save, or the page behind it, was still finishing stays closed;
+    // 2.33.0 opened the list of waivers again over the page.
+    async _return(turn) {
         const from = LienPapers._from;
         if (from && from.job) {
             closeModal();
             if (typeof JobsPage !== 'undefined' && JobsPage._job) await JobsPage.setTab('lienpapers');
             return;
         }
+        if (turn !== undefined && modalCloseCount() !== turn) return;
         if (from && from.filter) { await LienPapers.openWaivers(from.filter, from.title, from.back, from.changed); return; }
         closeModal();
     },
@@ -249,6 +253,7 @@ const LienPapers = {
             signed_by: v('signed_by') || null,
             notes: v('notes') || null,
         };
+        const turn = modalCloseCount();
         try {
             let saved;
             if (id) saved = await API.put(`/incoming-lien-waivers/${Number(id)}`, body);
@@ -256,17 +261,18 @@ const LienPapers = {
             await LienPapers._paperAfterSave('incoming_lien_waiver', saved.id, document.getElementById('lw-file'), 'waiver');
             toast(id ? 'Lien waiver saved' : 'Lien waiver recorded');
             await LienPapers._changed();
-            await LienPapers._return();
+            await LienPapers._return(turn);
         } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async deleteWaiver(id) {
         if (!confirm('Delete this lien waiver and its signed paper?')) return;
+        const turn = modalCloseCount();
         try {
             await API.del(`/incoming-lien-waivers/${Number(id)}`);
             toast('Lien waiver deleted');
             await LienPapers._changed();
-            await LienPapers._return();
+            await LienPapers._return(turn);
         } catch (err) { toast(err.message, 'error'); }
     },
 

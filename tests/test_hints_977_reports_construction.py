@@ -277,7 +277,7 @@ FACTS = [
     (
         "reports.js",
         "a column per ${noun}${params.exclude_adjusting ? ', adjusting entries left"
-        " out' : ''}${data.basis === 'cash' ? ', cash basis' : ''}${data.hide_zero ?"
+        " out' : ''}${ReportsPage._basisWords(data, ', ')}${data.hide_zero ?"
         " ', zero balances hidden' : ''}.",
     ),
     (
@@ -297,8 +297,8 @@ FACTS = [
     ),
     (
         "reports.js",
-        "${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}${data.basis"
-        " === 'cash' ? ', cash basis' : ''}.",
+        "${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}"
+        "${ReportsPage._basisWords(data, ', ')}.",
     ),
     (
         "reports.js",
