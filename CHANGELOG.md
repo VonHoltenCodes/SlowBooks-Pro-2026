@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**Windows: the build ships a fixed GLib.** The Windows app takes its PDF libraries from MSYS2, which moves on its own schedule. After GLib there went from 2.90.2 to 2.90.3, some builds of the app passed their self-test and then ended with an access violation as the process closed. The build now installs GLib 2.90.2 from its exact package file, checked against its checksum, and stops if any other version is in place.
+
 **An invoice no longer shows Linked purchase orders with Purchase Orders turned off (#1636).** With Purchase Orders unticked under Settings → Company → Features, an open invoice still drew its Linked purchase orders section, with the Create PO and Link a PO buttons. The section now goes with the rest of the area. Links already on an invoice are kept and show again when Purchase Orders is turned back on.
 
 **An income or expense account's drill-down runs from zero (#1635).** Opening one account's lines from a report used the bank register's layout for every account: an Opening figure, a Balance brought forward row, a running balance and a cleared column. On an income or expense account the balance brought forward was every year since the books began, so the Running column ended on a lifetime figure. Such an account now shows no Opening figure, no Balance brought forward and no cleared column, and its Running column starts at zero and ends on the figure the Profit & Loss shows for the dates. Save CSV and Save PDF follow. Asset, liability and equity accounts read as before.
