@@ -796,8 +796,13 @@ jobs:
           # 541 with union fund reports (#1654): test_browser_union_fund_reports_1654.py
           # is a browser module, and skips on the Windows runner as one, and
           # test_migration_union_fund_reports_1654.py has one PostgreSQL check that
-          # skips where no PostgreSQL is set up.
-          MAX_SKIPS: "541"
+          # skips where no PostgreSQL is set up. 546: the rest of union payroll
+          # (#1654) adds two browser modules, test_browser_union_labor_rate_1654.py
+          # and test_browser_certified_payroll_1654.py, and three PostgreSQL
+          # checks, one each in test_migration_union_labor_rate_1654.py,
+          # test_migration_union_sheet_options_1654.py and
+          # test_migration_union_certified_payroll_1654.py.
+          MAX_SKIPS: "546"
         run: |
           total=0
           for f in shards/*/skips.txt; do

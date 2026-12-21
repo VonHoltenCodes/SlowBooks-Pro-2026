@@ -37,6 +37,11 @@ const UnionPage = {
         percent_of: 'Percent of',
         dollars_over: 'Dollars over',
     },
+    // A local is a union local or a wage determination (#1654, piece 5)
+    LOCAL_KINDS: {
+        union: 'Union local',
+        prevailing_wage: 'Prevailing wage determination',
+    },
     EXTRA_KINDS: {
         premium_per_hour: 'Premium per hour',
         daily_allowance: 'Daily allowance',
@@ -166,7 +171,7 @@ const UnionPage = {
         let locals;
         try { locals = await API.get('/union/locals'); } catch (err) { return UnionPage._failed(err, ''); }
         const rows = locals.map(l => `<tr ${l.is_active ? '' : 'class="row--dim"'}>
-                <td><a href="#/hr/union/${Number(l.id)}">${escapeHtml(l.name)}</a>${l.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}</td>
+                <td><a href="#/hr/union/${Number(l.id)}">${escapeHtml(l.name)}</a>${l.kind === 'prevailing_wage' ? ' <span class="badge">wage determination</span>' : ''}${l.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}</td>
                 <td>${escapeHtml(l.union_name || '')}</td>
                 <td>${escapeHtml(l.local_number || '')}</td>
                 <td>${escapeHtml(l.trade || '')}</td>
@@ -182,8 +187,9 @@ const UnionPage = {
                 <thead><tr><th scope="col">Local</th><th scope="col">Union</th><th scope="col">Number</th><th scope="col">Trade</th><th scope="col" class="amount">Members</th><th scope="col" class="amount">Rate sheets</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table></div>` : '<div class="empty-state"><p>No locals yet. Add the local your employees belong to, then its classifications, funds and wage sheet.</p></div>'}
-            ${locals.length ? UnionPage.fundReportFormHtml(locals) : ''}
+            ${locals.some(l => l.kind !== 'prevailing_wage') ? UnionPage.fundReportFormHtml(locals.filter(l => l.kind !== 'prevailing_wage')) : ''}
             ${locals.length ? UnionPage.laborRateFormHtml(locals) : ''}
+            ${typeof CertifiedPayrollPage !== 'undefined' ? await CertifiedPayrollPage.sectionHtml() : ''}
             ${UnionPage.stubSettingHtml(await UnionPage._stubSetting())}`;
     },
 
@@ -210,7 +216,7 @@ const UnionPage = {
     },
 
     async localForm(id = null) {
-        let l = { name: '', union_name: '', local_number: '', trade: '', notes: '', association_member: false, is_active: true };
+        let l = { name: '', union_name: '', local_number: '', trade: '', notes: '', association_member: false, is_active: true, kind: 'union' };
         if (id) {
             try { l = await API.get(`/union/locals/${Number(id)}`); } catch (err) { toast(err.message, 'error'); return; }
         }
@@ -219,6 +225,9 @@ const UnionPage = {
                 <div class="form-grid">
                     <div class="form-group"><label for="ul-name">Name *</label>
                         <input id="ul-name" name="name" required maxlength="120" autocomplete="off" value="${escapeHtml(l.name)}" placeholder="Carpenters Local 100"></div>
+                    <div class="form-group"><label for="ul-kind">Kind</label>
+                        <select id="ul-kind" name="kind">${Object.entries(UnionPage.LOCAL_KINDS).map(([k, v]) => `<option value="${k}" ${(l.kind || 'union') === k ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}</select>
+                        ${hint("A prevailing wage determination is entered like a local's sheet: its classifications and wages, and its fringes as funds paid by the employer per hour. A job marked for certified payroll names the determination that governs it.", 'Kind')}</div>
                     <div class="form-group"><label for="ul-union">Union</label>
                         <input id="ul-union" name="union_name" maxlength="200" autocomplete="off" value="${escapeHtml(l.union_name || '')}"></div>
                     <div class="form-group"><label for="ul-number">Local number</label>
@@ -248,6 +257,7 @@ const UnionPage = {
         const body = {
             name: v.name, union_name: v.union_name || null, local_number: v.local_number || null,
             trade: v.trade || null, notes: v.notes || null, association_member: v.association_member === 'on',
+            kind: v.kind || 'union',
         };
         if (id) body.is_active = v.is_active === 'on';
         try {
@@ -309,7 +319,8 @@ const UnionPage = {
         return `
             <div class="page-header">
                 <div><h2>${escapeHtml(l.name)}${l.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}</h2>
-                    <div style="font-size:12px; color:var(--text-muted);">${facts}${l.association_member ? `${facts ? ' · ' : ''}Contractor association member` : ''}</div></div>
+                    <div style="font-size:12px; color:var(--text-muted);">${facts}${l.association_member ? `${facts ? ' · ' : ''}Contractor association member` : ''}</div>
+                    ${l.kind === 'prevailing_wage' ? '<p style="font-size:12px;margin:4px 0 0;">A prevailing wage determination: its classifications and wages are the determination\'s, and its fringes are the funds below (paid by the employer, per hour or a percent of the straight-time rate). Name it on a job under Certified Payroll.</p>' : ''}</div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
                     <a class="btn btn-secondary" href="#/hr/union">Back to Union Payroll</a>
                     <button class="btn btn-secondary" data-write onclick="UnionPage.localForm(${lid})">Edit Local</button>
@@ -876,7 +887,7 @@ const UnionPage = {
         let locals = [];
         try { locals = await API.get('/union/locals'); } catch (e) { return ''; }
         const localId = emp.union_local_id || '';
-        const localOpts = '<option value="">None</option>' + locals.filter(l => l.is_active || l.id === emp.union_local_id)
+        const localOpts = '<option value="">None</option>' + locals.filter(l => l.kind !== 'prevailing_wage' && (l.is_active || l.id === emp.union_local_id))
             .map(l => `<option value="${l.id}" ${String(l.id) === String(localId) ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('');
         const classOpts = localId ? await UnionPage._classOptions(localId, emp.union_classification_id) : '<option value="">None</option>';
         return `<div class="form-group"><label for="emp-union-local">Home local</label>
@@ -956,13 +967,19 @@ const UnionPage = {
         const home = emp && emp.union_local_id;
         const own = home && (locals.find(l => l.id === home) || { classifications: [] })
             .classifications.find(c => c.id === emp.union_classification_id);
-        const blank = `<option value="">${own ? `${escapeHtml(own.name)} (the employee's own)` : "The employee's own"}</option>`;
+        const detsOnly = !!emp && !home;
+        const blank = !detsOnly ? `<option value="">${own ? `${escapeHtml(own.name)} (the employee's own)` : "The employee's own"}</option>`
+            : '<option value="">None (the one chosen for the employee on the job)</option>';
         const ordered = [...locals].sort((a, b) => (b.id === home) - (a.id === home) || String(a.name).localeCompare(String(b.name)));
         return blank + ordered.map(l => {
             const opts = (l.classifications || []).filter(c => c.is_active || c.id === selected)
                 .map(c => `<option value="${c.id}" ${String(c.id) === String(selected ?? '') ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
             if (!opts) return '';
-            const label = l.id === home ? `${l.name} (home local)` : `${l.name} (work in its area: wage from its sheet, funds to the home local)`;
+            // piece 5: an employee with no home local picks a determination's
+            // classification; a union employee never does
+            if ((l.kind === 'prevailing_wage') !== detsOnly) return '';
+            const label = l.kind === 'prevailing_wage' ? `${l.name} (wage determination: for the job it governs)`
+                : l.id === home ? `${l.name} (home local)` : `${l.name} (work in its area: wage from its sheet, funds to the home local)`;
             return `<optgroup label="${escapeHtml(label)}">${opts}</optgroup>`;
         }).join('');
     },
@@ -997,9 +1014,12 @@ const UnionPage = {
         if (!box) return;
         const emp = (UnionPage._teEmps || {})[String(empId)];
         const union = !!(emp && emp.union_local_id);
-        box.hidden = !union;
+        // piece 5: an employee with no home local picks a wage
+        // determination's classification for a prevailing-wage job
+        const dets = (UnionPage._teLocals || []).some(l => l.kind === 'prevailing_wage');
+        box.hidden = !(union || (emp && dets));
         const sel = document.getElementById('te-union-class');
-        if (sel) sel.innerHTML = UnionPage.timeEntryClassOptions(UnionPage._teLocals || [], union ? emp : null, null);
+        if (sel) sel.innerHTML = UnionPage.timeEntryClassOptions(UnionPage._teLocals || [], emp || null, null);
         const second = document.getElementById('te-union-second');
         if (second && !union) second.checked = false;
         UnionPage.timeEntryContextChanged();

@@ -135,11 +135,12 @@ def _tables(db):
         con.close()
 
 
-def test_the_migration_is_the_head():
+def test_the_migration_sits_in_the_chain():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
-    assert script.get_heads() == [REVISION]
+    # the labor rate sheet's setups (#1654) follow it
+    assert script.get_revision("a8fb9295db45").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == PREV
 
 

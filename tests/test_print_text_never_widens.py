@@ -955,6 +955,95 @@ def union_fund_report(client, acc, db, w):
     ]
 
 
+_CERTIFIED_BOOKS = {}
+
+
+def certified_payroll(client, acc, db, w):
+    """The weekly certified payroll (certified_payroll.html, #1654 piece
+    5): one book (tests/test_prevailing_wage_1654.py), and each time the
+    project's facts, an employee and the statement named anew, in a week
+    of its own, so the report holds this time's employee alone."""
+    import datetime
+
+    from tests.test_prevailing_wage_1654 import book, entry, run
+
+    if id(db) not in _CERTIFIED_BOOKS:
+        _CERTIFIED_BOOKS.clear()
+        _CERTIFIED_BOOKS[id(db)] = {"book": book(client, union=False), "n": 0}
+    held = _CERTIFIED_BOOKS[id(db)]
+    b = held["book"]
+    end = datetime.date(2026, 7, 11) + datetime.timedelta(weeks=held["n"])
+    held["n"] += 1
+    start = end - datetime.timedelta(days=6)
+    send(
+        client,
+        "put",
+        f"/api/union/certified/jobs/{b['school']}",
+        {
+            "first_week_ending": "2026-07-04",
+            "determination_local_id": b["det"],
+            "project_name": w("project"),
+            "project_location": w("location"),
+            "project_number": w("number", 60),
+            "awarding_party": w("agency"),
+        },
+    )
+    emp = send(
+        client,
+        "post",
+        "/api/employees",
+        {
+            "first_name": w("first"),
+            "last_name": w("last"),
+            "ssn_last_four": "1234",
+            "pay_type": "hourly",
+            "pay_rate": 20,
+            "pay_frequency": "weekly",
+            "filing_status": "single",
+            "work_state": "TX",
+        },
+    )["id"]
+    monday = (start + datetime.timedelta(days=1)).isoformat()
+    entry(
+        client,
+        emp,
+        monday,
+        b["school"],
+        union_classification_id=b["lab"],
+        hours_regular=8,
+        hours_overtime=1,
+    )
+    pay = run(
+        client,
+        emp,
+        start=start.isoformat(),
+        end=end.isoformat(),
+        pay=(end + datetime.timedelta(days=6)).isoformat(),
+    )
+    assert pay.status_code == 201, pay.text
+    send(client, "post", f"/api/payroll/{pay.json()['id']}/process", {})
+    send(
+        client,
+        "put",
+        "/api/union/certified/report",
+        {
+            "job_id": b["school"],
+            "week_ending": end.isoformat(),
+            "signer_name": w("signer"),
+            "signer_title": w("title"),
+            "fringe_choice": "exceptions",
+            "exceptions": [
+                {"classification": w("exclass"), "explanation": w("explain")}
+            ],
+            "remarks": w("remarks"),
+        },
+    )
+    return [
+        f"/api/union/certified/report/pdf?job_id={b['school']}"
+        f"&week_ending={end.isoformat()}"
+    ]
+
+
 MAKERS = {
     "invoice": invoice,
     "sales receipt": sales_receipt,
@@ -980,6 +1069,7 @@ MAKERS = {
     "labels": labels,
     "reports": reports,
     "union fund report": union_fund_report,
+    "certified payroll": certified_payroll,
 }
 
 

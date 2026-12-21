@@ -84,12 +84,16 @@ def _resplit(db: Session, emp, day, classification_id) -> None:
     resplit(db, emp, day, classification_id)
 
 
-def _check_union(db: Session, emp: Employee, classification_id) -> None:
+def _check_union(db: Session, emp: Employee, classification_id, job_id=None) -> None:
     """A time entry's union classification (#1654): on file, and only for
-    an employee with a home local."""
+    an employee with a home local; a wage determination's (piece 5) only
+    for an employee with none, on a job that determination governs."""
+    from app.services.prevailing import entry_classification
     from app.services.union_pay import check_entry_classification
 
-    why = check_entry_classification(db, emp, classification_id)
+    decided, why = entry_classification(db, emp, classification_id, job_id)
+    if not decided:
+        why = check_entry_classification(db, emp, classification_id)
     if why:
         raise HTTPException(status_code=422, detail=why)
 
@@ -171,7 +175,7 @@ def create_time_entry(data: TimeEntryCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Employee not found")
     fields = data.model_dump()
     extra_ids = fields.pop("union_extra_ids", None) or []
-    _check_union(db, emp, fields.get("union_classification_id"))
+    _check_union(db, emp, fields.get("union_classification_id"), fields.get("job_id"))
     if fields.get("union_classification_id") is None and emp.union_local_id:
         # with Union Payroll on, a new entry for a union employee is worked
         # in the employee's own classification unless it says another
@@ -230,7 +234,12 @@ def update_time_entry(
                 ),
             )
     if fields.get("union_classification_id") is not None:
-        _check_union(db, entry.employee, fields["union_classification_id"])
+        _check_union(
+            db,
+            entry.employee,
+            fields["union_classification_id"],
+            fields.get("job_id", entry.job_id),
+        )
     extra_ids = fields.pop("union_extra_ids", None)
     if extra_ids is not None or fields.get("union_no_contribution"):
         from app.services.union_options import entry_extra_ids, extras_json

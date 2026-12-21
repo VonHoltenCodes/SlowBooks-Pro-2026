@@ -295,12 +295,14 @@ def _check_union_home(db: Session, fields: dict, emp: Employee = None) -> None:
             status_code=422, detail="The home local chosen is not on file."
         )
     if class_id is None:
+        _not_a_determination(db, local_id)
         return
     c = db.get(UnionClassification, class_id)
     if c is None:
         raise HTTPException(
             status_code=422, detail="The union classification chosen is not on file."
         )
+    _not_a_determination(db, local_id if local_id is not None else c.local_id)
     if local_id is None:
         fields["union_local_id"] = c.local_id
     elif c.local_id != local_id:
@@ -310,6 +312,24 @@ def _check_union_home(db: Session, fields: dict, emp: Employee = None) -> None:
                 "{} is a classification of another local. Choose one of the "
                 "home local's classifications, or change the home local.",
                 c.name,
+            ),
+        )
+
+
+def _not_a_determination(db: Session, local_id) -> None:
+    """A wage determination (#1654, piece 5) is no one's home local: an
+    employee with none is paid at least its wage on the jobs it governs."""
+    from app.models.union_payroll import UnionLocal
+
+    local = db.get(UnionLocal, local_id) if local_id is not None else None
+    if local is not None and local.kind == "prevailing_wage":
+        raise HTTPException(
+            status_code=422,
+            detail=said(
+                "{} is a wage determination, not a union local, so it can't be "
+                "a home local. Leave the home local empty: on a job the "
+                "determination governs the pay run pays at least its wage.",
+                local.name,
             ),
         )
 

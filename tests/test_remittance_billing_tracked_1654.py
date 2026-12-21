@@ -3,7 +3,7 @@ with its bill (#1654, piece 3).
 
 A company that used Benefits -> Remittance before has remittance bills that
 mark nothing, and they can't be matched to their lines exactly, so migration
-d72f2630e918 stamps where tracking began (tests/test_migration_union_fund_
+8f3880caf321 stamps where tracking began (tests/test_migration_union_fund_
 reports_1654.py walks it) and the pay processed before then shows as it
 always did, never as "not yet billed", with Create bill as it always was.
 Here the stamp is written the way the migration writes it, over the book of
@@ -30,7 +30,7 @@ SINCE = "2026-12-20"
 
 
 def _stamp(db_session, draft_runs=()):
-    """What d72f2630e918 writes in a file that had pay: every line on file
+    """What 8f3880caf321 writes in a file that had pay: every line on file
     now is from before tracking."""
     through = db_session.query(func.max(PayStubBenefit.id)).scalar()
     set_setting(
