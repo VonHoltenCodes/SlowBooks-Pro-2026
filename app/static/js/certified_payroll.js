@@ -246,6 +246,10 @@ const CertifiedPayrollPage = {
         const we = week || (input && input.value);
         if (!we) return;
         CertifiedPayrollPage._week[s.job_id] = we;
+        // the Week box follows the week shown (a date typed for another week
+        // leaves it on none of its choices)
+        const pick = document.getElementById('cp-week-pick');
+        if (pick) pick.value = [...pick.options].some(o => o.value === we) ? we : '';
         const out = document.getElementById('cp-out');
         if (!out) return;
         try {

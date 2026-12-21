@@ -23,8 +23,8 @@
     .changed { border: 2px solid #b00020; color: #b00020; padding: 4px 8px; margin: 0 0 8px; font-weight: 700; }
     table.grid { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 6px; }
     {# percentages that add to 100, so the table fits the landscape page #}
-    col.c-name { width: 9%; }
-    col.c-ssn { width: 6%; }
+    col.c-name { width: 8%; }
+    col.c-ssn { width: 4.5%; }
     col.c-class { width: 7%; }
     col.c-day { width: 3%; }
     col.c-hours { width: 4%; }
@@ -32,7 +32,7 @@
     col.c-fringe { width: 5.5%; }
     col.c-money { width: 5%; }
     col.c-state { width: 5.5%; }
-    col.c-other { width: 6.5%; }
+    col.c-other { width: 9%; }
     col.c-net { width: 5.5%; }
     table.grid th { background: #003366; color: white; padding: 2px 2px; font-size: 6pt; font-weight: 700; text-align: left; vertical-align: bottom; white-space: normal; }
     table.grid th.r { text-align: right; }
@@ -51,7 +51,7 @@
     .statement p, .statement .item { margin: 3px 0; font-size: 7.8pt; }
     .statement .item { padding-left: 14px; text-indent: -14px; }
     .choice { margin: 2px 0 2px 10px; }
-    .box { display: inline-block; width: 8px; height: 8px; border: 1px solid #1a1a2e; margin-right: 4px; text-align: center; line-height: 8px; font-size: 7pt; }
+    .box { display: inline-block; box-sizing: border-box; width: 10px; height: 10px; border: 1px solid #1a1a2e; margin-right: 4px; text-align: center; line-height: 8px; font-size: 7pt; font-weight: 700; vertical-align: -1px; overflow: hidden; text-indent: 0; }
     table.exc { width: 100%; border-collapse: collapse; margin: 3px 0; }
     table.exc th, table.exc td { border: 1px solid #c0c0c0; padding: 2px 4px; text-align: left; font-size: 7.5pt; }
     .sign { display: flex; gap: 24px; margin-top: 10px; }
@@ -141,7 +141,7 @@
                 <td class="r">{{ m.fica | currency }}</td>
                 <td class="r">{{ m.federal | currency }}</td>
                 <td class="r">{{ m.state | currency }}</td>
-                <td class="small">{% for o in m.other %}{{ o.name }} {{ o.amount | currency }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+                <td class="small">{% for o in m.other %}{{ o.name }} <span style="white-space:nowrap">{{ o.amount | currency }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
                 <td class="r">{{ m.total_deductions | currency }}</td>
                 <td class="r">{{ m.net | currency }}</td>
                 {% else %}

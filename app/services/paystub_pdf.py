@@ -326,7 +326,13 @@ def _stub_notes(stub) -> list[str]:
     """The stub's sentences about how it was figured (detail ``note:``
     entries): "work state missing", the L&I hours of a salaried stub."""
     parsed = _parsed_detail(stub) or {}
-    return [str(v) for k, v in parsed.items() if str(k).startswith("note:")]
+    # a prevailing wage check is the employer's, said on the pay run only
+    return [
+        str(v)
+        for k, v in parsed.items()
+        if str(k).startswith("note:")
+        and not str(k).startswith("note:prevailing_check:")
+    ]
 
 
 def generate_paystub_pdf(

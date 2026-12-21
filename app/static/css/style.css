@@ -2067,6 +2067,23 @@ a:hover { text-decoration: underline; }
 }
 .table--frozen tbody tr:nth-child(even) th:first-child { background: #f7f9fb; }
 .table--frozen tbody tr:hover th:first-child { background: #e8f0f8; }
+/* A frozen table's footer rows (a report's rate, who pays and totals) are
+   set as its body rows are, the first cell frozen with them. */
+.table--frozen tfoot td,
+.table--frozen tfoot th {
+    padding: 3px 10px;
+    border-top: 1px solid #e8ecf0;
+    font-size: 11px;
+    white-space: nowrap;
+}
+.table--frozen tfoot th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    text-align: left;
+    background: var(--panel-bg);
+    box-shadow: inset -1px 0 0 var(--panel-border);
+}
 /* The union rate sheet (#1654): a local's sheet runs to a dozen funds or
    more across, so the grid is set close and takes the wide page
    (data-page-wide): a rate's box is 62px with no spinner (four decimals
@@ -4660,4 +4677,11 @@ input,
 select {
     -webkit-user-select: text;
     user-select: text;
+}
+/* The labor rate sheet on screen (#1654): its line names are row heads,
+   set with a cell's padding so they do not touch the table's edge. */
+#lr-out tbody th[scope="row"] {
+    padding: 3px 10px;
+    border-bottom: 1px solid #e8ecf0;
+    font-size: 12px;
 }

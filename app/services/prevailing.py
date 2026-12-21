@@ -68,6 +68,9 @@ PER_HOUR_BASES = ("hours_worked", "hours_paid")
 # the stub detail keys of this piece's sentences (shown under the run and on
 # the stub as notes) and of its cash line
 NOTE_PREFIX = "note:prevailing"
+# the run's warnings for the employer (a union employee whose home sheet
+# pays less than the determination): on the pay run, never on the stub PDF
+CHECK_PREFIX = "note:prevailing_check"
 
 
 class PrevailingProblem(ValueError):
@@ -572,7 +575,7 @@ def _freeze(db, stub, te, kind, rate, own, extra=None) -> None:
     db.add(row)
 
 
-def _add_notes(stub, notes: list[str]) -> None:
+def _add_notes(stub, notes: list[str], prefix: str = NOTE_PREFIX) -> None:
     if not notes:
         return
     try:
@@ -582,7 +585,7 @@ def _add_notes(stub, notes: list[str]) -> None:
     if not isinstance(detail, dict):
         detail = {}
     for i, n in enumerate(notes):
-        detail[f"{NOTE_PREFIX}:{i + 1}"] = n
+        detail[f"{prefix}:{i + 1}"] = n
     stub.detail_json = json.dumps(detail)
 
 
@@ -656,13 +659,11 @@ def after_stub(db: Session, stub, emp, entries, union, pay, own_rate) -> list[st
             )
         else:
             _freeze(db, stub, te, "own_rate", own_rate, own_rate)
-    notes: list[str] = []
     if pay is not None:
-        notes = list(pay.notes)
+        _add_notes(stub, list(pay.notes))
     elif union is not None:
         warnings = _gaps(db, emp, entries, union, sheets)
-        notes = list(warnings)
-    _add_notes(stub, notes)
+        _add_notes(stub, list(warnings), CHECK_PREFIX)
     db.flush()
     return warnings
 

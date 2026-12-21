@@ -254,6 +254,14 @@ def test_the_warning_compares_the_ordinary_wage_and_the_fringe_paid(
     assert "$7.00 an hour less" in warnings
     assert "$28.00 plus $0.00 to the employer funds" in warnings
     assert "$12.00 an hour less" in warnings
+    # the employer's warning: on the pay run's page, never on the stub PDF
+    from app.models.payroll import PayStub
+    from app.services import paystub_pdf
+
+    run = _ok(client.get(f"/api/payroll/{r.json()['id']}"))
+    assert "$7.00 an hour less" in " ".join(run["stubs"][0].get("notes") or [])
+    row = db_session.get(PayStub, stub["id"])
+    assert not any("an hour less" in n for n in paystub_pdf._stub_notes(row))
 
 
 def test_one_function_decides_the_sheet_in_force_everywhere(

@@ -317,7 +317,7 @@ const UnionPage = {
             </tr>`).join('');
         const fundRows = l.funds.map(f => `<tr ${f.is_active ? '' : 'class="row--dim"'}>
                 <td>${escapeHtml(f.name)}${f.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}${f.association_only ? ' <span class="badge badge-draft">association only</span>' : ''}</td>
-                <td>${escapeHtml(UnionPage.PAID_BY[f.paid_by] || f.paid_by)}</td>
+                <td>${escapeHtml(UnionPage.PAID_BY[f.paid_by] || f.paid_by)}${f.member_chooses ? ', the member chooses' : ''}</td>
                 <td>${escapeHtml(UnionPage.BASES[f.basis] || f.basis)}</td>
                 <td>${escapeHtml(f.vendor_name || '')}</td>
                 <td class="actions">
@@ -932,10 +932,11 @@ const UnionPage = {
     // Pure, so tests read it.
     employeeOptionsFieldsHtml(u) {
         const step = u.step ? `After ${Number(u.step.advance_after_hours)} hours: ${escapeHtml(u.step.advance_to || '')}.` : 'Used when the home sheet has "apprentice steps advance by hours" on.';
-        const funds = (u.choosable_funds || []).map(f => `<label for="emp-union-optin-${Number(f.id)}" style="display:block;font-weight:normal;">
+        const funds = (u.choosable_funds || []).map(f => `<label for="emp-union-optin-${Number(f.id)}" style="display:block;font-weight:normal;text-transform:none;letter-spacing:0;font-size:13px;">
                 <input type="checkbox" id="emp-union-optin-${Number(f.id)}" name="union_optin_${Number(f.id)}" style="width:auto;" ${f.on ? 'checked' : ''}> ${escapeHtml(f.name)}</label>`).join('');
         return `<div class="form-group"><label for="emp-union-step-hours">Hours toward the next step</label>
                 <input id="emp-union-step-hours" name="union_step_hours" type="number" step="0.01" min="0" value="${u.step_hours == null ? '' : Number(u.step_hours)}">
+                <div id="emp-union-step-words" style="font-size:11px;">${u.step ? `Next step: ${escapeHtml(u.step.advance_to || '')} after ${Number(u.step.advance_after_hours)} hours.` : 'The home classification has no next step on the sheet in force.'}</div>
                 ${hint(`Each processed pay run adds the hours worked in the home classification. ${step}`, 'Hours toward the next step')}</div>
             ${funds ? `<fieldset class="form-group" style="border:0;padding:0;margin:0"><legend style="font-weight:600;font-size:12px">Funds the member chooses</legend>${funds}</fieldset>` : ''}`;
     },
@@ -1107,8 +1108,8 @@ const UnionPage = {
         const extras = ctx.extras || [];
         if (extras.length) {
             const kind = x => (x.kind === 'premium_per_hour' ? `${formatCurrency(x.amount)} an hour` : `${formatCurrency(x.amount)} for the day${x.taxable ? '' : ', not taxed'}`);
-            parts.push(`<fieldset class="form-group full-width" style="border:0;padding:0;margin:0"><legend style="font-weight:600;font-size:12px">Premiums and allowances</legend>
-                ${extras.map(x => `<label for="te-union-extra-${Number(x.id)}" style="display:block;font-weight:normal;"><input type="checkbox" id="te-union-extra-${Number(x.id)}" name="union_extra_${Number(x.id)}" value="true" style="width:auto;" ${chosen.has(Number(x.id)) ? 'checked' : ''}> ${escapeHtml(x.name)} (${kind(x)})</label>`).join('')}
+            parts.push(`<fieldset class="form-group full-width" style="border:0;padding:0;margin:0 0 12px"><legend style="font-weight:600;font-size:12px">Premiums and allowances</legend>
+                ${extras.map(x => `<label for="te-union-extra-${Number(x.id)}" style="display:block;font-weight:normal;text-transform:none;letter-spacing:0;font-size:13px;margin:4px 0;"><input type="checkbox" id="te-union-extra-${Number(x.id)}" name="union_extra_${Number(x.id)}" value="true" style="width:auto;" ${chosen.has(Number(x.id)) ? 'checked' : ''}> ${escapeHtml(x.name)} (${kind(x)})</label>`).join('')}
                 </fieldset>`);
         }
         return parts.length ? `<div class="form-grid">${parts.join('')}</div>` : '';
@@ -1429,7 +1430,7 @@ const UnionPage = {
             const reported = (r.hours_reported.length ? r.hours_reported : [null]).map(x => `<td class="amount">${h(x)}</td>`).join('');
             return `<tr class="${sub ? 'ufr-subtotal' : ''}${r.short && !sub ? ' ufr-short' : ''}" ${sub ? 'style="font-weight:600"' : ''}>
                 <th scope="row" style="text-align:left;">${escapeHtml(r.name)}${r.short && !sub ? ' <span class="badge badge-overdue" title="Withheld short">short</span>' : ''}</th>
-                <td>${sub ? '' : escapeHtml(r.ssn_masked)}</td>
+                <td>${sub ? '' : (r.ssn_masked ? escapeHtml(r.ssn_masked) : 'not on file')}</td>
                 <td>${sub ? '' : escapeHtml(r.member_number || '')}</td>
                 <td>${escapeHtml(r.classification)}</td>
                 <td class="amount">${h(r.hours_worked)}</td>${reported}
