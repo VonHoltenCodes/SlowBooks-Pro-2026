@@ -23,6 +23,28 @@ const BudgetsPage = {
         return !!(info && info.is_weeks);
     },
 
+    // The first month of the fiscal year on a Months calendar, 1-12: the
+    // month the company's fiscal year starts on (Settings), 1 when unknown.
+    fiscalStartMonth() {
+        const info = BudgetsPage._calendarInfo();
+        const start = info && info.this_year && info.this_year.start;
+        let m = start ? parseInt(String(start).split('-')[1], 10) : NaN;
+        if (!Number.isFinite(m)) m = parseInt((typeof App !== 'undefined' && App.settings && App.settings.fiscal_year_start_month) || '1', 10);
+        return m >= 1 && m <= 12 ? m : 1;
+    },
+
+    // True for a company on Months whose fiscal year starts after January
+    // (#1517): its budgets are read by fiscal year, in place by month.
+    byFiscalMonths() {
+        return !BudgetsPage.byPeriod() && BudgetsPage.fiscalStartMonth() !== 1;
+    },
+
+    // The year's name as the page and its dialogs say it: "FY2027" on a
+    // fiscal-year company, the calendar year ("2026") otherwise.
+    yearLabel(year = BudgetsPage._year) {
+        return BudgetsPage.byFiscalMonths() ? `FY${year}` : String(year);
+    },
+
     // The fiscal year this is, by its name: "FY2026" is 2026.
     thisFiscalYear(info) {
         const label = info && info.this_year && info.this_year.label;
@@ -68,8 +90,11 @@ const BudgetsPage = {
     // What one month cell saves: {account_id, year, month, amount}, or
     // null when there is nothing to save. A cell that held an amount and was
     // cleared or set to 0 saves 0, so a budget can be taken back out; an
-    // empty cell that held nothing saves nothing.
+    // empty cell that held nothing saves nothing. A cell of a fiscal year
+    // (#1517) carries the calendar year of its own month (data-year), and
+    // that is the year it saves under.
     monthItem(cell, year) {
+        if (cell.dataset.year) year = parseInt(cell.dataset.year, 10);
         const raw = String(cell.value == null ? '' : cell.value).trim();
         const had = String(cell.dataset.was || '').trim() !== '';
         let val = raw === '' ? 0 : parseFloat(raw);
@@ -102,6 +127,7 @@ const BudgetsPage = {
 
     async render() {
         if (BudgetsPage.byPeriod()) return BudgetsPage.renderPeriods();
+        if (BudgetsPage.byFiscalMonths()) return BudgetsPage.renderFiscalMonths();
         const year = BudgetsPage._year;
         const accounts = await API.get('/accounts');
         const budgetAccounts = accounts.filter(a => ['expense', 'income', 'cogs'].includes(a.account_type));
@@ -238,6 +264,79 @@ const BudgetsPage = {
             </div>`;
     },
 
+    // The Budgets page for a company on Months whose fiscal year starts
+    // after January (#1517): the fiscal year by its name on the arrows, its
+    // twelve months in fiscal order, each headed by its month with the
+    // calendar year it is stored under on a second line, and the row's
+    // total. Budgets stay stored by calendar month: each box reads and
+    // saves its own month of its own calendar year, so a budget entered by
+    // calendar year shows up in the fiscal years its months belong to.
+    async renderFiscalMonths() {
+        const year = BudgetsPage._pickFiscalYear();
+        const [accounts, cal, budgets] = await Promise.all([
+            API.get('/accounts'),
+            API.get(`/budgets/calendar?fiscal_year=${encodeURIComponent(year)}`),
+            API.get(`/budgets?fiscal_year=${encodeURIComponent(year)}`),
+        ]);
+        const budgetAccounts = accounts.filter(a => ['expense', 'income', 'cogs'].includes(a.account_type));
+        const budgetMap = {};
+        for (const b of budgets) {
+            if (b.month == null) continue;
+            if (!budgetMap[b.account_id]) budgetMap[b.account_id] = {};
+            budgetMap[b.account_id][`${b.year}-${b.month}`] = b.amount;
+        }
+        const months = cal.months || [];
+        const path = App._accountTree(accounts).path;
+        let rows = '';
+        for (const acct of budgetAccounts) {
+            const words = accountLabel(acct, path(acct), ' ');
+            const mine = budgetMap[acct.id] || {};
+            rows += `<tr data-acct="${acct.id}">
+                <td class="budget-acct" title="${words}">${words}</td>`;
+            for (const mo of months) {
+                const val = mine[`${mo.year}-${mo.month}`] ?? '';
+                rows += `<td><input type="number" step="0.01" class="budget-cell" data-write data-acct="${acct.id}" data-year="${mo.year}" data-month="${mo.month}" data-was="${val}"
+                    aria-label="${words}, ${mo.label}" oninput="BudgetsPage.retotal(this)"
+                    value="${val}" style="width:70px; padding:2px 4px; font-size:11px; text-align:right;"></td>`;
+            }
+            const total = BudgetsPage.rowTotal(months.map(mo => mine[`${mo.year}-${mo.month}`]));
+            rows += `<td class="amount budget-total" data-total-for="${acct.id}" style="font-weight:600;">${formatCurrency(total)}</td>`;
+            rows += '</tr>';
+        }
+        const head = months.map(mo => `<th scope="col" class="amount" style="min-width:80px;" title="${mo.label}">${mo.name}<br><span class="budget-period-dates" style="font-weight:400; font-size:10px;">${mo.year}</span></th>`).join('');
+        const label = cal.label || `FY${year}`;
+        const first = months[0];
+        const last = months[months.length - 1];
+        const span = first && last ? `${first.label} to ${last.label}` : label;
+        return `
+            <div class="page-header">
+                <h2>Budget vs Actual</h2>
+                <div class="btn-group">
+                    <button class="btn btn-secondary" onclick="BudgetsPage.changeYear(-1)" aria-label="Previous fiscal year, FY${year - 1}">&laquo; FY${year - 1}</button>
+                    <span style="padding:6px 12px; font-weight:700;">${escapeHtml(label)}</span>
+                    <button class="btn btn-secondary" onclick="BudgetsPage.changeYear(1)" aria-label="Next fiscal year, FY${year + 1}">FY${year + 1} &raquo;</button>
+                    <button type="button" class="btn btn-secondary" id="budgets-print-btn" onclick="BudgetsPage.print()"
+                        title="Print the ${escapeHtml(label)} budgets: every account, all twelve months">Print</button>
+                    <button class="btn btn-primary" onclick="BudgetsPage.saveAll()">Save All</button>
+                    <button class="btn btn-secondary" onclick="BudgetsPage.showVariance()">View Variance</button>
+                </div>
+            </div>
+            <p class="budget-hint" style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">
+                ${escapeHtml(cal.sentence || '')} Enter monthly budget amounts for each account, ${escapeHtml(span)}. Click "Save All" to persist changes.
+                Budgets are kept by calendar month: each column reads and saves the month and year at its head, so a budget entered for a calendar year shows up in the fiscal years its months belong to.
+            </p>
+            <div class="table-container table-container--frozen">
+                <table class="table--frozen budget-grid">
+                    <thead><tr>
+                        <th scope="col">Account</th>
+                        ${head}
+                        <th scope="col" class="amount" style="min-width:90px;">Total</th>
+                    </tr></thead>
+                    <tbody>${rows || `<tr><td colspan="${months.length + 2}">No budgetable accounts found</td></tr>`}</tbody>
+                </table>
+            </div>`;
+    },
+
     // A period company's monthly budgets from before the calendar changed,
     // for calendar year `year`: read only, as entered (#1504).
     async renderMonthlyKept(year) {
@@ -299,6 +398,10 @@ const BudgetsPage = {
         const year = encodeURIComponent(BudgetsPage._year);
         // on a period calendar (#1504): the monthly budgets kept from before
         // it, or Budget vs Actual by quarter, when that is what is showing
+        // a fiscal-year company's year is its fiscal year by name (#1517)
+        if (BudgetsPage.byFiscalMonths()) {
+            return variance ? `/api/budgets/variance/print?fiscal_year=${year}` : `/api/budgets/print?fiscal_year=${year}`;
+        }
         let more = '';
         if (BudgetsPage.byPeriod()) {
             if (BudgetsPage._showMonthly) more = '&basis=month';
@@ -314,7 +417,7 @@ const BudgetsPage = {
     _variancePrintButton() {
         return `<div style="text-align:right; margin-bottom:6px; margin-left:auto;">
             <button type="button" class="btn btn-sm btn-secondary" id="budget-variance-print-btn" onclick="BudgetsPage.print(true)"
-                title="Print Budget vs Actual for ${BudgetsPage._year}">Print</button>
+                title="Print Budget vs Actual for ${BudgetsPage.yearLabel()}">Print</button>
         </div>`;
     },
 
@@ -350,6 +453,7 @@ const BudgetsPage = {
 
     async showVariance(prefill) {
         if (BudgetsPage.byPeriod() && !BudgetsPage._showMonthly) return BudgetsPage.showPeriodVariance(prefill);
+        if (BudgetsPage.byFiscalMonths()) return BudgetsPage.showFiscalMonthsVariance(prefill);
         const year = BudgetsPage._year;
         // the wide dialog (#797): in the 700px one only January to June
         // showed, at any window; twelve months and the Total fit the wide
@@ -388,6 +492,31 @@ const BudgetsPage = {
             html += '</div></div>';
             return html;
         }, "Dates", false, { view: 'budget-vs-actual', params: { year }, prefill, step: false, wide: true, hideDates: true });
+    },
+
+    // Budget vs Actual for a fiscal-year company on Months (#1517): the
+    // fiscal year's twelve months in fiscal order, each month's budget
+    // beside the actuals dated in that month, and the year's total.
+    async showFiscalMonthsVariance(prefill) {
+        const year = BudgetsPage._pickFiscalYear();
+        await ReportsPage.openPeriodModal(`Budget vs Actual — FY${year}`, 'this_year', async () => {
+            const data = await API.get(`/budgets/variance?fiscal_year=${encodeURIComponent(year)}`);
+            const intro = `<p class="budget-variance-note" style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">${escapeHtml(data.sentence || '')} Each month's budget is compared with the actuals dated in that month.</p>`;
+            if (data.accounts.length === 0) {
+                return BudgetsPage._variancePrintButton() + intro + '<div class="empty-state"><p>No budgets set for this year. Enter budgets first.</p></div>';
+            }
+            const head = (data.columns || []).map(c => `<th scope="col" class="amount" title="${c.label}">${c.name}<br><span class="budget-period-dates" style="font-weight:400; font-size:10px;">${c.year}</span></th>`).join('');
+            let html = BudgetsPage._variancePrintButton() + intro + '<div class="table-container table-container--frozen budget-variance"><div class="budget-variance__sheet">';
+            for (const acct of data.accounts) {
+                html += `<h3 class="budget-variance__acct">${accountLabel(acct, acct.account_path || acct.account_name, ' — ')}</h3>`;
+                html += `<table class="table--frozen budget-variance__table"><thead><tr><th scope="col"></th>${head}`;
+                html += '<th scope="col" class="amount" style="font-weight:700;">Total</th></tr></thead><tbody>';
+                html += BudgetsPage.varianceRows({ ...acct, cells: acct.months });
+                html += '</tbody></table>';
+            }
+            html += '</div></div>';
+            return html;
+        }, "Dates", false, { view: 'budget-vs-actual', params: { fiscal_year: year }, prefill, step: false, wide: true, hideDates: true });
     },
 
     // The columns Budget vs Actual shows on a period calendar: period or
