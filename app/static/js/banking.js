@@ -4545,6 +4545,8 @@ const BankingPage = {
 
     // A reconciliation's buttons (#1647): a finished one has its report, an
     // unfinished one is continued; each row has all four in their places.
+    // Continue opens the reconciliation, which a read-only sign-in may look
+    // at as it always could, so that sign-in sees it unavailable too.
     _reconRowActions(r) {
         const done = r.status === 'completed';
         const unfinished = done ? '' : 'This reconciliation is not finished: Continue it first';
@@ -4552,7 +4554,7 @@ const BankingPage = {
             rowAction('Report', `BankingPage.showReconReport(${r.id})`, { attrs: done ? 'data-row-open' : '', off: unfinished, read: true }),
             rowAction('Print', `window.open('/api/banking/reconciliations/${r.id}/print', '_blank')`, { off: unfinished, read: true }),
             rowAction('Save PDF', `window.open('/api/banking/reconciliations/${r.id}/pdf', '_blank')`, { off: unfinished, read: true }),
-            rowAction('Continue', `closeModal(); BankingPage.showReconcileView(${r.id})`, { cls: done ? 'btn-secondary' : 'btn-primary', off: done ? 'This reconciliation is finished' : '' }),
+            rowAction('Continue', `closeModal(); BankingPage.showReconcileView(${r.id})`, { cls: done ? 'btn-secondary' : 'btn-primary', off: done ? 'This reconciliation is finished' : '', read: true }),
         ].join(' ');
     },
 

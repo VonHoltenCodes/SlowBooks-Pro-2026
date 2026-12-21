@@ -43,6 +43,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import TimeoutError as PlaywrightTimeout  # noqa: E402
+from playwright.sync_api import expect  # noqa: E402
 
 from tests.test_browser_classes import classed as _classed  # noqa: E402,F401
 from tests.test_browser_grid import (  # noqa: E402,F401  (eleven classes)
@@ -4645,7 +4646,13 @@ def test_a_wide_table_with_no_control_is_a_region_the_keyboard_scrolls(
     as the browser computes it, Tab reaches it and it draws the keyboard's
     ring as painted in both themes, and → scrolls it. A table that fits,
     or one that holds a control (Fixed Assets' at 1024, its Dispose
-    buttons), takes no Tab of its own."""
+    buttons), takes no Tab of its own.
+
+    Since #1647 the Rates table of a code with one rate holds a control
+    too: that rate's Delete, drawn but unavailable. The keyboard reaches
+    the table's far side through it, so the box takes no Tab of its own.
+    The region is then checked on the same dialog as it was before that
+    column: the table without its Actions cells, still wider than its box."""
     page, handled = _open(browser, company)
     try:
         _no_splash(page)
@@ -4655,6 +4662,24 @@ def test_a_wide_table_with_no_control_is_a_region_the_keyboard_scrolls(
             f"async () => {{ await BenefitsPage.showRates({books['benefit_code']}); }}"
         )
         page.wait_for_function(MODAL_SHOWN)
+        # the only rate's Delete is in the table: a control the keyboard
+        # reaches, which brings the table's far side into view
+        spent = page.locator(f"{SCROLL_REGION} td.actions button[aria-disabled=true]")
+        expect(spent).to_have_count(1)
+        settle(page, handled)
+        box = page.locator(SCROLL_REGION)
+        assert box.get_attribute("data-scroll-region") is None
+        assert box.get_attribute("tabindex") is None
+        assert box.evaluate("c => c.scrollWidth > c.clientWidth && c.scrollLeft === 0")
+        spent.focus()
+        assert box.evaluate("c => c.scrollLeft > 0")
+        # the table as it was before that column: no control, wider than its box
+        page.evaluate(f"""() => {{
+                const c = document.querySelector({SCROLL_REGION!r});
+                c.querySelectorAll('.actions').forEach(cell => cell.remove());
+                c.scrollLeft = 0;
+                App.markScrollRegions();
+            }}""")
         page.wait_for_selector(f"{SCROLL_REGION}[data-scroll-region]")
         settle(page, handled)
         title = page.evaluate(
