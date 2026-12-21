@@ -1016,6 +1016,26 @@ body.sidebar-hidden #sidebar { display: none; }
     opacity: 0.85;
 }
 
+/* Update now (#765): under the notice, for an administrator who turned on
+   installing updates from inside the app. */
+.update-install {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0 2px;
+}
+
+.update-install__status {
+    flex: 1 0 100%;
+    color: #e8b64c;
+    font-size: 10px;
+    line-height: 1.4;
+}
+
+.update-install__status:empty { display: none; }
+
+.update-install__status a { color: inherit; text-decoration: underline; }
+
 /* Respect a reduced-motion preference by having no motion to begin with —
    this notice never animates, pulses or slides. */
 

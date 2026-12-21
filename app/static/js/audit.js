@@ -41,6 +41,7 @@ const AuditPage = {
                     <option value="RESTORE">RESTORE</option>
                     <option value="RESET">RESET</option>
                     <option value="FAILED">FAILED</option>
+                    <option value="INSTALL">INSTALL</option>
                 </select>
                 <label style="font-size:10px;font-weight:700;color:var(--text-secondary);">From:</label>
                 <input type="date" id="audit-start" onchange="AuditPage.load()">
