@@ -29,18 +29,17 @@ const PTOPage = {
 
         this._requests = requests;
         const requestRow = r => {
+            // A button the request's status rules out is drawn grayed,
+            // with why (#1647).
             const isPending = r.status === 'pending';
-            const approveBtn = isPending
-                ? `<button class="btn btn-sm btn-primary" onclick="PTOPage.approveRequest(${r.id})">Approve</button>`
-                : '';
-            const rejectBtn = isPending
-                ? `<button class="btn btn-sm btn-secondary" onclick="PTOPage.rejectRequest(${r.id})">Reject</button>`
-                : '';
+            const decided = { approved: 'This request is already approved', denied: 'This request was denied',
+                cancelled: 'This request was cancelled' }[r.status] || 'Only a pending request can be decided';
+            const approveBtn = rowAction('Approve', `PTOPage.approveRequest(${r.id})`, { cls: 'btn-primary', off: isPending ? '' : decided });
+            const rejectBtn = rowAction('Reject', `PTOPage.rejectRequest(${r.id})`, { off: isPending ? '' : decided });
             // a pending or approved request can be taken back; an
             // approved one gives the bank its hours back
-            const cancelBtn = (isPending || r.status === 'approved')
-                ? `<button class="btn btn-sm btn-secondary" onclick="PTOPage.cancelRequest(${r.id})">Cancel</button>`
-                : '';
+            const cancelBtn = rowAction('Cancel', `PTOPage.cancelRequest(${r.id})`,
+                { off: isPending || r.status === 'approved' ? '' : decided });
             return `<tr data-id="${Number(r.id)}">
                     <td>${escapeHtml(r.employee_name || String(r.employee_id))}</td>
                     <td>${formatDate(r.start_date)}</td>

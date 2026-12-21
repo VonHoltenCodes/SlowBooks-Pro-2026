@@ -14,6 +14,12 @@ Print all prints the whole filtered, sorted list, in parts of 200 past
 that. On Vendors, a hand-built list: the same pager, and its search box
 finds a vendor on any page.
 
+Stage 2: on every row of a list the action buttons sit in the same places.
+On Invoices and on Items (hand-built), rows of different states have their
+buttons at the same x; a button the row's state rules out is drawn
+unavailable, says why (tooltip and accessible description) and does nothing
+on a click, Enter or Space; a read-only sign-in sees no grayed write button.
+
 Skipped, as one module, where playwright or its Chromium is not installed.
 """
 
@@ -305,3 +311,195 @@ def test_printing_the_list_prints_every_row(client, db_session):
         )
 
     _in_the_app(client, "#/invoices", test)
+
+
+# ── Stage 2: a row's buttons sit in the same places on every row ─────────
+#
+# A button the row's own state rules out (a paid invoice's Write Off, a
+# service item's Adjust) is drawn in its place, unavailable, saying why; a
+# button the sign-in may not use stays out. rowAction() in utils.js.
+
+# Each row's action buttons: label → x of its left edge, and the unavailable
+# ones' reasons, by the row's data-id.
+_ROW_BUTTONS = """(sel) => Object.fromEntries([...document.querySelectorAll(sel)].map(tr => [
+    tr.dataset.id,
+    [...tr.querySelectorAll('td.actions button')].filter(b => b.offsetParent).map(b => ({
+        label: b.textContent.trim(),
+        x: Math.round(b.getBoundingClientRect().left),
+        off: b.getAttribute('aria-disabled') === 'true',
+        why: b.title,
+        said: b.getAttribute('aria-describedby')
+            ? document.getElementById(b.getAttribute('aria-describedby')).textContent : '',
+    })),
+]))"""
+
+
+def _mixed_invoices(db):
+    c = Customer(name="Harbor Bakery", is_active=True)
+    db.add(c)
+    db.commit()
+    ids = {}
+    for n, (status, paid) in enumerate(
+        [
+            (InvoiceStatus.DRAFT, 0),
+            (InvoiceStatus.SENT, 0),
+            (InvoiceStatus.PAID, 100),
+            (InvoiceStatus.VOID, 0),
+        ]
+    ):
+        inv = Invoice(
+            invoice_number=f"{2001 + n}",
+            customer_id=c.id,
+            date=date(2026, 3, 1 + n),
+            due_date=date(2026, 3, 31),
+            status=status,
+            subtotal=Decimal(100),
+            total=Decimal(100),
+            amount_paid=Decimal(paid),
+            balance_due=Decimal(
+                0 if status in (InvoiceStatus.PAID, InvoiceStatus.VOID) else 100
+            ),
+        )
+        db.add(inv)
+        db.commit()
+        ids[status.value] = str(inv.id)
+    return ids
+
+
+def test_invoices_row_buttons_line_up_and_say_why_one_is_unavailable(
+    client, db_session
+):
+    ids = _mixed_invoices(db_session)
+
+    def test(page):
+        page.locator("tr.inv-row").first.wait_for()
+        rows = page.evaluate(_ROW_BUTTONS, "#inv-list-table tbody tr.inv-row")
+        labels = ["View", "Print", "Edit", "Mark Sent", "Write Off"]
+        # every row has every button, each at the same x
+        for rid, buttons in rows.items():
+            assert [b["label"] for b in buttons] == labels, rid
+        xs = {rid: [b["x"] for b in buttons] for rid, buttons in rows.items()}
+        assert len(set(map(tuple, xs.values()))) == 1, xs
+        off = {
+            rid: {b["label"]: b["why"] for b in buttons if b["off"]}
+            for rid, buttons in rows.items()
+        }
+        assert off == {
+            ids["draft"]: {},
+            ids["sent"]: {"Mark Sent": "This invoice is already sent"},
+            ids["paid"]: {
+                "Mark Sent": "This invoice is already sent",
+                "Write Off": "Nothing is open on this invoice",
+            },
+            ids["void"]: {
+                "Mark Sent": "A void invoice cannot be marked sent",
+                "Write Off": "A void invoice has nothing to write off",
+            },
+        }
+        # the reason is the button's accessible description as well
+        for buttons in rows.values():
+            for b in buttons:
+                assert b["said"] == (b["why"] if b["off"] else ""), b
+
+        # an unavailable button does nothing: not on a click, Enter or Space
+        page.evaluate(
+            """() => { window._calls = [];
+                InvoicesPage.showWriteOff = (...a) => window._calls.push(['writeOff', ...a]);
+                InvoicesPage.markSent = (...a) => window._calls.push(['markSent', ...a]); }"""
+        )
+        paid = page.locator(f'tr.inv-row[data-id="{ids["paid"]}"]')
+        write_off = paid.get_by_role("button", name="Write Off")
+        assert write_off.get_attribute("aria-disabled") == "true"
+        # (forced: Playwright waits for an aria-disabled button to be enabled)
+        write_off.click(force=True)
+        write_off.focus()
+        page.keyboard.press("Enter")
+        page.keyboard.press("Space")
+        paid.get_by_role("button", name="Mark Sent").click(force=True)
+        assert page.evaluate("window._calls") == []
+        assert page.locator("#modal-overlay:not(.hidden)").count() == 0
+        # it stays a Tab stop, as the app's other unavailable controls do,
+        # so the keyboard reaches it and hears why: Edit → Mark Sent → Write Off
+        paid.get_by_role("button", name="Edit").focus()
+        page.keyboard.press("Tab")
+        assert page.evaluate("document.activeElement.textContent.trim()") == "Mark Sent"
+        page.keyboard.press("Tab")
+        assert page.evaluate("document.activeElement.textContent.trim()") == "Write Off"
+        # the live one on the next row still works
+        page.locator(f'tr.inv-row[data-id="{ids["sent"]}"]').get_by_role(
+            "button", name="Write Off"
+        ).click()
+        assert [c[0] for c in page.evaluate("window._calls")] == ["writeOff"]
+
+        # a read-only sign-in: no write button, grayed or live
+        page.evaluate("() => App.setRole('readonly')")
+        page.evaluate("location.hash = '#/customers'")
+        page.locator("#page-content h2", has_text="Customers").wait_for()
+        page.evaluate("location.hash = '#/invoices'")
+        page.locator("tr.inv-row").first.wait_for()
+        rows = page.evaluate(_ROW_BUTTONS, "#inv-list-table tbody tr.inv-row")
+        for rid, buttons in rows.items():
+            assert [b["label"] for b in buttons] == ["View", "Print"], rid
+        assert page.locator("#inv-list-table [aria-disabled]").count() == 0
+
+    _in_the_app(client, "#/invoices", test)
+
+
+def test_a_hand_built_list_items_row_buttons_line_up(client, db_session):
+    from app.models.items import Item, ItemType
+
+    for n, track in enumerate([True, False, True, False]):
+        db_session.add(
+            Item(
+                name=f"Part {n + 1:02d}",
+                item_type=ItemType.PRODUCT if track else ItemType.SERVICE,
+                rate=Decimal(10),
+                track_inventory=track,
+                is_active=True,
+            )
+        )
+    db_session.commit()
+
+    def test(page):
+        page.locator("#items-list-table tbody tr").first.wait_for()
+        rows = page.evaluate(_ROW_BUTTONS, "#items-list-table tbody tr[data-id]")
+        assert len(rows) == 4
+        for rid, buttons in rows.items():
+            assert [b["label"] for b in buttons] == [
+                "Edit",
+                "Make Inactive",
+                "Adjust",
+                "History",
+            ], rid
+        xs = {tuple(b["x"] for b in buttons) for buttons in rows.values()}
+        assert len(xs) == 1, xs
+        why = "This item does not track quantity on hand"
+        grayed = sorted(
+            (b["label"], b["why"], b["said"])
+            for buttons in rows.values()
+            for b in buttons
+            if b["off"]
+        )
+        assert grayed == [("Adjust", why, why)] * 2 + [("History", why, why)] * 2
+        page.evaluate(
+            "() => { window._calls = []; ItemsPage.showAdjust = (...a) => window._calls.push(a); }"
+        )
+        off = page.locator("#items-list-table button[aria-disabled='true']").first
+        off.click(force=True)
+        off.focus()
+        page.keyboard.press("Enter")
+        assert page.evaluate("window._calls") == []
+
+        # read-only: Adjust (a write) is gone everywhere; History only reads,
+        # so a service item's stays, grayed, saying why
+        page.evaluate("() => App.setRole('readonly')")
+        page.evaluate("location.hash = '#/customers'")
+        page.locator("#page-content h2", has_text="Customers").wait_for()
+        page.evaluate("location.hash = '#/items'")
+        page.locator("#items-list-table tbody tr").first.wait_for()
+        rows = page.evaluate(_ROW_BUTTONS, "#items-list-table tbody tr[data-id]")
+        for buttons in rows.values():
+            assert [b["label"] for b in buttons] == ["Edit", "History"]
+            assert all(b["label"] == "History" for b in buttons if b["off"])
+
+    _in_the_app(client, "#/items", test)

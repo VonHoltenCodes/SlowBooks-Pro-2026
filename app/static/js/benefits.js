@@ -78,7 +78,7 @@ const BenefitsPage = {
             <td class="actions">
                 <button class="btn btn-sm btn-secondary" onclick="BenefitsPage.showCodeForm(${c.id})">Edit</button>
                 <button class="btn btn-sm btn-secondary" onclick="BenefitsPage.showRates(${c.id})">Rates</button>
-                ${c.is_active ? `<button class="btn btn-sm btn-secondary" onclick="BenefitsPage.retireCode(${c.id})">Retire</button>` : ''}
+                ${rowAction('Retire', `BenefitsPage.retireCode(${c.id})`, { off: c.is_active ? '' : 'This code is already retired' })}
             </td>
         </tr>`;
         return `

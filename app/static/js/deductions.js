@@ -49,7 +49,7 @@ const DeductionsPage = {
                 <td style="font-size:12px;">${g.garnishment_type === 'child_support' ? [g.supports_secondary_family ? 'second family' : '', g.in_arrears_12_weeks ? '12+ wks arrears' : ''].filter(Boolean).join(', ') || '—' : '—'}</td>
                 <td>${g.is_active ? '<span class="badge badge-paid">Active</span>' : '<span class="badge badge-draft">Ended</span>'}</td>
                 <td class="actions">
-                    ${g.is_active ? `<button class="btn btn-sm btn-secondary" onclick="DeductionsPage.endGarnishment(${g.id}, ${empId})">End order</button>` : ''}
+                    ${rowAction('End order', `DeductionsPage.endGarnishment(${g.id}, ${empId})`, { off: g.is_active ? '' : 'This order has already ended' })}
                 </td>
             </tr>`,
         });

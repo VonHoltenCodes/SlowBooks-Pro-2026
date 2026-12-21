@@ -54,14 +54,25 @@ const PayrollPage = {
                     <td class="amount">${formatCurrency(r.total_net)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="PayrollPage.view(${r.id})">View</button>
-                        ${r.status === 'draft' ? `<button class="btn btn-sm btn-primary" onclick="PayrollPage.process(${r.id})">Process</button>
-                        <button class="btn btn-sm btn-danger" onclick="PayrollPage.discard(${r.id})" title="Delete this draft and its stubs, and undo what creating it changed">Discard draft</button>` : ''}
-                        ${r.status === 'processed' ? `<button class="btn btn-sm btn-secondary" data-destructive onclick="PayrollPage.void(${r.id})">Void</button>` : ''}
+                        ${rowAction('Process', `PayrollPage.process(${r.id})`, { cls: 'btn-primary', off: PayrollPage.rowOff(r, 'process') })}
+                        ${rowAction('Discard draft', `PayrollPage.discard(${r.id})`, { cls: 'btn-danger', attrs: 'title="Delete this draft and its stubs, and undo what creating it changed"', off: PayrollPage.rowOff(r, 'discard') })}
+                        ${rowAction('Void', `PayrollPage.void(${r.id})`, { attrs: 'data-destructive', off: PayrollPage.rowOff(r, 'void') })}
                     </td>
                 </tr>`,
             });
         }
         return html;
+    },
+
+    // Why a row's Process, Discard draft or Void ('process', 'discard',
+    // 'void') is unavailable ('' when it is not), said on the grayed button
+    // (#1647).
+    rowOff(r, action) {
+        const needs = action === 'void' ? 'processed' : 'draft';
+        if (r.status === needs) return '';
+        if (r.status === 'void') return action === 'void' ? 'This pay run is already void' : 'This pay run is void';
+        if (action === 'process') return 'This pay run is already processed';
+        return action === 'discard' ? 'A processed pay run is voided, not discarded' : 'A draft pay run is discarded, not voided';
     },
 
     // A run figured with another year's tables says so in the list: by a

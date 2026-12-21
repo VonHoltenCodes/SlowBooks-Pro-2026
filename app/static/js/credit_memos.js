@@ -31,11 +31,20 @@ const CreditMemosPage = {
                     <td class="amount">${formatCurrency(m.balance_remaining)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="CreditMemosPage.view(${m.id})">View</button>
-                        ${m.status === 'issued' ? `<button class="btn btn-sm btn-primary" onclick="CreditMemosPage.showApply(${m.id})">Apply</button>` : ''}
-                        ${m.status !== 'void' ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="CreditMemosPage.void(${m.id})">Void</button>` : ''}
+                        ${rowAction('Apply', `CreditMemosPage.showApply(${m.id})`, { cls: 'btn-primary', off: CreditMemosPage.applyOff(m) })}
+                        ${rowAction('Void', `CreditMemosPage.void(${m.id})`, { attrs: 'data-destructive', off: m.status === 'void' ? 'This credit memo is already void' : '' })}
                     </td>
                 </tr>`,
         });
+    },
+
+    // Why a row's Apply is unavailable ('' when it is not), said on the
+    // grayed button (#1647)
+    applyOff(m) {
+        if (m.status === 'issued') return '';
+        if (m.status === 'void') return 'A void credit memo cannot be applied';
+        if (m.status === 'applied') return 'Nothing is left on this credit memo to apply';
+        return 'Only an issued credit memo can be applied';
     },
 
     // A credit memo could be created and applied but never looked at, saved

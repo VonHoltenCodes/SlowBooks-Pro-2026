@@ -1183,6 +1183,20 @@ body.sidebar-hidden #sidebar { display: none; }
     cursor: not-allowed;
 }
 
+/* A record list's action the row cannot use (rowAction, #1647): in its
+   place, grayed, flat and dashed, whatever its kind (primary, danger), at
+   the live one's weight so it is as wide and the row's buttons line up. It
+   stays a Tab stop that says why (aria-disabled, not disabled), so its words
+   keep AA contrast rather than the disabled button's dimming. */
+.btn.btn-unavailable[aria-disabled="true"],
+.btn.btn-unavailable[aria-disabled="true"]:hover,
+.btn.btn-unavailable[aria-disabled="true"]:active {
+    background: var(--gray-100);
+    color: var(--text-muted);
+    border: 1px dashed var(--gray-300);
+    cursor: not-allowed;
+}
+
 .btn-group {
     display: flex;
     gap: 4px;

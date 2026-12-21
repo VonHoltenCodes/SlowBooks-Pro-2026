@@ -39,8 +39,8 @@ const EstimatesPage = {
                     <td class="amount">${formatCurrency(est.total)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="EstimatesPage.view(${est.id})">View</button>
-                        ${est.status === 'void' ? '' : `<button class="btn btn-sm btn-secondary" onclick="EstimatesPage.showForm(${est.id})">Edit</button>`}
-                        ${est.status === 'void' ? '' : con ? EstimatesPage.constructionActionsHtml(est) : (est.status !== 'converted' ? `<button class="btn btn-sm btn-primary" onclick="EstimatesPage.convert(${est.id})">Convert</button>` : '')}
+                        ${rowAction('Edit', `EstimatesPage.showForm(${est.id})`, { off: est.status === 'void' ? 'A void estimate cannot be edited' : '' })}
+                        ${con ? EstimatesPage.constructionActionsHtml(est) : rowAction('Convert', `EstimatesPage.convert(${est.id})`, { cls: 'btn-primary', off: EstimatesPage.convertOff(est) })}
                     </td>
                 </tr>`,
         });
@@ -49,12 +49,33 @@ const EstimatesPage = {
     // A construction estimate's main action is Accept (the job is won), then
     // Convert only on a job that does not bill by pay application; a bid that
     // is still open can be marked lost.
+    // A button one row cannot use is drawn grayed with its reason (#1647).
     constructionActionsHtml(est) {
         const canAccept = est.status === 'pending' && !!est.job_id;
-        const canConvert = est.status !== 'converted' && est.status !== 'rejected' && !est.bills_by_pay_app;
-        return (canAccept ? `<button class="btn btn-sm btn-primary" onclick="EstimatesPage.accept(${est.id})">Accept</button>` : '')
-            + (canConvert ? `<button class="btn btn-sm ${canAccept ? 'btn-secondary' : 'btn-primary'}" onclick="EstimatesPage.convert(${est.id})">Convert</button>` : '')
-            + (est.status === 'pending' ? `<button class="btn btn-sm btn-secondary" onclick="EstimatesPage.markLost(${est.id})">Mark lost</button>` : '');
+        return rowAction('Accept', `EstimatesPage.accept(${est.id})`, { cls: 'btn-primary', off: EstimatesPage.acceptOff(est) })
+            + rowAction('Convert', `EstimatesPage.convert(${est.id})`, { cls: canAccept ? 'btn-secondary' : 'btn-primary', off: EstimatesPage.convertOff(est, true) })
+            + rowAction('Mark lost', `EstimatesPage.markLost(${est.id})`, { off: est.status === 'pending' ? '' : EstimatesPage.decidedWhy(est, 'marked lost') });
+    },
+
+    // Why a row's Accept, Convert or Mark lost is unavailable ('' when it
+    // is not), said on the grayed button (#1647).
+    decidedWhy(est, done) {
+        if (est.status === 'void') return `A void estimate cannot be ${done}`;
+        return {
+            accepted: 'This estimate is already accepted',
+            converted: 'This estimate is already converted',
+            rejected: 'This estimate is marked lost',
+        }[est.status] || `Only a pending estimate can be ${done}`;
+    },
+    acceptOff(est) {
+        if (est.status !== 'pending') return EstimatesPage.decidedWhy(est, 'accepted');
+        return est.job_id ? '' : Terms.text('This estimate needs a job to accept: Edit and pick one');
+    },
+    convertOff(est, construction = false) {
+        if (est.status === 'void' || est.status === 'converted') return EstimatesPage.decidedWhy(est, 'converted');
+        if (!construction) return '';
+        if (est.status === 'rejected') return EstimatesPage.decidedWhy(est, 'converted');
+        return est.bills_by_pay_app ? Terms.text('Its job bills by pay application, not from this estimate') : '';
     },
 
     // Why a pending estimate has no Accept: it has no job to budget.

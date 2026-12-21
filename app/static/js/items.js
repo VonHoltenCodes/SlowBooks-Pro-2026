@@ -90,10 +90,11 @@ const ItemsPage = {
                     const reorderCells = reorderOnly
                         ? `<td class="amount">${Number(short.reorder_point || 0).toLocaleString()}</td><td class="amount" style="color:var(--text-danger); font-weight:700;">${Number(short.shortage || 0).toLocaleString()}</td>`
                         : '';
-                    const adjustBtn = item.track_inventory
-                        ? `<button class="btn btn-sm btn-secondary" onclick="ItemsPage.showAdjust(${item.id})" title="Adjust quantity on hand">Adjust</button>
-                       <button class="btn btn-sm btn-secondary" onclick="ItemsPage.showMovements(${item.id})" title="Inventory movement history">History</button>`
-                        : '';
+                    // an item that keeps no count has them grayed, saying why (#1647)
+                    const noCount = item.track_inventory ? '' : 'This item does not track quantity on hand';
+                    const adjustBtn = rowAction('Adjust', `ItemsPage.showAdjust(${item.id})`, { attrs: 'title="Adjust quantity on hand"', off: noCount })
+                        + `
+                       ${rowAction('History', `ItemsPage.showMovements(${item.id})`, { attrs: 'title="Inventory movement history"', off: noCount, read: true })}`;
                     // An inactive item stays in the list, marked, so it can be
                     // opened and made active again; the pickers leave it out.
                     const inactive = item.is_active === false;

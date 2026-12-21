@@ -2338,6 +2338,62 @@ function sortListRows(sortId, key) {
     wrap.querySelector(`th.sort-active .th-sort`)?.focus();
 }
 
+/**
+ * A record list's action button, in its place on every row (#1647).
+ *
+ * A button a row cannot use because of the row itself (a paid invoice's
+ * Write Off, a void bill's Edit) is still drawn where it always sits, so
+ * every row's buttons line up and a missing action is never mistaken for
+ * one that is merely not possible: grayed, aria-disabled (as the import
+ * review's boxes that cannot be ticked, IIFPage), the reason as its tooltip
+ * and its accessible description, and nothing happens on a click, Enter or
+ * Space. It stays a Tab stop, so the keyboard and a screen reader reach it
+ * and hear why. A button a sign-in may not use (read-only, an accountant's,
+ * not the administrator's) or a feature switched off leaves out stays out,
+ * as before: the page leaves it out, and the read-only rules hide a live
+ * one as they always have (App.hideWriteControls); an unavailable one is
+ * never drawn for a locked sign-in at all, so it gains no grayed writes.
+ *
+ * rowAction(label, onclick, { cls, attrs, off, read })
+ *   label:   the button's words (markup: the caller escapes what a user typed)
+ *   onclick: the call the live button makes (kept on the unavailable one,
+ *            so the read-only rules that read it still apply)
+ *   cls:     'btn-secondary' (default), 'btn-primary' or 'btn-danger'
+ *   attrs:   its other attributes as written ('data-write title="…"')
+ *   off:     '' when the row can use it; otherwise why not, in plain words
+ *            (plain text, through T()/Terms.text where it names a document
+ *            or a party)
+ *   read:    the action only reads (History): a locked sign-in sees it
+ *            unavailable too
+ */
+let _rowActionSeq = 0;
+function rowAction(label, onclick, { cls = 'btn-secondary', attrs = '', off = '', read = false } = {}) {
+    attrs = attrs ? ` ${attrs.trim()}` : '';
+    if (!off) return `<button class="btn btn-sm ${cls}"${attrs} onclick="${onclick}">${label}</button>`;
+    if (typeof App !== 'undefined') {
+        if (!read && typeof App.isLocked === 'function' && App.isLocked()) return '';
+        if (/\sdata-admin\b/.test(attrs) && typeof App.isAdmin === 'function' && !App.isAdmin()) return '';
+    }
+    const id = `row-action-why-${++_rowActionSeq}`;
+    const why = escapeHtml(off);
+    // the reason is the tooltip, not a title the live button carries
+    attrs = attrs.replace(/\stitle="[^"]*"/, '');
+    return `<button class="btn btn-sm ${cls} btn-unavailable"${attrs} onclick="${onclick}" aria-disabled="true" data-unavailable`
+        + ` title="${why}" aria-describedby="${id}">${label}</button><span hidden id="${id}">${why}</span>`;
+}
+
+// An unavailable row action (rowAction) does nothing: its click, and the
+// click Enter or Space makes, stops here, before the button's own call or
+// the row's.
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('click', (e) => {
+        const el = e.target && e.target.closest ? e.target.closest('[data-unavailable]') : null;
+        if (!el) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+    }, true);
+}
+
 // Every row a list endpoint has, a page at a time. For lists that must be
 // complete — the open invoices a payment can go to — never just the newest
 // page (issue #191). It asks until a page comes back empty, so a server that

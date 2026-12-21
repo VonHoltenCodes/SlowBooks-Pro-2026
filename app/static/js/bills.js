@@ -45,11 +45,18 @@ const BillsPage = {
                     <td class="amount">${formatCurrency(b.balance_due)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="BillsPage.view(${b.id})">View</button>
-                        ${b.status !== 'void' ? `<button class="btn btn-sm btn-secondary" data-write onclick="BillsPage.showForm(${b.id})">Edit</button>` : ''}
-                        ${b.status !== 'void' && b.status !== 'paid' ? `<button data-destructive class="btn btn-sm btn-danger" onclick="BillsPage.void(${b.id})">Void</button>` : ''}
+                        ${rowAction('Edit', `BillsPage.showForm(${b.id})`, { attrs: 'data-write', off: b.status === 'void' ? 'A void bill cannot be edited' : '' })}
+                        ${rowAction('Void', `BillsPage.void(${b.id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: BillsPage.voidOff(b) })}
                     </td>
                 </tr>`,
         });
+    },
+
+    // Why a row's Void is unavailable ('' when it is not), said on the
+    // grayed button (#1647)
+    voidOff(b) {
+        if (b.status === 'void') return 'This bill is already void';
+        return b.status === 'paid' ? 'This bill is paid: void its payment first, then the bill' : '';
     },
 
     async view(id) {

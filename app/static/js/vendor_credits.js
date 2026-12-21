@@ -37,11 +37,20 @@ const VendorCreditsPage = {
                     <td class="amount">${formatCurrency(c.balance_remaining)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="VendorCreditsPage.view(${c.id})">View</button>
-                        ${c.status === 'issued' ? `<button class="btn btn-sm btn-primary" onclick="VendorCreditsPage.showApply(${c.id})">Apply</button>` : ''}
-                        ${c.status !== 'void' ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="VendorCreditsPage.void(${c.id})">Void</button>` : ''}
+                        ${rowAction('Apply', `VendorCreditsPage.showApply(${c.id})`, { cls: 'btn-primary', off: VendorCreditsPage.applyOff(c) })}
+                        ${rowAction('Void', `VendorCreditsPage.void(${c.id})`, { attrs: 'data-destructive', off: c.status === 'void' ? 'This vendor credit is already void' : '' })}
                     </td>
                 </tr>`,
         });
+    },
+
+    // Why a row's Apply is unavailable ('' when it is not), said on the
+    // grayed button (#1647)
+    applyOff(c) {
+        if (c.status === 'issued') return '';
+        if (c.status === 'void') return 'A void vendor credit cannot be applied';
+        if (c.status === 'applied') return 'Nothing is left on this vendor credit to apply';
+        return 'Only an issued vendor credit can be applied';
     },
 
     async view(id) {

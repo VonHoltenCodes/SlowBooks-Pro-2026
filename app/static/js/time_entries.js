@@ -56,12 +56,19 @@ const TimeEntriesPage = {
                     <td>${escapeHtml(en.notes || '')}</td>
                     <td>${statusBadge(en.status)}${en.pay_run_id ? ' <span class="badge" style="font-size:9px">paid</span>' : ''}${en.source ? ' <span class="badge" style="font-size:9px" title="Imported from QuickBooks; never paid by a pay run">QuickBooks</span>' : ''}</td>
                     <td class="actions">
-                        ${undecided ? `<button class="btn btn-sm btn-primary" onclick="TimeEntriesPage.approve(${en.id})">Approve</button>` : ''}
-                        ${undecided ? `<button class="btn btn-sm btn-secondary" onclick="TimeEntriesPage.reject(${en.id})">Reject</button>` : ''}
+                        ${rowAction('Approve', `TimeEntriesPage.approve(${en.id})`, { cls: 'btn-primary', off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
+                        ${rowAction('Reject', `TimeEntriesPage.reject(${en.id})`, { off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
                     </td>
                 </tr>`;
             },
         });
+    },
+
+    // Why a row's Approve and Reject are unavailable, said on the grayed
+    // buttons (#1647): a pay run paid it, or it is already decided.
+    decidedWhy(en) {
+        if (en.pay_run_id) return 'A pay run has paid this time';
+        return en.status === 'approved' ? 'This time is already approved' : 'This time was rejected';
     },
 
     async showForm() {

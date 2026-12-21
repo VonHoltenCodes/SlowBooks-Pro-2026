@@ -175,10 +175,11 @@ const MemorizedPage = {
             <td>${MemorizedPage.statusHtml(r)}</td>
             <td class="amount" style="font-family:var(--font-mono);">${formatCurrency(r.amount)}</td>
             <td class="actions">
-                ${ended || r.status === 'paused' ? '' : `<button class="btn btn-sm btn-primary" onclick="MemorizedPage.enter(${args})">Enter now</button>`}
-                ${ended ? '' : (r.status === 'paused'
-                    ? `<button class="btn btn-sm btn-secondary" onclick="MemorizedPage.resume(${args})">Resume</button>`
-                    : `<button class="btn btn-sm btn-secondary" onclick="MemorizedPage.pause(${args})">Pause</button>`)}
+                ${rowAction('Enter now', `MemorizedPage.enter(${args})`, { cls: 'btn-primary',
+                    off: ended ? 'This schedule has ended' : (r.status === 'paused' ? 'This schedule is paused: resume it first' : '') })}
+                ${r.status === 'paused'
+                    ? rowAction('Resume', `MemorizedPage.resume(${args})`, { off: ended ? 'This schedule has ended' : '' })
+                    : rowAction('Pause', `MemorizedPage.pause(${args})`, { off: ended ? 'This schedule has ended' : '' })}
                 <button class="btn btn-sm btn-secondary" onclick="MemorizedPage.edit(${args})">Edit</button>
                 <button data-destructive class="btn btn-sm btn-danger" onclick="MemorizedPage.del(${args})">Delete</button>
             </td>

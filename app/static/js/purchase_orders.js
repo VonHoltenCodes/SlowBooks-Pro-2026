@@ -45,12 +45,24 @@ const PurchaseOrdersPage = {
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="PurchaseOrdersPage.view(${po.id})">View</button>
                         <button class="btn btn-sm btn-secondary" onclick="PurchaseOrdersPage.showForm(${po.id})">Edit</button>
-                        ${con && po.status === 'draft' ? `<button class="btn btn-sm btn-primary" onclick="PurchaseOrdersPage.issue(${po.id})" title="Issue it to the vendor; it then counts as bought and committed">Issue</button>` : ''}
-                        ${con && po.status !== 'closed' ? `<button class="btn btn-sm btn-primary" onclick="PurchaseOrdersPage.subPayApp(${po.id})">Sub pay app</button>` : (po.status !== 'closed' ? `<button class="btn btn-sm btn-primary" onclick="PurchaseOrdersPage.convertToBill(${po.id})">To Bill</button>` : '')}
-                        ${con && (po.retainage_pct || Number(po.retainage_released)) ? `<button class="btn btn-sm btn-secondary" onclick="PurchaseOrdersPage.releaseRetainage(${po.id})">Release retainage</button>` : ''}
+                        ${con ? rowAction('Issue', `PurchaseOrdersPage.issue(${po.id})`, { cls: 'btn-primary', attrs: 'title="Issue it to the vendor; it then counts as bought and committed"', off: PurchaseOrdersPage.issueOff(po) }) : ''}
+                        ${con ? rowAction('Sub pay app', `PurchaseOrdersPage.subPayApp(${po.id})`, { cls: 'btn-primary', off: PurchaseOrdersPage.closedOff(po) })
+                            : rowAction('To Bill', `PurchaseOrdersPage.convertToBill(${po.id})`, { cls: 'btn-primary', off: PurchaseOrdersPage.closedOff(po) })}
+                        ${con ? rowAction('Release retainage', `PurchaseOrdersPage.releaseRetainage(${po.id})`, { off: po.retainage_pct || Number(po.retainage_released) ? '' : 'This purchase order holds no retainage' }) : ''}
                     </td>
                 </tr>`,
         });
+    },
+
+    // Why a row's Issue, Sub pay app or To Bill is unavailable ('' when it
+    // is not), said on the grayed button (#1647). The construction-only
+    // buttons are left out of a company that is not construction.
+    issueOff(po) {
+        if (po.status === 'draft') return '';
+        return po.status === 'closed' ? 'This purchase order is closed' : 'This purchase order is already issued';
+    },
+    closedOff(po) {
+        return po.status === 'closed' ? 'This purchase order is closed' : '';
     },
 
     // A purchase order is for sending: View shows it, Save PDF and Print

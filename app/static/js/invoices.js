@@ -259,6 +259,18 @@ const InvoicesPage = {
     viewWord(inv) {
         return Terms.isNonprofit() ? InvoicesPage.docLabel(inv).toLowerCase() : T('invoice');
     },
+    // Why a row's Mark Sent or Write Off is unavailable ('' when it is
+    // not): the row keeps the button, grayed, with this as its reason (#1647)
+    markSentOff(inv) {
+        if (inv.status === 'draft') return '';
+        const w = InvoicesPage.viewWord(inv);
+        return inv.status === 'void' ? `A void ${w} cannot be marked sent` : `This ${w} is already sent`;
+    },
+    writeOffOff(inv) {
+        const w = InvoicesPage.viewWord(inv);
+        if (inv.status === 'void') return `A void ${w} has nothing to write off`;
+        return parseFloat(inv.balance_due) > 0 ? '' : `Nothing is open on this ${w}`;
+    },
     // viewNoun as an onclick argument, so a dialog or toast opened from the
     // window names the same document the window does
     nounArg(inv) {
@@ -324,8 +336,8 @@ const InvoicesPage = {
                         <button class="btn btn-sm btn-secondary" onclick="InvoicesPage.view(${inv.id})">View</button>
                         <button class="btn btn-sm btn-secondary" onclick="window.open('/api/invoices/${inv.id}/print-preview','_blank')">Print</button>
                         <button class="btn btn-sm btn-secondary" onclick="InvoicesPage.showForm(${inv.id})">Edit</button>
-                        ${inv.status === 'draft' ? `<button class="btn btn-sm btn-primary" onclick="InvoicesPage.markSent(${inv.id}, ${InvoicesPage.nounArg(inv)})">Mark Sent</button>` : ''}
-                        ${inv.status !== 'void' && parseFloat(inv.balance_due) > 0 ? `<button class="btn btn-sm btn-secondary" onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)}, ${InvoicesPage.nounArg(inv)})">Write Off</button>` : ''}
+                        ${rowAction('Mark Sent', `InvoicesPage.markSent(${inv.id}, ${InvoicesPage.nounArg(inv)})`, { cls: 'btn-primary', off: InvoicesPage.markSentOff(inv) })}
+                        ${rowAction('Write Off', `InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due) || 0}, ${InvoicesPage.nounArg(inv)})`, { off: InvoicesPage.writeOffOff(inv) })}
                     </td>
                 </tr>`,
         });

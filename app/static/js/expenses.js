@@ -48,9 +48,9 @@ const ExpensesPage = {
                     <td class="amount">${formatCurrency(x.amount)}</td>
                     <td class="actions" style="text-decoration:none;">
                         <button class="btn btn-sm btn-secondary" onclick="ExpensesPage.showDetail(${x.id})">View</button>
-                        ${isVoid ? '' : `<button class="btn btn-sm btn-secondary" data-write title="Edit this expense: saving voids it and posts the new one in its place" onclick="ExpensesPage.replace(${x.id})">Edit</button>`}
+                        ${rowAction('Edit', `ExpensesPage.replace(${x.id})`, { attrs: 'data-write title="Edit this expense: saving voids it and posts the new one in its place"', off: isVoid ? 'A void expense cannot be edited' : '' })}
                         <button class="btn btn-sm btn-secondary" data-write title="A new expense with the same details, dated today" onclick="ExpensesPage.duplicate(${x.id})">Duplicate</button>
-                        ${isVoid ? '' : `<button data-destructive class="btn btn-sm btn-danger" onclick="ExpensesPage.void(${x.id})">Void</button>`}
+                        ${rowAction('Void', `ExpensesPage.void(${x.id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: isVoid ? 'This expense is already void' : '' })}
                     </td>
                 </tr>`;
                 },
