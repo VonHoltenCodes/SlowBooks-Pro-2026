@@ -1599,7 +1599,9 @@ const UnionPage = {
     laborRateFormHtml(locals) {
         const lr = UnionPage._lr || {};
         const active = locals.filter(l => l.is_active);
-        const localId = lr.local_id || (active[0] || locals[0]).id;
+        // a union local first: a wage determination can sort ahead of it
+        const union = active.filter(l => l.kind !== 'prevailing_wage');
+        const localId = lr.local_id || (union[0] || active[0] || locals[0]).id;
         const localOpts = locals.map(l => `<option value="${Number(l.id)}" ${l.id === localId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('');
         setTimeout(() => UnionPage.laborLocalChanged(localId, lr.sheet_id), 0);
         setTimeout(() => UnionPage.laborLoadSetups(lr.setup_id), 0);

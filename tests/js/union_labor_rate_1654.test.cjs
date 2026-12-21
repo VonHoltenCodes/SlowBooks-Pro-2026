@@ -154,3 +154,18 @@ test('every box of the setup form has a name a screen reader says', () => {
     for (const b of boxes) assert.match(b, /aria-label="Added line 3, /);
     assert.match(row, /aria-label="Remove added line 3"/);
 });
+
+test('the local box starts on a union local, though a wage determination sorts ahead of it', () => {
+    const { UnionPage } = load();
+    const locals = [
+        { id: 7, name: 'A County Determination', kind: 'prevailing_wage', is_active: true },
+        { id: 3, name: 'Test Local 30', kind: 'union', is_active: true },
+    ];
+    let html;
+    try { html = UnionPage.laborRateFormHtml(locals); } catch (e) { assert.fail(String(e)); }
+    assert.match(html, /<option value="3" selected>/);
+    assert.doesNotMatch(html, /<option value="7" selected>/);
+    // only determinations on file: the first of them
+    html = UnionPage.laborRateFormHtml([locals[0]]);
+    assert.match(html, /<option value="7" selected>/);
+});
