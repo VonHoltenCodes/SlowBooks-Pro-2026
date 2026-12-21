@@ -118,6 +118,10 @@ DEFAULT_SETTINGS = {
     # Desktop: "true" signs the company out whenever the app is quit, so the
     # next start asks for the password (services/auth.py). Off by default.
     "ask_password_on_start": "false",
+    # Desktop app on Windows and macOS (#765): "true" offers Update now on the
+    # update banner, which downloads, verifies and opens the installer. Off by
+    # default; the update check itself is always on and has no setting.
+    "install_updates_in_app": "false",
     "default_terms": "Net 30",
     "default_tax_rate": "0.0",
     # Construction: the use tax a contractor self-assesses on materials it

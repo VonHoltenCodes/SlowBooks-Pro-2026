@@ -1383,6 +1383,9 @@ _ADMIN_WRITE_PREFIXES = (
     # Connect to AI assistant (#1087): linking to the relay makes a token, so it is
     # an administrator's like the tokens themselves; the status is a read.
     "/api/switchboard",
+    # Update now (#765): downloading and opening an installer is an
+    # administrator's (the route also refuses any API token).
+    "/api/system/app-update",
 )
 # HR and payroll are admin functions, reads included: pay stubs, W-2s and
 # 941s, NACHA files, benefit elections, garnishments and onboarding

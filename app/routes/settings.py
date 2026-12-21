@@ -108,6 +108,7 @@ ENUM_SETTINGS = {
         {"", "disregarded", "partnership", "s_corp", "c_corp"}
     ),
     "ask_password_on_start": frozenset({"true", "false"}),
+    "install_updates_in_app": frozenset({"true", "false"}),
     "closing_date_no_password": frozenset({"warn", "refuse"}),
     "invoice_show_logo": frozenset({"true", "false"}),
     "invoice_logo_only": frozenset({"true", "false"}),

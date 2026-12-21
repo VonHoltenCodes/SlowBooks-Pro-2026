@@ -3800,7 +3800,75 @@ const App = {
                 + `<span class="update-badge__text">Version ${escapeHtml(check.latest_version)} is available`
                 + `<span class="update-badge__cta">See what changed &rarr;</span></span>`;
             mount.appendChild(link);
+            if (check.in_app_update) App.offerUpdateNow(mount, check);
         } catch (e) { /* offline or pre-auth — footer stays as shipped */ }
+    },
+
+    // Update now (#765), under the banner when an administrator turned on
+    // Settings > Users and security > Updates > "Install updates from inside
+    // the app". The server reads the release list itself, downloads this
+    // computer's installer, checks it and opens it; nothing here names a
+    // file or an address.
+    offerUpdateNow(mount, check) {
+        if (mount.querySelector('.update-install')) return;
+        const box = document.createElement('div');
+        box.className = 'update-install';
+        box.innerHTML = `<button type="button" class="btn btn-sm btn-secondary update-install__go">Update now</button>
+            <button type="button" class="btn btn-sm btn-secondary update-install__cancel" hidden>Cancel</button>
+            <div class="update-install__status" role="status" aria-live="polite"></div>`;
+        const go = box.querySelector('.update-install__go');
+        go.setAttribute('aria-label', `Update now to version ${check.latest_version}`);
+        go.addEventListener('click', () => App.startUpdate(box));
+        box.querySelector('.update-install__cancel').addEventListener('click', async (ev) => {
+            ev.currentTarget.disabled = true;
+            try { App.showUpdateJob(box, await API.post('/system/app-update/cancel', {})); } catch (e) { /* the next poll says */ }
+        });
+        mount.appendChild(box);
+    },
+
+    async startUpdate(box) {
+        const go = box.querySelector('.update-install__go');
+        go.disabled = true;
+        let job;
+        try {
+            job = await API.post('/system/app-update/start', {});
+        } catch (e) {
+            go.disabled = false;
+            box.querySelector('.update-install__status').textContent = e.message || 'The update could not be started.';
+            return;
+        }
+        App.showUpdateJob(box, job);
+        const poll = async () => {
+            let now;
+            try { now = await API.get('/system/app-update/status'); } catch (e) { setTimeout(poll, 2000); return; }
+            if (App.showUpdateJob(box, now)) setTimeout(poll, 700);
+        };
+        setTimeout(poll, 700);
+    },
+
+    // Draws one status answer; true while the update is still going.
+    showUpdateJob(box, job) {
+        const status = box.querySelector('.update-install__status');
+        const go = box.querySelector('.update-install__go');
+        const cancel = box.querySelector('.update-install__cancel');
+        const state = (job && job.state) || 'idle';
+        const going = ['checking', 'downloading', 'verifying', 'launching'].includes(state);
+        cancel.hidden = !going || state === 'launching';
+        cancel.disabled = false;
+        go.hidden = going || state === 'launched';
+        go.disabled = false;
+        if (state === 'checking') status.textContent = 'Reading the release list…';
+        else if (state === 'downloading') {
+            const mb = n => (n / 1048576).toFixed(1);
+            status.textContent = job.total
+                ? `Downloading the installer: ${mb(job.received)} of ${mb(job.total)} MB`
+                : `Downloading the installer: ${mb(job.received)} MB`;
+        } else if (state === 'verifying') status.textContent = 'Checking the installer…';
+        else if (state === 'launching') status.textContent = 'Opening the installer…';
+        else if (state === 'failed') {
+            status.innerHTML = `${escapeHtml(job.message)} <a href="${escapeHtml(job.download_url)}" target="_blank" rel="noopener">Download it from the website instead</a>.`;
+        } else status.textContent = (job && job.message) || '';
+        return going;
     },
 
     // The backup at close that was not made (#1538): an administrator is told

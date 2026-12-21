@@ -881,6 +881,7 @@ const SettingsPage = {
             SettingsPage.loadUsers();
             SettingsPage.loadApiTokens();
             SettingsPage.loadSignInPref();
+            SettingsPage.loadAppUpdatePref();
             SettingsPage.loadOcrStatus();
             SettingsPage.loadSwitchboard();
             SettingsPage.loadBankFeeds();
@@ -1115,6 +1116,28 @@ const SettingsPage = {
                             <select id="ask-password-on-start" name="ask_password_on_start" aria-describedby="ask-password-on-start-help">
                                 <option value="false" ${s.ask_password_on_start !== 'true' ? 'selected' : ''}>No: stay signed in until you sign out</option>
                                 <option value="true" ${s.ask_password_on_start === 'true' ? 'selected' : ''}>Yes: quitting the app signs this company out</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- The installed desktop app on Windows and macOS only, for an
+                     administrator (shown by loadAppUpdatePref, #765). The update
+                     check itself is always on and has no setting. -->
+                <div class="settings-section" data-group="security" id="settings-app-updates" data-admin hidden role="group" aria-labelledby="settings-h-app-updates">
+                    <div class="settings-h-row"><h3 id="settings-h-app-updates">Updates</h3>${hintList('Updates', [
+                        { name: 'Install updates from inside the app', id: 'install-updates-in-app-help', text: `With Yes, when a new version is out the notice at the top of the menu offers Update now
+                                to an administrator. SlowBooks Pro downloads the installer, checks that it is the published file and that it is signed
+                                by the SlowBooks Pro publisher, and opens it; you click through the installer, then open SlowBooks Pro again.
+                                Nothing is installed without you. With No, the notice links to the download page. Either way SlowBooks Pro
+                                tells you when a new version is out. Make a backup first under Settings, Backups if you want one.` },
+                    ])}</div>
+                    <div class="form-grid">
+                        <div class="form-group full-width">
+                            <label for="install-updates-in-app">Install updates from inside the app</label>
+                            <select id="install-updates-in-app" name="install_updates_in_app" data-admin aria-describedby="install-updates-in-app-help">
+                                <option value="false" ${s.install_updates_in_app !== 'true' ? 'selected' : ''}>No: the notice links to the download page</option>
+                                <option value="true" ${s.install_updates_in_app === 'true' ? 'selected' : ''}>Yes: the notice offers Update now</option>
                             </select>
                         </div>
                     </div>
@@ -2555,6 +2578,18 @@ const SettingsPage = {
         try {
             const sys = await API.get('/system');
             if (sys && sys.desktop) SettingsPage._showSection(section, true);
+        } catch (e) { /* stays hidden */ }
+    },
+
+    // Install updates from inside the app (#765): the installed desktop app
+    // on Windows and macOS says it is offered (/api/system), and only an
+    // administrator sets it.
+    async loadAppUpdatePref() {
+        const section = $('#settings-app-updates');
+        if (!section || !SettingsPage._isAdmin()) return;
+        try {
+            const sys = await API.get('/system');
+            if (sys && sys.in_app_update_offered) SettingsPage._showSection(section, true);
         } catch (e) { /* stays hidden */ }
     },
 
