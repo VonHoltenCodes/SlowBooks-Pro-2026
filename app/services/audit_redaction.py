@@ -59,6 +59,9 @@ HR_TABLES = frozenset(
         "union_fund_office_accounts",
         # the burden setups of the labor rate sheet (piece 4)
         "union_labor_rate_setups",
+        # the sheet's options: a member's fund choices, the steps a run moved
+        "employee_union_fund_choices",
+        "pay_stub_union_steps",
     }
 )
 

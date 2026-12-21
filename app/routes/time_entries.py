@@ -51,7 +51,37 @@ def _resp(entry: TimeEntry) -> TimeEntryResponse:
         r.union_classification_name = (
             f"{c.name} ({c.local.name})" if c.local else c.name
         )
+    if entry.union_extras_json:
+        from app.services.union_options import entry_extra_ids
+
+        r.union_extra_ids = entry_extra_ids(entry)
     return r
+
+
+def _check_union_options(db: Session, emp: Employee, entry_like: dict) -> None:
+    """The entry's sheet options (#1654): its premiums and allowances are
+    the work sheet's that day, and "no employer contributions" needs the
+    home sheet's option on."""
+    from app.services.union_options import check_entry_options
+
+    why = check_entry_options(
+        db,
+        emp,
+        entry_like["date"],
+        entry_like.get("union_classification_id"),
+        entry_like.get("extra_ids") or [],
+        bool(entry_like.get("union_no_contribution")),
+    )
+    if why:
+        raise HTTPException(status_code=422, detail=why)
+
+
+def _resplit(db: Session, emp, day, classification_id) -> None:
+    """A sheet's overtime rule splits the pay week's entries again (#1654);
+    nothing happens without one."""
+    from app.services.union_options import resplit
+
+    resplit(db, emp, day, classification_id)
 
 
 def _check_union(db: Session, emp: Employee, classification_id) -> None:
@@ -140,6 +170,7 @@ def create_time_entry(data: TimeEntryCreate, db: Session = Depends(get_db)):
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
     fields = data.model_dump()
+    extra_ids = fields.pop("union_extra_ids", None) or []
     _check_union(db, emp, fields.get("union_classification_id"))
     if fields.get("union_classification_id") is None and emp.union_local_id:
         # with Union Payroll on, a new entry for a union employee is worked
@@ -148,8 +179,15 @@ def create_time_entry(data: TimeEntryCreate, db: Session = Depends(get_db)):
 
         if union_on(db):
             fields["union_classification_id"] = emp.union_classification_id
+    if extra_ids or fields.get("union_no_contribution"):
+        from app.services.union_options import extras_json
+
+        _check_union_options(db, emp, {**fields, "extra_ids": extra_ids})
+        fields["union_extras_json"] = extras_json(extra_ids)
     entry = TimeEntry(**fields)
     db.add(entry)
+    db.flush()
+    _resplit(db, emp, entry.date, entry.union_classification_id)
     db.commit()
     db.refresh(entry)
     return _resp(entry)
@@ -193,8 +231,34 @@ def update_time_entry(
             )
     if fields.get("union_classification_id") is not None:
         _check_union(db, entry.employee, fields["union_classification_id"])
+    extra_ids = fields.pop("union_extra_ids", None)
+    if extra_ids is not None or fields.get("union_no_contribution"):
+        from app.services.union_options import entry_extra_ids, extras_json
+
+        ids = extra_ids if extra_ids is not None else entry_extra_ids(entry)
+        _check_union_options(
+            db,
+            entry.employee,
+            {
+                "date": fields.get("date", entry.date),
+                "union_classification_id": fields.get(
+                    "union_classification_id", entry.union_classification_id
+                ),
+                "union_no_contribution": fields.get(
+                    "union_no_contribution", entry.union_no_contribution
+                ),
+                "extra_ids": ids,
+            },
+        )
+        if extra_ids is not None:
+            fields["union_extras_json"] = extras_json(extra_ids)
+    old_day, old_class = entry.date, entry.union_classification_id
     for key, val in fields.items():
         setattr(entry, key, val)
+    db.flush()
+    _resplit(db, entry.employee, entry.date, entry.union_classification_id)
+    if old_day != entry.date:
+        _resplit(db, entry.employee, old_day, old_class)
     db.commit()
     db.refresh(entry)
     return _resp(entry)
@@ -218,7 +282,10 @@ def delete_time_entry(entry_id: int, db: Session = Depends(get_db)):
             status_code=400,
             detail="Time entry is costed to a job and cannot be deleted",
         )
+    emp, day, cls_id = entry.employee, entry.date, entry.union_classification_id
     db.delete(entry)
+    db.flush()
+    _resplit(db, emp, day, cls_id)
     db.commit()
     return {"status": "deleted", "id": entry_id}
 

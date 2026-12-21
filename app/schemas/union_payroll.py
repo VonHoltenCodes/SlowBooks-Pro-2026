@@ -165,6 +165,8 @@ class UnionFundCreate(_FundChecks):
     liability_account_id: Optional[int] = None
     burden_routing: str = "fringe_pool"
     association_only: bool = False
+    # each member chooses to have it or not (member-paid funds only)
+    member_chooses: bool = False
     sort_order: int = 100
 
 
@@ -179,6 +181,7 @@ class UnionFundUpdate(_FundChecks):
     liability_account_id: Optional[int] = None
     burden_routing: Optional[str] = None
     association_only: Optional[bool] = None
+    member_chooses: Optional[bool] = None
     sort_order: Optional[int] = None
     is_active: Optional[bool] = None
 
@@ -197,6 +200,7 @@ class UnionFundResponse(BaseModel):
     liability_account_id: Optional[int] = None
     burden_routing: str
     association_only: bool
+    member_chooses: bool = False
     sort_order: int
     is_active: bool
     model_config = {"from_attributes": True}
@@ -281,6 +285,9 @@ class SheetGridIn(StrictModel):
 
 
 class SheetExtraIn(StrictModel):
+    # the extra's id when it is one already on the sheet: changed in place,
+    # so the time entries that chose it keep it
+    id: Optional[int] = None
     name: str
     kind: str = "premium_per_hour"
     amount: Num("An extra's amount", 4)

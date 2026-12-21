@@ -249,6 +249,8 @@ const EmployeesPage = {
             if (k in data) data[k] = data[k] ? parseInt(data[k], 10) : null;
         }
         if ('union_member_number' in data) data.union_member_number = data.union_member_number.trim() || null;
+        // the union options (#1654) are saved on their own, after the employee
+        const unionExtras = typeof UnionPage !== 'undefined' ? UnionPage.takeEmployeeExtras(data) : null;
         data.state_allowances = parseInt(data.state_allowances) || 0;
         data.state_extra_withholding = parseFloat(data.state_extra_withholding) || 0;
         data.state_rate_override = data.state_rate_override === '' || data.state_rate_override === undefined ? null : parseFloat(data.state_rate_override);
@@ -262,8 +264,10 @@ const EmployeesPage = {
         else { delete data.manager_id; }
         if (!data.hire_date) delete data.hire_date;
         try {
-            if (id) { await API.put(`/employees/${id}`, data); toast('Employee updated'); }
-            else { await API.post('/employees', data); toast('Employee added'); }
+            let saved;
+            if (id) { saved = await API.put(`/employees/${id}`, data); toast('Employee updated'); }
+            else { saved = await API.post('/employees', data); toast('Employee added'); }
+            if (unionExtras && data.union_local_id) await UnionPage.saveEmployeeExtras((saved && saved.id) || id, unionExtras);
             EmployeesPage._ssnRevealed = '';
             closeModal();
             App.navigate('#/employees');

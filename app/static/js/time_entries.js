@@ -105,13 +105,13 @@ const TimeEntriesPage = {
                             ${empOptions}
                         </select></div>
                     <div class="form-group"><label>Date *</label>
-                        <input name="date" type="date" required value="${todayISO()}"></div>
+                        <input name="date" type="date" required value="${todayISO()}"${unionGroup ? ' onchange="UnionPage.timeEntryContextChanged()"' : ''}></div>
                     <div class="form-group"><label>Regular Hours *</label>
-                        <input name="regular_hours" type="number" step="0.01" min="0" required value="0"></div>
+                        <input name="regular_hours" type="number" step="0.01" min="0" required value="0"${unionGroup ? ' oninput="UnionPage.timeEntrySplitTyped(this)"' : ''}></div>
                     <div class="form-group"><label>Overtime Hours</label>
-                        <input name="overtime_hours" type="number" step="0.01" min="0" value="0"></div>
+                        <input name="overtime_hours" type="number" step="0.01" min="0" value="0"${unionGroup ? ' oninput="UnionPage.timeEntrySplitTyped(this)"' : ''}></div>
                     <div class="form-group"><label>Double-Time Hours</label>
-                        <input name="doubletime_hours" type="number" step="0.01" min="0" value="0"></div>
+                        <input name="doubletime_hours" type="number" step="0.01" min="0" value="0"${unionGroup ? ' oninput="UnionPage.timeEntrySplitTyped(this)"' : ''}></div>
                     <div class="form-group"><label>Clock In (optional)</label>
                         <input name="clock_in" type="time" oninput="TimeEntriesPage._hoursFromClock(this.form)"></div>
                     <div class="form-group"><label>Clock Out (optional) ${hint('Clock times work out Regular Hours', 'Clock Out')}</label>

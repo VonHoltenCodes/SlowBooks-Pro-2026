@@ -121,6 +121,25 @@ def _run_notes(run: PayRun) -> list[str]:
     return notes
 
 
+def _union_run_notes(run: PayRun) -> list[str]:
+    """A union run's own sentences (#1654, the sheet's options): who moved
+    up an apprentice step when it was processed (or what its void put
+    back), and for a void run the bills that still hold its fund lines."""
+    if not any(s.union_wages for s in run.stubs):
+        return []
+    from sqlalchemy.orm import object_session
+
+    from app.services import union_options
+
+    db = object_session(run)
+    if db is None:
+        return []
+    notes = union_options.step_notes(db, run)
+    if run.status == PayRunStatus.VOID:
+        notes += union_options.billed_notes(db, run)
+    return notes
+
+
 def _with_employee_names(run: PayRun) -> PayRunResponse:
     resp = PayRunResponse.model_validate(run)
     # a run's tables note is on it wherever it is read, not only in the
@@ -131,7 +150,7 @@ def _with_employee_names(run: PayRun) -> PayRunResponse:
     # a person's choice to figure a state with an earlier year's tables
     # (#1590), said wherever the run is read
     resp.tables_choice = prior_state_tables_notes(run.prior_state_tables)
-    resp.notes = resp.tables_choice + _run_notes(run)
+    resp.notes = resp.tables_choice + _run_notes(run) + _union_run_notes(run)
     for stub_resp, stub in zip(resp.stubs, run.stubs):
         stub_resp.notes = stub_notes(stub)
         if stub.employee:
@@ -517,6 +536,9 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         total_hours = reg + ot + dt
 
         reimbursements = _q(Decimal(str(stub_input.reimbursements or 0)))
+        if union is not None and union.reimbursements:
+            # a union sheet's non-taxable daily allowances (#1654)
+            reimbursements = _q(reimbursements + union.reimbursements)
 
         name = emp.full_name
         if gross == 0 and reimbursements == 0:
@@ -1083,14 +1105,24 @@ def process_pay_run(
     if jc is not None:
         run.burden_job_cost_id = jc.id
 
+    # Union apprentice steps that advance by hours (#1654): the hours worked
+    # are credited, and who reached the next step moves up from the next pay
+    # period (this run was figured at the step it was in).
+    from app.services import union_options
+
+    step_notes = union_options.advance_steps(db, run)
+
     run.status = PayRunStatus.PROCESSED
     db.commit()
-    return {
+    out = {
         "status": "processed",
         "pay_run_id": run.id,
         "transaction_id": run.transaction_id,
         "burden_job_cost_id": run.burden_job_cost_id,
     }
+    if step_notes:
+        out["notes"] = step_notes
+    return out
 
 
 def _money(x) -> str:
@@ -1505,6 +1537,10 @@ def void_pay_run(
     # Loan balances: record_on_stub ran them down and no rebuild restores
     # them, so add this run's amounts back to the enrollment it took from.
     notes = _restore_loan_balances(db, run)
+    # Union apprentice steps the run advanced go back with its hours (#1654)
+    from app.services import union_options
+
+    notes += union_options.undo_steps(db, run)
 
     # Flip the status, then rebuild BenefitYTD from the surviving snapshots.
     # Employee YTD backs out on the status change alone — _ytd_stubs excludes
@@ -1516,7 +1552,9 @@ def void_pay_run(
     db.commit()
     db.refresh(run)
     resp = _with_employee_names(run)
-    resp.warnings = cautions + notes
+    # the bills that hold this run's fund lines, said on the void too (#1654)
+    billed = union_options.billed_notes(db, run)
+    resp.warnings = cautions + notes + billed
     return resp
 
 

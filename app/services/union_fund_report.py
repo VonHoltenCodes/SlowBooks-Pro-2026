@@ -324,6 +324,9 @@ def build(
         # the wages, on the classification the funds were charged at
         home_cls = stub.employee.union_classification_id if stub.employee else None
         for w in (x for x in wage_lines if x.pay_stub_id == stub_id):
+            if w.line_kind == "allowance":
+                # a daily allowance is no wage for hours (the sheet's options)
+                continue
             cid = w.fund_classification_id
             if cid is None:
                 cid = w.classification_id if w.local_id == local.id else home_cls

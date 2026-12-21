@@ -184,6 +184,9 @@ class UnionFund(Base):
     burden_routing = Column(String(12), nullable=False, default="fringe_pool")
     # Charged only when the company belongs to the contractor association
     association_only = Column(Boolean, nullable=False, default=False)
+    # The member chooses (#1654, the options piece): a member-paid fund each
+    # employee has on or off (off unless chosen, EmployeeUnionFundChoice).
+    member_chooses = Column(Boolean, nullable=False, default=False)
     sort_order = Column(Integer, nullable=False, default=100)
     is_active = Column(Boolean, nullable=False, default=True)
     # The benefit code the pay run posts this fund through (piece 2): made
@@ -350,6 +353,15 @@ class PayStubUnionWage(Base):
     hours_doubletime = Column(Numeric(10, 2), nullable=False, default=0)
     amount = Column(Numeric(15, 2), nullable=False, default=0)
     sort_order = Column(Integer, nullable=False, default=0)
+    # What the line pays (the options piece): NULL = hours worked at the
+    # wage; "minimum" = hours added to reach the sheet's daily minimum, at
+    # straight time; "premium" = a sheet extra per hour (extra_name, the
+    # premium in `wage`); "allowance" = a daily allowance (extra_name, the
+    # amount a day in `wage`, the days, and whether it is taxable).
+    line_kind = Column(String(16), nullable=True)
+    extra_name = Column(String(120), nullable=True)
+    taxable = Column(Boolean, nullable=True)
+    days = Column(Integer, nullable=True)
     # The home local's classification the funds were charged at for these
     # hours (piece 3): the line's own for work in the home local, the
     # employee's home classification for work in another local's area. The
@@ -484,3 +496,53 @@ class UnionLaborRateSetup(Base):
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class EmployeeUnionFundChoice(Base):
+    """A member-chosen fund turned on for one employee (the options piece):
+    the pay run takes a fund marked `member_chooses` only for an employee
+    with a row here."""
+
+    __tablename__ = "employee_union_fund_choices"
+    __table_args__ = (
+        UniqueConstraint("employee_id", "fund_id", name="uq_employee_union_fund"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    employee_id = Column(
+        Integer,
+        ForeignKey("employees.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    fund_id = Column(
+        Integer, ForeignKey("union_funds.id", ondelete="CASCADE"), nullable=False
+    )
+
+
+class PayStubUnionStep(Base):
+    """What processing a run did to an apprentice's hours toward the next
+    step (the options piece), kept so a void puts it back."""
+
+    __tablename__ = "pay_stub_union_steps"
+
+    id = Column(Integer, primary_key=True, index=True)
+    pay_stub_id = Column(
+        Integer,
+        ForeignKey("pay_stubs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    employee_id = Column(Integer, ForeignKey("employees.id"), nullable=False)
+    hours_before = Column(Numeric(10, 2), nullable=False, default=0)
+    hours_credited = Column(Numeric(10, 2), nullable=False, default=0)
+    hours_after = Column(Numeric(10, 2), nullable=False, default=0)
+    from_classification_id = Column(
+        Integer, ForeignKey("union_classifications.id"), nullable=True
+    )
+    to_classification_id = Column(
+        Integer, ForeignKey("union_classifications.id"), nullable=True
+    )
+    # "Apprentice 1 to Apprentice 2", kept as the run said it
+    from_name = Column(String(120), nullable=True)
+    to_name = Column(String(120), nullable=True)

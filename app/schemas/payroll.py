@@ -219,6 +219,13 @@ class PayStubUnionWageResponse(BaseModel):
     hours_overtime: float = 0
     hours_doubletime: float = 0
     amount: float = 0
+    # what the line pays (the sheet's options): null = hours worked;
+    # "minimum" daily minimum hours, "premium" an extra per hour,
+    # "allowance" a daily allowance (its name, days and whether taxable)
+    line_kind: Optional[str] = None
+    extra_name: Optional[str] = None
+    taxable: Optional[bool] = None
+    days: Optional[int] = None
     model_config = {"from_attributes": True}
 
 
