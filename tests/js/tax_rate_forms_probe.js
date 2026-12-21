@@ -50,6 +50,8 @@ const ctx = {
   confirm: () => true,
   openModal: (title, html) => { modal = html; },
   classFormGroupHtml: async () => '',
+  // the No online payment box (#1648): not what this probe reads
+  noOnlinePaymentGroupHtml: () => '',
   jobFormGroupHtml: async () => '',
   currencyFormGroupsHtml: () => '',
   CostCodes: { load: async () => {}, headHtml: () => '', cellHtml: () => '<td></td>' },

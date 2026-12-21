@@ -810,8 +810,19 @@ jobs:
           # that renders a PDF does. 556 with the Attn contact and the lien
           # notice joint check (#1231, #1569): one PostgreSQL check each, in
           # test_document_attention_1231.py and test_lien_notice_joint_check_1569.py,
-          # that skips where no PostgreSQL is set up.
-          MAX_SKIPS: "556"
+          # that skips where no PostgreSQL is set up. 568 with the rest of
+          # 2.33.1, counted file by file from the Windows runner's skip list
+          # against the 554 run: six modules that need a browser
+          # (test_browser_account_picker_width_1475.py,
+          # test_browser_line_move_keys_1458.py, test_line_move_keys_1458.py,
+          # test_browser_list_pager_1647.py,
+          # test_equipment_earnings_browser_1568.py and
+          # test_pending_change_orders_browser_1570.py), four PostgreSQL checks
+          # (test_account_name_lookup.py, test_equipment_earnings_1568.py,
+          # test_pending_change_orders_1570.py and
+          # test_migration_employee_number.py) and the two construction reports
+          # rendered to PDF (#1568, #1570).
+          MAX_SKIPS: "568"
         run: |
           total=0
           for f in shards/*/skips.txt; do
