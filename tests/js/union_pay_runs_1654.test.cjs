@@ -123,7 +123,12 @@ test('the time entry list shows the classification only with the area on', async
     ];
     const api = { get: async (p) => (p.startsWith('/employees') ? [EMP] : entries) };
     for (const on of [true, false]) {
-        const ctx = load({ API: api, App: { featureOn: k => on && k === 'union_payroll' } }, ['union_payroll.js', 'time_entries.js']);
+        // the shared list (#1647) is stood in for by its headings and rows
+        const list = {
+            renderListPage: o => o.columns.map(c => `<th scope="col">${c.label || c}</th>`).join('') + o.items.map(o.row).join(''),
+            rowAction: (label, call) => `<button onclick="${call}">${label}</button>`,
+        };
+        const ctx = load({ API: api, App: { featureOn: k => on && k === 'union_payroll' }, ...list }, ['union_payroll.js', 'time_entries.js']);
         vm.runInContext('App = this.App; API = this.API;', ctx);
         const html = await ctx.TimeEntriesPage.render();
         assert.equal(html.includes('<th scope="col">Classification</th>'), on);

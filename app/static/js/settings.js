@@ -4320,7 +4320,7 @@ const SettingsPage = {
                         ${SettingsPage._isAdmin() ? `<a href="/api/backups/download/${encodeURIComponent(b.filename)}" class="btn btn-sm btn-secondary" data-admin download>Download</a>` : ''}
                         <button type="button" class="btn btn-sm btn-secondary" data-admin data-write data-filename="${escapeHtml(b.filename)}"
                             onclick="SettingsPage.confirmRestore(this.dataset.filename)">Restore…</button>
-                        <button type="button" class="btn btn-sm btn-secondary" data-admin data-write data-filename="${escapeHtml(b.filename)}"
+                        <button type="button" class="btn btn-sm btn-secondary" data-admin data-write data-destructive data-filename="${escapeHtml(b.filename)}"
                             onclick="SettingsPage.deleteBackup(this.dataset.filename)">Delete</button>
                     </td>
                 </tr>`).join('')}</tbody>
