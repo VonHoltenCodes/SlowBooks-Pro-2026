@@ -100,6 +100,10 @@ def test_every_buttons_column_is_headed_actions_and_drawn_as_one():
                 r'class="col-(actions|order)"', attrs
             ):
                 continue
+            # a heading kept in the row but not drawn (the class column with
+            # Classes turned off, #1648) heads nothing a person sees
+            if re.search(r"(?<![\w-])hidden(?![\w-])", attrs):
+                continue
             line = src[src.rfind("\n", 0, m.start()) + 1 : src.find("\n", m.end())]
             hit = [g for g in ENTRY_OR_REPORT_GRIDS if g[0] == p.name and g[1] in line]
             if hit:

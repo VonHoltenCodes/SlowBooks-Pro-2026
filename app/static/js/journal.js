@@ -633,9 +633,12 @@ const JournalPage = {
     // in the 700px dialog a line with Job and Class left the Account box
     // about 112px (#1502). The Account column takes its share in the
     // stylesheet (.je-lines-table). Decided by the same heads the grid
-    // draws. Shared with the memorized journal form.
+    // draws. Shared with the memorized journal form. A heading kept in the
+    // row but not drawn (the Class column with Classes turned off, #1648)
+    // is not a column shown: it widens nothing.
     wideLines() {
-        return !!(CostCodes.headHtml() + CostTypes.headHtml() + JournalPage.jobHeadHtml() + Nonprofit.headHtml());
+        const heads = CostCodes.headHtml() + CostTypes.headHtml() + JournalPage.jobHeadHtml() + Nonprofit.headHtml();
+        return /<th\b(?![^>]*\shidden\b)[^>]*>/.test(heads);
     },
 
     // The accounts a line's picker offers: the active ones, in the chart's
