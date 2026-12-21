@@ -28,7 +28,7 @@ vm.runInContext(fs.readFileSync('app/static/js/time_entries.js', 'utf8') + '\nth
   const rows = html.split('<tr data-id=').slice(1);
   // a button a row cannot use is still drawn, grayed (#1647): "offered"
   // means the live one
-  const live = (r, call) => new RegExp('<button(?![^>]*aria-disabled)[^>]*' + call.replace(/[.()]/g, '\\$&')).test(r);
+  const live = (r, call) => new RegExp('<button(?![^>]*aria-disabled)[^>]*' + call.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(r);
   const cells = (r) => [...r.matchAll(/<td class="amount">([^<]*)<\/td>/g)].map((m) => m[1]).join(' ');
   console.log('draft row hours:', cells(rows[0]));
   console.log('draft row notes:', rows[0].includes('Hung the Main St sign'));
