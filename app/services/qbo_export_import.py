@@ -1520,7 +1520,11 @@ def parse_ar_aging(
         if not customer:
             errors.append(f"A/R Aging Detail row {n}: {what} names no customer")
             continue
-        kind = {"invoice": "invoice", "payment": "payment"}.get(ttype.lower())
+        # A Deposit row is a customer's deposit with no invoice: money
+        # received and not applied, which is what a Payment row is (#1461).
+        kind = {"invoice": "invoice", "payment": "payment", "deposit": "payment"}.get(
+            ttype.lower()
+        )
         if kind is None or (kind == "invoice") != (open_ > 0) or open_ == 0:
             left_alone += open_
             if open_ == 0:
