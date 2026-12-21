@@ -565,16 +565,21 @@ const UnionPage = {
         const cellBy = {};
         for (const c of s.cells) cellBy[`${c.fund_id}-${c.classification_id == null ? 'all' : c.classification_id}`] = c;
         const showMore = s.cells.some(c => c.flat_amount != null || c.at_overtime_multiplier);
+        // the next-step columns are an apprentice's: off the sheet until a
+        // row is an apprentice step or has a next step typed
+        const showAdv = rows.some(c => c.kind === 'apprentice')
+            || s.wages.some(w => w.advance_after_hours != null || w.advance_to_classification_id != null);
+        const advHidden = showAdv ? '' : 'hidden';
         const val = x => (x === null || x === undefined ? '' : escapeHtml(String(x)));
         const fundCell = (f, rowKey, rowName) => {
             const c = cellBy[`${f.id}-${rowKey}`] || {};
             const key = `c-${f.id}-${rowKey}`;
             return `<td class="union-cell">
                 <input name="${key}-rate" type="number" step="any" min="0" inputmode="decimal" value="${val(c.rate)}" data-write
-                    aria-label="${escapeHtml(UnionPage.cellName(f, rowName))}" style="width:76px; text-align:right;">
+                    aria-label="${escapeHtml(UnionPage.cellName(f, rowName))}" class="union-rate">
                 <div class="union-more" ${showMore ? '' : 'hidden'}>
                     <input name="${key}-flat" type="number" step="any" min="0" inputmode="decimal" value="${val(c.flat_amount)}" data-write placeholder="+ flat"
-                        aria-label="${escapeHtml(UnionPage.cellName(f, rowName, 'flat'))}" style="width:76px; text-align:right; margin-top:2px;">
+                        aria-label="${escapeHtml(UnionPage.cellName(f, rowName, 'flat'))}" class="union-rate" style="margin-top:2px;">
                     <label style="font-weight:normal; font-size:11px; display:block;"><input type="checkbox" name="${key}-ot" data-write style="width:auto;" ${c.at_overtime_multiplier ? 'checked' : ''}
                         aria-label="${escapeHtml(UnionPage.cellName(f, rowName, 'ot'))}"> OT</label>
                 </div>
@@ -587,21 +592,21 @@ const UnionPage = {
             const r = resolved[c.id];
             const name = c.name;
             const cid = Number(c.id);
-            const figured = w.method !== 'amount' && r ? `<div class="union-resolved" style="font-size:11px; color:var(--text-muted);">= ${formatCurrency(r.wage)}</div>` : '';
+            const figured = w.method !== 'amount' && r ? `<span class="union-resolved">= ${formatCurrency(r.wage)}</span>` : '';
             return `<tr data-class="${cid}">
                 <th scope="row" style="text-align:left; white-space:nowrap;">${escapeHtml(name)}${c.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}</th>
-                <td class="union-wage" style="white-space:nowrap;">
-                    <select name="w-${cid}-method" data-write aria-label="${escapeHtml(name)} wage: how it is figured" onchange="UnionPage.methodChanged(this, ${cid})">${UnionPage._options(UnionPage.METHODS, w.method)}</select>
+                <td class="union-wage">
+                    <div class="union-wage-how"><select name="w-${cid}-method" data-write aria-label="${escapeHtml(name)} wage: how it is figured" onchange="UnionPage.methodChanged(this, ${cid})">${UnionPage._options(UnionPage.METHODS, w.method)}</select>
                     <input name="w-${cid}-value" type="number" step="any" inputmode="decimal" value="${val(w.value)}" data-write
-                        aria-label="${escapeHtml(name)} wage (${w.method === 'percent_of' ? 'percent' : 'dollars'})" style="width:80px; text-align:right;">
-                    <select name="w-${cid}-base" data-write aria-label="${escapeHtml(name)} wage: figured from" ${w.method === 'amount' ? 'hidden' : ''}>${classOpts(w.base_classification_id, c.id)}</select>
-                    ${figured}
+                        aria-label="${escapeHtml(name)} wage (${w.method === 'percent_of' ? 'percent' : 'dollars'})" class="union-rate"></div>
+                    <div class="union-wage-from"><select name="w-${cid}-base" data-write aria-label="${escapeHtml(name)} wage: figured from" ${w.method === 'amount' ? 'hidden' : ''}>${classOpts(w.base_classification_id, c.id)}</select>
+                    ${figured}</div>
                 </td>
                 <td><input name="w-${cid}-second" type="number" step="any" min="0" inputmode="decimal" value="${val(w.second_wage)}" data-write
-                    aria-label="${escapeHtml(name)} shift or off-hours wage" style="width:76px; text-align:right;"></td>
-                <td style="white-space:nowrap;">
+                    aria-label="${escapeHtml(name)} shift or off-hours wage" class="union-rate"></td>
+                <td class="union-adv" ${advHidden}>
                     <input name="w-${cid}-adv-hours" type="number" step="any" min="0" inputmode="decimal" value="${val(w.advance_after_hours)}" data-write
-                        aria-label="${escapeHtml(name)}: hours to the next step" style="width:70px; text-align:right;">
+                        aria-label="${escapeHtml(name)}: hours to the next step" class="union-rate">
                     <select name="w-${cid}-adv-to" data-write aria-label="${escapeHtml(name)}: next step">${classOpts(w.advance_to_classification_id, c.id).replace('>Choose<', '>None<')}</select>
                 </td>
                 ${funds.map(f => fundCell(f, cid, name)).join('')}
@@ -609,26 +614,27 @@ const UnionPage = {
         }).join('');
         const defaults = funds.length ? `<tr class="union-defaults">
                 <th scope="row" style="text-align:left;">Every classification</th>
-                <td colspan="3" style="font-size:11px; color:var(--text-muted);">A fund's rate here applies to each classification with none of its own.</td>
+                <td colspan="2" class="union-defaults-note">A fund's rate here applies to each classification with none of its own.</td>
+                <td class="union-adv" ${advHidden}></td>
                 ${funds.map(f => fundCell(f, 'all', 'every classification')).join('')}
             </tr>` : '';
-        const heads = funds.map(f => `<th scope="col" class="amount" title="${escapeHtml(UnionPage.BASES[f.basis] || f.basis)}">${escapeHtml(f.name)}<br><span style="font-weight:400; font-size:10px;">${escapeHtml(UnionPage.rateUnit(f.basis))}, ${escapeHtml(UnionPage.paidByShort(f.paid_by))}</span></th>`).join('');
+        const heads = funds.map(f => `<th scope="col" class="amount union-fund" title="${escapeHtml(UnionPage.BASES[f.basis] || f.basis)}"><div class="union-fund-head">${escapeHtml(f.name)}<br><span class="union-fund-unit">${escapeHtml(UnionPage.rateUnit(f.basis))}, ${escapeHtml(UnionPage.paidByShort(f.paid_by))}</span></div></th>`).join('');
         return `<section aria-labelledby="usg-h" style="margin-bottom:20px;">
             <div class="settings-h-row"><h3 id="usg-h" style="margin:0;font-size:14px;">Wages and fund rates</h3>${hintList('Wages and fund rates', [
                 { text: 'Type the sheet as the local prints it: classifications down, funds across, wages first. A blank fund rate is none for that classification.' },
                 { name: 'Wage', text: 'An amount, a percent of another classification (apprentice steps), or dollars over another (foremen). The shift wage of a row figured from another follows the same way unless you type one.' },
-                { name: 'Next step', text: 'For an apprentice step: after this many hours the employee moves to the step named.' },
+                { name: 'Next step', text: 'For an apprentice step: after this many hours the employee moves to the step named. The columns show when the local has an apprentice classification, or with the box under the grid.' },
                 { name: 'Every classification', text: 'A fund\'s rate on this row applies to every classification without a rate of its own.' },
                 { name: 'Flat part and OT', text: 'A fund made of a percent plus a flat amount per hour, and a fund charged at the overtime multiplier for one classification. Shown with the box under the grid.' },
             ])}</div>
             <form id="union-grid-form" onsubmit="UnionPage.saveGrid(event, ${Number(s.id)})">
-                <div class="table-container table-container--frozen">
+                <div class="table-container table-container--frozen" data-page-wide>
                     <table class="table--frozen union-grid" aria-labelledby="usg-h">
                         <thead><tr>
                             <th scope="col">Classification</th>
                             <th scope="col">Wage</th>
                             <th scope="col" class="amount">Shift wage</th>
-                            <th scope="col">Next step after hours</th>
+                            <th scope="col" class="union-adv" ${advHidden}>Next step after hours</th>
                             ${heads}
                         </tr></thead>
                         <tbody>${defaults}${body}</tbody>
@@ -637,6 +643,9 @@ const UnionPage = {
                 <label for="union-show-more" style="font-weight:normal; display:block; margin:6px 0;">
                     <input type="checkbox" id="union-show-more" data-readonly-ok style="width:auto;" ${showMore ? 'checked' : ''} onchange="UnionPage.showMore(this.checked)">
                     Show each fund rate's flat part and overtime-multiplier box</label>
+                <label for="union-show-adv" style="font-weight:normal; display:block; margin:6px 0;">
+                    <input type="checkbox" id="union-show-adv" data-readonly-ok style="width:auto;" ${showAdv ? 'checked' : ''} onchange="UnionPage.showAdv(this.checked)">
+                    Show the apprentice columns: hours to the next step, and the step</label>
                 <div class="form-actions" style="justify-content:flex-start;">
                     <button type="submit" class="btn btn-primary">Save Rates</button>
                 </div>
@@ -646,6 +655,11 @@ const UnionPage = {
 
     showMore(on) {
         document.querySelectorAll('#union-grid-form .union-more').forEach(el => { el.hidden = !on; });
+    },
+
+    // hidden, a row's next step stays in the form and is saved as it was
+    showAdv(on) {
+        document.querySelectorAll('#union-grid-form .union-adv').forEach(el => { el.hidden = !on; });
     },
 
     methodChanged(sel, cid) {

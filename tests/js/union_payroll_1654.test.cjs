@@ -135,7 +135,7 @@ test('the grid: classifications down, funds across, wages first, every input nam
     // the inactive classification and fund with nothing on the sheet stay off it
     assert.doesNotMatch(html, /Retired step/);
     assert.doesNotMatch(html, /Old Fund/);
-    const heads = [...html.matchAll(/<th scope="col"[^>]*>([^<]+)/g)].map(m => m[1]);
+    const heads = [...html.matchAll(/<th scope="col"[^>]*>(?:<div[^>]*>)?([^<]+)/g)].map(m => m[1]);
     assert.deepEqual(heads, ['Classification', 'Wage', 'Shift wage', 'Next step after hours', 'Test Fund', 'Dues']);
     const rows = [...html.matchAll(/<th scope="row"[^>]*>([^<]+)/g)].map(m => m[1]);
     assert.deepEqual(rows, ['Every classification', 'Journeyman', 'Foreman &lt;A&gt;']);
@@ -143,7 +143,10 @@ test('the grid: classifications down, funds across, wages first, every input nam
     // every field in the grid has an accessible name
     const fields = [...html.matchAll(/<(input|select)\b[^>]*>/g)].map(m => m[0]);
     assert.ok(fields.length > 10);
-    for (const f of fields) assert.match(f, /aria-label="[^"]+"|id="union-show-more"/, f);
+    // (the two boxes under the grid are named by their labels)
+    for (const f of fields) assert.match(f, /aria-label="[^"]+"|id="union-show-(more|adv)"/, f);
+    assert.match(html, /<label for="union-show-more"/);
+    assert.match(html, /<label for="union-show-adv"/);
     assert.match(html, /aria-label="Test Fund rate, every classification \(\$\/hour\)"/);
     assert.match(html, /aria-label="Dues rate, Foreman &lt;A&gt; \(%\)"/);
     // the saved values are in place, and a figured wage shows its dollars
@@ -151,9 +154,36 @@ test('the grid: classifications down, funds across, wages first, every input nam
     assert.match(html, /name="w-11-value"[^>]*value="3"/);
     assert.match(html, /= \$43\.00/);
     // a two-part cell shows the flat part and the OT box from the start
-    assert.match(html, /id="union-show-more"[^>]*checked/);
+    assert.match(html, /id="union-show-more"[^>]*\schecked\s/);
     assert.match(html, /name="c-21-11-ot"[^>]*checked/);
     assert.match(html, /onsubmit="UnionPage\.saveGrid\(event, 5\)"/);
+});
+
+test('the apprentice columns are off the sheet until a row needs them, and their values stay in the form', () => {
+    const { UnionPage } = load();
+    const adv = html => [...html.matchAll(/<(th|td)\b[^>]*class="union-adv"[^>]*>/g)].map(m => m[0]);
+    // no apprentice step and no next step typed: heading, the defaults row's
+    // cell and each row's cell are hidden, the box under the grid is clear
+    let html = UnionPage.gridHtml(SHEET, LOCAL);
+    let cells = adv(html);
+    assert.equal(cells.length, 4);
+    for (const c of cells) assert.match(c, /\bhidden\b/, c);
+    assert.doesNotMatch(html, /id="union-show-adv"[^>]*\schecked\s/);
+    // the inputs are still in the form, so a save sends what was there
+    assert.match(html, /name="w-10-adv-hours"/);
+    assert.match(html, /name="w-10-adv-to"/);
+    // an apprentice classification on the sheet shows them
+    const withStep = { ...LOCAL, classifications: [...LOCAL.classifications, { id: 13, name: 'Step 1', kind: 'apprentice', sort_order: 40, is_active: true }] };
+    html = UnionPage.gridHtml(SHEET, withStep);
+    cells = adv(html);
+    assert.equal(cells.length, 5);
+    for (const c of cells) assert.doesNotMatch(c, /\bhidden\b/, c);
+    assert.match(html, /id="union-show-adv"[^>]*\schecked\s/);
+    // so does a next step typed on any row
+    const typed = { ...SHEET, wages: [{ ...SHEET.wages[0], advance_after_hours: 1000, advance_to_classification_id: 11 }, SHEET.wages[1]] };
+    html = UnionPage.gridHtml(typed, LOCAL);
+    for (const c of adv(html)) assert.doesNotMatch(c, /\bhidden\b/, c);
+    assert.match(html, /name="w-10-adv-hours"[^>]*value="1000"/);
 });
 
 test('a sheet with no classifications says to add them first', () => {
