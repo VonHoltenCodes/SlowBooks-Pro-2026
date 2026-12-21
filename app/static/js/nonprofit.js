@@ -11,7 +11,17 @@ const ReleasesPage = {
 
     async render() {
         const releases = await API.get('/nonprofit/releases');
-        const rows = releases.map(r => `<tr class="clickable${r.status === 'void' ? ' row--dim' : ''}" onclick="ReleasesPage.view(${r.id})">
+        return `
+            <div class="page-header">
+                <div style="display:flex; gap:4px; align-items:center;"><h2>Releases from Restriction</h2>${hint("When a restricted fund spends for its purpose, release that much to net assets without donor restrictions. The amount suggested is the fund's spending in the period less what was already released.", 'Releases from Restriction')}</div>
+                <button class="btn btn-primary" onclick="ReleasesPage.showForm()">+ Release</button>
+            </div>
+            ${releases.length === 0 ? `<div class="empty-state"><p>No releases yet.</p></div>` : `
+            ${listViewHtml({
+                id: 'releases-list',
+                columns: ['#', 'Date', T('Class'), 'Period', 'Memo', { label: 'Amount', cls: 'amount' }, 'Status'],
+                items: releases,
+                row: r => `<tr data-id="${Number(r.id)}" class="clickable${r.status === 'void' ? ' row--dim' : ''}" onclick="ReleasesPage.view(${r.id})">
             <td>${escapeHtml(r.number)}</td>
             <td>${escapeHtml(r.date)}</td>
             <td>${escapeHtml(r.class_name || '')}</td>
@@ -19,17 +29,8 @@ const ReleasesPage = {
             <td>${escapeHtml(r.memo || '')}</td>
             <td class="amount">${formatCurrency(r.amount)}</td>
             <td>${r.status === 'void' ? '<span style="color:var(--text-danger)">void</span>' : 'posted'}</td>
-        </tr>`).join('');
-        return `
-            <div class="page-header">
-                <div style="display:flex; gap:4px; align-items:center;"><h2>Releases from Restriction</h2>${hint("When a restricted fund spends for its purpose, release that much to net assets without donor restrictions. The amount suggested is the fund's spending in the period less what was already released.", 'Releases from Restriction')}</div>
-                <button class="btn btn-primary" onclick="ReleasesPage.showForm()">+ Release</button>
-            </div>
-            ${releases.length === 0 ? `<div class="empty-state"><p>No releases yet.</p></div>` : `
-            <div class="table-container"><table>
-                <thead><tr><th scope="col">#</th><th scope="col">Date</th><th scope="col">${T('Class')}</th><th scope="col">Period</th><th scope="col">Memo</th><th scope="col" class="amount">Amount</th><th scope="col">Status</th></tr></thead>
-                <tbody>${rows}</tbody>
-            </table></div>`}`;
+        </tr>`,
+            })}`}`;
     },
 
     async showForm() {
@@ -150,24 +151,6 @@ const AllocationsPage = {
     async render() {
         const [runs, rules] = await Promise.all([API.get('/nonprofit/allocations'), API.get('/nonprofit/allocation-rules?include_inactive=true')]);
         AllocationsPage._rules = rules;
-        const rows = runs.map(a => `<tr class="clickable${a.status === 'void' ? ' row--dim' : ''}" onclick="AllocationsPage.view(${a.id})">
-            <td>${escapeHtml(a.number)}</td>
-            <td>${escapeHtml(a.date)}</td>
-            <td>${escapeHtml(a.rule_name || '')}</td>
-            <td>${escapeHtml(a.period_start)} — ${escapeHtml(a.period_end)}</td>
-            <td class="amount">${formatCurrency(a.total)}</td>
-            <td>${a.status === 'void' ? '<span style="color:var(--text-danger)">void</span>' : 'posted'}</td>
-        </tr>`).join('');
-        const ruleRows = rules.map(r => `<tr${r.is_active ? '' : ' class="row--dim"'}>
-            <td>${escapeHtml(r.name)}</td>
-            <td>${escapeHtml({ percent: 'Percent', square_feet: 'Square feet', hours: 'Hours on grants' }[r.basis] || r.basis)}</td>
-            <td>${escapeHtml(r.source_account_name || 'any expense')}${r.source_class_name ? ` · ${escapeHtml(r.source_class_name)}` : ''}</td>
-            <td style="font-size:11px">${r.targets.map(t => `${escapeHtml([t.class_name, Nonprofit.label(t.function)].filter(Boolean).join(' / ') || t.job_name || '')} ${Number(t.weight)}`).join(', ')}</td>
-            <td class="actions">
-                <button type="button" class="btn btn-sm btn-secondary" onclick="AllocationsPage.showRule(${r.id})">Edit</button>
-                <button type="button" class="btn btn-sm btn-primary" onclick="AllocationsPage.showRun(${r.id})">Run</button>
-            </td>
-        </tr>`).join('');
         return `
             <div class="page-header">
                 <div style="display:flex; gap:4px; align-items:center;"><h2>Functional Allocations</h2>${hint(`Rules split a shared cost across program, management and fundraising (and across ${T('classes')}). Run one at month end on what is still unassigned; use the same rule from the Split button on a bill or journal line.`, 'Functional Allocations')}</div>
@@ -178,16 +161,38 @@ const AllocationsPage = {
             </div>
             <h3 style="margin:12px 0 6px; font-size:13px;">Rules</h3>
             ${rules.length === 0 ? `<div class="empty-state"><p>No allocation rules yet.</p></div>` : `
-            <div class="table-container"><table>
-                <thead><tr><th scope="col">Name</th><th scope="col">Basis</th><th scope="col">Source</th><th scope="col">Targets · weight</th><th scope="col">Actions</th></tr></thead>
-                <tbody>${ruleRows}</tbody>
-            </table></div>`}
+            ${listViewHtml({
+                id: 'alloc-rules',
+                name: 'Rules',
+                columns: ['Name', 'Basis', 'Source', 'Targets · weight', 'Actions'],
+                items: rules,
+                row: r => `<tr data-id="${Number(r.id)}"${r.is_active ? '' : ' class="row--dim"'}>
+            <td>${escapeHtml(r.name)}</td>
+            <td>${escapeHtml({ percent: 'Percent', square_feet: 'Square feet', hours: 'Hours on grants' }[r.basis] || r.basis)}</td>
+            <td>${escapeHtml(r.source_account_name || 'any expense')}${r.source_class_name ? ` · ${escapeHtml(r.source_class_name)}` : ''}</td>
+            <td style="font-size:11px">${r.targets.map(t => `${escapeHtml([t.class_name, Nonprofit.label(t.function)].filter(Boolean).join(' / ') || t.job_name || '')} ${Number(t.weight)}`).join(', ')}</td>
+            <td class="actions">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="AllocationsPage.showRule(${r.id})">Edit</button>
+                <button type="button" class="btn btn-sm btn-primary" onclick="AllocationsPage.showRun(${r.id})">Run</button>
+            </td>
+        </tr>`,
+            })}`}
             <h3 style="margin:16px 0 6px; font-size:13px;">Runs</h3>
             ${runs.length === 0 ? `<div class="empty-state"><p>No allocations posted yet.</p></div>` : `
-            <div class="table-container"><table>
-                <thead><tr><th scope="col">#</th><th scope="col">Date</th><th scope="col">Rule</th><th scope="col">Period</th><th scope="col" class="amount">Moved</th><th scope="col">Status</th></tr></thead>
-                <tbody>${rows}</tbody>
-            </table></div>`}`;
+            ${listViewHtml({
+                id: 'alloc-runs',
+                name: 'Runs',
+                columns: ['#', 'Date', 'Rule', 'Period', { label: 'Moved', cls: 'amount' }, 'Status'],
+                items: runs,
+                row: a => `<tr data-id="${Number(a.id)}" class="clickable${a.status === 'void' ? ' row--dim' : ''}" onclick="AllocationsPage.view(${a.id})">
+            <td>${escapeHtml(a.number)}</td>
+            <td>${escapeHtml(a.date)}</td>
+            <td>${escapeHtml(a.rule_name || '')}</td>
+            <td>${escapeHtml(a.period_start)} — ${escapeHtml(a.period_end)}</td>
+            <td class="amount">${formatCurrency(a.total)}</td>
+            <td>${a.status === 'void' ? '<span style="color:var(--text-danger)">void</span>' : 'posted'}</td>
+        </tr>`,
+            })}`}`;
     },
 
     async _loadRefs() {

@@ -66,9 +66,10 @@ console.log(JSON.stringify({ none, desc, asc }));
 """
     got = _run(script)
     none, desc, asc = got["none"], got["desc"], got["asc"]
-    # a button in each sortable heading, none in Actions
+    # a button in each sortable heading, none in Actions (which is only as
+    # wide as its buttons, #1647)
     assert none.count('<button type="button" class="th-sort"') == 2
-    assert '<th scope="col" class="">Actions</th>' in none
+    assert '<th scope="col" class="actions">Actions</th>' in none
     assert none.count('aria-sort="none"') == 2
     # the sorted column says which way, the other says none
     assert 'class="amount sortable sort-active" aria-sort="descending"' in desc
@@ -89,7 +90,9 @@ console.log(JSON.stringify({ none, desc, asc }));
 
 def test_the_order_chosen_is_kept_when_the_list_is_drawn_again():
     src = _helper_source()
-    assert "const kept = _listSortState[sort.id]?.sort;" in src
+    # and, since #1647, its page and its filter
+    assert "const kept = _listSortState[id];" in src
+    assert "const keptSort = kept?.sort;" in src
     assert "wrap.querySelector(`th.sort-active .th-sort`)?.focus();" in src
     css = (ROOT / "app/static/css/style.css").read_text(encoding="utf-8")
     assert "thead th .th-sort {" in css and "thead th .th-sort:focus-visible {" in css

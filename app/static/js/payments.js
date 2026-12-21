@@ -7,30 +7,28 @@
  * to open invoices from here, from the payment and from the customer page.
  */
 const PaymentsPage = {
-    showAll() { PaymentsPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
-        const { rows: payments, note: capNote } = await listRows(PaymentsPage, '/payments', 'PaymentsPage.showAll()', 'payments');
-        let html = `
-            <div class="page-header">
-                <h2>Payments</h2>
-                <button class="btn btn-primary" ${App.shortcutAttrs('P', 'Record Payment')} onclick="PaymentsPage.showForm()">+ Record Payment</button>
-            </div>` + capNote;
-
-        if (payments.length === 0) {
-            html += `<div class="empty-state">
-                <p>No payments recorded yet.</p>
-                <button class="btn btn-primary" onclick="PaymentsPage.showForm()" style="margin-top:10px;">+ Record your first payment</button>
-            </div>`;
-        } else {
-            html += `<div class="table-container"><table>
-                <thead><tr>
-                    <th scope="col">Date</th><th scope="col">${T('Customer')}</th><th scope="col">Method</th><th scope="col">Reference</th>
-                    <th scope="col" class="amount">Amount</th><th scope="col" class="amount">Not Applied</th><th scope="col">Actions</th>
-                </tr></thead><tbody>`;
-            for (const p of payments) {
+        // every payment, the first page at once (#1647)
+        const source = await listSource('/payments');
+        return renderListPage({
+            title: 'Payments',
+            headerHtml: `<button class="btn btn-primary" ${App.shortcutAttrs('P', 'Record Payment')} onclick="PaymentsPage.showForm()">+ Record Payment</button>`,
+            empty: `<p>No payments recorded yet.</p>
+                <button class="btn btn-primary" onclick="PaymentsPage.showForm()" style="margin-top:10px;">+ Record your first payment</button>`,
+            columns: [
+                { label: 'Date', key: 'date' },
+                { label: T('Customer'), key: 'customer_name' },
+                { label: 'Method', key: 'method' },
+                { label: 'Reference', key: 'reference' },
+                { label: 'Amount', cls: 'amount', key: 'amount' },
+                { label: 'Not Applied', cls: 'amount', key: 'unapplied' },
+                'Actions'],
+            sort: { id: 'pay-list' },
+            items: source.rows,
+            source,
+            row: p => {
                 const unapplied = parseFloat(p.unapplied) || 0;
-                html += `<tr>
+                return `<tr data-id="${Number(p.id)}">
                     <td>${formatDate(p.date)}</td>
                     <td>${escapeHtml(p.customer_name || '')}</td>
                     <td>${escapeHtml(p.method || '')}${p.is_voided ? ' <span style="color:var(--danger);font-weight:700;">[VOID]</span>' : ''}</td>
@@ -41,10 +39,8 @@ const PaymentsPage = {
                         <button class="btn btn-sm btn-secondary" onclick="PaymentsPage.view(${p.id})">View</button>
                     </td>
                 </tr>`;
-            }
-            html += `</tbody></table></div>`;
-        }
-        return html;
+            },
+        });
     },
 
     async view(id) {

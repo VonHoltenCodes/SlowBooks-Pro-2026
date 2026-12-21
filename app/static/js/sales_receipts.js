@@ -12,24 +12,30 @@ const SalesReceiptsPage = {
     docName() { return Terms.isNonprofit() ? 'Donation Receipt' : T('Sales Receipt'); }, // literal face
     voidLabel() { return Terms.isNonprofit() ? 'Void Donation Receipt' : 'Void Receipt'; }, // literal face
 
-    showAll() { SalesReceiptsPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
-        const { rows: receipts, note: capNote } = await listRows(SalesReceiptsPage, '/sales-receipts', 'SalesReceiptsPage.showAll()', Terms.text('sales receipts'));
+        // every receipt, the first page at once (#1647)
+        const source = await listSource('/sales-receipts');
+        const receipts = source.rows;
         return renderListPage({
             title: T('Sales Receipts'),
-            headerHtml: `<button class="btn btn-primary" onclick="SalesReceiptsPage.showForm()">+ New ${T('Sales Receipt')}</button>` + capNote,
+            headerHtml: `<button class="btn btn-primary" onclick="SalesReceiptsPage.showForm()">+ New ${T('Sales Receipt')}</button>`,
             filter: {
                 id: 'sr-status-filter',
-                rowSelector: '.sr-row',
                 options: [['paid', 'Paid'], ['void', 'Void']],
             },
             empty: Terms.text(`<p>No sales receipts yet. Use them for point-of-sale style sales where the customer pays on the spot.</p>
                 <button class="btn btn-primary" onclick="SalesReceiptsPage.showForm()" style="margin-top:10px;">+ Enter your first sales receipt</button>`),
-            columns: ['Sale #', T('Customer'), 'Date', 'Status',
-                { label: 'Total', cls: 'amount' }, 'Actions'],
+            columns: [
+                { label: 'Sale #', key: 'invoice_number' },
+                { label: T('Customer'), key: 'customer_name' },
+                { label: 'Date', key: 'date' },
+                { label: 'Status', key: 'status' },
+                { label: 'Total', cls: 'amount', key: 'total' },
+                'Actions'],
+            sort: { id: 'sr-list' },
             items: receipts,
-            row: sr => `<tr class="sr-row" data-status="${sr.status}">
+            source,
+            row: sr => `<tr class="sr-row" data-status="${sr.status}" data-id="${Number(sr.id)}">
                     <td><strong>${escapeHtml(sr.invoice_number)}</strong></td>
                     <td>${escapeHtml(sr.customer_name || '')}</td>
                     <td>${formatDate(sr.date)}</td>

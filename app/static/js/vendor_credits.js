@@ -7,18 +7,27 @@
  * which bill the credit settles.
  */
 const VendorCreditsPage = {
-    showAll() { VendorCreditsPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
-        const { rows: credits, note: capNote } = await listRows(VendorCreditsPage, '/vendor-credits', 'VendorCreditsPage.showAll()', 'vendor credits');
+        // every vendor credit, the first page at once (#1647)
+        const source = await listSource('/vendor-credits');
+        const credits = source.rows;
         return renderListPage({
             title: 'Vendor Credits',
-            headerHtml: `<button class="btn btn-primary" onclick="VendorCreditsPage.showForm()">+ New Vendor Credit</button>` + capNote,
+            headerHtml: `<button class="btn btn-primary" onclick="VendorCreditsPage.showForm()">+ New Vendor Credit</button>`,
             empty: '<p>No vendor credits yet. Enter one when a supplier credits you for a return, a short shipment or an overcharge.</p>',
-            columns: ['#', 'Vendor', 'Date', 'Ref', 'Status',
-                { label: 'Total', cls: 'amount' }, { label: 'Remaining', cls: 'amount' }, 'Actions'],
+            columns: [
+                { label: '#', key: 'credit_number' },
+                { label: 'Vendor', key: 'vendor_name' },
+                { label: 'Date', key: 'date' },
+                { label: 'Ref', key: 'ref_number' },
+                { label: 'Status', key: 'status' },
+                { label: 'Total', cls: 'amount', key: 'total' },
+                { label: 'Remaining', cls: 'amount', key: 'balance_remaining' },
+                'Actions'],
+            sort: { id: 'vc-list' },
             items: credits,
-            row: c => `<tr>
+            source,
+            row: c => `<tr data-id="${Number(c.id)}">
                     <td><strong>${escapeHtml(c.credit_number)}</strong></td>
                     <td>${escapeHtml(c.vendor_name || '')}</td>
                     <td>${formatDate(c.date)}</td>

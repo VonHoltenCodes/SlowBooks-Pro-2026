@@ -523,6 +523,8 @@
    (2.23.1 gate, W-2 / NEW-101). */
 [data-theme="dark"] .amount.green { color: var(--sb-green); }
 [data-theme="dark"] .amount.red   { color: var(--qb-red); }
+/* an amount heading reads like the headings beside it (#1647) */
+[data-theme="dark"] thead th.amount { color: var(--text-secondary); }
 
 /* Quick entry info box */
 [data-theme="dark"] .quick-entry-info {

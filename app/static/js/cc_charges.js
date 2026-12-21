@@ -14,24 +14,33 @@ const CCChargesPage = {
         if (charges.length === 0) {
             html += '<div class="empty-state"><p>No credit card charges recorded yet</p></div>';
         } else {
-            html += `<div class="table-container"><table>
-                <thead><tr><th scope="col">Date</th><th scope="col">Payee</th><th scope="col">Account</th><th scope="col">Card</th><th scope="col">Reference</th>
-                <th scope="col" class="amount">Amount</th><th scope="col"></th></tr></thead><tbody>`;
-            for (const c of charges) {
-                const voided = c.status === 'void';
-                html += `<tr style="${voided ? 'color:var(--gray-400); text-decoration:line-through;' : ''}">
+            html += listViewHtml({
+                id: 'cc-list',
+                columns: [
+                    { label: 'Date', key: 'date' },
+                    { label: 'Payee', key: 'description' },
+                    { label: 'Account', key: 'account_name' },
+                    { label: 'Card', key: 'card_account_name' },
+                    { label: 'Reference', key: 'reference' },
+                    { label: 'Amount', cls: 'amount', key: 'amount' },
+                    'Actions'],
+                sort: { id: 'cc-list' },
+                items: charges,
+                row: c => {
+                    const voided = c.status === 'void';
+                    return `<tr data-id="${Number(c.id)}" style="${voided ? 'color:var(--gray-400); text-decoration:line-through;' : ''}">
                     <td>${formatDate(c.date)}</td>
                     <td>${escapeHtml(c.description || '')}</td>
                     <td>${escapeHtml(c.account_name || '')}</td>
                     <td>${escapeHtml(c.card_account_name || '')}</td>
                     <td>${escapeHtml(c.reference || '')}</td>
                     <td class="amount">${formatCurrency(c.amount)}</td>
-                    <td style="text-decoration:none;"><button class="btn btn-sm btn-secondary" onclick="CCChargesPage.view(${c.id})">View</button>
+                    <td class="actions" style="text-decoration:none;"><button class="btn btn-sm btn-secondary" onclick="CCChargesPage.view(${c.id})">View</button>
                         <button class="btn btn-sm btn-secondary" onclick="CCChargesPage.showFiles(${c.id})">Files</button>
                         ${voided ? '' : `<button data-destructive class="btn btn-sm btn-secondary" onclick="CCChargesPage.voidCharge(${c.id})">Void</button>`}</td>
                 </tr>`;
-            }
-            html += '</tbody></table></div>';
+                },
+            });
         }
         return html;
     },

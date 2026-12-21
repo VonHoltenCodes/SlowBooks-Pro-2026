@@ -3,8 +3,6 @@
  * Feature 17: Payroll basics
  */
 const TimeEntriesPage = {
-    _selectedEmpId: '',
-
     async render() {
         const [entries, emps] = await Promise.all([
             API.get('/time-entries'),
@@ -16,50 +14,39 @@ const TimeEntriesPage = {
             empMap[e.id] = `${e.first_name} ${e.last_name}`;
         }
 
-        const empOptions = emps.map(e =>
-            `<option value="${e.id}" ${String(e.id) === String(TimeEntriesPage._selectedEmpId) ? 'selected' : ''}>${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}</option>`
-        ).join('');
-
-        let html = `
-            <div class="page-header">
-                <h2>Time Entries</h2>
-                <button class="btn btn-primary" onclick="TimeEntriesPage.showForm()">+ Log Time</button>
-            </div>
-            <div class="form-group" style="max-width:280px;margin-bottom:16px;">
-                <label>Filter by Employee</label>
-                <select onchange="TimeEntriesPage.filterByEmployee(this.value)">
-                    <option value="">All Employees</option>
-                    ${empOptions}
-                </select>
-            </div>`;
-
-        const filtered = TimeEntriesPage._selectedEmpId
-            ? entries.filter(en => String(en.employee_id) === String(TimeEntriesPage._selectedEmpId))
-            : entries;
-
-        if (filtered.length === 0) {
-            html += '<div class="empty-state"><p>No time entries found</p></div>';
-        } else {
-            html += `<div class="table-container"><table>
-                <thead><tr>
-                    <th scope="col">Date</th>
-                    <th scope="col">Employee</th>
-                    <th scope="col">${T('Job')}</th>
-                    <th scope="col" class="amount">Regular Hrs</th>
-                    <th scope="col" class="amount">OT Hrs</th>
-                    <th scope="col" class="amount">DT Hrs</th>
-                    <th scope="col">Description</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Actions</th>
-                </tr></thead><tbody>`;
-            const hrs = (v) => Number(v || 0).toFixed(2);
-            for (const en of filtered) {
+        const hrs = (v) => Number(v || 0).toFixed(2);
+        // the employee filter sits in the heading row and keeps that
+        // employee's entries on every page of the list (#1647)
+        return renderListPage({
+            title: 'Time Entries',
+            headerHtml: `<button class="btn btn-primary" onclick="TimeEntriesPage.showForm()">+ Log Time</button>`,
+            filter: {
+                id: 'te-emp-filter',
+                key: 'employee_id',
+                label: 'Employee',
+                all: 'All Employees',
+                options: emps.map(e => [String(e.id), `${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}`]),
+            },
+            empty: '<p>No time entries found</p>',
+            columns: [
+                { label: 'Date', key: 'date' },
+                'Employee',
+                T('Job'),
+                { label: 'Regular Hrs', cls: 'amount', key: 'hours_regular' },
+                { label: 'OT Hrs', cls: 'amount', key: 'hours_overtime' },
+                { label: 'DT Hrs', cls: 'amount', key: 'hours_doubletime' },
+                'Description',
+                { label: 'Status', key: 'status' },
+                'Actions'],
+            sort: { id: 'te-list' },
+            items: entries,
+            row: en => {
                 const empName = escapeHtml(empMap[en.employee_id] || `Employee ${en.employee_id}`);
                 // A new entry is a draft; the employee portal submits one.
                 // Either can be approved (only approved time is paid) or
                 // rejected, until a pay run has paid it.
                 const undecided = (en.status === 'draft' || en.status === 'submitted') && !en.pay_run_id;
-                html += `<tr>
+                return `<tr data-id="${Number(en.id)}">
                     <td>${formatDate(en.date)}</td>
                     <td>${empName}</td>
                     <td>${escapeHtml(en.job_name || en.customer_job || '')}${en.cost_code_label ? ` <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(en.cost_code_label)}</span>` : ''}${en.service ? ` <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(en.service)}${en.billing ? ` · ${escapeHtml(en.billing.replace('_', ' '))}` : ''}</span>` : ''}${en.job_cost_id ? ' <span class="badge" style="font-size:9px">posted</span>' : ''}</td>
@@ -73,10 +60,8 @@ const TimeEntriesPage = {
                         ${undecided ? `<button class="btn btn-sm btn-secondary" onclick="TimeEntriesPage.reject(${en.id})">Reject</button>` : ''}
                     </td>
                 </tr>`;
-            }
-            html += '</tbody></table></div>';
-        }
-        return html;
+            },
+        });
     },
 
     async showForm() {
@@ -153,11 +138,6 @@ const TimeEntriesPage = {
             toast('Time entry rejected');
             App.navigate('#/hr/time-entries');
         } catch (err) { toast(err.message, 'error'); }
-    },
-
-    filterByEmployee(empId) {
-        TimeEntriesPage._selectedEmpId = empId;
-        App.navigate('#/hr/time-entries');
     },
 
     async save(e) {

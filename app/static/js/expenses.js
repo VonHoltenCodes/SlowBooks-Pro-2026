@@ -23,12 +23,22 @@ const ExpensesPage = {
         if (expenses.length === 0) {
             html += `<div class="empty-state"><p>No expenses recorded yet ${hint("Enter a receipt you've already paid — by card, cash, or check. Scan it to fill the form.", 'Expenses')}</p></div>`;
         } else {
-            html += `<div class="table-container"><table>
-                <thead><tr><th scope="col">Date</th><th scope="col">Payee</th><th scope="col">Expense Account</th><th scope="col">Paid From</th><th scope="col">Reference</th>
-                <th scope="col">Status</th><th scope="col" class="amount">Amount</th><th scope="col"></th></tr></thead><tbody>`;
-            for (const x of expenses) {
-                const isVoid = x.status === 'void';
-                html += `<tr data-status="${x.status}"${isVoid ? ' class="row--dim" style="text-decoration:line-through;"' : ''}>
+            html += listViewHtml({
+                id: 'exp-list',
+                columns: [
+                    { label: 'Date', key: 'date' },
+                    { label: 'Payee', key: 'payee' },
+                    'Expense Account',
+                    { label: 'Paid From', key: 'paid_from_account_name' },
+                    { label: 'Reference', key: 'reference' },
+                    { label: 'Status', key: 'status' },
+                    { label: 'Amount', cls: 'amount', key: 'amount' },
+                    'Actions'],
+                sort: { id: 'exp-list' },
+                items: expenses,
+                row: x => {
+                    const isVoid = x.status === 'void';
+                    return `<tr data-status="${x.status}" data-id="${Number(x.id)}"${isVoid ? ' class="row--dim" style="text-decoration:line-through;"' : ''}>
                     <td>${formatDate(x.date)}</td>
                     <td>${escapeHtml(x.payee || '')}</td>
                     <td>${ExpensesPage.accountsText(x)}</td>
@@ -43,8 +53,8 @@ const ExpensesPage = {
                         ${isVoid ? '' : `<button data-destructive class="btn btn-sm btn-danger" onclick="ExpensesPage.void(${x.id})">Void</button>`}
                     </td>
                 </tr>`;
-            }
-            html += '</tbody></table></div>';
+                },
+            });
         }
         return html;
     },

@@ -335,6 +335,9 @@ const App = {
         const page = $('#page-content');
         if (!page || !page.classList || !page.querySelector) return;
         page.classList.toggle('page-content--wide', !!page.querySelector('[data-page-wide]'));
+        // a record list takes the window's height, its box scrolling under
+        // held headings with the pager below (#1647, style.css)
+        page.classList.toggle('page-content--list', !!page.querySelector('[data-list-view]'));
     },
     printClasses(printing) {
         if (typeof document === 'undefined' || !document.body) return;
@@ -342,6 +345,9 @@ const App = {
         const inDialog = printing && document.querySelector('#modal-overlay:not(.hidden) .table-container--frozen');
         document.body.classList.toggle('prints-month-grid', !!grid);
         document.body.classList.toggle('prints-month-grid-dialog', !!inDialog);
+        // a record list prints every row, not the page in view (#1647)
+        document.body.classList.toggle('prints-list', !!(printing && document.querySelector('[data-list-view]')));
+        if (typeof ListView !== 'undefined') ListView.printing(printing);
     },
     revealInTable(e) {
         const a = e.target, c = a && a.closest && a.closest('.table-container');

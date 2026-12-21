@@ -4,26 +4,33 @@
  * item, then marks the estimate CONVERTED.
  */
 const EstimatesPage = {
-    showAll() { EstimatesPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
-        const { rows: estimates, note: capNote } = await listRows(EstimatesPage, '/estimates', 'EstimatesPage.showAll()', 'estimates');
+        // every estimate, the first page at once (#1647)
+        const source = await listSource('/estimates');
+        const estimates = source.rows;
         const con = Terms.isConstruction();
         return renderListPage({
             title: 'Estimates',
             // a bid log needs a status filter; a business estimate list is as it was
             filter: con ? {
                 id: 'est-status-filter',
-                rowSelector: '.est-row',
                 options: [['pending', 'Pending'], ['accepted', 'Accepted'], ['rejected', 'Lost'], ['converted', 'Converted'], ['void', 'Void']],
             } : null,
-            headerHtml: `<button class="btn btn-primary" onclick="EstimatesPage.showForm()">+ New Estimate</button>` + capNote,
+            headerHtml: `<button class="btn btn-primary" onclick="EstimatesPage.showForm()">+ New Estimate</button>`,
             empty: `<p>No estimates yet.</p>
                 <button class="btn btn-primary" onclick="EstimatesPage.showForm()" style="margin-top:10px;">+ Create your first estimate</button>`,
-            columns: ['#', T('Customer'), 'Date', 'Expires', 'Status',
-                { label: 'Total', cls: 'amount' }, 'Actions'],
+            columns: [
+                { label: '#', key: 'estimate_number' },
+                { label: T('Customer'), key: 'customer_name' },
+                { label: 'Date', key: 'date' },
+                { label: 'Expires', key: 'expiration_date' },
+                { label: 'Status', key: 'status' },
+                { label: 'Total', cls: 'amount', key: 'total' },
+                'Actions'],
+            sort: { id: 'est-list' },
             items: estimates,
-            row: est => `<tr class="est-row" data-status="${est.status}">
+            source,
+            row: est => `<tr class="est-row" data-status="${est.status}" data-id="${Number(est.id)}">
                     <td><strong>${escapeHtml(est.estimate_number)}</strong></td>
                     <td>${escapeHtml(est.customer_name || '')}</td>
                     <td>${formatDate(est.date)}</td>

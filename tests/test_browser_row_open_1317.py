@@ -498,9 +498,11 @@ def _hex_rgb(value):
     return f"rgb({int(v[0:2], 16)}, {int(v[2:4], 16)}, {int(v[4:6], 16)})"
 
 
-def _rows_tab_reaches(page, start, scope, shift=False, cap=80):
+def _rows_tab_reaches(page, start, scope, shift=False, cap=80, headings=True):
     """Each focus Tab (Shift+Tab) takes from `start` while it stays inside
-    `scope`: a row by its first cell, a control by its word."""
+    `scope`: a row by its first cell, a control by its word. `headings`
+    False leaves out the sort buttons in the column headings (every record
+    list's columns sort since #1647)."""
     page.focus(start) if start.startswith("#") else page.evaluate(start)
     seen = []
     for _ in range(cap):
@@ -514,6 +516,10 @@ def _rows_tab_reaches(page, start, scope, shift=False, cap=80):
         )
         if at is None:
             return seen
+        if not headings and page.evaluate(
+            "() => !!document.activeElement.closest('thead')"
+        ):
+            continue
         seen.append(at)
     raise AssertionError(f"Tab never left {scope}: {seen}")
 
@@ -533,7 +539,7 @@ def test_a_list_is_one_tab_stop_its_selected_row_on_the_page(browser):
         start = (
             "() => document.querySelector('#page-content .page-header .btn').focus()"
         )
-        walk = _rows_tab_reaches(page, start, "#page-content table")
+        walk = _rows_tab_reaches(page, start, "#page-content table", headings=False)
         rows = [w for w in walk if w[0] == "row"]
         assert rows == [["row", "VC-0001"]], walk  # one stop: the first row
         assert walk[0] == ["row", "VC-0001"]  # and Tab reaches it first
@@ -541,8 +547,11 @@ def test_a_list_is_one_tab_stop_its_selected_row_on_the_page(browser):
         assert walk[1:3] == [["BUTTON", "View"], ["BUTTON", "Apply"]], walk
         assert sum(1 for w in walk if w == ["BUTTON", "View"]) == 3, walk
         # the row Tab reached is selected and draws the ring inside its cells
+        # (past the column headings' sort buttons)
         page.evaluate(start)
         page.keyboard.press("Tab")
+        while not page.evaluate(ROW_OF_FOCUS):
+            page.keyboard.press("Tab")
         assert page.evaluate(SELECTED) == "VC-0001"
         ring = page.evaluate(RING)
         assert ring["row"] and ring["visible"] and ring["outline"] == "none", ring
@@ -568,7 +577,7 @@ def test_a_list_is_one_tab_stop_its_selected_row_on_the_page(browser):
         # into the list again, from either side: the rows' one stop is the
         # selected row, reached in the list's Tab order (after the buttons of
         # the rows before it, from above), not first
-        walk = _rows_tab_reaches(page, start, "#page-content table")
+        walk = _rows_tab_reaches(page, start, "#page-content table", headings=False)
         assert [w for w in walk if w[0] == "row"] == [["row", "VC-0002"]], walk
         assert walk[0] == ["BUTTON", "View"]  # the first row's buttons come first
         last = "() => [...document.querySelectorAll('#page-content tbody button')].pop().focus()"
@@ -583,7 +592,7 @@ def test_a_list_is_one_tab_stop_its_selected_row_on_the_page(browser):
         assert [w for w in back if w[0] == "row"] == [["row", "VC-0002"]], back
         # Enter on the row Tab reached opens it
         page.evaluate(start)
-        for _ in range(4):
+        for _ in range(12):
             page.keyboard.press("Tab")
             if page.evaluate(ROW_OF_FOCUS):
                 break
@@ -614,7 +623,9 @@ def test_a_list_is_one_tab_stop_on_the_invoices_page_and_in_a_dialog(browser):
     page = _open(browser, "#/invoices", "#page-content tr.inv-row")
     try:
         page.evaluate(LISTEN)
-        start = "() => document.getElementById('inv-status-filter').focus()"
+        # the last control of the heading row (the status filter sits
+        # beside the title since #1647), then into the list
+        start = "() => document.querySelector('[data-invoice-print-all]').focus()"
         walk = _rows_tab_reaches(page, start, "#page-content table")
         assert [w for w in walk if w[0] == "row"] == [["row", "1011"]], walk
         # after the column headings, ahead of the first row's buttons

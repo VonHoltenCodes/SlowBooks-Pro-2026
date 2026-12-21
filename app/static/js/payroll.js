@@ -3,8 +3,6 @@
  * Feature 17: Process payroll with withholding calculations
  */
 const PayrollPage = {
-    showAll() { PayrollPage._showAll = true; App.navigate(location.hash); },
-
     // An S corporation (#488 / #557): the owner's pay is W-2 wages here,
     // before any distribution; the sentence is TaxPage's, shown once.
     _sCorpNote() {
@@ -14,7 +12,9 @@ const PayrollPage = {
     },
 
     async render() {
-        const { rows: runs, note: capNote } = await listRows(PayrollPage, '/payroll', 'PayrollPage.showAll()', 'pay runs', 200);
+        // every pay run, the first page at once (#1647)
+        const source = await listSource('/payroll');
+        const runs = source.rows;
         let html = `
             <div class="page-header">
                 <h2>Payroll</h2>
@@ -23,7 +23,7 @@ const PayrollPage = {
                     <button class="btn btn-secondary" onclick="PayrollPage.showOpeningImport()">Import opening balances</button>
                     <button class="btn btn-primary" onclick="PayrollPage.showRunForm()">+ New Pay Run</button>
                 </div>
-            </div>${capNote}
+            </div>
             <div style="background:#fef3c7;border:1px solid #fbbf24;padding:6px 10px;margin-bottom:12px;font-size:10px;color:#92400e;">
                 <strong>Disclaimer:</strong> Tax calculations are approximate. Verify with a tax professional before filing.
             </div>${PayrollPage._sCorpNote()}`;
@@ -31,11 +31,20 @@ const PayrollPage = {
         if (runs.length === 0) {
             html += '<div class="empty-state"><p>No payroll runs yet</p></div>';
         } else {
-            html += `<div class="table-container"><table>
-                <thead><tr><th scope="col">Period</th><th scope="col">Pay Date</th><th scope="col">Status</th>
-                <th scope="col" class="amount">Gross</th><th scope="col" class="amount">Taxes</th><th scope="col" class="amount">Net</th><th scope="col">Actions</th></tr></thead><tbody>`;
-            for (const r of runs) {
-                html += `<tr>
+            html += listViewHtml({
+                id: 'payroll-list',
+                columns: [
+                    { label: 'Period', key: 'period_start' },
+                    { label: 'Pay Date', key: 'pay_date' },
+                    { label: 'Status', key: 'status' },
+                    { label: 'Gross', cls: 'amount', key: 'total_gross' },
+                    { label: 'Taxes', cls: 'amount', key: 'total_taxes' },
+                    { label: 'Net', cls: 'amount', key: 'total_net' },
+                    'Actions'],
+                sort: { id: 'payroll-list' },
+                items: runs,
+                source,
+                row: r => `<tr data-id="${Number(r.id)}">
                     <td>${formatDate(r.period_start)} - ${formatDate(r.period_end)}</td>
                     <td>${formatDate(r.pay_date)}</td>
                     <td>${statusBadge(r.status)}${r.status === 'draft' && r.stale_reason
@@ -49,9 +58,8 @@ const PayrollPage = {
                         <button class="btn btn-sm btn-danger" onclick="PayrollPage.discard(${r.id})" title="Delete this draft and its stubs, and undo what creating it changed">Discard draft</button>` : ''}
                         ${r.status === 'processed' ? `<button class="btn btn-sm btn-secondary" data-destructive onclick="PayrollPage.void(${r.id})">Void</button>` : ''}
                     </td>
-                </tr>`;
-            }
-            html += '</tbody></table></div>';
+                </tr>`,
+            });
         }
         return html;
     },

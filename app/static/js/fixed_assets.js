@@ -29,7 +29,7 @@ const FixedAssetsPage = {
             ],
             sort: { id: 'fixed-assets', column: 'asset_number', direction: 'asc' },
             items: assets,
-            row: a => `<tr data-status="${a.status}">
+            row: a => `<tr data-status="${a.status}" data-id="${Number(a.id)}">
                     <td><strong>${escapeHtml(a.asset_number)}</strong></td>
                     <td>${escapeHtml(a.name)}</td>
                     <td>${escapeHtml(a.asset_type_name || '')}</td>

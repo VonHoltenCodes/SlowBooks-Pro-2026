@@ -32,26 +32,30 @@ const CustomersPage = {
                 <button class="btn btn-primary" onclick="CustomersPage.showForm()" style="margin-top:10px;">+ ${Terms.text('Create your first customer')}</button>
             </div>`;
         } else {
-            html += `<div class="table-container"><table>
-                <thead><tr>
-                    <th scope="col">Name</th><th scope="col">Company</th><th scope="col">Phone</th><th scope="col">Email</th>
-                    <th scope="col" class="amount">Balance</th><th scope="col">Actions</th>
-                </tr></thead>
-                <tbody id="customer-tbody">`;
-            // The id of the last top-level row: a sub-customer right under
-            // its parent (the API's tree order) shows its own name, every
-            // one of them, not only the first (2.31.1 gate, W-69); when the
-            // parent's row is not above (filtered out), its full name says
-            // whose it is.
-            let parentAbove = null;
-            for (const c of customers) {
-                // in the All view an inactive customer is dimmed and marked,
-                // as on the other lists (text-muted keeps AA contrast)
-                const inactive = c.is_active === false;
-                const sub = !!c.parent_customer_id;
-                const label = sub && parentAbove !== c.parent_customer_id ? customerLabel(c) : c.name;
-                if (!sub) parentAbove = c.id;
-                html += `<tr class="clickable customer-row${inactive ? ' row--dim' : ''}" data-name="${escapeHtml(`${customerLabel(c)} ${ContactsPanel.searchText(c.contacts)}`).toLowerCase()}" onclick="CustomersPage.showDetails(${c.id})">
+            // the search box keeps the rows it matches, across every page
+            CustomersPage._q = '';
+            html += listViewHtml({
+                id: 'cust-list',
+                tbodyId: 'customer-tbody',
+                columns: ['Name', 'Company', 'Phone', 'Email', { label: 'Balance', cls: 'amount' }, 'Actions'],
+                items: customers,
+                match: c => !CustomersPage._q || CustomersPage._searchText(c).includes(CustomersPage._q),
+                row: (c, i, shown) => {
+                    // in the All view an inactive customer is dimmed and marked,
+                    // as on the other lists (text-muted keeps AA contrast)
+                    const inactive = c.is_active === false;
+                    const sub = !!c.parent_customer_id;
+                    // A sub-customer right under its parent (the API's tree
+                    // order) shows its own name, every one of them, not only
+                    // the first (2.31.1 gate, W-69); when the parent's row is
+                    // not above it on the page (filtered out, or on the page
+                    // before), its full name says whose it is.
+                    let parentAbove = null;
+                    for (let j = i - 1; j >= 0; j--) {
+                        if (!shown[j].parent_customer_id) { parentAbove = shown[j].id; break; }
+                    }
+                    const label = sub && parentAbove !== c.parent_customer_id ? customerLabel(c) : c.name;
+                    return `<tr class="clickable customer-row${inactive ? ' row--dim' : ''}" data-id="${Number(c.id)}" onclick="CustomersPage.showDetails(${c.id})">
                     <td${sub ? ' style="padding-left:28px"' : ''}>${sub ? '<span aria-hidden="true" style="color:var(--text-muted)">&#8627; </span>' : ''}<strong>${escapeHtml(label)}</strong>${inactive ? ' <span class="badge badge-draft">inactive</span>' : ''}${sub && c.bill_with_parent ? ` <span class="badge badge-draft" title="${Terms.text('Invoices to this sub-customer are billed to its parent')}">billed with parent</span>` : ''}</td>
                     <td>${escapeHtml(c.company) || ''}</td>
                     <td>${escapeHtml(c.phone) || ''}</td>
@@ -62,10 +66,16 @@ const CustomersPage = {
                         ${ActiveLists.buttonHtml('customers', c)}
                     </td>
                 </tr>`;
-            }
-            html += `</tbody></table></div>`;
+                },
+            });
         }
         return html;
+    },
+
+    // What the search box looks through: the customer's name (a
+    // sub-customer's with its parent's) and its contacts' (#1231).
+    _searchText(c) {
+        return `${customerLabel(c)} ${ContactsPanel.searchText(c.contacts)}`.toLowerCase();
     },
 
     // What the customer owes, as the list and the page show it: the
@@ -87,11 +97,10 @@ const CustomersPage = {
 
     // The search box: the customer's name (a sub-customer's with its
     // parent's) or the name, title or email of one of its contacts (#1231).
+    // Every page of the list, not only the one in view (#1647).
     filter(query) {
-        const q = query.toLowerCase();
-        $$('.customer-row').forEach(row => {
-            row.style.display = row.dataset.name.includes(q) ? '' : 'none';
-        });
+        CustomersPage._q = String(query || '').toLowerCase();
+        ListView.refresh('cust-list');
     },
 
     // -- Customer details modal --------------------------------------------

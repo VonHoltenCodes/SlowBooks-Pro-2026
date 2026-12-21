@@ -3,18 +3,26 @@
  * Feature 5: Credit memo UI with apply-to-invoice workflow
  */
 const CreditMemosPage = {
-    showAll() { CreditMemosPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
-        const { rows: memos, note: capNote } = await listRows(CreditMemosPage, '/credit-memos', 'CreditMemosPage.showAll()', 'credit memos');
+        // every credit memo, the first page at once (#1647)
+        const source = await listSource('/credit-memos');
+        const memos = source.rows;
         return renderListPage({
             title: 'Credit Memos',
-            headerHtml: `<button class="btn btn-primary" onclick="CreditMemosPage.showForm()">+ New Credit Memo</button>` + capNote,
+            headerHtml: `<button class="btn btn-primary" onclick="CreditMemosPage.showForm()">+ New Credit Memo</button>`,
             empty: '<p>No credit memos yet</p>',
-            columns: ['#', T('Customer'), 'Date', 'Status',
-                { label: 'Total', cls: 'amount' }, { label: 'Remaining', cls: 'amount' }, 'Actions'],
+            columns: [
+                { label: '#', key: 'memo_number' },
+                { label: T('Customer'), key: 'customer_name' },
+                { label: 'Date', key: 'date' },
+                { label: 'Status', key: 'status' },
+                { label: 'Total', cls: 'amount', key: 'total' },
+                { label: 'Remaining', cls: 'amount', key: 'balance_remaining' },
+                'Actions'],
+            sort: { id: 'cm-list' },
             items: memos,
-            row: m => `<tr>
+            source,
+            row: m => `<tr data-id="${Number(m.id)}">
                     <td><strong>${escapeHtml(m.memo_number)}</strong></td>
                     <td>${escapeHtml(m.customer_name || '')}</td>
                     <td>${formatDate(m.date)}</td>

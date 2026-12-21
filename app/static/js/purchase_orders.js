@@ -10,24 +10,31 @@ const PurchaseOrdersPage = {
         return `<span class="badge badge-${status}">${label}</span>`;
     },
 
-    showAll() { PurchaseOrdersPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
         if (Terms.isConstruction()) await TradePackages.load();
-        const { rows: pos, note: capNote } = await listRows(PurchaseOrdersPage, '/purchase-orders', 'PurchaseOrdersPage.showAll()', 'purchase orders');
+        // every purchase order, the first page at once (#1647)
+        const source = await listSource('/purchase-orders');
+        const pos = source.rows;
         // Construction shows a commitment's type and its package; a business
         // company keeps today's columns.
         const con = Terms.isConstruction();
-        const columns = con
-            ? ['#', 'Vendor', 'Type', 'Package', 'Date', 'Status', { label: 'Total', cls: 'amount' }, 'Actions']
-            : ['#', 'Vendor', 'Date', 'Status', { label: 'Total', cls: 'amount' }, 'Actions'];
+        const columns = [
+            { label: '#', key: 'po_number' },
+            { label: 'Vendor', key: 'vendor_name' },
+            ...(con ? [{ label: 'Type', key: 'commitment_type' }, { label: 'Package', key: 'trade_package_name' }] : []),
+            { label: 'Date', key: 'date' },
+            { label: 'Status', key: 'status' },
+            { label: 'Total', cls: 'amount', key: 'total' },
+            'Actions'];
         return renderListPage({
             title: 'Purchase Orders',
-            headerHtml: `<button class="btn btn-primary" onclick="PurchaseOrdersPage.showForm()">+ New PO</button>` + capNote,
+            headerHtml: `<button class="btn btn-primary" onclick="PurchaseOrdersPage.showForm()">+ New PO</button>`,
             empty: '<p>No purchase orders yet</p>',
             columns,
+            sort: { id: 'po-list' },
             items: pos,
-            row: po => `<tr>
+            source,
+            row: po => `<tr data-id="${Number(po.id)}">
                     <td><strong>${escapeHtml(po.po_number)}</strong></td>
                     <td>${escapeHtml(po.vendor_name || '')}</td>
                     ${con ? `<td>${po.commitment_type === 'subcontract' ? 'Subcontract' : 'Purchase order'}</td>` : ''}
