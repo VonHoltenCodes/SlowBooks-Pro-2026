@@ -6,7 +6,8 @@
 <style>
 {% include '_print_text.html' %}
     {# Union fund report (#1654, piece 3): one local, one fund office, one
-       month. Landscape when the fund columns need the width. The footer is
+       month. Portrait, landscape, or landscape in bands of fund columns
+       (union_fund_report.print_bands). The footer is
        printed once, in the flow at the end, kept with the block before it. #}
     @page { size: {{ 'A4' if paper_size == 'a4' else 'letter' }}{{ ' landscape' if landscape else '' }}; margin: 0.4in 0.4in; }
     body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 8.5pt; color: #1a1a2e; line-height: 1.35; margin: 0; }
@@ -21,29 +22,41 @@
     .address-label { font-size: 7.5pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; margin-bottom: 3px; border-bottom: 1px solid #003366; padding-bottom: 2px; }
     .address-text { font-size: 8.5pt; color: #333; }
     .runs { font-size: 8pt; color: #333; margin: 0 0 8px; }
-    {# fixed widths: what a person typed breaks inside its column, and the
-       fund columns share what is left of the line #}
-    table.grid { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 8px; }
-    col.c-name { width: 0.95in; }
-    col.c-ssn { width: 0.75in; }
-    col.c-member { width: 0.6in; }
-    col.c-class { width: 0.9in; }
-    col.c-hours { width: 0.55in; }
-    col.c-wages { width: 0.7in; }
-    col.c-total { width: 0.65in; }
-    table.grid th { background: #003366; color: white; padding: 3px 3px; font-size: 6.5pt; font-weight: 700; text-align: left; letter-spacing: 0; vertical-align: bottom; white-space: normal; }
+    {# Fixed widths, each the room its longest ordinary content needs
+       (union_fund_report.PRINT_WIDTHS, which also decides how many fund
+       columns a band holds): a figure is on one line, a fund's name wraps
+       between its words, what a person typed breaks inside its column. A
+       band's columns never add up to more than the page has, so no column
+       is squeezed below its width. #}
+    table.grid { table-layout: fixed; border-collapse: collapse; margin-bottom: 8px; }
+    col.c-name { width: {{ widths.name }}in; }
+    col.c-ssn { width: {{ widths.ssn }}in; }
+    col.c-member { width: {{ widths.member }}in; }
+    col.c-class { width: {{ widths['class'] }}in; }
+    col.c-hours { width: {{ widths.hours }}in; }
+    col.c-wages { width: {{ widths.wages }}in; }
+    col.c-fund { width: {{ widths.fund }}in; }
+    col.c-total { width: {{ widths.total }}in; }
+    table.grid th { background: #003366; color: white; padding: 3px 3px; font-size: 7pt; font-weight: 700; text-align: left; letter-spacing: 0; vertical-align: bottom; white-space: normal; }
     table.grid th.r { text-align: right; }
     table.grid td { padding: 3px 3px; font-size: 8pt; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
     table.grid td.r { text-align: right; font-variant-numeric: tabular-nums; }
     table.grid td.ssn { white-space: nowrap; }
     table.grid tr.subtotal td { font-weight: 700; background: #f2f5f9; }
     table.grid tr.short td.name::after { content: " *"; color: #b00020; font-weight: 700; }
-    table.grid tfoot td { font-size: 7.5pt; color: #333; background: #fff; }
-    {# a fund's rate and who pays it: words, right under its figures, that wrap #}
-    table.grid td.words { text-align: right; }
-    table.grid tfoot tr.rates td { border-top: 2px solid #003366; }
-    table.grid tfoot tr.total td { font-weight: 700; color: #003366; font-size: 8pt; }
-    .due { display: flex; justify-content: flex-end; margin: 4px 0 10px; break-inside: avoid; page-break-inside: avoid; }
+    table.grid tbody.foot td { font-size: 7.5pt; color: #333; background: #fff; }
+    {# a fund's rate and who pays it: words, right under its figures, that
+       wrap between words only ("$10.25/hr" is one word and fits) #}
+    table.grid td.words { text-align: right; white-space: normal; }
+    table.grid tbody.foot tr.rates td { border-top: 2px solid #003366; }
+    table.grid tbody.foot { break-inside: avoid; page-break-inside: avoid; }
+    table.grid tbody.foot tr.total td { font-weight: 700; color: #003366; font-size: 8pt; }
+    {# a band's heading stays with its table #}
+    .band-head { font-size: 8.5pt; font-weight: 700; color: #003366; margin: 10px 0 3px; break-after: avoid; page-break-after: avoid; }
+    .band-note { font-size: 8pt; color: #333; margin: 0 0 6px; }
+    .hours-key { font-size: 8pt; color: #333; margin: -4px 0 8px; }
+    .hours-key p { margin: 1px 0; }
+    .due { display: flex; justify-content: flex-end; margin: 4px 0 10px; break-inside: avoid; page-break-inside: avoid; break-before: avoid; page-break-before: avoid; }
     .due-box { border: 2px solid #003366; padding: 6px 12px; }
     .due-box .label { font-weight: 700; color: #003366; font-size: 9.5pt; }
     .due-box .amt { font-weight: 700; color: #003366; font-size: 12pt; font-variant-numeric: tabular-nums; white-space: nowrap; margin-left: 12px; }
@@ -99,26 +112,33 @@
     <p class="runs"><strong>Pay runs included:</strong>
         {% for r in report.runs %}period {{ r.period_start | fdate }} to {{ r.period_end | fdate }}, paid {{ r.pay_date | fdate }}{% if not loop.last %}; {% endif %}{% else %}none{% endfor %}</p>
 
-    {% set ncols = 6 + (report.hours_groups | length or 1) %}
-    <table class="grid">
+    {% set nh = report.hours_groups | length %}
+    {% set many = bands | length > 1 %}
+    {% if many %}
+    <p class="band-note">This report has {{ report.columns | length }} funds, more than fit across one page, so they are in {{ bands | length }} tables. Each repeats the member and classification; each member's total and the total due are in the last.</p>
+    {% endif %}
+    {% for band in bands %}
+    {% if many %}<div class="band-head">Funds {{ band.start + 1 }} to {{ band.end }} of {{ report.columns | length }}{% if band.last %}, with each member's total{% endif %}</div>{% endif %}
+    {% set lead = 4 if band.first else 2 %}
+    {% set ncols = lead + ((2 + (nh or 1)) if band.first else 0) + (band.columns | length) + (1 if band.last else 0) %}
+    <table class="grid" style="width: {{ band.width / 100 }}in">
         <colgroup>
-            <col class="c-name"><col class="c-ssn"><col class="c-member"><col class="c-class"><col class="c-hours">
-            {% for g in report.hours_groups %}<col class="c-hours">{% else %}<col class="c-hours">{% endfor %}
-            <col class="c-wages">
-            {% for c in report.columns %}<col>{% endfor %}
-            <col class="c-total">
+            <col class="c-name">{% if band.first %}<col class="c-ssn"><col class="c-member">{% endif %}<col class="c-class">
+            {% if band.first %}<col class="c-hours">{% for g in report.hours_groups %}<col class="c-hours">{% else %}<col class="c-hours">{% endfor %}<col class="c-wages">{% endif %}
+            {% for c in band.columns %}<col class="c-fund">{% endfor %}
+            {% if band.last %}<col class="c-total">{% endif %}
         </colgroup>
         <thead>
             <tr>
                 <th>Member</th>
-                <th>Social Security no.</th>
-                <th>Member no.</th>
+                {% if band.first %}<th>Social Security no.</th>
+                <th>Member no.</th>{% endif %}
                 <th>Classification</th>
-                <th class="r">Hours worked</th>
+                {% if band.first %}<th class="r">Hours worked</th>
                 {% for g in report.hours_groups %}<th class="r">{{ g.title }}</th>{% else %}<th class="r">Hours reported</th>{% endfor %}
-                <th class="r">Gross wages</th>
-                {% for c in report.columns %}<th class="r">{{ c.name }}</th>{% endfor %}
-                <th class="r">Total</th>
+                <th class="r">Gross wages</th>{% endif %}
+                {% for c in band.columns %}<th class="r">{{ c.name }}</th>{% endfor %}
+                {% if band.last %}<th class="r">Total</th>{% endif %}
             </tr>
         </thead>
         <tbody>
@@ -126,56 +146,59 @@
             <tr class="{{ r.kind }}{% if r.short and r.kind == 'line' %} short{% endif %}">
                 {% if r.kind == 'line' %}
                 <td class="name">{{ r.name }}</td>
-                <td class="ssn">{{ r.ssn }}</td>
-                <td>{{ r.member_number }}</td>
+                {% if band.first %}<td class="ssn">{{ r.ssn }}</td>
+                <td>{{ r.member_number }}</td>{% endif %}
                 <td>{{ r.classification }}</td>
                 {% else %}
-                <td class="name" colspan="3">{{ r.name }}</td>
+                <td class="name"{% if band.first %} colspan="3"{% endif %}>{{ r.name }}</td>
                 <td>{{ r.classification }}</td>
                 {% endif %}
-                <td class="r">{{ '%.2f' | format(r.hours_worked) }}</td>
+                {% if band.first %}<td class="r">{{ '%.2f' | format(r.hours_worked) }}</td>
                 {% for h in r.hours_reported %}<td class="r">{{ '%.2f' | format(h) if h is not none else '' }}</td>{% else %}<td class="r"></td>{% endfor %}
-                <td class="r">{{ r.wages | currency }}</td>
-                {% for a in r.amounts %}<td class="r">{{ a | currency if a else '' }}</td>{% endfor %}
-                <td class="r">{{ r.total | currency }}</td>
+                <td class="r">{{ r.wages | currency }}</td>{% endif %}
+                {% for a in r.amounts[band.start:band.end] %}<td class="r">{{ a | currency if a else '' }}</td>{% endfor %}
+                {% if band.last %}<td class="r">{{ r.total | currency }}</td>{% endif %}
             </tr>
             {% else %}
-            <tr><td colspan="{{ ncols + (report.columns | length) }}">No processed pay for these funds in {{ report.month_words }}.</td></tr>
+            <tr><td colspan="{{ ncols }}">No processed pay for these funds in {{ report.month_words }}.</td></tr>
             {% endfor %}
         </tbody>
-        <tfoot>
+        {# not a tfoot: a footer group repeats on every page the table
+           crosses, and the totals print once, at the band's end #}
+        <tbody class="foot">
             <tr class="rates">
-                <td colspan="4">Rate</td>
-                <td class="r"></td>
-                {% for g in report.hours_groups %}<td class="r"></td>{% else %}<td class="r"></td>{% endfor %}
-                <td class="r"></td>
-                {% for c in report.columns %}<td class="words">{{ c.rate_words }}</td>{% endfor %}
-                <td class="r"></td>
+                <td colspan="{{ lead }}">Rate</td>
+                {% if band.first %}<td class="r"></td>{% for g in report.hours_groups %}<td class="r"></td>{% else %}<td class="r"></td>{% endfor %}<td class="r"></td>{% endif %}
+                {% for c in band.columns %}<td class="words">{{ c.rate_words }}</td>{% endfor %}
+                {% if band.last %}<td class="r"></td>{% endif %}
             </tr>
             <tr>
-                <td colspan="4">Who pays</td>
-                <td class="r"></td>
-                {% for g in report.hours_groups %}<td class="r"></td>{% else %}<td class="r"></td>{% endfor %}
-                <td class="r"></td>
-                {% for c in report.columns %}<td class="words">{{ c.paid_by_words }}</td>{% endfor %}
-                <td class="r"></td>
+                <td colspan="{{ lead }}">Who pays</td>
+                {% if band.first %}<td class="r"></td>{% for g in report.hours_groups %}<td class="r"></td>{% else %}<td class="r"></td>{% endfor %}<td class="r"></td>{% endif %}
+                {% for c in band.columns %}<td class="words">{{ c.paid_by_words }}</td>{% endfor %}
+                {% if band.last %}<td class="r"></td>{% endif %}
             </tr>
             <tr class="total">
-                <td colspan="4">Totals ({{ report.members }} member{{ '' if report.members == 1 else 's' }})</td>
-                <td class="r">{{ '%.2f' | format(report.total_hours_worked) }}</td>
+                <td colspan="{{ lead }}">{% if band.first %}Totals ({{ report.members }} member{{ '' if report.members == 1 else 's' }}){% else %}Totals{% endif %}</td>
+                {% if band.first %}<td class="r">{{ '%.2f' | format(report.total_hours_worked) }}</td>
                 {% for h in hours_totals %}<td class="r">{{ '%.2f' | format(h) if h is not none else '' }}</td>{% else %}<td class="r"></td>{% endfor %}
-                <td class="r">{{ report.total_wages | currency }}</td>
-                {% for c in report.columns %}<td class="r">{{ c.total | currency }}</td>{% endfor %}
-                <td class="r">{{ report.total_due | currency }}</td>
+                <td class="r">{{ report.total_wages | currency }}</td>{% endif %}
+                {% for c in band.columns %}<td class="r">{{ c.total | currency }}</td>{% endfor %}
+                {% if band.last %}<td class="r">{{ report.total_due | currency }}</td>{% endif %}
             </tr>
-        </tfoot>
+        </tbody>
     </table>
+    {% if band.first and nh > 1 %}
+    <div class="hours-key">{% for g in report.hours_groups %}<p>{{ g.key }}</p>{% endfor %}</div>
+    {% endif %}
+    {% endfor %}
 
-    <div class="due"><div class="due-box"><span class="label">Total due to {{ report.vendor_name }}</span><span class="amt">{{ report.total_due | currency }}</span></div></div>
+    {# under the last band, its right edge at the Total column's #}
+    <div class="due" style="width: {{ (bands | last).width / 100 }}in"><div class="due-box"><span class="label">Total due to {{ report.vendor_name }}</span><span class="amt">{{ report.total_due | currency }}</span></div></div>
 
     <div class="notes">
         {% if report.hours_groups | length > 1 %}
-        <p>The funds on this report count hours differently (a fund on hours paid counts overtime at its multiplier), so the hours each counts are in a column of their own, named by its funds.</p>
+        <p>The funds on this report count hours differently (a fund on hours paid counts overtime at its multiplier), so each way of counting has an Hours reported column of its own, lettered; the key under the first table names each letter's funds.</p>
         {% endif %}
         {% if report.shortfalls %}
         <div class="section-label">Withheld short (marked *)</div>

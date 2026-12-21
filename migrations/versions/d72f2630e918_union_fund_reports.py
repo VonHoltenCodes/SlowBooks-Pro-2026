@@ -13,10 +13,19 @@
 - pay_stub_benefits.remittance_bill_id — the vendor bill that remitted the
   line (Benefits → Remittance or a union fund report), so neither bills a
   line twice; NULL for every line that exists today.
+- settings benefit_billing_tracked_from — written once, and only in a file
+  that already has stub benefit lines: the day billing began to be tracked,
+  the highest pay_stub_benefits id then, and the pay runs then still drafts.
+  A remittance bill made before today marks nothing and can't be matched
+  to its lines exactly (its lines name a code and a date range, all of it
+  editable; ranges could overlap; a bill entered by hand names nothing), so
+  the remittance screen shows that pay as it always did, says billing was
+  not tracked for it, and never calls it "not yet billed"
+  (benefits_engine.billing_tracked).
 - union_fund_office_accounts — the company's account number with a fund
   office, one per local and fund office.
 
-Additive: nothing that exists today changes. Each table and column is made
+Additive: nothing that exists today changes (the setting is a new row). Each table and column is made
 only when missing (books built by create_all upgrade as a no-op).
 Downgrade drops them.
 
@@ -28,6 +37,9 @@ Create Date: 2026-12-20
 from typing import Sequence, Union
 
 from alembic import op
+import json
+from datetime import date
+
 import sqlalchemy as sa
 
 revision: str = "d72f2630e918"
@@ -39,6 +51,9 @@ TABLE = "union_fund_office_accounts"
 WAGE_FK = "fk_pay_stub_union_wages_fund_classification_id"
 BILL_FK = "fk_pay_stub_benefits_remittance_bill_id"
 BILL_IX = "ix_pay_stub_benefits_remittance_bill_id"
+# app/services/benefits_engine.BILLING_TRACKED_KEY (copied: a migration
+# never imports app code)
+TRACKED_KEY = "benefit_billing_tracked_from"
 
 
 def _tables() -> set:
@@ -87,6 +102,7 @@ def upgrade() -> None:
                 BILL_FK, "bills", ["remittance_bill_id"], ["id"], ondelete="SET NULL"
             )
             batch.create_index(BILL_IX, ["remittance_bill_id"])
+    _stamp_billing_tracked(existing)
     if TABLE not in existing:
         op.create_table(
             TABLE,
@@ -107,8 +123,50 @@ def upgrade() -> None:
         op.create_index(f"ix_{TABLE}_local_id", TABLE, ["local_id"])
 
 
+def _stamp_billing_tracked(existing: set) -> None:
+    """Record, once, where billing began to be tracked: only in a file with
+    stub benefit lines (a new or payless company tracks everything)."""
+    if not {"settings", "pay_stub_benefits", "pay_stubs", "pay_runs"} <= existing:
+        return
+    bind = op.get_bind()
+    if bind.execute(
+        sa.text("SELECT 1 FROM settings WHERE key = :k"), {"k": TRACKED_KEY}
+    ).first():
+        return
+    through = bind.execute(sa.text("SELECT MAX(id) FROM pay_stub_benefits")).scalar()
+    if not through:
+        return
+    # the runs still drafts: their lines are billed after today, tracked
+    drafts = sorted(
+        int(rid)
+        for rid, status in bind.execute(
+            sa.text(
+                "SELECT DISTINCT r.id, r.status FROM pay_runs r "
+                "JOIN pay_stubs s ON s.pay_run_id = r.id "
+                "JOIN pay_stub_benefits b ON b.pay_stub_id = s.id"
+            )
+        )
+        if str(status).split(".")[-1].lower() == "draft"
+    )
+    value = json.dumps(
+        {
+            "since": date.today().isoformat(),
+            "through_line": int(through),
+            "draft_runs": drafts,
+        }
+    )
+    bind.execute(
+        sa.text("INSERT INTO settings (key, value) VALUES (:k, :v)"),
+        {"k": TRACKED_KEY, "v": value},
+    )
+
+
 def downgrade() -> None:
     existing = _tables()
+    if "settings" in existing:
+        op.get_bind().execute(
+            sa.text("DELETE FROM settings WHERE key = :k"), {"k": TRACKED_KEY}
+        )
     if TABLE in existing:
         op.drop_table(TABLE)
     insp = sa.inspect(op.get_bind())

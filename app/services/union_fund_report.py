@@ -15,7 +15,8 @@ charged for at that classification), hours reported (as each fund counts
 them: overtime weighted for a fund on hours paid or charged at the overtime
 multiplier), the wages for those hours, an amount per fund and the row's
 total. Funds that count hours the same way share one Hours reported column;
-when they differ the report has a column per way, named by its funds.
+when they differ the report has a column per way, lettered (Hours
+reported A, B), with a key naming each letter's funds.
 
 Social Security numbers are the last four unless the caller passes
 ``ssn_for``, the route's door to employee_ssn.full_ssn_for_document (an
@@ -488,13 +489,153 @@ def _hours_groups(columns: list, rows: list) -> list[dict]:
                 break
         else:
             groups.append({"fund_ids": [fid], "funds": [c["name"]]})
-    for g in groups:
-        g["title"] = (
-            "Hours reported"
-            if len(groups) == 1
-            else "Hours reported: " + ", ".join(g["funds"])
+    # One way of counting: "Hours reported". More: a letter each (Hours
+    # reported A, B), with a key under the table naming each letter's funds.
+    # A heading never carries fund names: a clerk finds the fund in the key
+    # once and then reads one short-headed column, however many funds the
+    # local has and however long their names are.
+    # The key names the funds of the smaller ways and calls the largest
+    # "all other funds" (when it is larger than every other and has more
+    # than one fund), so the clerk reads the exceptions, not a list of
+    # nearly every fund.
+    by_id = {c["fund_id"]: c for c in columns}
+    sizes = sorted((len(g["fund_ids"]) for g in groups), reverse=True)
+    largest = None
+    if len(sizes) > 1 and sizes[0] > max(1, sizes[1]):
+        largest = next(
+            i for i, g in enumerate(groups) if len(g["fund_ids"]) == sizes[0]
+        )
+    for i, g in enumerate(groups):
+        if len(groups) == 1:
+            g["letter"], g["title"], g["key"] = "", "Hours reported", ""
+            continue
+        letter = _letter(i)
+        overtime = any(by_id[f]["basis"] == "hours_paid" for f in g["fund_ids"])
+        names = "all other funds" if i == largest else ", ".join(g["funds"])
+        g["letter"] = letter
+        g["title"] = f"Hours reported {letter}"
+        g["key"] = f"Hours reported {letter}: {names}" + (
+            " (overtime hours counted at the overtime multiplier)" if overtime else ""
         )
     return groups
+
+
+def _letter(i: int) -> str:
+    """A, B, ... Z, AA, AB, ..."""
+    out = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        out = chr(65 + r) + out
+    return out
+
+
+# ---------------------------------------------------------------------------
+# The printed layout: how many fund columns fit a page, in bands
+# ---------------------------------------------------------------------------
+
+# Every column's printed width in hundredths of an inch, at the template's
+# sizes (body figures 8pt, headings 7pt bold, 3px padding a side). Each is
+# the room its longest ordinary content needs on one line:
+#  - fund: $123,456.78 bold (44.5pt) and "$10.25/hr" at 7.5pt, and a fund
+#    name's longer words ("Apprenticeship" in 7pt bold, 51pt) whole;
+#  - ssn: XXX-XX-1234 (50pt); hours: 1234.50 and "reported A";
+#  - wages: $1,234,567.89; total: $1,234,567.89 bold;
+#  - name: a long surname with its comma ("Vandersomething,") whole.
+# The template reads these numbers, so the test of the banding and the page
+# use the same ones.
+PRINT_WIDTHS = {
+    "name": 110,
+    "ssn": 78,
+    "member": 55,
+    "class": 90,
+    "hours": 60,
+    "wages": 80,
+    "fund": 80,
+    "total": 85,
+}
+# The room inside the margins (0.4in a side), the smaller of Letter and A4,
+# so the same banding holds on either paper.
+PAGE_ROOM = {"portrait": 745, "landscape": 1020}
+
+
+def _cap(room: int, fixed: int, total: bool) -> int:
+    left = room - fixed - (PRINT_WIDTHS["total"] if total else 0)
+    return max(0, left // PRINT_WIDTHS["fund"])
+
+
+def first_band_fixed(n_hours: int) -> int:
+    """The width of the first band's own columns: member, SSN, member
+    number, classification, hours worked, each Hours reported column and
+    the gross wages."""
+    w = PRINT_WIDTHS
+    return (
+        w["name"]
+        + w["ssn"]
+        + w["member"]
+        + w["class"]
+        + w["hours"] * (1 + max(1, n_hours))
+        + w["wages"]
+    )
+
+
+def later_band_fixed() -> int:
+    """A later band repeats the member and the classification only."""
+    return PRINT_WIDTHS["name"] + PRINT_WIDTHS["class"]
+
+
+def print_bands(n_funds: int, n_hours: int) -> dict:
+    """How the printed report lays out its fund columns, decided from the
+    counts alone (never from what is typed, so no text moves a column):
+
+    - one table, portrait, when every fund column and the Total fit;
+    - else one table, landscape, when they fit there;
+    - else landscape in bands: the first carries the member columns, the
+      hours, the wages and the first funds; each later band repeats the
+      member and classification columns with the next funds; the last
+      ends with each row's Total. The fewest bands that hold every fund,
+      the funds spread as evenly as the bands' room allows.
+
+    Returns {"landscape", "bands": [{"start", "end", "first", "last"}]}
+    (fund columns start..end-1, in report order)."""
+    fixed1, fixed2 = first_band_fixed(n_hours), later_band_fixed()
+    if n_funds <= _cap(PAGE_ROOM["portrait"], fixed1, True):
+        return {"landscape": False, "bands": [_band(0, n_funds, True, True)]}
+    room = PAGE_ROOM["landscape"]
+    if n_funds <= _cap(room, fixed1, True):
+        return {"landscape": True, "bands": [_band(0, n_funds, True, True)]}
+    n = 2
+    while True:
+        caps = (
+            [_cap(room, fixed1, False)]
+            + [_cap(room, fixed2, False)] * (n - 2)
+            + [_cap(room, fixed2, True)]
+        )
+        if sum(caps) >= n_funds:
+            break
+        n += 1
+    bands, start, left = [], 0, n_funds
+    for i, cap in enumerate(caps):
+        rest = sum(caps[i + 1 :])
+        take = min(cap, -(-left // (n - i)))
+        take = max(take, left - rest)
+        bands.append(_band(start, start + take, i == 0, i == n - 1))
+        start, left = start + take, left - take
+    return {"landscape": True, "bands": bands}
+
+
+def _band(start: int, end: int, first: bool, last: bool) -> dict:
+    return {"start": start, "end": end, "first": first, "last": last}
+
+
+def band_widths(band: dict, n_hours: int) -> int:
+    """A band's columns added up, in hundredths of an inch."""
+    fixed = first_band_fixed(n_hours) if band["first"] else later_band_fixed()
+    return (
+        fixed
+        + PRINT_WIDTHS["fund"] * (band["end"] - band["start"])
+        + (PRINT_WIDTHS["total"] if band["last"] else 0)
+    )
 
 
 def group_hours(group: dict, r: _Row) -> Optional[Decimal]:
@@ -734,7 +875,8 @@ def as_json(report: dict) -> dict:
             for c in report["columns"]
         ],
         "hours_columns": [
-            {"title": g["title"], "funds": g["funds"]} for g in report["hours_groups"]
+            {"title": g["title"], "funds": g["funds"], "key": g["key"]}
+            for g in report["hours_groups"]
         ],
         "rows": [
             {
@@ -839,17 +981,26 @@ def render_html(
     ssn_for: Optional[Callable[[Employee], Optional[str]]] = None,
     full_asked: bool = False,
 ) -> str:
-    """The printed report (union_fund_report.html): landscape when the fund
-    columns need the width; the footer once, in the flow at the end."""
+    """The printed report (union_fund_report.html), its fund columns laid
+    out by print_bands (portrait, landscape, or landscape in bands that
+    repeat the member columns); the footer once, in the flow at the end."""
     from app.services.payroll_documents import employer_block
     from app.services.pdf_service import _render
     from app.services.settings_service import get_all_settings
 
     settings = get_all_settings(db)
     rows = member_rows(report, ssn_for)
-    # landscape past three fund and hours-reported columns: the fixed
-    # columns take about six inches, the fund columns share the rest
-    wide = len(report["columns"]) + max(1, len(report["hours_groups"])) > 3
+    n_hours = len(report["hours_groups"])
+    layout = print_bands(len(report["columns"]), n_hours)
+    bands = []
+    for b in layout["bands"]:
+        bands.append(
+            {
+                **b,
+                "columns": report["columns"][b["start"] : b["end"]],
+                "width": band_widths(b, n_hours),
+            }
+        )
     return _render(
         "union_fund_report.html",
         settings,
@@ -857,6 +1008,8 @@ def render_html(
         rows=rows,
         employer=employer_block(db),
         hours_totals=group_totals(report),
-        landscape=wide,
+        landscape=layout["landscape"],
+        bands=bands,
+        widths={k: v / 100 for k, v in PRINT_WIDTHS.items()},
         full_asked=full_asked,
     )

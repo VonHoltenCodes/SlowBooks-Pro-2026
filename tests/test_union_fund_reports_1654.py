@@ -130,9 +130,15 @@ def test_a_member_in_two_classifications_hours_worked_and_reported(
     p = _ok(_report(client, b, other))
     # Health counts hours worked, Pension hours paid (overtime 1.5, double 2):
     # they disagree, so each has its own Hours reported column
+    # lettered, and a key names each letter's funds (#1654: never a
+    # heading of fund names)
     assert [h["title"] for h in p["hours_columns"]] == [
-        "Hours reported: Health",
-        "Hours reported: Pension",
+        "Hours reported A",
+        "Hours reported B",
+    ]
+    assert [h["key"] for h in p["hours_columns"]] == [
+        "Hours reported A: Health",
+        "Hours reported B: Pension (overtime hours counted at the overtime multiplier)",
     ]
     rows = {r["classification"]: r for r in p["rows"]}
     jm, fm, sub = rows["Journeyman"], rows["Foreman"], rows["Member total"]
@@ -824,3 +830,259 @@ def test_the_docs_say_it():
         "/api/union/locals/{id}/fund-offices",
     ):
         assert f"| `{route}" in feats, route
+
+
+# ── the printed layout: fund columns in bands, never squeezed ───────────
+
+
+def _made_up_report(n_funds, members=12, two_ways=True):
+    """A report as build() returns it, with made-up funds and members, for
+    the printed layout alone."""
+    from datetime import date
+    from types import SimpleNamespace as NS
+
+    from app.services import union_fund_report as ufr
+
+    words = ["Health and Welfare", "Pension", "Annuity", "Apprenticeship Training"]
+    bases = ["hours_worked", "hours_paid", "percent_gross", "hours_worked"]
+    cols = [
+        {
+            "fund_id": i + 1,
+            "name": f"{words[i % 4]} {i + 1}",
+            "paid_by": "employer",
+            "paid_by_words": "Taxed, then deducted",
+            "basis": bases[i % 4] if two_ways else "hours_worked",
+            "rate_words": "$10.25/hr",
+            "total": D("123456.78"),
+        }
+        for i in range(n_funds)
+    ]
+    rows = []
+    for m in range(members):
+        emp = NS(
+            id=m + 1,
+            first_name="Uma",
+            last_name=f"Example{m}",
+            ssn_last_four="1234",
+            union_member_number=f"M-{m}",
+            ssn_enc=None,
+        )
+        for cid, cname, hours in ((1, "Journeyman", D("160")), (2, "Foreman", D("8"))):
+            r = ufr._Row(emp, cid, cname)
+            r.hours_worked, r.wages = hours, D("12345.67")
+            for c in cols:
+                r.amounts[c["fund_id"]] = D("12345.67")
+                extra = D("4") if c["basis"] == "hours_paid" else D("0")
+                r.reported[c["fund_id"]] = hours + extra
+            rows.append(r)
+    return {
+        "local": NS(union_name="", local_number="10", trade=""),
+        "local_name": "Test Local 10",
+        "vendor_id": 1,
+        "vendor_name": "Test Fund Office",
+        "vendor_address": [],
+        "no_office_note": "",
+        "account_number": "",
+        "month": "2026-07",
+        "month_words": "July 2026",
+        "basis_words": "pay periods ending in the month",
+        "prepared": date(2026, 7, 31),
+        "runs": [],
+        "columns": cols,
+        "hours_groups": ufr._hours_groups(cols, rows),
+        "rows": rows,
+        "shortfalls": [],
+        "members": members,
+        "missing_full_ssn": 0,
+        "total_hours_worked": D("2016"),
+        "total_wages": D("296296.08"),
+        "total_due": D("1234567.89"),
+    }
+
+
+# Helvetica's advance widths (per 1000 em) for what a figure is made of; the
+# bold face has the same figures
+_HELV = {**{d: 556 for d in "0123456789"}, "$": 556, ",": 278, ".": 278, "/": 278}
+_HELV.update({"h": 556, "r": 333, "-": 333, "X": 667})
+
+
+def _text_in(text, pt):
+    """How wide `text` is in Helvetica at `pt`, in inches."""
+    return sum(_HELV[ch] for ch in text) / 1000 * pt / 72
+
+
+def test_a_figure_and_a_rate_fit_their_columns_at_the_body_size():
+    from app.services.union_fund_report import PRINT_WIDTHS
+
+    pad = 6 / 96  # 3px a side
+    room = {k: v / 100 - pad for k, v in PRINT_WIDTHS.items()}
+    assert _text_in("$123,456.78", 8) <= room["fund"]  # a fund's total, bold
+    assert _text_in("$10.25/hr", 7.5) <= room["fund"]  # its rate, on one line
+    assert _text_in("$1,234,567.89", 8) <= room["total"]  # the total due
+    assert _text_in("$1,234,567.89", 8) <= room["wages"]
+    assert _text_in("XXX-XX-1234", 8) <= room["ssn"]
+    assert _text_in("1234.50", 8) <= room["hours"]
+
+
+def test_how_many_bands_for_how_many_funds():
+    from app.services.union_fund_report import (
+        PAGE_ROOM,
+        band_widths,
+        first_band_fixed,
+        later_band_fixed,
+        print_bands,
+        PRINT_WIDTHS,
+    )
+
+    # 1 Hours reported column, then 2 (the funds count hours two ways)
+    expect = {
+        1: {1: (False, 1), 2: (True, 1), 5: (True, 1), 6: (True, 2), 7: (True, 2)},
+        2: {2: (True, 1), 4: (True, 1), 5: (True, 2), 7: (True, 2)},
+    }
+    for n_hours, cases in expect.items():
+        for n, (landscape, count) in cases.items():
+            got = print_bands(n, n_hours)
+            assert (got["landscape"], len(got["bands"])) == (landscape, count), n
+    for n_hours in (1, 2, 3):
+        for n in range(0, 41):
+            got = print_bands(n, n_hours)
+            bands = got["bands"]
+            room = PAGE_ROOM["landscape" if got["landscape"] else "portrait"]
+            # every fund in exactly one band, in order
+            assert [i for b in bands for i in range(b["start"], b["end"])] == list(
+                range(n)
+            )
+            # the member columns, hours and wages once (first), the row
+            # total once (last)
+            assert [b["first"] for b in bands] == [True] + [False] * (len(bands) - 1)
+            assert [b["last"] for b in bands] == [False] * (len(bands) - 1) + [True]
+            # no band wider than the page: no column below its width
+            assert all(band_widths(b, n_hours) <= room for b in bands), (n, bands)
+            # every band but a lone first one carries a fund
+            assert all(b["end"] > b["start"] for b in bands[1:])
+            # the fewest bands: one fewer could not hold them
+            if len(bands) > 1:
+                fund, total = PRINT_WIDTHS["fund"], PRINT_WIDTHS["total"]
+                land = PAGE_ROOM["landscape"]
+                fewer = (
+                    (land - first_band_fixed(n_hours)) // fund
+                    + (len(bands) - 3) * ((land - later_band_fixed()) // fund)
+                    + (land - later_band_fixed() - total) // fund
+                )
+                if len(bands) == 2:
+                    fewer = (land - first_band_fixed(n_hours) - total) // fund
+                assert fewer < n, (n, bands)
+                # spread evenly: no later band more than one fund from the
+                # next, unless its room ran out
+                sizes = [b["end"] - b["start"] for b in bands[1:]]
+                assert max(sizes) - min(sizes) <= 1, sizes
+    # 16 and 20 funds as the brief drew them
+    assert [(b["start"], b["end"]) for b in print_bands(16, 2)["bands"]] == [
+        (0, 5),
+        (5, 11),
+        (11, 16),
+    ]
+    assert len(print_bands(20, 1)["bands"]) == 3
+
+
+class _Tables:
+    """Each printed table's col widths, header cells and the cells of each
+    row (a colspan counted as its columns)."""
+
+    def __init__(self, html):
+        from html.parser import HTMLParser
+
+        tables = self.tables = []
+        heads = self.heads = []
+
+        class P(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.cell = None
+                self.band = None
+
+            def handle_starttag(self, tag, attrs):
+                a = dict(attrs)
+                if tag == "table":
+                    tables.append(
+                        {"cols": [], "rows": [], "th": [], "style": a.get("style", "")}
+                    )
+                elif tag == "col":
+                    tables[-1]["cols"].append(a.get("class"))
+                elif tag == "tr":
+                    tables[-1]["rows"].append(0)
+                elif tag in ("td", "th"):
+                    tables[-1]["rows"][-1] += int(a.get("colspan", 1))
+                    self.cell = tag
+                    if tag == "th":
+                        tables[-1]["th"].append("")
+                elif tag == "div" and a.get("class") == "band-head":
+                    self.band = ""
+
+            def handle_endtag(self, tag):
+                if tag in ("td", "th"):
+                    self.cell = None
+                if tag == "div" and self.band is not None:
+                    heads.append(self.band.strip())
+                    self.band = None
+
+            def handle_data(self, data):
+                if self.cell == "th":
+                    tables[-1]["th"][-1] += data
+                if self.band is not None:
+                    self.band += data
+
+        P().feed(html)
+
+
+def test_the_printed_bands_hold_their_columns(db_session):
+    """For 1, 7, 12, 16 and 20 funds and 12 members: one table a band,
+    every row as many cells as the band has columns, every column its own
+    width from PRINT_WIDTHS, the band as wide as its columns and no wider
+    than the page, each band headed with the funds it carries, the row
+    total, the Total due and the footer once."""
+    from app.services import union_fund_report as ufr
+
+    for n in (1, 7, 12, 16, 20):
+        rep = _made_up_report(n)
+        n_hours = len(rep["hours_groups"])
+        layout = ufr.print_bands(n, n_hours)
+        html = ufr.render_html(db_session, rep)
+        t = _Tables(html)
+        bands = layout["bands"]
+        assert len(t.tables) == len(bands), n
+        room = ufr.PAGE_ROOM["landscape" if layout["landscape"] else "portrait"]
+        assert ('data-print-orientation="landscape"' in html) == layout["landscape"]
+        seen = []
+        for band, table in zip(bands, t.tables):
+            cols = table["cols"]
+            assert all(c and c.startswith("c-") for c in cols)
+            assert set(table["rows"]) == {len(cols)}, (n, band)
+            width = sum(ufr.PRINT_WIDTHS[c[2:]] for c in cols)
+            assert width == ufr.band_widths(band, n_hours) <= room
+            assert f"width: {width / 100}in" in table["style"]
+            assert cols.count("c-fund") == band["end"] - band["start"]
+            assert cols.count("c-total") == (1 if band["last"] else 0)
+            assert cols.count("c-ssn") == cols.count("c-wages") == int(band["first"])
+            names = {c["name"] for c in rep["columns"]}
+            seen += [h for h in table["th"] if h in names]
+            # Hours reported headings are short: never a fund's name
+            for h in table["th"]:
+                if h.startswith("Hours reported"):
+                    assert h in ("Hours reported",) + tuple(
+                        f"Hours reported {x}" for x in "ABC"
+                    )
+        assert seen == [c["name"] for c in rep["columns"]]  # each fund once
+        if len(bands) > 1:
+            assert t.heads == [
+                f"Funds {b['start'] + 1} to {b['end']} of {n}"
+                + (", with each member's total" if b["last"] else "")
+                for b in bands
+            ]
+            assert "Hours reported A: all other funds" in html
+        else:
+            assert t.heads == []
+        assert html.count(">Total<") == 1
+        assert html.count("Total due to") == 1
+        assert html.count('class="footer"') == 1
+        assert html.index("Total due to") > html.rindex("<table")

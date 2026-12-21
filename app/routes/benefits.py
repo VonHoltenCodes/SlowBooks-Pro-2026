@@ -542,12 +542,18 @@ def remittance(
     if end_date < start_date:
         raise HTTPException(status_code=400, detail="end_date is before start_date")
     rows = engine.remittance_rows(db, start_date, end_date)
+    tracked = engine.billing_tracked(db)
     return {
         "start_date": start_date,
         "end_date": end_date,
         "rows": rows,
         # what no standing bill holds yet (#1654)
         "total_unbilled": float(sum(Decimal(str(r["unbilled_total"])) for r in rows)),
+        # pay processed before billing was tracked (the upgrade to the
+        # version that marks each line with its bill): billed or not is not
+        # known, so it is in neither total
+        "total_untracked": float(sum(Decimal(str(r["untracked_total"])) for r in rows)),
+        "billing_tracked_since": tracked.since if tracked else None,
         "total_employee": float(sum(Decimal(str(r["employee_amount"])) for r in rows)),
         "total_employer": float(sum(Decimal(str(r["employer_amount"])) for r in rows)),
     }

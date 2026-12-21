@@ -1147,7 +1147,7 @@ const UnionPage = {
             </div>
             <div style="font-size:12px;margin-bottom:6px;">Pay runs included: ${runs}</div>
             ${grid}
-            ${rep.hours_columns.length > 1 ? '<p style="font-size:12px;margin:6px 0;">These funds count hours differently (a fund on hours paid counts overtime at its multiplier), so each count has a column of its own.</p>' : ''}
+            ${rep.hours_columns.length > 1 ? `<div class="ufr-hours-key" style="font-size:12px;margin:6px 0;"><p style="margin:0;">These funds count hours differently (a fund on hours paid counts overtime at its multiplier), so each way has an Hours reported column of its own:</p><ul style="margin:2px 0 0 18px;padding:0;">${rep.hours_columns.map(g => `<li>${escapeHtml(g.key || g.title)}</li>`).join('')}</ul></div>` : ''}
             ${shorts}
             ${UnionPage.fundBillingHtml(rep)}
             <div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap;">

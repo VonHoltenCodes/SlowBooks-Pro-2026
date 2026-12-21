@@ -160,3 +160,36 @@ test('Benefits → Remittance shows what is billed and offers a bill only for th
     assert.match(html, /\(no vendor set\)/);
     assert.match(html, /set a remittance vendor/);
 });
+
+test('two ways of counting hours: short lettered headings and a key, never fund names in a heading', () => {
+    const { UnionPage } = load();
+    const rep = JSON.parse(JSON.stringify(REPORT));
+    rep.hours_columns = [
+        { title: 'Hours reported A', funds: ['Health'], key: 'Hours reported A: Health' },
+        { title: 'Hours reported B', funds: ['Dues'], key: 'Hours reported B: Dues (overtime hours counted at the overtime multiplier)' },
+    ];
+    rep.rows = rep.rows.map(r => ({ ...r, hours_reported: [r.hours_worked, r.hours_worked + 1] }));
+    rep.hours_reported_totals = [33, 35];
+    const html = UnionPage.fundReportHtml(rep);
+    assert.match(html, /<th scope="col" class="amount">Hours reported A<\/th>/);
+    assert.match(html, /<th scope="col" class="amount">Hours reported B<\/th>/);
+    assert.doesNotMatch(html, /<th[^>]*>Hours reported: /);
+    assert.match(html, /<li>Hours reported B: Dues \(overtime hours counted at the overtime multiplier\)<\/li>/);
+});
+
+test('Benefits → Remittance: pay from before billing was tracked is never "Not yet billed"', () => {
+    const { BenefitsPage } = load(['benefits.js']);
+    const row = (over = {}) => ({ vendor_id: 5, vendor_name: 'Test Fund Office', code: 'UN1', name: 'Health', employee_amount: 0, employer_amount: 330, total: 330, stub_count: 1, billed_total: 0, unbilled_total: 0, untracked_total: 330, bills: [], ...over });
+    let html = BenefitsPage.remittanceSectionsHtml([row()], '2026-07-01', '2026-07-31', '2026-12-20');
+    assert.doesNotMatch(html, /Not yet billed/);
+    assert.match(html, /Billing was not tracked for pay processed before 2026-12-20/);
+    assert.match(html, /Create bill/);  // as it always was, behind the confirm
+    assert.match(html, /<th scope="col" class="amount">Stubs<\/th>/);
+    // pay processed since: as the last commit built it
+    html = BenefitsPage.remittanceSectionsHtml([row({ untracked_total: 0, unbilled_total: 330 })], '2026-07-01', '2026-07-31', '2026-12-20');
+    assert.match(html, /Not yet billed/);
+    assert.doesNotMatch(html, /not tracked/);
+    // a fresh company: no date, nothing untracked
+    html = BenefitsPage.remittanceSectionsHtml([row({ untracked_total: undefined, unbilled_total: 330 })], '2026-07-01', '2026-07-31', null);
+    assert.match(html, /Not yet billed/);
+});

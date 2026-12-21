@@ -879,30 +879,96 @@ def remittance_lines(
     return out
 
 
+# Billing tracked from (#1654): the stub benefit lines that existed when a
+# company upgraded to the version that marks each line with its bill. A
+# remittance bill made before then holds its lines with no mark, and the old
+# bills can't be matched to their lines exactly (a bill's lines name a code
+# and a date range, any of it editable, ranges could overlap, and a bill
+# entered by hand names nothing at all), so for that pay the remittance
+# screen shows what it always showed, says billing was not tracked, and
+# never says "not yet billed". Migration d72f2630e918 writes the setting
+# once, only in a file that had pay then: {"since": "YYYY-MM-DD",
+# "through_line": the highest pay_stub_benefits id, "draft_runs": the runs
+# then still drafts, whose lines are billed (and tracked) after it}.
+BILLING_TRACKED_KEY = "benefit_billing_tracked_from"
+
+
+@dataclass
+class BillingTracked:
+    since: Optional[date]
+    through_line: int
+    draft_runs: frozenset
+
+    def untracked(self, line: PayStubBenefit, live: dict) -> bool:
+        """A line of pay processed before tracking began that no standing
+        bill made since holds."""
+        if line.id is None or line.id > self.through_line:
+            return False
+        if line.remittance_bill_id in live:
+            return False
+        if self.draft_runs and line.pay_stub.pay_run_id in self.draft_runs:
+            return False
+        return True
+
+
+def billing_tracked(db: Session) -> Optional[BillingTracked]:
+    """The setting above, or None: every line is tracked (a company made on
+    this version, or one with no pay before it)."""
+    from app.services.settings_service import get_setting_raw
+
+    raw = get_setting_raw(db, BILLING_TRACKED_KEY)
+    if not raw:
+        return None
+    try:
+        v = json.loads(raw)
+        since = date.fromisoformat(v["since"]) if v.get("since") else None
+        return BillingTracked(
+            since,
+            int(v.get("through_line") or 0),
+            frozenset(int(x) for x in v.get("draft_runs") or ()),
+        )
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
 def remittance_rows(db: Session, start: date, end: date) -> list[dict]:
     """Per vendor, per code: what was withheld and what the company owes,
     from the posted-run snapshots (processed runs, by pay date), and how
     much of it a bill already remitted (#1654: `billed_total`,
     `unbilled_total` and the `bills`, each a standing bill that holds some
-    of these lines; a void bill counts as none)."""
+    of these lines; a void bill counts as none). `untracked_total` is the
+    pay processed before billing was tracked (billing_tracked) that no bill
+    made since holds: whether an old bill paid it is not known, so it is
+    in neither billed nor unbilled."""
     from app.models.contacts import Vendor
 
     lines = remittance_lines(db, start, end)
     vendors = {v.id: v.name for v in db.query(Vendor).all()}
     code_vendor = _code_vendors(db)
     live = live_bills(db, {b.remittance_bill_id for b in lines})
+    tracked = billing_tracked(db)
     grouped: dict = {}
     for b in lines:
         vid = b.remittance_vendor_id or code_vendor.get(b.benefit_code_id)
         key = (vid, b.benefit_code_id, b.code, b.name, b.liability_account_id)
         g = grouped.setdefault(
             key,
-            {"ee": ZERO, "er": ZERO, "n": 0, "billed": ZERO, "bills": {}},
+            {
+                "ee": ZERO,
+                "er": ZERO,
+                "n": 0,
+                "billed": ZERO,
+                "untracked": ZERO,
+                "bills": {},
+            },
         )
         ea, ra = _d(b.employee_amount), _d(b.employer_amount)
         g["ee"] += ea
         g["er"] += ra
         g["n"] += 1
+        if tracked is not None and tracked.untracked(b, live):
+            g["untracked"] += ea + ra
+            continue
         bill = live.get(b.remittance_bill_id)
         if bill is not None:
             g["billed"] += ea + ra
@@ -916,7 +982,7 @@ def remittance_rows(db: Session, start: date, end: date) -> list[dict]:
         ea, ra = _q(g["ee"]), _q(g["er"])
         if ea == 0 and ra == 0:
             continue
-        billed = _q(g["billed"])
+        billed, untracked = _q(g["billed"]), _q(g["untracked"])
         out.append(
             {
                 "vendor_id": vid,
@@ -930,7 +996,8 @@ def remittance_rows(db: Session, start: date, end: date) -> list[dict]:
                 "total": float(ea + ra),
                 "stub_count": int(g["n"]),
                 "billed_total": float(billed),
-                "unbilled_total": float(_q(ea + ra - billed)),
+                "unbilled_total": float(_q(ea + ra - billed - untracked)),
+                "untracked_total": float(untracked),
                 "bills": [
                     {**x, "amount": float(_q(x["amount"]))}
                     for x in sorted(g["bills"].values(), key=lambda x: x["bill_id"])
