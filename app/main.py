@@ -140,6 +140,7 @@ from app.routes import time_entries, pto, tax_forms
 # Tier 2: garnishments + the benefits engine
 from app.routes import deductions, benefits
 from app.routes import union_payroll as union_payroll_routes
+from app.routes import union_labor_rate as union_labor_rate_routes
 
 # Tier 3: HR admin + employee self-service portal
 from app.routes import onboarding, portal
@@ -2165,6 +2166,7 @@ app.include_router(pto.router)
 app.include_router(deductions.router)
 app.include_router(benefits.router)
 app.include_router(union_payroll_routes.router)
+app.include_router(union_labor_rate_routes.router)
 app.include_router(tax_forms.router)
 
 # Tier 3: Employee onboarding workflows + self-service portal

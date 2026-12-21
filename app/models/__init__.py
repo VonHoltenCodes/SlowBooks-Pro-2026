@@ -255,6 +255,7 @@ from app.models.deposit_lines import DepositOtherLine  # noqa: E402,F401
 # the dated rate sheets; employees.union_local_id names union_locals. Piece
 # 2: what a pay stub was paid and charged from a sheet (PayStubUnion*).
 # Piece 3: the account number with each fund office, for fund reports.
+# Piece 4: the burden setups the labor rate sheet is figured with.
 from app.models.union_payroll import (  # noqa: E402,F401
     PayStubUnionFund,
     PayStubUnionWage,
@@ -262,6 +263,7 @@ from app.models.union_payroll import (  # noqa: E402,F401
     UnionFund,
     UnionFundOfficeAccount,
     UnionFundRate,
+    UnionLaborRateSetup,
     UnionLocal,
     UnionRateSheet,
     UnionSheetExtra,

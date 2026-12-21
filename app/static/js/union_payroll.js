@@ -179,7 +179,8 @@ const UnionPage = {
                 <thead><tr><th scope="col">Local</th><th scope="col">Union</th><th scope="col">Number</th><th scope="col">Trade</th><th scope="col" class="amount">Members</th><th scope="col" class="amount">Rate sheets</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table></div>` : '<div class="empty-state"><p>No locals yet. Add the local your employees belong to, then its classifications, funds and wage sheet.</p></div>'}
-            ${locals.length ? UnionPage.fundReportFormHtml(locals) : ''}`;
+            ${locals.length ? UnionPage.fundReportFormHtml(locals) : ''}
+            ${locals.length ? UnionPage.laborRateFormHtml(locals) : ''}`;
     },
 
     async localForm(id = null) {
@@ -1212,6 +1213,399 @@ const UnionPage = {
             toast('Account number saved');
             closeModal();
             UnionPage.showFundReport();
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // ---- the labor rate sheet for change orders (piece 4) ------------------
+    // The loaded hourly rate a general contractor asks for, by
+    // classification, at straight time, time and a half and double time,
+    // from a rate sheet and one of the company's burden setups. Figured on
+    // the server (app/services/union_labor_rate.py); this draws it.
+    _lr: null,
+    LR_GL_BASES: { wages: 'Wages', wages_fringes: 'Wages and union fringes' },
+    LR_PROFIT_BASES: { subtotal: 'The subtotal', subtotal_overhead: 'The subtotal and overhead' },
+    LR_ADDED_KINDS: { per_hour: 'Dollars per hour', percent: 'Percent' },
+    LR_ADDED_BASES: { base_wage: 'Base wage', wages_fringes: 'Wages and fringes', subtotal: 'Subtotal so far' },
+    LR_TAXES: [
+        ['ss_percent', 'Social Security'],
+        ['medicare_percent', 'Medicare'],
+        ['futa_percent', 'Federal unemployment (FUTA)'],
+        ['suta_percent', 'State unemployment (SUTA)'],
+    ],
+
+    // The sheet's address on the server: the rate sheet, the setup, each
+    // classification chosen (repeated) and the heading's words. Pure, so
+    // tests read it.
+    laborRateQuery(p) {
+        const q = new URLSearchParams();
+        if (p.sheet_id) q.set('sheet_id', String(p.sheet_id));
+        else if (p.local_id) q.set('local_id', String(p.local_id));
+        if (p.setup_id) q.set('setup_id', String(p.setup_id));
+        for (const c of p.class_ids || []) q.append('class_ids', String(c));
+        for (const k of ['prepared_for', 'project', 'local_words', 'trade_words']) {
+            const v = UnionPage._num(p[k]);
+            if (v !== null) q.set(k, v);
+        }
+        return q.toString();
+    },
+
+    // A local's sheets as choices, newest first, the one in force today
+    // marked (and chosen unless another is). Pure, so tests read it.
+    laborSheetOptions(sheets, inForceId, selected) {
+        const pick = selected != null && selected !== '' ? Number(selected) : inForceId;
+        return [...sheets].reverse().map(s => `<option value="${Number(s.id)}" ${Number(s.id) === Number(pick) ? 'selected' : ''}>${escapeHtml(s.label)}${Number(s.id) === Number(inForceId) ? ' (in force today)' : ''}</option>`).join('');
+    },
+
+    // The classifications a sheet gives a wage, as boxes: active ones
+    // ticked. Pure, so tests read it.
+    laborClassBoxes(classes, resolvedIds) {
+        const has = new Set((resolvedIds || []).map(Number));
+        const rows = classes.filter(c => has.has(Number(c.id)));
+        if (!rows.length) return UnionPage._empty('This sheet gives no classification a wage.');
+        return rows.map(c => `<label style="font-weight:normal;margin-right:12px;white-space:nowrap;"><input type="checkbox" name="lr-class" value="${Number(c.id)}" style="width:auto;" ${c.is_active ? 'checked' : ''}> ${escapeHtml(c.name)}${c.is_active ? '' : ' (inactive)'}</label>`).join('');
+    },
+
+    laborSetupOptions(setups, selected) {
+        if (!setups.length) return '<option value="">Starting figures (no setup saved)</option>';
+        const pick = selected != null && selected !== '' ? Number(selected) : (setups.find(s => s.is_default) || setups[0]).id;
+        return setups.map(s => `<option value="${Number(s.id)}" ${Number(s.id) === Number(pick) ? 'selected' : ''}>${escapeHtml(s.name)}${s.is_default ? ' (default)' : ''}</option>`).join('');
+    },
+
+    laborRateFormHtml(locals) {
+        const lr = UnionPage._lr || {};
+        const active = locals.filter(l => l.is_active);
+        const localId = lr.local_id || (active[0] || locals[0]).id;
+        const localOpts = locals.map(l => `<option value="${Number(l.id)}" ${l.id === localId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('');
+        setTimeout(() => UnionPage.laborLocalChanged(localId, lr.sheet_id), 0);
+        setTimeout(() => UnionPage.laborLoadSetups(lr.setup_id), 0);
+        const v = k => escapeHtml(lr[k] || '');
+        return `<section aria-labelledby="union-labor-h" style="margin-top:24px;">
+            <div class="settings-h-row"><h3 id="union-labor-h" style="margin:0;font-size:14px;">Labor Rate Sheet</h3>${hintList('Labor Rate Sheet', [
+                { text: 'The loaded hourly rate a general contractor asks for, to price change orders and extra work: by classification, at straight time, time and a half and double time.' },
+                { name: 'From', text: 'The wages and union fringes come from the rate sheet you choose (the one in force today by default). Only funds the employer pays are a cost; vacation and other funds taxed as wages are shown under the base wage. A flat monthly fund is listed under the table, not in the hourly rate.' },
+                { name: 'Setups', text: 'Payroll taxes, workers\' compensation, liability insurance, your own added lines, overhead and profit are your figures, saved as a setup: one per general contractor or per year. Every percent is yours to type; the taxes start from what pay runs use.' },
+                { name: 'Without a union', text: 'A local with wages and no funds still gives a sheet: wage, taxes, insurance, overhead and profit.' },
+            ])}</div>
+            <form id="lr-form" onsubmit="UnionPage.showLaborRate(event)" style="margin:6px 0 8px;">
+                <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;">
+                    <div class="form-group" style="margin:0;"><label for="lr-local">Local</label>
+                        <select id="lr-local" name="local_id" onchange="UnionPage.laborLocalChanged(this.value)">${localOpts}</select></div>
+                    <div class="form-group" style="margin:0;"><label for="lr-sheet">Rate sheet</label>
+                        <select id="lr-sheet" name="sheet_id" onchange="UnionPage.laborSheetChanged(this.value)"><option value="">Loading…</option></select></div>
+                    <div class="form-group" style="margin:0;"><label for="lr-setup">Setup</label>
+                        <select id="lr-setup" name="setup_id"><option value="">Loading…</option></select></div>
+                    <button type="button" class="btn btn-sm btn-secondary" data-write onclick="UnionPage.laborSetupForm(document.getElementById('lr-setup').value)">Edit Setup</button>
+                    <button type="button" class="btn btn-sm btn-secondary" data-write onclick="UnionPage.laborSetupForm(null)">+ New Setup</button>
+                </div>
+                <fieldset style="border:0;padding:0;margin:8px 0 0;"><legend style="font-size:13px;font-weight:600;">Classifications</legend>
+                    <div id="lr-classes">Loading…</div></fieldset>
+                <div id="lr-last" style="font-size:12px;color:var(--text-muted);margin-top:4px;"></div>
+                <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-top:8px;">
+                    <div class="form-group" style="margin:0;"><label for="lr-local-words">Local as printed</label>
+                        <input id="lr-local-words" name="local_words" maxlength="200" autocomplete="off" value="${v('local_words')}" placeholder="The local's union and number"></div>
+                    <div class="form-group" style="margin:0;"><label for="lr-trade-words">Trade as printed</label>
+                        <input id="lr-trade-words" name="trade_words" maxlength="200" autocomplete="off" value="${v('trade_words')}" placeholder="The local's trade"></div>
+                    <div class="form-group" style="margin:0;"><label for="lr-for">Prepared for</label>
+                        <input id="lr-for" name="prepared_for" maxlength="200" autocomplete="off" value="${v('prepared_for')}" placeholder="The setup's, when blank"></div>
+                    <div class="form-group" style="margin:0;"><label for="lr-project">Project</label>
+                        <input id="lr-project" name="project" maxlength="200" autocomplete="off" value="${v('project')}"></div>
+                    <button type="submit" class="btn btn-primary">Show Sheet</button>
+                </div>
+            </form>
+            <div id="lr-out" aria-live="polite"></div>
+        </section>`;
+    },
+
+    _lrLocal: null,
+    _lrSetups: [],
+
+    async laborLocalChanged(localId, selected) {
+        const sel = document.getElementById('lr-sheet');
+        if (!sel) return;
+        try {
+            const [l, current] = await Promise.all([
+                API.get(`/union/locals/${Number(localId)}`),
+                API.get(`/union/locals/${Number(localId)}/in-force?on=${todayISO()}`),
+            ]);
+            UnionPage._lrLocal = l;
+            sel.innerHTML = l.sheets.length ? UnionPage.laborSheetOptions(l.sheets, current ? current.id : null, selected) : '<option value="">No rate sheets yet</option>';
+            await UnionPage.laborSheetChanged(sel.value);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async laborSheetChanged(sheetId) {
+        const box = document.getElementById('lr-classes');
+        if (!box) return;
+        if (!sheetId) { box.innerHTML = UnionPage._empty('Add a rate sheet to this local first.'); return; }
+        try {
+            const s = await API.get(`/union/sheets/${Number(sheetId)}`);
+            const l = UnionPage._lrLocal;
+            box.innerHTML = UnionPage.laborClassBoxes(l ? l.classifications : [], s.resolved.map(r => r.classification_id));
+        } catch (err) { box.innerHTML = `<p role="alert">${escapeHtml(err.message)}</p>`; }
+    },
+
+    async laborLoadSetups(selected) {
+        const sel = document.getElementById('lr-setup');
+        if (!sel) return;
+        try {
+            UnionPage._lrSetups = await API.get('/union/labor-rate/setups');
+            sel.innerHTML = UnionPage.laborSetupOptions(UnionPage._lrSetups, selected);
+            UnionPage.laborShowLast();
+            sel.onchange = () => UnionPage.laborShowLast();
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // Which rate sheet the chosen setup was last printed from.
+    laborLastWords(setup) {
+        if (!setup || !setup.last_sheet_label) return '';
+        const when = setup.last_printed_at ? `, ${formatDate(String(setup.last_printed_at).slice(0, 10))}` : '';
+        return `This setup was last printed from "${setup.last_sheet_label}" of ${setup.last_local_name || 'a local'}${when}.`;
+    },
+
+    laborShowLast() {
+        const out = document.getElementById('lr-last');
+        const sel = document.getElementById('lr-setup');
+        if (!out || !sel) return;
+        const s = UnionPage._lrSetups.find(x => String(x.id) === String(sel.value));
+        out.textContent = UnionPage.laborLastWords(s);
+    },
+
+    _lrParams() {
+        const form = document.getElementById('lr-form');
+        const v = UnionPage._values(form);
+        const classIds = [...form.querySelectorAll('input[name="lr-class"]')].filter(el => el.checked).map(el => Number(el.value));
+        return {
+            local_id: Number(v.local_id), sheet_id: v.sheet_id ? Number(v.sheet_id) : null,
+            setup_id: v.setup_id ? Number(v.setup_id) : null, class_ids: classIds,
+            prepared_for: v.prepared_for, project: v.project, local_words: v.local_words, trade_words: v.trade_words,
+        };
+    },
+
+    async showLaborRate(e) {
+        if (e) e.preventDefault();
+        const p = UnionPage._lrParams();
+        UnionPage._lr = p;
+        const out = document.getElementById('lr-out');
+        if (!out) return;
+        if (!p.class_ids.length) { out.innerHTML = '<p role="alert">Tick at least one classification.</p>'; return; }
+        try {
+            const rep = await API.get(`/union/labor-rate?${UnionPage.laborRateQuery(p)}`);
+            out.innerHTML = UnionPage.laborRateHtml(rep, UnionPage.laborRateQuery(p));
+        } catch (err) {
+            out.innerHTML = `<p role="alert">${escapeHtml(err.message)}</p>`;
+        }
+    },
+
+    // The sheet on the screen: the totals by classification, then a table
+    // per classification with its lines down and the three columns across
+    // (four columns however many classifications, so it never needs the
+    // wide page), the monthly funds' notes and the buttons. Pure, so tests
+    // read it.
+    laborRateHtml(rep, query) {
+        const heads = rep.columns.map(c => `<th scope="col" class="amount">${escapeHtml(c.title)}</th>`).join('');
+        const summary = rep.blocks.map(b => `<tr><th scope="row" style="text-align:left;">${escapeHtml(b.classification)}</th>${b.total.map(a => `<td class="amount">${formatCurrency(a)}</td>`).join('')}</tr>`).join('');
+        const strong = new Set(['subtotal', 'total']);
+        const blocks = rep.blocks.map(b => `<div class="table-container" style="margin-top:10px;"><table aria-label="Labor rate, ${escapeHtml(b.classification)}">
+                <thead><tr><th scope="col">${escapeHtml(b.classification)}</th>${heads}</tr></thead>
+                <tbody>${b.lines.map(ln => `<tr class="lr-${escapeHtml(ln.kind)}" ${strong.has(ln.kind) ? 'style="font-weight:600"' : ''}>
+                    <th scope="row" style="text-align:left;font-weight:inherit;">${escapeHtml(ln.label)}${ln.words ? `<div style="font-size:11px;color:var(--text-muted);font-weight:normal;">${escapeHtml(ln.words)}</div>` : ''}</th>
+                    ${ln.amounts.map(a => `<td class="amount">${formatCurrency(a)}</td>`).join('')}</tr>`).join('')}</tbody>
+            </table></div>`).join('');
+        const notes = rep.monthly_notes.map(n => `<p style="font-size:12px;margin:4px 0;">${escapeHtml(n.text)}</p>`).join('');
+        const facts = [rep.local_words, rep.trade_words].filter(Boolean).map(escapeHtml).join(' · ');
+        const forWho = [rep.prepared_for ? `Prepared for ${escapeHtml(rep.prepared_for)}` : '', rep.project ? `Project: ${escapeHtml(rep.project)}` : ''].filter(Boolean).join(' · ');
+        const q = query || UnionPage.laborRateQuery({ sheet_id: rep.sheet_id, setup_id: rep.setup_id, class_ids: rep.blocks.map(b => b.classification_id), prepared_for: rep.prepared_for, project: rep.project, local_words: rep.local_words, trade_words: rep.trade_words });
+        return `<div class="lr-sheet">
+            <div style="font-size:13px;margin-bottom:6px;"><strong>${facts}</strong>
+                <div style="font-size:12px;color:var(--text-muted);">Rate sheet "${escapeHtml(rep.sheet_label)}", in force ${escapeHtml(rep.dates_words)} · Setup: ${escapeHtml(rep.setup_name)}${forWho ? ` · ${forWho}` : ''}</div></div>
+            <div class="table-container"><table aria-label="Hourly rates by classification">
+                <thead><tr><th scope="col">Classification</th>${heads}</tr></thead>
+                <tbody>${summary}</tbody></table></div>
+            ${blocks}
+            ${notes}
+            <div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/labor-rate/print?${q}','_blank')">Print</button>
+                <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/labor-rate/pdf?${q}','_blank')">Save PDF</button>
+                <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/labor-rate/csv?${q}','_blank')">Save CSV</button>
+            </div>
+        </div>`;
+    },
+
+    // ---- a setup -----------------------------------------------------------
+    _lrExtraRow(x, i) {
+        const kinds = Object.entries(UnionPage.LR_ADDED_KINDS).map(([k, v]) => `<option value="${k}" ${x.kind === k ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('');
+        const bases = Object.entries(UnionPage.LR_ADDED_BASES).map(([k, v]) => `<option value="${k}" ${x.base === k ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('');
+        return `<tr data-lr-extra="${i}">
+            <td><input name="x-${i}-name" maxlength="120" autocomplete="off" aria-label="Added line ${i + 1}, name" value="${escapeHtml(x.name || '')}"></td>
+            <td><select name="x-${i}-kind" aria-label="Added line ${i + 1}, dollars or percent">${kinds}</select></td>
+            <td><input name="x-${i}-amount" inputmode="decimal" aria-label="Added line ${i + 1}, amount" value="${x.amount != null ? escapeHtml(String(x.amount)) : ''}" style="width:90px;"></td>
+            <td><select name="x-${i}-base" aria-label="Added line ${i + 1}, percent of">${bases}</select></td>
+            <td><input type="checkbox" name="x-${i}-scales" style="width:auto;" aria-label="Added line ${i + 1}, scales with the overtime multiplier" ${x.scales ? 'checked' : ''}></td>
+            <td><button type="button" class="btn btn-sm btn-secondary" aria-label="Remove added line ${i + 1}" onclick="this.closest('tr').remove()">Remove</button></td>
+        </tr>`;
+    },
+
+    addLaborExtraRow() {
+        const body = document.getElementById('lr-extra-body');
+        if (!body) return;
+        const i = UnionPage._lrExtraSeq++;
+        body.insertAdjacentHTML('beforeend', UnionPage._lrExtraRow({ kind: 'per_hour', base: 'base_wage', scales: false }, i));
+    },
+
+    // The setup form (name → value) as the API takes it. The workers'
+    // compensation override of a classification is sent when its percent
+    // is typed; an added line when its name is. Pure, so tests read it.
+    laborSetupPayload(values, classIds) {
+        const get = k => (Object.prototype.hasOwnProperty.call(values, k) ? values[k] : '');
+        const on = k => get(k) === 'on' || get(k) === true;
+        const num = k => UnionPage._num(get(k));
+        const body = {
+            name: String(get('name')).trim(),
+            prepared_for: num('prepared_for'),
+            is_default: on('is_default'),
+            wc_include_overtime_premium: on('wc_include_overtime_premium'),
+            gl_base: get('gl_base') || 'wages',
+            profit_base: get('profit_base') || 'subtotal',
+            notes: num('notes'),
+        };
+        for (const k of ['ss_percent', 'medicare_percent', 'futa_percent', 'suta_percent', 'wc_percent', 'gl_percent', 'overhead_percent', 'profit_percent']) {
+            body[k] = num(k) === null ? '0' : num(k);
+        }
+        body.wc_overrides = [];
+        for (const cid of classIds || []) {
+            const p = num(`wc-${cid}-percent`);
+            if (p === null) continue;
+            body.wc_overrides.push({ classification_id: Number(cid), percent: p, code: num(`wc-${cid}-code`) });
+        }
+        const rows = [...new Set(Object.keys(values).filter(k => /^x-\d+-name$/.test(k)).map(k => Number(k.split('-')[1])))].sort((a, b) => a - b);
+        body.extra_lines = [];
+        for (const i of rows) {
+            const name = String(get(`x-${i}-name`)).trim();
+            if (!name) continue;
+            body.extra_lines.push({
+                name, kind: get(`x-${i}-kind`) || 'per_hour', amount: num(`x-${i}-amount`) || '0',
+                base: get(`x-${i}-base`) || 'base_wage', scales: on(`x-${i}-scales`),
+            });
+        }
+        return body;
+    },
+
+    async laborSetupForm(id) {
+        let s;
+        let start = null;
+        try {
+            start = await API.get('/union/labor-rate/starting-figures');
+            s = id ? await API.get(`/union/labor-rate/setups/${Number(id)}`) : {
+                name: '', prepared_for: '', is_default: !UnionPage._lrSetups.length,
+                ss_percent: start.ss_percent, medicare_percent: start.medicare_percent,
+                futa_percent: start.futa_percent, suta_percent: start.suta_percent,
+                wc_percent: 0, wc_include_overtime_premium: false, wc_overrides: [], gl_percent: 0, gl_base: 'wages',
+                extra_lines: [], overhead_percent: 0, profit_percent: 0, profit_base: 'subtotal', notes: '',
+            };
+        } catch (err) { toast(err.message, 'error'); return; }
+        const l = UnionPage._lrLocal;
+        const classes = l ? l.classifications.filter(c => c.is_active) : [];
+        const ov = Object.fromEntries((s.wc_overrides || []).map(o => [o.classification_id, o]));
+        const pct = (k, label, help) => `<div class="form-group"><label for="lrs-${k}">${escapeHtml(label)} (%)</label>
+            <input id="lrs-${k}" name="${k}" inputmode="decimal" autocomplete="off" value="${escapeHtml(String(s[k] ?? 0))}">${help ? hint(help, label) : ''}</div>`;
+        const opts = (map, value) => Object.entries(map).map(([k, v]) => `<option value="${k}" ${value === k ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('');
+        const startWords = start.notes.map(n => escapeHtml(n)).join(' ');
+        const wcRows = classes.map(c => `<tr><th scope="row" style="text-align:left;font-weight:normal;">${escapeHtml(c.name)}</th>
+            <td><input name="wc-${Number(c.id)}-percent" inputmode="decimal" autocomplete="off" aria-label="Workers' compensation percent, ${escapeHtml(c.name)}" value="${ov[c.id] ? escapeHtml(String(ov[c.id].percent)) : ''}" style="width:90px;"></td>
+            <td><input name="wc-${Number(c.id)}-code" maxlength="20" autocomplete="off" aria-label="Workers' compensation class code, ${escapeHtml(c.name)}" value="${ov[c.id] ? escapeHtml(ov[c.id].code || '') : ''}" style="width:90px;"></td></tr>`).join('');
+        UnionPage._lrFormClassIds = classes.map(c => c.id);
+        openModal(id ? 'Edit Labor Rate Setup' : 'New Labor Rate Setup', `
+            <form id="lr-setup-form" onsubmit="UnionPage.saveLaborSetup(event, ${id ? Number(id) : 'null'})">
+                <div class="form-grid">
+                    <div class="form-group"><label for="lrs-name">Name *</label>
+                        <input id="lrs-name" name="name" required maxlength="120" autocomplete="off" value="${escapeHtml(s.name || '')}" placeholder="A general contractor, or a year"></div>
+                    <div class="form-group"><label for="lrs-for">Prepared for</label>
+                        <input id="lrs-for" name="prepared_for" maxlength="200" autocomplete="off" value="${escapeHtml(s.prepared_for || '')}"></div>
+                    <div class="form-group full-width"><label for="lrs-default" style="font-weight:normal;">
+                        <input type="checkbox" id="lrs-default" name="is_default" style="width:auto;" ${s.is_default ? 'checked' : ''}> The default setup</label></div>
+                </div>
+                <h4 style="margin:10px 0 4px;font-size:13px;">Payroll taxes, each a percent of the wages in each column</h4>
+                <p style="font-size:12px;color:var(--text-muted);margin:0 0 6px;">${startWords}</p>
+                <div class="form-grid">
+                    ${UnionPage.LR_TAXES.map(([k, label]) => pct(k, label)).join('')}
+                </div>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="UnionPage.laborUseStart()">Use the starting figures</button>
+                <h4 style="margin:12px 0 4px;font-size:13px;">Insurance</h4>
+                <div class="form-grid">
+                    ${pct('wc_percent', "Workers' compensation", "Per $100 of payroll. By default it is figured on straight-time wages only, the same dollars in all three columns, as most states leave the overtime premium out.")}
+                    <div class="form-group"><label for="lrs-wc-ot" style="font-weight:normal;">
+                        <input type="checkbox" id="lrs-wc-ot" name="wc_include_overtime_premium" style="width:auto;" ${s.wc_include_overtime_premium ? 'checked' : ''}> Count the overtime premium in workers' compensation</label></div>
+                    ${pct('gl_percent', 'General liability insurance')}
+                    <div class="form-group"><label for="lrs-gl-base">Liability insurance on</label>
+                        <select id="lrs-gl-base" name="gl_base">${opts(UnionPage.LR_GL_BASES, s.gl_base)}</select></div>
+                </div>
+                ${classes.length ? `<details style="margin:6px 0;"><summary style="cursor:pointer;font-size:13px;">Workers' compensation by classification (${escapeHtml(l.name)})</summary>
+                    <div class="table-container"><table><thead><tr><th scope="col">Classification</th><th scope="col">Percent</th><th scope="col">Class code</th></tr></thead>
+                    <tbody>${wcRows}</tbody></table></div>
+                    <p style="font-size:12px;color:var(--text-muted);">Blank: the percent above.</p></details>` : ''}
+                <h4 style="margin:12px 0 4px;font-size:13px;">Added lines</h4>
+                <div class="table-container"><table><thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Amount</th><th scope="col">Percent of</th><th scope="col">Scales with overtime</th><th scope="col"></th></tr></thead>
+                    <tbody id="lr-extra-body">${(s.extra_lines || []).map((x, i) => UnionPage._lrExtraRow(x, i)).join('')}</tbody></table></div>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="UnionPage.addLaborExtraRow()">+ Add Line</button>
+                <h4 style="margin:12px 0 4px;font-size:13px;">Overhead and profit</h4>
+                <div class="form-grid">
+                    ${pct('overhead_percent', 'Overhead', 'A percent of the subtotal.')}
+                    ${pct('profit_percent', 'Profit')}
+                    <div class="form-group"><label for="lrs-profit-base">Profit on</label>
+                        <select id="lrs-profit-base" name="profit_base">${opts(UnionPage.LR_PROFIT_BASES, s.profit_base)}</select></div>
+                    <div class="form-group full-width"><label for="lrs-notes">Notes</label>
+                        <textarea id="lrs-notes" name="notes" rows="2" maxlength="2000">${escapeHtml(s.notes || '')}</textarea></div>
+                </div>
+                <div class="form-actions">
+                    ${id ? `<button type="button" class="btn btn-danger" data-destructive data-write onclick="UnionPage.deleteLaborSetup(${Number(id)})" style="margin-right:auto;">Delete Setup</button>` : ''}
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Setup</button>
+                </div>
+            </form>`);
+        UnionPage._lrStart = start;
+        UnionPage._lrExtraSeq = (s.extra_lines || []).length;
+    },
+
+    _lrStart: null,
+    _lrExtraSeq: 0,
+    _lrFormClassIds: [],
+
+    laborUseStart() {
+        const st = UnionPage._lrStart;
+        if (!st) return;
+        for (const [k] of UnionPage.LR_TAXES) {
+            const el = document.getElementById(`lrs-${k}`);
+            if (el) el.value = String(st[k]);
+        }
+    },
+
+    async saveLaborSetup(e, id) {
+        e.preventDefault();
+        const body = UnionPage.laborSetupPayload(UnionPage._values(e.target), UnionPage._lrFormClassIds);
+        if (id) {
+            // a setup's overrides for another local's classifications stay
+            try {
+                const was = await API.get(`/union/labor-rate/setups/${Number(id)}`);
+                const here = new Set(UnionPage._lrFormClassIds.map(Number));
+                body.wc_overrides = [...(was.wc_overrides || []).filter(o => !here.has(Number(o.classification_id))), ...body.wc_overrides];
+            } catch (err) { toast(err.message, 'error'); return; }
+            if (!body.is_default) delete body.is_default;
+        }
+        try {
+            const saved = id ? await API.put(`/union/labor-rate/setups/${Number(id)}`, body) : await API.post('/union/labor-rate/setups', body);
+            toast(id ? 'Setup saved' : 'Setup added');
+            closeModal();
+            await UnionPage.laborLoadSetups(saved.id);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async deleteLaborSetup(id) {
+        if (!confirm('Delete this labor rate setup?')) return;
+        try {
+            await API.del(`/union/labor-rate/setups/${Number(id)}`);
+            toast('Setup deleted');
+            closeModal();
+            await UnionPage.laborLoadSetups();
         } catch (err) { toast(err.message, 'error'); }
     },
 };
