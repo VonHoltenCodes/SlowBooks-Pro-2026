@@ -66,6 +66,7 @@ from app.routes import uploads
 from app.routes import bank_import, simplefin, tax, backups
 from app.routes import users as users_routes
 from app.routes import api_tokens as api_tokens_routes
+from app.routes import mcp as mcp_routes
 from app.routes import classes as classes_routes
 from app.routes import jobs as jobs_routes
 from app.routes import preferences as preferences_routes
@@ -613,7 +614,10 @@ def _role_allows(role: str, method: str, path: str) -> bool:
         return True
     if _is_hr_sensitive(path):
         return False
-    is_read = method in _READ_METHODS
+    # MCP is JSON-RPC over POST, but every tool it exposes is a read-only
+    # query (app/routes/mcp.py, readOnlyHint) — it must not look like a
+    # write to this gate, or a readonly analytics token 403s on its only job.
+    is_read = method in _READ_METHODS or path == "/api/mcp"
     if role == "readonly":
         # Field finding: audit payloads snapshot full record contents
         # (tax ids, addresses) — "read the books" shouldn't mean "read
@@ -789,6 +793,7 @@ app.include_router(bank_import.router)
 app.include_router(simplefin.router)
 app.include_router(users_routes.router)
 app.include_router(api_tokens_routes.router)
+app.include_router(mcp_routes.router)
 app.include_router(tax.router)
 app.include_router(backups.router)
 app.include_router(system_routes.router)

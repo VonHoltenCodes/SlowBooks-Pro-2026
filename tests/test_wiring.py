@@ -263,6 +263,10 @@ def test_collector_finds_something():
 # - One-shot seeds run once during setup, not from the running SPA
 # - Legacy paths superseded by newer endpoints (kept for backwards compat)
 _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
+    # MCP endpoint: called by external agents (Claude Desktop, Hermes,
+    # Zapier MCP), not by the SPA. See docs/ai-agents.md.
+    ("POST", "/api/mcp"),
+    ("GET", "/api/mcp"),
     ("POST", "/api/stripe/webhook"),  # legacy alias for provider webhook
     # Provider payment routes without SPA callers: webhooks fire from the
     # provider's servers; create-checkout-session is called from the

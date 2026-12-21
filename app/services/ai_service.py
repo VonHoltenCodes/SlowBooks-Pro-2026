@@ -20,7 +20,7 @@
 #   * custom       — any OpenAI-compatible /v1/chat/completions endpoint
 #                   (user-supplied base URL, HTTPS-only, SSRF-guarded)
 #
-# Every network call goes through httpx with a 60-second timeout. API keys
+# Every network call goes through httpx with a 120-second timeout. API keys
 # are passed in from the caller — this module has no database access and
 # never logs key material.
 # ============================================================================
@@ -198,8 +198,13 @@ def validate_worker_url(url: str) -> str:
     return f"https://{host}{port_part}{path}"
 
 
-DEFAULT_TIMEOUT = 60.0  # seconds
-MAX_TOKENS = 1024
+DEFAULT_TIMEOUT = 120.0  # seconds — 60s is too tight once a reasoning model
+# spends its budget thinking: a 4k-token answer can legitimately take 60-90s.
+MAX_TOKENS = 4096  # Output budget. Reasoning models (e.g. z-ai/glm-5.3-flash on
+# OpenRouter) bill their hidden reasoning tokens against this cap, so a small
+# value silently truncates the visible answer mid-sentence — or consumes the
+# whole budget and returns empty content. 1024 was too small for that class of
+# model; 4096 leaves room for reasoning plus a full insights report.
 TEMPERATURE = 0.3  # low — we want grounded analysis, not creative writing
 
 
@@ -848,6 +853,17 @@ def call_provider(
 
     text = parse_response(provider_key, body)
     if not text:
+        # Distinguish "provider sent nothing" from "model spent the whole
+        # output budget on hidden reasoning" — the second is a config problem
+        # (raise MAX_TOKENS), not a protocol problem, and the old generic
+        # message sent us hunting through response parsing for it.
+        choice = (body.get("choices") or [{}])[0] if isinstance(body, dict) else {}
+        if choice.get("finish_reason") == "length":
+            raise AIProviderError(
+                f"{provider_key}: model exhausted its output budget before "
+                f"writing an answer (MAX_TOKENS={MAX_TOKENS}) — reasoning "
+                "tokens count against the cap; raise MAX_TOKENS"
+            )
         raise AIProviderError(f"{provider_key}: empty response (body shape unexpected)")
     return text
 
