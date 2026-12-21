@@ -9,7 +9,9 @@
  *
  * A lien notice received on a job keeps the dates typed from the paper.
  * SlowBooks Pro works out no deadline from them: lien periods are each
- * state's law.
+ * state's law. A notice from a second-tier party names the Sub it stands
+ * behind and may ask for a joint check, which joins the paperwork facts
+ * Pay Bills suggests a hold for.
  */
 const LienPapers = {
     WAIVER_KINDS: {
@@ -307,8 +309,9 @@ const LienPapers = {
         if (!rows.length) return '<p style="color:var(--text-muted);margin:4px 0 0;">No lien notices received yet.</p>';
         const body = rows.map(n => `<tr>
                 <td>${formatDate(n.received_date)}</td>
-                <td>${escapeHtml(n.vendor_name || n.sender_name || '')}</td>
+                <td>${escapeHtml(n.vendor_name || n.sender_name || '')}${n.subcontractor_name ? `<div class="hint">for ${escapeHtml(n.subcontractor_name)}</div>` : ''}</td>
                 <td>${escapeHtml(LienPapers.NOTICE_KINDS[n.notice_kind] || n.notice_kind)}</td>
+                <td>${n.joint_check ? '<span class="badge badge-draft">Joint check</span>' : ''}</td>
                 <td>${n.notice_date ? formatDate(n.notice_date) : ''}</td>
                 <td class="amount">${n.amount != null ? formatCurrency(n.amount) : ''}</td>
                 <td>${LienPapers._paperCell(n.attachment_count)}</td>
@@ -318,7 +321,7 @@ const LienPapers = {
                 </td>
             </tr>`).join('');
         return `<div class="table-container"><table>
-                <thead><tr><th scope="col">Received</th><th scope="col">From</th><th scope="col">Kind</th><th scope="col">Date on the notice</th><th scope="col" class="amount">Amount</th><th scope="col">Paper</th><th scope="col"></th></tr></thead>
+                <thead><tr><th scope="col">Received</th><th scope="col">From</th><th scope="col">Kind</th><th scope="col">Joint check</th><th scope="col">Date on the notice</th><th scope="col" class="amount">Amount</th><th scope="col">Paper</th><th scope="col"></th></tr></thead>
                 <tbody>${body}</tbody>
             </table></div>`;
     },
@@ -338,6 +341,13 @@ const LienPapers = {
         const vendorId = String(cur.vendor_id || '');
         if (n && n.vendor_id && !vendors.some(v => String(v.id) === vendorId)) vendors.push({ id: n.vendor_id, name: n.vendor_name });
         const vendorOpts = vendors.map(v => `<option value="${v.id}" ${String(v.id) === vendorId ? 'selected' : ''}>${escapeHtml(v.name)}</option>`).join('');
+        // A second-tier party's notice (a supplier or sub-subcontractor of
+        // one of your Subs): the Sub it stands behind, and whether it asked
+        // to be paid by joint check
+        const subId = String(cur.subcontractor_id || '');
+        const subs = vendors.filter(v => v.vendor_type === 'sub');
+        if (n && n.subcontractor_id && !subs.some(v => String(v.id) === subId)) subs.push({ id: n.subcontractor_id, name: n.subcontractor_name });
+        const subOpts = subs.map(v => `<option value="${v.id}" ${String(v.id) === subId ? 'selected' : ''}>${escapeHtml(v.name)}</option>`).join('');
         const kind = cur.notice_kind || 'preliminary';
         const kindOpts = Object.entries(LienPapers.NOTICE_KINDS).map(([k, v]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${v}</option>`).join('');
         const job = cur.job_id || jobId;
@@ -361,6 +371,12 @@ const LienPapers = {
                         <input id="ln-received" name="received_date" type="date" required value="${escapeHtml(cur.received_date || todayISO())}"></div>
                     <div class="form-group"><label for="ln-amount">Amount claimed</label>
                         <input id="ln-amount" name="amount" class="money" type="number" step="any" value="${cur.amount != null ? escapeHtml(String(cur.amount)) : ''}"></div>
+                    <div class="form-group"><label for="ln-sub">Works for (your Sub) ${hint('For a notice from a supplier or sub-subcontractor of one of your Subs: the Sub it stands behind. Leave it at None for a notice from your own Sub or anyone else.', 'Works for')}</label>
+                        <select id="ln-sub" name="subcontractor_id"><option value="">None</option>${subOpts}</select></div>
+                    <div class="form-group"><label for="ln-joint" style="font-weight:normal;">
+                        <input id="ln-joint" type="checkbox" name="joint_check" ${cur.joint_check ? 'checked' : ''} aria-describedby="ln-joint-help" style="width:auto; vertical-align:middle; margin-right:6px;">
+                        Joint check asked for</label>
+                        <div class="hint" id="ln-joint-help">The sender asked to be paid by a check made out to it and the Sub together. While this is checked, the Sub's open bills on this job show it as a suggested hold, or are held when Hold bills for missing paperwork is on. Clear it once the joint check is arranged.</div></div>
                     <div class="form-group full-width"><label for="ln-notes">Notes</label>
                         <textarea id="ln-notes" name="notes" rows="2">${escapeHtml(cur.notes || '')}</textarea></div>
                     <div class="form-group full-width"><label for="ln-file">The notice</label>
@@ -386,6 +402,8 @@ const LienPapers = {
             received_date: v('received_date') || null,
             amount: v('amount') === '' ? null : v('amount'),
             notes: v('notes') || null,
+            subcontractor_id: v('subcontractor_id') ? Number(v('subcontractor_id')) : null,
+            joint_check: !!(form.elements.joint_check && form.elements.joint_check.checked),
         };
         try {
             const saved = id

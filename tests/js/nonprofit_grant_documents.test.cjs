@@ -57,7 +57,11 @@ function pageContext(mode) {
     context.TaxExempt = { enforce() {}, switchHtml: () => '', watchJob() {}, followJob() {}, value: () => undefined };
     context.PendingFiles = { reset() {}, stripHtml: () => '', ids: () => [], saved() {}, render() {}, discard() {} };
     // the Email dialog asks the customer's contacts for its recipients (#1231)
-    context.ContactsPanel = { sendTo: async () => ({ to: '', cc: '' }) };
+    // and the form its Attn picker (#1231)
+    context.ContactsPanel = {
+        sendTo: async () => ({ to: '', cc: '' }),
+        contactOptions: () => '<option value="">None</option>', contactPayload: () => ({}),
+    };
     vm.runInContext(read('item_quick_add.js'), context);
     vm.runInContext(read('payment_terms.js'), context);
     vm.runInContext(read('invoices.js'), context);

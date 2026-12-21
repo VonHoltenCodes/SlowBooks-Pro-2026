@@ -161,6 +161,10 @@ class LienNoticeCreate(_NoticeChecks):
     received_date: Optional[dt_date] = None
     amount: Optional[WholeCents("The notice's amount")] = None
     notes: Optional[str] = Field(None, max_length=4000)
+    # A second-tier party's notice (2.33.1): the Sub the sender works for,
+    # and the sender's ask to be paid by joint check (needs the Sub).
+    subcontractor_id: Optional[int] = Field(None, ge=1)
+    joint_check: bool = False
 
 
 class LienNoticeUpdate(_NoticeChecks):
@@ -171,6 +175,8 @@ class LienNoticeUpdate(_NoticeChecks):
     received_date: Optional[dt_date] = None
     amount: Optional[WholeCents("The notice's amount")] = None
     notes: Optional[str] = Field(None, max_length=4000)
+    subcontractor_id: Optional[int] = Field(None, ge=1)
+    joint_check: Optional[bool] = None
 
 
 class LienNoticeOut(BaseModel):
@@ -185,6 +191,10 @@ class LienNoticeOut(BaseModel):
     received_date: dt_date
     amount: Optional[Decimal] = None
     notes: Optional[str] = None
+    # the Sub the sender works for, and whether a joint check was asked for
+    subcontractor_id: Optional[int] = None
+    subcontractor_name: Optional[str] = None
+    joint_check: bool = False
     attachment_count: int = 0
     created_at: Optional[datetime] = None
 

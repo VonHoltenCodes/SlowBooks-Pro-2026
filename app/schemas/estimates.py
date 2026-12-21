@@ -208,6 +208,8 @@ class EstimateLineResponse(BaseModel):
 
 class EstimateCreate(StrictModel):
     customer_id: int
+    # The customer's contact this estimate is addressed to ("Attn:", #1231).
+    contact_id: Optional[int] = None
     date: dt_date
     expiration_date: Optional[dt_date] = None
     tax_rate: NewTaxRate = None
@@ -253,6 +255,9 @@ class EstimateCreate(StrictModel):
 
 class EstimateUpdate(StrictModel):
     customer_id: Optional[int] = None
+    # The customer's contact this estimate is addressed to ("Attn:", #1231);
+    # null clears it.
+    contact_id: Optional[int] = None
     date: Optional[dt_date] = None
     expiration_date: Optional[dt_date] = None
     status: Optional[EstimateStatus] = None
@@ -392,6 +397,9 @@ class EstimateResponse(BaseModel):
     voided_by: Optional[str] = None
     void_reason: Optional[str] = None
     notes: Optional[str]
+    # the contact picked ("Attn:", #1231) and its name as saved with it
+    contact_id: Optional[int] = None
+    contact_name: Optional[str] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     job_name: Optional[str] = None

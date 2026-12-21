@@ -82,6 +82,8 @@ class CreditApplicationCreate(StrictModel):
 
 class CreditMemoCreate(StrictModel):
     customer_id: int
+    # The customer's contact this credit memo is addressed to ("Attn:", #1231).
+    contact_id: Optional[int] = None
     date: dt_date
     original_invoice_id: Optional[int] = None
     # Left out: the original invoice's rate when one is named, else the
@@ -142,6 +144,9 @@ class CreditMemoResponse(BaseModel):
     amount_applied: AmountOut = Decimal("0")
     balance_remaining: AmountOut = Decimal("0")
     notes: Optional[str] = None
+    # the contact picked ("Attn:", #1231) and its name as saved with it
+    contact_id: Optional[int] = None
+    contact_name: Optional[str] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     is_write_off: bool = False

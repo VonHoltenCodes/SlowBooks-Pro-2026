@@ -26,6 +26,10 @@ DOCUMENT_FLAGS = {
     "statement": "receives_statements",
     "reminder": "receives_reminders",
     "collection": "receives_reminders",
+    # A purchase order, the one document emailed to a vendor, goes to the
+    # vendor's contacts that receive invoices and estimates: the desk the
+    # orders and their bills go through (2.33.1).
+    "purchase_order": "receives_invoices",
 }
 RECEIVES = ("receives_invoices", "receives_statements", "receives_reminders")
 
@@ -214,9 +218,11 @@ def receiving(db: Session, customer, document: str) -> list[str]:
     """The addresses of the customer's active contacts that receive this
     kind of document, in list order, each address once."""
     flag = getattr(Contact, DOCUMENT_FLAGS[document])
+    # a purchase order's are the vendor's contacts
+    owner = Contact.vendor_id if document == "purchase_order" else Contact.customer_id
     rows = _listed(
         db.query(Contact).filter(
-            Contact.customer_id == customer.id,
+            owner == customer.id,
             Contact.is_active.is_(True),
             flag.is_(True),
         )

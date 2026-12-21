@@ -225,12 +225,11 @@ def invoice_pdf_context(inv, company: dict) -> dict:
         if parent is not None:
             bill_to_name, bill_to_for = parent.name, customer.name
             bill_to_country = getattr(parent, "bill_country", None)
-    contact = getattr(inv, "contact", None)
-    attn = None
-    if contact is not None:
-        attn = contact.display_name or contact.email or None
-    elif getattr(inv, "contact_name", None):
-        attn = inv.contact_name
+    # the Attn line (#1231): the name saved with the pick, so an issued
+    # invoice reads the same after the contact is renamed or removed
+    from app.services.attention import printed_name
+
+    attn = printed_name(inv)
     return {
         "doc_kind": kind,
         "irs": irs,

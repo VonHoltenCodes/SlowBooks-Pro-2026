@@ -30,6 +30,7 @@ from app.schemas.credit_memos import (
     CreditApplicationCreate,
     CreditApplicationResponse,
 )
+from app.services import attention
 from app.services.accounting import (
     create_journal_entry,
     get_ar_account_id,
@@ -155,6 +156,9 @@ def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
     customer = db.query(Customer).filter(Customer.id == data.customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
+    # the Attn contact (#1231): one of the customer's active contacts, saved
+    # with its name
+    contact = attention.for_new(db, customer, data.contact_id)
     # The job, on the header or a line, is this customer's (NEW-36).
     refuse_other_customers_jobs(db, customer.id, data.job_id, data.lines, "credit memo")
     # a line's cost code and type are on the chart (#1055)
@@ -217,6 +221,8 @@ def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
             total=total,
             balance_remaining=total,
             notes=data.notes,
+            contact_id=contact["contact_id"],
+            contact_name=contact["contact_name"],
             class_id=data.class_id,
             job_id=data.job_id,
             status=CreditMemoStatus.ISSUED,

@@ -65,8 +65,7 @@
 </style>
 </head>
 <body>
-    {% set v = po.vendor %}
-    {% set attn = po.contact.display_name if po.contact else '' %}
+    {% set v = po.vendor %}{% set attn = po.contact_name or (po.contact.display_name if po.contact else '') %}
     <div class="header">
         <div>
             {% if company_logo_data_uri %}<img class="company-logo" src="{{ company_logo_data_uri }}" alt="">{% endif %}
@@ -94,8 +93,7 @@
         <div class="address-block">
             <div class="address-label">Vendor</div>
             <div class="address-text">
-                <strong>{{ v.name if v else '' }}</strong><br>
-                {% if attn %}<span class="attn">Attn: {{ attn }}</span><br>{% endif %}
+                <strong>{{ v.name if v else '' }}</strong><br>{% if attn %}<span class="attn">Attn: {{ attn }}</span><br>{% endif %}
                 {% if v and v.address1 %}{{ v.address1 }}<br>{% endif %}
                 {% if v and v.address2 %}{{ v.address2 }}<br>{% endif %}
                 {% if v and (v.city or v.state or v.zip) %}{{ v.city or '' }}{% if v.city and (v.state or v.zip) %}, {% endif %}{{ v.state or '' }} {{ v.zip or '' }}{% endif %}

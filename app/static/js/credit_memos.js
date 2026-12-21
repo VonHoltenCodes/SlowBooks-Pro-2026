@@ -77,6 +77,7 @@ const CreditMemosPage = {
         openModal(`Credit Memo ${cm.memo_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(cm.customer_name || '')}<br>
+                ${cm.contact_name ? `<strong>Attn:</strong> ${escapeHtml(cm.contact_name)}<br>` : ''}
                 <strong>Date:</strong> ${formatDate(cm.date)}<br>
                 ${forInvoice}
                 <strong>Status:</strong> ${statusBadge(cm.status)}${cm.is_write_off ? ' (write-off)' : ''}${cm.discount_payment_id ? ` (early-payment discount${cm.discount_override ? ', taken against the terms' : ''}; void its payment to undo it)` : ''}
@@ -148,6 +149,8 @@ const CreditMemosPage = {
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" id="cm-customer-select" required onchange="CreditMemosPage.customerSelected(this.value)"><option value="">Select...</option>${custOpts}</select></div>
+                    <div class="form-group"><label for="cm-contact-select">Attn:</label>
+                        <select name="contact_id" id="cm-contact-select">${CreditMemosPage.contactOptions('', '')}</select></div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>${escapeHtml(CreditMemosPage.forLabel())}</label>
@@ -238,6 +241,8 @@ const CreditMemosPage = {
     // The customer's invoices, for the "For Invoice" picker (optional).
     async customerSelected(customerId) {
         CreditMemosPage._invoices = [];
+        const contactSel = $('#cm-contact-select');
+        if (contactSel) contactSel.innerHTML = CreditMemosPage.contactOptions(customerId, '');
         const sel = $('#cm-invoice-select');
         if (sel) sel.innerHTML = '<option value="">None</option>';
         CreditMemosPage.recalc();
@@ -251,6 +256,12 @@ const CreditMemosPage = {
         if (!sel || $('#cm-customer-select')?.value !== String(customerId)) return;
         sel.innerHTML = '<option value="">None</option>' + CreditMemosPage._invoices.map(i =>
             `<option value="${i.id}">${escapeHtml(CreditMemosPage.optionLead(i))}#${escapeHtml(i.invoice_number)} · ${formatDate(i.date)} · ${SalesLines.money(i.total, i.currency)}</option>`).join('');
+    },
+
+    // The contacts the memo's customer has, for its Attn picker (#1231).
+    contactOptions(customerId, selectedId = '', savedName = '') {
+        if (typeof ContactsPanel === 'undefined') return '<option value="">None</option>';
+        return ContactsPanel.contactOptions(CreditMemosPage._customers, customerId, selectedId, savedName);
     },
 
     // The document picker's label. A nonprofit's list holds pledges and
@@ -295,6 +306,9 @@ const CreditMemosPage = {
         if (!form) return;
         Replace.set(form, 'customer_id', cm.customer_id);
         await CreditMemosPage.customerSelected(cm.customer_id);
+        // the memo's Attn contact comes with it (#1231)
+        const contactSel = $('#cm-contact-select');
+        if (contactSel) contactSel.innerHTML = CreditMemosPage.contactOptions(cm.customer_id, cm.contact_id, cm.contact_name);
         const inv = $('#cm-invoice-select');
         if (inv && cm.original_invoice_id) {
             if (![...inv.options].some(o => o.value === String(cm.original_invoice_id))) {
@@ -368,6 +382,7 @@ const CreditMemosPage = {
             date: form.date.value,
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.contactPayload(form)),
             class_id: classIdFromForm(form),
             lines,
         };

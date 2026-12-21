@@ -1015,7 +1015,7 @@ const InvoicesPage = {
                     <div class="form-group"><label>${Terms.isNonprofit() ? 'PO / Award #' : 'PO #'}</label>
                         <input name="po_number" value="${escapeHtml(inv.po_number || '')}"></div>
                     <div class="form-group"><label for="inv-contact-select">Attn:</label>
-                        <select name="contact_id" id="inv-contact-select">${InvoicesPage.contactOptions(inv.customer_id, inv.contact_id)}</select></div>
+                        <select name="contact_id" id="inv-contact-select">${InvoicesPage.contactOptions(inv.customer_id, inv.contact_id, inv.contact_name)}</select></div>
                     ${classGroup}${jobGroup}${TaxExempt.switchHtml(!!inv.tax_exempt, 'InvoicesPage.recalc()')}${pledgeGroup}${onlineGroup}
                     ${currencyFormGroupsHtml(inv.currency, inv.exchange_rate)}
                     <div class="form-group"><label>Sales Tax Rate (%)</label>
@@ -1091,11 +1091,9 @@ const InvoicesPage = {
     },
 
     // The contacts the invoice's customer has, for its Attn picker (#1231).
-    contactOptions(customerId, selectedId = '') {
-        const customer = (InvoicesPage._customers || []).find(c => String(c.id) === String(customerId));
-        const contacts = (customer && customer.contacts) || [];
-        const opts = contacts.map(p => `<option value="${Number(p.id)}" ${String(selectedId || '') === String(p.id) ? 'selected' : ''}>${escapeHtml(p.display_name || p.title || '')}${p.is_active === false ? ' (inactive)' : ''}</option>`).join('');
-        return `<option value="">None</option>${opts}`;
+    contactOptions(customerId, selectedId = '', savedName = '') {
+        if (typeof ContactsPanel === 'undefined') return '<option value="">None</option>';
+        return ContactsPanel.contactOptions(InvoicesPage._customers, customerId, selectedId, savedName);
     },
 
     customerSelected(customerId) {
@@ -1570,7 +1568,7 @@ const InvoicesPage = {
             terms: termSel.terms,
             payment_term_id: termSel.payment_term_id,
             po_number: form.po_number.value || null,
-            contact_id: form.contact_id && form.contact_id.value ? parseInt(form.contact_id.value) : null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.contactPayload(form)),
             is_pledge: form.is_pledge ? form.is_pledge.checked : false,
             no_online_payment: form.no_online_payment ? form.no_online_payment.checked : false,
             class_id: classIdFromForm(form),

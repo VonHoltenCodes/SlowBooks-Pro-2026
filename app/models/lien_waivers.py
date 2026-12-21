@@ -16,6 +16,8 @@ from sqlalchemy import (
     Text,
     ForeignKey,
     UniqueConstraint,
+    Boolean,
+    false,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -151,7 +153,18 @@ class LienNotice(Base):
     # The amount the notice names, if it names one.
     amount = Column(Numeric(15, 2), nullable=True)
     notes = Column(Text, nullable=True)
+    # A notice from a second-tier party (2.33.1): the Sub the sender works
+    # for, and whether the sender asked to be paid by joint check. While
+    # joint_check is on, an open bill of that Sub on this job gets the
+    # "joint check" paperwork fact (app/services/program_holds.py); a
+    # person turns it off once the arrangement is made, or releases the
+    # hold. Nothing here works out a date.
+    subcontractor_id = Column(
+        Integer, ForeignKey("vendors.id", ondelete="SET NULL"), nullable=True
+    )
+    joint_check = Column(Boolean, nullable=False, default=False, server_default=false())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     job = relationship("Job")
-    vendor = relationship("Vendor")
+    vendor = relationship("Vendor", foreign_keys=[vendor_id])
+    subcontractor = relationship("Vendor", foreign_keys=[subcontractor_id])
