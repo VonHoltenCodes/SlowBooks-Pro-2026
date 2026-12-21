@@ -8,7 +8,7 @@ the columns upgrades cleanly. Batch mode adds the foreign keys on SQLite
 and PostgreSQL alike; downgrade drops what is there.
 
 Revision ID: b1231f7a9c2e
-Revises: a1569c3e7d2b
+Revises: 8f3880caf321
 Create Date: 2026-12-21
 """
 
@@ -18,7 +18,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "b1231f7a9c2e"
-down_revision: Union[str, None] = "a1569c3e7d2b"
+down_revision: Union[str, None] = "8f3880caf321"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
