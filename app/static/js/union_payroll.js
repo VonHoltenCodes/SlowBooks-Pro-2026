@@ -1180,9 +1180,13 @@ const UnionPage = {
         };
     },
 
+    // Each change of the form asks again, and the answers can come back out
+    // of order: only the newest question's answer is drawn, so a slow answer
+    // for the employee or job picked before never lands on the one picked now.
     async timeEntryContextChanged() {
         const box = document.getElementById('te-union-options');
         if (!box || !box.closest) return;
+        const turn = UnionPage._teTurn = (UnionPage._teTurn || 0) + 1;
         const form = box.closest('form');
         const empId = form && form.employee_id ? form.employee_id.value : '';
         const emp = (UnionPage._teEmps || {})[String(empId)];
@@ -1192,7 +1196,8 @@ const UnionPage = {
         if (form.union_classification_id && form.union_classification_id.value) q.set('classification_id', form.union_classification_id.value);
         if (state.total != null) q.set('hours', String(state.total));
         let ctx;
-        try { ctx = await API.get(`/union/entry-context?${q}`); } catch (e) { box.innerHTML = ''; return; }
+        try { ctx = await API.get(`/union/entry-context?${q}`); } catch (e) { if (turn === UnionPage._teTurn) box.innerHTML = ''; return; }
+        if (turn !== UnionPage._teTurn) return;
         UnionPage._teCtx = ctx;
         box.innerHTML = UnionPage.entryOptionsHtml(ctx, state);
         UnionPage._fillSplit(form, ctx.split, state.byHand);
@@ -1221,10 +1226,12 @@ const UnionPage = {
         }
         const q = new URLSearchParams({ employee_id: form.employee_id.value, date: form.date.value, hours: String(n) });
         if (form.union_classification_id && form.union_classification_id.value) q.set('classification_id', form.union_classification_id.value);
+        const typed = UnionPage._teTyped = (UnionPage._teTyped || 0) + 1;
         try {
             const ctx = await API.get(`/union/entry-context?${q}`);
-            UnionPage._fillSplit(form, ctx.split, false);
-        } catch (e) { if (msg) msg.textContent = e.message; }
+            // the split of the hours typed last, not of a figure typed before
+            if (typed === UnionPage._teTyped) UnionPage._fillSplit(form, ctx.split, false);
+        } catch (e) { if (msg && typed === UnionPage._teTyped) msg.textContent = e.message; }
     },
 
     // A Regular / Overtime / Double-Time box typed by hand while a rule is

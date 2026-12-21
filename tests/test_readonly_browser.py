@@ -571,8 +571,9 @@ def _reads(controls):
 
 
 # Reads that are the administrator's alone: a backup is the whole company,
-# password hashes and payroll records included (the server refuses the rest).
-ADMIN_ONLY_READS = ("/api/backups/download/",)
+# password hashes and payroll records included, and the list of employees is
+# payroll's, as the Employees page is (the server refuses the rest).
+ADMIN_ONLY_READS = ("/api/backups/download/", "/api/csv/export/employees")
 # The rows of the sign-in's own Fast Rack (#912, Settings -> My
 # Preferences): each sign-in's list holds what it may use, so a read-only
 # one has fewer rows to move or remove than the administrator's. Its own

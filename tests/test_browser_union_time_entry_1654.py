@@ -18,6 +18,8 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from playwright.sync_api import expect  # noqa: E402
+
 from tests.test_browser_report_views import _open_at  # noqa: E402
 from tests.test_prevailing_wage_1654 import _ok, book, person  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
@@ -86,9 +88,10 @@ def test_the_form_shows_what_each_employee_on_each_job_can_use(
             "Test Determination 1 (wage determination: for the job it governs)"
         ]
         assert _choices(page)[1:] == ["Laborer", "Operator"]
-        page.wait_for_function(
-            "() => document.querySelector('#te-union-options').innerHTML === ''"
-        )
+        # (a locator wait: the page's content policy stops a function wait
+        # from polling, so one that is not true at first look times out)
+        expect(page.locator("#te-union-options > *")).to_have_count(0)
+        expect(page.locator("#te-union-options")).to_be_empty()
 
         # 3. the same employee on an ordinary job: nothing of the union's
         form.locator("select[name=job_id]").select_option(str(b["shop"]))

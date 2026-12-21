@@ -163,3 +163,47 @@ test("the pay run shows a union stub's hours by classification, the wage used an
     assert.match(html, /<td>Taxed as wages, then deducted<\/td>/);
     assert.match(html, /<td>Dues<\/td><td>Deducted after tax<\/td>/);
 });
+
+// The form asks the server again on each change, and the answers can come
+// back out of order (a slow one for the employee picked before). Only the
+// newest question's answer is drawn.
+test('a slow answer for the employee picked before never lands on the one picked now', async () => {
+    const waiting = [];
+    const api = { get: (p) => new Promise((resolve) => waiting.push({ p, resolve })) };
+    const form = {
+        employee_id: { value: '7' }, date: { value: '2026-07-07' },
+        querySelectorAll: () => [], querySelector: () => null,
+    };
+    const box = { innerHTML: '', closest: () => form };
+    const ctx = load({ API: api, URLSearchParams });
+    vm.runInContext('API = this.API;', ctx);
+    ctx.elements['te-union-options'] = box;
+    ctx.UnionPage._teEmps = { 7: { id: 7, union_local_id: 1 }, 8: { id: 8, union_local_id: null } };
+    const extras = { extras: [{ id: 3, name: 'Height', kind: 'premium_per_hour', amount: 2, taxable: true }] };
+
+    // the union employee: asked, not yet answered
+    const first = ctx.UnionPage.timeEntryContextChanged();
+    assert.equal(waiting.length, 1);
+    // then an employee with no home local: cleared at once, nothing asked
+    form.employee_id.value = '8';
+    await ctx.UnionPage.timeEntryContextChanged();
+    assert.equal(waiting.length, 1);
+    assert.equal(box.innerHTML, '');
+    // the first answer arrives late: it is not drawn
+    waiting[0].resolve(extras);
+    await first;
+    assert.equal(box.innerHTML, '');
+    assert.equal(ctx.UnionPage._teCtx, null);
+
+    // two questions for the union employee, answered newest first: the
+    // newest answer stays
+    form.employee_id.value = '7';
+    const older = ctx.UnionPage.timeEntryContextChanged();
+    const newer = ctx.UnionPage.timeEntryContextChanged();
+    waiting[2].resolve(extras);
+    await newer;
+    assert.match(box.innerHTML, /Height/);
+    waiting[1].resolve({ extras: [] });
+    await older;
+    assert.match(box.innerHTML, /Height/);
+});
