@@ -15,6 +15,20 @@ from app.schemas.benefits import PayStubBenefitResponse
 class EmployeeCreate(StrictModel):
     first_name: str
     last_name: str
+    # The company's own number for the employee (2.33.1): letters, digits
+    # and dashes, up to 20 characters; unique among employees, any case;
+    # blank or null is none. Never a Social Security number: one shaped
+    # like it is refused. Checked by the route (a sentence, not a
+    # validation error).
+    employee_number: Optional[str] = Field(
+        default=None,
+        description=(
+            "The company's own employee number, as the company types it "
+            "(letters, digits and dashes, up to 20 characters; unique among "
+            "employees). Optional; blank clears it. Never a Social Security "
+            "number."
+        ),
+    )
     ssn_last_four: Optional[str] = None
     # The full Social Security number, nine digits with or without dashes
     # (#1654): saved encrypted and never answered back (responses carry
@@ -62,6 +76,15 @@ class EmployeeCreate(StrictModel):
 class EmployeeUpdate(StrictModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
+    # see EmployeeCreate.employee_number
+    employee_number: Optional[str] = Field(
+        default=None,
+        description=(
+            "The company's own employee number (letters, digits and dashes, "
+            "up to 20 characters; unique among employees). Blank or null "
+            "clears it. Never a Social Security number."
+        ),
+    )
     ssn_last_four: Optional[str] = None
     # see EmployeeCreate.ssn
     ssn: Optional[SkipJsonSchema[object] | str] = None
@@ -106,6 +129,8 @@ class EmployeeResponse(BaseModel):
     id: int
     first_name: str
     last_name: str
+    # the company's own number for the employee, or null (2.33.1)
+    employee_number: Optional[str] = None
     ssn_last_four: Optional[str] = None
     # whether a full Social Security number is on file; the number itself is
     # read only through POST /api/employees/{id}/ssn (#1654)

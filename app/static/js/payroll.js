@@ -95,6 +95,7 @@ const PayrollPage = {
                 <div class="form-group"><label>File ${hint(`What each employee was paid this year before the first SlowBooks Pro pay run: the
                     <a href="/api/payroll/opening-ytd/template" download>SlowBooks Pro template</a>
                     (one row per employee; a second state on a row with only the state columns).
+                    A row with an Employee number is matched by that number; one without, by the name.
                     No journal entry is made.`, 'File')}</label>
                     <input type="file" name="file" accept=".csv,.txt" required></div>
                 <div class="form-group"><label>Reason (only to correct an employee whose balance is locked by a processed pay run)</label>

@@ -128,7 +128,7 @@
             {% set m = r.money %}
             {% if r.first %}{% set ns.period = m %}{% endif %}
             <tr class="{{ '' if r.first else 'more' }}">
-                <td>{% if r.first %}{{ r.name }}{% endif %}</td>
+                <td>{% if r.first %}{{ r.name }}{% if r.employee_number %}<div class="ot">No. {{ r.employee_number }}</div>{% endif %}{% endif %}</td>
                 <td class="ssn">{% if r.first %}{{ r.ssn }}{% endif %}</td>
                 <td>{% if r.needs_classification %}<span class="need">{{ r.classification }}</span>{% else %}{{ r.classification }}{% endif %}</td>
                 {% for i in range(7) %}<td class="r">{{ '%.2f' | format(r.st[i]) if r.st[i] else '' }}{% if r.ot[i] %}<div class="ot">OT {{ '%.2f' | format(r.ot[i]) }}</div>{% endif %}</td>{% endfor %}

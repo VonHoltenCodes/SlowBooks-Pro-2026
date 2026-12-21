@@ -302,7 +302,7 @@ const CertifiedPayrollPage = {
             const m = l.money;
             const fringe = [l.plan_fringe != null ? `${formatCurrency(l.plan_fringe)} plans` : '', l.cash_fringe ? `${formatCurrency(l.cash_fringe)} cash in lieu` : ''].filter(Boolean).join('<br>');
             return `<tr>
-                <th scope="row" style="text-align:left;">${l.first ? escapeHtml(l.name) : `<span class="visually-hidden">${escapeHtml(l.name)}</span>`}</th>
+                <th scope="row" style="text-align:left;">${l.first ? escapeHtml(l.name) + (l.employee_number ? `<div style="font-weight:normal;font-size:11px;">No. ${escapeHtml(l.employee_number)}</div>` : '') : `<span class="visually-hidden">${escapeHtml(l.name)}</span>`}</th>
                 <td>${l.first ? escapeHtml(l.ssn_masked) : ''}</td>
                 <td>${l.needs_classification ? `<span class="badge badge-draft">${escapeHtml(l.classification)}</span>` : escapeHtml(l.classification)}</td>
                 ${l.st.map((st, i) => `<td class="amount">${cell(st, l.ot[i])}</td>`).join('')}
