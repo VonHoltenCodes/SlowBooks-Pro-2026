@@ -46,15 +46,17 @@ const ReportsPage = {
         'wip-schedule':         { label: 'WIP Schedule',       open: (p) => ReportsPage.wipSchedule(p), asOf: true, construction: true },
         'cost-to-complete':     { label: 'Cost to Complete',   open: (p) => ReportsPage.costToComplete(p), asOf: true, construction: true },
         'change-order-log':     { label: 'Change Order Log',   open: (p) => ReportsPage.changeOrderLog(p), asOf: true, construction: true },
+        'pending-change-order-log': { label: 'Pending Change Order Log', open: (p) => ReportsPage.pendingChangeOrderLog(p), asOf: true, construction: true, keep: ['job_id', 'log_status'] },
         'buyout':               { label: 'Buyout Report',      open: (p) => ReportsPage.buyoutReport(p), asOf: true, construction: true },
         'job-cost-by-vendor':   { label: () => `${T('Job')} Cost by Vendor`, open: (p) => ReportsPage.jobCostByVendor(p) },
+        'equipment-earnings':   { label: 'Equipment Earnings and Cost', open: (p) => ReportsPage.equipmentEarnings(p), construction: true, keep: ['equipment_id', 'include_inactive'] },
         'cost-to-complete-forecast': { label: 'Cost-to-Complete Forecast', open: (p) => ReportsPage.costToCompleteForecast(p), asOf: true, construction: true },
         'commitment-status':    { label: 'Commitment Status',  open: (p) => ReportsPage.commitmentStatus(p), asOf: true, construction: true },
         'field-ticket-log':     { label: 'Field Ticket Log',   open: (p) => ReportsPage.fieldTicketLog(p), asOf: true, construction: true },
         'retainage':            { label: 'Retainage',          open: (p) => ReportsPage.retainage(p), asOf: true, construction: true },
         'compliance':           { label: 'Sub Compliance',     open: (p) => ReportsPage.subCompliance(p), asOf: true, construction: true },
         'estimate-closing-rate': { label: 'Estimate Closing Rate', open: (p) => ReportsPage.estimateClosingRate(p), keep: ['customer_id', 'job_type', 'before_tax'] },
-        'budget-vs-actual':     { label: 'Budget vs Actual',   open: (p) => { if (/^\d{4}$/.test(p.year || '')) { BudgetsPage._year = parseInt(p.year, 10); BudgetsPage._fyChosen = true; } return BudgetsPage.showVariance(p); } },
+        'budget-vs-actual':     { label: 'Budget vs Actual',   open: (p) => { if (/^\d{4}$/.test(p.year || '')) { BudgetsPage._year = parseInt(p.year, 10); BudgetsPage._fyChosen = true; } else if (/^\d{4}$/.test(p.fiscal_year || '')) { BudgetsPage._year = parseInt(p.fiscal_year, 10); BudgetsPage._fyChosen = true; } return BudgetsPage.showVariance(p); } },
         'financial-statements': { label: 'Financial Statements Pack', open: (p) => ReportsPage.financialStatementsPdf(p) },
         'fixed-asset-reconciliation': { label: 'Fixed Asset Reconciliation', open: () => ReportsPage.fixedAssetReconciliation() },
         'reconciliation-reports': { label: 'Reconciliation Reports', open: () => ReportsPage.reconciliationReports() },
@@ -358,7 +360,7 @@ const ReportsPage = {
                     </div>
                     <div id="saved-reports-list" ${collapsed ? 'hidden' : ''} style="margin-bottom:20px;">
                         <div class="table-container"><table>
-                            <thead><tr><th scope="col">Name</th><th scope="col">Report</th><th scope="col">Period</th><th scope="col">Actions</th></tr></thead>
+                            <thead><tr><th scope="col">Name</th><th scope="col">Report</th><th scope="col">Period</th><th scope="col" class="actions">Actions</th></tr></thead>
                             <tbody>${rows}</tbody>
                         </table></div>
                     </div>`;
@@ -458,8 +460,10 @@ const ReportsPage = {
                 card('wip-schedule', 'WIP Schedule', Terms.text('Work in progress: revised contract, cost to date, percent complete, earned vs billed and over/under billing per job')),
                 card('cost-to-complete', 'Cost to Complete', Terms.text('Per job and cost code: budget, committed, actual, cost to complete, projected final and variance')),
                 card('change-order-log', 'Change Order Log', Terms.text('Every change order per job — kind, status, funding, cost, markup, sell — with the running approved total')),
+                card('pending-change-order-log', 'Pending Change Order Log', Terms.text('Change orders priced but not yet approved, per job: sent to and when, status, cost estimate and proposed price, and the contract if all are approved')),
                 card('buyout', 'Buyout Report', Terms.text('Each job\'s trade packages: bid vs bought, variance, committed-remaining and billed to date')),
                 card('job-cost-by-vendor', `${T('Job')} Cost by Vendor`, Terms.text('Posted job cost grouped by vendor, with bills, paid to date, retainage held and open A/P')),
+                card('equipment-earnings', 'Equipment Earnings and Cost', Terms.text('What each piece of equipment earned from jobs against what it cost (bills coded to the unit and its depreciation): hours, cost per hour and net')),
                 card('cost-to-complete-forecast', 'Cost-to-Complete Forecast', Terms.text('Enter the cost still to come per section and cost type; the WIP schedule uses it for estimated cost')),
                 card('commitment-status', 'Commitment Status', Terms.text('Each PO and subcontract: committed, billed to date, retainage held and remaining')),
                 card('field-ticket-log', 'Field Ticket Log', Terms.text('T&M tickets not yet billed, per job: unsigned and signed, at their bill rates')),
@@ -506,7 +510,8 @@ const ReportsPage = {
         'ap-aging': 'vendors', 'purchases-by-item': 'vendors', '1099-summary': 'payroll',
         'job-budget-vs-actual': 'jobs', 'job-profitability': 'jobs', 'unbilled-job-costs': 'jobs',
         'wip-schedule': 'jobs', 'cost-to-complete': 'jobs', 'change-order-log': 'jobs',
-        'buyout': 'jobs', 'job-cost-by-vendor': 'jobs', 'cost-to-complete-forecast': 'jobs',
+        'pending-change-order-log': 'jobs',
+        'buyout': 'jobs', 'job-cost-by-vendor': 'jobs', 'equipment-earnings': 'jobs', 'cost-to-complete-forecast': 'jobs',
         'commitment-status': 'jobs', 'field-ticket-log': 'jobs', 'retainage': 'jobs',
         'compliance': 'jobs',
     },
@@ -815,11 +820,9 @@ const ReportsPage = {
         // report's accounts, in its order, so Previous/Next walk the report)
         // and the way back. Filled from the server on each render.
         const toolbar = `
-            <div class="form-group"><label for="drill-class">${T('Class')}</label>
-                <select id="drill-class" data-no-search onchange="ReportsPage.setParam('class_id', this.value)">
-                    <option value="">All ${T('classes')}</option>
-                    ${classId ? `<option value="${classId}" selected>${escapeHtml(className || T('Class'))}</option>` : ''}
-                </select></div>
+            ${ClassPick.filter({ id: 'drill-class', group: true, attrs: ` data-no-search onchange="ReportsPage.setParam('class_id', this.value)"`,
+                list: classId ? [{ id: classId, name: className || T('Class') }] : [], selected: classId,
+                lead: `<option value="">All ${T('classes')}</option>` })}
             <div class="form-group"><label for="drill-account">Account</label>
                 <select id="drill-account" data-no-search onchange="ReportsPage.setParam('account_id', this.value)">
                     <option value="${accountId}" selected>${escapeHtml(accountName || `account ${accountId}`)}</option>
@@ -1117,8 +1120,8 @@ const ReportsPage = {
     _classList: null,
     async _fillDrillToolbar(data, accounts) {
         const acct = $('#drill-account');
-        const cls = $('#drill-class');
-        if (!acct || !cls) return;
+        const cls = $('#drill-class');   // none while Classes is turned off (#1648)
+        if (!acct) return;
         const list = accounts.some(a => a.id === data.account.id) ? accounts
             : [{ id: data.account.id, label: accountWords({ account_number: data.account.number, name: data.account.name }) }, ...accounts];
         acct.innerHTML = list.map(a => `<option value="${a.id}" ${a.id === data.account.id ? 'selected' : ''}>${escapeHtml(a.label)}</option>`).join('');
@@ -1137,8 +1140,7 @@ const ReportsPage = {
         }
         const classes = ReportsPage._classList.slice();
         if (data.class_id && !classes.some(c => c.id === data.class_id)) classes.push({ id: data.class_id, name: data.class_name });
-        cls.innerHTML = `<option value="">All ${T('classes')}</option>`
-            + classes.map(c => `<option value="${c.id}" ${c.id === data.class_id ? 'selected' : ''}>${escapeHtml(c.name)}${c.is_archived ? ' (archived)' : ''}</option>`).join('');
+        if (cls) cls.innerHTML = ClassPick.options(classes, { selected: data.class_id, mark: true, lead: `<option value="">All ${T('classes')}</option>` });
     },
 
     // Previous / Next account: the select's neighbour, applied in place.
@@ -1539,32 +1541,36 @@ const ReportsPage = {
         // is choices for a file made by a button (the statements pack),
         // with no figures of its own: it is drawn again when asked, never
         // by Refresh reports automatically, which would redraw the choices
-        // under the user's hands.
+        // under the user's hands. opts.hideDates — the report reads a period
+        // chosen elsewhere (a year on Budget vs Actual, #1516): draw no
+        // Dates choice or date boxes, and keep dates out of the view's
+        // address and saved params.
         const reportType = opts.reportType || null;
         // The dates of the address or the saved report: a date that is not
         // one, or From after To (NEW-35), is said so and ignored — the view
         // starts on its usual period — and the address is then rewritten
         // to the dates in use (datesFromQuery). An as-of view has one date,
-        // checked below once its box has refused or taken it.
-        const prefill = useAsOfOnly ? { ...(opts.prefill || {}) } : { ...(opts.prefill || {}), ...datesFromQuery(opts.prefill) };
+        // checked below once its box has refused or taken it. A report with
+        // hideDates has no date to check: an older address's dates are
+        // ignored without a word about boxes it does not draw (#1516).
+        const prefill = (useAsOfOnly || opts.hideDates) ? { ...(opts.prefill || {}) } : { ...(opts.prefill || {}), ...datesFromQuery(opts.prefill) };
         const view = opts.view || null;
         const paramsObj = typeof opts.params === 'function' ? null : (opts.params || {});
         const params = () => (paramsObj ? paramsObj : opts.params());
         ReportsPage._params = paramsObj;
 
+        const showDates = !opts.hideDates;
         const defaultCustomStart = prefill.start_date || ReportsPage._isoDate(ReportsPage._fiscalYearStart(new Date()));
         const defaultCustomEnd = prefill.end_date || prefill.as_of_date || todayISO();
         const periodChoices = { allDates: !useAsOfOnly };
-        const known = ReportsPage.periodOptions('', periodChoices).includes(`value="${prefill.period}"`);
-        const dated = !!(prefill.start_date || prefill.end_date || prefill.as_of_date);
+        const known = showDates && ReportsPage.periodOptions('', periodChoices).includes(`value="${prefill.period}"`);
+        const dated = showDates && !!(prefill.start_date || prefill.end_date || prefill.as_of_date);
         const startingPeriod = (prefill.period && known) ? prefill.period : (dated ? 'custom' : initialPeriod);
 
         const saveBtn = reportType
             ? `<button class="btn btn-secondary" id="report-save-btn" data-write>Add to Saved Reports…</button>`
             : '';
-
-        openModal(title, `
-            <div class="form-grid report-toolbar" style="margin-bottom:4px;">
+        const datesToolbar = showDates ? `
                 <div class="form-group">
                     <label for="report-period-select">${label}</label>
                     <span style="display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap;">
@@ -1572,10 +1578,16 @@ const ReportsPage = {
                         ${opts.step === false ? '' : `<button type="button" class="btn btn-sm btn-secondary" id="report-period-prev" aria-label="Previous period" onclick="ReportsPage.stepPeriod(-1)">&lsaquo; Prev</button>
                         <button type="button" class="btn btn-sm btn-secondary" id="report-period-next" aria-label="Next period" onclick="ReportsPage.stepPeriod(1)">Next &rsaquo;</button>`}
                     </span>
-                </div>
+                </div>` : '';
+        const toolbarRow = `
+            <div class="form-grid report-toolbar" style="margin-bottom:4px;">
+                ${datesToolbar}
                 ${opts.toolbar || ''}
-            </div>
-            ${ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd)}
+            </div>`;
+
+        openModal(title, `
+            ${toolbarRow}
+            ${showDates ? ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd) : ''}
             <div id="report-content">
                 <div style="font-size:11px; color:var(--gray-500);">Loading report...</div>
             </div>
@@ -1588,20 +1600,20 @@ const ReportsPage = {
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`, { wide: !!opts.wide });
 
-        const select = $("#report-period-select");
-        const startInput = $("#report-custom-start");
-        const endInput = $("#report-custom-end");
+        const select = showDates ? $("#report-period-select") : null;
+        const startInput = showDates ? $("#report-custom-start") : null;
+        const endInput = showDates ? $("#report-custom-end") : null;
         const content = $("#report-content");
 
         // A pasted as-of date that is not one: the date input refuses it
         // and the default stands. Said, rather than another date quietly
         // shown (R7 review); the address is then rewritten to the date in
         // use, and the box shows it (NEW-24).
-        if (useAsOfOnly) {
+        if (useAsOfOnly && endInput) {
             const asOfKey = prefill.end_date ? 'end_date' : 'as_of_date';
             if (prefill[asOfKey] && endInput.value !== prefill[asOfKey]) toast(`${asOfKey} in the address is not a date (${prefill[asOfKey]}) — ignored`, 'error');
         }
-        if (prefill.period && !known) toast(`period in the address is not one of the choices (${prefill.period}) — ignored`, 'error');
+        if (showDates && prefill.period && !known) toast(`period in the address is not one of the choices (${prefill.period}) — ignored`, 'error');
 
         // Track current params so the Save button captures fresh values.
         let currentParams = {};
@@ -1627,12 +1639,12 @@ const ReportsPage = {
             const stops = () => [...content.querySelectorAll('a[href], button, input, select, [tabindex]')];
             const focusAt = again && content.contains(document.activeElement) ? stops().indexOf(document.activeElement) : -1;
             ReportsPage.toggleCustomRange();
-            const steps = ReportsPage.periodSteps(select.value);
+            const steps = select ? ReportsPage.periodSteps(select.value) : true;
             for (const id of ['report-period-prev', 'report-period-next']) {
                 const b = document.getElementById(id);
                 if (b) b.disabled = !steps;
             }
-            const custom = select.value === 'custom';
+            const custom = !!select && select.value === 'custom';
             if (!useAsOfOnly && custom) {
                 const keep = lastRange || ReportsPage.getDateRange(initialPeriod);
                 if (reversedRangeRefused(startInput.value, endInput.value, keep)) {
@@ -1644,25 +1656,28 @@ const ReportsPage = {
             if (again) content.setAttribute('aria-busy', 'true');
             else content.innerHTML = `<div style="font-size:11px; color:var(--gray-500);">Loading report...</div>`;
             try {
+                const period = select ? select.value : initialPeriod;
                 if (useAsOfOnly) {
-                    const asOfDate = ReportsPage.getAsOfDate(select.value, endInput.value || todayISO());
+                    const asOfDate = ReportsPage.getAsOfDate(period, (endInput && endInput.value) || todayISO());
                     // the box shows the date the report runs on (NEW-24)
-                    if (custom && endInput.value !== asOfDate) endInput.value = asOfDate;
-                    currentParams = { period: select.value, as_of_date: asOfDate };
+                    if (custom && endInput && endInput.value !== asOfDate) endInput.value = asOfDate;
+                    currentParams = select ? { period, as_of_date: asOfDate } : {};
                     if (view) ReportsPage.setAddress(view, { ...params(), ...currentParams });
-                    content.innerHTML = await loadContent(select.value, { as_of_date: asOfDate }, params());
+                    content.innerHTML = await loadContent(period, { as_of_date: asOfDate }, params());
                     stickyScrollbars(content);
                 } else {
-                    if (select.value === 'all_dates') await ReportsPage.loadFirstDate();
-                    const range = ReportsPage.getDateRange(select.value, startInput.value, endInput.value);
+                    if (select && select.value === 'all_dates') await ReportsPage.loadFirstDate();
+                    const range = select
+                        ? ReportsPage.getDateRange(select.value, startInput.value, endInput.value)
+                        : ReportsPage.getDateRange(initialPeriod);
                     // the boxes show the dates the report runs on: a date the
                     // address had that the box refused is replaced by the
                     // one used, not left blank (NEW-24)
                     if (custom) { startInput.value = range.start; endInput.value = range.end; }
                     lastRange = range;
-                    currentParams = { period: select.value, start_date: range.start, end_date: range.end };
+                    currentParams = select ? { period, start_date: range.start, end_date: range.end } : {};
                     if (view) ReportsPage.setAddress(view, { ...params(), ...currentParams });
-                    content.innerHTML = await loadContent(select.value, range, params());
+                    content.innerHTML = await loadContent(period, range, params());
                     stickyScrollbars(content);
                 }
                 const restored = ReportsPage._refocusRow(content);
@@ -1689,6 +1704,7 @@ const ReportsPage = {
         // stepping by the preset's length until its dates are typed.
         let stepUnit = null;
         const step = (dir) => {
+            if (!select) return;
             // All dates is every date there is: no earlier or later one
             if (select.value === 'all_dates') return;
             const months = ReportsPage._PERIOD_MONTHS[select.value];
@@ -1721,9 +1737,9 @@ const ReportsPage = {
         // ReportsPage.refresh): one period dialog is open at a time.
         ReportsPage._live = { view, params: paramsObj, render, select, step, content, fileOnly: !!opts.fileOnly };
 
-        select.addEventListener("change", () => { stepUnit = null; render(); });
-        startInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom" && !useAsOfOnly) render(); });
-        endInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom") render(); });
+        if (select) select.addEventListener("change", () => { stepUnit = null; render(); });
+        if (startInput) startInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom" && !useAsOfOnly) render(); });
+        if (endInput) endInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom") render(); });
 
         if (reportType) {
             const sb = $("#report-save-btn");
@@ -1955,7 +1971,8 @@ const ReportsPage = {
         try { classes = await API.get('/classes?include_archived=true'); } catch (e) { classes = []; }
         try { jobs = await API.get('/jobs?include_inactive=true'); } catch (e) { jobs = []; }
         const jobItems = [{ id: 0, name: Terms.text('No job') }].concat(jobs.map(j => ({ id: j.id, name: j.name })));
-        const toolbar = ReportsPage._itemPicker('pld-class', T('Class'), classes.map(c => ({ id: c.id, name: c.is_archived ? `${c.name} (archived)` : c.name })), params.class_id, 'class_id')
+        const toolbar = ClassPick.filter({ id: 'pld-class', group: true, attrs: ` onchange="ReportsPage.setParam('class_id', this.value)"`,
+            list: classes, selected: params.class_id, mark: true, lead: '<option value="">All</option>' })
             + ReportsPage._itemPicker('pld-job', T('Job'), jobItems, params.job_id, 'job_id')
             + opts.toolbar;
         const title = `${T('Profit & Loss')} Detail`;
@@ -2389,7 +2406,8 @@ const ReportsPage = {
         const p = prefill || {};
         ReportsPage._gl = {
             account_id: /^\d+$/.test(p.account_id || '') ? p.account_id : '',
-            class_id: /^\d+$/.test(p.class_id || '') ? p.class_id : '',
+            // no class filter while Classes is turned off (#1648)
+            class_id: ClassPick.shown() && /^\d+$/.test(p.class_id || '') ? p.class_id : '',
             basis: ['cash', 'accrual'].includes(p.basis) ? p.basis : '',
         };
         ReportsPage._glLists = null;
@@ -2407,14 +2425,13 @@ const ReportsPage = {
             const data = await API.get(`/reports/general-ledger?${qs}`);
             const { accounts, classes } = ReportsPage._glLists;
             const acctOpts = accounts.map(a => `<option value="${a.id}"${String(a.id) === f.account_id ? ' selected' : ''}>${accountLabel(a, null, ' ')}${a.is_active === false ? ' (inactive)' : ''}</option>`).join('');
-            const classOpts = classes.map(c => `<option value="${c.id}"${String(c.id) === f.class_id ? ' selected' : ''}>${escapeHtml(c.name)}${c.is_archived ? ' (archived)' : ''}</option>`).join('');
             const cls = data.class_name;
             let html = `
                 <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
                     <label for="gl-account" style="font-size:11px;">Account</label>
                     <select id="gl-account" data-no-search style="max-width:220px;" onchange="ReportsPage.glFilter('account_id', this.value)"><option value="">All accounts</option>${acctOpts}</select>
-                    <label for="gl-class" style="font-size:11px;">${T('Class')}</label>
-                    <select id="gl-class" data-no-search style="max-width:200px;" onchange="ReportsPage.glFilter('class_id', this.value)"><option value="">All ${T('classes').toLowerCase()}</option>${classOpts}</select>
+                    ${ClassPick.filter({ id: 'gl-class', labelAttrs: ' style="font-size:11px;"', attrs: ` data-no-search style="max-width:200px;" onchange="ReportsPage.glFilter('class_id', this.value)"`,
+                        list: classes, selected: f.class_id, mark: true, lead: `<option value="">All ${T('classes').toLowerCase()}</option>` })}
                     ${ReportsPage._basisSelect('gl-basis', f.basis, "ReportsPage.glBasis(this.value)")}
                     ${ReportsPage._exportButtons('general-ledger', qs)}
                 </div>
@@ -2441,8 +2458,8 @@ const ReportsPage = {
                     const number = accountWords(acct, '', '');
                     html += `<h3 style="margin:12px 0 4px; font-size:12px; color:var(--qb-navy);">${number ? `${escapeHtml(number)} &mdash; ` : ''}${name}</h3>`;
                     html += `<div class="table-container"><table>
-                        <thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Reference</th><th scope="col">Source</th><th scope="col">${T('Class')}</th><th scope="col" class="amount">Debit</th><th scope="col" class="amount">Credit</th><th scope="col" class="amount">Balance</th></tr></thead><tbody>`;
-                    html += `<tr style="color:var(--gray-500);"><td></td><td colspan="6">Balance brought forward</td><td class="amount">${formatCurrency(acct.opening_balance)}</td></tr>`;
+                        <thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Reference</th><th scope="col">Source</th>${ClassPick.head()}<th scope="col" class="amount">Debit</th><th scope="col" class="amount">Credit</th><th scope="col" class="amount">Balance</th></tr></thead><tbody>`;
+                    html += `<tr style="color:var(--gray-500);"><td></td><td colspan="${ClassPick.shown() ? 6 : 5}">Balance brought forward</td><td class="amount">${formatCurrency(acct.opening_balance)}</td></tr>`;
                     for (const e of acct.entries) {
                         // the line opens its transaction and edits it (#689)
                         const word = sourceWord(e.source_type, e.source_kind, e.doc_label);
@@ -2455,14 +2472,14 @@ const ReportsPage = {
                             <td>${escapeHtml(e.description)}</td>
                             <td>${escapeHtml(e.reference)}</td>
                             <td style="font-size:10px; color:var(--gray-500);">${src}${e.voided ? ' <span class="badge badge-void">void</span>' : ''}${TxnEdit.button(e)}</td>
-                            <td style="font-size:10px;">${escapeHtml(e.class_name || '')}</td>
+                            ${ClassPick.text(e.class_name, { attrs: ' style="font-size:10px;"' })}
                             <td class="amount">${e.debit > 0 ? formatCurrency(e.debit) : ""}</td>
                             <td class="amount">${e.credit > 0 ? formatCurrency(e.credit) : ""}</td>
                             <td class="amount">${formatCurrency(e.running_balance)}</td>
                         </tr>`;
                     }
                     html += `<tr style="font-weight:600; background:var(--gray-50);">
-                        <td colspan="5">Period total</td>
+                        <td colspan="${ClassPick.shown() ? 5 : 4}">Period total</td>
                         <td class="amount">${formatCurrency(acct.total_debit)}</td>
                         <td class="amount">${formatCurrency(acct.total_credit)}</td>
                         <td class="amount">${formatCurrency(acct.closing_balance)}</td>
@@ -2712,7 +2729,8 @@ const ReportsPage = {
         try { jobs = await API.get('/jobs?include_inactive=true'); } catch (e) { jobs = []; }
         const toolbar =
             ReportsPage._itemPicker('sbi-customer', T('Customer'), customers, params.customer_id, 'customer_id')
-            + ReportsPage._itemPicker('sbi-class', T('Class'), classes, params.class_id, 'class_id')
+            + ClassPick.filter({ id: 'sbi-class', group: true, attrs: ` onchange="ReportsPage.setParam('class_id', this.value)"`,
+                list: classes, selected: params.class_id, lead: '<option value="">All</option>' })
             + ReportsPage._itemPicker('sbi-job', T('Job'), jobs, params.job_id, 'job_id')
             + basisOpts.toolbar;
         await ReportsPage.openPeriodModal('Sales by Item', ReportsPage.defaultPeriod(), async (_period, range, p) => {
@@ -2775,7 +2793,8 @@ const ReportsPage = {
         try { jobs = await API.get('/jobs?include_inactive=true'); } catch (e) { jobs = []; }
         const toolbar =
             ReportsPage._itemPicker('pbi-vendor', 'Vendor', vendors, params.vendor_id, 'vendor_id')
-            + ReportsPage._itemPicker('pbi-class', T('Class'), classes, params.class_id, 'class_id')
+            + ClassPick.filter({ id: 'pbi-class', group: true, attrs: ` onchange="ReportsPage.setParam('class_id', this.value)"`,
+                list: classes, selected: params.class_id, lead: '<option value="">All</option>' })
             + ReportsPage._itemPicker('pbi-job', T('Job'), jobs, params.job_id, 'job_id');
         await ReportsPage.openPeriodModal('Purchases by Item', ReportsPage.defaultPeriod(), async (_period, range, p) => {
             const qs = ReportsPage._itemQs(range, p, 'vendor_id');
@@ -3127,21 +3146,20 @@ const ReportsPage = {
                         <td>${what}</td>
                         <td>${escapeHtml(l.payee || '')}</td>
                         <td>${escapeHtml(l.description || '')}${l.movable ? '' : ` <span style="font-size:11px;">(stays: ${escapeHtml(l.reason)})</span>`}</td>
-                        <td>${escapeHtml(l.class_name || '')}</td>
+                        ${ClassPick.text(l.class_name)}
                         ${hasJobs ? `<td>${escapeHtml(l.job_name || '')}</td>` : ''}
                         <td class="amount">${formatCurrency(l.amount)}</td>
                     </tr>`;
             }).join('');
             const targets = rc.lists.accounts.filter(a => a.is_active !== false && !a.bank_kind && !a.is_control && String(a.id) !== accountId);
-            const classOpts = rc.lists.classes.filter(c => !c.is_archived).map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
             const jobOpts = rc.lists.jobs.map(j => `<option value="${j.id}">${escapeHtml(j.full_name || j.name)}</option>`).join('');
-            const empty = `<tr><td colspan="${hasJobs ? 8 : 7}" style="text-align:center; color:var(--gray-400);">No lines${data.vendor ? ` for ${escapeHtml(data.vendor.name)}` : ''} on ${escapeHtml(data.account.label)} in this period</td></tr>`;
+            const empty = `<tr><td colspan="${(hasJobs ? 8 : 7) - (ClassPick.shown() ? 0 : 1)}" style="text-align:center; color:var(--gray-400);">No lines${data.vendor ? ` for ${escapeHtml(data.vendor.name)}` : ''} on ${escapeHtml(data.account.label)} in this period</td></tr>`;
             return `${picker}
                 <p style="margin-bottom:8px; color:var(--gray-500);">${formatDate(data.start_date)} &mdash; ${formatDate(data.end_date)} · ${data.count} ${data.count === 1 ? 'line' : 'lines'}, ${data.movable} can move${data.count ? ` · lines that can move total ${formatCurrency(data.movable_total)}` : ''}</p>
                 <div class="table-container"><table id="rc-table">
                     <thead><tr>
                         <th scope="col" style="width:28px;">${data.movable ? `<input type="checkbox" id="rc-all" data-write aria-label="Tick every line that can move" onchange="ReportsPage.rcTickAll(this.checked)">` : ''}</th>
-                        <th scope="col">Date</th><th scope="col">Type</th><th scope="col">Payee</th><th scope="col">Memo</th><th scope="col">${T('Class')}</th>${hasJobs ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col" class="amount">Amount</th>
+                        <th scope="col">Date</th><th scope="col">Type</th><th scope="col">Payee</th><th scope="col">Memo</th>${ClassPick.head()}${hasJobs ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col" class="amount">Amount</th>
                     </tr></thead>
                     <tbody>${rows || empty}</tbody>
                 </table></div>
@@ -3151,10 +3169,9 @@ const ReportsPage = {
                             <label for="rc-to-account" style="font-size:11px;">Move the ticked lines to</label>
                             <select id="rc-to-account" data-no-search data-write style="max-width:300px;"><option value="">Leave the account as it is</option>${targets.map(a => acctOpt(a, '')).join('')}</select>
                         </div>
-                        <div class="form-group" style="margin:0;">
-                            <label for="rc-to-class" style="font-size:11px;">${T('Class')}</label>
-                            <select id="rc-to-class" data-no-search data-write style="max-width:220px;"><option value="">Leave as it is</option><option value="none">No ${T('class').toLowerCase()}</option>${classOpts}</select>
-                        </div>
+                        ${ClassPick.group({ id: 'rc-to-class', groupAttrs: ' style="margin:0;"', labelAttrs: ' style="font-size:11px;"',
+                            attrs: ' data-no-search data-write style="max-width:220px;"', list: rc.lists.classes, archived: 'none', kept: '',
+                            lead: `<option value="">Leave as it is</option><option value="none">No ${T('class').toLowerCase()}</option>` })}
                         ${hasJobs ? `<div class="form-group" style="margin:0;">
                             <label for="rc-to-job" style="font-size:11px;">${T('Job')}</label>
                             <select id="rc-to-job" data-no-search data-write style="max-width:260px;"><option value="">Leave as it is</option><option value="none">No ${T('job').toLowerCase()}</option>${jobOpts}</select>
@@ -3210,7 +3227,7 @@ const ReportsPage = {
                 <td>${m.document ? escapeHtml(m.document) : `${escapeHtml(m.source_label)}${m.reference ? ` <span style="color:var(--gray-500);">${escapeHtml(m.reference)}</span>` : ''}`}</td>
                 <td>${escapeHtml(m.description || '')}</td>
                 <td>${escapeHtml(m.from_account ? m.from_account.label : '')} → ${escapeHtml(m.to_account ? m.to_account.label : '')}</td>
-                <td>${escapeHtml(m.from_class ? m.from_class.name : '')} → ${escapeHtml(m.to_class ? m.to_class.name : '')}</td>
+                ${ClassPick.text(`${m.from_class ? m.from_class.name : ''} → ${m.to_class ? m.to_class.name : ''}`)}
                 ${showJob ? `<td>${escapeHtml(m.from_job ? m.from_job.name : '')} → ${escapeHtml(m.to_job ? m.to_job.name : '')}</td>` : ''}
                 <td class="amount">${formatCurrency(m.amount)}</td>
             </tr>`).join('');
@@ -3218,7 +3235,7 @@ const ReportsPage = {
         const verb = done ? 'Moved' : 'This moves';
         return `<p style="margin:0 0 6px;"><strong>${verb} ${r.count} ${r.count === 1 ? 'line' : 'lines'}</strong> ${where}.${done ? ' Each is in the audit log.' : ''}</p>
             ${skipped}
-            ${r.count ? `<div class="table-container"><table><thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Memo</th><th scope="col">Account</th><th scope="col">${T('Class')}</th>${showJob ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col" class="amount">Amount</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+            ${r.count ? `<div class="table-container"><table><thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Memo</th><th scope="col">Account</th>${ClassPick.head()}${showJob ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col" class="amount">Amount</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
             ${(!done && r.count) ? `<div style="margin-top:8px;"><button type="button" class="btn btn-primary" data-write onclick="ReportsPage.rcMove()">Move ${r.count} ${r.count === 1 ? 'line' : 'lines'}</button></div>` : ''}`;
     },
 
@@ -3966,15 +3983,10 @@ ReportsPage.profitLossOfClass = async function (classId, className, prefill, fro
     try { classes = await API.get('/classes?include_archived=true'); } catch (e) { classes = []; }
     const listed = classes.filter(c => !c.is_archived || c.id === classId);
     if (!listed.some(c => c.id === classId)) listed.unshift({ id: classId, name: className || `${T('Class')} ${classId}` });
-    const pickOpts = listed.map(c =>
-        `<option value="${c.id}" ${c.id === classId ? 'selected' : ''}>${escapeHtml(c.name)}${c.is_archived ? ' (archived)' : ''}</option>`
-    ).join('');
     const noun = T('class');
     const toolbar = `
-        <div class="form-group">
-            <label for="class-pl-pick">${T('Class')}</label>
-            <select id="class-pl-pick" name="class_id" onchange="ReportsPage.setParam('class_id', parseInt(this.value, 10))">${pickOpts}</select>
-        </div>
+        ${ClassPick.filter({ id: 'class-pl-pick', name: 'class_id', group: true, attrs: ` onchange="ReportsPage.setParam('class_id', parseInt(this.value, 10))"`,
+            list: listed, selected: classId, mark: true })}
         <div class="form-group grid-step full-width">
             <span class="grid-step__buttons">
                 <button type="button" class="btn btn-sm btn-secondary" aria-label="Previous ${escapeHtml(noun)}" onclick="ReportsPage.stepClass(-1)">&lsaquo; Prev ${escapeHtml(noun)}</button>
@@ -4161,7 +4173,7 @@ ReportsPage.reconciliationReports = async function () {
     const body = rows.length ? `<div class="table-container"><table>
         <thead><tr><th scope="col">Account</th><th scope="col">Statement date</th>
             <th scope="col" class="amount">Statement balance</th><th scope="col" class="amount">Cleared</th>
-            <th scope="col">Completed</th><th scope="col">Actions</th></tr></thead>
+            <th scope="col">Completed</th><th scope="col" class="actions">Actions</th></tr></thead>
         <tbody>${rows.map(r => `<tr>
             <td>${escapeHtml(r.account_name || '')}</td>
             <td>${formatDate(r.statement_date)}</td>
@@ -4232,6 +4244,11 @@ ReportsPage._packFromSettings = function (s) {
         omit_disclosures: yes('statements_pack_omit_disclosures', 'false'),
         other_basis: yes('statements_pack_other_basis', 'false'),
         not_independent: yes('statements_pack_not_independent', 'false'),
+        // #1459
+        compare: ['prior_period', 'prior_year'].includes(s.statements_pack_compare) ? s.statements_pack_compare : 'none',
+        changes_in_equity: yes('statements_pack_changes_in_equity', 'false'),
+        balance_sheet_first: yes('statements_pack_balance_sheet_first', 'false'),
+        notes: s.statements_pack_notes || '',
         range: null,
     };
 };
@@ -4250,6 +4267,9 @@ ReportsPage.packQuery = function () {
         accountant_report: p.report,
         legend: p.legend,
         basis_wording: p.basis_wording,
+        compare: p.compare,
+        changes_in_equity: String(p.changes_in_equity),
+        balance_sheet_first: String(p.balance_sheet_first),
     });
     return q.toString();
 };
@@ -4294,6 +4314,7 @@ ReportsPage.packOptionsHtml = function () {
     const cashNote = p.cashBasis
         ? `<p id="pack-cash-flows-note" class="hint" style="margin:0 0 6px;">The Statement of Cash Flows is drawn on the accrual basis, and this company's reports run on the cash basis (Settings → Company → Reports), so the pack leaves it out.</p>`
         : '';
+    const compares = [['none', 'Nothing (one column of figures)'], ['prior_period', 'Prior period (the same length just before)'], ['prior_year', 'Prior year (the same dates a year earlier)']];
     const kinds = [['none', 'None'], ['preparation', 'Preparation (no report; the legend says no assurance is provided)'], ['compilation', 'Compilation (a report ahead of the statements)']];
     return `<details id="pack-options" style="margin-top:12px;" ${ReportsPage._packOpen ? 'open' : ''} ontoggle="ReportsPage._packOpen = this.open">
         <summary>Pack choices</summary>
@@ -4303,7 +4324,20 @@ ReportsPage.packOptionsHtml = function () {
             ${cashNote}
             ${box('pack-trial-balance', 'trial_balance', 'Trial Balance')}
             ${box('pack-cover', 'cover', 'Cover page')}
+            ${box('pack-changes-in-equity', 'changes_in_equity', escapeHtml(T('Statement of Changes in Equity')), 'aria-describedby="pack-changes-in-equity-hint"')}
+            <p id="pack-changes-in-equity-hint" class="hint" style="margin:0 0 6px;">${escapeHtml(T('Equity') === 'Equity'
+                ? `Equity at the start of the period, the period's net income, what the owners put in and took out, and equity at the end, which is the ${T('Balance Sheet')}'s total equity. Printed after the ${T('Profit & Loss')}.`
+                : `Net assets at the start of the period, the change in net assets, any other change, and net assets at the end, which is the ${T('Balance Sheet')}'s total. Printed after the ${T('Profit & Loss')}.`)}</p>
+            ${box('pack-balance-sheet-first', 'balance_sheet_first', `${escapeHtml(T('Balance Sheet'))} first`, 'aria-describedby="pack-balance-sheet-first-hint"')}
+            <p id="pack-balance-sheet-first-hint" class="hint" style="margin:0 0 6px;">${escapeHtml(`Compiled statements usually open with the ${T('Balance Sheet')}. Off, the ${T('Profit & Loss')} comes first.`)}</p>
         </fieldset>
+        <div class="form-group">
+            <label for="pack-compare">Compare with</label>
+            <select id="pack-compare" data-pack="compare" aria-describedby="pack-compare-hint" ${set}>
+                ${compares.map(([v, words]) => `<option value="${v}" ${p.compare === v ? 'selected' : ''}>${words}</option>`).join('')}
+            </select>
+            <p id="pack-compare-hint" class="hint" style="margin:4px 0 0;">${escapeHtml(`A column of the earlier period's figures beside each statement, totals included; the ${T('Balance Sheet')} beside the earlier period's end date.`)}</p>
+        </div>
         <div class="form-grid">
             ${field('pack-basis-wording', 'basis_wording', 'Basis wording (printed under each title)', 'maxlength="80" placeholder="Modified Cash Basis"')}
             <div class="form-group">
@@ -4337,6 +4371,11 @@ ReportsPage.packOptionsHtml = function () {
                 ${box('pack-not-independent', 'not_independent', 'The accountant is not independent', 'data-admin')}
             </fieldset>
             <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packStandardWording()" data-admin>Use standard wording</button>
+        </div>
+        <div class="form-group">
+            <label for="pack-notes">Notes to the financial statements</label>
+            <textarea id="pack-notes" data-pack="notes" rows="8" maxlength="20000" aria-describedby="pack-notes-hint" ${typed} data-admin>${escapeHtml(p.notes)}</textarea>
+            <p id="pack-notes-hint" class="hint" style="margin:4px 0 0;">The accountant's own text, printed as plain text on the last statement page (ahead of the Trial Balance). A blank line starts a new paragraph. The notes print as saved: use Save choices before Print or Save PDF. With no text, the pack prints no notes page.</p>
         </div>
         <div class="form-actions" style="justify-content:flex-start;">
             <button type="button" class="btn btn-primary btn-sm" onclick="ReportsPage.packSave(this)" data-admin>Save choices</button>
@@ -4403,6 +4442,10 @@ ReportsPage.packSave = async function (button) {
             statements_pack_omit_disclosures: str(p.omit_disclosures),
             statements_pack_other_basis: str(p.other_basis),
             statements_pack_not_independent: str(p.not_independent),
+            statements_pack_compare: p.compare,
+            statements_pack_changes_in_equity: str(p.changes_in_equity),
+            statements_pack_balance_sheet_first: str(p.balance_sheet_first),
+            statements_pack_notes: p.notes,
         });
         toast('Pack choices saved for this company');
     } catch (err) {
@@ -4698,6 +4741,63 @@ ReportsPage.changeOrderLog = async function (prefill) {
     }, "As Of", true, { view: 'change-order-log', prefill, spotlight: false });
 };
 
+// Pending Change Order Log (#1570): the potential and owner change orders
+// priced but not yet approved (or, by the Status picker, rejected, withdrawn,
+// promoted, any), per job, with each job's pending total and the contract if
+// all were approved. Pending items post nothing.
+ReportsPage._PCO_LOG_STATUSES = [
+    ['open', 'Open (draft or pending)'], ['pending', 'Pending'], ['draft', 'Draft'],
+    ['promoted', 'Promoted'], ['approved', 'Approved'], ['rejected', 'Rejected'],
+    ['withdrawn', 'Withdrawn'], ['void', 'Void'], ['all', 'All'],
+];
+ReportsPage.pendingChangeOrderLog = async function (prefill) {
+    let jobs = [];
+    try { jobs = await API.get('/jobs?include_inactive=true'); } catch (e) { jobs = []; }
+    const params = {};
+    if (prefill && prefill.job_id) params.job_id = prefill.job_id;
+    if (prefill && prefill.log_status) params.log_status = prefill.log_status;
+    const opt = (v, label, cur) => `<option value="${escapeHtml(String(v))}" ${String(cur || '') === String(v) ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    const toolbar = `<div class="form-group">
+            <label for="pco-log-job">${T('Job')}</label>
+            <select id="pco-log-job" onchange="ReportsPage.setParam('job_id', this.value)">
+                ${opt('', 'All', params.job_id)}${jobs.map(j => opt(j.id, j.full_name || j.name, params.job_id)).join('')}
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="pco-log-status">Status</label>
+            <select id="pco-log-status" data-no-search onchange="ReportsPage.setParam('log_status', this.value === 'open' ? '' : this.value)">
+                ${ReportsPage._PCO_LOG_STATUSES.map(([k, label]) => opt(k, label, params.log_status || 'open')).join('')}
+            </select>
+        </div>`;
+    await ReportsPage.openPeriodModal('Pending Change Order Log', ReportsPage.defaultPeriod(), async (_period, params2, p) => {
+        const qs = new URLSearchParams({ as_of: params2.as_of_date });
+        if (p.job_id) { qs.set('job_id', p.job_id); qs.set('include_closed', 'true'); }
+        if (p.log_status) qs.set('log_status', p.log_status);
+        const data = await API.get(`/reports/pending-change-order-log?${qs}`);
+        const m = ReportsPage._money;
+        const cols = data.columns;
+        const cell = (r, c) => c.kind === 'money' ? `<td class="amount">${m(r[c.key])}</td>`
+            : `<td>${escapeHtml(r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))}</td>`;
+        const body = data.jobs.map(job => {
+            const pd = job.pending;
+            const ifAll = pd.contract_if_all_approved === null ? '' : ` · contract ${m(pd.contract)}, if all approved ${m(pd.contract_if_all_approved)}`;
+            const head = `<tr ${ReportsPage._jobRowOpen(job.job_id)} style="font-weight:600; background:var(--gray-50); cursor:pointer;">
+                <td colspan="${cols.length}">${escapeHtml(job.job_name)} — pending ${pd.count}, ${m(pd.price)} (cost estimate ${m(pd.cost)})${ifAll}</td></tr>`;
+            return head + job.rows.map(r => `<tr>${cols.map(c => cell(r, c)).join('')}</tr>`).join('');
+        }).join('');
+        const t = data.totals;
+        return `${ReportsPage._exportButtons('pending-change-order-log', qs.toString())}
+            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">As of ${escapeHtml(data.as_of)} · pending ${t.pending_count}: cost estimate ${m(t.pending_cost)}, proposed ${m(t.pending_price)}
+                ${hint('Potential and owner change orders priced but not yet approved are pending (draft or pending). They post nothing and change no contract or budget figure until an owner change order is approved. A promoted one shows the change order it became; rows dated after the date are left out, and each status is as it stands today.', 'Pending Change Order Log')}</div>
+            <div class="table-container table-container--frozen"><table class="table--frozen">
+                <thead><tr>${cols.map(c => `<th scope="col"${c.kind === 'money' ? ' class="amount"' : ''}>${escapeHtml(c.label)}</th>`).join('')}</tr></thead>
+                <tbody>${body || `<tr><td colspan="${cols.length}">No change orders</td></tr>`}
+                    <tr style="font-weight:700; background:var(--gray-50);"><td colspan="${cols.length - 2}">Pending total</td>
+                    <td class="amount">${m(t.pending_cost)}</td><td class="amount">${m(t.pending_price)}</td></tr></tbody>
+            </table></div>`;
+    }, "As Of", true, { view: 'pending-change-order-log', prefill, params, toolbar, wide: true, spotlight: false });
+};
+
 ReportsPage.buyoutReport = async function (prefill) {
     await ReportsPage.openPeriodModal('Buyout Report', ReportsPage.defaultPeriod(), async (_period, params) => {
         const data = await API.get(`/reports/buyout?as_of=${params.as_of_date}`);
@@ -4750,6 +4850,67 @@ ReportsPage.jobCostByVendor = async function (prefill) {
                 <td class="amount">${m(t.paid_to_date)}</td><td class="amount">${m(t.retainage_outstanding)}</td><td class="amount">${m(t.open_ap)}</td></tr></tfoot>
             </table></div>`;
     }, "Dates", false, { view: 'job-cost-by-vendor', prefill, spotlight: false });
+};
+
+// Equipment Earnings and Cost (#1568): per piece of equipment over the
+// dates, the hours charged to jobs and what they earned, what the unit cost
+// (bill lines coded to it, its fixed asset's depreciation), cost per hour
+// and net. A unit's row opens the lines behind it, each to its document.
+ReportsPage.equipmentEarnings = async function (prefill) {
+    const params = {};
+    if (prefill && prefill.equipment_id) params.equipment_id = prefill.equipment_id;
+    if (prefill && prefill.include_inactive) params.include_inactive = prefill.include_inactive;
+    const toolbar = `<div class="form-group">
+            <label><input type="checkbox" id="eq-report-inactive"${params.include_inactive ? ' checked' : ''}
+                onchange="ReportsPage.setParam('include_inactive', this.checked ? 'true' : null)"> Include inactive equipment</label>
+        </div>`;
+    await ReportsPage.openPeriodModal('Equipment Earnings and Cost', ReportsPage.defaultPeriod(), async (_period, range, p) => {
+        const qs = new URLSearchParams({ start_date: range.start, end_date: range.end });
+        if (p.equipment_id) qs.set('equipment_id', p.equipment_id);
+        if (p.include_inactive) qs.set('include_inactive', 'true');
+        const one = p.equipment_id ? parseInt(p.equipment_id, 10) : null;
+        const [data, detail] = await Promise.all([
+            API.get(`/reports/equipment-earnings?${qs}`),
+            one ? API.get(`/reports/equipment-earnings/detail?equipment_id=${one}&start_date=${range.start}&end_date=${range.end}`) : null,
+        ]);
+        const m = ReportsPage._money;
+        const num = v => v === null || v === undefined ? '' : String(Number(v));
+        const cell = (r, c) => c.kind === 'money' ? `<td class="amount">${r[c.key] === null ? '—' : m(r[c.key])}</td>`
+            : c.kind === 'num' ? `<td class="amount">${num(r[c.key])}</td>`
+            : `<td>${escapeHtml(r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))}</td>`;
+        const cols = data.columns;
+        const rows = data.rows.map(r => `<tr class="clickable" tabindex="0" title="The lines behind ${escapeHtml(r.name)}"
+                onclick="ReportsPage.setParam('equipment_id', ${Number(r.equipment_id)})" onkeydown="if (event.key === 'Enter') this.click()">
+                ${cols.map(c => cell(r, c)).join('')}</tr>`).join('');
+        const t = data.totals;
+        const foot = `<tr style="font-weight:700; background:var(--gray-50);"><td colspan="3">Total</td>
+            ${cols.slice(3).map(c => cell(t, c)).join('')}</tr>`;
+        let lines = '';
+        if (detail) {
+            const dcols = detail.columns;
+            const dcell = (ln, c) => {
+                if (c.key === 'reference' && ln.link) return `<td><a href="${escapeHtml(ln.link)}">${escapeHtml(ln.reference || ln.kind)}</a></td>`;
+                if (c.kind === 'money') return `<td class="amount">${ln[c.key] === null ? '' : m(ln[c.key])}</td>`;
+                return cell(ln, c);
+            };
+            const u = detail.equipment;
+            lines = `<h3 style="margin:16px 0 6px; font-size:13px;">${escapeHtml(u.name)}: the lines behind its row
+                    <a href="javascript:void(0)" style="font-weight:400; margin-left:8px;" onclick="ReportsPage.setParam('equipment_id', null)">All equipment</a></h3>
+                <div class="table-container table-container--frozen"><table class="table--frozen">
+                    <thead><tr>${dcols.map(c => `<th scope="col"${c.kind === 'text' ? '' : ' class="amount"'}>${escapeHtml(c.label)}</th>`).join('')}</tr></thead>
+                    <tbody>${detail.lines.map(ln => `<tr>${dcols.map(c => dcell(ln, c)).join('')}</tr>`).join('') || `<tr><td colspan="${dcols.length}">Nothing in these dates</td></tr>`}
+                    <tr style="font-weight:700; background:var(--gray-50);"><td colspan="${dcols.length - 3}">Total ${escapeHtml(u.name)}</td>
+                        <td class="amount">${num(u.hours)}</td><td class="amount">${m(u.earned)}</td><td class="amount">${m(u.total_cost)}</td></tr></tbody>
+                </table></div>`;
+        }
+        return `${ReportsPage._exportButtons('equipment-earnings', qs.toString())}
+            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">${escapeHtml(data.start_date)} to ${escapeHtml(data.end_date)} · earned ${m(t.earned)}, total cost ${m(t.total_cost)}, net ${m(t.net)}
+                ${hint(Terms.text('Hours and Earned are the posted Job Cost Entry lines that charged the unit to a job, at its rate. Costs are the bill lines coded to the unit (the Equipment column on a bill), and Depreciation is the depreciation of the fixed asset linked to it in Settings, Equipment. Cost per hour is the total cost over the hours. Click a unit for the lines behind it.'), 'Equipment Earnings and Cost')}</div>
+            <div class="table-container table-container--frozen"><table class="table--frozen">
+                <thead><tr>${cols.map(c => `<th scope="col"${c.kind === 'text' ? '' : ' class="amount"'}>${escapeHtml(c.label)}</th>`).join('')}</tr></thead>
+                <tbody>${rows || `<tr><td colspan="${cols.length}">No equipment yet: add a unit in Settings, Equipment.</td></tr>`}${foot}</tbody>
+            </table></div>${lines}`;
+    }, "Dates", false, { view: 'equipment-earnings', prefill, params, toolbar, wide: true, spotlight: false });
 };
 
 ReportsPage.costToCompleteForecast = async function (prefill) {
@@ -5286,7 +5447,7 @@ ReportsPage.fundBalances = async function (prefill) {
         return `${ReportsPage._exportButtons('fund-balances', qs)}
             <p style="margin-bottom:12px; color:var(--gray-500);">${formatDate(d.start_date)} &mdash; ${formatDate(d.end_date)} · restricted ${T('classes')} only</p>
             <div class="table-container"><table>
-                <thead><tr><th scope="col">${T('Class')}</th><th scope="col" class="amount">Beginning</th><th scope="col" class="amount">Contributions</th><th scope="col" class="amount">Spent</th><th scope="col" class="amount">Released</th><th scope="col" class="amount">Ending</th><th scope="col" class="amount" title="Spent but not yet released">Unreleased</th></tr></thead>
+                <thead><tr>${ClassPick.head()}<th scope="col" class="amount">Beginning</th><th scope="col" class="amount">Contributions</th><th scope="col" class="amount">Spent</th><th scope="col" class="amount">Released</th><th scope="col" class="amount">Ending</th><th scope="col" class="amount" title="Spent but not yet released">Unreleased</th></tr></thead>
                 <tbody>${rows || `<tr><td colspan="7" style="color:var(--gray-400);">No restricted ${T('classes')} yet</td></tr>`}</tbody>
                 <tfoot>${row({ class_name: 'Total', ...d.totals }, 'font-weight:700; background:var(--gray-50);')}</tfoot>
             </table></div>`;

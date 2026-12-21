@@ -547,7 +547,8 @@ def test_build_request_custom_appends_chat_completions():
     assert req["url"] == "https://api.commandcode.ai/provider/v1/chat/completions"
     assert req["headers"]["Authorization"] == "Bearer sk-fake"
     assert req["json"]["model"] == "deepseek/deepseek-v4-flash"
-    assert req["json"]["max_tokens"] == 1024
+    # a custom endpoint's model may think first: the thinking ceiling
+    assert req["json"]["max_tokens"] == REASONING_MAX_TOKENS
     assert "max_completion_tokens" not in req["json"]
 
 
@@ -645,11 +646,56 @@ def test_openai_non_reasoning_model_keeps_temperature():
 
 
 @pytest.mark.parametrize("provider", ["grok", "groq"])
-def test_other_openai_compatible_providers_are_unchanged(provider):
-    # a model named like OpenAI's on another provider is not OpenAI's API
+def test_other_openai_compatible_providers_keep_their_request_shape(provider):
+    # a model named like OpenAI's on another provider is not OpenAI's API:
+    # max_tokens and a temperature, as before
     body = build_request(provider, "k", "gpt-5-lookalike", "s", "u")["json"]
-    assert body["max_tokens"] == MAX_TOKENS and body["temperature"] == TEMPERATURE
     assert "max_completion_tokens" not in body
+    assert body["temperature"] == TEMPERATURE
+    assert body["max_tokens"] == REASONING_MAX_TOKENS
+
+
+# A reasoning model on a host whose model names this app cannot read (Groq,
+# Grok, Cloudflare, a Worker, Gemini, a custom endpoint) spent the 1024-token
+# answer budget thinking and wrote nothing, and was given 60 seconds to do
+# it. Each such provider gets the thinking ceiling and the thinking wait:
+# both are ceilings, so a model that does not think uses neither. OpenAI's
+# and Claude's models are still told by their names.
+@pytest.mark.parametrize(
+    "provider, model, extra",
+    [
+        ("grok", "grok-4-fast", {}),
+        ("groq", "a-reasoning-model", {}),
+        ("cloudflare", "@cf/some/reasoner", {"account_id": "a" * 32}),
+        ("custom", "vendor/thinker", {"endpoint_url": "https://ai.example.com/v1"}),
+    ],
+)
+def test_a_provider_whose_models_cannot_be_read_gets_the_thinking_ceiling(
+    provider, model, extra
+):
+    body = build_request(provider, "k", model, "s", "u", **extra)["json"]
+    assert body["max_tokens"] == REASONING_MAX_TOKENS
+    assert body["temperature"] == TEMPERATURE
+    assert ai_service._timeout_for(provider, model) == REASONING_TIMEOUT
+
+
+def test_gemini_gets_the_thinking_ceiling_and_says_when_it_ran_out():
+    body = build_request("gemini", "k", "gemini-thinker", "s", "u")["json"]
+    assert body["generationConfig"]["maxOutputTokens"] == REASONING_MAX_TOKENS
+    assert ai_service._timeout_for("gemini", "gemini-thinker") == REASONING_TIMEOUT
+    # a reply cut at the limit with nothing written says so
+    cut = {"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": []}}]}
+    client = _fake_client([_mock_response(cut)])
+    with pytest.raises(AIProviderError, match="reached its output limit"):
+        call_provider("gemini", "k", "gemini-thinker", "s", "u", client=client)
+
+
+def test_models_told_by_name_keep_the_small_budget_when_they_do_not_think():
+    body = build_request("openai", "k", "gpt-4o-mini", "s", "u")["json"]
+    assert body["max_completion_tokens"] == MAX_TOKENS
+    body = build_request("anthropic", "k", "claude-haiku-4-5-20251001", "s", "u")
+    assert body["json"]["max_tokens"] == MAX_TOKENS
+    assert ai_service._timeout_for("openai", "gpt-4o-mini") == DEFAULT_TIMEOUT
 
 
 def test_the_tool_loop_sends_the_same_openai_shape():
@@ -797,7 +843,7 @@ def test_a_model_that_thinks_first_is_given_longer_to_answer(monkeypatch):
     call_provider("anthropic", "k", "claude-haiku-4-5-20251001", "s", "u")
     assert seen == [REASONING_TIMEOUT, DEFAULT_TIMEOUT]
     assert ai_service._timeout_for("openai", "gpt-5.4-mini") == REASONING_TIMEOUT
-    assert ai_service._timeout_for("grok", "grok-4-fast") == DEFAULT_TIMEOUT
+    assert ai_service._timeout_for("openai", "gpt-4o-mini") == DEFAULT_TIMEOUT
 
 
 def test_the_claude_tool_loop_passes_the_turn_back_as_it_came():

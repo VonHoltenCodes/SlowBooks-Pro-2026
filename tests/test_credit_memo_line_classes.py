@@ -255,7 +255,8 @@ def test_the_form_draws_the_invoice_forms_class_cell_on_every_line():
     inv = (JS / "invoices.js").read_text(encoding="utf-8")
     assert "Nonprofit.classCellHtml('line-class', line.class_id)" in inv
     utils = (JS / "utils.js").read_text(encoding="utf-8")
-    assert '<option value="">Same as header</option>' in utils
+    # its empty choice, drawn by the shared class pickers (#1648)
+    assert "classCellHtml(cls, fundSelected, empty = 'Same as header')" in utils
 
 
 # the migration under test: credit_memo_lines gains class_id and job_id (#640)

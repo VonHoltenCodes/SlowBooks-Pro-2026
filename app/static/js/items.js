@@ -28,10 +28,8 @@ const ItemsPage = {
 
     filter(query) {
         ItemsPage._query = query;
-        const q = (query || '').trim().toLowerCase();
-        $$('#items-table tbody tr').forEach(row => {
-            row.style.display = !q || (row.dataset.search || '').includes(q) ? '' : 'none';
-        });
+        // every page of the list, not only the one in view (#1647)
+        ListView.refresh('items-list');
     },
 
     toggleReorder() {
@@ -71,33 +69,36 @@ const ItemsPage = {
                 <button class="btn btn-primary" onclick="ItemsPage.showForm()" style="margin-top:10px;">+ Create your first item</button>
             </div>`;
         } else {
-            html += `<div class="table-container"><table id="items-table">
-                <thead><tr>
-                    <th scope="col">Name</th><th scope="col">Code</th><th scope="col">Type</th><th scope="col">Description</th>
-                    <th scope="col" class="amount">Rate</th><th scope="col" class="amount">Cost</th>
-                    <th scope="col" class="amount">Qty on Hand</th>${reorderOnly ? '<th scope="col" class="amount">Reorder point</th><th scope="col" class="amount">Short by</th>' : ''}<th scope="col">Actions</th>
-                </tr></thead><tbody>`;
-            for (const item of items) {
-                const short = lowById[item.id];
-                // A count below zero (#642): more sold than received, in the
-                // warning colour, with the title saying so.
-                const belowZero = item.track_inventory && Number(item.quantity_on_hand || 0) < 0;
-                const qtyCell = item.track_inventory
-                    ? `<strong${belowZero ? ` class="qty-below-zero" style="color:var(--text-warning);" title="${escapeHtml(ItemsPage.belowZeroTitle)}"` : ''}>${Number(item.quantity_on_hand || 0).toLocaleString()}</strong>${short && !reorderOnly ? ' <span style="color:var(--text-danger); font-weight:700;" title="At or under the reorder point">↓</span>' : ''}`
-                    : `<span style="color:var(--text-muted)">—</span>`;
-                const reorderCells = reorderOnly
-                    ? `<td class="amount">${Number(short.reorder_point || 0).toLocaleString()}</td><td class="amount" style="color:var(--text-danger); font-weight:700;">${Number(short.shortage || 0).toLocaleString()}</td>`
-                    : '';
-                const adjustBtn = item.track_inventory
-                    ? `<button class="btn btn-sm btn-secondary" onclick="ItemsPage.showAdjust(${item.id})" title="Adjust quantity on hand">Adjust</button>
-                       <button class="btn btn-sm btn-secondary" onclick="ItemsPage.showMovements(${item.id})" title="Inventory movement history">History</button>`
-                    : '';
-                // An inactive item stays in the list, marked, so it can be
-                // opened and made active again; the pickers leave it out.
-                const inactive = item.is_active === false;
-                const search = escapeHtml(`${item.name || ''} ${item.code || ''}`.toLowerCase());
-                const hide = ItemsPage._matches(item, ItemsPage._query) ? '' : ' style="display:none"';
-                html += `<tr${inactive ? ' class="row--dim"' : ''} data-search="${search}"${hide}>
+            html += listViewHtml({
+                id: 'items-list',
+                tableId: 'items-table',
+                columns: ['Name', 'Code', 'Type', 'Description',
+                    { label: 'Rate', cls: 'amount' }, { label: 'Cost', cls: 'amount' }, { label: 'Qty on Hand', cls: 'amount' },
+                    ...(reorderOnly ? [{ label: 'Reorder point', cls: 'amount' }, { label: 'Short by', cls: 'amount' }] : []),
+                    'Actions'],
+                items,
+                // the search box (#445) keeps the rows it matches, on every page
+                match: item => ItemsPage._matches(item, ItemsPage._query),
+                row: item => {
+                    const short = lowById[item.id];
+                    // A count below zero (#642): more sold than received, in the
+                    // warning colour, with the title saying so.
+                    const belowZero = item.track_inventory && Number(item.quantity_on_hand || 0) < 0;
+                    const qtyCell = item.track_inventory
+                        ? `<strong${belowZero ? ` class="qty-below-zero" style="color:var(--text-warning);" title="${escapeHtml(ItemsPage.belowZeroTitle)}"` : ''}>${Number(item.quantity_on_hand || 0).toLocaleString()}</strong>${short && !reorderOnly ? ' <span style="color:var(--text-danger); font-weight:700;" title="At or under the reorder point">↓</span>' : ''}`
+                        : `<span style="color:var(--text-muted)">—</span>`;
+                    const reorderCells = reorderOnly
+                        ? `<td class="amount">${Number(short.reorder_point || 0).toLocaleString()}</td><td class="amount" style="color:var(--text-danger); font-weight:700;">${Number(short.shortage || 0).toLocaleString()}</td>`
+                        : '';
+                    // an item that keeps no count has them grayed, saying why (#1647)
+                    const noCount = item.track_inventory ? '' : 'This item does not track quantity on hand';
+                    const adjustBtn = rowAction('Adjust', `ItemsPage.showAdjust(${item.id})`, { attrs: 'title="Adjust quantity on hand"', off: noCount })
+                        + `
+                       ${rowAction('History', `ItemsPage.showMovements(${item.id})`, { attrs: 'title="Inventory movement history"', off: noCount, read: true })}`;
+                    // An inactive item stays in the list, marked, so it can be
+                    // opened and made active again; the pickers leave it out.
+                    const inactive = item.is_active === false;
+                    return `<tr${inactive ? ' class="row--dim"' : ''} data-id="${Number(item.id)}">
                     <td><strong>${escapeHtml(item.name)}</strong>${inactive ? ' <span class="badge badge-draft">inactive</span>' : ''}</td>
                     <td>${escapeHtml(item.code || '')}</td>
                     <td>${statusBadge(item.item_type)}</td>
@@ -111,8 +112,8 @@ const ItemsPage = {
                         ${adjustBtn}
                     </td>
                 </tr>`;
-            }
-            html += `</tbody></table></div>`;
+                },
+            });
         }
         return html;
     },

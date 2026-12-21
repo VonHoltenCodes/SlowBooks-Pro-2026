@@ -113,6 +113,9 @@ class Equipment(Base):
     recovery_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
     notes = Column(Text, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
+    # The fixed asset this unit is on the books as (#1568): its depreciation
+    # is a cost of the unit on the equipment report. NULL = none linked.
+    fixed_asset_id = Column(Integer, ForeignKey("fixed_assets.id"), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
@@ -121,6 +124,7 @@ class Equipment(Base):
 
     cost_code = relationship("CostCode")
     recovery_account = relationship("Account")
+    fixed_asset = relationship("FixedAsset")
 
 
 class JobCost(Base):

@@ -336,6 +336,11 @@ def test_the_choices_round_trip_through_settings(client):
         "statements_pack_omit_disclosures": "true",
         "statements_pack_other_basis": "true",
         "statements_pack_not_independent": "true",
+        # #1459
+        "statements_pack_compare": "prior_period",
+        "statements_pack_changes_in_equity": "true",
+        "statements_pack_balance_sheet_first": "true",
+        "statements_pack_notes": "1. Basis\nThe books are kept on the cash basis.",
     }
     assert set(values) == set(sp.PACK_SETTINGS)
     _save(client, **values)

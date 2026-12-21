@@ -29,6 +29,7 @@ __all__ = [
     "provider_settings",
     "enabled_providers",
     "refuse_open_checkout",
+    "invoice_pay_url",
 ]
 
 _REGISTRY: dict[str, PaymentProvider] = {
@@ -67,6 +68,24 @@ def enabled_providers(db: Session) -> list[PaymentProvider]:
         if provider.is_enabled(settings) and provider.is_configured(settings):
             result.append(provider)
     return result
+
+
+def invoice_pay_url(db: Session, base_url: str, invoice):
+    """The Pay Online link an invoice's email offers, or None: none for an
+    invoice kept off online payment (it has no token, #1295), none while no
+    provider is enabled, and none while Online Payments is turned off under
+    Settings → Company → Features (#1648), so a company never sends a link
+    its window does not show. The email preview, the email template
+    preview and the send all ask here, so what is shown is what is sent.
+    The pay page itself and the providers' webhooks are not asked: a link
+    already sent still works and a payment made through it is recorded."""
+    if not invoice.payment_token or not enabled_providers(db):
+        return None
+    from app.services import features
+
+    if not features.area_on(db, "online_payments"):
+        return None
+    return f"{str(base_url).rstrip('/')}/pay/{invoice.payment_token}"
 
 
 def refuse_open_checkout(db: Session, invoice) -> None:

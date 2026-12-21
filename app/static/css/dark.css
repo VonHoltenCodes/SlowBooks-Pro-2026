@@ -523,6 +523,8 @@
    (2.23.1 gate, W-2 / NEW-101). */
 [data-theme="dark"] .amount.green { color: var(--sb-green); }
 [data-theme="dark"] .amount.red   { color: var(--qb-red); }
+/* an amount heading reads like the headings beside it (#1647) */
+[data-theme="dark"] thead th.amount { color: var(--text-secondary); }
 
 /* Quick entry info box */
 [data-theme="dark"] .quick-entry-info {
@@ -656,6 +658,9 @@
    own ground, as the pay-run view's does. */
 [data-theme="dark"] .table--frozen tbody tr:nth-child(even) td:first-child { background: #181a22; }
 [data-theme="dark"] .table--frozen tbody tr:hover td:first-child { background: #222838; }
+[data-theme="dark"] .table--frozen tbody th:first-child { border-bottom-color: #252830; color: var(--text-primary); }
+[data-theme="dark"] .table--frozen tbody tr:nth-child(even) th:first-child { background: #181a22; }
+[data-theme="dark"] .table--frozen tbody tr:hover th:first-child { background: #222838; }
 [data-theme="dark"] .budget-variance__acct { color: var(--qb-navy); }
 
 /* Helper text behind the tortoise (#977) */

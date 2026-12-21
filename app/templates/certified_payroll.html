@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en" data-print-orientation="landscape">
+<head>
+    <title>Certified payroll</title>
+    <meta charset="utf-8">
+<style>
+{% include '_print_text.html' %}
+    {# Weekly certified payroll (#1654, piece 5): one job, one week, in the
+       app's own layout (not a facsimile of a government form). Landscape.
+       The Statement of Compliance follows the table; the footer is printed
+       once, in the flow at the end, kept with the block before it. #}
+    @page { size: {{ 'A4' if paper_size == 'a4' else 'letter' }} landscape; margin: 0.3in 0.3in; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 8pt; color: #1a1a2e; line-height: 1.3; margin: 0; }
+    .header { display: flex; justify-content: space-between; margin-bottom: 8px; }
+    .company-name { font-size: 12pt; font-weight: 700; color: #003366; margin-bottom: 2px; }
+    .company-info { font-size: 8pt; color: #4a4a6a; }
+    .doc-title { text-align: right; }
+    .doc-title h1 { font-size: 14pt; font-weight: 700; color: #003366; margin: 0; letter-spacing: 0.04em; }
+    .doc-title .sub { font-size: 8pt; color: #444; margin-top: 2px; white-space: nowrap; }
+    .facts { display: flex; gap: 18px; margin-bottom: 8px; }
+    .fact { flex: 1; }
+    .fact-label { font-size: 7pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; border-bottom: 1px solid #003366; padding-bottom: 1px; margin-bottom: 2px; }
+    .changed { border: 2px solid #b00020; color: #b00020; padding: 4px 8px; margin: 0 0 8px; font-weight: 700; }
+    table.grid { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 6px; }
+    {# percentages that add to 100, so the table fits the landscape page #}
+    col.c-name { width: 8%; }
+    col.c-ssn { width: 4.5%; }
+    col.c-class { width: 7%; }
+    col.c-day { width: 3%; }
+    col.c-hours { width: 4%; }
+    col.c-rate { width: 5%; }
+    col.c-fringe { width: 5.5%; }
+    col.c-money { width: 5%; }
+    col.c-state { width: 5.5%; }
+    col.c-other { width: 9%; }
+    col.c-net { width: 5.5%; }
+    table.grid th { background: #003366; color: white; padding: 2px 2px; font-size: 6pt; font-weight: 700; text-align: left; vertical-align: bottom; white-space: normal; }
+    table.grid th.r { text-align: right; }
+    table.grid td { padding: 2px 2px; font-size: 6.8pt; overflow-wrap: anywhere; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+    table.grid td.r { text-align: right; font-variant-numeric: tabular-nums; }
+    table.grid td .ot { color: #444; }
+    table.grid td.ssn { white-space: nowrap; }
+    table.grid td.small { font-size: 6.2pt; }
+    table.grid tr.more td { border-top: 0; }
+    table.grid tfoot td { font-weight: 700; color: #003366; border-top: 2px solid #003366; }
+    .need { color: #b00020; font-weight: 700; }
+    .section-label { font-size: 7.5pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; margin: 8px 0 3px; }
+    .notes p { margin: 2px 0; }
+    .statement { break-inside: avoid; page-break-inside: avoid; margin-top: 8px; border: 1px solid #003366; padding: 6px 10px; }
+    .statement h2 { font-size: 10pt; color: #003366; margin: 0 0 4px; }
+    .statement p, .statement .item { margin: 3px 0; font-size: 7.8pt; }
+    .statement .item { padding-left: 14px; text-indent: -14px; }
+    .choice { margin: 2px 0 2px 10px; }
+    .box { display: inline-block; box-sizing: border-box; width: 10px; height: 10px; border: 1px solid #1a1a2e; margin-right: 4px; text-align: center; line-height: 8px; font-size: 7pt; font-weight: 700; vertical-align: -1px; overflow: hidden; text-indent: 0; }
+    table.exc { width: 100%; border-collapse: collapse; margin: 3px 0; }
+    table.exc th, table.exc td { border: 1px solid #c0c0c0; padding: 2px 4px; text-align: left; font-size: 7.5pt; }
+    .sign { display: flex; gap: 24px; margin-top: 10px; }
+    .sign div { flex: 1; border-top: 1px solid #1a1a2e; padding-top: 2px; font-size: 7.5pt; }
+    .warn { font-size: 7pt; margin-top: 6px; }
+    .footer { margin-top: 8px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 4px 0; }
+</style>
+</head>
+<body>
+    {% set s = report.settings %}
+    {% set st = report.statement %}
+    <div class="header">
+        <div>
+            {% if company_logo_data_uri %}<img class="company-logo" src="{{ company_logo_data_uri }}" alt="" style="display:block;max-height:36px;max-width:150px;margin-bottom:4px">{% endif %}
+            <div class="company-name">{{ employer.get('name') or 'Company' }}</div>
+            <div class="company-info">
+                {% if employer.get('address') %}{{ employer.get('address') }}<br>{% endif %}
+                {% if employer.get('city') %}{{ employer.get('city') }}, {{ employer.get('state', '') }} {{ employer.get('zip', '') }}<br>{% endif %}
+                {% if employer.get('ein') %}EIN: {{ employer.get('ein') }}<br>{% endif %}
+                {{ role_words.get(s.role, '') }}
+            </div>
+        </div>
+        <div class="doc-title">
+            <h1>CERTIFIED PAYROLL</h1>
+            <div class="sub">Payroll no. {{ report.payroll_number }}</div>
+            <div class="sub">Week {{ report.week_start | fdate }} to {{ report.week_ending | fdate }} (week ending {{ report.week_ending | fdate }})</div>
+            <div class="sub">Prepared {{ report.prepared | fdate }}</div>
+        </div>
+    </div>
+
+    <div class="facts">
+        <div class="fact"><div class="fact-label">Project and location</div>{{ s.project_name }}{% if s.project_location %}<br>{{ s.project_location }}{% endif %}</div>
+        <div class="fact"><div class="fact-label">Project or contract no.</div>{{ s.project_number or 'Not set' }}</div>
+        <div class="fact"><div class="fact-label">Awarding agency or prime contractor</div>{{ s.awarding_party or 'Not set' }}</div>
+        {% if report.determination_name %}<div class="fact"><div class="fact-label">Wage determination</div>{{ report.determination_name }}</div>{% endif %}
+    </div>
+
+    {% if report.changed_since_printed %}
+    <p class="changed">This week's figures have changed since it was printed{% if report.printed_at %} on {{ report.printed_at | fdate }}{% endif %}. This copy has the figures as they are now.</p>
+    {% endif %}
+
+    {% if report.no_work %}
+    <p><strong>No work performed this week</strong> on this project by any employee of the company.</p>
+    {% else %}
+    <table class="grid">
+        <colgroup>
+            <col class="c-name"><col class="c-ssn"><col class="c-class">
+            {% for d in report.days %}<col class="c-day">{% endfor %}
+            <col class="c-hours"><col class="c-rate"><col class="c-fringe"><col class="c-money">
+            <col class="c-money"><col class="c-money"><col class="c-money"><col class="c-state"><col class="c-other"><col class="c-money"><col class="c-net">
+        </colgroup>
+        <thead>
+            <tr>
+                <th>Employee</th>
+                <th>ID no.</th>
+                <th>Work classification</th>
+                {% for d in report.days %}<th class="r">{{ day_names[loop.index0] }}<br>{{ d.strftime('%m/%d') }}</th>{% endfor %}
+                <th class="r">Total hours (ST / OT)</th>
+                <th class="r">Rate of pay (ST / OT)</th>
+                <th class="r">Fringes per hour</th>
+                <th class="r">Gross this project</th>
+                <th class="r">Gross all work</th>
+                <th class="r">Social Security and Medicare</th>
+                <th class="r">Federal withholding</th>
+                <th class="r">State withholding</th>
+                <th>Other deductions</th>
+                <th class="r">Total deductions</th>
+                <th class="r">Net pay for the week</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% set ns = namespace(period=none) %}
+            {% for r in rows %}
+            {% set m = r.money %}
+            {% if r.first %}{% set ns.period = m %}{% endif %}
+            <tr class="{{ '' if r.first else 'more' }}">
+                <td>{% if r.first %}{{ r.name }}{% if r.employee_number %}<div class="ot">No. {{ r.employee_number }}</div>{% endif %}{% endif %}</td>
+                <td class="ssn">{% if r.first %}{{ r.ssn }}{% endif %}</td>
+                <td>{% if r.needs_classification %}<span class="need">{{ r.classification }}</span>{% else %}{{ r.classification }}{% endif %}</td>
+                {% for i in range(7) %}<td class="r">{{ '%.2f' | format(r.st[i]) if r.st[i] else '' }}{% if r.ot[i] %}<div class="ot">OT {{ '%.2f' | format(r.ot[i]) }}</div>{% endif %}</td>{% endfor %}
+                <td class="r">{{ '%.2f' | format(r.total_st) }}<div class="ot">OT {{ '%.2f' | format(r.total_ot) }}</div>{% if r.minimum_hours %}<div class="ot">Min. pay {{ '%.2f' | format(r.minimum_hours) }}</div>{% endif %}</td>
+                <td class="r">{{ r.rate_st | currency }}<div class="ot">OT {{ r.rate_ot | currency }}{% if r.rate_dt %}; DT {{ r.rate_dt | currency }}{% endif %}</div>{% if r.premium %}<div class="ot">Wage {{ r.rate_base | currency }} + {{ r.premium_names or 'premium' }} {{ r.premium | currency }}</div>{% endif %}</td>
+                <td class="r small">{% if r.plan_fringe is not none %}{{ r.plan_fringe | currency }} plans{% endif %}{% if r.cash_fringe %}<div class="ot">{{ r.cash_fringe | currency }}<br>cash in lieu</div>{% endif %}</td>
+                <td class="r">{{ r.gross_project | currency }}</td>
+                {% if m %}
+                <td class="r">{{ m.gross_all_work | currency }}</td>
+                <td class="r">{{ m.fica | currency }}</td>
+                <td class="r">{{ m.federal | currency }}</td>
+                <td class="r">{{ m.state | currency }}</td>
+                <td class="small">{% for o in m.other %}{{ o.name }} <span style="white-space:nowrap">{{ o.amount | currency }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+                <td class="r">{{ m.total_deductions | currency }}</td>
+                <td class="r">{{ m.net | currency }}</td>
+                {% else %}
+                <td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+                {% endif %}
+            </tr>
+            {# under the employee's last line: the pay period the money is from #}
+            {% if (loop.last or rows[loop.index].first) and ns.period and ns.period.covers_more_than_week %}
+            <tr class="more"><td></td><td colspan="20" class="small">Gross all work, deductions and net are the pay period's{% for p in ns.period.periods %}{{ ':' if loop.first else ';' }} {{ p.period_start | fdate }} to {{ p.period_end | fdate }}, paid {{ p.pay_date | fdate }}{% endfor %}.</td></tr>
+            {% endif %}
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr>
+                <td colspan="3">Totals</td>
+                {% for i in range(7) %}<td class="r"></td>{% endfor %}
+                <td class="r">{{ '%.2f' | format(report.total_st) }}<div class="ot">OT {{ '%.2f' | format(report.total_ot) }}</div>{% if report.total_minimum %}<div class="ot">Min. pay {{ '%.2f' | format(report.total_minimum) }}</div>{% endif %}</td>
+                <td></td><td></td>
+                <td class="r">{{ report.total_gross_project | currency }}</td>
+                <td colspan="7"></td>
+            </tr>
+        </tfoot>
+    </table>
+    {% endif %}
+
+    <div class="notes">
+        <p>Straight time (ST) is regular hours; overtime (OT) includes double time, whose rate is shown when worked. Gross this project is the week's hours on this project at the rates paid{% if rows | selectattr('cash_fringe') | list %}, plus cash in lieu of fringes at straight time for every hour{% endif %}{% if report.total_minimum %}, plus the hours paid to reach a daily minimum (Min. pay: paid at the straight-time wage, not hours worked on a day){% endif %}.{% if rows | selectattr('premium') | list %} A rate with a premium is the wage and the premium per hour paid on those hours; overtime is figured on both.{% endif %} Gross all work, deductions and net pay are those of the pay period the week's hours were paid in; when a pay period is longer than the week, the line under the employee names it.</p>
+        {% if report.total_allowances %}
+        <div class="section-label">Allowances paid for days on this project</div>
+        <p>Daily allowances are not wages for the prevailing wage rate and are not in Gross this project; a taxable one is in Gross all work.</p>
+        {% for r in rows if r.allowance_taxable or r.allowance_other %}<p>{{ r.name }}, {{ r.classification }}:{% if r.allowance_taxable %} {{ r.allowance_taxable | currency }} taxable{% endif %}{% if r.allowance_taxable and r.allowance_other %},{% endif %}{% if r.allowance_other %} {{ r.allowance_other | currency }} not taxable{% endif %}.</p>{% endfor %}
+        {% endif %}
+        {% if report.unpaid %}
+        <div class="section-label">Time on this project not yet on a processed pay run (left off)</div>
+        {% for u in report.unpaid %}<p>{{ u.employee_name }}, {{ u.date | fdate }}, {{ '%.2f' | format(u.hours) }} hours: {{ u.reason }}.</p>{% endfor %}
+        {% endif %}
+    </div>
+
+    <div class="statement">
+        <h2>Statement of Compliance</h2>
+        <p>Date: {{ report.prepared | fdate }}</p>
+        <p>I, {{ st.signer_name or '______________________' }}, {{ st.signer_title or '______________________' }}, do hereby state:</p>
+            <p class="item">1. That I pay or supervise the payment of the persons employed by {{ employer.get('name') or 'the company' }} on {{ s.project_name }}; that during the payroll period beginning {{ report.week_start | fdate }} and ending {{ report.week_ending | fdate }}, all persons employed on the project have been paid the full weekly wages earned, that no rebates have been or will be made either directly or indirectly to or on behalf of {{ employer.get('name') or 'the company' }} from the full weekly wages earned by any person, and that no deductions have been made either directly or indirectly from the full wages earned by any person, other than permissible deductions as defined in Regulations, Part 3 (29 CFR Subtitle A), issued by the Secretary of Labor under the Copeland Act, as amended (40 U.S.C. 3145), and described below: {% if st.deductions %}{{ st.deductions | join(', ') }}{% else %}none{% endif %}.</p>
+            <p class="item">2. That any payrolls otherwise under this contract required to be submitted for the above period are correct and complete; that the wage rates for laborers or mechanics contained therein are not less than the applicable wage rates contained in any wage determination incorporated into the contract; that the classifications set forth therein for each laborer or mechanic conform with the work performed.</p>
+            <p class="item">3. That any apprentices employed in the above period are registered in a bona fide apprenticeship program registered with the U.S. Department of Labor's Office of Apprenticeship or with a State Apprenticeship Agency it recognizes.</p>
+            <div class="item">4. That:
+                <div class="choice"><span class="box">{{ 'X' if st.fringe_choice == 'plans' else '' }}</span>(a) Where fringe benefits are paid to approved plans, funds or programs: in addition to the basic hourly wage rates paid to each laborer or mechanic listed in the above payroll, payments of fringe benefits as listed in the contract have been or will be made to appropriate programs for the benefit of such employees, except as noted in (c) below.</div>
+                <div class="choice"><span class="box">{{ 'X' if st.fringe_choice == 'cash' else '' }}</span>(b) Where fringe benefits are paid in cash: each laborer or mechanic listed in the above payroll has been paid, as indicated on the payroll, an amount not less than the sum of the applicable basic hourly wage rate plus the amount of the required fringe benefits as listed in the contract, except as noted in (c) below.</div>
+                <div class="choice"><span class="box">{{ 'X' if st.fringe_choice == 'exceptions' else '' }}</span>(c) Exceptions:
+                    {% if st.exceptions %}
+                    <table class="exc"><thead><tr><th>Exception (classification)</th><th>Explanation</th></tr></thead>
+                    <tbody>{% for x in st.exceptions %}<tr><td>{{ x.classification }}</td><td>{{ x.explanation }}</td></tr>{% endfor %}</tbody></table>
+                    {% else %}none.{% endif %}
+                </div>
+            </div>
+        <p>Remarks: {{ st.remarks or 'none' }}</p>
+        <div class="sign">
+            <div>Name and title: {{ st.signer_name }}{% if st.signer_title %}, {{ st.signer_title }}{% endif %}</div>
+            <div>Signature</div>
+        </div>
+        <p class="warn">The willful falsification of any of the above statements may subject the contractor or subcontractor to civil or criminal prosecution. See section 1001 of title 18 and section 3729 of title 31 of the United States Code.</p>
+    </div>
+
+    <div class="footer">Prepared with {{ product_name }} on {{ report.prepared | fdate }}</div>
+</body>
+</html>

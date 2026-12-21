@@ -67,7 +67,7 @@ const BenefitsPage = {
 
     async _codesTab() {
         const codes = await API.get('/benefits/codes?include_inactive=true');
-        const rows = codes.map(c => `<tr ${c.is_active ? '' : 'class="row--dim"'}>
+        const codeRow = c => `<tr data-id="${Number(c.id)}" ${c.is_active ? '' : 'class="row--dim"'}>
             <td class="amount">${c.sequence}</td>
             <td><strong>${escapeHtml(c.code)}</strong><br><span style="font-size:12px;">${escapeHtml(c.name)}</span></td>
             <td>${escapeHtml(c.kind)} · ${c.category === 'pretax' ? 'pre-tax' : 'post-tax'}</td>
@@ -78,23 +78,23 @@ const BenefitsPage = {
             <td class="actions">
                 <button class="btn btn-sm btn-secondary" onclick="BenefitsPage.showCodeForm(${c.id})">Edit</button>
                 <button class="btn btn-sm btn-secondary" onclick="BenefitsPage.showRates(${c.id})">Rates</button>
-                ${c.is_active ? `<button class="btn btn-sm btn-secondary" onclick="BenefitsPage.retireCode(${c.id})">Retire</button>` : ''}
+                ${rowAction('Retire', `BenefitsPage.retireCode(${c.id})`, { off: c.is_active ? '' : 'This code is already retired' })}
             </td>
-        </tr>`).join('');
+        </tr>`;
         return `
             <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
                 <button class="btn btn-primary" onclick="BenefitsPage.showCodeForm()">+ Add Code</button>
                 <button class="btn btn-secondary" onclick="BenefitsPage.seedStandard()">Seed standard codes</button>
                 <button class="btn btn-secondary" onclick="BenefitsPage.setupAccounts()">Create default accounts</button>
             </div>
-            <div class="table-container"><table>
-                <thead><tr>
-                    <th scope="col" class="amount">Seq</th><th scope="col">Code</th><th scope="col">Kind</th>
-                    <th scope="col">Method (EE / ER)</th><th scope="col">Reduces</th><th scope="col">Rate in force</th>
-                    <th scope="col">Routing</th><th scope="col">Actions</th>
-                </tr></thead>
-                <tbody>${rows || '<tr><td colspan="8" style="text-align:center;color:var(--gray-400);">No benefit codes yet — seed the standard set or add one.</td></tr>'}</tbody>
-            </table></div>`;
+            ${codes.length ? listViewHtml({
+                id: 'benefit-codes',
+                columns: [{ label: 'Seq', cls: 'amount', key: 'sequence' }, { label: 'Code', key: 'code' }, 'Kind',
+                    'Method (EE / ER)', 'Reduces', 'Rate in force', 'Routing', 'Actions'],
+                sort: { id: 'benefit-codes' },
+                items: codes,
+                row: codeRow,
+            }) : '<div class="empty-state"><p>No benefit codes yet — seed the standard set or add one.</p></div>'}`;
     },
 
     async showCodeForm(id = null) {
@@ -215,13 +215,13 @@ const BenefitsPage = {
             <td class="amount">${r.per_period_cap ?? '—'}</td><td class="amount">${r.annual_cap ?? '—'}</td>
             <td class="amount">${r.wage_base_ceiling ?? '—'}</td><td class="amount">${r.employer_annual_cap ?? '—'}</td>
             <td style="font-size:11px;">${r.employer_match_limit_pct ? `limit ${r.employer_match_limit_pct}% ` : ''}${escapeHtml(r.tiers_json || '')}</td>
-            <td class="actions">${rates.length > 1 ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="BenefitsPage.deleteRate(${codeId}, ${r.id})" aria-label="Delete rate">Delete</button>` : ''}</td>
+            <td class="actions">${rowAction('Delete', `BenefitsPage.deleteRate(${codeId}, ${r.id})`, { attrs: 'data-destructive aria-label="Delete rate"', off: rates.length > 1 ? '' : 'A code keeps at least one rate: add a dated change instead' })}</td>
         </tr>`).join('');
         openModal(`Rates — ${escapeHtml(code.code)}`, `
             <div class="table-container"><table>
                 <thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col" class="amount">EE rate</th><th scope="col" class="amount">ER rate</th>
                 <th scope="col" class="amount">Period cap</th><th scope="col" class="amount">Annual cap</th><th scope="col" class="amount">Wage base</th>
-                <th scope="col" class="amount">ER annual cap</th><th scope="col">Match / tiers</th><th scope="col">Actions</th></tr></thead>
+                <th scope="col" class="amount">ER annual cap</th><th scope="col">Match / tiers</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table></div>
             <h3 style="margin:16px 0 8px;font-size:14px;">Add a dated change</h3>
@@ -262,7 +262,7 @@ const BenefitsPage = {
     // ----------------------------------------------------------------- groups
     async _groupsTab() {
         const groups = await API.get('/benefits/groups');
-        const rows = groups.map(g => `<tr>
+        const groupRow = g => `<tr data-id="${Number(g.id)}">
             <td><strong>${escapeHtml(g.name)}</strong><br><span style="font-size:12px;">${escapeHtml(g.description || '')}</span></td>
             <td>${g.codes.map(c => escapeHtml(c.code)).join(', ') || '—'}</td>
             <td class="amount">${g.member_count}</td>
@@ -271,13 +271,16 @@ const BenefitsPage = {
                 <button class="btn btn-sm btn-secondary" onclick="BenefitsPage.showMembers(${g.id})">Members</button>
                 <button data-destructive class="btn btn-sm btn-secondary" onclick="BenefitsPage.deleteGroup(${g.id})">Delete</button>
             </td>
-        </tr>`).join('');
+        </tr>`;
         return `
             <div style="margin-bottom:12px;"><button class="btn btn-primary" onclick="BenefitsPage.showGroupForm()">+ Add Group</button></div>
-            <div class="table-container"><table>
-                <thead><tr><th scope="col">Group ${hint("A group is a template: every employee in it gets the group's codes. An enrollment on the employee overrides the group for that code.", 'Group')}</th><th scope="col">Codes</th><th scope="col" class="amount">Members</th><th scope="col">Actions</th></tr></thead>
-                <tbody>${rows || '<tr><td colspan="4" style="text-align:center;color:var(--gray-400);">No groups yet</td></tr>'}</tbody>
-            </table></div>`;
+            ${groups.length ? listViewHtml({
+                id: 'benefit-groups',
+                columns: [`Group ${hint("A group is a template: every employee in it gets the group's codes. An enrollment on the employee overrides the group for that code.", 'Group')}`,
+                    'Codes', { label: 'Members', cls: 'amount' }, 'Actions'],
+                items: groups,
+                row: groupRow,
+            }) : '<div class="empty-state"><p>No groups yet</p></div>'}`;
     },
 
     async showGroupForm(id = null) {
@@ -406,7 +409,7 @@ const BenefitsPage = {
             <h3 style="font-size:14px;margin:0 0 8px;">Enrollments</h3>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Code</th><th scope="col" class="amount">EE rate</th><th scope="col" class="amount">ER rate</th>
-                <th scope="col" class="amount">Caps (period / annual)</th><th scope="col" class="amount">Balance</th><th scope="col">Dates</th><th scope="col">Actions</th></tr></thead>
+                <th scope="col" class="amount">Caps (period / annual)</th><th scope="col" class="amount">Balance</th><th scope="col">Dates</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${enrolled || '<tr><td colspan="7" style="text-align:center;color:var(--gray-400);">No enrollments — the group\'s codes still apply</td></tr>'}</tbody>
             </table></div>
             <h3 style="font-size:14px;margin:16px 0 8px;">What the next pay run applies (in sequence)</h3>
@@ -478,17 +481,7 @@ const BenefitsPage = {
             API.get(`/benefits/remittance?start_date=${start}&end_date=${end}`),
             API.get(`/benefits/ytd?year=${today.getFullYear()}`),
         ]);
-        const byVendor = {};
-        for (const r of rep.rows) (byVendor[r.vendor_name || '(no vendor set)'] ||= { id: r.vendor_id, rows: [] }).rows.push(r);
-        const sections = Object.entries(byVendor).map(([name, v]) => `
-            <h3 style="font-size:14px;margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center;">
-                <span>${escapeHtml(name)}</span>
-                ${v.id ? `<button class="btn btn-sm btn-primary" onclick="BenefitsPage.createRemittanceBill(${v.id}, '${start}', '${end}')">Create bill</button>` : '<span style="font-size:11px;color:var(--gray-400);">set a remittance vendor on the code to bill it</span>'}
-            </h3>
-            <div class="table-container"><table>
-                <thead><tr><th scope="col">Code</th><th scope="col" class="amount">Withheld (EE)</th><th scope="col" class="amount">Employer</th><th scope="col" class="amount">Total</th><th scope="col" class="amount">Stubs</th></tr></thead>
-                <tbody>${v.rows.map(r => `<tr><td>${escapeHtml(r.code)} — ${escapeHtml(r.name)}</td><td class="amount">${formatCurrency(r.employee_amount)}</td><td class="amount">${formatCurrency(r.employer_amount)}</td><td class="amount">${formatCurrency(r.total)}</td><td class="amount">${r.stub_count}</td></tr>`).join('')}</tbody>
-            </table></div>`).join('');
+        const sections = BenefitsPage.remittanceSectionsHtml(rep.rows, start, end, rep.billing_tracked_since);
         const ytdRows = ytd.map(r => `<tr><td>${r.employee_id}</td><td>${escapeHtml(r.code || '')} — ${escapeHtml(r.name || '')}</td><td class="amount">${formatCurrency(r.employee_amount)}</td><td class="amount">${formatCurrency(r.employer_amount)}</td></tr>`).join('');
         return `
             <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-bottom:8px;">
@@ -508,6 +501,49 @@ const BenefitsPage = {
             </table></div>`;
     },
 
+    // The remittance per vendor: each code's amounts, what a bill already
+    // holds (with a link to it) and what is left; Create bill only while
+    // something is left (union fund reports bill the same lines, #1654).
+    // Pay processed before billing was tracked (`trackedSince`, the day of
+    // the upgrade that began marking each amount with its bill) shows as
+    // it always did, with Create bill as always and a sentence saying it
+    // was not tracked: an old bill may hold it, so it is never "not yet
+    // billed". Pure, so tests read it.
+    remittanceSectionsHtml(rows, start, end, trackedSince) {
+        const byVendor = {};
+        for (const r of rows) (byVendor[r.vendor_name || '(no vendor set)'] ||= { id: r.vendor_id, rows: [] }).rows.push(r);
+        return Object.entries(byVendor).map(([name, v]) => {
+            const unbilled = v.rows.reduce((t, r) => t + Number(r.unbilled_total ?? r.total), 0);
+            const untracked = v.rows.reduce((t, r) => t + Number(r.untracked_total || 0), 0);
+            const bills = new Map();
+            for (const r of v.rows) for (const b of (r.bills || [])) bills.set(b.bill_id, b);
+            const billedNote = bills.size ? `<span style="font-size:11px;">Billed: ${[...bills.values()].map(b => `<a href="#/bills/${Number(b.bill_id)}">${escapeHtml(b.bill_number)}</a>`).join(', ')}</span>` : '';
+            let action;
+            if (!v.id) action = '<span style="font-size:11px;color:var(--gray-400);">set a remittance vendor on the code to bill it</span>';
+            else if (unbilled + untracked > 0.004) action = `<button class="btn btn-sm btn-primary" data-start="${escapeHtml(start)}" data-end="${escapeHtml(end)}" onclick="BenefitsPage.createRemittanceBill(${Number(v.id)}, this.dataset.start, this.dataset.end)">Create bill</button>`;
+            else action = '<span style="font-size:11px;">Already billed</span>';
+            const head = `
+            <h3 style="font-size:14px;margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span>${escapeHtml(name)}</span>
+                <span style="display:flex;gap:8px;align-items:center;">${billedNote}${action}</span>
+            </h3>`;
+            if (untracked > 0.004) {
+                const since = trackedSince ? ` before ${escapeHtml(formatDate(trackedSince))}` : ' before this version';
+                return `${head}
+            <p class="remit-untracked" style="font-size:12px;margin:0 0 6px;">Billing was not tracked for pay processed${since}, so this period may already be on a bill you made then. Check this vendor's bills before you create one.</p>
+            <div class="table-container"><table>
+                <thead><tr><th scope="col">Code</th><th scope="col" class="amount">Withheld (EE)</th><th scope="col" class="amount">Employer</th><th scope="col" class="amount">Total</th><th scope="col" class="amount">Stubs</th></tr></thead>
+                <tbody>${v.rows.map(r => `<tr><td>${escapeHtml(r.code)} — ${escapeHtml(r.name)}</td><td class="amount">${formatCurrency(r.employee_amount)}</td><td class="amount">${formatCurrency(r.employer_amount)}</td><td class="amount">${formatCurrency(r.total)}</td><td class="amount">${r.stub_count}</td></tr>`).join('')}</tbody>
+            </table></div>`;
+            }
+            return `${head}
+            <div class="table-container"><table>
+                <thead><tr><th scope="col">Code</th><th scope="col" class="amount">Withheld (EE)</th><th scope="col" class="amount">Employer</th><th scope="col" class="amount">Total</th><th scope="col" class="amount">Not yet billed</th><th scope="col" class="amount">Stubs</th></tr></thead>
+                <tbody>${v.rows.map(r => `<tr><td>${escapeHtml(r.code)} — ${escapeHtml(r.name)}</td><td class="amount">${formatCurrency(r.employee_amount)}</td><td class="amount">${formatCurrency(r.employer_amount)}</td><td class="amount">${formatCurrency(r.total)}</td><td class="amount">${formatCurrency(r.unbilled_total ?? r.total)}</td><td class="amount">${r.stub_count}</td></tr>`).join('')}</tbody>
+            </table></div>`;
+        }).join('');
+    },
+
     reloadRemittance() {
         BenefitsPage._remStart = $('#rem-start').value; BenefitsPage._remEnd = $('#rem-end').value;
         App.navigate('#/hr/benefits');
@@ -515,7 +551,7 @@ const BenefitsPage = {
 
     async createRemittanceBill(vendorId, start, end) {
         if (!confirm('Create a vendor bill for this period\'s withholdings and employer contributions?')) return;
-        try { const r = await API.post('/benefits/remittance/bill', { vendor_id: vendorId, start_date: start, end_date: end }); toast(`Bill ${r.bill_number} created for ${formatCurrency(r.total)}`); }
+        try { const r = await API.post('/benefits/remittance/bill', { vendor_id: vendorId, start_date: start, end_date: end }); toast(`Bill ${r.bill_number} created for ${formatCurrency(r.total)}`); App.navigate('#/hr/benefits'); }
         catch (err) { toast(err.message, 'error'); }
     },
 

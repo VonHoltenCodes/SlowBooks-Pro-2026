@@ -108,6 +108,7 @@ ENUM_SETTINGS = {
         {"", "disregarded", "partnership", "s_corp", "c_corp"}
     ),
     "ask_password_on_start": frozenset({"true", "false"}),
+    "install_updates_in_app": frozenset({"true", "false"}),
     "closing_date_no_password": frozenset({"warn", "refuse"}),
     "invoice_show_logo": frozenset({"true", "false"}),
     "invoice_logo_only": frozenset({"true", "false"}),
@@ -153,6 +154,9 @@ ENUM_SETTINGS = {
     # The Financial Statements Pack's choices (#1446)
     **{key: frozenset({"true", "false"}) for key in _statements_pack.BOOLEAN_KEYS},
     "statements_pack_report": frozenset(_statements_pack.REPORT_KINDS),
+    # Employer fund contributions on union pay stubs (#1654)
+    "union_stub_employer_funds": frozenset({"true", "false"}),
+    "statements_pack_compare": frozenset(_statements_pack.COMPARE_KINDS),
 }
 
 # The sentence a settings save answers with when the company type changed:

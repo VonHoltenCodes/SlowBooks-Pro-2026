@@ -52,6 +52,10 @@ def test_the_items_page_has_the_filter_off_by_default_and_only_when_something_is
         "const reorderBtn = low.length\n" in src
     )  # nothing drawn when nothing is short
     assert "ItemsPage._reorderOnly && low.length > 0" in src
-    assert "Reorder point</th>" in src and "Short by</th>" in src
+    # the two headings, drawn by the shared list only while the filter is on
+    assert (
+        "...(reorderOnly ? [{ label: 'Reorder point', cls: 'amount' }, "
+        "{ label: 'Short by', cls: 'amount' }] : [])" in src
+    )
     assert "At or under the reorder point" in src
     assert "Nothing to reorder in this list." in src

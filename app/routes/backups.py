@@ -168,6 +168,28 @@ def download_backup(filename: str, request: Request, db: Session = Depends(get_d
     )
 
 
+@router.delete("/{filename}")
+def delete_backup(filename: str, request: Request, db: Session = Depends(get_db)):
+    """Delete one of this company's backups, file and record.
+
+    An administrator signed in only: an API token never deletes a backup,
+    whatever permission it carries (the same boundary as restore). Another
+    company's file is not in this company's listing and so is not found."""
+    _require_signed_in_admin(request)
+    result = backup_service.delete_backup(db, filename)
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=result.get("status", 500),
+            detail=result.get("error", "Could not delete backup"),
+        )
+    return {
+        "success": True,
+        "status": "deleted",
+        "filename": result["filename"],
+        "message": f"Backup {result['filename']} deleted",
+    }
+
+
 @router.post("/restore")
 def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db)):
     """Replace this company's books with a backup.

@@ -99,7 +99,7 @@
         <div class="address-block">
             <div class="address-label">{% if terms.is_nonprofit %}Donor{% else %}Credit To{% endif %}</div>
             <div class="address-text">
-                <strong>{{ customer.name if customer else '' }}</strong><br>
+                <strong>{{ customer.name if customer else '' }}</strong><br>{% if cm.contact_name %}<span class="attn">Attn: {{ cm.contact_name }}</span><br>{% endif %}
                 {% if customer %}
                 {% if customer.bill_address1 %}{{ customer.bill_address1 }}<br>{% endif %}
                 {% if customer.bill_address2 %}{{ customer.bill_address2 }}<br>{% endif %}

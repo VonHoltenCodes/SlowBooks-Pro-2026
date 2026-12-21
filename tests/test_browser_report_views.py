@@ -41,6 +41,8 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from playwright.sync_api import expect  # noqa: E402
+
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     ORIGIN,
     SERVED,
@@ -71,7 +73,13 @@ def _open_at(browser, client, page_hash):
     """A fresh document at the address: what a bookmark, a pasted link or a
     reload does."""
     handled = []
-    page = new_page(browser, viewport={"width": 1500, "height": 980})
+    # The app's CSP has no 'unsafe-eval'. A wait_for_function that finds its
+    # answer on the first look never evals in the page, but one that has to
+    # poll compiles its predicate there and the CSP refuses it, which made a
+    # slow redraw a red test (tests/test_browser_grid.py says the same). The
+    # page under test is the same; only Playwright's own polling is let past
+    # the policy.
+    page = new_page(browser, viewport={"width": 1500, "height": 980}, bypass_csp=True)
     page.route("**/*", _served_by(client, handled, SERVED))
     page.goto(f"{ORIGIN}/{page_hash}")
     page.wait_for_function("window.App && document.readyState === 'complete'")
@@ -1526,8 +1534,11 @@ def test_a_starred_card_joins_the_starred_reports_and_a_reload_keeps_it(
         "report:ar-aging",
         "report:ap-aging",
     ]
+    cards = "#starred-reports a.card-link"
     page = _open_at(browser, company, "#/reports")[0]
     try:
+        # the cards are drawn once the sign-in's stars are read: wait for them
+        expect(page.locator(cards)).to_have_count(4)
         assert page.evaluate(STARRED) == four
         assert not page.evaluate(ALL_OPEN)
         page.click("#all-reports-toggle")
@@ -1543,6 +1554,7 @@ def test_a_starred_card_joins_the_starred_reports_and_a_reload_keeps_it(
         page.close()
     page = _open_at(browser, company, "#/reports")[0]
     try:
+        expect(page.locator(cards)).to_have_count(5)
         assert page.evaluate(STARRED) == four + ["report:trial-balance"]
         page.click(PIN)
         page.wait_for_function(f"() => !({STARRED})().includes('report:trial-balance')")

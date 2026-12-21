@@ -126,7 +126,9 @@ test('a section hidden whole before the move hides what it held then, not what m
     const { App } = ctx;
     // the HR pages hidden, Employees and Payroll (then under Manage) shown
     let shown = shownWith(App, ctx, ['section:Payroll & HR']);
-    assert.deepEqual(shown['Payroll & HR'], ['employees', 'payroll']);
+    // Union Payroll (#1654) came later than the move; its own switch, off
+    // until turned on, decides whether it shows
+    assert.deepEqual(shown['Payroll & HR'], ['employees', 'payroll', 'hr-union']);
     // Accounting hidden: Items & Services, which came from Manage, stays;
     // Fixed Assets and Opening Balances came from Banking, shown there
     shown = shownWith(App, ctx, ['section:Accounting']);

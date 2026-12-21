@@ -202,7 +202,7 @@ const ClassesPage = {
             ? `Showing ${rows.length} of ${all.length} ${T('classes').toLowerCase()}: this total is theirs alone. Every ${T('class').toLowerCase()}, archived included, nets to <strong>${ClassesPage.money(data.company.net_income)}</strong>, the ${T('Profit & Loss')} ${T('Net Income').toLowerCase()} for these dates.`
             : `Every ${T('class').toLowerCase()} is shown: the total is the ${T('Profit & Loss')} for these dates (${T('Net Income').toLowerCase()} <strong>${ClassesPage.money(data.company.net_income)}</strong>).`;
         return `<div class="table-container"><table>
-            <thead><tr><th scope="col">${T('Class')}</th><th scope="col">Status</th>
+            <thead><tr>${ClassPick.head()}<th scope="col">Status</th>
                 <th scope="col" class="amount">${T('Income')}</th><th scope="col" class="amount">Cost of Goods Sold</th>
                 <th scope="col" class="amount">Expenses</th><th scope="col" class="amount">${T('Net Income')}</th></tr></thead>
             <tbody>${body}</tbody>

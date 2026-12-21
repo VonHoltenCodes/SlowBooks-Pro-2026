@@ -12,6 +12,8 @@ from app.routes.reports import construction  # noqa: F401  registers routes (#55
 from app.routes.reports import estimates  # noqa: F401  registers routes (#795)
 from app.routes.reports import books  # noqa: F401  registers routes (#893)
 from app.routes.reports import job_costs  # noqa: F401  registers routes (#1206)
+from app.routes.reports import pending_change_orders  # noqa: F401  (#1570)
+from app.routes.reports import equipment  # noqa: F401  (#1568)
 
 # A Print page beside every report PDF (#683): registered last, once every
 # module above has added its routes.

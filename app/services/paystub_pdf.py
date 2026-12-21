@@ -97,6 +97,111 @@ def _parsed_detail(stub) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def _union_names(stub) -> dict[str, str]:
+    """A union stub's fund codes by the fund's name (#1654): its member
+    deductions print as "Dues", not as the managed code. Empty for every
+    other stub."""
+    names = {}
+    for b in getattr(stub, "benefits", None) or ():
+        try:
+            rule = json.loads(getattr(b, "rule_json", None) or "{}")
+        except (ValueError, TypeError):
+            continue
+        if isinstance(rule, dict) and rule.get("union"):
+            names[f"benefit:{b.code}"] = b.name
+    return names
+
+
+def _hours(value) -> str:
+    return f"{_q(value):,.2f}"
+
+
+def union_earning_lines(stub) -> list[dict]:
+    """A union stub's earnings (#1654): one line per classification and
+    wage (the local and sheet it came from, the hours), then each fund
+    that is taxed as wages and then deducted. Empty for every other stub,
+    whose earnings are the one Gross Wages line."""
+    lines = []
+    for w in getattr(stub, "union_wages", None) or ():
+        kind = getattr(w, "line_kind", None)
+        if kind == "allowance":
+            if not w.taxable:
+                continue  # with the non-taxable additions (_addition_lines)
+            days = int(w.days or 0)
+            lines.append(
+                {
+                    "label": (
+                        f"{w.extra_name} ({w.local_name}): {days} "
+                        f"day{'s' if days != 1 else ''} at ${_q(w.wage):,.2f}"
+                    ),
+                    "amount": _q(w.amount),
+                }
+            )
+            continue
+        if kind == "minimum":
+            lines.append(
+                {
+                    "label": (
+                        f"Minimum daily hours, {w.classification_name} "
+                        f"({w.local_name}): {_hours(w.hours_regular)} hrs at "
+                        f"${_q(w.wage):,.2f}"
+                    ),
+                    "amount": _q(w.amount),
+                }
+            )
+            continue
+        parts = [f"{_hours(w.hours_regular)} reg"]
+        if w.hours_overtime:
+            parts.append(f"{_hours(w.hours_overtime)} OT")
+        if w.hours_doubletime:
+            parts.append(f"{_hours(w.hours_doubletime)} DT")
+        shift = ", shift wage" if w.second_wage else ""
+        what = (
+            f"{w.extra_name}, {w.classification_name}"
+            if kind == "premium"
+            else w.classification_name
+        )
+        lines.append(
+            {
+                "label": (
+                    f"{what} ({w.local_name}{shift}): "
+                    f"{', '.join(parts)} hrs at ${_q(w.wage):,.2f}"
+                ),
+                "amount": _q(w.amount),
+            }
+        )
+    taxed: dict[str, Decimal] = {}
+    for f in getattr(stub, "union_funds", None) or ():
+        if f.paid_by == "taxed_then_deducted":
+            taxed[f.fund_name] = taxed.get(f.fund_name, Decimal("0")) + _q(
+                f.employee_amount
+            )
+    for name, amount in taxed.items():
+        lines.append({"label": f"{name} (taxed, then deducted)", "amount": amount})
+    return lines
+
+
+def union_employer_fund_lines(stub) -> list[dict]:
+    """A union stub's employer fund contributions (#1654), one line per
+    fund in the order charged: paid by the employer on top of wages, never
+    part of net pay. Empty for every other stub."""
+    totals: dict[str, Decimal] = {}
+    for f in getattr(stub, "union_funds", None) or ():
+        amount = _q(f.employer_amount)
+        if not amount:
+            continue
+        totals[f.fund_name] = totals.get(f.fund_name, Decimal("0")) + amount
+    return [{"label": name, "amount": _q(a)} for name, a in totals.items()]
+
+
+def _prevailing_earnings(stub) -> list[dict]:
+    """A prevailing-wage stub's earnings (#1654, piece 5): the hours at the
+    determination, the cash in lieu of fringes, the rest at the own rate."""
+    from app.services.prevailing import earning_lines
+
+    return earning_lines(stub)
+
+
 def _deduction_items(stub) -> list[tuple[str, str, Decimal]]:
     """(key, label, amount) for every employee-side deduction on one stub.
 
@@ -108,6 +213,7 @@ def _deduction_items(stub) -> list[tuple[str, str, Decimal]]:
     gate, macbase1 NEW-2)."""
     parsed = _parsed_detail(stub)
     items: list[tuple[str, str, Decimal]] = []
+    union_names = _union_names(stub)
     if parsed:
         # Benefit codes are itemized individually; the pre/post-tax totals
         # that also live in the blob would double-count them.
@@ -130,7 +236,7 @@ def _deduction_items(stub) -> list[tuple[str, str, Decimal]]:
                 continue  # a note or other text, not an amount
             if value == 0:
                 continue
-            items.append((key, _humanize(key), value))
+            items.append((key, union_names.get(key) or _humanize(key), value))
         if items:
             return items
 
@@ -181,6 +287,21 @@ def _addition_lines(stub) -> list[dict]:
     """
     lines: list[dict] = []
     reimb = _q(getattr(stub, "reimbursements", None))
+    # a union sheet's non-taxable daily allowances (#1654), each its own line
+    for w in getattr(stub, "union_wages", None) or ():
+        if getattr(w, "line_kind", None) == "allowance" and not w.taxable:
+            days = int(w.days or 0)
+            amount = _q(w.amount)
+            lines.append(
+                {
+                    "label": (
+                        f"{w.extra_name} ({days} day{'s' if days != 1 else ''}, "
+                        "non-taxable)"
+                    ),
+                    "amount": amount,
+                }
+            )
+            reimb = _q(reimb - amount)
     if reimb != 0:
         lines.append({"label": _ADDITION_KEYS["reimbursements"], "amount": reimb})
 
@@ -205,11 +326,46 @@ def _stub_notes(stub) -> list[str]:
     """The stub's sentences about how it was figured (detail ``note:``
     entries): "work state missing", the L&I hours of a salaried stub."""
     parsed = _parsed_detail(stub) or {}
-    return [str(v) for k, v in parsed.items() if str(k).startswith("note:")]
+    # a prevailing wage check is the employer's, said on the pay run only
+    return [
+        str(v)
+        for k, v in parsed.items()
+        if str(k).startswith("note:")
+        and not str(k).startswith("note:prevailing_check:")
+    ]
+
+
+def _employer_funds_shown(stub, show) -> list[dict]:
+    """A union stub's employer fund lines, unless the company has them off
+    (#1654 setting union_stub_employer_funds, on by default). `show` None
+    reads the setting through the stub's session; a stub that is not a
+    stored row (a test's stand-in) has none to read, and shows them."""
+    lines = union_employer_fund_lines(stub)
+    if not lines or show is not None:
+        return lines if show is not False else []
+    from sqlalchemy.orm import object_session
+    from sqlalchemy.orm.exc import UnmappedInstanceError
+
+    try:
+        db = object_session(stub)
+    except UnmappedInstanceError:
+        db = None
+    if db is None:
+        return lines
+    from app.services.settings_service import get_setting_raw
+
+    off = (get_setting_raw(db, "union_stub_employer_funds") or "true") == "false"
+    return [] if off else lines
 
 
 def generate_paystub_pdf(
-    stub, employee, pay_run, company: dict, ytd: dict, ytd_stubs=None
+    stub,
+    employee,
+    pay_run,
+    company: dict,
+    ytd: dict,
+    ytd_stubs=None,
+    show_employer_funds: bool | None = None,
 ) -> bytes:
     """Render an itemized employee pay stub to a PDF.
 
@@ -218,6 +374,10 @@ def generate_paystub_pdf(
     including this one; each deduction line's YTD is that line summed over
     them, and Total Deductions YTD is every line's (the template used to
     guess a line's YTD from its label, and read a total nothing filled in).
+
+    `show_employer_funds` is whether a union stub lists the employer's fund
+    contributions (#1654). Left out, it is the company's setting, read
+    through the stub's own session, so a caller need not know of it.
     """
     deductions = _deduction_lines(stub, ytd_stubs)
     total_deductions = sum((d["amount"] for d in deductions), Decimal("0"))
@@ -250,6 +410,10 @@ def generate_paystub_pdf(
         "additions": additions,
         "total_additions": _q(total_additions),
         "gross_pay": _q(stub.gross_pay),
+        # a union stub's wage lines by classification and rate (#1654)
+        "union_earnings": union_earning_lines(stub) or _prevailing_earnings(stub),
+        # its employer fund contributions, by the company's setting (#1654)
+        "employer_funds": _employer_funds_shown(stub, show_employer_funds),
         "net_pay": _q(stub.net_pay),
         "regular_hours": _q(stub.regular_hours),
         "overtime_hours": _q(stub.overtime_hours),
@@ -257,6 +421,9 @@ def generate_paystub_pdf(
         "total_hours": _q(stub.hours),
         "notes": _stub_notes(stub),
     }
+    ctx["total_employer_funds"] = _q(
+        sum((f["amount"] for f in ctx["employer_funds"]), Decimal("0"))
+    )
     ctx["paper_size"] = paper_size_of(company or {})  # Letter or A4 (#807)
     template = _jinja_env.get_template("paystub_pdf.html")
     html_str = template.render(**ctx)

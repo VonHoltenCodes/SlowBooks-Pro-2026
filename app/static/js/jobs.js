@@ -97,11 +97,13 @@ const JobsPage = {
                 ${ActiveLists.pickerHtml('jobs')}
                 <span style="font-size:11px; color:var(--gray-500);">${Terms.text('Job-to-date figures from posted lines.')} ${hint(Terms.text('Click a job to drill down.'), T('Jobs'))}</span>
             </div>
-            <div id="jobs-table">${JobsPage._tableHtml()}</div>`;
+            <div id="jobs-table" class="list-host" data-list-view>${JobsPage._tableHtml()}</div>`;
     },
 
     setFilter(key, value) {
         JobsPage._filter[key] = value;
+        // the whole list under the filters, from its first page (#1647)
+        if (_listSortState['jobs-list']) _listSortState['jobs-list'].page = 0;
         const el = $('#jobs-table');
         if (el) el.innerHTML = JobsPage._tableHtml();
     },
@@ -127,11 +129,39 @@ const JobsPage = {
                 ${JobsPage._jobs.length ? '' : '<button class="btn btn-primary" onclick="JobsPage.showForm()" style="margin-top:10px;">+ ' + Terms.text('Create your first job') + '</button>'}
             </div>`;
         }
-        const t = { revised: 0, committed: 0, actual: 0, projected: 0, variance: 0, act_revenue: 0 };
-        const rows = jobs.map(j => {
-            const b = JobsPage._bva[j.id] || {};
-            for (const k of Object.keys(t)) t[k] += (b[k] || 0);
-            return `<tr class="clickable" onclick="App.navigate('#/jobs/${j.id}')">
+        // the totals are the whole list's under the filters, every page
+        const foot = view => {
+            const t = { revised: 0, committed: 0, actual: 0, projected: 0, variance: 0, act_revenue: 0 };
+            for (const j of view.rows) {
+                const b = JobsPage._bva[j.id] || {};
+                for (const k of Object.keys(t)) t[k] += (b[k] || 0);
+            }
+            return `<tfoot><tr style="font-weight:700; background:var(--gray-50);">
+                <td colspan="3">Total (${view.rows.length})</td>
+                <td class="amount">${JobsPage.money(t.revised)}</td>
+                <td class="amount">${JobsPage.money(t.committed)}</td>
+                <td class="amount">${JobsPage.money(t.actual)}</td>
+                <td class="amount">${JobsPage.money(t.projected)}</td>
+                <td class="amount">${JobsPage.money(t.variance)}</td>
+                <td></td>
+                <td class="amount">${JobsPage.money(t.act_revenue)}</td>
+                <td></td>
+            </tr></tfoot>`;
+        };
+        return listViewHtml({
+            id: 'jobs-list',
+            columns: [T('Customer'), T('Job'), 'Status',
+                { label: 'Budget', cls: 'amount', title: 'Original budget + changes' },
+                { label: 'Committed', cls: 'amount', title: 'Open purchase orders not yet billed' },
+                { label: 'Actual', cls: 'amount', title: Terms.text('Posted job-to-date cost') },
+                { label: 'Projected', cls: 'amount', title: 'Actual + committed' },
+                { label: 'Variance', cls: 'amount', title: 'Budget − projected (positive = under)' },
+                { label: '% Used', cls: 'amount' }, { label: 'Revenue', cls: 'amount' }, 'Actions'],
+            items: jobs,
+            foot,
+            row: j => {
+                const b = JobsPage._bva[j.id] || {};
+                return `<tr class="clickable" data-id="${Number(j.id)}" onclick="App.navigate('#/jobs/${j.id}')">
                 <td>${escapeHtml(j.customer_name)}</td>
                 <td><strong>${escapeHtml(j.name)}</strong>${j.job_number ? ` <span style="color:var(--gray-500); font-size:11px;">#${escapeHtml(j.job_number)}</span>` : ''}</td>
                 <td><span class="badge">${escapeHtml(JobsPage.STATUS_LABELS[j.status] || j.status)}</span>${j.is_active ? '' : ' <span style="color:var(--gray-500); font-size:11px;">inactive</span>'}</td>
@@ -145,28 +175,8 @@ const JobsPage = {
                 <td class="actions"><button class="btn btn-sm btn-secondary" onclick="event.stopPropagation(); JobsPage.showForm(${j.id})">Edit</button>
                     ${ActiveLists.buttonHtml('jobs', j)}</td>
             </tr>`;
-        }).join('');
-        return `<div class="table-container"><table>
-            <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col">Status</th>
-            <th scope="col" class="amount" title="Original budget + changes">Budget</th>
-            <th scope="col" class="amount" title="Open purchase orders not yet billed">Committed</th>
-            <th scope="col" class="amount" title="${Terms.text('Posted job-to-date cost')}">Actual</th>
-            <th scope="col" class="amount" title="Actual + committed">Projected</th>
-            <th scope="col" class="amount" title="Budget − projected (positive = under)">Variance</th>
-            <th scope="col" class="amount">% Used</th><th scope="col" class="amount">Revenue</th><th scope="col"></th></tr></thead>
-            <tbody>${rows}</tbody>
-            <tfoot><tr style="font-weight:700; background:var(--gray-50);">
-                <td colspan="3">Total (${jobs.length})</td>
-                <td class="amount">${JobsPage.money(t.revised)}</td>
-                <td class="amount">${JobsPage.money(t.committed)}</td>
-                <td class="amount">${JobsPage.money(t.actual)}</td>
-                <td class="amount">${JobsPage.money(t.projected)}</td>
-                <td class="amount">${JobsPage.money(t.variance)}</td>
-                <td></td>
-                <td class="amount">${JobsPage.money(t.act_revenue)}</td>
-                <td></td>
-            </tr></tfoot>
-        </table></div>`;
+            },
+        });
     },
 
     // ---- formatting helpers -------------------------------------------------
@@ -238,6 +248,7 @@ const JobsPage = {
                     <button class="btn btn-secondary" data-write onclick="InvoicesPage.showForm(null, ${job.customer_id}${Terms.isNonprofit() ? `, {jobId: ${job.id}}` : ''})">${Terms.isNonprofit() ? 'New Pledge or Invoice' : T('New Invoice')}</button>
                     ${waiting ? `<button class="btn btn-secondary" data-write title="${escapeHtml(Terms.isNonprofit() ? 'Open a new invoice for this grant with its billable costs ready to add' : Terms.text('Open a new invoice for this job with its billable costs ready to add'))}" onclick="InvoicesPage.showForm(null,${job.customer_id},{jobId:${job.id},openJobCosts:true})">${escapeHtml(Terms.text(`Bill job costs (${waiting})`))}</button>` : ''}
                     <button class="btn btn-secondary" data-write onclick="JobCostsPage.showForm(null, ${job.id})">${T('Job')} Cost Entry</button>
+                    ${typeof CertifiedPayrollPage !== 'undefined' ? CertifiedPayrollPage.jobButtonHtml(job) : ''}
                     <button class="btn btn-secondary" onclick="JobsPage.showForm(${job.id})">Edit</button>
                 </div>
             </div>
@@ -370,7 +381,9 @@ const JobsPage = {
         const construction = Terms.isConstruction();
         // retainage on this job: owed to us (1150) and owed by us (2050)
         let ret = null;
+        let pending = null;
         if (construction) {
+            pending = await API.get(`/change-orders/pending-summary?job_id=${job.id}`).catch(() => null);
             const r = await API.get(`/reports/retainage?as_of=${todayISO()}&job_id=${job.id}`).catch(() => null);
             ret = ((r && r.jobs) || []).find(j => j.job_id === job.id) || { receivable: { outstanding: 0 }, payable: { outstanding: 0 } };
         }
@@ -416,6 +429,7 @@ const JobsPage = {
         return `
             <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:16px">
                 ${stat(Terms.isNonprofit() ? 'Award' : 'Contract', contract !== null ? formatCurrency(contract) : '—')}
+                ${construction && pending ? JobsPage.pendingCoTilesHtml(pending, stat) : ''}
                 ${stat('Budget', JobsPage.money(t.revised), null, 'Original + changes')}
                 ${stat('Committed', JobsPage.money(t.committed), null, 'Open POs not yet billed')}
                 ${stat('Actual cost', JobsPage.money(t.actual))}
@@ -680,13 +694,14 @@ const JobsPage = {
     // ---- Budget editor -----------------------------------------------------------
     async budgetHtml() {
         const job = JobsPage._job;
-        const [rows, codes, types, estimates] = await Promise.all([
+        const [rows, codes, types, estimates, pending] = await Promise.all([
             API.get(`/jobs/${job.id}/budgets`),
             // inactive codes too: one this job has a budget on stays on the
             // screen (and in the save), #1412
             API.get('/cost-codes?include_inactive=true'),
             API.get('/cost-types'),
             API.get(`/estimates?customer_id=${job.customer_id}`).catch(() => []),
+            Terms.isConstruction() ? API.get(`/change-orders/pending-summary?job_id=${job.id}`).catch(() => null) : null,
         ]);
         // One screen line stands for every row on its key: a code's rows
         // (estimate rows carry the code's cost type), else the type or the
@@ -753,7 +768,7 @@ const JobsPage = {
         const estOpts = (estimates || []).filter(e => e.job_id === job.id || !e.job_id)
             .map(e => `<option value="${e.id}">${escapeHtml(e.estimate_number || ('#' + e.id))} · ${escapeHtml(e.date || '')} · ${formatCurrency(e.total)}${e.job_id === job.id ? ` (${Terms.text('this job')})` : ''}</option>`).join('');
         // no estimate to seed from with Estimates turned off (#1320)
-        return `
+        return `${JobsPage.pendingCoLineHtml(pending)}
             ${(typeof featureOn !== 'function' || featureOn('estimates')) ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px" data-write>
                 <span>Seed from an estimate:</span>
                 <select id="budget-estimate"><option value="">Pick an estimate…</option>${estOpts}</select>
@@ -926,6 +941,7 @@ const JobsPage = {
         return `<div style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 18px 0">
             ${tile('Contract sum', m(c.contract_amount))}
             ${tile('Changes', m(c.changes), 'Revised − original (approved owner change orders)')}
+            ${c.change_orders && c.change_orders.pending_exposure ? JobsPage.pendingCoTilesHtml(c.change_orders.pending_exposure, tile) : ''}
             ${tile('Fee', m(c.fee))}
             ${tile('Cost to date', m(c.cost_to_date))}
             ${tile('Cap remaining', c.cap_remaining === null || c.cap_remaining === undefined ? '—' : m(c.cap_remaining))}
@@ -1222,7 +1238,30 @@ const JobsPage = {
     // reverses on void.
     CO_KINDS: { pco: 'Potential', owner: 'Owner', sub: 'Sub' },
     CO_FUNDING: { contract: 'Contract', allowance: 'Allowance', contingency: 'Contingency' },
-    CO_STATUS_LABELS: { draft: 'Draft', pending: 'Pending', approved: 'Approved', rejected: 'Rejected', void: 'Void', promoted: 'Promoted', superseded: 'Superseded' },
+    CO_STATUS_LABELS: { draft: 'Draft', pending: 'Pending', approved: 'Approved', rejected: 'Rejected', void: 'Void', promoted: 'Promoted', superseded: 'Superseded', withdrawn: 'Withdrawn' },
+
+    // The job's pending change orders (#1570): potential and owner change
+    // orders priced but not yet approved (draft or pending). Exposure, not
+    // contract: they post nothing, and the contract and budget move only
+    // when an owner change order is approved.
+    _PENDING_CO_HINT: 'Potential and owner change orders priced but not yet approved (draft or pending). They post nothing and change no contract or budget figure. Contract if all approved adds the contract-funded ones to the contract sum; allowance- and contingency-funded work is paid from what the contract already holds.',
+    _pendingCoLogHref() { return `#/reports/pending-change-order-log?job_id=${JobsPage._job.id}`; },
+    pendingCoTilesHtml(p, tile) {
+        const m = JobsPage.money;
+        const words = 'Priced, not yet approved: posts nothing and moves no contract or budget figure';
+        return `${tile('Pending change orders', `${p.count} · ${m(p.price)}`, `${words}. Cost estimate ${m(p.cost)}.`)}
+            ${p.contract_if_all_approved === null || p.contract_if_all_approved === undefined ? '' : tile('Contract if all approved', m(p.contract_if_all_approved), 'The contract sum plus the contract-funded pending change orders')}`;
+    },
+    pendingCoLineHtml(p) {
+        if (!p) return '';
+        const m = JobsPage.money;
+        const ifAll = p.contract_if_all_approved === null || p.contract_if_all_approved === undefined ? ''
+            : ` · Contract if all approved <strong>${m(p.contract_if_all_approved)}</strong>`;
+        return `<div data-pending-co style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin:0 0 10px 0">
+            <span>Pending change orders: <strong>${p.count}, ${m(p.price)}</strong> (cost estimate ${m(p.cost)})${ifAll}</span>
+            ${hint(JobsPage._PENDING_CO_HINT, 'Pending change orders')}
+            <a href="${JobsPage._pendingCoLogHref()}">Pending Change Order Log</a></div>`;
+    },
 
     async changeOrdersHtml() {
         const job = JobsPage._job;
@@ -1233,20 +1272,25 @@ const JobsPage = {
             API.get('/cost-codes').catch(() => []),
         ]);
         JobsPage._coList = list;
+        JobsPage._coPicks = new Set();
         JobsPage._coContract = contract.contract;
         JobsPage._coAllowances = (contract.sov || []).filter(l => l.kind === 'allowance');
         JobsPage._coCodes = codes;
         // Commitments to attach a sub CO to come from the buyout table.
         const buyout = await API.get(`/jobs/${job.id}/buyout`).catch(() => ({ rows: [] }));
         JobsPage._coCommitments = (buyout.rows || []).flatMap(r => r.commitments || []);
-        return JobsPage.coLogHtml(list) + `<div id="co-form-area" style="margin-top:16px"></div>`;
+        const pending = contract.contract && contract.contract.change_orders ? contract.contract.change_orders.pending_exposure : null;
+        return JobsPage.pendingCoLineHtml(pending) + JobsPage.coLogHtml(list) + `<div id="co-form-area" style="margin-top:16px"></div>`;
     },
 
     coLogHtml(list) {
         list = list || [];
         const m = JobsPage.money;
-        const body = list.map(co => `<tr>
-            <td>${co.kind === 'pco' && (co.status === 'draft' || co.status === 'pending') ? `<input type="checkbox" class="co-pick" value="${co.id}" aria-label="Select ${escapeHtml(co.number)} to roll up"> ` : ''}${escapeHtml(co.number)}${co.revision > 1 ? ` <span style="color:var(--text-muted)">rev ${co.revision}</span>` : ''}</td>
+        // the potential change orders ticked to roll up, kept across the
+        // log's pages
+        const picks = JobsPage._coPicks || new Set();
+        const row = co => `<tr data-id="${Number(co.id)}">
+            <td style="white-space:nowrap">${co.kind === 'pco' && (co.status === 'draft' || co.status === 'pending') ? `<input type="checkbox" class="co-pick" value="${co.id}"${picks.has(co.id) ? ' checked' : ''} aria-label="Select ${escapeHtml(co.number)} to roll up" onchange="JobsPage.coPick(this)"> ` : ''}${escapeHtml(co.number)}${co.revision > 1 ? ` <span style="color:var(--text-muted)">rev ${co.revision}</span>` : ''}</td>
             <td>${escapeHtml(JobsPage.CO_KINDS[co.kind] || co.kind)}</td>
             <td><span class="badge">${escapeHtml(JobsPage.CO_STATUS_LABELS[co.status] || co.status)}</span></td>
             <td>${escapeHtml(co.title || '')}</td>
@@ -1254,37 +1298,107 @@ const JobsPage = {
             <td class="amount">${m(co.cost_total)}</td>
             <td class="amount">${m(co.markup_total)}</td>
             <td class="amount">${m(co.sell_total)}</td>
-            <td>${escapeHtml(co.date || '')}</td>
-            <td style="white-space:nowrap">${JobsPage.coRowActions(co)}</td>
-        </tr>`).join('');
+            <td style="white-space:nowrap">${escapeHtml(co.date || '')}</td>
+            <td>${escapeHtml(co.sent_to || '')}${co.sent_on ? `<div style="white-space:nowrap;color:var(--text-muted)">${escapeHtml(co.sent_on)}</div>` : ''}</td>
+            <td class="actions">${JobsPage.coRowActions(co)}</td>
+        </tr>`;
+        // a record list like every other (#1647): the shared pager, held
+        // headings, sortable columns, and a row's buttons in the same places
+        // on every row
+        const log = list.length ? `<div class="co-log-list" style="font-size:12px">${listViewHtml({
+            id: 'co-log-list',
+            name: 'change orders',
+            tableId: 'co-log',
+            tableClass: 'data-table',
+            columns: [{ label: 'Number', key: 'number' }, { label: 'Kind', key: 'kind' }, { label: 'Status', key: 'status' },
+                { label: 'Title', key: 'title' }, { label: 'Funding', key: 'funding' },
+                { label: 'Cost', cls: 'amount', key: 'cost_total' }, { label: 'Markup', cls: 'amount', key: 'markup_total' },
+                { label: 'Total', cls: 'amount', key: 'sell_total' }, { label: 'Date', key: 'date' }, 'Sent', 'Actions'],
+            sort: { id: 'co-log-list' },
+            items: list,
+            row,
+        })}</div>` : '<p style="color:var(--text-muted);font-size:12px">No change orders yet.</p>';
         return `<div class="form-actions" data-write style="justify-content:flex-start;margin-bottom:8px">
                 <button class="btn btn-primary" onclick="JobsPage.coNew()">+ New change order</button>
                 <button class="btn btn-secondary" onclick="JobsPage.coPromoteSelected()" title="Tick two or more potential change orders to roll them into one owner change order">Promote selected PCOs</button>
             </div>
-            <div class="table-container"><table class="data-table" id="co-log" style="font-size:12px">
-                <thead><tr>
-                    <th scope="col">Number</th><th scope="col">Kind</th><th scope="col">Status</th>
-                    <th scope="col">Title</th><th scope="col">Funding</th>
-                    <th scope="col" class="amount">Cost</th><th scope="col" class="amount">Markup</th>
-                    <th scope="col" class="amount">Total</th><th scope="col">Date</th><th scope="col"></th>
-                </tr></thead>
-                <tbody>${body || '<tr><td colspan="10" style="color:var(--text-muted)">No change orders yet.</td></tr>'}</tbody>
-            </table></div>`;
+            ${log}`;
+    },
+
+    coPick(box) {
+        if (!JobsPage._coPicks) JobsPage._coPicks = new Set();
+        const id = Number(box.value);
+        if (box.checked) JobsPage._coPicks.add(id);
+        else JobsPage._coPicks.delete(id);
+    },
+
+    // Why a change order's row button cannot be used (#1647), by the row's
+    // kind and status; '' when it can. Every row draws every button in its
+    // place, the ones its change order rules out grayed with this reason.
+    // The words are the server's refusals. Pure, so tests read it.
+    CO_ACTION_RESULT: { submit: 'pending', approve: 'approved', reject: 'rejected', withdraw: 'withdrawn', promote: 'promoted', void: 'void' },
+    coRowOff(co, action) {
+        const open = co.status === 'draft' || co.status === 'pending';
+        const word = String(JobsPage.CO_STATUS_LABELS[co.status] || co.status).toLowerCase();
+        const already = JobsPage.CO_ACTION_RESULT[action] === co.status
+            ? `This change order is already ${action === 'submit' ? 'submitted' : word}` : '';
+        const is = `This change order is ${word}`;
+        switch (action) {
+        case 'submit':
+            return co.status === 'draft' ? '' : already || is;
+        case 'approve':
+            if (co.kind === 'pco') return 'A potential change order is promoted to an owner change order, not approved';
+            if (co.status === 'pending') return '';
+            return co.status === 'draft' ? 'Submit this change order first' : already || is;
+        case 'reject':
+            return open ? '' : already || is;
+        case 'withdraw':
+            if (co.kind === 'sub') return 'A sub change order is rejected, not withdrawn';
+            return open ? '' : already || is;
+        case 'promote':
+        case 'revise':
+            if (co.kind !== 'pco') return `Only a potential change order can be ${action === 'promote' ? 'promoted' : 'revised'}`;
+            return open ? '' : already || is;
+        case 'void':
+            if (co.status === 'approved') return '';
+            return already || 'Only an approved change order can be voided';
+        case 'sub':
+            if (co.kind !== 'owner') return 'A sub change order is made from an owner change order';
+            if (co.status === 'approved') return '';
+            return open ? 'Approve this change order first' : is;
+        case 'pdf':
+            return co.kind === 'sub' ? "A sub change order has no owner's document" : '';
+        default:
+            return '';
+        }
     },
 
     coRowActions(co) {
         const id = co.id;
         const draftOrPending = co.status === 'draft' || co.status === 'pending';
-        const parts = [`<button class="btn btn-sm btn-secondary" onclick="JobsPage.coEdit(${id})">${draftOrPending ? 'Edit' : 'View'}</button>`];
-        if (co.status === 'draft') parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.coSubmit(${id})">Submit</button>`);
-        if (co.status === 'pending' && co.kind !== 'pco') parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.coApprove(${id})">Approve</button>`);
-        if (draftOrPending) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.coReject(${id})">Reject</button>`);
-        if (co.kind === 'pco' && draftOrPending) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.coPromote(${id})">Promote</button>`);
-        if (co.kind === 'pco' && draftOrPending) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.coRevise(${id})">Revise</button>`);
-        if (co.status === 'approved') parts.push(`<button data-destructive class="btn btn-sm btn-danger" onclick="JobsPage.coVoid(${id})">Void</button>`);
-        if (co.kind === 'owner' && co.status === 'approved') parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.coMakeSub(${id})">Make sub order</button>`);
-        if (co.kind !== 'sub') parts.push(`<button class="btn btn-sm btn-secondary" onclick="window.open('/api/change-orders/${id}/pdf','_blank')">PDF</button>`);
-        return parts.join(' ');
+        const off = a => JobsPage.coRowOff(co, a);
+        // three lines, broken at the same buttons on every row so they still
+        // line up: the owner's answer, taking it back or reworking it, and
+        // what follows approval. On one line they ran past the table's edge.
+        const lines = [
+            [
+                `<button class="btn btn-sm btn-secondary" onclick="JobsPage.coEdit(${id})">${draftOrPending ? 'Edit' : 'View'}</button>`,
+                rowAction('Submit', `JobsPage.coSubmit(${id})`, { attrs: 'data-write', off: off('submit') }),
+                rowAction('Approve', `JobsPage.coApprove(${id})`, { attrs: 'data-write', off: off('approve') }),
+                rowAction('Reject', `JobsPage.coReject(${id})`, { attrs: 'data-write', off: off('reject') }),
+            ],
+            [
+                rowAction('Withdraw', `JobsPage.coWithdraw(${id})`, { attrs: 'data-write title="Take the price back before the owner answers; it stays on the log"', off: off('withdraw') }),
+                rowAction('Promote', `JobsPage.coPromote(${id})`, { attrs: 'data-write', off: off('promote') }),
+                rowAction('Revise', `JobsPage.coRevise(${id})`, { attrs: 'data-write', off: off('revise') }),
+            ],
+            [
+                rowAction('Void', `JobsPage.coVoid(${id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: off('void') }),
+                rowAction('Make sub order', `JobsPage.coMakeSub(${id})`, { attrs: 'data-write', off: off('sub') }),
+                rowAction('PDF', `window.open('/api/change-orders/${id}/pdf','_blank')`, { off: off('pdf'), read: true }),
+            ],
+        ];
+        return lines.map(l => l.join(' ')).join('<br>');
     },
 
     coNew() { JobsPage._coEditing = null; JobsPage.coShowForm(null); },
@@ -1321,7 +1435,10 @@ const JobsPage = {
                 <div class="form-group"><label>Apply markup</label><label style="font-weight:400"><input id="co-apply-markup" ${d} ${co.funding === 'contract' ? 'disabled' : ''} type="checkbox" ${(co.apply_markup ?? (co.funding === 'contract')) ? 'checked' : ''} onchange="JobsPage.coRecalc()"> ${co.funding === 'contract' ? 'Markup applied' : 'Add markup to this allowance/contingency work'}</label></div>
                 <div class="form-group"><label>Markup %</label><input id="co-markup" ${d} type="number" step="0.0001" min="-99.9999" max="999.9999" value="${co.markup_pct ?? ''}" placeholder="default from contract" oninput="JobsPage.coRecalc()"></div>
                 <div class="form-group"><label>Date</label><input id="co-date" ${d} type="date" value="${co.date || ''}"></div>
+                <div class="form-group"><label for="co-sent-to">Sent to ${hint('Who the priced change went to (the owner, the architect, the owner\'s rep), and the day it went. Kept on the Pending Change Order Log.', 'Sent to')}</label><input id="co-sent-to" ${d} maxlength="200" value="${escapeHtml(co.sent_to || '')}"></div>
+                <div class="form-group"><label for="co-sent-on">Sent on</label><input id="co-sent-on" ${d} type="date" value="${co.sent_on || ''}"></div>
                 <div class="form-group full-width"><label>Description</label><textarea id="co-desc" ${d} rows="2">${escapeHtml(co.description || '')}</textarea></div>
+                <div class="form-group full-width"><label for="co-notes">Notes</label><textarea id="co-notes" ${d} rows="2">${escapeHtml(co.notes || '')}</textarea></div>
             </div>
             <div class="table-container"><table class="data-table" id="co-lines" style="font-size:12px">
                 <thead><tr>
@@ -1451,6 +1568,9 @@ const JobsPage = {
             apply_markup: $('#co-apply-markup').checked,
             date: $('#co-date').value || null,
             description: $('#co-desc').value.trim() || null,
+            sent_to: $('#co-sent-to').value.trim() || null,
+            sent_on: $('#co-sent-on').value || null,
+            notes: $('#co-notes').value.trim() || null,
             lines: JobsPage.coReadLines(),
         };
     },
@@ -1467,7 +1587,7 @@ const JobsPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    CO_VERB_PAST: { submit: 'submitted', approve: 'approved', reject: 'rejected', void: 'voided', promote: 'promoted', revise: 'revised' },
+    CO_VERB_PAST: { submit: 'submitted', approve: 'approved', reject: 'rejected', void: 'voided', promote: 'promoted', revise: 'revised', withdraw: 'withdrawn' },
 
     async _coAction(id, verb, confirmMsg) {
         if (confirmMsg && !confirm(confirmMsg)) return;
@@ -1480,7 +1600,9 @@ const JobsPage = {
     coRevise(id) { JobsPage._coAction(id, 'revise', 'Start a new revision of this potential change order? The current one is kept as history.'); },
     // Roll the ticked PCOs into one owner change order.
     async coPromoteSelected() {
-        const ids = $$('.co-pick:checked').map(el => parseInt(el.value));
+        // every tick, on any page of the log, of a change order still open
+        const open = new Set((JobsPage._coList || []).filter(c => c.kind === 'pco' && (c.status === 'draft' || c.status === 'pending')).map(c => c.id));
+        const ids = [...(JobsPage._coPicks || [])].filter(id => open.has(id));
         if (ids.length < 2) { toast('Tick two or more potential change orders to roll up', 'error'); return; }
         if (!confirm(`Roll ${ids.length} potential change orders into one owner change order?`)) return;
         try {
@@ -1489,7 +1611,30 @@ const JobsPage = {
             await JobsPage.setTab('changeorders');
         } catch (err) { toast(err.message, 'error'); }
     },
-    coSubmit(id) { JobsPage._coAction(id, 'submit'); },
+    // Submit sends the change order to the owner: who it went to and the
+    // day (#1570), both kept on the Pending Change Order Log.
+    coSubmit(id) {
+        const co = (JobsPage._coList || []).find(c => c.id === id) || {};
+        openModal('Submit change order', `<form id="co-submit-form" onsubmit="JobsPage.coSubmitSend(event, ${id})">
+            <p>Submitting ${escapeHtml(co.number || 'this change order')} marks it pending the owner's answer. It posts nothing.</p>
+            <div class="form-group"><label for="co-submit-to">Sent to</label>
+                <input id="co-submit-to" maxlength="200" value="${escapeHtml(co.sent_to || '')}"></div>
+            <div class="form-group"><label for="co-submit-on">Sent on</label>
+                <input id="co-submit-on" type="date" value="${escapeHtml(co.sent_on || todayISO())}"></div>
+            <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">Submit</button></div>
+        </form>`);
+    },
+    async coSubmitSend(e, id) {
+        if (e) e.preventDefault();
+        try {
+            await API.post(`/change-orders/${id}/submit`, { sent_to: $('#co-submit-to').value.trim() || null, sent_on: $('#co-submit-on').value || null });
+            toast('Change order submitted');
+            closeModal();
+            await JobsPage.setTab('changeorders');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+    coWithdraw(id) { JobsPage._coAction(id, 'withdraw', 'Withdraw this change order? It stays on the log as withdrawn.'); },
     // Approve asks for the day the change order takes effect (its own date by
     // default): the contract, WIP and pay-application sums read that day, not
     // the click.
@@ -1653,7 +1798,7 @@ const JobsPage = {
                 <td class="amount">${m(t.current_due)}</td>
                 <td class="amount">${m(t.net_due)}</td>
                 <td>${inv}</td>
-                <td style="white-space:nowrap">${JobsPage.paRowActions(a)}</td>
+                <td class="actions">${JobsPage.paRowActions(a)}</td>
             </tr>`;
         }).join('');
         return `${hasSov ? `<div class="form-actions" data-write style="justify-content:flex-start;margin-bottom:8px">
@@ -1667,30 +1812,58 @@ const JobsPage = {
                     <th scope="col" class="amount" title="Retainage released this period">Released</th>
                     <th scope="col" class="amount">Tax</th>
                     <th scope="col" class="amount" title="Billed less retainage, plus released, plus tax">Current due</th><th scope="col" class="amount">Net due</th>
-                    <th scope="col">${T('Invoice')}</th><th scope="col"></th>
+                    <th scope="col">${T('Invoice')}</th><th scope="col" class="actions">Actions</th>
                 </tr></thead>
                 <tbody>${body || '<tr><td colspan="12" style="color:var(--text-muted)">No pay applications yet.</td></tr>'}</tbody>
             </table></div>`;
     },
 
+    // Why a pay application's row button is unavailable (#1647), or ''.
+    paRowOff(a, action) {
+        const open = a.status === 'draft' || a.status === 'submitted';
+        const empty = open && !(a.lines || []).length;
+        const said = { submitted: 'This application is already submitted', approved: 'This application is already approved', void: 'This application is void' };
+        switch (action) {
+        case 'delete':
+            if (open) return '';
+            return a.status === 'approved' ? 'An approved application is voided, not deleted' : said.void;
+        case 'submit':
+            if (a.status !== 'draft') return said[a.status] || said.void;
+            return empty ? 'This application has no lines: delete it' : '';
+        case 'approve':
+            if (!open) return said[a.status] || said.void;
+            return empty ? 'This application has no lines: delete it' : '';
+        case 'void':
+            if (a.status === 'approved') return a.can_void ? '' : 'Only the latest approved application, its invoice unpaid, can be voided';
+            return open ? 'A draft or submitted application is deleted, not voided' : 'This application is already void';
+        case 'waivers':
+            return a.status === 'approved' && a.invoice_id ? '' : "Lien waivers come with an approved application's invoice";
+        default:
+            return '';
+        }
+    },
+
     paRowActions(a) {
         const id = a.id;
         const open = a.status === 'draft' || a.status === 'submitted';
-        const parts = [`<button class="btn btn-sm btn-secondary" onclick="JobsPage.paEdit(${id})">${open ? 'Edit' : 'View'}</button>`];
         // An open application with no lines (made before the job had a
         // schedule of values) has nothing to submit or approve: it is
         // deleted, so the job can be billed again (#723).
         const empty = open && !(a.lines || []).length;
+        const off = action => JobsPage.paRowOff(a, action);
         // A draft or submitted application is deleted whatever its lines;
-        // an approved one is voided.
-        if (open) parts.push(`<button class="btn btn-sm btn-danger" data-write data-destructive onclick="JobsPage.paDelete(${id}, ${empty})">Delete</button>`);
-        if (a.status === 'draft' && !empty) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.paSubmit(${id})">Submit</button>`);
-        if (open && !empty) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.paApprove(${id})">Approve</button>`);
-        // Void is for the latest approved application, its invoice unpaid.
-        if (a.status === 'approved' && a.can_void) parts.push(`<button class="btn btn-sm btn-danger" data-destructive onclick="JobsPage.paVoid(${id})">Void</button>`);
-        parts.push(`<button class="btn btn-sm btn-secondary" onclick="window.open('/api/pay-applications/${id}/pdf','_blank')">PDF</button>`);
-        if (a.status === 'approved' && a.invoice_id) parts.push(`<button class="btn btn-sm btn-secondary" onclick="JobsPage.paWaivers(${id})">Waivers</button>`);
-        return parts.join(' ');
+        // an approved one is voided. Void is for the latest approved
+        // application, its invoice unpaid. Every button is on every row, in
+        // its place; one the application rules out is unavailable (#1647).
+        return [
+            `<button class="btn btn-sm btn-secondary" onclick="JobsPage.paEdit(${id})">${open ? 'Edit' : 'View'}</button>`,
+            rowAction('Delete', `JobsPage.paDelete(${id}, ${empty})`, { cls: 'btn-danger', attrs: 'data-write data-destructive', off: off('delete') }),
+            rowAction('Submit', `JobsPage.paSubmit(${id})`, { attrs: 'data-write', off: off('submit') }),
+            rowAction('Approve', `JobsPage.paApprove(${id})`, { attrs: 'data-write', off: off('approve') }),
+            rowAction('Void', `JobsPage.paVoid(${id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: off('void') }),
+            `<button class="btn btn-sm btn-secondary" onclick="window.open('/api/pay-applications/${id}/pdf','_blank')">PDF</button>`,
+            rowAction('Waivers', `JobsPage.paWaivers(${id})`, { off: off('waivers'), read: true }),
+        ].filter(Boolean).join(' ');
     },
 
     async paNew() {
@@ -2008,8 +2181,8 @@ const JobsPage = {
         const rows = (data.deposits || []).map(dp => `<tr>
             <td>${escapeHtml(dp.date || '')}</td>
             <td class="amount">${m(dp.amount)}</td>
-            <td>${escapeHtml(dp.memo || '')}</td>
-            <td>${dp.voided_at ? '<span class="badge">Void</span>' : `<button class="btn btn-sm btn-danger" data-destructive onclick="JobsPage.paVoidDeposit(${dp.id})">Void</button>`}</td>
+            <td>${escapeHtml(dp.memo || '')}${dp.voided_at ? ' <span class="badge">Void</span>' : ''}</td>
+            <td class="actions">${rowAction('Void', `JobsPage.paVoidDeposit(${dp.id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: dp.voided_at ? 'This deposit is already void' : '' })}</td>
         </tr>`).join('');
         return `<h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:22px 0 6px 0">Owner deposits</h4>
             <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px">
@@ -2021,7 +2194,7 @@ const JobsPage = {
                 <button class="btn btn-sm btn-secondary" onclick="JobsPage.paAddDeposit()">+ Record deposit</button>
             </div>
             <div class="table-container"><table class="data-table" id="pa-deposits" style="font-size:12px">
-                <thead><tr><th scope="col">Date</th><th scope="col" class="amount">Amount</th><th scope="col">Memo</th><th scope="col"></th></tr></thead>
+                <thead><tr><th scope="col">Date</th><th scope="col" class="amount">Amount</th><th scope="col">Memo</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows || '<tr><td colspan="4" style="color:var(--text-muted)">No deposits recorded.</td></tr>'}</tbody>
             </table></div>`;
     },

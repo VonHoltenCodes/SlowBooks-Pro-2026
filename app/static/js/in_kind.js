@@ -12,25 +12,26 @@ const InKindPage = {
 
     async render() {
         const gifts = await API.get('/in-kind-gifts');
-        const rows = gifts.map(g => `<tr class="clickable${g.status === 'void' ? ' row--dim' : ''}" onclick="InKindPage.view(${g.id})">
-            <td>${escapeHtml(g.number)}</td>
-            <td>${escapeHtml(g.date)}</td>
-            <td>${escapeHtml(g.customer_name || '')}</td>
-            <td>${escapeHtml(g.lines.map(l => l.description).join('; '))}</td>
-            <td>${escapeHtml(g.class_name || '')}</td>
-            <td class="amount">${formatCurrency(g.total)}</td>
-            <td>${g.status === 'void' ? '<span style="color:var(--text-danger)">void</span>' : 'posted'}</td>
-        </tr>`).join('');
         return `
             <div class="page-header">
                 <div style="display:flex; gap:4px; align-items:center;"><h2>In-Kind Gifts</h2>${hint("Donated property and services. The value you enter is the donor's estimate for the books; the acknowledgment letter describes the gift without a dollar figure.", 'In-Kind Gifts')}</div>
                 <button class="btn btn-primary" onclick="InKindPage.showForm()">+ In-Kind Gift</button>
             </div>
             ${gifts.length === 0 ? `<div class="empty-state"><p>No in-kind gifts yet.</p></div>` : `
-            <div class="table-container"><table>
-                <thead><tr><th scope="col">#</th><th scope="col">Date</th><th scope="col">${T('Customer')}</th><th scope="col">Property</th><th scope="col">${T('Class')}</th><th scope="col" class="amount">Book value</th><th scope="col">Status</th></tr></thead>
-                <tbody>${rows}</tbody>
-            </table></div>`}`;
+            ${listViewHtml({
+                id: 'inkind-list',
+                columns: ['#', 'Date', T('Customer'), 'Property', ...ClassPick.column(), { label: 'Book value', cls: 'amount' }, 'Status'],
+                items: gifts,
+                row: g => `<tr data-id="${Number(g.id)}" class="clickable${g.status === 'void' ? ' row--dim' : ''}" onclick="InKindPage.view(${g.id})">
+            <td>${escapeHtml(g.number)}</td>
+            <td>${escapeHtml(g.date)}</td>
+            <td>${escapeHtml(g.customer_name || '')}</td>
+            <td>${escapeHtml(g.lines.map(l => l.description).join('; '))}</td>
+            ${ClassPick.text(g.class_name)}
+            <td class="amount">${formatCurrency(g.total)}</td>
+            <td>${g.status === 'void' ? '<span style="color:var(--text-danger)">void</span>' : 'posted'}</td>
+        </tr>`,
+            })}`}`;
     },
 
     async showForm() {

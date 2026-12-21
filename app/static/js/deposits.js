@@ -27,9 +27,6 @@ const DepositsPage = {
         // "Warn when a transaction is saved without a class" on (#243) it
         // starts blank, as every entry form does, so Deposit asks first.
         const blank = classes.length && ClassWarn.enabled();
-        const classOpts = (blank ? `<option value="" selected>— choose a ${T('class').toLowerCase()} —</option>` : '') + classes.map(c =>
-            `<option value="${c.id}" ${c.is_system_default && !blank ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
-        ).join('');
 
         // Settings' "Deposit into these accounts" (#735) narrows the list
         // to the ones chosen; Deposit To opens on the default deposit
@@ -51,8 +48,9 @@ const DepositsPage = {
                 <input type="date" id="deposit-date" value="${todayISO()}">
                 <label for="deposit-ref" style="font-size:10px;font-weight:700;">Reference:</label>
                 <input type="text" id="deposit-ref" placeholder="Deposit slip #" style="width:120px;">
-                ${classOpts ? `<label for="deposit-class" style="font-size:10px;font-weight:700;">${T('Class')}:</label>
-                <select id="deposit-class">${classOpts}</select>` : ''}
+                ${classes.length ? ClassPick.group({ id: 'deposit-class', list: classes, pickDefault: !blank,
+                    lead: blank ? ClassPick.chooseOption() : '', kept: '', bare: true,
+                    label: `${T('Class')}:`, labelAttrs: ' style="font-size:10px;font-weight:700;"' }) : ''}
             </div>`;
 
         if (pending.length === 0) {
@@ -183,7 +181,7 @@ const DepositsPage = {
         return `<datalist id="${bodyId}-names">${names}</datalist>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Received From</th><th scope="col">From Account</th><th scope="col">Memo</th>
-                <th scope="col">Check #</th><th scope="col">Method</th>${c.classes.length ? `<th scope="col">${T('Class')}</th>` : ''}
+                <th scope="col">Check #</th><th scope="col">Method</th>${c.classes.length ? ClassPick.lineHead() : ''}
                 ${c.construction ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col" class="amount">Amount</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead>
                 <tbody id="${bodyId}">${rows}</tbody>
             </table></div>
@@ -202,8 +200,6 @@ const DepositsPage = {
             `<option value="${a.id}"${sel(ln.account_id, a.id)}>${escapeHtml((a.account_number ? a.account_number + ' · ' : '') + a.name)}</option>`).join('');
         const methodOpts = '<option value="">--</option>' + DepositsPage._methods.map(m =>
             `<option${ln.method === m ? ' selected' : ''}>${m}</option>`).join('');
-        const classOpts = '<option value=""></option>' + c.classes.map(x =>
-            `<option value="${x.id}"${sel(ln.class_id, x.id)}>${escapeHtml(x.name)}</option>`).join('');
         const jobOpts = '<option value=""></option>' + c.jobs.map(j =>
             `<option value="${j.id}"${sel(ln.job_id, j.id)}>${escapeHtml(j.full_name || j.name || '')}</option>`).join('');
         const amount = ln.amount != null && ln.amount !== '' ? Number(ln.amount).toFixed(2) : '';
@@ -213,7 +209,8 @@ const DepositsPage = {
             <td><input class="dep-other-memo" value="${escapeHtml(ln.memo || '')}" aria-label="Line ${n} memo"${dis}></td>
             <td><input class="dep-other-check" value="${escapeHtml(ln.check_number || '')}" style="width:80px;" aria-label="Line ${n} check number"${dis}></td>
             <td><select class="dep-other-method" aria-label="Line ${n} payment method"${dis}>${methodOpts}</select></td>
-            ${c.classes.length ? `<td><select class="dep-other-class" aria-label="Line ${n} ${T('class').toLowerCase()}"${dis}>${classOpts}</select></td>` : ''}
+            ${c.classes.length ? ClassPick.lineCell({ cls: 'dep-other-class', aria: `Line ${n} ${T('class').toLowerCase()}`, attrs: dis,
+                list: c.classes, lead: '<option value=""></option>', selected: ln.class_id }) : ''}
             ${c.construction ? `<td><select class="dep-other-job" aria-label="Line ${n} ${T('job').toLowerCase()}"${dis}>${jobOpts}</select></td>` : ''}
             <td class="amount"><input class="dep-other-amount money" type="number" step="any" value="${amount}" style="width:100px;" aria-label="Line ${n} amount" oninput="DepositsPage.recalcAll()"${dis}></td>
             <td>${locked ? '' : `<button type="button" class="btn btn-sm btn-secondary" data-write onclick="DepositsPage.removeOtherLine(this)" aria-label="Remove line ${n}">×</button>`}</td>
@@ -285,16 +282,16 @@ const DepositsPage = {
                 <td class="amount">${d.items == null ? '' : d.items}${d.other_items ? ` <span style="color:var(--text-muted);">+ ${d.other_items} other</span>` : ''}</td>
                 <td class="amount">${formatCurrency(d.amount)}</td>
                 <td>${escapeHtml(status)}</td>
-                <td class="actions"><button class="btn btn-sm btn-secondary" onclick="DepositsPage.view(${d.id})">View</button>
-                    ${d.voided ? '' : `<button class="btn btn-sm btn-secondary" onclick="window.open('/api/deposits/${d.id}/print-preview','_blank')" title="The deposit slip">Print</button>`}
-                    ${canVoid ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="DepositsPage.voidDeposit(${d.id})">Void</button>` : ''}</td>
+                <td class="actions"><span class="actions-set"><button class="btn btn-sm btn-secondary" onclick="DepositsPage.view(${d.id})">View</button>
+                    ${rowAction('Print', `window.open('/api/deposits/${d.id}/print-preview','_blank')`, { attrs: 'title="The deposit slip"', off: d.voided ? 'A void deposit has no slip to print' : '', read: true })}
+                    ${rowAction('Void', `DepositsPage.voidDeposit(${d.id})`, { attrs: 'data-destructive', off: canVoid ? '' : d.voided ? 'This deposit is already void' : 'This deposit is on a reconciled bank statement, so it cannot be voided' })}</span></td>
             </tr>`;
         }).join('');
         return `
             <h3 style="margin:20px 0 8px; font-size:14px;">Recent deposits ${hint('To take a payment out of a deposit, void the deposit: its payments go back on the list above to deposit again.', 'Recent deposits')}</h3>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Date</th><th scope="col">Deposited To</th><th scope="col">Slip #</th>
-                <th scope="col" class="amount">Payments</th><th scope="col" class="amount">Amount</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
+                <th scope="col" class="amount">Payments</th><th scope="col" class="amount">Amount</th><th scope="col">Status</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table></div>`;
     },

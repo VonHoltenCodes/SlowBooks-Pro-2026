@@ -20,6 +20,7 @@ from app.services.accounting import (
     _q,
     reversing_lines,
 )
+from app.services.attention import printed_name
 from app.services.jobs_service import own_job
 from app.services.numbering import next_invoice_number
 from app.services.payment_terms import DocumentTerms, due_for
@@ -765,6 +766,9 @@ def duplicate_invoice(
         terms=original.terms,
         payment_term_id=original.payment_term_id,
         po_number=original.po_number,
+        # the original's Attn contact, with the name saved with it (#1231)
+        contact_id=original.contact_id,
+        contact_name=original.contact_name,
         subtotal=subtotal,
         tax_rate=original.tax_rate,
         tax_amount=tax_amount,
@@ -835,6 +839,7 @@ def duplicate_invoice(
     DocumentTerms(db, "invoice").fill(resp, new_invoice)
     if new_invoice.customer:
         resp.customer_name = invoice_customer_name(new_invoice)
+    resp.contact_name = printed_name(new_invoice)
     resp.jobs_left_off = left_off
     # the copy is a new sale: its answer says what a new invoice's says
     # about a missing or expired exemption certificate

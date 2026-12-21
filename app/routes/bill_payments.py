@@ -34,7 +34,7 @@ from app.services.closing_date import check_closing_date
 from app.services.dimensions import require_dimensions
 from app.services import request_keys
 from app.services.audit import _actor
-from app.services.bill_holds import held_message, refuse_if_held
+from app.services.bill_holds import held_message, refuse_if_draft, refuse_if_held
 from app.services import program_holds
 from app.schemas.common import BIGINT_MAX
 
@@ -101,6 +101,19 @@ def _validated(db: Session, payment: BillPayment) -> BillPaymentResponse:
         cls = db.get(TxnClass, payment.class_id)
         resp.class_name = cls.name if cls else None
     return resp
+
+
+def _default_pay_from_account_id(db: Session) -> int | None:
+    """The active bank or credit card account Settings names as the default
+    pay-from account (#1457), or None when unset or no longer offered."""
+    from app.models.accounts import Account
+    from app.services.settings_service import get_setting_raw
+
+    text = str(get_setting_raw(db, "default_pay_from_account_id") or "").strip()
+    acct = db.get(Account, int(text)) if text.isdigit() else None
+    if acct is None or not acct.bank_kind or acct.is_active is False:
+        return None
+    return acct.id
 
 
 def _fill_can_take(
@@ -256,7 +269,8 @@ def create_bill_payment(
     # bill balances left behind (#284: the default bank answered None
     # when 1000 was missing, and the payment committed without a journal).
     ap_id = get_ap_account_id(db)
-    bank_id = data.pay_from_account_id or get_checking_account_id(db)
+    pay_from_id = data.pay_from_account_id or _default_pay_from_account_id(db)
+    bank_id = pay_from_id or get_checking_account_id(db)
     # a check number the paying account already has (#481): after the
     # replay check, so a payment sent again answers with itself
     refuse_duplicate(db, bank_id, data.check_number, allow=allow_duplicate_check_number)
@@ -267,7 +281,7 @@ def create_bill_payment(
         amount=data.amount,
         method=data.method,
         check_number=data.check_number,
-        pay_from_account_id=data.pay_from_account_id,
+        pay_from_account_id=pay_from_id,
         notes=data.notes,
         currency=pay_currency,
         exchange_rate=pay_rate,
@@ -307,6 +321,13 @@ def create_bill_payment(
                 status_code=400,
                 detail=f"Bill {bill.bill_number} belongs to a different vendor.",
             )
+        if bill.status == BillStatus.VOID:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Bill {bill.bill_number} is voided.",
+            )
+        # a draft posts nothing yet: paid by no means until it is (#1586)
+        refuse_if_draft(bill)
         # a bill on payment hold is paid by no means until released (#1555)
         refuse_if_held(bill)
         if alloc_data.amount > float(bill.balance_due):

@@ -118,6 +118,10 @@ DEFAULT_SETTINGS = {
     # Desktop: "true" signs the company out whenever the app is quit, so the
     # next start asks for the password (services/auth.py). Off by default.
     "ask_password_on_start": "false",
+    # Desktop app on Windows and macOS (#765): "true" offers Update now on the
+    # update banner, which downloads, verifies and opens the installer. Off by
+    # default; the update check itself is always on and has no setting.
+    "install_updates_in_app": "false",
     "default_terms": "Net 30",
     "default_tax_rate": "0.0",
     # Construction: the use tax a contractor self-assesses on materials it
@@ -335,12 +339,15 @@ DEFAULT_SETTINGS = {
     # registers, reports), and a deposit already in it keeps it. The default
     # deposit account above must be on the list, or the list empty.
     "deposit_account_ids": "[]",
-    # Pay Bills (#1423): the bank or credit card account id Pay Bills opens
-    # on in Pay From Account, from the same list it offers (the chart's
-    # active bank and credit card accounts). "" = none: the picker opens on
-    # Select..., as before. One since made inactive or deleted is skipped,
-    # and Pay Bills opens as with none. A bill payment already saved keeps
-    # its own account.
+    # Pay Bills (#1423) and Enter Expense (#1457): the bank or credit card
+    # account id Pay Bills opens on in Pay From Account and Enter Expense
+    # opens on in Paid From, from the same list they offer (the chart's
+    # active bank and credit card accounts). A bill payment sent through
+    # the API without pay_from_account_id pays from it too. "" = none: the
+    # Bill Payments picker opens on Select... and Paid From keeps its own
+    # starting account, as before; an API payment pays from Checking. One
+    # since made inactive or deleted is skipped, and they fall back as with
+    # none. A bill payment already saved keeps its own account.
     "default_pay_from_account_id": "",
     # Customer deposits and retainers (#1237): a JSON list of liability
     # account ids (active, not a bank or credit card, not a control account)
@@ -395,6 +402,20 @@ DEFAULT_SETTINGS = {
     "feature_fixed_assets": "true",
     "feature_reseller_permits": "true",
     "feature_foreign_currency": "true",
+    # Union Payroll (#1654) is the one area off until turned on: locals,
+    # rate sheets and an employee's home local and classification.
+    "feature_union_payroll": "false",
+    # Online Payments and Email Reminders (#1648): on, as every company
+    # had them before.
+    "feature_online_payments": "true",
+    "feature_email_reminders": "true",
+    # Classes (#1648): on, as every company had them before; a nonprofit
+    # keeps them on whatever this says (its funds are its classes).
+    "feature_classes": "true",
+    # A union pay stub lists each employer fund contribution in its own
+    # section, labeled as paid by the employer and not part of net pay
+    # (#1654). On by default; non-union stubs never show it.
+    "union_stub_employer_funds": "true",
     # Direct deposit (discussion #211): what the bank needs at the top of
     # an ACH file, saved once so a processed pay run downloads its file
     # from the page. The bank's routing number is the file's destination

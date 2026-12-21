@@ -271,6 +271,25 @@ def _app_icon_urls(db: Session, signed_in: bool) -> dict:
     }
 
 
+def page_app_icon_urls(request: Request) -> dict:
+    """The installed-app addresses the page HTML names before any script runs
+    (#1523). Safari's Add to Dock reads the manifest link the server sent, not
+    one pwa.js swaps in after /api/auth/status, so the shell names the chosen
+    company's manifest and touch icon itself. Never raises."""
+    import app.database as db_module
+
+    try:
+        db = db_module.SessionLocal()
+    except Exception:
+        return {}
+    try:
+        return _app_icon_urls(db, request.session.get("authenticated") is True)
+    except Exception:
+        return {}
+    finally:
+        db.close()
+
+
 # The company's own logo before a sign-in (2.32.0): the image and nothing
 # else, for a company that turned "Show the company logo in SlowBooks Pro"
 # on, the way the employee portal serves its logo (routes/portal.py): the

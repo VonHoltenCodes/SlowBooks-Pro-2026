@@ -102,7 +102,7 @@ def test_a_customer_holds_several_contacts_and_answers_them(client):
     assert [len(r["contacts"]) for r in rows if r["id"] == cust["id"]] == [2]
 
 
-def test_a_vendor_holds_contacts_without_the_receives_boxes(client):
+def test_a_vendor_holds_contacts_and_their_receives_flags(client):
     vend = _vendor(client)
     rep = _contact(
         client,
@@ -113,23 +113,30 @@ def test_a_vendor_holds_contacts_without_the_receives_boxes(client):
         title="Sales",
         email="lee@ridge.test",
         is_primary=True,
+        receives_invoices=True,
+        receives_statements=True,
+        receives_reminders=True,
     )
     assert rep["vendor_id"] == vend["id"] and rep["customer_id"] is None
     assert rep["is_primary"] is True
+    assert rep["receives_invoices"] and rep["receives_statements"]
+    assert rep["receives_reminders"]
     got = client.get(f"/api/vendors/{vend['id']}").json()
     assert [c["display_name"] for c in got["contacts"]] == ["Lee Rep"]
+    assert got["contacts"][0]["receives_invoices"] is True
     assert client.get(f"/api/vendors/{vend['id']}/contacts").json()[0]["id"] == (
         rep["id"]
     )
-    # nothing is emailed to a vendor: the flags are not a vendor contact's
-    r = client.post(
-        f"/api/vendors/{vend['id']}/contacts",
-        json={"first_name": "Sam", "email": "sam@ridge.test", "receives_invoices": 1},
-    )
-    assert r.status_code == 422, r.text
     r = client.put(
         f"/api/vendors/{vend['id']}/contacts/{rep['id']}",
-        json={"receives_statements": True},
+        json={"receives_statements": False},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["receives_statements"] is False
+    # receiving a document needs an email on a vendor's contact too
+    r = client.post(
+        f"/api/vendors/{vend['id']}/contacts",
+        json={"first_name": "Sam", "receives_invoices": True},
     )
     assert r.status_code == 422, r.text
 
@@ -995,8 +1002,9 @@ def test_the_panel_names_its_controls_and_marks_its_writes():
         assert f"text('{field}'," in src
     assert '<label for="contact-${name}">' in src
     assert "<legend" in src and "<fieldset" in src
-    # nothing is emailed to a vendor: its form has no Receives boxes
-    assert "const receivesHtml = !customer ? ''" in src
+    # both a customer's and a vendor's form carry the Receives boxes
+    assert "const receivesHtml = !customer ? ''" not in src
+    assert "ContactsPanel.RECEIVES.map(flag => box(flag," in src
 
 
 def test_the_contact_routes_are_in_the_api():
@@ -1028,9 +1036,7 @@ def test_the_contacts_migration_makes_the_table_and_takes_it_away(tmp_path):
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == [
-        "a1569c3e7d2b"
-    ]  # lien waivers received, program holds
+    assert script.get_heads() == ["7bbaa294d86e"]  # union fund reports (#1654)
     assert script.get_revision("c1231a7b9d2e").down_revision == "c1295b4d6e8a"
     command.upgrade(cfg, "c1295b4d6e8a")  # the step below it
     with sqlite3.connect(db) as conn:

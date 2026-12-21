@@ -209,7 +209,9 @@ MAX_TOKENS = 1024
 # OpenAI's reasoning models, and Claude from the Claude 5 line on, spend
 # their thinking out of the same token budget as the answer, so 1024 can
 # run out before a word of the answer is written. It is a ceiling, billed
-# only as used.
+# only as used. Every other provider gets it too (_thinks_first): Groq,
+# Grok, Cloudflare, Gemini and a custom endpoint serve thinking models
+# under names this app cannot read.
 REASONING_MAX_TOKENS = 8192
 TEMPERATURE = 0.3  # low — we want grounded analysis, not creative writing
 
@@ -233,12 +235,17 @@ def _claude_thinks_by_default(model: str) -> bool:
 
 
 def _thinks_first(provider_key: str, model: str) -> bool:
-    """True for a model that spends thinking out of the answer's budget."""
+    """True for a model that spends thinking out of the answer's budget,
+    or that may: OpenAI's and Claude's are told by their names; any other
+    provider's model is taken to (a reasoning model on Groq, Grok,
+    Cloudflare or Gemini, or behind a custom endpoint, is named as its
+    host pleases), so it is given the room and the time. Both are
+    ceilings: a model that does not think uses neither."""
     if provider_key == "openai":
         return _is_openai_reasoning_model(model)
     if provider_key == "anthropic":
         return _claude_thinks_by_default(model)
-    return False
+    return True
 
 
 def _timeout_for(provider_key: str, model: str) -> float:
@@ -247,11 +254,17 @@ def _timeout_for(provider_key: str, model: str) -> float:
 
 def _ran_out_of_tokens(body: Dict[str, Any]) -> bool:
     """True when a reply stopped at the token limit: OpenAI-style
-    `finish_reason: length`, or Claude's `stop_reason: max_tokens`."""
+    `finish_reason: length`, Claude's `stop_reason: max_tokens`, or
+    Gemini's `finishReason: MAX_TOKENS`."""
     if isinstance(body, dict) and body.get("stop_reason") == "max_tokens":
         return True
     try:
-        return body["choices"][0].get("finish_reason") == "length"
+        if body["choices"][0].get("finish_reason") == "length":
+            return True
+    except (KeyError, IndexError, TypeError, AttributeError):
+        pass
+    try:
+        return body["candidates"][0].get("finishReason") == "MAX_TOKENS"
     except (KeyError, IndexError, TypeError, AttributeError):
         return False
 
@@ -556,6 +569,9 @@ def _openai_style_request(
     Shared by OpenAI, Grok, Groq, and Cloudflare (all OpenAI-compat endpoints).
     """
     reasoning = openai_native and _is_openai_reasoning_model(model)
+    # Another host's model may think first under any name (_thinks_first):
+    # it gets the thinking ceiling, and its request is otherwise unchanged.
+    roomy = reasoning or not openai_native
     body = {
         "model": model,
         "messages": [
@@ -563,7 +579,7 @@ def _openai_style_request(
             {"role": "user", "content": user},
         ],
         "max_completion_tokens" if openai_native else "max_tokens": (
-            REASONING_MAX_TOKENS if reasoning else MAX_TOKENS
+            REASONING_MAX_TOKENS if roomy else MAX_TOKENS
         ),
     }
     # Reasoning models can reject temperature; omitting it uses the model's
@@ -768,7 +784,8 @@ def build_request(
                 ],
                 "generationConfig": {
                     "temperature": TEMPERATURE,
-                    "maxOutputTokens": MAX_TOKENS,
+                    # Gemini's thinking models count their thoughts here
+                    "maxOutputTokens": REASONING_MAX_TOKENS,
                 },
             },
         }

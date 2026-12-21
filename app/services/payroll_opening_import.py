@@ -10,6 +10,11 @@
 #
 # Dry run first, as the chart import: the plan is computed and nothing is
 # written; the apply posts the same file and writes exactly that plan.
+#
+# An employee is found by name (either order, any case), the email telling
+# two of one name apart; or, when the row has an Employee number (2.33.1),
+# by that number, any case, and a name given beside it must be the same
+# employee's.
 # ============================================================================
 
 from __future__ import annotations
@@ -54,7 +59,7 @@ TEMPLATE_STATE_COLUMNS = (
     ("State other (employer)", "other_employer"),
 )
 TEMPLATE_COLUMNS = (
-    ["Employee", "Email", "Year", "As of", "Quarter"]
+    ["Employee", "Employee number", "Email", "Year", "As of", "Quarter"]
     + [c for c, _ in TEMPLATE_AMOUNT_COLUMNS]
     + [c for c, _ in TEMPLATE_STATE_COLUMNS]
 )
@@ -150,9 +155,25 @@ def _person_key(name: str) -> str:
     return name
 
 
-def _match_employee(db: Session, name: str, email: str | None):
-    """(employee, error). Name as on the employee, either order, any case;
-    the email decides between two of the same name."""
+def _match_employee(db: Session, name: str, email: str | None, number: str = ""):
+    """(employee, error). By the employee number when the row has one (any
+    case; a name beside it must be that employee's), else by name as on the
+    employee, either order, any case; the email decides between two of the
+    same name."""
+    number = (number or "").strip()
+    if number:
+        from app.services.employee_number import find
+
+        emp = find(db, number)
+        if emp is None:
+            return None, f"No employee has employee number {number!r}."
+        on_file = f"{emp.first_name} {emp.last_name}"
+        if _person_key(name) and _person_key(name) != _person_key(on_file):
+            return None, (
+                f"Employee number {number!r} is {on_file.strip()!r}, not "
+                f"{name.strip()!r}. Correct the name or the number."
+            )
+        return emp, None
     key = _person_key(name)
     if not key:
         return None, "No employee name."
@@ -288,7 +309,11 @@ def _read_template(db: Session, rows: list[list[str]], reason) -> dict:
         if not any((c or "").strip() for c in r):
             continue
         name = cell(r, "Employee")
-        key = _person_key(name)
+        number = cell(r, "Employee number")
+        # an employee's rows: by the number when the row has one (two of one
+        # name are two employees), else by the name
+        name_key = _person_key(name)
+        key = f"no. {number.lower()}" if number else name_key
         year_s, as_of_s, quarter_s = (
             cell(r, "Year"),
             cell(r, "As of"),
@@ -301,7 +326,11 @@ def _read_template(db: Session, rows: list[list[str]], reason) -> dict:
         state = state_of(r)
         if not starts_quarter:
             # a further state for the quarter above
-            if last_quarter is not None and (not key or key == last_quarter["key"]):
+            if last_quarter is not None and (
+                not key
+                or key == last_quarter["key"]
+                or (not number and name_key == last_quarter["name_key"])
+            ):
                 if state["state"]:
                     last_quarter["states"].append(state)
                 continue
@@ -309,6 +338,7 @@ def _read_template(db: Session, rows: list[list[str]], reason) -> dict:
                 {
                     "line": n,
                     "name": name,
+                    "number": number,
                     "email": cell(r, "Email"),
                     "errors": [
                         "The row has no Quarter, Year, As of or amounts, and no "
@@ -345,6 +375,7 @@ def _read_template(db: Session, rows: list[list[str]], reason) -> dict:
             entry = {
                 "line": n,
                 "name": name,
+                "number": number,
                 "email": cell(r, "Email"),
                 "errors": [],
                 "payload": {
@@ -398,16 +429,20 @@ def _read_template(db: Session, rows: list[list[str]], reason) -> dict:
             except InvalidOperation:
                 errors.append(f"Benefit:{code} {value!r} is not an amount.")
         entry["errors"].extend(f"Line {n}: {e}" for e in errors)
-        last_quarter = {"key": key, "states": q["states"]}
+        last_quarter = {"key": key, "name_key": name_key, "states": q["states"]}
 
     plan_rows = []
     for e in entries:
-        employee, err = _match_employee(db, e["name"], e["email"])
+        employee, err = _match_employee(db, e["name"], e["email"], e.get("number", ""))
         errors = e["errors"] + ([err] if err else [])
         payload = dict(e["payload"])
         payload["benefits"] = list((payload.get("benefits") or {}).values())
+        # a row found by its number alone is named as the employee is
+        shown = e["name"] or (
+            f"{employee.first_name} {employee.last_name}" if employee else ""
+        )
         row, clean = _plan_row(
-            db, e["line"], e["name"], employee, payload, errors, [], reason
+            db, e["line"], shown, employee, payload, errors, [], reason
         )
         # what apply_plan saves: the payload itself (save_opening checks it
         # again), only for a row that is not an error

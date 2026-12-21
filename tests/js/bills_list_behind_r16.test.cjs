@@ -7,6 +7,8 @@
 // bill at the bill's address (#/bills/12), so that never ran. The list is
 // now drawn again in place whenever it is the page under the dialog, with
 // the address, the dialog, the status filter and Show all as they were.
+// Since #1647 the list keeps its own filter, sort and page (the shared
+// list in utils.js), so drawing it again is all listBehind does.
 //
 // Drives the real bills.js and lien_papers.js with a stand-in page;
 // tests/test_browser_bills_list_behind_r16.py does it in a browser.
@@ -70,8 +72,7 @@ function context({ hash = '#/bills/7', under = '#/bills' } = {}) {
     vm.runInContext(read('lien_papers.js') + '\nthis.LienPapers = LienPapers;', ctx);
     ctx.LienPapers._paperAfterSave = async () => {};
     ctx.BillsPage.render = async () => {
-        calls.push(`read the list${ctx.BillsPage._showAll ? ', all of it' : ''}`);
-        ctx.BillsPage._showAll = false;
+        calls.push('read the list');
         return '<new list>';
     };
     return { ...ctx, calls, box, filter };
@@ -144,12 +145,13 @@ test('a bill opened over another page leaves that page alone', async () => {
     assert.equal(box.innerHTML, '<old list>');
 });
 
-test('the list keeps its status filter and Show all', async () => {
-    const { BillsPage, calls, filter } = context();
-    filter.value = 'unpaid';
-    BillsPage._allShown = true;
+test('the list is drawn again whole, its filter left to the shared list', async () => {
+    const { BillsPage, calls, box } = context();
     await BillsPage.listBehind();
-    assert.deepEqual(calls, ['read the list, all of it', 'filter bill-status-filter .bill-row = unpaid']);
+    assert.deepEqual(calls, ['read the list']);
+    assert.equal(box.innerHTML, '<new list>');
+    // no hand-made filter pass over hidden rows: the kept list state does it
+    assert.ok(!read('bills.js').includes('_allShown'));
 });
 
 test('a list that cannot be read stays as it was', async () => {

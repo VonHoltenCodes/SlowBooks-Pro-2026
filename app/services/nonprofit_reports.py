@@ -911,13 +911,18 @@ def _merge_prior(
 
 
 def statement_of_activities_compared(
-    db: Session, start: date, end: date, basis: str = "accrual"
+    db: Session,
+    start: date,
+    end: date,
+    basis: str = "accrual",
+    prior_dates: tuple[date, date] | None = None,
 ) -> dict:
     """The statement with a prior-year column: the same dates one year
     earlier, or on a period fiscal calendar the same periods of the prior
-    fiscal year (_prior_dates)."""
+    fiscal year (_prior_dates). `prior_dates` reads other dates instead:
+    the Financial Statements Pack's prior period (#1459)."""
     cur = statement_of_activities(db, start, end, basis)
-    p_start, p_end = _prior_dates(db, start, end)
+    p_start, p_end = prior_dates or _prior_dates(db, start, end)
     prior = statement_of_activities(db, p_start, p_end, basis)
     cur["revenue"] = _merge_prior(
         cur["revenue"], prior["revenue"], "account_id", "total"

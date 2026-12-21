@@ -153,21 +153,20 @@ const JournalPage = {
         } else {
             out += `<div class="table-container"><table>
                 <thead><tr><th scope="col">ID</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Reference</th><th scope="col">Posted by</th>
-                <th scope="col" class="amount">Debit</th><th scope="col" class="amount">Credit</th><th scope="col">Actions</th></tr></thead><tbody>`;
+                <th scope="col" class="amount">Debit</th><th scope="col" class="amount">Credit</th><th scope="col" class="actions">Actions</th></tr></thead><tbody>`;
             for (const e of entries) {
                 out += `<tr>
                     <td>${e.id}</td>
                     <td>${formatDate(e.date)}</td>
-                    <td>${escapeHtml(e.description)}${JournalPage.adjustingMark(e)}</td>
+                    <td>${escapeHtml(e.description)}${JournalPage.adjustingMark(e)}${e.voided ? ' <span class="journal-voided" style="color:var(--danger);font-weight:700;">Voided</span>' : ''}</td>
                     <td>${escapeHtml(e.reference || '')}</td>
                     <td>${escapeHtml(e.posted_by || '')}</td>
                     <td class="amount">${formatCurrency(e.total_debit)}</td>
                     <td class="amount">${formatCurrency(e.total_credit)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="JournalPage.view(${e.id})">View</button>
-                        ${JournalPage.canEdit(e) ? `<button class="btn btn-sm btn-secondary" data-write onclick="JournalPage.editEntry(${e.id})">Edit</button>` : ''}
-                        ${e.voided ? '<span class="journal-voided" style="color:var(--danger);font-weight:700;">Voided</span>' : ''}
-                        ${JournalPage.canVoid(e) ? `<button data-destructive data-accountant-ok class="btn btn-sm btn-danger" onclick="JournalPage.void(${e.id})">Void</button>` : ''}
+                        ${JournalPage.rowEditHtml(e)}
+                        ${JournalPage.rowVoidHtml(e)}
                     </td>
                 </tr>`;
             }
@@ -267,6 +266,28 @@ const JournalPage = {
     canEdit(e) {
         if (typeof App !== 'undefined' && App.isAccountant && App.isAccountant()) return false;
         return !!e.editable && !e.voided;
+    },
+
+    // The list's Edit and Void (#1647): on every row, in their places; one
+    // the entry rules out is unavailable and says why. The accountant's
+    // sign-in still sees neither where its rules leave them out.
+    rowEditHtml(e) {
+        if (typeof App !== 'undefined' && App.isAccountant && App.isAccountant()) return '';
+        const off = e.voided ? 'A void entry cannot be edited'
+            : e.editable ? '' : 'Only a hand-entered entry is edited here: an imported entry or a document\'s posting is corrected where it came from';
+        return rowAction('Edit', `JournalPage.editEntry(${e.id})`, { attrs: 'data-write', off });
+    },
+
+    rowVoidHtml(e) {
+        const live = JournalPage.canVoid(e);
+        // the accountant's sign-in voids only its own entries: no grayed Void
+        if (!live && typeof App !== 'undefined' && App.isAccountant && App.isAccountant()) return '';
+        const source = e.source_type || '';
+        const off = live ? '' : e.voided ? 'This entry is already void'
+            : source.endsWith('_void') ? 'This entry is a reversal: it voids another entry'
+                : source === 'item_opening' ? 'An item\'s opening stock is corrected with an inventory adjustment'
+                    : 'A document\'s posting is voided from its document';
+        return rowAction('Void', `JournalPage.void(${e.id})`, { cls: 'btn-danger', attrs: 'data-destructive data-accountant-ok', off });
     },
 
     // The register an entry was posted from, opened with the entry in its
@@ -612,9 +633,12 @@ const JournalPage = {
     // in the 700px dialog a line with Job and Class left the Account box
     // about 112px (#1502). The Account column takes its share in the
     // stylesheet (.je-lines-table). Decided by the same heads the grid
-    // draws. Shared with the memorized journal form.
+    // draws. Shared with the memorized journal form. A heading kept in the
+    // row but not drawn (the Class column with Classes turned off, #1648)
+    // is not a column shown: it widens nothing.
     wideLines() {
-        return !!(CostCodes.headHtml() + CostTypes.headHtml() + JournalPage.jobHeadHtml() + Nonprofit.headHtml());
+        const heads = CostCodes.headHtml() + CostTypes.headHtml() + JournalPage.jobHeadHtml() + Nonprofit.headHtml();
+        return /<th\b(?![^>]*\shidden\b)[^>]*>/.test(heads);
     },
 
     // The accounts a line's picker offers: the active ones, in the chart's

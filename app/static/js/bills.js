@@ -3,18 +3,11 @@
  * Feature 1: Enter bills, pay bills
  */
 const BillsPage = {
-    showAll() {
-        BillsPage._showAll = true;
-        App.navigate(location.hash || '#/bills');
-    },
-
     async render() {
-        // The newest 500, and a way to see the rest (issue #191).
-        const all = BillsPage._showAll;
-        BillsPage._showAll = false;
-        BillsPage._allShown = all;  // a redraw in place shows the same (listBehind)
-        const rows = all ? await fetchAllPages('/bills') : await API.get('/bills?limit=501');
-        const bills = all ? rows : rows.slice(0, 500);
+        // Every bill: the first page at once, the rest in the background
+        // (#1647; issue #191 is why every row).
+        const source = await listSource('/bills');
+        const bills = source.rows;
         return renderListPage({
             title: 'Bills (Accounts Payable)',
             headerHtml: `<div class="btn-group">
@@ -22,10 +15,9 @@ const BillsPage = {
                     <button class="btn btn-secondary" onclick="BillsPage.showPayForm()">Pay Bills</button>
                     <button class="btn btn-secondary" onclick="BillsPage.showPrintChecks()" title="Print the checks Pay Bills wrote, in one go">Print Checks</button>
                     <button class="btn btn-secondary" data-write onclick="App.navigate('#/bill-entry')" title="A stack of bills, one after another">Quick Entry</button>
-                </div>` + (all ? '' : listCapNote(rows, 500, 'BillsPage.showAll()', 'bills')),
+                </div>`,
             filter: {
                 id: 'bill-status-filter',
-                rowSelector: '.bill-row',
                 options: [['unpaid', 'Unpaid'], ['partial', 'Partial'], ['paid', 'Paid'], ['void', 'Void']],
             },
             empty: `<p>No bills entered yet.</p>
@@ -42,6 +34,7 @@ const BillsPage = {
             ],
             sort: { id: 'bills', column: 'date', direction: 'desc' },
             items: bills,
+            source,
             row: b => `<tr class="bill-row" data-id="${Number(b.id)}" data-status="${b.status}">
                     <td><strong>${escapeHtml(b.bill_number)}</strong></td>
                     <td>${escapeHtml(b.vendor_name || '')}</td>
@@ -52,11 +45,18 @@ const BillsPage = {
                     <td class="amount">${formatCurrency(b.balance_due)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="BillsPage.view(${b.id})">View</button>
-                        ${b.status !== 'void' ? `<button class="btn btn-sm btn-secondary" data-write onclick="BillsPage.showForm(${b.id})">Edit</button>` : ''}
-                        ${b.status !== 'void' && b.status !== 'paid' ? `<button data-destructive class="btn btn-sm btn-danger" onclick="BillsPage.void(${b.id})">Void</button>` : ''}
+                        ${rowAction('Edit', `BillsPage.showForm(${b.id})`, { attrs: 'data-write', off: b.status === 'void' ? 'A void bill cannot be edited' : '' })}
+                        ${rowAction('Void', `BillsPage.void(${b.id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: BillsPage.voidOff(b) })}
                     </td>
                 </tr>`,
         });
+    },
+
+    // Why a row's Void is unavailable ('' when it is not), said on the
+    // grayed button (#1647)
+    voidOff(b) {
+        if (b.status === 'void') return 'This bill is already void';
+        return b.status === 'paid' ? 'This bill is paid: void its payment first, then the bill' : '';
     },
 
     async view(id) {
@@ -127,15 +127,15 @@ const BillsPage = {
             const how = [p.method ? p.method.replace('_', ' ') : '', p.check_number ? `#${p.check_number}` : ''].filter(Boolean).join(' ');
             return `<tr${p.is_voided ? ' class="row--dim"' : ''}>
                 <td>${formatDate(p.date)}</td>
-                <td>${escapeHtml(how)}${p.coi_override ? ` <span class="compliance-flag" style="color:var(--text-danger);font-size:11px" title="${escapeHtml(p.coi_override_note || '')}">(COI override)</span>` : ''}</td>
+                <td>${escapeHtml(how)}${p.is_voided ? ` ${statusBadge('void')}` : ''}${p.coi_override ? ` <span class="compliance-flag" style="color:var(--text-danger);font-size:11px" title="${escapeHtml(p.coi_override_note || '')}">(COI override)</span>` : ''}</td>
                 <td class="amount">${formatCurrency(applied)}</td>
-                <td class="actions">${p.is_voided ? statusBadge('void') : `${BillsPage._printCheckButton(p)}<button data-destructive class="btn btn-sm btn-danger" onclick="BillsPage.voidBillPayment(${p.id}, ${bill.id})">Void</button>`}</td>
+                <td class="actions">${BillsPage._printCheckButton(p) || `${rowAction('Print Check', '', { off: p.is_voided ? 'A void payment has no check to print' : 'This payment was not made by check', read: true })} `}${rowAction('Void', `BillsPage.voidBillPayment(${p.id}, ${bill.id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: p.is_voided ? 'This payment is already void' : '' })}</td>
             </tr>`;
         }).join('');
         return `<div style="margin-top:16px;">
                 <h3 style="font-size:13px; margin-bottom:8px;">Payments</h3>
                 <div class="table-container"><table>
-                    <thead><tr><th scope="col">Date</th><th scope="col">Paid by</th><th scope="col" class="amount">Applied</th><th scope="col"></th></tr></thead>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Paid by</th><th scope="col" class="amount">Applied</th><th scope="col" class="actions">Actions</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table></div>
             </div>`;
@@ -156,7 +156,7 @@ const BillsPage = {
                 <td>${escapeHtml(b.bill_number || '')}</td>
                 <td>${formatDate(b.date)}</td>
                 <td class="amount">${formatCurrency(a.amount)}</td>
-                <td class="actions"><button class="btn btn-sm btn-secondary" onclick="BillsPage.view(${a.bill_id})">View Bill</button>${!p.is_voided && !(p.discounts || []).some(d => d.bill_id === a.bill_id) && a.can_take_discount !== false ? ` <button type="button" class="btn btn-sm btn-secondary" data-write onclick="BillsPage.showTakeDiscount(${p.id}, ${a.bill_id})">Take discount</button>` : ''}</td>
+                <td class="actions"><button class="btn btn-sm btn-secondary" onclick="BillsPage.view(${a.bill_id})">View Bill</button> ${rowAction('Take discount', `BillsPage.showTakeDiscount(${p.id}, ${a.bill_id})`, { attrs: 'type="button" data-write', off: BillsPage.takeDiscountOff(p, a) })}</td>
             </tr>`;
         }).join('');
         const applied = allocations.reduce((sum, a) => sum + Number(a.amount), 0);
@@ -169,13 +169,13 @@ const BillsPage = {
                 <strong>Date:</strong> ${formatDate(p.date)}<br>
                 <strong>Paid by:</strong> ${escapeHtml(how)}<br>
                 <strong>Amount:</strong> ${formatCurrency(p.amount)}<br>
-                ${p.class_name ? `<strong>${T('Class')}:</strong> ${escapeHtml(p.class_name)}<br>` : ''}
+                ${ClassPick.said(p.class_name)}
                 <strong>Status:</strong> ${p.is_voided ? statusBadge('void') : 'Paid'}
                 ${p.coi_override ? `<br><strong>COI override:</strong> ${escapeHtml(p.coi_override_note || 'Paid with an expired certificate of insurance')}` : ''}
                 ${typeof Replace === 'undefined' ? '' : Replace.links(p, 'bill_payment', n => `#/bill-payments/${n}`)}
             </div>
             ${rows ? `<div class="table-container"><table>
-                <thead><tr><th scope="col">Bill #</th><th scope="col">Date</th><th scope="col" class="amount">Applied</th><th scope="col"></th></tr></thead>
+                <thead><tr><th scope="col">Bill #</th><th scope="col">Date</th><th scope="col" class="amount">Applied</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>` : ''}
             ${(p.discounts || []).length ? `<p style="font-size:12px; margin:8px 0;"><strong>Discounts taken:</strong> ${p.discounts.map(d =>
                 `${formatCurrency(d.amount)} on bill ${escapeHtml(d.bill_number || String(d.bill_id))} (vendor credit ${escapeHtml(d.credit_number)}${d.override ? ', against the terms' : ''})`).join('; ')}</p>` : ''}
@@ -243,6 +243,15 @@ const BillsPage = {
             if (tab) tab.close();
             toast(err.message, 'error');
         }
+    },
+
+    // Take discount on a payment's bill (#1647: in its place on every row,
+    // unavailable where the row rules it out, saying why)
+    takeDiscountOff(p, a) {
+        if (p.is_voided) return 'This payment is void';
+        if ((p.discounts || []).some(d => d.bill_id === a.bill_id)) return 'A discount is already taken on this bill';
+        if (a.can_take_discount === false) return 'No discount can be taken on this bill from this payment';
+        return '';
     },
 
     // A payment by check (or one that carries a check number) prints its
@@ -523,6 +532,10 @@ const BillsPage = {
             id ? API.get(`/bills/${id}`) : Promise.resolve(null),
         ]);
         if (bill && bill.status === 'void') { toast('A voided bill cannot be edited', 'error'); return; }
+        // A bill the QuickBooks Online A/P carry-over made has no posting of
+        // its own, so its lines and amount stay as they came (#713); its edit
+        // form shows them locked and says why (#1458).
+        const carried = !!(bill && bill.carried_over);
         // the bill's own vendor stays listed even if it has since gone inactive
         if (bill && !vendors.some(v => v.id === bill.vendor_id)) {
             vendors.push({ id: bill.vendor_id, name: bill.vendor_name || `Vendor #${bill.vendor_id}` });
@@ -540,6 +553,7 @@ const BillsPage = {
         await CostCodes.load();
         await CostTypes.load();
         await Nonprofit.loadFunds();
+        await BillsPage.loadEquipment(bill);
 
         BillsPage._vendors = vendors;
         // the bill being edited, whose own terms answer by its own rule
@@ -570,11 +584,12 @@ const BillsPage = {
                     ${currencyFormGroupsHtml(bill ? bill.currency : undefined, bill ? bill.exchange_rate : undefined)}
                 </div>
                 <h3 style="margin:12px 0 8px;font-size:14px;">Line Items</h3>
+                ${carried ? `<div class="hint" role="status" style="margin:0 0 8px;">This bill was carried over from QuickBooks Online as an open balance, so its lines and amount stay as they came. Void it and enter the bill again, or enter a vendor credit for the difference.</div>` : ''}
                 <div class="table-container table-container--scroll"><table class="line-items-table bill-lines-table">
-                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-billable" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
-                    <tbody id="bill-lines">${bill ? '' : BillsPage.lineHtml(0)}</tbody>
+                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.equipmentHeadHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-billable" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
+                    <tbody id="bill-lines"${carried ? ' data-carried="1"' : ''}>${bill ? '' : BillsPage.lineHtml(0)}</tbody>
                 </table></div>
-                <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="BillsPage.addLine()">+ Add Line</button>
+                ${carried ? '' : '<button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="BillsPage.addLine()">+ Add Line</button>'}
                 <div class="invoice-totals">
                     ${BillsPage._taxRate ? `<div class="total-row"><span class="label">Subtotal</span><span class="value" id="bill-subtotal">$0.00</span></div>
                     <div class="total-row" title="Part of what the goods cost: it posts with the lines, not to Sales Tax Payable"><span class="label">Tax (${Number((BillsPage._taxRate * 100).toFixed(4))}%)</span><span class="value" id="bill-tax">$0.00</span></div>` : ''}
@@ -591,7 +606,7 @@ const BillsPage = {
             </form></div>
             <aside id="bill-vendor-summary" class="bill-vendor-summary" aria-label="Vendor summary" aria-live="polite" hidden></aside></div>`, { wide: true, onClose: () => PendingFiles.discard() });
         BillsPage._summaryFor = null;
-        typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
+        !carried && typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
         // a date typed in the Due Date box changes what the line under Terms says
         const dueBox = document.getElementById('bill-due-date');
         if (dueBox && typeof dueBox.addEventListener === 'function') dueBox.addEventListener('input', () => BillsPage.drawTermsHint());
@@ -603,6 +618,7 @@ const BillsPage = {
             BillsPage.lineCount = 0;
             bill.lines.forEach(l => BillsPage.addLine(l));
             BillsPage.recalc();
+            if (carried) BillsPage.lockLines();
         } else {
             ScanHelper.wire(BillsPage._applyScan, BillsPage._applyScanField, BillsPage._scanFieldTarget);
             if (startVendor) {
@@ -644,12 +660,47 @@ const BillsPage = {
                 <td><select class="line-item" onchange="BillsPage.itemSelected(this)">${ItemQuickAdd.options(BillsPage._items, l.item_id)}</select></td>
                 <td>${AccountQuickAdd.picker(`<select class="line-account" style="width:100%;"${stock ? ' disabled title="Stock items are recorded in Inventory"' : ''}><option value="">Choose...</option>${acctOpts}</select>`, 'bill', { disabled: stock })}</td>
                 <td><input class="line-desc" value="${escapeHtml(l.description || '')}"></td>
-                ${CostCodes.cellHtml('line-cost-code', l.cost_code_id)}${CostTypes.cellHtml('line-cost-type', l.cost_type)}${BillsPage.useTaxCellHtml(l)}${Nonprofit.cellHtml('line-function', l.function, l.class_id)}
+                ${CostCodes.cellHtml('line-cost-code', l.cost_code_id)}${CostTypes.cellHtml('line-cost-type', l.cost_type)}${BillsPage.equipmentCellHtml(l)}${BillsPage.useTaxCellHtml(l)}${Nonprofit.cellHtml('line-function', l.function, l.class_id)}
                 <td style="text-align:center;"><input type="checkbox" class="line-billable" title="Billable"${l.is_billable ? ' checked' : ''}></td>
                 <td><input class="line-qty" type="number" step="0.0001" value="${qty}" oninput="BillsPage.qtyChanged(this)"></td>
                 <td><input class="line-rate money" type="number" step="0.0001" value="${rate}" oninput="BillsPage.recalc()"></td>
                 <td class="col-amount line-amount"><input class="line-amt money" type="number" step="any" value="${amount}" title="The line's amount; type a quantity and rate instead to price it" oninput="BillsPage.recalc()" onchange="BillsPage.amtChanged(this)"></td>
             </tr>`;
+    },
+
+    // The Equipment column (construction, #1568): the piece of equipment a
+    // line's cost is for (a repair, fuel, a rental), which the Equipment
+    // Earnings and Cost report adds up as the unit's cost. Drawn while the
+    // company is in construction mode and has a unit, or a line of the bill
+    // already names one; an inactive unit is offered only to the line that
+    // has it. With no column the lines send no equipment_id, and the server
+    // keeps each stored line's unit.
+    _equipment: [],
+    _equipmentShown: false,
+    async loadEquipment(bill) {
+        BillsPage._equipment = [];
+        const coded = !!(bill && (bill.lines || []).some(l => l.equipment_id));
+        if (Terms.isConstruction() || coded) {
+            try { BillsPage._equipment = await API.get('/equipment?include_inactive=true'); } catch (e) { BillsPage._equipment = []; }
+        }
+        BillsPage._equipmentShown = coded || (Terms.isConstruction() && BillsPage._equipment.some(q => q.is_active));
+    },
+    equipmentHeadHtml() {
+        return BillsPage._equipmentShown ? `<th scope="col" class="col-equipment" title="The piece of equipment this cost is for: it counts as the unit's cost on the Equipment Earnings and Cost report">Equipment</th>` : '';
+    },
+    equipmentCellHtml(l) {
+        if (!BillsPage._equipmentShown) return '';
+        const cur = l.equipment_id ? String(l.equipment_id) : '';
+        const opts = BillsPage._equipment
+            .filter(q => q.is_active || String(q.id) === cur)
+            .map(q => `<option value="${q.id}"${String(q.id) === cur ? ' selected' : ''}>${escapeHtml([q.code, q.name].filter(Boolean).join(' '))}</option>`).join('');
+        return `<td><select class="line-equipment" aria-label="Equipment" style="min-width:120px;"><option value="">—</option>${opts}</select></td>`;
+    },
+    // undefined with no column: the key is left out and the line keeps its unit
+    equipmentFromRow(row) {
+        const sel = row.querySelector('.line-equipment');
+        if (!sel) return undefined;
+        return sel.value ? parseInt(sel.value, 10) : null;
     },
 
     // The Use tax box (construction, beside Cost Type). Unticked, the line
@@ -922,6 +973,16 @@ const BillsPage = {
         $('#bill-lines').insertAdjacentHTML('beforeend', BillsPage.lineHtml(idx, line));
     },
 
+    // A carried-over bill's lines stay as they came (#713): its edit form
+    // draws them locked, with no line controls, quick-add or Add Line, and
+    // says why (#1458).
+    lockLines() {
+        const body = $('#bill-lines');
+        if (!body) return;
+        body.querySelectorAll('input, select, textarea, button').forEach(el => { el.disabled = true; });
+        body.querySelectorAll('.aqa-add').forEach(el => el.remove());
+    },
+
     // The grid's lines as the API takes them, and the first line with an
     // amount but no account (`missing`), for Save Bill and for a memorized
     // bill's form (#605), which draws the same grid.
@@ -934,9 +995,12 @@ const BillsPage = {
         }
         const lines = [];
         let missing = null;
+        // a carried-over bill's locked line is sent back as it came, its
+        // account included, so a header edit still saves (#1458)
+        const lockedCarried = !!($('#bill-lines') && $('#bill-lines').dataset.carried === '1');
         $$('#bill-lines tr').forEach((row, i) => {
             const acct = row.querySelector('.line-account');
-            const accountId = acct && !acct.disabled && acct.value ? parseInt(acct.value) : null;
+            const accountId = acct && (!acct.disabled || lockedCarried) && acct.value ? parseInt(acct.value) : null;
             // a construction line with a cost code or type posts to that
             // code's or type's account when it names none (the server resolves it)
             const costed = CostTypes.accountFor(CostCodes.fromRow(row, 'line-cost-code'), CostTypes.fromRow(row, 'line-cost-type'));
@@ -964,6 +1028,7 @@ const BillsPage = {
                 ...Nonprofit.linePayload(row, 'line-function'),
                 is_billable: !!row.querySelector('.line-billable')?.checked,
                 use_tax: BillsPage.useTaxFromRow(row),
+                equipment_id: BillsPage.equipmentFromRow(row),
                 line_order: i,
             });
         });
@@ -1579,7 +1644,7 @@ const BillsPage = {
     // for the list's address on the bar, which a bill opened with View
     // never has (NEW-313). A bill opened over another page (a register
     // line) has that page under it, and nothing is drawn. The list keeps
-    // its status filter, its sort (renderListPage) and Show all.
+    // its status filter, its sort and its page (renderListPage).
     // The dialog closed while the list was read (Close puts the list's own
     // address on the bar, App.dialogClosed) is not a move: the list is
     // drawn all the same. Only a move to another page (App.navigate)
@@ -1593,9 +1658,6 @@ const BillsPage = {
         const box = $('#page-content');
         if (!box) return;
         const move = App._navSeq;
-        const filter = $('#bill-status-filter');
-        const kept = filter ? filter.value : '';
-        BillsPage._showAll = !!BillsPage._allShown;
         let html;
         // the list as it was, if it can't be read: the change itself is saved
         try { html = await BillsPage.render(); } catch (err) { return; }
@@ -1608,8 +1670,6 @@ const BillsPage = {
         const openerBill = openerOnList ? BillsPage._billOf(opener) : null;
         const focusBill = focusOnList ? BillsPage._billOf(focused) : null;
         box.innerHTML = html;
-        const again = $('#bill-status-filter');
-        if (kept && again) { again.value = kept; filterRows('bill-status-filter', '.bill-row'); }
         if (openerOnList) setModalOpener(BillsPage._standIn(box, openerBill));
         if (focusOnList) focusFor(BillsPage._standIn(box, focusBill), _byKeyboard());
     },

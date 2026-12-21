@@ -68,6 +68,7 @@ NONPROFIT: dict[str, str] = {
     "P&L: Year to Date": "Activities: Year to Date",
     "Balance Sheet": "Statement of Financial Position",
     "Balance Sheet Trend": "Statement of Financial Position Trend",
+    "Statement of Changes in Equity": "Statement of Changes in Net Assets",
     "Class": "Fund",
     "Classes": "Funds",
     # grants

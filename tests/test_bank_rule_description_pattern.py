@@ -328,9 +328,11 @@ def test_the_rule_form_has_look_for_and_change_to():
     # the list shows the description pattern under the payee's, and the
     # amount under them, in one Look For column
     assert "patternCell(r)" in src
-    assert '<th scope="col">Look For</th>' in src
-    assert '<th scope="col">Match Type</th>' not in src
-    assert '<th scope="col">Amount</th>' not in src
+    # (the headings are the shared list's columns since discussion #1647)
+    columns = src[src.index("columns: [") : src.index("],", src.index("columns: ["))]
+    assert "'Look For'" in columns
+    assert "Match Type" not in columns
+    assert "Amount" not in columns
     # the amount boxes sit in Look for
     look_for = src[
         src.index("<legend>Look for</legend>") : src.index("<legend>Change to</legend>")
@@ -359,9 +361,7 @@ def test_the_migration_adds_the_columns_and_walks_back(tmp_path):
     db = tmp_path / "rules.db"
     cfg = _cfg(db)
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == [
-        "a1569c3e7d2b"
-    ]  # lien waivers received, program holds
+    assert script.get_heads() == ["7bbaa294d86e"]  # union fund reports (#1654)
     assert script.get_revision("e7b3c1d9a5f2").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == BELOW
     command.upgrade(cfg, BELOW)
