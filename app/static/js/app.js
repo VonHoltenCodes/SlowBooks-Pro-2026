@@ -2574,7 +2574,7 @@ const App = {
                         </select></div>
                     <div class="form-group"><label>PO #</label>
                         <input name="po_number" id="qe-po"></div>
-                    <div class="form-group"><label for="qe-tax-rate">Tax Rate (%)</label>
+                    <div class="form-group"><label for="qe-tax-rate">Sales Tax Rate (%)</label>
                         <input name="tax_rate" id="qe-tax-rate" type="number" step="0.0001" value="${taxPct}" oninput="App.qeRecalc()"></div>
                 </div>
                 <h3 style="margin:12px 0 8px; font-size:14px;">Line Items</h3>

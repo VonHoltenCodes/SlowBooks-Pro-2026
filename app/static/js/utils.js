@@ -2551,6 +2551,7 @@ const TaxExempt = {
     enforce(customers, customerId, tbody, form) {
         const c = (customers || []).find(x => x.id == customerId);
         const custExempt = !!c && c.is_taxable === false;
+        const docForm = form || (tbody && tbody.closest ? tbody.closest('form') : null);
         const sw = form ? form.querySelector('[name="tax_exempt"]') : null;
         if (sw) {
             if (custExempt) {
@@ -2566,10 +2567,22 @@ const TaxExempt = {
             }
         }
         const exempt = custExempt || (!!sw && sw.checked);
+        // the rate is grayed while exempt: no sales tax is worked out from it
+        const rate = docForm && docForm.querySelector ? docForm.querySelector('[name="tax_rate"]') : null;
+        if (rate) {
+            if (exempt) {
+                rate.disabled = true;
+                rate.title = custExempt
+                    ? `${c.name} is non-taxable: no sales tax is charged`
+                    : 'Marked sales tax exempt: no sales tax is charged';
+            } else {
+                rate.disabled = false;
+                rate.title = '';
+            }
+        }
         // the paper behind the exemption: the customer's when the customer
         // is exempt; the job's when a taxable customer's document is exempt
         // by its switch (or, on a form with no switch, by the job it carries)
-        const docForm = form || (tbody && tbody.closest ? tbody.closest('form') : null);
         const byJob = !custExempt && !!c && (sw ? sw.checked : !!(docForm && docForm.dataset && docForm.dataset.exemptJob));
         TaxExempt.certificate(docForm, custExempt || byJob ? c : null);
         if (!tbody) return exempt;
