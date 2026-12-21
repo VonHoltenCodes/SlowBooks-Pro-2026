@@ -3,6 +3,7 @@
 # Logs all INSERT/UPDATE/DELETE operations to the audit_log table
 # ============================================================================
 
+import uuid
 from datetime import datetime
 from decimal import Decimal
 from sqlalchemy import LargeBinary, and_, event, inspect, select
@@ -25,6 +26,55 @@ def _actor(session) -> str | None:
     # principal makes the distinction auditable — a NULL username is now
     # always a bug, never a normal state.
     return session.info.get("acting_username") or acting_username.get() or "system"
+
+
+# The save a row belongs to (2.33.1): session.info keys. A record's Activity
+# shows each save as one entry; it used to tell a save's rows by the clock
+# (within two seconds of each other), so a slow save read as two entries and
+# two quick saves as one. Every row now carries its save's id.
+#
+# What one save is: one request, from get_db (begin_request_save), however
+# many times it commits, because a request is one thing a person did (a save
+# that commits its document and then numbers it is still one save). A Session
+# opened outside a request (a scheduled run, a startup task, a service called
+# with a session of its own) has no request: each of its commits is one save,
+# and the id is dropped when its transaction ends.
+SAVE_ID_KEY = "audit_save_id"
+_REQUEST_SAVE_KEY = "audit_save_id_is_request"
+
+
+def _new_save_id() -> str:
+    """A random id: nothing about who saved or when, and never the same for
+    two saves (concurrent requests each get their own)."""
+    return uuid.uuid4().hex
+
+
+def begin_request_save(session) -> None:
+    """Name the save of the request this Session serves: every audit row it
+    writes, in every commit, carries the same id. Called by get_db."""
+    session.info[SAVE_ID_KEY] = _new_save_id()
+    session.info[_REQUEST_SAVE_KEY] = True
+
+
+def _save_id(session) -> str | None:
+    """The id of the save the session is writing (see SAVE_ID_KEY)."""
+    info = getattr(session, "info", None)
+    if not isinstance(info, dict):
+        return None
+    sid = info.get(SAVE_ID_KEY)
+    if not sid:
+        sid = info[SAVE_ID_KEY] = _new_save_id()
+    return sid
+
+
+def _after_transaction_end(session, transaction):
+    """Outside a request, a commit (or a rollback) ends the save: the next
+    write is a new one. A savepoint ending ends nothing."""
+    if transaction.parent is not None:
+        return
+    info = getattr(session, "info", None)
+    if isinstance(info, dict) and not info.get(_REQUEST_SAVE_KEY):
+        info.pop(SAVE_ID_KEY, None)
 
 
 # Tables to skip auditing.
@@ -124,6 +174,7 @@ def log_event(
         changed_fields=changed_fields,
         source=source,
         username=username or _actor(db),
+        save_id=_save_id(db),
     )
     db.add(entry)
 
@@ -181,6 +232,8 @@ def _after_flush(session, flush_context):
             or source
         )
 
+    save_id = _save_id(session)
+
     # New objects (INSERT)
     for obj in session.new:
         table = getattr(obj, "__tablename__", None)
@@ -200,6 +253,7 @@ def _after_flush(session, flush_context):
                 changed_fields=list(new_vals.keys()),
                 source=source,
                 username=_actor(session),
+                save_id=save_id,
             )
         )
 
@@ -270,6 +324,7 @@ def _after_flush(session, flush_context):
                     changed_fields=changed,
                     source=source,
                     username=_actor(session),
+                    save_id=save_id,
                 )
             )
 
@@ -292,6 +347,7 @@ def _after_flush(session, flush_context):
                 changed_fields=None,
                 source=source,
                 username=_actor(session),
+                save_id=save_id,
             )
         )
 
@@ -433,4 +489,5 @@ def register_audit_hooks(session_factory):
         return
     event.listen(session_factory, "before_flush", _before_flush)
     event.listen(session_factory, "after_flush", _after_flush)
+    event.listen(session_factory, "after_transaction_end", _after_transaction_end)
     setattr(session_factory, _HOOKED_FLAG, True)

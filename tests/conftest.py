@@ -704,6 +704,11 @@ def _wire_app(TestSession):
 
     def override_get_db(request: HTTPConnection = None):
         session = TestSession()
+        if request is not None:
+            # one save id for the request's audit rows, as get_db names it
+            from app.services.audit import begin_request_save
+
+            begin_request_save(session)
         # Mirror production's attribution stamping so tests exercise the
         # session.info path (the mechanism that works on frozen Windows),
         # not just the contextvar fallback.

@@ -36,6 +36,12 @@
     .addresses { display: flex; gap: 40px; margin-bottom: 14px; }
     .address-block { flex: 1; }
     .address-label { font-size: 8pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; margin-bottom: 4px; border-bottom: 1px solid #003366; padding-bottom: 2px; }
+    /* The Attn contact (#1231) is printed on the block's own heading line,
+       at its right end and out of the flow: a document with a contact has
+       every other line exactly where the same document has it without one.
+       A name too long for the line is cut with an ellipsis. */
+    .address-label { position: relative; }
+    .address-label .attn { position: absolute; top: 0; right: 0; max-width: 62%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-transform: none; font-weight: 400; letter-spacing: 0; color: #333; }
     .address-text { font-size: 9pt; color: #333; }
     /* The balance at a glance, beside Bill To (#680): a long invoice no
        longer sends the customer to the last page for the figure. */
@@ -130,14 +136,14 @@
 
     <div class="addresses">
         <div class="address-block">
-            <div class="address-label">{% if nonprofit %}Donor{% elif inv.is_sales_receipt %}Sold To{% else %}Bill To{% endif %}</div>
+            <div class="address-label">{% if nonprofit %}Donor{% elif inv.is_sales_receipt %}Sold To{% else %}Bill To{% endif %}{% if attn %}<span class="attn">Attn: {{ attn }}</span>{% endif %}</div>
             <div class="address-text">
                 {# bill_to_name (invoice_pdf_context) is the name frozen on the
                    invoice when it was made: the customer's, or the parent's when
                    the customer was a sub-customer billed with its parent (#638),
                    which the For: line then names. The whole block is the
                    invoice's own (W-59): a later move changes nothing here. #}
-                <strong>{{ bill_to_name or inv.customer_name or (inv.customer.name if inv.customer else '') }}</strong><br>{% if attn %}<span class="attn">Attn: {{ attn }}</span><br>{% endif %}
+                <strong>{{ bill_to_name or inv.customer_name or (inv.customer.name if inv.customer else '') }}</strong><br>
                 {% if inv.bill_address1 %}{{ inv.bill_address1 }}<br>{% endif %}
                 {% if inv.bill_address2 %}{{ inv.bill_address2 }}<br>{% endif %}
                 {% set bill_city = city_line(inv.bill_city, inv.bill_state, inv.bill_zip) %}

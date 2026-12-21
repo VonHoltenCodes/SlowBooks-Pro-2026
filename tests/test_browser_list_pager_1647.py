@@ -334,6 +334,21 @@ _ROW_BUTTONS = """(sel) => Object.fromEntries([...document.querySelectorAll(sel)
 ]))"""
 
 
+# Each row's items under its More (#1647, rowMore in utils.js), drawn or
+# not: label, and the unavailable ones' reasons.
+_MENU_ITEMS = """(sel) => Object.fromEntries([...document.querySelectorAll(sel)].map(tr => [
+    tr.dataset.id,
+    [...tr.querySelectorAll('td.actions [role="menuitem"]')].map(i => ({
+        label: i.getAttribute('aria-labelledby')
+            ? document.getElementById(i.getAttribute('aria-labelledby')).textContent : i.textContent.trim(),
+        off: i.getAttribute('aria-disabled') === 'true',
+        why: i.title,
+        said: i.getAttribute('aria-describedby')
+            ? document.getElementById(i.getAttribute('aria-describedby')).textContent : '',
+    })),
+]))"""
+
+
 def _mixed_invoices(db):
     c = Customer(name="Harbor Bakery", is_active=True)
     db.add(c)
@@ -600,8 +615,9 @@ def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
     gone = co("pco", title="Second-floor lintels", date="2026-11-05")
     _ok(client.post(f"/api/change-orders/{gone['id']}/withdraw"))
 
-    labels = ["Submit", "Approve", "Reject", "Withdraw", "Promote", "Revise"]
-    labels += ["Void", "Make sub order", "PDF"]
+    # on the row; the rest are under its More (#1647, row_more test)
+    labels = ["Submit", "Approve", "Reject", "PDF", "More"]
+    more = ["Withdraw", "Promote", "Revise", "Make sub order", "Void"]
 
     def test(page):
         page.locator("#page-content h2").first.wait_for()
@@ -624,30 +640,44 @@ def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
             "A potential change order is promoted to an owner change order, not approved"
         )
         assert "Promote" not in off[str(pco["id"])]
-        assert off[str(pending["id"])]["Make sub order"] == (
-            "Approve this change order first"
-        )
         assert off[str(approved["id"])]["Approve"] == (
             "This change order is already approved"
-        )
-        assert "Void" not in off[str(approved["id"])]
-        assert off[str(gone["id"])]["Withdraw"] == (
-            "This change order is already withdrawn"
         )
         for buttons in rows.values():
             for b in buttons:
                 assert b["said"] == (b["why"] if b["off"] else ""), b
+        # the items under More: every one on every row, the same way
+        items = page.evaluate(_MENU_ITEMS, "#co-log tbody tr[data-id]")
+        for rid, listed in items.items():
+            assert [i["label"] for i in listed] == more, rid
+        why = {
+            rid: {i["label"]: i["why"] for i in listed if i["off"]}
+            for rid, listed in items.items()
+        }
+        assert "Promote" not in why[str(pco["id"])]
+        assert why[str(pending["id"])]["Make sub order"] == (
+            "Approve this change order first"
+        )
+        assert "Void" not in why[str(approved["id"])]
+        assert why[str(gone["id"])]["Withdraw"] == (
+            "This change order is already withdrawn"
+        )
+        for listed in items.values():
+            for i in listed:
+                assert i["said"] == (i["why"] if i["off"] else ""), i
         # an unavailable one does nothing
         page.evaluate(
             "() => { window._calls = []; JobsPage.coVoid = (...a) => window._calls.push(a); }"
         )
-        void = page.locator(f'#co-log tr[data-id="{pco["id"]}"]').get_by_role(
-            "button", name="Void"
-        )
+        row = page.locator(f'#co-log tr[data-id="{pco["id"]}"]')
+        row.get_by_role("button", name="More").click()
+        void = row.get_by_role("menuitem", name="Void")
+        sync_api.expect(void).to_be_visible()
         void.click(force=True)
         void.focus()
         page.keyboard.press("Enter")
         assert page.evaluate("window._calls") == []
+        page.keyboard.press("Escape")
 
         # read-only: no write button, grayed or live
         page.evaluate("() => App.setRole('readonly')")
@@ -659,7 +689,10 @@ def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
         page.locator("#co-log tbody tr").first.wait_for()
         rows = page.evaluate(_ROW_BUTTONS, "#co-log tbody tr[data-id]")
         for buttons in rows.values():
-            assert not ({b["label"] for b in buttons} & set(labels[:-1]))
+            assert not ({b["label"] for b in buttons} & {"Submit", "Approve", "Reject"})
+            # every item under More is a write: no More at all
+            assert "More" not in {b["label"] for b in buttons}
+        # the PDF a sub change order has none of is a read, still saying why
         assert page.locator("#co-log [aria-disabled]").count() == 0
 
     _in_the_app(client, f"#/jobs/{job['id']}", test)
