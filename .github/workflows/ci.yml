@@ -801,8 +801,14 @@ jobs:
           # and test_browser_certified_payroll_1654.py, and three PostgreSQL
           # checks, one each in test_migration_union_labor_rate_1654.py,
           # test_migration_union_sheet_options_1654.py and
-          # test_migration_union_certified_payroll_1654.py.
-          MAX_SKIPS: "546"
+          # test_migration_union_certified_payroll_1654.py. 554, counted from the
+          # Windows runner's own skip list against main's (533): one more browser
+          # module, test_browser_union_time_entry_1654.py, and the seven union
+          # tests that render a document to PDF (the pay stub, the fund report,
+          # the labor rate sheet, the certified payroll week), which need
+          # WeasyPrint's native stack and skip on this runner as every test
+          # that renders a PDF does.
+          MAX_SKIPS: "554"
         run: |
           total=0
           for f in shards/*/skips.txt; do

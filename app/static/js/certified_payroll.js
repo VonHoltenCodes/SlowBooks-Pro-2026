@@ -138,9 +138,11 @@ const CertifiedPayrollPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    // The Certified Payroll button on a job's page, with the area on.
+    // The Certified Payroll button on a job's page, with the area on. Every
+    // sign-in is offered it, as each is offered Payroll in the sidebar: the
+    // page it opens says "Union Payroll is for administrators" to the rest.
     jobButtonHtml(job) {
-        if (typeof App === 'undefined' || !App.featureOn('union_payroll') || (App.isAdmin && !App.isAdmin())) return '';
+        if (typeof App === 'undefined' || !App.featureOn('union_payroll')) return '';
         return `<a class="btn btn-secondary" href="#/hr/union/certified/${Number(job.id)}">Certified Payroll</a>`;
     },
 

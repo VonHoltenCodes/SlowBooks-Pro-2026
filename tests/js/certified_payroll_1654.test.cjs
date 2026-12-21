@@ -169,6 +169,10 @@ test('with Union Payroll off nothing of it shows on the job, employee or time en
     // and with it on, the job's button is there
     off.App.featureOn = k => k === 'union_payroll';
     assert.match(off.CertifiedPayrollPage.jobButtonHtml({ id: 4 }), /href="#\/hr\/union\/certified\/4"/);
+    // a sign-in that is not an administrator is offered it too: the page it
+    // opens tells them it is for administrators, as Payroll's does
+    off.App.isAdmin = () => false;
+    assert.match(off.CertifiedPayrollPage.jobButtonHtml({ id: 4 }), /href="#\/hr\/union\/certified\/4"/);
 });
 
 test('the Union Payroll page puts its sections in order and leaves out what does not apply', () => {
