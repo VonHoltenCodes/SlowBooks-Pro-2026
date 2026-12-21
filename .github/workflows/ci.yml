@@ -807,8 +807,11 @@ jobs:
           # tests that render a document to PDF (the pay stub, the fund report,
           # the labor rate sheet, the certified payroll week), which need
           # WeasyPrint's native stack and skip on this runner as every test
-          # that renders a PDF does.
-          MAX_SKIPS: "554"
+          # that renders a PDF does. 556 with the Attn contact and the lien
+          # notice joint check (#1231, #1569): one PostgreSQL check each, in
+          # test_document_attention_1231.py and test_lien_notice_joint_check_1569.py,
+          # that skips where no PostgreSQL is set up.
+          MAX_SKIPS: "556"
         run: |
           total=0
           for f in shards/*/skips.txt; do
