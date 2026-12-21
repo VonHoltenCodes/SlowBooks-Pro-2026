@@ -1513,7 +1513,6 @@ th.actions { text-align: right; }
 .list-pager__rows { display: flex; align-items: center; gap: 6px; }
 .list-pager__rows label { font-weight: 700; color: var(--text-secondary); }
 .list-pager__count { color: var(--text-secondary); }
-.list-pager__count:focus { outline: none; }
 .list-pager__turn { display: flex; gap: 4px; margin-left: auto; }
 /* A document list's status filter sits in its heading row, beside the
    title; the page's buttons stay at the right. */

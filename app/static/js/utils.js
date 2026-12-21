@@ -2182,7 +2182,8 @@ const ListView = {
             for (let n = 0; n < 1000; n++) {
                 let page;
                 try {
-                    page = await API.get(`${state.source.path}${sep}${state.source.skipParam || 'skip'}=${skip}&limit=${state.source.chunk || LIST_CHUNK}`);
+                    const url = state.source.path + sep + (state.source.skipParam || 'skip') + '=' + skip + '&limit=' + (state.source.chunk || LIST_CHUNK);
+                    page = await API.get(url);
                 } catch (err) {
                     break;  // the rows read so far stay; the count says "so far"
                 }
