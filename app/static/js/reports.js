@@ -1575,11 +1575,11 @@ const ReportsPage = {
                         <button type="button" class="btn btn-sm btn-secondary" id="report-period-next" aria-label="Next period" onclick="ReportsPage.stepPeriod(1)">Next &rsaquo;</button>`}
                     </span>
                 </div>` : '';
-        const toolbarRow = (datesToolbar || opts.toolbar) ? `
+        const toolbarRow = `
             <div class="form-grid report-toolbar" style="margin-bottom:4px;">
                 ${datesToolbar}
                 ${opts.toolbar || ''}
-            </div>` : '';
+            </div>`;
 
         openModal(title, `
             ${toolbarRow}
