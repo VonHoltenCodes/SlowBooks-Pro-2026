@@ -291,7 +291,7 @@ def test_the_migration_is_the_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("unused.db"))
-    assert script.get_heads() == ["c2331c3d9e03"]  # union fund reports (#1654)
+    assert script.get_heads() == ["7bbaa294d86e"]  # union fund reports (#1654)
     assert script.get_revision("a7d4e2c9b315").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == BELOW
 

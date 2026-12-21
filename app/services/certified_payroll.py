@@ -667,6 +667,9 @@ def lines(
                 "name": _name(emp),
                 "last_name": emp.last_name or "",
                 "first_name": emp.first_name or "",
+                # the company's own number (2.33.1), printed under the name
+                # when there is one; None prints nothing
+                "employee_number": emp.employee_number or None,
                 "ssn": shown_ssn[emp.id],
                 "classification": r.classification or NO_CLASS,
                 "needs_classification": r.needs_classification,
@@ -704,7 +707,13 @@ def digest(report: dict) -> str:
     number), to tell a printed week has changed since."""
     body = {
         "rows": [
-            {k: v for k, v in ln.items() if k not in ("ssn", "first")}
+            # an identifier, not a figure: a number typed on an employee
+            # later is no change to a printed week
+            {
+                k: v
+                for k, v in ln.items()
+                if k not in ("ssn", "first", "employee_number")
+            }
             for ln in lines(report)
         ],
         "unpaid": [(u["time_entry_id"], str(u["hours"])) for u in report["unpaid"]],
@@ -749,6 +758,7 @@ def as_json(report: dict) -> dict:
             {
                 "employee_id": ln["employee_id"],
                 "name": ln["name"],
+                "employee_number": ln["employee_number"],
                 "ssn_masked": emp_masked,
                 "classification": ln["classification"],
                 "needs_classification": ln["needs_classification"],

@@ -2277,6 +2277,10 @@ const App = {
                       text: (c) => App.searchContactText(c) },
                     { key: 'vendors', label: 'Vendors', onClick: (item) => `App.navigate('#/vendors/${Number(item.id)}');closeSearchDropdown();`,
                       text: (v) => App.searchContactText(v) },
+                    // an employee by name or employee number opens its details;
+                    // only the id crosses into the attribute
+                    { key: 'employees', label: 'Employees', onClick: (item) => `EmployeesPage.viewDetails(${Number(item.id)});closeSearchDropdown();`,
+                      text: (e) => e.employee_number ? `${e.name} · No. ${e.employee_number}` : e.name },
                     { key: 'items', label: 'Items', onClick: (item) => `App.navigate('#/items');closeSearchDropdown();` },
                     // an account opens its register (#240): the bank register for a
                     // bank or card account, the drill-down for the rest
@@ -2338,6 +2342,7 @@ const App = {
                     <div style="display:flex; flex-direction:column; gap:8px;">
                         <a href="/api/csv/export/customers" class="btn btn-secondary" download>Export ${T('Customers')}</a>
                         <a href="/api/csv/export/vendors" class="btn btn-secondary" download>Export Vendors</a>
+                        <a href="/api/csv/export/employees" class="btn btn-secondary" download data-admin>Export Employees</a>
                         <a href="/api/csv/export/items" class="btn btn-secondary" download>Export Items</a>
                         <a href="/api/csv/export/invoices" class="btn btn-secondary" download>Export ${T('Invoices')}</a>
                         <a href="/api/csv/export/bills" class="btn btn-secondary" download>Export Bills</a>
@@ -2947,7 +2952,7 @@ const App = {
         payroll: { setting: 'feature_payroll', label: 'Payroll & HR', construction: true,
             hides: "Employees, Payroll, Onboarding, Time Entries, Time Off, Benefits and Garnishments, their Fast Rack buttons, and the payroll sections of Settings. Tax Forms stays, for vendors' 1099s and the year-end forms of payroll already run.",
             pages: ['employees', 'payroll', 'hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-deductions'],
-            rack: ['new_employee', 'new_time_entry'] },
+            rack: ['new_employee', 'new_time_entry'], search: ['employees'] },
         budgets: { setting: 'feature_budgets', label: 'Budgets',
             hides: "The Budgets page and the Budget vs Actual report. A job's own budget stays with the job.",
             pages: ['budgets'], reports: ['budget-vs-actual'] },

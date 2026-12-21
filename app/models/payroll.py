@@ -18,6 +18,7 @@ from sqlalchemy import (
     Enum,
     Boolean,
     ForeignKey,
+    Index,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -95,6 +96,12 @@ class Employee(Base):
     id = Column(Integer, primary_key=True, index=True)
     first_name = Column(String(100), nullable=False)
     last_name = Column(String(100), nullable=False)
+    # The company's own number for the employee (2.33.1): typed by the
+    # company, never made up by SlowBooks Pro and never a Social Security
+    # number (app.services.employee_number checks it). Optional; unique
+    # among employees when given, compared without regard to case (the
+    # index uq_employees_employee_number_lower, below the class).
+    employee_number = Column(String(20), nullable=True)
     ssn_last_four = Column(String(4), nullable=True)
     # The full Social Security number (#1654), for the documents that must
     # carry it: fund reports and year-end wage forms. Encrypted with the
@@ -254,6 +261,16 @@ class Employee(Base):
 
         self.portal_token_hash = portal_token_digest(token) if token else None
         self.portal_token_enc = encrypt(token) if token else None
+
+
+# An employee number belongs to one employee, whatever its case: "a-7" and
+# "A-7" are the same number. Blank is NULL, and any number of employees may
+# have none.
+Index(
+    "uq_employees_employee_number_lower",
+    func.lower(Employee.employee_number),
+    unique=True,
+)
 
 
 class PayRun(Base):

@@ -29,12 +29,17 @@
 # its customer or vendor, listed after the ones matched by their own name,
 # and the result names the contact that matched. Phones match on their
 # digits, and only for text written as a phone number (phone_digits).
+#
+# Employees (2.33.1): an active employee by name or by the company's own
+# employee number, the number typed in full first. Only for a reader the
+# employee directory is open to (an accountant's sign-in or token is not,
+# app.main._role_allows); never by a Social Security number.
 # ============================================================================
 
 import re
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import case, false, func, select
 from sqlalchemy.orm import Session
 
@@ -48,6 +53,9 @@ from app.models.items import Item
 from app.models.invoices import Invoice, InvoiceStatus
 from app.models.estimates import Estimate
 from app.models.payments import Payment
+from app.models.payroll import Employee
+from app.models.users import ROLE_ACCOUNTANT
+from app.routes._roles import current_role
 from app.models.transactions import Transaction, TransactionLine
 from app.services.bank_register import (
     payees_for,
@@ -123,7 +131,9 @@ def _by_contact(owner_column, pattern, digits):
 
 
 @router.get("")
-def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
+def unified_search(
+    request: Request, q: str = Query(min_length=2), db: Session = Depends(get_db)
+):
     pattern = f"%{q}%"
     amount = _amount(q)
     results = {}
@@ -199,6 +209,32 @@ def unified_search(q: str = Query(min_length=2), db: Session = Depends(get_db)):
             }
             for v, own in vendors
         ]
+
+    # Employees, by name or employee number
+    if current_role(request) != ROLE_ACCOUNTANT:
+        exact = func.lower(Employee.employee_number) == q.strip().lower()
+        emps = (
+            db.query(Employee)
+            .filter(
+                Employee.is_active,
+                Employee.first_name.ilike(pattern)
+                | Employee.last_name.ilike(pattern)
+                | (Employee.first_name + " " + Employee.last_name).ilike(pattern)
+                | Employee.employee_number.ilike(pattern),
+            )
+            .order_by(_direct_first(exact), Employee.last_name, Employee.first_name)
+            .limit(LIMIT_PER)
+            .all()
+        )
+        if emps:
+            results["employees"] = [
+                {
+                    "id": e.id,
+                    "name": f"{e.first_name} {e.last_name}",
+                    "employee_number": e.employee_number,
+                }
+                for e in emps
+            ]
 
     # Items
     items = (

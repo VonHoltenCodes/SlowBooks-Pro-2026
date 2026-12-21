@@ -18,6 +18,7 @@ from fastapi import (
     File,
     Form,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import Literal
 
@@ -50,7 +51,7 @@ from app.schemas.payroll import (
     BankAccountResponse,
     YTDResponse,
 )
-from app.services import employee_ssn, file_store
+from app.services import employee_number, employee_ssn, file_store
 from app.services.encryption import encrypt
 from app.services.nacha_export import (
     next_split_priority,
@@ -243,6 +244,15 @@ def _clean_employee_fields(fields: dict) -> dict:
                 ),
             )
         fields["ssn_last_four"] = ssn or None
+    if "employee_number" in fields:
+        # the company's own number (2.33.1): letters, digits, dashes; never
+        # a Social Security number; blank is none
+        try:
+            fields["employee_number"] = employee_number.normalize(
+                fields["employee_number"]
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
     if "union_member_number" in fields:
         # the member's union number (#1654): text, blank is none
         fields["union_member_number"] = (
@@ -273,6 +283,39 @@ def _clean_employee_fields(fields: dict) -> dict:
             )
         fields[key] = code or None
     return fields
+
+
+def _check_number_free(db: Session, fields: dict, emp: Employee = None) -> None:
+    """An employee number (2.33.1) belongs to one employee, any case."""
+    number = fields.get("employee_number")
+    if not number:
+        return
+    other = employee_number.taken_by(db, number, emp.id if emp is not None else None)
+    if other is not None:
+        raise HTTPException(
+            status_code=409, detail=employee_number.taken_message(number, other)
+        )
+
+
+def _refuse_if_number_taken(db: Session, fields: dict) -> None:
+    """After the database refused a write: two saves of one number at the
+    same moment both pass the check above, and the unique index refuses the
+    second. Say so in the same words; any other refusal is not ours."""
+    db.rollback()
+    number = fields.get("employee_number")
+    other = employee_number.find(db, number) if number else None
+    if other is not None:
+        raise HTTPException(
+            status_code=409, detail=employee_number.taken_message(number, other)
+        )
+
+
+def _commit_employee(db: Session, fields: dict) -> None:
+    try:
+        db.commit()
+    except IntegrityError:
+        _refuse_if_number_taken(db, fields)
+        raise
 
 
 def _check_union_home(db: Session, fields: dict, emp: Employee = None) -> None:
@@ -343,6 +386,7 @@ def create_employee(
         fields["ssn"] = data.ssn
     full = _take_full_ssn(request, fields)
     fields = _clean_employee_fields(fields)
+    _check_number_free(db, fields)
     _check_union_home(db, fields)
     emp = Employee(**fields)
     if full is not _ABSENT:
@@ -350,9 +394,13 @@ def create_employee(
     # Every new hire gets a self-service portal token and an onboarding checklist.
     _mint_portal_token(emp)
     db.add(emp)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        _refuse_if_number_taken(db, fields)
+        raise
     seed_onboarding_tasks(db, emp.id)
-    db.commit()
+    _commit_employee(db, fields)
     db.refresh(emp)
     return emp
 
@@ -368,11 +416,13 @@ def update_employee(
     full = _take_full_ssn(request, update_data)
     _guard_last_four(update_data, emp, full)
     _check_union_home(db, update_data, emp)
-    for key, val in _clean_employee_fields(update_data).items():
+    update_data = _clean_employee_fields(update_data)
+    _check_number_free(db, update_data, emp)
+    for key, val in update_data.items():
         setattr(emp, key, val)
     if full is not _ABSENT:
         employee_ssn.store(emp, full)
-    db.commit()
+    _commit_employee(db, update_data)
     db.refresh(emp)
     return emp
 

@@ -8,10 +8,16 @@ const EmployeesPage = {
     async render() {
         const emps = await API.get(`/employees${ActiveLists.query('employees')}`);
         ActiveLists.remember('employees', emps);
+        // the search box (name, email or employee number) shows once there
+        // is a list to look through
+        const search = emps.length ? `
+                    <input type="search" id="employees-filter" aria-label="Search employees" placeholder="Search by name, email or number"
+                        style="min-width:260px;" oninput="EmployeesPage.filterRows(this.value)">
+                    <span id="employees-filter-note" role="status" style="font-size:11px; color:var(--gray-500);"></span>` : '';
         let html = `
             <div class="page-header page-header--filters">
                 <h2>Employees</h2>
-                <div class="page-header__filters">${ActiveLists.pickerHtml('employees')}</div>
+                <div class="page-header__filters">${ActiveLists.pickerHtml('employees')}${search}</div>
                 <button class="btn btn-primary" onclick="EmployeesPage.showForm()">+ Add Employee</button>
             </div>`;
 
@@ -20,19 +26,34 @@ const EmployeesPage = {
         } else if (emps.length === 0) {
             html += '<div class="empty-state"><p>No employees added yet</p></div>';
         } else {
-            html += listViewHtml({
-                id: 'emp-list',
-                columns: [
-                    { label: 'Name', key: 'last_name' },
-                    { label: 'Pay Type', key: 'pay_type' },
-                    { label: 'Rate', cls: 'amount', key: 'pay_rate' },
-                    'Status',
-                    { label: 'Filing', key: 'filing_status' },
-                    'Actions'],
-                sort: { id: 'emp-list' },
-                items: emps,
-                row: e => `<tr data-id="${Number(e.id)}">
+            EmployeesPage._q = '';
+            html += listViewHtml(EmployeesPage.listOptions(emps));
+        }
+        return html;
+    },
+
+    // The Employees list. The Employee no. column (2.33.1) is there only
+    // when at least one employee in the list has a number, so a company
+    // that does not number its people sees the list it always had.
+    listOptions(emps) {
+        const numbered = EmployeesPage.usesNumbers(emps);
+        return {
+            id: 'emp-list',
+            columns: [
+                { label: 'Name', key: 'last_name' },
+                ...(numbered ? [{ label: 'Employee no.', key: 'employee_number' }] : []),
+                { label: 'Pay Type', key: 'pay_type' },
+                { label: 'Rate', cls: 'amount', key: 'pay_rate' },
+                'Status',
+                { label: 'Filing', key: 'filing_status' },
+                'Actions'],
+            sort: { id: 'emp-list' },
+            items: emps,
+            // the search box keeps the rows it matches, across every page
+            match: e => !EmployeesPage._q || EmployeesPage._haystack(e).includes(EmployeesPage._q),
+            row: e => `<tr data-id="${Number(e.id)}">
                     <td><strong>${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}</strong></td>
+                    ${numbered ? `<td>${escapeHtml(e.employee_number || '')}</td>` : ''}
                     <td>${e.pay_type}</td>
                     <td class="amount">${formatCurrency(e.pay_rate)}${e.pay_type==='hourly'?'/hr':'/yr'}</td>
                     <td>${e.is_active ? '<span class="badge badge-paid">Active</span>' : '<span class="badge badge-draft">Inactive</span>'}</td>
@@ -43,9 +64,26 @@ const EmployeesPage = {
                         ${ActiveLists.buttonHtml('employees', e)}
                     </td>
                 </tr>`,
-            });
-        }
-        return html;
+        };
+    },
+
+    usesNumbers(emps) { return (emps || []).some(e => String(e.employee_number || '').trim() !== ''); },
+
+    // What the search box looks through for an employee: the name, the
+    // email and the employee number (never any part of a Social Security
+    // number).
+    _haystack(e) {
+        return `${e.first_name || ''} ${e.last_name || ''} ${e.email || ''} ${e.employee_number || ''}`.toLowerCase();
+    },
+
+    // The search box narrows the list as you type, every page of it; the
+    // note says how many of how many show.
+    filterRows(text) {
+        EmployeesPage._q = (text || '').trim().toLowerCase();
+        ListView.refresh('emp-list');
+        const note = document.getElementById('employees-filter-note');
+        const all = (_listSortState['emp-list'] || { items: [] }).items.length;
+        if (note) note.textContent = EmployeesPage._q ? `${ListView.rows('emp-list').length} of ${all} employees` : '';
     },
 
     async showForm(id = null) {
@@ -80,6 +118,8 @@ const EmployeesPage = {
                         <input name="first_name" required value="${escapeHtml(emp.first_name)}"></div>
                     <div class="form-group"><label>Last Name *</label>
                         <input name="last_name" required value="${escapeHtml(emp.last_name)}"></div>
+                    <div class="form-group"><label for="emp-number">Employee number ${hint("Your company's own number for this employee, if you use one: letters, digits and dashes, up to 20. Each employee's is different. Optional; SlowBooks Pro never makes one up. Not the Social Security number.", 'Employee number', 'emp-number-hint')}</label>
+                        <input id="emp-number" name="employee_number" maxlength="20" autocomplete="off" spellcheck="false" aria-describedby="emp-number-hint" value="${escapeHtml(emp.employee_number || '')}"></div>
                     ${EmployeesPage._ssnFieldHtml(id, emp)}
                     <div class="form-group"><label>Email</label>
                         <input name="email" type="email" value="${escapeHtml(emp.email || '')}"></div>
@@ -277,6 +317,7 @@ const EmployeesPage = {
         for (const k of ['union_local_id', 'union_classification_id']) {
             if (k in data) data[k] = data[k] ? parseInt(data[k], 10) : null;
         }
+        if ('employee_number' in data) data.employee_number = data.employee_number.trim() || null;
         if ('union_member_number' in data) data.union_member_number = data.union_member_number.trim() || null;
         // the union options (#1654) are saved on their own, after the employee
         const unionExtras = typeof UnionPage !== 'undefined' ? UnionPage.takeEmployeeExtras(data) : null;
@@ -332,6 +373,7 @@ const EmployeesPage = {
                 <div style="display:flex;gap:4px;align-items:center;"><h4 style="margin:0;">Overview</h4>${EmployeesPage._detailHints(id)}</div>
                 <dl class="detail-list" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 16px">
                     <dt>Name</dt><dd>${fullName}</dd>
+                    ${emp.employee_number ? `<dt>Employee no.</dt><dd>${escapeHtml(emp.employee_number)}</dd>` : ''}
                     <dt>Email</dt><dd>${escapeHtml(emp.email || '—')}</dd>
                     <dt>SSN</dt><dd>${escapeHtml(EmployeesPage._ssnMask(emp.ssn_last_four) || '—')}${emp.has_full_ssn ? ' · full number on file' : ''}</dd>
                     <dt>Pay Type</dt><dd>${emp.pay_type}</dd>
