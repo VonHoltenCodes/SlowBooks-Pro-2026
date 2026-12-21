@@ -1557,6 +1557,7 @@ def import_ledger_report(
     ``problems``, ``problem_notes`` and ``file_sha256`` (``file_sha``, the
     file's, which the answers carry back). Given, what checks out posts
     with what they accept, and ``accepted`` and ``left_out`` say the rest."""
+    from app.services.account_names import AmbiguousAccount
     from app.services.iif_import import _find_account
 
     result = {
@@ -1600,13 +1601,22 @@ def import_ledger_report(
         return result
     accounts = {}
     missing = {}  # a section's path: the path of the account it needs
+    ambiguous = []  # a bare name several sub-accounts share (#1435)
     for path in OrderedDict.fromkeys(ln["path"] for ln in lines):
-        acct = _find_account(db, path)
-        if acct is None:
-            acct = _parent_of_other_section(db, path)
+        try:
+            acct = _find_account(db, path)
+            if acct is None:
+                acct = _parent_of_other_section(db, path)
+        except AmbiguousAccount as problem:
+            ambiguous.append(problem.user_text)
+            continue
         if acct is None:
             missing[path] = _other_section_target(path) or path
         accounts[path] = acct
+    if ambiguous:
+        # refused before anything posts, as a Class too long is (#722)
+        result["errors"] = ["Nothing was imported."] + ambiguous
+        return result
     journals, unbalanced = group_transactions(lines)
     # the balanced ones are keyed first, as before #663, so their keys are
     # the ones an earlier upload of them made whatever else this file holds

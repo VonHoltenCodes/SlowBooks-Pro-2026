@@ -4,12 +4,16 @@ that does not carry all the Journal leaves on it (#1448).
 With account numbers on, QuickBooks Online writes the receivable "11000
 Accounts Receivable"; the chart import puts it on the seeded 1100
 Accounts Receivable, as it does any numbered account the books hold under
-the same name (#767). A report row the import leaves out (a Credit Memo) made
+the same name (#767). A report row the import leaves out (then a Deposit) made
 the report's total differ from the Journal's, and the dry run passed while
 the import looked the account up by the export's spelling, found nothing
 and failed with an HTTP 500 after the chart and the Journal were written.
 The dry run now gives the refusal a receivable named as 1100 gets, and
 the import writes nothing.
+
+A Deposit row is carried over as an unapplied payment since #1461, so the
+row left out here is a Credit Memo; the export with a Deposit in its place
+imports, payment and all.
 
 The books here are invented, in the numbered layout of
 tests/fixtures/qbo_export_numbered/.

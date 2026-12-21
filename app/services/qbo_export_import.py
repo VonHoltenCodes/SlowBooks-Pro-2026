@@ -1521,6 +1521,8 @@ def parse_ar_aging(
         if not customer:
             errors.append(f"A/R Aging Detail row {n}: {what} names no customer")
             continue
+        # A Deposit row is a customer's deposit with no invoice: money
+        # received and not applied, which is what a Payment row is (#1461).
         kind = {
             "invoice": "invoice",
             "payment": "payment",
