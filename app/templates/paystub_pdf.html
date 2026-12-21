@@ -185,6 +185,26 @@
         <td>{{ ytd.get('net', 0) | currency }}</td>
     </tr></table>
 
+    {% if employer_funds %}
+    <div style="margin-top:14px">
+        <div class="section-label">Paid by your employer to union funds (not part of net pay)</div>
+        <table class="grid">
+            <thead><tr>
+                <th>Fund</th><th class="r">Current</th>
+            </tr></thead>
+            <tbody>
+            {% for f in employer_funds %}
+                <tr><td>{{ f.label }}</td><td class="r">{{ f.amount | currency }}</td></tr>
+            {% endfor %}
+                <tr class="total">
+                    <td>Total employer contributions</td>
+                    <td class="r">{{ total_employer_funds | currency }}</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
     {% if notes %}
     <div style="margin-top:10px">
         <div class="section-label">Notes</div>

@@ -125,9 +125,12 @@ const UnionPage = {
         for (const o of registry || []) {
             if (o.kind === 'switch') {
                 if (values[`opt-${o.key}`] === 'on' || values[`opt-${o.key}`] === true) out[o.key] = true;
-            } else if (o.kind === 'number') {
+            } else if (o.kind === 'number' || o.kind === 'weekday') {
                 const n = UnionPage._num(values[`opt-${o.key}`]);
                 if (n !== null) out[o.key] = Number(n);
+            } else if (o.kind === 'dates') {
+                const days = String(values[`opt-${o.key}`] || '').split(/[\s,]+/).map(x => x.trim()).filter(Boolean);
+                if (days.length) out[o.key] = days;
             } else {
                 const group = {};
                 for (const f of o.fields || []) {
@@ -179,7 +182,30 @@ const UnionPage = {
                 <thead><tr><th scope="col">Local</th><th scope="col">Union</th><th scope="col">Number</th><th scope="col">Trade</th><th scope="col" class="amount">Members</th><th scope="col" class="amount">Rate sheets</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table></div>` : '<div class="empty-state"><p>No locals yet. Add the local your employees belong to, then its classifications, funds and wage sheet.</p></div>'}
-            ${locals.length ? UnionPage.fundReportFormHtml(locals) : ''}`;
+            ${locals.length ? UnionPage.fundReportFormHtml(locals) : ''}
+            ${UnionPage.stubSettingHtml(await UnionPage._stubSetting())}`;
+    },
+
+    async _stubSetting() {
+        try { return (await API.get('/settings')).union_stub_employer_funds !== 'false'; } catch (e) { return true; }
+    },
+
+    // The company's choice to list employer fund contributions on union pay
+    // stubs (#1654), on unless turned off. Pure.
+    stubSettingHtml(on) {
+        return `<section aria-labelledby="union-stub-h" style="margin-top:16px">
+            <h3 id="union-stub-h" style="font-size:14px">Pay stubs</h3>
+            <label for="union-stub-employer" style="font-weight:normal"><input type="checkbox" id="union-stub-employer" data-write style="width:auto" ${on ? 'checked' : ''} onchange="UnionPage.saveStubSetting(this.checked)">
+                Show employer fund contributions on union pay stubs</label>
+            ${hint('A union pay stub lists what the company paid to each fund in its own section, marked as paid by the employer and not part of net pay. Other pay stubs never show it.', 'Show employer fund contributions on union pay stubs')}
+        </section>`;
+    },
+
+    async saveStubSetting(on) {
+        try {
+            await API.put('/settings', { union_stub_employer_funds: on ? 'true' : 'false' });
+            toast(on ? 'Union pay stubs list employer contributions' : 'Union pay stubs leave employer contributions off');
+        } catch (err) { toast(err.message, 'error'); }
     },
 
     async localForm(id = null) {
@@ -378,7 +404,7 @@ const UnionPage = {
         const f = (id && l.funds.find(x => x.id === id)) || {
             name: '', paid_by: 'employer', basis: 'hours_worked', percent_includes_foreman_premium: true,
             percent_includes_vacation: true, vendor_id: null, expense_account_id: null, liability_account_id: null,
-            burden_routing: 'fringe_pool', association_only: false, sort_order: (l.funds.length + 1) * 10, is_active: true,
+            burden_routing: 'fringe_pool', association_only: false, member_chooses: false, sort_order: (l.funds.length + 1) * 10, is_active: true,
         };
         let look;
         try { look = await UnionPage._accountsAndVendors(); } catch (err) { toast(err.message, 'error'); return; }
@@ -411,6 +437,7 @@ const UnionPage = {
                         ${check('percent_includes_foreman_premium', 'A percent counts the foreman premium', f.percent_includes_foreman_premium)}
                         ${check('percent_includes_vacation', 'A percent counts vacation pay', f.percent_includes_vacation)}
                         ${check('association_only', 'Charged only when the company belongs to the contractor association', f.association_only)}
+                        ${check('member_chooses', 'The member chooses (member-paid funds only): taken only for an employee who turns it on', f.member_chooses)}
                         ${id ? check('is_active', 'Active', f.is_active) : ''}
                     </div>
                 </div>
@@ -431,6 +458,7 @@ const UnionPage = {
             percent_includes_vacation: v.percent_includes_vacation === 'on',
             vendor_id: idOf('vendor_id'), expense_account_id: idOf('expense_account_id'), liability_account_id: idOf('liability_account_id'),
             burden_routing: v.burden_routing, association_only: v.association_only === 'on',
+            member_chooses: v.member_chooses === 'on',
             sort_order: parseInt(v.sort_order, 10) || 100,
         };
         if (id) body.is_active = v.is_active === 'on';
@@ -692,7 +720,7 @@ const UnionPage = {
     _extraRow(x, i) {
         const n = i + 1;
         return `<tr data-extra>
-            <td><input name="x-${i}-name" maxlength="120" value="${escapeHtml(x.name || '')}" data-write aria-label="Extra ${n}: name" autocomplete="off"></td>
+            <td>${x.id ? `<input type="hidden" name="x-${i}-id" value="${Number(x.id)}">` : ''}<input name="x-${i}-name" maxlength="120" value="${escapeHtml(x.name || '')}" data-write aria-label="Extra ${n}: name" autocomplete="off"></td>
             <td><select name="x-${i}-kind" data-write aria-label="Extra ${n}: kind">${UnionPage._options(UnionPage.EXTRA_KINDS, x.kind || 'premium_per_hour')}</select></td>
             <td><input name="x-${i}-amount" type="number" step="any" min="0" inputmode="decimal" value="${x.amount == null ? '' : escapeHtml(String(x.amount))}" data-write aria-label="Extra ${n}: amount" style="width:90px; text-align:right;"></td>
             <td><input type="checkbox" name="x-${i}-taxable" data-write style="width:auto;" ${x.taxable === false ? '' : 'checked'} aria-label="Extra ${n}: taxable"></td>
@@ -732,7 +760,9 @@ const UnionPage = {
         for (let i = 0; Object.prototype.hasOwnProperty.call(values, `x-${i}-name`); i++) {
             const name = String(values[`x-${i}-name`] || '').trim();
             if (!name) continue;
+            const id = UnionPage._num(values[`x-${i}-id`]);
             out.push({
+                ...(id !== null ? { id: Number(id) } : {}),
                 name,
                 kind: values[`x-${i}-kind`] || 'premium_per_hour',
                 amount: UnionPage._num(values[`x-${i}-amount`]) ?? '0',
@@ -761,6 +791,15 @@ const UnionPage = {
                 return `<div class="form-group full-width"><label for="${id}" style="font-weight:normal;">
                     <input type="checkbox" id="${id}" name="opt-${o.key}" style="width:auto;" ${opts[o.key] ? 'checked' : ''}> ${escapeHtml(o.label)}</label>${help}</div>`;
             }
+            if (o.kind === 'weekday') {
+                const days = (o.weekdays || []).map((d, i) => `<option value="${i + 1}" ${Number(opts[o.key]) === i + 1 ? 'selected' : ''}>${escapeHtml(d)}</option>`).join('');
+                return `<div class="form-group"><label for="${id}">${escapeHtml(o.label)} ${help}</label>
+                    <select id="${id}" name="opt-${o.key}"><option value="">Not set (Monday)</option>${days}</select></div>`;
+            }
+            if (o.kind === 'dates') {
+                return `<div class="form-group full-width"><label for="${id}">${escapeHtml(o.label)} ${help}</label>
+                    <textarea id="${id}" name="opt-${o.key}" rows="3" placeholder="YYYY-MM-DD, one per line">${escapeHtml((opts[o.key] || []).join('\n'))}</textarea></div>`;
+            }
             if (o.kind === 'number') {
                 return `<div class="form-group"><label for="${id}">${escapeHtml(o.label)} ${help}</label>
                     <input id="${id}" name="opt-${o.key}" type="number" step="any" min="${Number(o.low)}" max="${Number(o.high)}" value="${opts[o.key] == null ? '' : Number(opts[o.key])}" placeholder="Off"></div>`;
@@ -768,8 +807,7 @@ const UnionPage = {
             const g = opts[o.key] || {};
             return `<fieldset class="form-group full-width" style="border:1px solid var(--border-color, #ccc); padding:6px 10px;">
                 <legend>${escapeHtml(o.label)} ${help}</legend>
-                <div class="form-grid">${(o.fields || []).map(f => `<div class="form-group"><label for="${id}-${f.key}">${escapeHtml(f.label)}</label>
-                    <input id="${id}-${f.key}" name="opt-${o.key}-${f.key}" type="number" step="any" min="${Number(f.low)}" max="${Number(f.high)}" value="${g[f.key] == null ? '' : Number(g[f.key])}" placeholder="Off"></div>`).join('')}</div>
+                <div class="form-grid">${(o.fields || []).map(f => UnionPage.optionFieldHtml(id, o, f, g)).join('')}</div>
             </fieldset>`;
         }).join('');
         const time = s.effective_from_time ? String(s.effective_from_time).slice(0, 5) : '';
@@ -798,6 +836,21 @@ const UnionPage = {
                 </div>
             </form>
         </section>`;
+    },
+
+    // One named number of a group option: a multiplier is a choice of the
+    // pay run's buckets (1, 1.5, 2); any other is a number box. Pure.
+    optionFieldHtml(id, o, f, g) {
+        const fid = `${id}-${f.key}`;
+        const name = `opt-${o.key}-${f.key}`;
+        const val = g[f.key] == null ? '' : Number(g[f.key]);
+        if (f.choices) {
+            const opts = f.choices.map(c => `<option value="${Number(c)}" ${val !== '' && Number(c) === val ? 'selected' : ''}>${Number(c)}x</option>`).join('');
+            return `<div class="form-group"><label for="${fid}">${escapeHtml(f.label)}</label>
+                <select id="${fid}" name="${name}"><option value="">Not set</option>${opts}</select></div>`;
+        }
+        return `<div class="form-group"><label for="${fid}">${escapeHtml(f.label)}</label>
+            <input id="${fid}" name="${name}" type="number" step="any" min="${Number(f.low)}" max="${Number(f.high)}" value="${val}" placeholder="Off"></div>`;
     },
 
     async saveHeader(e, sheetId) {
@@ -831,7 +884,51 @@ const UnionPage = {
                 <select id="emp-union-class" name="union_classification_id">${classOpts}</select></div>
             <div class="form-group"><label for="emp-union-member">Union member number</label>
                 <input id="emp-union-member" name="union_member_number" maxlength="40" autocomplete="off" value="${escapeHtml(emp.union_member_number || '')}">
-                ${hint('The number the union or its fund office knows this member by, printed on the fund reports. Optional.', 'Union member number')}</div>`;
+                ${hint('The number the union or its fund office knows this member by, printed on the fund reports. Optional.', 'Union member number')}</div>
+            ${await UnionPage.employeeOptionsHtml(emp)}`;
+    },
+
+    // The employee's union options (#1654): the hours toward the next
+    // apprentice step, and the home local's funds the member chooses.
+    async employeeOptionsHtml(emp) {
+        let u = { step_hours: null, step: null, choosable_funds: [] };
+        if (emp.id) {
+            try { u = await API.get(`/union/employees/${Number(emp.id)}`); } catch (e) { /* the section stays empty */ }
+        }
+        return UnionPage.employeeOptionsFieldsHtml(u);
+    },
+
+    // Pure, so tests read it.
+    employeeOptionsFieldsHtml(u) {
+        const step = u.step ? `After ${Number(u.step.advance_after_hours)} hours: ${escapeHtml(u.step.advance_to || '')}.` : 'Used when the home sheet has "apprentice steps advance by hours" on.';
+        const funds = (u.choosable_funds || []).map(f => `<label for="emp-union-optin-${Number(f.id)}" style="display:block;font-weight:normal;">
+                <input type="checkbox" id="emp-union-optin-${Number(f.id)}" name="union_optin_${Number(f.id)}" style="width:auto;" ${f.on ? 'checked' : ''}> ${escapeHtml(f.name)}</label>`).join('');
+        return `<div class="form-group"><label for="emp-union-step-hours">Hours toward the next step</label>
+                <input id="emp-union-step-hours" name="union_step_hours" type="number" step="0.01" min="0" value="${u.step_hours == null ? '' : Number(u.step_hours)}">
+                ${hint(`Each processed pay run adds the hours worked in the home classification. ${step}`, 'Hours toward the next step')}</div>
+            ${funds ? `<fieldset class="form-group" style="border:0;padding:0;margin:0"><legend style="font-weight:600;font-size:12px">Funds the member chooses</legend>${funds}</fieldset>` : ''}`;
+    },
+
+    // Takes the union options out of the employee form's values (the
+    // employee API does not take them) as /union/employees/<id> does; null
+    // when the form has no union section. Pure, so tests read it.
+    takeEmployeeExtras(data) {
+        if (!('union_step_hours' in data)) return null;
+        const raw = String(data.union_step_hours ?? '').trim();
+        delete data.union_step_hours;
+        const ids = [];
+        for (const k of Object.keys(data)) {
+            const m = /^union_optin_(\d+)$/.exec(k);
+            if (!m) continue;
+            if (data[k] === 'on' || data[k] === true) ids.push(Number(m[1]));
+            delete data[k];
+        }
+        return { step_hours: raw === '' ? null : Number(raw), opt_in_fund_ids: ids };
+    },
+
+    async saveEmployeeExtras(empId, extras) {
+        if (!extras || !empId) return;
+        await API.put(`/union/employees/${Number(empId)}`, extras);
     },
 
     async _classOptions(localId, selected) {
@@ -885,9 +982,10 @@ const UnionPage = {
                 <legend style="font-weight:600;font-size:12px">Union</legend>
                 <div class="form-grid">
                     <div class="form-group"><label for="te-union-class">Union classification ${hint("The wage comes from this classification's local's sheet in force on the entry's date; the funds always go to the employee's home local.", 'Union classification')}</label>
-                        <select id="te-union-class" name="union_classification_id">${UnionPage.timeEntryClassOptions(locals, null, null)}</select></div>
+                        <select id="te-union-class" name="union_classification_id" onchange="UnionPage.timeEntryContextChanged()">${UnionPage.timeEntryClassOptions(locals, null, null)}</select></div>
                     <div class="form-group"><label><input type="checkbox" id="te-union-second" name="union_second_wage" value="true"> Shift or off-hours work (the second wage)</label></div>
                 </div>
+                <div id="te-union-options"></div>
             </fieldset>`;
     },
 
@@ -903,6 +1001,130 @@ const UnionPage = {
         if (sel) sel.innerHTML = UnionPage.timeEntryClassOptions(UnionPage._teLocals || [], union ? emp : null, null);
         const second = document.getElementById('te-union-second');
         if (second && !union) second.checked = false;
+        UnionPage.timeEntryContextChanged();
+    },
+
+    // ── The sheet's options on the time entry form (#1654) ──────────────
+    // The form asks the server what the sheets in force that day turn on
+    // (/union/entry-context) and shows only those fields: the overtime
+    // rule's split of the day's hours, the daily minimum, the "no employer
+    // contributions" box and the premiums and allowances.
+
+    // The options' fields for a context. `state` keeps what was ticked:
+    // { byHand, noContribution, extras: Set of ids, total }. Pure.
+    entryOptionsHtml(ctx, state = {}) {
+        if (!ctx) return '';
+        const parts = [];
+        const chosen = state.extras || new Set();
+        if (ctx.overtime_rule) {
+            const total = state.total == null ? '' : Number(state.total);
+            parts.push(`<div class="form-group full-width union-rule" role="note" style="font-size:12px;margin:4px 0">
+                    Overtime rule of the sheet "${escapeHtml(ctx.work_sheet ? ctx.work_sheet.label : '')}": ${escapeHtml(ctx.overtime_rule)}. Type the day's hours and the split above is filled in; change it by hand to keep your own.</div>
+                <div class="form-group"><label for="te-union-total">Hours worked that day</label>
+                    <input id="te-union-total" type="number" step="0.01" min="0" max="24" value="${total}" oninput="UnionPage.timeEntryTotalTyped(this.value)"></div>
+                <div class="form-group"><label for="te-union-hand"><input type="checkbox" id="te-union-hand" name="union_split_by_hand" value="true" style="width:auto;" ${state.byHand ? 'checked' : ''} onchange="UnionPage.timeEntryHandChanged(this.checked)"> Split changed by hand (the rule leaves it as typed)</label></div>`);
+        }
+        if (ctx.daily_minimum_hours) {
+            parts.push(`<p class="form-group full-width" style="font-size:12px;margin:2px 0">A day worked under ${Number(ctx.daily_minimum_hours)} hours is paid ${Number(ctx.daily_minimum_hours)} hours at straight time.</p>`);
+        }
+        if (ctx.no_contribution_hours) {
+            parts.push(`<div class="form-group"><label for="te-union-nocontrib"><input type="checkbox" id="te-union-nocontrib" name="union_no_contribution" value="true" style="width:auto;" ${state.noContribution ? 'checked' : ''}> Deductions only, no employer contributions (such as a school day)</label></div>`);
+        }
+        const extras = ctx.extras || [];
+        if (extras.length) {
+            const kind = x => (x.kind === 'premium_per_hour' ? `${formatCurrency(x.amount)} an hour` : `${formatCurrency(x.amount)} for the day${x.taxable ? '' : ', not taxed'}`);
+            parts.push(`<fieldset class="form-group full-width" style="border:0;padding:0;margin:0"><legend style="font-weight:600;font-size:12px">Premiums and allowances</legend>
+                ${extras.map(x => `<label for="te-union-extra-${Number(x.id)}" style="display:block;font-weight:normal;"><input type="checkbox" id="te-union-extra-${Number(x.id)}" name="union_extra_${Number(x.id)}" value="true" style="width:auto;" ${chosen.has(Number(x.id)) ? 'checked' : ''}> ${escapeHtml(x.name)} (${kind(x)})</label>`).join('')}
+                </fieldset>`);
+        }
+        return parts.length ? `<div class="form-grid">${parts.join('')}</div>` : '';
+    },
+
+    // The split the rule gave, for the Regular / Overtime / Double-Time
+    // boxes, or null to leave them as typed (changed by hand). Pure.
+    splitToFill(split, byHand) {
+        if (!split || byHand) return null;
+        const f = v => Number(v || 0).toFixed(2);
+        return { regular_hours: f(split.regular), overtime_hours: f(split.overtime), doubletime_hours: f(split.doubletime) };
+    },
+
+    // Whether a typed hours box marks the split changed by hand: a split
+    // box typed while a rule is showing does; the day's total does not.
+    // Pure.
+    marksByHand(fieldName, ruleShown) {
+        return !!ruleShown && ['regular_hours', 'overtime_hours', 'doubletime_hours'].includes(fieldName);
+    },
+
+    _teState(form) {
+        const extras = new Set();
+        for (const el of form.querySelectorAll('input[name^="union_extra_"]')) {
+            if (el.checked) extras.add(Number(el.name.slice('union_extra_'.length)));
+        }
+        const hand = form.querySelector('#te-union-hand');
+        const nc = form.querySelector('#te-union-nocontrib');
+        const totalBox = form.querySelector('#te-union-total');
+        const typed = ['regular_hours', 'overtime_hours', 'doubletime_hours']
+            .reduce((t, k) => t + (parseFloat(form[k] && form[k].value) || 0), 0);
+        return {
+            extras,
+            byHand: !!(hand && hand.checked),
+            noContribution: !!(nc && nc.checked),
+            total: totalBox && totalBox.value !== '' ? Number(totalBox.value) : (typed || null),
+        };
+    },
+
+    async timeEntryContextChanged() {
+        const box = document.getElementById('te-union-options');
+        if (!box || !box.closest) return;
+        const form = box.closest('form');
+        const empId = form && form.employee_id ? form.employee_id.value : '';
+        const emp = (UnionPage._teEmps || {})[String(empId)];
+        if (!emp || !emp.union_local_id || !form.date.value) { box.innerHTML = ''; UnionPage._teCtx = null; return; }
+        const state = UnionPage._teState(form);
+        const q = new URLSearchParams({ employee_id: String(emp.id), date: form.date.value });
+        if (form.union_classification_id && form.union_classification_id.value) q.set('classification_id', form.union_classification_id.value);
+        if (state.total != null) q.set('hours', String(state.total));
+        let ctx;
+        try { ctx = await API.get(`/union/entry-context?${q}`); } catch (e) { box.innerHTML = ''; return; }
+        UnionPage._teCtx = ctx;
+        box.innerHTML = UnionPage.entryOptionsHtml(ctx, state);
+        UnionPage._fillSplit(form, ctx.split, state.byHand);
+    },
+
+    _fillSplit(form, split, byHand) {
+        const fill = UnionPage.splitToFill(split, byHand);
+        if (!fill) return;
+        for (const [k, v] of Object.entries(fill)) if (form[k]) form[k].value = v;
+    },
+
+    async timeEntryTotalTyped(value) {
+        const box = document.getElementById('te-union-options');
+        const form = box && box.closest ? box.closest('form') : null;
+        if (!form) return;
+        const state = UnionPage._teState(form);
+        if (state.byHand || value === '') return;
+        const q = new URLSearchParams({ employee_id: form.employee_id.value, date: form.date.value, hours: String(Number(value)) });
+        if (form.union_classification_id && form.union_classification_id.value) q.set('classification_id', form.union_classification_id.value);
+        try {
+            const ctx = await API.get(`/union/entry-context?${q}`);
+            UnionPage._fillSplit(form, ctx.split, false);
+        } catch (e) { /* the split boxes stay as typed */ }
+    },
+
+    // A Regular / Overtime / Double-Time box typed by hand while a rule is
+    // showing: the split is the user's from now on.
+    timeEntrySplitTyped(input) {
+        const ruleShown = !!(UnionPage._teCtx && UnionPage._teCtx.overtime_rule);
+        if (!UnionPage.marksByHand(input.name, ruleShown)) return;
+        const hand = document.getElementById('te-union-hand');
+        if (hand) hand.checked = true;
+    },
+
+    // The mark cleared: the rule splits the day's hours again.
+    timeEntryHandChanged(checked) {
+        if (checked) return;
+        const total = document.getElementById('te-union-total');
+        if (total && total.value !== '') UnionPage.timeEntryTotalTyped(total.value);
     },
 
     // The form's values as the API takes them: the classification an id or
@@ -915,6 +1137,18 @@ const UnionPage = {
         if ('union_classification_id' in data || 'union_second_wage' in data) {
             data.union_second_wage = data.union_second_wage === 'true' || data.union_second_wage === true;
         }
+        // the sheet's options (#1654): sent only when the form showed them
+        for (const k of ['union_split_by_hand', 'union_no_contribution']) {
+            if (k in data) data[k] = data[k] === 'true' || data[k] === true;
+        }
+        const extras = [];
+        for (const k of Object.keys(data)) {
+            const m = /^union_extra_(\d+)$/.exec(k);
+            if (!m) continue;
+            if (data[k] === 'true' || data[k] === true) extras.push(Number(m[1]));
+            delete data[k];
+        }
+        if (extras.length) data.union_extra_ids = extras;
         return data;
     },
 
@@ -959,8 +1193,12 @@ const UnionPage = {
         if (!wages.length) return '';
         const name = escapeHtml(who || stub.employee_name || `Employee ${stub.employee_id}`);
         const h = v => Number(v || 0).toFixed(2);
-        const wageRows = wages.map(w => `<tr>
-                <td>${escapeHtml(w.classification_name)}${w.second_wage ? ' (shift wage)' : ''}</td>
+        const wageRows = wages.map(w => w.line_kind === 'allowance' ? `<tr class="union-line--allowance">
+                <td>${UnionPage.wageLineName(w)}</td>
+                <td>${escapeHtml(w.local_name)}, ${escapeHtml(w.sheet_label)}</td>
+                <td class="amount" colspan="3">${Number(w.days || 0)} ${Number(w.days) === 1 ? 'day' : 'days'}</td>
+                <td class="amount">${formatCurrency(w.wage)}</td><td class="amount">${formatCurrency(w.amount)}</td></tr>` : `<tr${w.line_kind ? ` class="union-line--${escapeHtml(w.line_kind)}"` : ''}>
+                <td>${UnionPage.wageLineName(w)}</td>
                 <td>${escapeHtml(w.local_name)}, ${escapeHtml(w.sheet_label)}</td>
                 <td class="amount">${h(w.hours_regular)}</td><td class="amount">${h(w.hours_overtime)}</td><td class="amount">${h(w.hours_doubletime)}</td>
                 <td class="amount">${formatCurrency(w.wage)}</td><td class="amount">${formatCurrency(w.amount)}</td></tr>`).join('');
@@ -987,6 +1225,17 @@ const UnionPage = {
                 <tbody>${fundRows}</tbody></table></div>` : ''}
             ${short.length ? `<p class="union-short" style="margin:6px 0 0;font-size:12px"><strong>Withheld short:</strong> the check did not have the net pay for every member deduction, so ${short.length === 1 ? 'one fund line was' : `${short.length} fund lines were`} brought down to what was withheld (${formatCurrency(short.reduce((t, f) => t + Number(f.employee_amount_figured) - Number(f.employee_amount), 0))} short). The fund report shows the shortfall.</p>` : ''}
         </section>`;
+    },
+
+    // A wage line's name on the breakdown (#1654): the classification for
+    // hours worked; "Minimum daily hours", a premium or an allowance by
+    // name for the lines the sheet's options add. Pure.
+    wageLineName(w) {
+        const cls = escapeHtml(w.classification_name);
+        if (w.line_kind === 'minimum') return `Minimum daily hours (${cls})`;
+        if (w.line_kind === 'premium') return `${escapeHtml(w.extra_name)} premium (${cls})`;
+        if (w.line_kind === 'allowance') return `${escapeHtml(w.extra_name)}${w.taxable ? '' : ' (not taxed, added to net pay)'}`;
+        return `${cls}${w.second_wage ? ' (shift wage)' : ''}`;
     },
 
     // A fund line's member amount: what was withheld, and what it figured

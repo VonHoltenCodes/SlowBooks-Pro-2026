@@ -62,6 +62,18 @@ class TimeEntry(Base):
     union_second_wage = Column(
         Boolean, nullable=False, default=False, server_default=false()
     )
+    # The sheet's options (#1654): the regular / overtime / double-time
+    # split was changed by hand, so an overtime rule's recompute keeps it;
+    # the hours carry deductions but no employer fund (an apprentice school
+    # day); and the sheet extras chosen for the entry, a JSON list of
+    # union_sheet_extras ids (premiums for its hours, allowances for its day).
+    union_split_by_hand = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    union_no_contribution = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    union_extras_json = Column(Text, nullable=True)
 
     # Time that came from QuickBooks Desktop's Time by Name by Job detail
     # report (#323): the importer's name (a pay run never sweeps imported

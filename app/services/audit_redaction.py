@@ -57,6 +57,9 @@ HR_TABLES = frozenset(
         "union_sheet_extras",
         # the account number with each fund office (piece 3)
         "union_fund_office_accounts",
+        # the sheet's options: a member's fund choices, the steps a run moved
+        "employee_union_fund_choices",
+        "pay_stub_union_steps",
     }
 )
 

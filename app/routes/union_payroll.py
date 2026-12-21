@@ -284,6 +284,21 @@ def delete_classification(class_id: int, db: Session = Depends(get_db)):
 
 
 # --- funds -----------------------------------------------------------------
+def _check_member_chooses(paid_by, chooses) -> None:
+    """Only a fund the member pays by deduction can be the member's choice:
+    an employer's contribution or a taxed-then-deducted fund is owed under
+    the agreement."""
+    if chooses and paid_by != "member":
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Only a fund the member pays by deduction can be left to the "
+                "member's choice. Make the fund member-paid, or clear "
+                '"the member chooses".'
+            ),
+        )
+
+
 @router.post(
     "/locals/{local_id}/funds", response_model=UnionFundResponse, status_code=201
 )
@@ -292,6 +307,7 @@ def create_fund(local_id: int, data: UnionFundCreate, db: Session = Depends(get_
     _check_name_free(db, UnionFund, local_id, data.name, what="fund")
     payload = data.model_dump()
     _check_fund_links(db, payload)
+    _check_member_chooses(payload.get("paid_by"), payload.get("member_chooses"))
     f = UnionFund(local_id=local_id, **payload)
     db.add(f)
     db.flush()
@@ -309,6 +325,10 @@ def update_fund(fund_id: int, data: UnionFundUpdate, db: Session = Depends(get_d
     if "name" in changes:
         _check_name_free(db, UnionFund, f.local_id, changes["name"], f.id, "fund")
     _check_fund_links(db, changes)
+    _check_member_chooses(
+        changes.get("paid_by", f.paid_by),
+        changes.get("member_chooses", f.member_chooses),
+    )
     for k, v in changes.items():
         setattr(f, k, v)
     sync_fund_code(db, f)
@@ -719,3 +739,84 @@ def fund_report_bill(data: FundReportBillIn, db: Session = Depends(get_db)):
         "bill_number": bill.bill_number,
         "total": float(bill.total),
     }
+
+
+# --- the sheet's options at work (#1654) -----------------------------------
+@router.get("/entry-context")
+def entry_context(
+    employee_id: int,
+    date: dt_date,
+    classification_id: Optional[int] = None,
+    hours: Optional[float] = Query(default=None, ge=0, le=24),
+    entry_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    """What a time entry's form shows for a union employee on a day: the
+    work sheet and the home sheet in force, the overtime rule in words and
+    the split it gives `hours`, the daily minimum, whether the "no employer
+    contributions" box applies, and the premiums and allowances that can be
+    chosen. Each is empty when the sheet does not have its option on."""
+    from decimal import Decimal
+
+    from app.services import union_options
+
+    emp = db.get(Employee, employee_id)
+    if emp is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    return union_options.entry_context(
+        db,
+        emp,
+        date,
+        classification_id,
+        Decimal(str(hours)) if hours is not None else None,
+        entry_id,
+    )
+
+
+class EmployeeUnionIn(StrictModel):
+    """An employee's union section beyond the home local: the hours toward
+    the next apprentice step, and the member-chosen funds turned on."""
+
+    step_hours: Optional[float] = Field(default=None, ge=0, le=99999)
+    opt_in_fund_ids: list[int] = []
+
+
+@router.get("/employees/{employee_id}")
+def get_employee_union(employee_id: int, db: Session = Depends(get_db)):
+    """The employee's hours toward the next apprentice step (and the step
+    the home sheet in force today leads to), and the home local's funds the
+    member chooses, each on or off."""
+    from app.services import union_options
+
+    emp = db.get(Employee, employee_id)
+    if emp is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    return union_options.employee_union(db, emp)
+
+
+@router.put("/employees/{employee_id}")
+def set_employee_union(
+    employee_id: int, data: EmployeeUnionIn, db: Session = Depends(get_db)
+):
+    from decimal import Decimal
+
+    from app.services import union_options
+    from app.services.accounting import _q
+
+    emp = db.get(Employee, employee_id)
+    if emp is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    if data.step_hours is not None and data.step_hours != round(data.step_hours, 2):
+        raise HTTPException(
+            status_code=422,
+            detail="Hours toward the next step take at most two decimal places.",
+        )
+    emp.union_step_hours = (
+        _q(Decimal(str(data.step_hours))) if data.step_hours is not None else None
+    )
+    try:
+        union_options.set_choices(db, emp, data.opt_in_fund_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    db.commit()
+    return union_options.employee_union(db, emp)

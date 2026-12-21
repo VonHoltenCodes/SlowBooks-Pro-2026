@@ -51,13 +51,32 @@ class OptionField:
     label: str
     low: float
     high: float
+    # a multiplier the pay run can pay: its overtime and double-time
+    # buckets are 1.5 and 2 (1 is straight time)
+    multiplier: bool = False
+
+
+# The multipliers a rule may name: the pay run's buckets (regular, overtime
+# at 1.5, double time at 2).
+RULE_MULTIPLIERS = (1.0, 1.5, 2.0)
+WEEKDAYS = (
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+)
+MAX_HOLIDAYS = 60
 
 
 @dataclass(frozen=True)
 class SheetOption:
     key: str
     label: str
-    # "switch" (on or off), "number" (one number), "group" (named numbers)
+    # "switch" (on or off), "number" (one number), "group" (named numbers),
+    # "weekday" (1 = Monday ... 7 = Sunday), "dates" (a list of days)
     kind: str
     help: str
     low: float = 0
@@ -109,13 +128,40 @@ SHEET_OPTIONS: tuple[SheetOption, ...] = (
         "rule, regular, overtime and double-time hours are entered by hand.",
         fields=(
             OptionField("daily_after_hours", "Overtime after hours in a day", 1, 24),
-            OptionField("weekly_after_hours", "Overtime after hours in a week", 1, 168),
-            OptionField("overtime_multiplier", "Overtime multiplier", 1, 4),
-            OptionField("saturday_multiplier", "Saturday multiplier", 1, 4),
             OptionField(
-                "sunday_holiday_multiplier", "Sunday and holiday multiplier", 1, 4
+                "daily_double_after_hours", "Double time after hours in a day", 1, 24
+            ),
+            OptionField("weekly_after_hours", "Overtime after hours in a week", 1, 168),
+            OptionField(
+                "overtime_multiplier", "Overtime multiplier", 1, 4, multiplier=True
+            ),
+            OptionField(
+                "saturday_multiplier", "Saturday multiplier", 1, 4, multiplier=True
+            ),
+            OptionField(
+                "sunday_holiday_multiplier",
+                "Sunday and holiday multiplier",
+                1,
+                4,
+                multiplier=True,
             ),
         ),
+    ),
+    SheetOption(
+        "week_starts_on",
+        "The pay week starts on",
+        "weekday",
+        "The day a pay week begins, for a weekly overtime rule and for a sheet "
+        "that starts at a pay week. Monday when not set.",
+        low=1,
+        high=7,
+    ),
+    SheetOption(
+        "holidays",
+        "Holidays",
+        "dates",
+        "The days the agreement pays as holidays, at the Sunday and holiday "
+        "multiplier of the overtime rule. One date per line.",
     ),
 )
 OPTIONS_BY_KEY = {o.key: o for o in SHEET_OPTIONS}
@@ -129,12 +175,19 @@ def options_registry() -> list[dict]:
             "label": o.label,
             "kind": o.kind,
             "help": o.help,
-            "low": o.low if o.kind == "number" else None,
-            "high": o.high if o.kind == "number" else None,
+            "low": o.low if o.kind in ("number", "weekday") else None,
+            "high": o.high if o.kind in ("number", "weekday") else None,
             "fields": [
-                {"key": f.key, "label": f.label, "low": f.low, "high": f.high}
+                {
+                    "key": f.key,
+                    "label": f.label,
+                    "low": f.low,
+                    "high": f.high,
+                    "choices": list(RULE_MULTIPLIERS) if f.multiplier else None,
+                }
                 for f in o.fields
             ],
+            "weekdays": list(WEEKDAYS) if o.kind == "weekday" else None,
         }
         for o in SHEET_OPTIONS
     ]
@@ -181,6 +234,18 @@ def clean_options(raw) -> dict:
             n = _number(value, opt.label, opt.low, opt.high)
             if n is not None:
                 out[key] = n
+        elif opt.kind == "weekday":
+            n = _number(value, opt.label, opt.low, opt.high)
+            if n is not None:
+                if n != int(n):
+                    raise SheetProblem(
+                        f"{opt.label} is a day of the week, 1 (Monday) to 7 (Sunday)."
+                    )
+                out[key] = int(n)
+        elif opt.kind == "dates":
+            days = _dates(value, opt.label)
+            if days:
+                out[key] = days
         else:  # group
             if value in (None, False):
                 continue
@@ -197,11 +262,57 @@ def clean_options(raw) -> dict:
                         + "."
                     )
                 n = _number(fval, f.label, f.low, f.high)
+                if n is not None and f.multiplier and n not in RULE_MULTIPLIERS:
+                    raise SheetProblem(
+                        f"{f.label} is {n:g}, and a pay run pays hours at straight "
+                        "time (1), overtime (1.5) or double time (2) only. Enter "
+                        "1, 1.5 or 2."
+                    )
                 if n is not None:
                     group[fkey] = n
+            if key == "overtime_rule":
+                _check_rule(group)
             if group:
                 out[key] = group
     return out
+
+
+def _dates(value, label: str) -> list:
+    """A list of days, from a list or from text with one date per line
+    (or separated by commas), as sorted ISO dates without repeats."""
+    if value in (None, False, ""):
+        return []
+    if isinstance(value, str):
+        parts = [p.strip() for p in value.replace(",", "\n").splitlines()]
+    elif isinstance(value, (list, tuple)):
+        parts = [str(p).strip() for p in value]
+    else:
+        raise SheetProblem(f"{label} takes a list of dates.")
+    days = set()
+    for p in parts:
+        if not p:
+            continue
+        try:
+            days.add(date.fromisoformat(p))
+        except ValueError:
+            raise SheetProblem(
+                f'{label}: "{p[:20]}" is not a date. Enter each as YYYY-MM-DD.'
+            ) from None
+    if len(days) > MAX_HOLIDAYS:
+        raise SheetProblem(f"{label} takes at most {MAX_HOLIDAYS} days.")
+    return [d.isoformat() for d in sorted(days)]
+
+
+def _check_rule(group: dict) -> None:
+    """An overtime rule that holds together: double time in a day starts at
+    or after overtime does."""
+    ot = group.get("daily_after_hours")
+    dt = group.get("daily_double_after_hours")
+    if ot is not None and dt is not None and dt < ot:
+        raise SheetProblem(
+            f"Double time after {dt:g} hours in a day comes before overtime "
+            f"after {ot:g}. Double time starts at or after overtime does."
+        )
 
 
 def sheet_options(sheet: UnionRateSheet) -> dict:
@@ -335,13 +446,43 @@ def _end(sheet: UnionRateSheet) -> date:
     return sheet.effective_to or _FAR
 
 
+def week_starts_on(sheet: Optional[UnionRateSheet]) -> int:
+    """The day a sheet's pay week begins, 1 (Monday) to 7 (Sunday): its
+    `week_starts_on` option, Monday when not set."""
+    if sheet is None:
+        return 1
+    try:
+        n = int(sheet_options(sheet).get("week_starts_on") or 1)
+    except (TypeError, ValueError):
+        return 1
+    return n if 1 <= n <= 7 else 1
+
+
+def week_start(day: date, starts_on: int) -> date:
+    """The first day of the pay week `day` falls in."""
+    return day - timedelta(days=(day.weekday() - (starts_on - 1)) % 7)
+
+
+def takes_over(sheet: UnionRateSheet) -> date:
+    """The day a sheet's rates begin: its date, or, with the option
+    "starts_at_pay_week", the first pay week that begins on or after it."""
+    if not sheet_options(sheet).get("starts_at_pay_week"):
+        return sheet.effective_from
+    first = week_start(sheet.effective_from, week_starts_on(sheet))
+    return first if first == sheet.effective_from else first + timedelta(days=7)
+
+
 def sheet_in_force(
     db: Session, local_id: int, on_date: date, at_time: Optional[time] = None
 ) -> Optional[UnionRateSheet]:
     """The local's sheet in force on `on_date`. On the day a sheet with a
     start hour takes over, the earlier sheet runs until that hour: with
     `at_time` before it the earlier sheet answers, at or after it the new
-    one; with no time given, the sheet that starts that day answers."""
+    one; with no time given, the sheet that starts that day answers.
+
+    A sheet with "starts_at_pay_week" takes over with the first pay week
+    that begins on or after its date (`takes_over`); until then the sheet
+    that ran up to its date runs on."""
     candidates = (
         db.query(UnionRateSheet)
         .filter(
@@ -351,7 +492,18 @@ def sheet_in_force(
         .order_by(UnionRateSheet.effective_from.desc())
         .all()
     )
-    live = [s for s in candidates if _end(s) >= on_date]
+    live = []
+    handover: Optional[date] = None
+    for s in candidates:
+        ends = _end(s)
+        runs_on = handover is not None and ends >= handover - timedelta(days=1)
+        if ends < on_date and not runs_on:
+            continue
+        if takes_over(s) > on_date:
+            # its pay week has not begun: the sheet before it runs on
+            handover = s.effective_from
+            continue
+        live.append(s)
     if not live:
         return None
     newest = live[0]
@@ -632,13 +784,31 @@ def replace_grid(
 
 
 def replace_extras(db: Session, sheet: UnionRateSheet, extras: Iterable[dict]) -> None:
+    """Replace the sheet's extras. An extra sent with its `id` is changed in
+    place, so the time entries that chose it keep it; one left out is
+    deleted (an entry that chose it is refused by the pay run in a
+    sentence)."""
+    extras = list(extras)
+    keep = {x.get("id") for x in extras if x.get("id") is not None}
+    mine = {x.id: x for x in sheet.extras}
+    for xid in keep:
+        if xid not in mine:
+            raise SheetProblem(
+                f"Extra {xid} is not one of this sheet's premiums or allowances."
+            )
     for x in list(sheet.extras):
-        sheet.extras.remove(x)
+        if x.id not in keep:
+            sheet.extras.remove(x)
     db.flush()
     for i, x in enumerate(extras):
         data = dict(x)
+        xid = data.pop("id", None)
         data.setdefault("sort_order", (i + 1) * 10)
-        sheet.extras.append(UnionSheetExtra(**data))
+        if xid is not None:
+            for k, v in data.items():
+                setattr(mine[xid], k, v)
+        else:
+            sheet.extras.append(UnionSheetExtra(**data))
     db.flush()
 
 

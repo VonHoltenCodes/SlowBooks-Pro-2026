@@ -123,16 +123,48 @@ def union_earning_lines(stub) -> list[dict]:
     whose earnings are the one Gross Wages line."""
     lines = []
     for w in getattr(stub, "union_wages", None) or ():
+        kind = getattr(w, "line_kind", None)
+        if kind == "allowance":
+            if not w.taxable:
+                continue  # with the non-taxable additions (_addition_lines)
+            days = int(w.days or 0)
+            lines.append(
+                {
+                    "label": (
+                        f"{w.extra_name} ({w.local_name}): {days} "
+                        f"day{'s' if days != 1 else ''} at ${_q(w.wage):,.2f}"
+                    ),
+                    "amount": _q(w.amount),
+                }
+            )
+            continue
+        if kind == "minimum":
+            lines.append(
+                {
+                    "label": (
+                        f"Minimum daily hours, {w.classification_name} "
+                        f"({w.local_name}): {_hours(w.hours_regular)} hrs at "
+                        f"${_q(w.wage):,.2f}"
+                    ),
+                    "amount": _q(w.amount),
+                }
+            )
+            continue
         parts = [f"{_hours(w.hours_regular)} reg"]
         if w.hours_overtime:
             parts.append(f"{_hours(w.hours_overtime)} OT")
         if w.hours_doubletime:
             parts.append(f"{_hours(w.hours_doubletime)} DT")
         shift = ", shift wage" if w.second_wage else ""
+        what = (
+            f"{w.extra_name}, {w.classification_name}"
+            if kind == "premium"
+            else w.classification_name
+        )
         lines.append(
             {
                 "label": (
-                    f"{w.classification_name} ({w.local_name}{shift}): "
+                    f"{what} ({w.local_name}{shift}): "
                     f"{', '.join(parts)} hrs at ${_q(w.wage):,.2f}"
                 ),
                 "amount": _q(w.amount),
@@ -147,6 +179,19 @@ def union_earning_lines(stub) -> list[dict]:
     for name, amount in taxed.items():
         lines.append({"label": f"{name} (taxed, then deducted)", "amount": amount})
     return lines
+
+
+def union_employer_fund_lines(stub) -> list[dict]:
+    """A union stub's employer fund contributions (#1654), one line per
+    fund in the order charged: paid by the employer on top of wages, never
+    part of net pay. Empty for every other stub."""
+    totals: dict[str, Decimal] = {}
+    for f in getattr(stub, "union_funds", None) or ():
+        amount = _q(f.employer_amount)
+        if not amount:
+            continue
+        totals[f.fund_name] = totals.get(f.fund_name, Decimal("0")) + amount
+    return [{"label": name, "amount": _q(a)} for name, a in totals.items()]
 
 
 def _deduction_items(stub) -> list[tuple[str, str, Decimal]]:
@@ -234,6 +279,21 @@ def _addition_lines(stub) -> list[dict]:
     """
     lines: list[dict] = []
     reimb = _q(getattr(stub, "reimbursements", None))
+    # a union sheet's non-taxable daily allowances (#1654), each its own line
+    for w in getattr(stub, "union_wages", None) or ():
+        if getattr(w, "line_kind", None) == "allowance" and not w.taxable:
+            days = int(w.days or 0)
+            amount = _q(w.amount)
+            lines.append(
+                {
+                    "label": (
+                        f"{w.extra_name} ({days} day{'s' if days != 1 else ''}, "
+                        "non-taxable)"
+                    ),
+                    "amount": amount,
+                }
+            )
+            reimb = _q(reimb - amount)
     if reimb != 0:
         lines.append({"label": _ADDITION_KEYS["reimbursements"], "amount": reimb})
 
@@ -262,7 +322,13 @@ def _stub_notes(stub) -> list[str]:
 
 
 def generate_paystub_pdf(
-    stub, employee, pay_run, company: dict, ytd: dict, ytd_stubs=None
+    stub,
+    employee,
+    pay_run,
+    company: dict,
+    ytd: dict,
+    ytd_stubs=None,
+    show_employer_funds: bool = True,
 ) -> bytes:
     """Render an itemized employee pay stub to a PDF.
 
@@ -305,6 +371,10 @@ def generate_paystub_pdf(
         "gross_pay": _q(stub.gross_pay),
         # a union stub's wage lines by classification and rate (#1654)
         "union_earnings": union_earning_lines(stub),
+        # its employer fund contributions, by the company's setting (#1654)
+        "employer_funds": (
+            union_employer_fund_lines(stub) if show_employer_funds else []
+        ),
         "net_pay": _q(stub.net_pay),
         "regular_hours": _q(stub.regular_hours),
         "overtime_hours": _q(stub.overtime_hours),
@@ -312,6 +382,9 @@ def generate_paystub_pdf(
         "total_hours": _q(stub.hours),
         "notes": _stub_notes(stub),
     }
+    ctx["total_employer_funds"] = _q(
+        sum((f["amount"] for f in ctx["employer_funds"]), Decimal("0"))
+    )
     ctx["paper_size"] = paper_size_of(company or {})  # Letter or A4 (#807)
     template = _jinja_env.get_template("paystub_pdf.html")
     html_str = template.render(**ctx)

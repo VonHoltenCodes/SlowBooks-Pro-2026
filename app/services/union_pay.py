@@ -48,13 +48,41 @@ fund report ties to the stub and the liability (piece 3).
 
 Refusals are sentences naming the employee, the date and the local; the
 pay run says them all at once and writes nothing.
+
+The sheet's options (each off unless the sheet turns it on; a sheet with
+none pays exactly as above; app/services/union_options.py has the rest):
+
+  daily_minimum_hours   a day worked with fewer hours (every entry of the
+                        day) is paid up to the minimum at straight time, in
+                        the classification with the most hours that day
+                        (the first entry's on a tie) at its wage, as its own
+                        wage line ("minimum"). Those hours are paid hours:
+                        they count for hours_paid funds and both percent
+                        bases, never for hours_worked funds. The minimum is
+                        that classification's work sheet's.
+  round_partial_hours   (home sheet) for an hours_worked or hours_paid fund
+                        each day's hours of the group are rounded up to the
+                        whole hour before the rate (and a flat part) is
+                        applied; hours_reported holds the rounded figure.
+  no_contribution_hours (home sheet) an entry marked so is paid and carries
+                        member and taxed-then-deducted funds; no employer
+                        fund is charged on its hours.
+  member_chooses        (a fund) taken only for an employee who turned it on.
+  extras                a premium per hour chosen on an entry is paid on its
+                        hours (overtime and double time weighted as the
+                        wage), taxable, in gross and in both percent bases,
+                        as its own wage line ("premium"); a daily allowance
+                        chosen is paid once per day per allowance, a wage
+                        line ("allowance") that is taxable gross or, with the
+                        extra not taxable, a non-taxable reimbursement on the
+                        stub. Allowances are in no fund's base.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -68,6 +96,7 @@ from app.models.union_payroll import (
     UnionFund,
     UnionLocal,
     UnionRateSheet,
+    UnionSheetExtra,
 )
 from app.services import union_sheets
 from app.services.accounting import _q
@@ -204,6 +233,10 @@ class Work:
     regular: Decimal
     overtime: Decimal
     doubletime: Decimal
+    # the sheet's options: no employer fund on these hours, and the sheet
+    # extras chosen (union_sheet_extras ids)
+    no_contribution: bool = False
+    extra_ids: list = field(default_factory=list)
 
     @property
     def worked(self) -> Decimal:
@@ -223,6 +256,10 @@ class UnionPay:
     gross: Decimal = ZERO
     wage_total: Decimal = ZERO
     taxed_funds: Decimal = ZERO
+    # daily allowances: taxable ones are in gross, the others are added to
+    # the stub's non-taxable reimbursements
+    taxable_allowances: Decimal = ZERO
+    reimbursements: Decimal = ZERO
     wages: list = field(default_factory=list)
     funds: list = field(default_factory=list)
     # one benefits_engine.Resolved per fund with an amount
@@ -239,6 +276,15 @@ class _Piece:
     wage: Decimal
     foreman: bool
     second: bool
+    # the options: straight-time hours added to reach the daily minimum
+    # (paid, not worked), a premium per hour on these hours, no employer fund
+    minimum: Decimal = ZERO
+    premium: Decimal = ZERO
+    no_contribution: bool = False
+
+
+def _ceil(v: Decimal) -> Decimal:
+    return v.to_integral_value(rounding=ROUND_CEILING)
 
 
 @dataclass
@@ -255,6 +301,36 @@ class _Group:
     def weighted(self) -> Decimal:
         return sum((p.weighted for p in self.pieces), ZERO)
 
+    @property
+    def minimum(self) -> Decimal:
+        return sum((p.minimum for p in self.pieces), ZERO)
+
+    def by_day(self, attr: str, round_up: bool) -> Decimal:
+        """The hours summed, each day's rounded up to the whole hour when
+        the sheet counts a partial hour as a full one."""
+        if not round_up:
+            return sum((getattr(p, attr) for p in self.pieces), ZERO)
+        days: dict = {}
+        for p in self.pieces:
+            days[p.day] = days.get(p.day, ZERO) + getattr(p, attr)
+        return sum((_ceil(h) for h in days.values()), ZERO)
+
+    def contributing(self) -> "_Group":
+        """The pieces an employer fund is charged on (not marked "no
+        employer contributions")."""
+        return _Group(
+            self.sheet,
+            self.cell_class,
+            [p for p in self.pieces if not p.no_contribution],
+        )
+
+
+def _day_sums(group: "_Group", *attrs: str) -> dict:
+    days: dict = {}
+    for p in group.pieces:
+        days[p.day] = days.get(p.day, ZERO) + sum((getattr(p, a) for a in attrs), ZERO)
+    return days
+
 
 class _Figuring:
     def __init__(self, db: Session, emp: Employee, pay_date: date):
@@ -267,6 +343,9 @@ class _Figuring:
         self._wages: dict = {}
         self._classes: dict = {}
         self._journeyman = None
+        from app.services.union_options import opted_in
+
+        self._opted = opted_in(db, emp.id)
 
     # --- lookups -----------------------------------------------------------
     def cls(self, cid: int) -> UnionClassification:
@@ -323,6 +402,48 @@ class _Figuring:
         return row["wage"]
 
     # --- wages -------------------------------------------------------------
+    def _extra(self, sheet: UnionRateSheet, local: UnionLocal, xid: int, day):
+        """A chosen extra as the sheet in force that day has it: the one
+        chosen when it is that sheet's, else the sheet's extra of the same
+        name (the sheet was copied forward since)."""
+        x = self.db.get(UnionSheetExtra, xid)
+        if x is not None and x.sheet_id == sheet.id:
+            return x
+        if x is not None:
+            for y in sheet.extras:
+                if y.name == x.name and y.kind == x.kind:
+                    return y
+        what = f'"{x.name}"' if x is not None else "A premium or allowance"
+        raise UnionPayProblem(
+            f"{self.name}'s time on {_day(day)} can't be paid: {what} chosen on "
+            f'the entry is not on {local.name}\'s sheet "{sheet.label}", in force '
+            "that day. Choose one of that sheet's premiums and allowances on "
+            "the entry, or clear it."
+        )
+
+    def _line_for(self, lines, key, local, sheet, cls, second, wage, **extra):
+        line = lines.get(key)
+        if line is None:
+            line = lines[key] = {
+                "local_id": local.id,
+                "local_name": local.name,
+                "sheet_id": sheet.id,
+                "sheet_label": sheet.label,
+                "classification_id": cls.id,
+                "classification_name": cls.name,
+                "second_wage": bool(second),
+                "wage": wage,
+                "hours_regular": ZERO,
+                "hours_overtime": ZERO,
+                "hours_doubletime": ZERO,
+                "line_kind": None,
+                "extra_name": None,
+                "taxable": None,
+                "days": None,
+                **extra,
+            }
+        return line
+
     def figure(self, works: list[Work]) -> UnionPay:
         pay = UnionPay()
         if self.home is None:
@@ -333,6 +454,10 @@ class _Figuring:
         home_class = self.emp.union_classification_id
         wage_lines: dict = {}
         groups: dict = {}
+        # the options: each day's work (for the daily minimum), and the
+        # allowances chosen, once per day each
+        days: dict = {}
+        allowances: dict = {}
         for w in sorted(works, key=lambda x: x.day):
             if w.worked <= 0:
                 continue
@@ -370,24 +495,50 @@ class _Figuring:
                     "sheet, or clear the mark on the entry."
                 )
             key = (local.id, sheet.id, cls.id, bool(w.second), wage)
-            line = wage_lines.get(key)
-            if line is None:
-                line = wage_lines[key] = {
-                    "local_id": local.id,
-                    "local_name": local.name,
-                    "sheet_id": sheet.id,
-                    "sheet_label": sheet.label,
-                    "classification_id": cls.id,
-                    "classification_name": cls.name,
-                    "second_wage": bool(w.second),
-                    "wage": wage,
-                    "hours_regular": ZERO,
-                    "hours_overtime": ZERO,
-                    "hours_doubletime": ZERO,
-                }
+            line = self._line_for(wage_lines, key, local, sheet, cls, w.second, wage)
             line["hours_regular"] += w.regular
             line["hours_overtime"] += w.overtime
             line["hours_doubletime"] += w.doubletime
+
+            # the extras chosen: a premium on these hours, an allowance once
+            # for the day
+            premium = ZERO
+            premium_lines = []
+            for xid in w.extra_ids or ():
+                x = self._extra(sheet, local, xid, w.day)
+                amount = _d(x.amount)
+                if x.kind == "premium_per_hour":
+                    premium += amount
+                    pkey = ("premium", local.id, sheet.id, cls.id, x.name, amount)
+                    pl = self._line_for(
+                        wage_lines,
+                        pkey,
+                        local,
+                        sheet,
+                        cls,
+                        False,
+                        amount,
+                        line_kind="premium",
+                        extra_name=x.name,
+                        taxable=True,
+                    )
+                    pl["hours_regular"] += w.regular
+                    pl["hours_overtime"] += w.overtime
+                    pl["hours_doubletime"] += w.doubletime
+                    premium_lines.append(pl)
+                else:
+                    akey = ("allowance", local.id, sheet.id, x.name, amount)
+                    got = allowances.setdefault(
+                        akey,
+                        {
+                            "x": x,
+                            "local": local,
+                            "sheet": sheet,
+                            "cls": cls,
+                            "days": set(),
+                        },
+                    )
+                    got["days"].add(w.day)
 
             # the funds: always the home local's, from its sheet that day
             # (the wage line's key holds the local and classification, so
@@ -411,32 +562,65 @@ class _Figuring:
                         "is on file. Set it on the employee."
                     )
                 cell_class = self.cls(home_class)
+            if w.no_contribution and not union_sheets.sheet_options(home_sheet).get(
+                "no_contribution_hours"
+            ):
+                raise UnionPayProblem(
+                    f"{self.name}'s time on {_day(w.day)} is marked hours with no "
+                    f"employer contributions, but {self.home.name}'s sheet "
+                    f'"{home_sheet.label}", in force that day, does not have that '
+                    "option on. Turn it on for the sheet, or clear the mark on "
+                    "the entry."
+                )
             line["fund_classification_id"] = cell_class.id
             gkey = (home_sheet.id, cell_class.id)
             group = groups.get(gkey)
             if group is None:
                 group = groups[gkey] = _Group(home_sheet, cell_class)
-            group.pieces.append(
-                _Piece(
-                    w.day,
-                    w.worked,
-                    w.weighted,
-                    wage,
-                    cls.kind in FOREMAN_KINDS,
-                    bool(w.second),
-                )
+            piece = _Piece(
+                w.day,
+                w.worked,
+                w.weighted,
+                wage,
+                cls.kind in FOREMAN_KINDS,
+                bool(w.second),
+                premium=premium,
+                no_contribution=bool(w.no_contribution),
             )
+            group.pieces.append(piece)
+            for pl in premium_lines:
+                pl["fund_classification_id"] = cell_class.id
+            days.setdefault(w.day, []).append(
+                (w, cls, local, sheet, wage, group, cell_class)
+            )
+
+        self._minimum(days, wage_lines)
+        self._allowances(allowances, wage_lines)
 
         for i, line in enumerate(wage_lines.values()):
             w = line["wage"]
-            line["amount"] = _q(
-                line["hours_regular"] * w
-                + line["hours_overtime"] * w * OVERTIME_MULTIPLIER
-                + line["hours_doubletime"] * w * DOUBLETIME_MULTIPLIER
-            )
+            if line["line_kind"] == "allowance":
+                line["amount"] = _q(w * line["days"])
+            else:
+                line["amount"] = _q(
+                    line["hours_regular"] * w
+                    + line["hours_overtime"] * w * OVERTIME_MULTIPLIER
+                    + line["hours_doubletime"] * w * DOUBLETIME_MULTIPLIER
+                )
             line["sort_order"] = i
             pay.wages.append(line)
-        pay.wage_total = _q(sum((ln["amount"] for ln in pay.wages), ZERO))
+        pay.wage_total = _q(
+            sum(
+                (ln["amount"] for ln in pay.wages if ln["line_kind"] != "allowance"),
+                ZERO,
+            )
+        )
+        for ln in pay.wages:
+            if ln["line_kind"] == "allowance":
+                if ln["taxable"]:
+                    pay.taxable_allowances += ln["amount"]
+                else:
+                    pay.reimbursements += ln["amount"]
 
         self._funds(pay, list(groups.values()), works)
         pay.taxed_funds = _q(
@@ -449,8 +633,72 @@ class _Figuring:
                 ZERO,
             )
         )
-        pay.gross = _q(pay.wage_total + pay.taxed_funds)
+        pay.gross = _q(pay.wage_total + pay.taxable_allowances + pay.taxed_funds)
         return pay
+
+    def _minimum(self, days: dict, wage_lines: dict) -> None:
+        """The daily minimum: a day worked with fewer hours than the sheet's
+        minimum is paid up to it at straight time, in the classification
+        with the most hours that day (the first on a tie), on that work's
+        sheet."""
+        for day, worked in days.items():
+            by_class: dict = {}
+            for item in worked:
+                k = (item[1].id, item[2].id, item[3].id, item[0].second)
+                got = by_class.setdefault(k, [ZERO, item])
+                got[0] += item[0].worked
+            main = max(by_class.values(), key=lambda g: g[0])[1]
+            w, cls, local, sheet, wage, group, cell_class = main
+            minimum = union_sheets.sheet_options(sheet).get("daily_minimum_hours")
+            if not minimum:
+                continue
+            total = sum((it[0].worked for it in worked), ZERO)
+            add = _d(minimum) - total
+            if add <= 0:
+                continue
+            key = ("minimum", local.id, sheet.id, cls.id, bool(w.second), wage)
+            line = self._line_for(
+                wage_lines,
+                key,
+                local,
+                sheet,
+                cls,
+                w.second,
+                wage,
+                line_kind="minimum",
+            )
+            line["hours_regular"] += add
+            line["fund_classification_id"] = cell_class.id
+            group.pieces.append(
+                _Piece(
+                    day,
+                    ZERO,
+                    ZERO,
+                    wage,
+                    cls.kind in FOREMAN_KINDS,
+                    bool(w.second),
+                    minimum=add,
+                    no_contribution=bool(w.no_contribution),
+                )
+            )
+
+    def _allowances(self, allowances: dict, wage_lines: dict) -> None:
+        for akey, got in allowances.items():
+            x = got["x"]
+            amount = _d(x.amount)
+            line = self._line_for(
+                wage_lines,
+                akey,
+                got["local"],
+                got["sheet"],
+                got["cls"],
+                False,
+                amount,
+                line_kind="allowance",
+                extra_name=x.name,
+                taxable=bool(x.taxable),
+            )
+            line["days"] = len(got["days"])
 
     # --- funds -------------------------------------------------------------
     def _active_funds(self) -> list[UnionFund]:
@@ -460,6 +708,9 @@ class _Figuring:
                 continue
             if f.association_only and not self.home.association_member:
                 continue
+            if f.member_chooses and f.id not in self._opted:
+                # a member-chosen fund the employee has not turned on
+                continue
             out.append(f)
         return out
 
@@ -467,15 +718,33 @@ class _Figuring:
         rate = _d(cell.rate)
         flat = _d(cell.flat_amount)
         at_ot = bool(cell.at_overtime_multiplier)
-        worked = group.worked
-        weighted = group.weighted
+        hourly = fund.basis in ("hours_worked", "hours_paid")
+        # the sheet's "count a partial hour as a full hour": each day's
+        # hours rounded up, for a fund charged on hours
+        round_up = hourly and bool(
+            union_sheets.sheet_options(group.sheet).get("round_partial_hours")
+        )
+        worked = group.by_day("worked", round_up)
+        weighted = group.by_day("weighted", round_up)
         cell_hours = weighted if at_ot else worked
         reported = cell_hours
         if fund.basis == "hours_worked":
             base = cell_hours
             part = rate * base
         elif fund.basis == "hours_paid":
-            base = reported = weighted
+            # hours paid: the worked hours weighted, plus the hours added to
+            # reach the daily minimum (paid at straight time)
+            if group.minimum:
+                paid = sum(
+                    (
+                        _ceil(h) if round_up else h
+                        for h in _day_sums(group, "weighted", "minimum").values()
+                    ),
+                    ZERO,
+                )
+            else:
+                paid = weighted
+            base = reported = paid
             part = rate * base
         else:  # percent_gross, percent_straight_rate
             base = ZERO
@@ -484,7 +753,7 @@ class _Figuring:
                 if p.foreman and not fund.percent_includes_foreman_premium:
                     wage = self.journeyman_wage(group.sheet, p.day, p.second, fund)
                 hours = p.weighted if fund.basis == "percent_gross" else p.worked
-                base += wage * hours
+                base += (wage + p.premium) * hours + wage * p.minimum
             if fund.percent_includes_vacation and fund.paid_by != "taxed_then_deducted":
                 base += vacation
             part = base * rate / HUNDRED
@@ -525,9 +794,14 @@ class _Figuring:
             hourly, key=lambda f: (f.paid_by != "taxed_then_deducted", f.sort_order)
         )
         lines = []
-        for group in groups:
+        for whole in groups:
             vacation = ZERO
+            contributing = whole.contributing()
             for fund in order:
+                # hours marked "no employer contributions" carry no employer fund
+                group = contributing if fund.paid_by == "employer" else whole
+                if not group.pieces:
+                    continue
                 cell = union_sheets.fund_cell(group.sheet, fund.id, group.cell_class.id)
                 if cell is None:
                     continue
@@ -574,14 +848,22 @@ class _Figuring:
             if self.emp.union_classification_id
             else last.cell_class
         )
-        worked = sum((g.worked for g in groups), ZERO)
-        weighted = sum((g.weighted for g in groups), ZERO)
         month = self.pay_date.strftime("%Y-%m")
         out = []
         for fund in monthly:
             cell = union_sheets.fund_cell(sheet, fund.id, cls.id)
             if cell is None:
                 continue
+            counted = (
+                [g.contributing() for g in groups]
+                if fund.paid_by == "employer"
+                else groups
+            )
+            if not any(g.pieces for g in counted):
+                # only hours with no employer contributions this run
+                continue
+            worked = sum((g.worked for g in counted), ZERO)
+            weighted = sum((g.weighted for g in counted), ZERO)
             charged = monthly_charged(self.db, self.emp.id, fund.id, month)
             hours = weighted if cell.at_overtime_multiplier else worked
             flat = _d(cell.flat_amount)
@@ -679,9 +961,17 @@ def works_from_entries(entries) -> list[Work]:
             regular=_d(te.hours_regular),
             overtime=_d(te.hours_overtime),
             doubletime=_d(te.hours_doubletime),
+            no_contribution=bool(getattr(te, "union_no_contribution", False)),
+            extra_ids=_entry_extras(te),
         )
         for te in entries
     ]
+
+
+def _entry_extras(te) -> list:
+    from app.services.union_options import entry_extra_ids
+
+    return entry_extra_ids(te)
 
 
 def reconcile(pay: UnionPay, ben) -> list[str]:
@@ -768,6 +1058,10 @@ def record(db: Session, stub: PayStub, pay: UnionPay) -> None:
                     )
                 },
                 fund_classification_id=ln.get("fund_classification_id"),
+                line_kind=ln.get("line_kind"),
+                extra_name=ln.get("extra_name"),
+                taxable=ln.get("taxable"),
+                days=ln.get("days"),
             )
         )
     for ln in pay.funds:

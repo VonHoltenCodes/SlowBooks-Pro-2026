@@ -164,6 +164,11 @@ class Employee(Base):
     # The member's number with the union, as fund reports print it (#1654,
     # piece 3); optional text, shown on the form only with the switch on.
     union_member_number = Column(String(40), nullable=True)
+    # Hours credited toward the next apprentice step (#1654, a sheet with
+    # "apprentice steps advance by hours"): a starting figure the user types,
+    # then each processed pay run adds the hours worked in the home
+    # classification.
+    union_step_hours = Column(Numeric(10, 2), nullable=True)
 
     hire_date = Column(Date, nullable=True)
     is_active = Column(Boolean, default=True)
