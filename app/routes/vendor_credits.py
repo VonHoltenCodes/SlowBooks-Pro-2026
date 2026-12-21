@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
 from app.models.bills import Bill, BillStatus
-from app.services.bill_holds import refuse_if_held
+from app.services.bill_holds import refuse_if_draft, refuse_if_held
 from app.models.contacts import Vendor
 from app.models.items import Item
 from app.models.transactions import Transaction
@@ -360,11 +360,8 @@ def apply_vendor_credit(
         raise HTTPException(status_code=404, detail="Bill not found")
     if bill.status == BillStatus.VOID:
         raise HTTPException(status_code=400, detail="That bill is voided")
-    if bill.status == BillStatus.DRAFT:
-        raise HTTPException(
-            status_code=409,
-            detail="That bill is a draft and cannot receive vendor credits yet.",
-        )
+    # nor a draft, which posts nothing yet (#1586)
+    refuse_if_draft(bill)
     # a hold blocks settling the bill by any means, a credit included (#1555)
     refuse_if_held(bill)
     if bill.vendor_id != vc.vendor_id:

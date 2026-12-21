@@ -996,11 +996,13 @@ def update_bill(
         # what the old ones did, and may not pass a line's scheduled value.
         # Locked and checked here so a refused edit moves nothing.
         new_links = _linked_amounts(effective_lines, from_request=True)
+        # A draft drew nothing on the commitment (it posts nothing, and the
+        # commitment's billed figures leave it out, #1586): saving it posts
+        # it, so its lines now draw their whole amounts.
+        drawn = {} if bill.status == BillStatus.DRAFT else old_links
         retally: dict[int, Decimal] = {}
-        for link in set(old_links) | set(new_links):
-            delta = new_links.get(link, Decimal("0")) - old_links.get(
-                link, Decimal("0")
-            )
+        for link in set(drawn) | set(new_links):
+            delta = new_links.get(link, Decimal("0")) - drawn.get(link, Decimal("0"))
             if delta == 0:
                 continue
             poline = (

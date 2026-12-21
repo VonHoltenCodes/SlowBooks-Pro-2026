@@ -28,7 +28,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account
-from app.models.bills import Bill, BillLine, BillPayment
+from app.models.bills import Bill, BillLine, BillPayment, BillStatus
 from app.models.contacts import Customer, Vendor
 from app.models.invoices import Invoice
 from app.models.payments import Payment
@@ -402,7 +402,14 @@ def get_tax_summary(
 
     numbered = use_account_numbers(db)
     expenses_by_account = {}
-    bill_lines = db.query(BillLine).join(BillLine.bill).join(BillLine.account)
+    # posted bills only: a void one was taken back and a draft posts nothing
+    # yet (#1586)
+    bill_lines = (
+        db.query(BillLine)
+        .join(BillLine.bill)
+        .join(BillLine.account)
+        .filter(Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)))
+    )
     for bl in bill_lines:
         if bl.account:
             key = account_label(

@@ -287,10 +287,9 @@ def vendor_summary(vendor_id: int, db: Session = Depends(get_db)):
     vendor = get_or_404(db, Vendor, vendor_id)
     bills = (
         db.query(Bill)
-        .filter(
-            Bill.vendor_id == vendor_id,
-            Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
-        )
+        # a draft is listed, marked as one (Enter Bill shows it to keep the
+        # same bill from being entered twice); the balance leaves it out
+        .filter(Bill.vendor_id == vendor_id, Bill.status != BillStatus.VOID)
         .order_by(Bill.date.desc(), Bill.id.desc())
         .limit(5)
         .all()

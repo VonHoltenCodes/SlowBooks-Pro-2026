@@ -63,3 +63,23 @@ def refuse_if_held(bill) -> None:
     the bill would be paid down."""
     if bill is not None and getattr(bill, "on_hold", False):
         raise HTTPException(status_code=409, detail=held_message(bill))
+
+
+# A draft bill (#1586) posts nothing to the ledger and is no part of what is
+# owed, so it is settled by no means either: not paid, not credited. Pay
+# Bills, Apply Credit and the bank feed never offer one (they list open
+# bills only); a request that names one anyway is refused in one sentence.
+def draft_message(bill) -> str:
+    return (
+        f"Bill {bill.bill_number} is a draft: it is not posted, so it cannot "
+        "be paid or credited yet."
+    )
+
+
+def refuse_if_draft(bill) -> None:
+    """409 Conflict for a draft bill, in the same words wherever the bill
+    would be paid down."""
+    from app.models.bills import BillStatus
+
+    if bill is not None and getattr(bill, "status", None) == BillStatus.DRAFT:
+        raise HTTPException(status_code=409, detail=draft_message(bill))

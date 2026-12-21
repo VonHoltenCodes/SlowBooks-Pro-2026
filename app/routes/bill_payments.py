@@ -34,7 +34,7 @@ from app.services.closing_date import check_closing_date
 from app.services.dimensions import require_dimensions
 from app.services import request_keys
 from app.services.audit import _actor
-from app.services.bill_holds import held_message, refuse_if_held
+from app.services.bill_holds import held_message, refuse_if_draft, refuse_if_held
 from app.services import program_holds
 from app.schemas.common import BIGINT_MAX
 
@@ -326,11 +326,8 @@ def create_bill_payment(
                 status_code=400,
                 detail=f"Bill {bill.bill_number} is voided.",
             )
-        if bill.status == BillStatus.DRAFT:
-            raise HTTPException(
-                status_code=409,
-                detail=f"Bill {bill.bill_number} is a draft and cannot be paid yet.",
-            )
+        # a draft posts nothing yet: paid by no means until it is (#1586)
+        refuse_if_draft(bill)
         # a bill on payment hold is paid by no means until released (#1555)
         refuse_if_held(bill)
         if alloc_data.amount > float(bill.balance_due):
