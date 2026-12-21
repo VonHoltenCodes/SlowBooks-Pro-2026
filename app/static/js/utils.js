@@ -3488,6 +3488,17 @@ function featureOn(key) {
     return typeof App === 'undefined' || !App || typeof App.featureOn !== 'function' || App.featureOn(key);
 }
 
+// The No online payment box (#1295) of an invoice and of a recurring
+// schedule. Online Payments turned off (#1648): no box shows, and the form
+// still sends the document's own choice in a hidden box, so an edit never
+// changes it.
+function noOnlinePaymentGroupHtml(checked, title) {
+    if (!featureOn('online_payments')) {
+        return `<input type="checkbox" name="no_online_payment" aria-label="No online payment" hidden ${checked ? 'checked' : ''}>`;
+    }
+    return `<div class="form-group"><label>Online payment</label><label style="font-weight:normal;"><input type="checkbox" name="no_online_payment" title="${escapeHtml(title)}" ${checked ? 'checked' : ''}> No online payment (no pay link)</label></div>`;
+}
+
 // ---------------------------------------------------------------------------
 // Multi-currency: currency + exchange-rate inputs for document forms.
 // Selecting a foreign currency prefills the rate from /api/fx/rate

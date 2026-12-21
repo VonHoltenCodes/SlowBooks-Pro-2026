@@ -22,6 +22,8 @@ const base = {
     formatCurrency: (n) => '$' + Number(n || 0).toFixed(2),
     statusBadge: (s) => s,
     App: { settings: { home_currency: 'USD' }, navigate() {}, refresh() {}, documentAddress() {} },
+    // utils.js's helper: every optional area on
+    featureOn: () => true,
 };
 
 function pageContext(extra = {}) {
