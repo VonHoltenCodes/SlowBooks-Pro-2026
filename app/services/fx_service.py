@@ -30,6 +30,9 @@ from typing import Optional
 VALET_BASE = "https://www.bankofcanada.ca/valet/observations"
 TIMEOUT_SECONDS = 5
 FAILURE_TTL_SECONDS = 300
+# The pairs remembered at once. A company uses a handful; the limit is so
+# that lookups of made-up pairs cannot grow the memory without end.
+CACHE_LIMIT = 500
 
 _CODE_RE = re.compile(r"[A-Z]{3}")
 
@@ -61,8 +64,22 @@ def _remember(key: tuple[str, str], result: dict) -> None:
     expires = (
         None if result["rate"] is not None else (time.monotonic() + FAILURE_TTL_SECONDS)
     )
+    today = date.today()
     with _cache_lock:
-        _cache[key] = (dict(result), date.today(), expires)
+        _cache.pop(key, None)  # so the newest answer is the last one kept
+        if len(_cache) >= CACHE_LIMIT:
+            # yesterday's answers and failures past their time go first,
+            # then the oldest that are left
+            now = time.monotonic()
+            for k in [
+                k
+                for k, (_r, day, exp) in _cache.items()
+                if day != today or (exp is not None and now >= exp)
+            ]:
+                del _cache[k]
+            for k in list(_cache)[: max(0, len(_cache) - CACHE_LIMIT + 1)]:
+                del _cache[k]
+        _cache[key] = (dict(result), today, expires)
 
 
 def _fetch_direct(from_code: str, to_code: str) -> Optional[dict]:

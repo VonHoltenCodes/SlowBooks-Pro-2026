@@ -82,6 +82,34 @@ def test_a_failure_is_kept_for_a_few_minutes_only(calls, monkeypatch):
     assert len(calls) == tries * 2  # asked the feed again
 
 
+def test_the_remembered_pairs_have_a_limit(calls, monkeypatch):
+    monkeypatch.setattr(fx, "CACHE_LIMIT", 4)
+    fx.get_rate("USD", "CAD")
+    letters = "ABCDEFGH"
+    for a in letters:
+        fx.get_rate(f"{a}AA", "JPY")  # each a pair the feed does not have
+        assert len(fx._cache) <= 4
+    # the newest are the ones kept
+    assert list(fx._cache)[-1] == ("HAA", "JPY")
+    # a pair that fell out is asked for again, and nothing else is lost
+    before = len(calls)
+    assert fx.get_rate("USD", "CAD")["rate"] == Decimal("1.3700")
+    assert len(calls) == before + 1
+
+
+def test_stale_answers_go_first_when_the_limit_is_reached(calls, monkeypatch):
+    monkeypatch.setattr(fx, "CACHE_LIMIT", 3)
+    now = [1000.0]
+    monkeypatch.setattr(fx.time, "monotonic", lambda: now[0])
+    fx.get_rate("AAA", "JPY")  # a failure, remembered for a few minutes
+    fx.get_rate("USD", "CAD")
+    now[0] += fx.FAILURE_TTL_SECONDS
+    fx.get_rate("BBB", "JPY")
+    fx.get_rate("CCC", "JPY")  # at the limit: the failure past its time goes
+    assert ("AAA", "JPY") not in fx._cache
+    assert ("USD", "CAD") in fx._cache
+
+
 def test_same_currency_needs_no_feed(calls):
     assert fx.get_rate("CAD", "CAD")["rate"] == Decimal("1")
     assert calls == []
