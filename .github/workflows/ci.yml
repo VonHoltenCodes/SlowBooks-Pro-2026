@@ -781,7 +781,52 @@ jobs:
           # 533 with the two-choice Basis box and the Reports section of Settings (#1630):
           # test_browser_report_basis_1630.py is a browser module, and skips on the
           # Windows runner as one.
-          MAX_SKIPS: "533"
+          # 535 with union rate sheets (#1654): test_browser_union_sheet_1654.py is a
+          # browser module, and skips on the Windows runner as one, and
+          # test_union_rate_sheets_1654.py walks its migration on PostgreSQL too, and
+          # that one check skips where no PostgreSQL is set up.
+          # 537 with an employee's full Social Security number (#1654):
+          # test_employee_ssn_show_browser_1654.py is a browser module, and
+          # test_migration_employee_full_ssn_1654.py has one PostgreSQL check that skips
+          # where no PostgreSQL is set up.
+          # 539 with union pay runs (#1654): test_browser_union_pay_runs_1654.py is a
+          # browser module, and skips on the Windows runner as one, and
+          # test_migration_union_pay_runs_1654.py has one PostgreSQL check that skips
+          # where no PostgreSQL is set up.
+          # 541 with union fund reports (#1654): test_browser_union_fund_reports_1654.py
+          # is a browser module, and skips on the Windows runner as one, and
+          # test_migration_union_fund_reports_1654.py has one PostgreSQL check that
+          # skips where no PostgreSQL is set up. 546: the rest of union payroll
+          # (#1654) adds two browser modules, test_browser_union_labor_rate_1654.py
+          # and test_browser_certified_payroll_1654.py, and three PostgreSQL
+          # checks, one each in test_migration_union_labor_rate_1654.py,
+          # test_migration_union_sheet_options_1654.py and
+          # test_migration_union_certified_payroll_1654.py. 554, counted from the
+          # Windows runner's own skip list against main's (533): one more browser
+          # module, test_browser_union_time_entry_1654.py, and the seven union
+          # tests that render a document to PDF (the pay stub, the fund report,
+          # the labor rate sheet, the certified payroll week), which need
+          # WeasyPrint's native stack and skip on this runner as every test
+          # that renders a PDF does. 556 with the Attn contact and the lien
+          # notice joint check (#1231, #1569): one PostgreSQL check each, in
+          # test_document_attention_1231.py and test_lien_notice_joint_check_1569.py,
+          # that skips where no PostgreSQL is set up. 568 with the rest of
+          # 2.33.1, counted file by file from the Windows runner's skip list
+          # against the 554 run: six modules that need a browser
+          # (test_browser_account_picker_width_1475.py,
+          # test_browser_line_move_keys_1458.py, test_line_move_keys_1458.py,
+          # test_browser_list_pager_1647.py,
+          # test_equipment_earnings_browser_1568.py and
+          # test_pending_change_orders_browser_1570.py), four PostgreSQL checks
+          # (test_account_name_lookup.py, test_equipment_earnings_1568.py,
+          # test_pending_change_orders_1570.py and
+          # test_migration_employee_number.py) and the two construction reports
+          # rendered to PDF (#1568, #1570). 571 with the three fixes after
+          # them: the More menu's browser module
+          # (test_browser_row_more_menu_1647.py), the PostgreSQL check in
+          # test_migration_audit_save_id.py and the laid-out page compared in
+          # test_document_attention_1231.py, which needs the PDF engine.
+          MAX_SKIPS: "571"
         run: |
           total=0
           for f in shards/*/skips.txt; do

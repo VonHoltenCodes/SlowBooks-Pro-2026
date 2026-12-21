@@ -314,7 +314,11 @@ class ComboBox {
         // reaches a 1px hidden element and does nothing (2.23.1 gate, NEW-103 /
         // W-5: the bill form's Account box stayed 55px wide).
         for (const c of sel.classList) if (c !== 'cbx-select') wrap.classList.add(`cbx--${c}`);
-        if (parent && (parent.classList.contains('form-group') || /^(TD|TH)$/.test(parent.tagName))) {
+        // AccountQuickAdd wraps a select in .aqa-wrap (its Add button beside
+        // it) inside a cell or form group: the select fills that cell, and so
+        // must the box, not take the width of the longest account name (#1475).
+        const host = parent && parent.classList.contains('aqa-wrap') ? parent.parentElement : parent;
+        if (host && (host.classList.contains('form-group') || /^(TD|TH)$/.test(host.tagName))) {
             wrap.classList.add('cbx--fill');
         } else if (!sel.style.width && sel.offsetWidth) {
             wrap.style.width = `${sel.offsetWidth}px`;

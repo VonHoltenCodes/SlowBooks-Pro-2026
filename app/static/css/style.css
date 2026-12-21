@@ -1016,6 +1016,26 @@ body.sidebar-hidden #sidebar { display: none; }
     opacity: 0.85;
 }
 
+/* Update now (#765): under the notice, for an administrator who turned on
+   installing updates from inside the app. */
+.update-install {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0 2px;
+}
+
+.update-install__status {
+    flex: 1 0 100%;
+    color: #e8b64c;
+    font-size: 10px;
+    line-height: 1.4;
+}
+
+.update-install__status:empty { display: none; }
+
+.update-install__status a { color: inherit; text-decoration: underline; }
+
 /* Respect a reduced-motion preference by having no motion to begin with —
    this notice never animates, pulses or slides. */
 
@@ -1180,6 +1200,20 @@ body.sidebar-hidden #sidebar { display: none; }
    inactive control from contrast. */
 .btn:disabled {
     opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* A record list's action the row cannot use (rowAction, #1647): in its
+   place, grayed, flat and dashed, whatever its kind (primary, danger), at
+   the live one's weight so it is as wide and the row's buttons line up. It
+   stays a Tab stop that says why (aria-disabled, not disabled), so its words
+   keep AA contrast rather than the disabled button's dimming. */
+.btn.btn-unavailable[aria-disabled="true"],
+.btn.btn-unavailable[aria-disabled="true"]:hover,
+.btn.btn-unavailable[aria-disabled="true"]:active {
+    background: var(--gray-100);
+    color: var(--text-muted);
+    border: 1px dashed var(--gray-300);
     cursor: not-allowed;
 }
 
@@ -1417,6 +1451,190 @@ td.amount, th.amount {
     /* an amount is one piece: a negative balance in a narrowed column broke
        after its minus sign and read as positive (2.23.5 round 3, NEW-147) */
     white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------------
+ * Record lists (#1647): every list of records is drawn by listViewHtml()
+ * (utils.js) and looks and behaves the same.
+ * ------------------------------------------------------------------------ */
+/* An amount's heading is a heading: the headings' typeface and size,
+   right-aligned over its figures, which keep the figures' typeface. */
+thead th.amount {
+    font-family: var(--font);
+    font-size: 10px;
+}
+/* The buttons' column is only as wide as its buttons, so the other columns
+   get the room; its heading lines up with them. */
+td.actions, th.actions { width: 1%; }
+th.actions { text-align: right; }
+/* A void row struck through: its buttons in one box, so the line runs
+   through the row's words and not the gaps between its buttons. */
+td.actions > .actions-set { display: inline-block; }
+/* The list scrolls inside its own box with its headings held at its top,
+   and the box takes the window's height that is left (App.pageWidth puts
+   page-content--list on a page that has a list), the pager always in view
+   under it. A list inside another box has at most the window's height. */
+#page-content.page-content--list {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 360px;
+}
+#page-content.page-content--list > * { flex-shrink: 0; }
+#page-content.page-content--list > .list-view,
+#page-content.page-content--list > .list-host {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+}
+/* a longer list keeps room for a few rows; a short one is as tall as it is */
+#page-content.page-content--list > .list-view--tall,
+.list-host > .list-view--tall {
+    min-height: 160px;
+}
+/* a box filled in later is as tall as the room left, not its rows */
+#page-content.page-content--list > .list-host { min-height: 0; }
+/* a box the page fills in later (the audit log's results, a job list
+   drawn again on a filter): marked data-list-view and list-host */
+.list-host > .list-view {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.list-view > .table-container.list-scroll {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+    max-height: max(240px, calc(100vh / var(--ui-scale, 1) - 120px));
+    /* a row Tab reaches is never left under the held headings */
+    scroll-padding-top: 32px;
+}
+.list-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-shadow: inset 0 -1px 0 var(--panel-border);
+}
+.list-none td {
+    text-align: center;
+    color: var(--text-secondary);
+    padding: 12px;
+}
+/* The pager under every list: Rows per page, the count, the page buttons */
+.list-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 5px 8px;
+    background: var(--toolbar-bg);
+    border: 1px solid var(--panel-border);
+    border-top: 0;
+    font-size: 11px;
+}
+.list-pager__rows { display: flex; align-items: center; gap: 6px; }
+.list-pager__rows label { font-weight: 700; color: var(--text-secondary); }
+.list-pager__count { color: var(--text-secondary); }
+.list-pager__turn { display: flex; gap: 4px; margin-left: auto; }
+/* A document list's status filter sits in its heading row, beside the
+   title; the page's buttons stay at the right. */
+.page-header.page-header--filters { flex-wrap: wrap; gap: 6px 12px; }
+.page-header__filters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-right: auto;
+}
+.page-header__filters select { font-size: 11px; padding: 3px 6px; }
+/* A row's More and its menu (#1647, rowMore in utils.js): the menu opens
+   fixed to the window (RowMore.place sets where), so the list's scrolling
+   box never clips it; drawn as the toolbar's More list is (.tb-more-menu),
+   an unavailable item as a row's unavailable button is (.btn-unavailable:
+   muted words, no hover), its reason under its words. */
+.row-more { display: inline-block; }
+.row-more-btn::after {
+    /* a caret drawn, not written, so the button's name is "More" */
+    content: '';
+    display: inline-block;
+    margin-left: 5px;
+    vertical-align: middle;
+    border-style: solid;
+    border-width: 4px 4px 0;
+    border-color: currentColor transparent transparent;
+}
+.row-more-menu {
+    position: fixed;
+    z-index: 250;
+    min-width: 160px;
+    max-width: 280px;
+    max-height: calc(100vh / var(--ui-scale) - 16px);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    padding: 4px 0;
+    text-align: left;
+    white-space: nowrap;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+}
+.row-more-menu[hidden] { display: none; }
+.row-more-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text-primary);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+.row-more-item:hover,
+.row-more-item:focus-visible { background: var(--primary-light); }
+/* the keyboard's ring, inside the item as the toolbar's More draws it: an
+   item takes focus by the arrows (tabindex -1), which the rule for a place
+   taking focus by script ([tabindex="-1"]:focus) would leave unmarked */
+.row-more-item:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -4px;
+    box-shadow: none;
+}
+.row-more-item--danger,
+.row-more-item[data-destructive] { color: var(--text-danger); }
+.row-more-item[aria-disabled="true"],
+.row-more-item[aria-disabled="true"]:hover {
+    color: var(--text-muted);
+    background: transparent;
+    cursor: not-allowed;
+}
+.row-more-why {
+    display: block;
+    margin-top: 1px;
+    font-size: 11px;
+    white-space: normal;
+}
+/* Printed, a list is every row of it (ListView.printing draws them all)
+   in a box that clips nothing, headings repeated on each sheet. */
+@media print {
+    body.prints-list #app,
+    body.prints-list #main-area,
+    body.prints-list #content {
+        display: block;
+        height: auto;
+        max-height: none;
+        overflow: visible;
+    }
+    #page-content.page-content--list,
+    #page-content.page-content--list > .list-view,
+    #page-content.page-content--list > .list-host,
+    .list-host > .list-view { display: block; height: auto; min-height: 0; }
+    .list-view > .table-container.list-scroll { overflow: visible; max-height: none; }
+    .list-scroll thead { display: table-header-group; }
+    .list-scroll thead th { position: static; box-shadow: none; }
+    .list-pager { display: none; }
 }
 
 /* ========================================================================
@@ -1923,6 +2141,10 @@ a:hover { text-decoration: underline; }
    grid's top, and below the last row (the grid's own padding, as a plain
    table's container has, above) */
 .pivot-grid thead th { padding-top: 8px; }
+/* A scroll lands on a whole pixel and a heading's width need not be one
+   (an amount heading in the headings' own type, #1647): a pixel more
+   than the ring and halo, so neither ends a fraction past the edge */
+.pivot-grid a { scroll-margin: 9px; }
 .pivot-grid tbody th {
     font-weight: inherit;
     text-align: left;
@@ -2054,6 +2276,77 @@ a:hover { text-decoration: underline; }
 .table--frozen tbody tr:nth-child(even) td:first-child { background: #f7f9fb; }
 .table--frozen tbody tr:hover td:first-child { background: #e8f0f8; }
 .table--frozen tbody td input { scroll-margin: 8px; }
+/* A grid whose row heads are th (the union rate sheet, #1654): the frozen
+   first column has a cell's padding and a ground of its own, as a td there
+   has. Without one the columns scrolled under it showed through the name. */
+.table--frozen tbody th:first-child {
+    padding: 3px 10px;
+    border-bottom: 1px solid #e8ecf0;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: left;
+    background: var(--panel-bg);
+}
+.table--frozen tbody tr:nth-child(even) th:first-child { background: #f7f9fb; }
+.table--frozen tbody tr:hover th:first-child { background: #e8f0f8; }
+/* A frozen table's footer rows (a report's rate, who pays and totals) are
+   set as its body rows are, the first cell frozen with them. */
+.table--frozen tfoot td,
+.table--frozen tfoot th {
+    padding: 3px 10px;
+    border-top: 1px solid #e8ecf0;
+    font-size: 11px;
+    white-space: nowrap;
+}
+.table--frozen tfoot th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    text-align: left;
+    background: var(--panel-bg);
+    box-shadow: inset -1px 0 0 var(--panel-border);
+}
+/* The union rate sheet (#1654): a local's sheet runs to a dozen funds or
+   more across, so the grid is set close and takes the wide page
+   (data-page-wide): a rate's box is 62px with no spinner (four decimals
+   fit), a fund's heading wraps to its box's width or its longest word, a
+   wage figured from another classification names it on a second line, and
+   the apprentice's next-step columns are off the sheet until a row needs
+   them (UnionPage.showAdv). */
+.union-grid thead th,
+.union-grid tbody td { padding-left: 5px; padding-right: 5px; }
+.union-grid thead th.union-fund {
+    white-space: normal;
+    vertical-align: bottom;
+}
+.union-grid .union-fund-head {
+    width: min-content;
+    min-width: 62px;
+    margin-left: auto;
+}
+.union-grid .union-fund-unit { font-weight: 400; font-size: 10px; }
+.union-grid input.union-rate { width: 62px; text-align: right; }
+.union-grid input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+.union-grid input[type="number"]::-webkit-inner-spin-button,
+.union-grid input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.union-grid td.union-wage,
+.union-grid td.union-adv { white-space: nowrap; }
+.union-grid .union-wage-from { margin-top: 2px; }
+.union-grid .union-wage-from select { max-width: 118px; }
+.union-grid .union-resolved { font-size: 11px; color: var(--text-muted); margin-left: 4px; }
+.union-grid td.union-adv select { max-width: 130px; }
+.union-grid .union-defaults-note {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: normal;
+    max-width: 200px;
+}
 /* the budget grid: the account's name at most 280px, all of it in its
    tooltip; each month's box 80px */
 .budget-grid { font-size: 11px; }
@@ -4605,4 +4898,11 @@ input,
 select {
     -webkit-user-select: text;
     user-select: text;
+}
+/* The labor rate sheet on screen (#1654): its line names are row heads,
+   set with a cell's padding so they do not touch the table's edge. */
+#lr-out tbody th[scope="row"] {
+    padding: 3px 10px;
+    border-bottom: 1px solid #e8ecf0;
+    font-size: 12px;
 }

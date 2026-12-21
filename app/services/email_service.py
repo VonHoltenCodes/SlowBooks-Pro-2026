@@ -1150,6 +1150,27 @@ def render_estimate_email_parts(
     return (tpl_subject or default_subject), _note_paragraph(note) + body
 
 
+def render_purchase_order_email_parts(
+    po, company_settings: dict, note: str = None
+) -> tuple[str, str]:
+    """(subject, html_body) for a purchase order emailed to its vendor
+    (#1231): the estimate's fixed sentences for a purchase order, with the
+    operator's note on top. A purchase order has no saved template."""
+    import html as _html
+
+    company_name = (
+        customer_facing_company(company_settings).get("company_name") or ""
+    ).strip()
+    subject = f"Purchase Order #{po.po_number}" + (
+        f" from {company_name}" if company_name else ""
+    )
+    body = (
+        f"<p>Please find purchase order #{_html.escape(str(po.po_number))} "
+        "attached.</p>"
+    ) + (f"<p>{_html.escape(company_name)}</p>" if company_name else "")
+    return subject, _note_paragraph(note) + body
+
+
 def render_invoice_email(
     invoice, company_settings: dict, pay_url: str = None, note: str = None, db=None
 ) -> str:

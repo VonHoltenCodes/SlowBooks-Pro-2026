@@ -47,6 +47,21 @@ HR_TABLES = frozenset(
         "payroll_opening_quarters",
         "payroll_opening_state_balances",
         "payroll_opening_benefits",
+        # union payroll (#1654): the locals' wage sheets and fund rates
+        "union_locals",
+        "union_classifications",
+        "union_funds",
+        "union_rate_sheets",
+        "union_wage_rows",
+        "union_fund_rates",
+        "union_sheet_extras",
+        # the account number with each fund office (piece 3)
+        "union_fund_office_accounts",
+        # the burden setups of the labor rate sheet (piece 4)
+        "union_labor_rate_setups",
+        # the sheet's options: a member's fund choices, the steps a run moved
+        "employee_union_fund_choices",
+        "pay_stub_union_steps",
     }
 )
 
@@ -134,6 +149,9 @@ REDACT_COLUMNS = frozenset(
         "api_key_enc",
         "routing_number_enc",
         "account_number_enc",
+        # an employee's full Social Security number (#1654): a snapshot says
+        # it changed, never what it was or became, ciphertext included
+        "ssn_enc",
         "webhook_secret",
         "signing_secret",
     }

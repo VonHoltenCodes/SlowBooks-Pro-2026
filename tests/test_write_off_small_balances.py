@@ -219,9 +219,15 @@ def test_write_off_is_on_the_invoices_view_as_well_as_its_row():
     src = (Path(__file__).resolve().parents[1] / "app/static/js/invoices.js").read_text(
         encoding="utf-8"
     )
+    # the view's button, and the row's (drawn by rowAction, #1647: grayed
+    # with its reason where nothing is open)
     assert (
         src.count(
             'onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)}, ${InvoicesPage.nounArg(inv)})">Write Off</button>'
         )
-        == 2
+        == 1
     )
+    assert (
+        "rowAction('Write Off', `InvoicesPage.showWriteOff(${inv.id}, "
+        "${parseFloat(inv.balance_due) || 0}, ${InvoicesPage.nounArg(inv)})`"
+    ) in src

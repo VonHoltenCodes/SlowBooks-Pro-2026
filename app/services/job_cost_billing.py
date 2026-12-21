@@ -210,7 +210,8 @@ def cost_rows(
         .filter(
             BillLine.is_billable.is_(True),
             BillLine.amount > 0,
-            Bill.status != BillStatus.VOID,
+            # a draft posts no cost yet, so it has none to bill on (#1586)
+            Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
             bill_job.in_(job_filter),
         )
     )
@@ -462,6 +463,8 @@ def _locked_cost(db: Session, link) -> tuple[str, object, object]:
         label = _bill_label(bill, line)
         if bill.status == BillStatus.VOID:
             _refuse(409, said("{} is on a voided bill and cannot be billed.", label))
+        if bill.status == BillStatus.DRAFT:
+            _refuse(409, said("{} is on a draft bill and cannot be billed yet.", label))
         if not line.is_billable:
             _refuse(
                 409,

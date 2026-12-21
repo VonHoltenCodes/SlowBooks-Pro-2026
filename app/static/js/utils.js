@@ -1898,28 +1898,64 @@ function closeSearchDropdown() {
 }
 
 /**
- * Shared scaffolding for the document list pages (invoices, bills,
- * estimates, purchase orders, credit memos). Each page previously built
- * the same page-header / status-filter toolbar / empty-state / table
- * skeleton by hand; only the title, buttons, columns, and row markup
- * actually differ, so those stay page-owned.
+ * Record lists: one way for every list of records in the app (#1647).
  *
+ * A list of records (invoices, bills, customers, the audit log...) is drawn
+ * by listViewHtml(): its table in a box that scrolls inside the page with
+ * the column headings held at its top, and under it the one pager every
+ * list shares: Rows per page (50, 100, 200, 500, All), "Records 1–100 of
+ * 432", and First / Previous / Next / Last. renderListPage() adds the
+ * page's heading row (the title, the status filter beside it, the page's
+ * buttons) for the document lists.
+ *
+ * The list's rows all live in the page's memory and only the page in view
+ * is in the document, so the status filter, the column sort (#650) and the
+ * count always mean the whole list. A paged endpoint is read by
+ * listSource(): the first rows at once, so the list opens as quickly with
+ * 50,000 invoices as with 50, and the rest a thousand at a time in the
+ * background (the pager says "so far" until they are in; issue #191 is why
+ * no list stops at the newest 500 any more). Sorting or filtering goes back
+ * to the first page; coming back to a list keeps its page, sort and filter;
+ * the rows-per-page choice is kept per computer, one for every list, like
+ * the text size.
+ *
+ * renderListPage({ title, headerHtml, filter, empty, columns, items, row, sort, source })
  *   title:      page heading text
- *   headerHtml: raw HTML rendered next to the heading (action buttons)
- *   filter:     optional {id, rowSelector, options: [[value, label], ...]}
- *               status dropdown; filtering is client-side via filterRows()
+ *   headerHtml: raw HTML at the right of the heading row (the page's buttons)
+ *   filter:     optional {id, options: [[value, label], ...], key, label}
+ *               a select in the heading row, beside the title; it keeps
+ *               the rows whose item[key] (default 'status') is the value
  *   empty:      raw HTML rendered inside .empty-state when items is empty
  *   columns:    array of header labels; use {label, cls} for styled columns.
  *               Add `key` to make a column sortable: the value at
  *               item[key] is compared numerically when both sides parse
- *               as numbers, otherwise as case-insensitive strings.
- *   items:      the fetched rows
+ *               as numbers, otherwise as case-insensitive strings. A
+ *               column labelled 'Actions' (or cls 'actions') is only as
+ *               wide as its buttons. `title`: the heading's tooltip.
+ *   items:      the fetched rows (listSource(path).rows for a paged endpoint)
  *   row:        item => '<tr ...>...</tr>' (page keeps escaping/actions)
- *   sort:       optional {id, column, direction} enabling click-to-sort
- *               on columns that carry a `key`. `column`/`direction` set
- *               the initial order ('asc'|'desc', default 'asc').
+ *   sort:       {id, column, direction}: the list's id (every list has one)
+ *               and its first order ('asc'|'desc', default 'asc'); columns
+ *               with a `key` sort on click
+ *   source:     what listSource() returned, so the rest is read in the
+ *               background
  */
 const _listSortState = {};
+
+// Rows per page: 0 is All. Kept per computer (Store), one choice for every
+// list, as the text size is.
+const LIST_ROWS_CHOICES = [50, 100, 200, 500, 0];
+const LIST_ROWS_KEY = 'slowbooks.list.rows';
+const LIST_ROWS_DEFAULT = 100;
+// A paged endpoint is read this many rows at a time after its first page.
+const LIST_CHUNK = 1000;
+
+function listRowsPerPage() {
+    const kept = typeof Store !== 'undefined' ? Store.get(LIST_ROWS_KEY) : null;
+    if (kept === 'all') return 0;
+    const n = Number(kept);
+    return kept && LIST_ROWS_CHOICES.includes(n) && n > 0 ? n : LIST_ROWS_DEFAULT;
+}
 
 // A value sorts as a number only when it is one: a number, or text that is
 // wholly a number ("1001", "-12.50"). parseFloat read "2026-05-15" as 2026,
@@ -1938,18 +1974,50 @@ function _listSortCompare(a, b, key) {
     return String(av ?? '').toLowerCase().localeCompare(String(bv ?? '').toLowerCase());
 }
 
-function _listTableHtml(state) {
-    const { columns, items, row, sort } = state;
-    let rows = items;
+// The whole list in the order and under the filter chosen, and the page of
+// it in view: page maths in one place, for every list.
+function _listPageOf(state) {
+    let rows = state.items || [];
+    const f = state.filter;
+    if (f && state.filterValue) {
+        const key = f.key || 'status';
+        rows = rows.filter(r => String(r?.[key] ?? '') === state.filterValue);
+    }
+    if (typeof state.match === 'function') rows = rows.filter(state.match);
+    const sort = state.sort;
     if (sort && sort.column) {
         const sign = sort.direction === 'desc' ? -1 : 1;
-        rows = items.slice().sort((a, b) => sign * _listSortCompare(a, b, sort.column));
+        rows = rows.slice().sort((a, b) => sign * _listSortCompare(a, b, sort.column));
     }
-    const ths = columns.map(c => {
-        const col = typeof c === 'string' ? { label: c } : c;
+    const per = state.perPage === undefined ? listRowsPerPage() : state.perPage;
+    const total = rows.length;
+    const pages = per ? Math.max(1, Math.ceil(total / per)) : 1;
+    const page = Math.min(Math.max(0, Number(state.page) || 0), pages - 1);
+    const start = per ? page * per : 0;
+    const end = per ? Math.min(total, start + per) : total;
+    return { rows, total, per, pages, page, start, end, shown: rows.slice(start, end) };
+}
+
+function _listColumn(c) {
+    const col = typeof c === 'string' ? { label: c } : { ...c };
+    // the buttons' column is only as wide as its buttons (#1647)
+    if (col.label === 'Actions' && !col.cls) col.cls = 'actions';
+    return col;
+}
+
+function _listTableHtml(state) {
+    const { columns, row, sort } = state;
+    const view = _listPageOf(state);
+    state.page = view.page;
+    const rows = state.printing ? view.rows : view.shown;
+    if (!state.printing) state._shownIds = view.shown.map(r => r && r.id).join(',');
+    const cols = columns.map(_listColumn);
+    const ths = cols.map(col => {
         const cls = [col.cls || ''];
         if (!(sort && col.key)) {
-            return `<th scope="col" class="${cls.filter(Boolean).join(' ')}">${col.label}</th>`;
+            const label = col.hidden ? `<span class="visually-hidden">${col.label}</span>` : col.label;
+            const c = cls.filter(Boolean).join(' ');
+            return `<th scope="col"${c ? ` class="${c}"` : ''}${col.title ? ` title="${col.title}"` : ''}>${label}</th>`;
         }
         // A sortable heading is a button, so the keyboard reaches it (Tab,
         // then Enter or Space), and the header cell says how the column is
@@ -1961,11 +2029,587 @@ function _listTableHtml(state) {
             ariaSort = sort.direction === 'asc' ? 'ascending' : 'descending';
             arrow = ` <span class="sort-arrow" aria-hidden="true">${sort.direction === 'asc' ? '▲' : '▼'}</span>`;
         }
-        return `<th scope="col" class="${cls.filter(Boolean).join(' ')}" aria-sort="${ariaSort}">`
+        return `<th scope="col" class="${cls.filter(Boolean).join(' ')}" aria-sort="${ariaSort}"${col.title ? ` title="${col.title}"` : ''}>`
             + `<button type="button" class="th-sort" onclick="sortListRows('${sort.id}', '${col.key}')">${col.label}${arrow}</button></th>`;
     }).join('');
-    return `<table>
-        <thead><tr>${ths}</tr></thead><tbody>${rows.map(row).join('')}</tbody></table>`;
+    // the filter left nothing: say so in the list's own box
+    const none = !rows.length && (state.items || []).length
+        ? `<tr class="list-none"><td colspan="${cols.length}">${state.noneText || 'No records match.'}</td></tr>` : '';
+    return `<table${state.tableId ? ` id="${state.tableId}"` : ''}${state.tableClass ? ` class="${state.tableClass}"` : ''}${state.labelledBy ? ` aria-labelledby="${state.labelledBy}"` : ''}>
+        <thead><tr>${ths}</tr></thead><tbody${state.tbodyId ? ` id="${state.tbodyId}"` : ''}>${rows.map(row).join('')}${none}</tbody>${state.foot ? state.foot(view) : ''}</table>`;
+}
+
+// A list of a few rows is as tall as its rows; a longer one keeps room for
+// some rows however little the window leaves it (#1647)
+function _listTall(state) {
+    return _listPageOf(state).shown.length > 4;
+}
+
+function _listCountText(state, view) {
+    const n = v => Number(v).toLocaleString('en-US');
+    const more = state.loading && state.likelyMore;
+    if (!view.total) return (state.items || []).length ? 'No records match' : 'No records';
+    const of = `of ${n(view.total)}${more ? ' so far, more loading' : ''}`;
+    return `Records ${n(view.start + 1)}–${n(view.end)} ${of}`;
+}
+
+// The pager under a list: Rows per page, the count, First / Previous /
+// Next / Last. Page buttons only when there is more than one page; Rows
+// per page only when the whole list is longer than the smallest page.
+function _listPagerHtml(state) {
+    const id = state.id;
+    const view = _listPageOf(state);
+    const per = view.per;
+    const said = state.name ? `, ${state.name}` : '';
+    const rowsChoice = (state.items || []).length > LIST_ROWS_CHOICES[0] || state.loading
+        ? `<span class="list-pager__rows"><label for="${id}-rows">Rows per page</label>
+            <select id="${id}-rows" data-no-search data-pager="rows"${said ? ` aria-label="Rows per page${said}"` : ''} onchange="ListView.setRows('${id}', this.value)">${LIST_ROWS_CHOICES.map(c =>
+                `<option value="${c || 'all'}"${c === per ? ' selected' : ''}>${c || 'All'}</option>`).join('')}</select></span>` : '';
+    const btn = (which, label, name, off) =>
+        `<button type="button" class="btn btn-sm btn-secondary" data-pager="${which}" aria-label="${name}${said}"${off ? ' disabled' : ''} onclick="ListView.go('${id}', '${which}')">${label}</button>`;
+    const turns = view.pages > 1
+        ? `<span class="list-pager__turn">${btn('first', 'First', 'First page', view.page === 0)}${btn('prev', 'Previous', 'Previous page', view.page === 0)}`
+            + `${btn('next', 'Next', 'Next page', view.page >= view.pages - 1)}${btn('last', 'Last', 'Last page', view.page >= view.pages - 1)}</span>`
+        : '';
+    return `${rowsChoice}<span class="list-pager__count" id="${id}-count" role="status" aria-live="polite">${_listCountText(state, view)}</span>${turns}`;
+}
+
+// A record list: its box, its table, its pager. `state` as renderListPage
+// takes it, with `id` (or sort.id), and optionally `match` (item => bool,
+// the page's own filters: a search box, a Show choice), `name` (said after
+// each pager control where a page has several lists), `noneText`,
+// `tableClass`, `labelledBy` (the id of the heading that names the table),
+// `foot` (view => '<tfoot>…</tfoot>'), `source` (listSource).
+function listViewHtml(opts) {
+    const id = opts.id || (opts.sort && opts.sort.id);
+    const kept = _listSortState[id];
+    const sort = opts.sort ? { ...opts.sort, id } : null;
+    // Coming back to the list (after an edit, or from another page) keeps
+    // the order last chosen on it (#650), and its page and filter (#1647).
+    if (sort) {
+        const keptSort = kept?.sort;
+        if (keptSort && keptSort.column) {
+            sort.column = keptSort.column;
+            sort.direction = keptSort.direction;
+        }
+        sort.direction = sort.direction || 'asc';
+    }
+    const source = opts.source || null;
+    const state = {
+        ...opts, id, sort,
+        items: opts.items || [],
+        page: kept ? kept.page : 0,
+        filterValue: opts.filter ? (kept ? kept.filterValue : '') || '' : '',
+        loading: !!source,
+        likelyMore: !!source && (opts.items || []).length >= source.asked,
+        seq: typeof App !== 'undefined' ? App._navSeq : 0,
+    };
+    _listSortState[id] = state;
+    if (source) setTimeout(() => ListView._more(state), 0);
+    return `<div class="list-view${_listTall(state) ? ' list-view--tall' : ''}" data-list-view id="${id}-view">
+        <div class="table-container list-scroll" id="${id}-table">${_listTableHtml(state)}</div>
+        <div class="list-pager" id="${id}-pager" role="group" aria-label="${state.name ? `Pages of ${state.name}` : 'Pages of the list'}">${_listPagerHtml(state)}</div>
+    </div>`;
+}
+
+// The status filter of a document list, in its heading row (#1647).
+function _listFilterHtml(filter, value) {
+    const opts = filter.options
+        .map(([v, label]) => `<option value="${v}"${v === value ? ' selected' : ''}>${label}</option>`)
+        .join('');
+    return `<select id="${filter.id}" aria-label="${filter.label || 'Status'}" data-no-search onchange="ListView.setFilter('${filter.listId}', this.value)">
+                <option value="">${filter.all || 'All Statuses'}</option>${opts}</select>`;
+}
+
+function renderListPage({ title, headerHtml = '', filter = null, empty, columns, items, row, sort = null, source = null, id = null }) {
+    const listId = id || (sort && sort.id);
+    if (filter) filter = { ...filter, listId };
+    const kept = _listSortState[listId];
+    const filterHtml = filter && items.length
+        ? `<div class="page-header__filters">${_listFilterHtml(filter, kept ? kept.filterValue || '' : '')}</div>` : '';
+    const html = `
+        <div class="page-header${filterHtml ? ' page-header--filters' : ''}">
+            <h2>${title}</h2>
+            ${filterHtml}
+            ${headerHtml}
+        </div>`;
+    if (items.length === 0) {
+        delete _listSortState[listId];
+        return html + `<div class="empty-state">${empty}</div>`;
+    }
+    return html + listViewHtml({ id: listId, columns, items, row, sort, filter, source });
+}
+
+// The first rows of a paged list endpoint (newest first), for the list to
+// open with at once; listViewHtml reads the rest in the background.
+// `chunk`: the most the endpoint sends at once (the audit log's 500);
+// `skipParam`: what it calls the rows to pass over (the audit log's offset).
+async function listSource(path, { chunk = LIST_CHUNK, skipParam = 'skip' } = {}) {
+    const per = listRowsPerPage();
+    const asked = Math.min(chunk, per ? Math.max(per, 200) : chunk);
+    const sep = path.includes('?') ? '&' : '?';
+    const rows = await API.get(path + sep + 'limit=' + asked);
+    return { path, asked, rows, chunk, skipParam };
+}
+
+const ListView = {
+    // The whole list as it shows: filtered and in its order, every page.
+    rows(id) {
+        const state = _listSortState[id];
+        return state ? _listPageOf(state).rows : [];
+    },
+
+    // The same, once every row has been read (Print all waits for it).
+    async whole(id) {
+        const state = _listSortState[id];
+        if (!state) return [];
+        // asked before the background read began: begin it now
+        if (state.loading) await ListView._more(state);
+        return ListView.rows(id);
+    },
+
+    // The rest of a paged endpoint, a thousand at a time, until a page
+    // comes back empty; stops once the list was drawn again or the page
+    // left. Rows already held (one added meanwhile moves the pages) are
+    // not taken twice.
+    _more(state) {
+        if (state.done) return state.done;  // already reading (or read)
+        let finish;
+        state.done = new Promise(resolve => { finish = resolve; });
+        const run = async () => {
+            const sep = state.source.path.includes('?') ? '&' : '?';
+            const seen = new Set(state.items.map(r => r && r.id));
+            let skip = state.items.length;
+            for (let n = 0; n < 1000; n++) {
+                let page;
+                try {
+                    const url = state.source.path + sep + (state.source.skipParam || 'skip') + '=' + skip + '&limit=' + (state.source.chunk || LIST_CHUNK);
+                    page = await API.get(url);
+                } catch (err) {
+                    break;  // the rows read so far stay; the count says "so far"
+                }
+                if (_listSortState[state.id] !== state) return;
+                if (typeof App !== 'undefined' && App._navSeq !== state.seq) return;
+                if (!page || !page.length) break;
+                const fresh = page.filter(r => !(r && r.id !== undefined && seen.has(r.id)));
+                if (!fresh.length) break;  // an endpoint that ignores skip
+                fresh.forEach(r => seen.add(r && r.id));
+                state.items = state.items.concat(fresh);
+                skip += page.length;
+                state.likelyMore = true;
+                ListView._update(state);
+            }
+            state.loading = false;
+            ListView._update(state);
+        };
+        run().finally(() => finish());
+        return state.done;
+    },
+
+    // New rows came in: the count and the page buttons always; the table
+    // only when the rows in view changed (a sort or a filter spans the rows
+    // read so far).
+    _update(state) {
+        const wrap = document.getElementById(`${state.id}-table`);
+        if (!wrap) return;
+        const ids = _listPageOf(state).shown.map(r => r && r.id).join(',');
+        if (ids !== state._shownIds) ListView.redraw(state.id);
+        else ListView._redrawPager(state);
+    },
+
+    _redrawPager(state) {
+        const pager = document.getElementById(`${state.id}-pager`);
+        if (!pager) return;
+        const had = document.activeElement;
+        const which = had && pager.contains(had) ? had.getAttribute('data-pager') : null;
+        pager.innerHTML = _listPagerHtml(state);
+        if (which) ListView._focusPager(state.id, which);
+    },
+
+    // The keyboard stays on the control it pressed; a page button the turn
+    // made unavailable (Next on the last page) passes it to the one beside
+    // it the other way, as the drill-down's Previous / Next do.
+    _focusPager(id, which) {
+        const pager = document.getElementById(`${id}-pager`);
+        if (!pager) return;
+        const order = { first: ['first', 'next', 'last'], prev: ['prev', 'next', 'last'], next: ['next', 'prev', 'first'], last: ['last', 'prev', 'first'], rows: ['rows'] }[which] || [which];
+        for (const w of order) {
+            const el = pager.querySelector(`[data-pager="${w}"]`);
+            if (el && !el.disabled) { el.focus(); return; }
+        }
+        const count = document.getElementById(`${id}-count`);
+        if (count) { count.setAttribute('tabindex', '-1'); count.focus(); }
+    },
+
+    // The list drawn again from what it holds: the table and the pager.
+    redraw(id, { focus = null, top = false } = {}) {
+        const state = _listSortState[id];
+        const wrap = document.getElementById(`${id}-table`);
+        if (!state || !wrap) return;
+        const had = document.activeElement;
+        const inRows = had && wrap.contains(had) && had.closest('tbody');
+        let keep = null;
+        if (inRows) {
+            const tr = had.closest('tr');
+            const ctl = [...tr.querySelectorAll('button, a, input, select')];
+            keep = { id: tr.dataset.id, index: ctl.indexOf(had) };
+        }
+        wrap.innerHTML = _listTableHtml(state);
+        document.getElementById(`${id}-view`)?.classList.toggle('list-view--tall', _listTall(state));
+        if (top) wrap.scrollTop = 0;
+        ListView._redrawPager(state);
+        if (focus) ListView._focusPager(id, focus);
+        else if (keep && keep.id !== undefined) {
+            const tr = wrap.querySelector(`tbody tr[data-id="${CSS.escape(String(keep.id))}"]`);
+            const ctl = tr ? [...tr.querySelectorAll('button, a, input, select')][keep.index] : null;
+            if (ctl) ctl.focus();
+        }
+    },
+
+    go(id, which) {
+        const state = _listSortState[id];
+        if (!state) return;
+        const view = _listPageOf(state);
+        const to = { first: 0, prev: view.page - 1, next: view.page + 1, last: view.pages - 1 }[which];
+        state.page = Math.min(Math.max(0, to), view.pages - 1);
+        ListView.redraw(id, { focus: which, top: true });
+    },
+
+    setRows(id, value) {
+        const state = _listSortState[id];
+        const n = value === 'all' ? 0 : Number(value);
+        if (!LIST_ROWS_CHOICES.includes(n)) return;
+        Store.set(LIST_ROWS_KEY, n ? String(n) : 'all');
+        if (!state) return;
+        // the first record in view stays in view
+        const first = _listPageOf(state).start;
+        delete state.perPage;
+        state.page = n ? Math.floor(first / n) : 0;
+        ListView.redraw(id, { focus: 'rows', top: true });
+    },
+
+    // The status filter (renderListPage): the whole list, from its first page.
+    setFilter(id, value) {
+        const state = _listSortState[id];
+        if (!state) return;
+        state.filterValue = value || '';
+        state.page = 0;
+        ListView.redraw(id, { top: true });
+    },
+
+    // The page's own filters changed (state.match reads them): from the
+    // first page.
+    refresh(id) {
+        const state = _listSortState[id];
+        if (!state) return;
+        state.page = 0;
+        ListView.redraw(id, { top: true });
+    },
+
+    // Printing a list prints every row of it, as filtered and sorted, not
+    // the page in view; the page comes back after (App.printClasses).
+    printing(on) {
+        Object.values(_listSortState).forEach(state => {
+            if (!document.getElementById(`${state.id}-table`)) return;
+            if (!!state.printing === !!on) return;
+            state.printing = !!on;
+            const wrap = document.getElementById(`${state.id}-table`);
+            wrap.innerHTML = _listTableHtml(state);
+        });
+    },
+};
+if (typeof window !== 'undefined') window.ListView = ListView;
+
+function sortListRows(sortId, key) {
+    const state = _listSortState[sortId];
+    if (!state) return;
+    if (state.sort.column === key) {
+        state.sort.direction = state.sort.direction === 'asc' ? 'desc' : 'asc';
+    } else {
+        state.sort.column = key;
+        // Date-like columns feel more natural newest-first on first
+        // click; everything else (text, money) defaults to ascending.
+        state.sort.direction = /(^|_)date$/.test(key) ? 'desc' : 'asc';
+    }
+    // the whole list in the new order, from its first page
+    state.page = 0;
+    const wrap = document.getElementById(`${sortId}-table`);
+    if (!wrap) return;
+    ListView.redraw(sortId, { top: true });
+    // the keyboard stays on the heading it pressed
+    wrap.querySelector(`th.sort-active .th-sort`)?.focus();
+}
+
+/**
+ * A record list's action button, in its place on every row (#1647).
+ *
+ * A button a row cannot use because of the row itself (a paid invoice's
+ * Write Off, a void bill's Edit) is still drawn where it always sits, so
+ * every row's buttons line up and a missing action is never mistaken for
+ * one that is merely not possible: grayed, aria-disabled (as the import
+ * review's boxes that cannot be ticked, IIFPage), the reason as its tooltip
+ * and its accessible description, and nothing happens on a click, Enter or
+ * Space. It stays a Tab stop, so the keyboard and a screen reader reach it
+ * and hear why. A button a sign-in may not use (read-only, an accountant's,
+ * not the administrator's) or a feature switched off leaves out stays out,
+ * as before: the page leaves it out, and the read-only rules hide a live
+ * one as they always have (App.hideWriteControls); an unavailable one is
+ * never drawn for a locked sign-in at all, so it gains no grayed writes.
+ *
+ * rowAction(label, onclick, { cls, attrs, off, read })
+ *   label:   the button's words (markup: the caller escapes what a user typed)
+ *   onclick: the call the live button makes (kept on the unavailable one,
+ *            so the read-only rules that read it still apply)
+ *   cls:     'btn-secondary' (default), 'btn-primary' or 'btn-danger'
+ *   attrs:   its other attributes as written ('data-write title="…"')
+ *   off:     '' when the row can use it; otherwise why not, in plain words
+ *            (plain text, through T()/Terms.text where it names a document
+ *            or a party)
+ *   read:    the action only reads (History): a locked sign-in sees it
+ *            unavailable too
+ */
+let _rowActionSeq = 0;
+function rowAction(label, onclick, { cls = 'btn-secondary', attrs = '', off = '', read = false } = {}) {
+    attrs = attrs ? ` ${attrs.trim()}` : '';
+    if (!off) return `<button class="btn btn-sm ${cls}"${attrs} onclick="${onclick}">${label}</button>`;
+    if (typeof App !== 'undefined') {
+        if (!read && typeof App.isLocked === 'function' && App.isLocked()) return '';
+        if (/\sdata-admin\b/.test(attrs) && typeof App.isAdmin === 'function' && !App.isAdmin()) return '';
+    }
+    const id = `row-action-why-${++_rowActionSeq}`;
+    const why = escapeHtml(off);
+    // the reason is the tooltip, not a title the live button carries
+    attrs = attrs.replace(/\stitle="[^"]*"/, '');
+    return `<button class="btn btn-sm ${cls} btn-unavailable"${attrs} onclick="${onclick}" aria-disabled="true" data-unavailable`
+        + ` title="${why}" aria-describedby="${id}">${label}</button><span hidden id="${id}">${why}</span>`;
+}
+
+// An unavailable row action (rowAction) does nothing: its click, and the
+// click Enter or Space makes, stops here, before the button's own call or
+// the row's.
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('click', (e) => {
+        const el = e.target && e.target.closest ? e.target.closest('[data-unavailable]') : null;
+        if (!el) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+    }, true);
+}
+
+/**
+ * A row's less-used actions under one More button (#1647), so a row with
+ * many buttons stays on one line: the WAI-ARIA menu button, the same on
+ * every list that uses it.
+ *
+ * rowMore(items) draws the button and its menu, last on the row; each
+ * item is rowMenuItem(label, onclick, { cls, attrs, off, read }), the
+ * action rowAction draws on the row, with the same arguments and the same
+ * rules. A live item carries its call and its attributes (data-write,
+ * data-destructive, data-admin), so the read-only, bookkeeper, accountant
+ * and administrator passes hide it as they hide a row's button
+ * (App.hideWriteControls, App.adminPass); one the row cannot use is
+ * listed in its place, grayed and aria-disabled, its reason written under
+ * its words and as its description, and choosing it does nothing (the
+ * capture listener above); one a locked sign-in may not use is never drawn
+ * (as rowAction leaves it out). A menu with nothing drawn draws no button,
+ * and one whose items the passes hid all is hidden with its button
+ * (RowMore.prune, from App.rolePass). cls 'btn-danger' or data-destructive
+ * marks the destructive item (Void), drawn in the danger color.
+ *
+ * Enter, Space or Down on the button open the menu at its first item (Up
+ * at its last), Up and Down move round it, Home and End go to its ends,
+ * Escape closes it back to the button, Tab closes it and moves on, and a
+ * click elsewhere closes it; one is open at a time. It opens fixed to the
+ * window beside its button, under it or else over it, kept inside the
+ * window, so a list's scrolling box never clips it; a scroll that moves
+ * the button, or the window's resize, closes it.
+ */
+let _rowMoreSeq = 0;
+function rowMenuItem(label, onclick, { cls = '', attrs = '', off = '', read = false } = {}) {
+    attrs = attrs ? ` ${attrs.trim()}` : '';
+    const item = `type="button" role="menuitem" tabindex="-1" class="row-more-item${cls === 'btn-danger' ? ' row-more-item--danger' : ''}"`;
+    if (!off) return `<button ${item}${attrs} onclick="${onclick}">${label}</button>`;
+    if (typeof App !== 'undefined') {
+        if (!read && typeof App.isLocked === 'function' && App.isLocked()) return '';
+        if (/\sdata-admin\b/.test(attrs) && typeof App.isAdmin === 'function' && !App.isAdmin()) return '';
+    }
+    const id = `row-more-why-${++_rowMoreSeq}`;
+    const why = escapeHtml(off);
+    attrs = attrs.replace(/\stitle="[^"]*"/, '');
+    // named by its words, described by its reason (written under them)
+    return `<button ${item}${attrs} onclick="${onclick}" aria-disabled="true" data-unavailable`
+        + ` title="${why}" aria-labelledby="${id}-label" aria-describedby="${id}">`
+        + `<span id="${id}-label">${label}</span><span class="row-more-why" id="${id}">${why}</span></button>`;
+}
+function rowMore(items) {
+    const drawn = (items || []).filter(Boolean);
+    if (!drawn.length) return '';
+    const n = ++_rowMoreSeq;
+    return `<span class="row-more" data-row-more><button type="button" class="btn btn-sm btn-secondary row-more-btn"`
+        + ` id="row-more-btn-${n}" aria-haspopup="menu" aria-expanded="false" aria-controls="row-more-${n}">More</button>`
+        + `<span class="row-more-menu" role="menu" id="row-more-${n}" aria-labelledby="row-more-btn-${n}" hidden>${drawn.join('')}</span></span>`;
+}
+const RowMore = {
+    _open: null,  // { btn, menu, at: the button's place when it opened }
+
+    // the items a sign-in is offered: not hidden by the role passes
+    items(menu) {
+        return [...menu.querySelectorAll('[role="menuitem"]')]
+            .filter(el => !el.hidden && !el.classList.contains('hidden'));
+    },
+
+    // A More whose items the role passes hid all is hidden itself.
+    prune(root) {
+        if (!root || !root.querySelectorAll) return;
+        root.querySelectorAll('[data-row-more]').forEach(w => {
+            const menu = w.querySelector('[role="menu"]');
+            w.classList.toggle('hidden', !menu || !RowMore.items(menu).length);
+        });
+    },
+
+    open(btn, last) {
+        const menu = document.getElementById(btn.getAttribute('aria-controls'));
+        RowMore.close(false);
+        const items = menu ? RowMore.items(menu) : [];
+        if (!items.length) return;
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+        RowMore._open = { btn, menu, at: null };
+        RowMore.place(btn, menu);
+        items[last ? items.length - 1 : 0].focus({ preventScroll: true });
+    },
+
+    close(refocus) {
+        const o = RowMore._open;
+        if (!o) return;
+        RowMore._open = null;
+        o.menu.hidden = true;
+        o.btn.setAttribute('aria-expanded', 'false');
+        if (refocus && o.btn.isConnected) o.btn.focus();
+    },
+
+    // Fixed to the window: under the button, its right edge at the
+    // button's, or over it where the window has no room below; inside the
+    // window. Measured where the menu lies at the window's corners, so the
+    // page's text size (html zoom) is counted however the engine reports it.
+    place(btn, menu) {
+        const s = menu.style;
+        Object.assign(s, { left: '0px', top: '0px', right: 'auto', bottom: 'auto' });
+        const o = menu.getBoundingClientRect();
+        Object.assign(s, { left: 'auto', top: 'auto', right: '0px', bottom: '0px' });
+        const e = menu.getBoundingClientRect();
+        const k = o.width ? menu.offsetWidth / o.width : 1;
+        const b = btn.getBoundingClientRect();
+        const w = o.width, h = o.height, gap = 2 / k;
+        const x = Math.max(o.left + gap, Math.min(b.right - w, e.right - w - gap));
+        let y = b.bottom + gap;
+        if (y + h > e.bottom - gap) y = b.top - gap - h >= o.top + gap ? b.top - gap - h : Math.max(o.top + gap, e.bottom - gap - h);
+        Object.assign(s, { left: `${(x - o.left) * k}px`, top: `${(y - o.top) * k}px`, right: 'auto', bottom: 'auto' });
+        RowMore._open.at = `${b.left},${b.top}`;
+    },
+
+    // what is open, still on the page (a list drawn again drops it)
+    current() {
+        const o = RowMore._open;
+        if (o && !o.menu.isConnected) RowMore._open = null;
+        return RowMore._open;
+    },
+
+    onKeydown(e) {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        const t = e.target;
+        const o = RowMore.current();
+        if (t && t.classList && t.classList.contains('row-more-btn')) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                e.stopPropagation();
+                RowMore.open(t, e.key === 'ArrowUp');
+            } else if (e.key === 'Escape' && o && o.btn === t) {
+                e.preventDefault();
+                e.stopPropagation();
+                RowMore.close(true);
+            }
+            return;
+        }
+        if (!o || !o.menu.contains(t)) return;
+        if (e.key === 'Tab') {
+            // on from the button, as if the menu were not there
+            RowMore.close(true);
+            return;
+        }
+        const items = RowMore.items(o.menu);
+        const at = items.indexOf(t);
+        const to = {
+            ArrowDown: () => items[(at + 1) % items.length],
+            ArrowUp: () => items[(at - 1 + items.length) % items.length],
+            Home: () => items[0],
+            End: () => items[items.length - 1],
+        }[e.key];
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            RowMore.close(true);
+        } else if (to) {
+            e.preventDefault();
+            e.stopPropagation();
+            to().focus({ preventScroll: true });
+        }
+    },
+
+    onClick(e) {
+        const t = e.target && e.target.closest ? e.target : null;
+        if (!t) return;
+        const btn = t.closest('.row-more-btn');
+        if (btn) {
+            const o = RowMore.current();
+            if (o && o.btn === btn) RowMore.close(true);
+            else RowMore.open(btn, false);
+            return;
+        }
+        // an item chosen (an unavailable one never gets here): its call has
+        // run; the menu closes, the focus back on More unless the call took
+        // it (a dialog)
+        const o = RowMore.current();
+        if (o && t.closest('.row-more-item') && o.menu.contains(t)) {
+            const back = !document.activeElement || document.activeElement === document.body || o.menu.contains(document.activeElement);
+            RowMore.close(back);
+        }
+    },
+
+    onPointerDown(e) {
+        const o = RowMore.current();
+        if (!o) return;
+        const t = e.target;
+        if (o.menu.contains(t)) {
+            // the menu's own edge is not the row under it
+            if (!(t.closest && t.closest('.row-more-item'))) e.preventDefault();
+            return;
+        }
+        if (!o.btn.contains(t)) RowMore.close(false);
+    },
+
+    onFocusIn(e) {
+        const o = RowMore.current();
+        if (o && !o.menu.contains(e.target) && e.target !== o.btn) RowMore.close(false);
+    },
+
+    onScroll(e) {
+        const o = RowMore.current();
+        if (!o || (e.target && e.target.nodeType === 1 && o.menu.contains(e.target))) return;
+        const b = o.btn.getBoundingClientRect();
+        if (`${b.left},${b.top}` !== o.at) RowMore.close(false);
+    },
+};
+if (typeof window !== 'undefined') window.RowMore = RowMore;
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', RowMore.onKeydown, true);
+    document.addEventListener('click', RowMore.onClick);
+    document.addEventListener('mousedown', RowMore.onPointerDown, true);
+    document.addEventListener('focusin', RowMore.onFocusIn);
+    document.addEventListener('scroll', RowMore.onScroll, true);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', () => RowMore.close(false));
+    }
 }
 
 // Every row a list endpoint has, a page at a time. For lists that must be
@@ -1984,81 +2628,6 @@ async function fetchAllPages(path, pageSize = 1000) {
         skip += page.length;
     }
     return all;
-}
-
-// A list page's rows: the newest `cap`, with a note offering Show all, or
-// every row once the page's Show all was clicked (page._showAll).
-async function listRows(page, path, showAllCall, noun, cap = 500) {
-    const all = !!page._showAll;
-    page._showAll = false;
-    const sep = path.includes('?') ? '&' : '?';
-    const raw = all ? await fetchAllPages(path) : await API.get(path + sep + 'limit=' + (cap + 1));
-    return { rows: all ? raw : raw.slice(0, cap), note: all ? '' : listCapNote(raw, cap, showAllCall, noun) };
-}
-
-// A list page shows the newest `cap` rows and says so, with a way to see
-// them all; `rows` came back from a request for cap + 1.
-function listCapNote(rows, cap, showAllCall, noun) {
-    if (rows.length <= cap) return '';
-    return `<p class="list-cap-note" style="margin:0 0 8px; font-size:12px; color:var(--text-muted);">
-        Showing the newest ${cap} ${noun}. <button type="button" class="btn btn-sm btn-secondary" onclick="${showAllCall}">Show all</button></p>`;
-}
-
-function renderListPage({ title, headerHtml = '', filter = null, empty, columns, items, row, sort = null }) {
-    let html = `
-        <div class="page-header">
-            <h2>${title}</h2>
-            ${headerHtml}
-        </div>`;
-    if (filter) {
-        const opts = filter.options
-            .map(([value, label]) => `<option value="${value}">${label}</option>`)
-            .join('');
-        html += `
-            <div class="toolbar">
-                <select id="${filter.id}" aria-label="Status" onchange="filterRows('${filter.id}', '${filter.rowSelector}')">
-                    <option value="">All Statuses</option>
-                    ${opts}
-                </select>
-            </div>`;
-    }
-    if (items.length === 0) {
-        return html + `<div class="empty-state">${empty}</div>`;
-    }
-    if (sort) {
-        // Coming back to the list (after an edit, or from another page)
-        // keeps the order last chosen on it (#650).
-        const kept = _listSortState[sort.id]?.sort;
-        if (kept && kept.column) {
-            sort.column = kept.column;
-            sort.direction = kept.direction;
-        }
-        sort.direction = sort.direction || 'asc';
-        const state = { columns, items, row, sort, filter };
-        _listSortState[sort.id] = state;
-        return html + `<div class="table-container" id="${sort.id}-table">${_listTableHtml(state)}</div>`;
-    }
-    const state = { columns, items, row, sort: null };
-    return html + `<div class="table-container">${_listTableHtml(state)}</div>`;
-}
-
-function sortListRows(sortId, key) {
-    const state = _listSortState[sortId];
-    if (!state) return;
-    if (state.sort.column === key) {
-        state.sort.direction = state.sort.direction === 'asc' ? 'desc' : 'asc';
-    } else {
-        state.sort.column = key;
-        // Date-like columns feel more natural newest-first on first
-        // click; everything else (text, money) defaults to ascending.
-        state.sort.direction = /(^|_)date$/.test(key) ? 'desc' : 'asc';
-    }
-    const wrap = document.getElementById(`${sortId}-table`);
-    if (!wrap) return;
-    wrap.innerHTML = _listTableHtml(state);
-    if (state.filter) filterRows(state.filter.id, state.filter.rowSelector);
-    // the keyboard stays on the heading it pressed
-    wrap.querySelector(`th.sort-active .th-sort`)?.focus();
 }
 
 function filterRows(selectId, rowSelector) {
@@ -2161,12 +2730,144 @@ async function classFormGroupHtml(selectedId) {
     try { classes = await API.get('/classes'); } catch (e) { return ''; }
     if (!classes.length) return '';
     const blank = !selectedId && ClassWarn.enabled();
-    const opts = (blank ? `<option value="" selected>— choose a ${T('class').toLowerCase()} —</option>` : '') + classes.map(c =>
-        `<option value="${c.id}" ${selectedId ? (c.id === selectedId ? 'selected' : '') : (c.is_system_default && !blank ? 'selected' : '')}>${escapeHtml(c.name)}</option>`
-    ).join('');
-    return `<div class="form-group"><label>${T('Class')}</label>
-        <select name="class_id">${opts}</select></div>`;
+    return ClassPick.group({
+        name: 'class_id', list: classes, selected: selectedId || null, pickDefault: !blank,
+        lead: blank ? ClassPick.chooseOption() : '',
+    });
 }
+
+// ---------------------------------------------------------------------------
+// Class pickers, class columns and class filters (#1648, discussion #1647).
+// Every class <select>, class column and class filter in the window is
+// drawn here, so what a class picker offers and when a class shows at all
+// are said in one place; tests/test_class_pickers_shared.py fails a page
+// that draws its own. The kinds:
+//   group() / picker()     a form's labeled Class field / the bare select
+//   lineHead() / lineCell() a grid's Class column, a picker on each line
+//   filter()               a report's or a list's class filter
+//   head() / text() / column() / said()  a read-only class: a column's
+//                          heading, a cell, a listViewHtml column, a line
+//                          of a record's view
+// with options() for their <option>s and keep() to choose, after the
+// draw, a class a picker does not list (one archived since).
+//
+// Classes turned off under Settings → Company → Features (#1648; a
+// nonprofit keeps them on, its funds are its classes): a form's field and
+// a line's picker become a hidden field holding the record's own class
+// (`kept`), so an edit never strips it and a new record sends none, as a
+// blank picker does; a grid's Class column stays as a hidden cell, so the
+// columns after it keep their headings; filters, read-only columns and
+// view lines are not drawn.
+//
+// A picker's parts: `id`, `name`, `cls` (its class attribute), `aria` (its
+// aria-label) and `attrs` (the rest, as written: ' data-no-search
+// onchange="…"'); its options are `options` (drawn already) or `list` with
+// the options() choices below. `kept` is the record's own class, what the
+// field holds for the record (the selected one unless given).
+// ---------------------------------------------------------------------------
+const ClassPick = {
+    // Does the window show classes? (featureOn: utils.js, below)
+    shown() { return typeof featureOn !== 'function' || featureOn('classes'); },
+
+    // "— choose a class —", chosen: the first option where Settings asks
+    // for a class to be picked every time (#243)
+    chooseOption() { return `<option value="" selected>— choose a ${T('class').toLowerCase()} —</option>`; },
+
+    // The <option>s of the class list `list`, in its order (the server's:
+    // the system default first, then by name).
+    //   lead         options before the classes ('<option value="">All</option>')
+    //   selected     the id chosen (null or '': none)
+    //   archived     which archived classes are listed: 'all' (the default:
+    //                every one in `list`), 'own' (the selected one only),
+    //                'none'
+    //   mark         " (archived)" after an archived class's name
+    //   pickDefault  with none selected, the system default is
+    options(list, o = {}) {
+        const sel = o.selected === undefined || o.selected === null ? '' : String(o.selected);
+        const archived = o.archived || 'all';
+        const rows = (list || []).filter(c => !c.is_archived || archived === 'all'
+            || (archived === 'own' && sel !== '' && String(c.id) === sel));
+        return (o.lead || '') + rows.map(c => {
+            const on = sel !== '' ? String(c.id) === sel : !!(o.pickDefault && c.is_system_default);
+            return `<option value="${c.id}"${on ? ' selected' : ''}>${escapeHtml(c.name)}${o.mark && c.is_archived ? ' (archived)' : ''}</option>`;
+        }).join('');
+    },
+
+    _attrs(o) {
+        return (o.id ? ` id="${escapeHtml(o.id)}"` : '') + (o.name ? ` name="${escapeHtml(o.name)}"` : '')
+            + (o.cls ? ` class="${escapeHtml(o.cls)}"` : '');
+    },
+    _options(o) { return o.options !== undefined ? o.options : ClassPick.options(o.list, o); },
+    _kept(o) {
+        const v = o.kept !== undefined ? o.kept : o.selected;
+        return v === undefined || v === null ? '' : String(v);
+    },
+    _select(o) {
+        if (!ClassPick.shown()) {
+            return `<input type="hidden"${ClassPick._attrs(o)} value="${escapeHtml(ClassPick._kept(o))}">`;
+        }
+        return `<select${ClassPick._attrs(o)}${o.aria ? ` aria-label="${escapeHtml(o.aria)}"` : ''}${o.attrs || ''}>${ClassPick._options(o)}</select>`;
+    },
+
+    // The bare picker, for a place that labels it itself (a review row,
+    // the register's entry row, a bulk bar).
+    picker(o = {}) { return ClassPick._select(o); },
+
+    // A form's Class field: `label` (T('Class') unless given) over the
+    // picker, tied to it by `for` when it has an id; `labelAttrs` and
+    // `groupAttrs` are written into the label's and the group's tags. With
+    // `bare`, the label and the picker side by side, no group (a toolbar).
+    group(o = {}) {
+        if (!ClassPick.shown()) return ClassPick._select(o);
+        const label = o.label !== undefined ? o.label : T('Class');
+        const pair = `<label${o.id ? ` for="${escapeHtml(o.id)}"` : ''}${o.labelAttrs || ''}>${label}</label>
+            ${ClassPick._select(o)}`;
+        return o.bare ? pair : `<div class="form-group"${o.groupAttrs || ''}>${pair}</div>`;
+    },
+
+    // A grid's Class column: the heading, and the picker in a line's cell.
+    lineHead(attrs = '') {
+        return ClassPick.shown() ? `<th scope="col"${attrs}>${T('Class')}</th>` : '<th scope="col" hidden></th>';
+    },
+    lineCell(o = {}) { return `<td${o.tdAttrs || ''}${ClassPick.shown() ? '' : ' hidden'}>${ClassPick._select(o)}</td>`; },
+
+    // A report's or a list's filter: its label and picker, side by side,
+    // or in a form-group with `group: true`.
+    filter(o = {}) {
+        if (!ClassPick.shown()) return '';
+        const label = o.label !== undefined ? o.label : T('Class');
+        const pair = `<label for="${escapeHtml(o.id)}"${o.labelAttrs || ''}>${label}</label>
+            ${ClassPick._select(o)}`;
+        return o.group ? `<div class="form-group"${o.groupAttrs || ''}>${pair}</div>` : pair;
+    },
+
+    // A read-only Class column: its heading, a cell (`empty` where the
+    // row has none) and a listViewHtml column (sorted by `key`, if given).
+    head(attrs = '') { return ClassPick.shown() ? `<th scope="col"${attrs}>${T('Class')}</th>` : ''; },
+    text(name, o = {}) {
+        return ClassPick.shown() ? `<td${o.attrs || ''}>${name ? escapeHtml(name) : (o.empty || '')}</td>` : '';
+    },
+    column(key) { return ClassPick.shown() ? [key ? { label: T('Class'), key } : T('Class')] : []; },
+    // a record's view: "Class: Retail", a line of its details (none
+    // without a class)
+    said(name) { return name && ClassPick.shown() ? `<strong>${T('Class')}:</strong> ${escapeHtml(name)}<br>` : ''; },
+
+    // Choose `id` in a drawn picker, adding it as a choice named `text`
+    // when the picker does not list it (a class archived since); no
+    // `text`, nothing is added.
+    keep(el, id, text) {
+        if (!el) return;
+        const want = id === undefined || id === null ? '' : String(id);
+        if (el.tagName === 'SELECT' && text && ![...el.options].some(o => o.value === want)) {
+            const opt = document.createElement('option');
+            opt.value = want;
+            opt.textContent = text;
+            el.appendChild(opt);
+        }
+        el.value = want;
+    },
+};
+// ---- end of the class pickers ----------------------------------------------
 
 // Settings → Classes → "Warn when a transaction is saved without a class"
 // (#243, QuickBooks' "Prompt to assign classes"). Every document form asks
@@ -2176,8 +2877,10 @@ async function classFormGroupHtml(selectedId) {
 // Uncategorized, which is what the by-class reports always promised. The
 // setting arrives with the company settings the shell loads (App.settings).
 const ClassWarn = {
+    // never while Classes is turned off (#1648): there is no field to fill
     enabled() {
-        return typeof App !== 'undefined' && !!App.settings && App.settings.class_warn_blank === 'true';
+        return typeof App !== 'undefined' && !!App.settings && App.settings.class_warn_blank === 'true'
+            && ClassPick.shown();
     },
     message() {
         return Terms.text('No class is chosen, so this will be reported under Uncategorized on the P&L by Class. Save it anyway?');
@@ -2551,6 +3254,7 @@ const TaxExempt = {
     enforce(customers, customerId, tbody, form) {
         const c = (customers || []).find(x => x.id == customerId);
         const custExempt = !!c && c.is_taxable === false;
+        const docForm = form || (tbody && tbody.closest ? tbody.closest('form') : null);
         const sw = form ? form.querySelector('[name="tax_exempt"]') : null;
         if (sw) {
             if (custExempt) {
@@ -2566,10 +3270,22 @@ const TaxExempt = {
             }
         }
         const exempt = custExempt || (!!sw && sw.checked);
+        // the rate is grayed while exempt: no sales tax is worked out from it
+        const rate = docForm && docForm.querySelector ? docForm.querySelector('[name="tax_rate"]') : null;
+        if (rate) {
+            if (exempt) {
+                rate.disabled = true;
+                rate.title = custExempt
+                    ? `${c.name} is non-taxable: no sales tax is charged`
+                    : 'Marked sales tax exempt: no sales tax is charged';
+            } else {
+                rate.disabled = false;
+                rate.title = '';
+            }
+        }
         // the paper behind the exemption: the customer's when the customer
         // is exempt; the job's when a taxable customer's document is exempt
         // by its switch (or, on a form with no switch, by the job it carries)
-        const docForm = form || (tbody && tbody.closest ? tbody.closest('form') : null);
         const byJob = !custExempt && !!c && (sw ? sw.checked : !!(docForm && docForm.dataset && docForm.dataset.exemptJob));
         TaxExempt.certificate(docForm, custExempt || byJob ? c : null);
         if (!tbody) return exempt;
@@ -2740,21 +3456,27 @@ const Nonprofit = {
         } catch (e) { Nonprofit._funds = Nonprofit._funds || []; Nonprofit._rules = Nonprofit._rules || []; }
     },
     lineClassShown() {
-        return Nonprofit.enabled() || (Nonprofit._funds || []).some(f => !f.is_system_default && !f.is_archived);
+        return ClassPick.shown()
+            && (Nonprofit.enabled() || (Nonprofit._funds || []).some(f => !f.is_system_default && !f.is_archived));
     },
-    classHeadHtml() { return Nonprofit.lineClassShown() ? `<th scope="col">${T('Class')}</th>` : ''; },
-    classCellHtml(cls, fundSelected) {
-        if (!Nonprofit.lineClassShown()) return '';
-        const funds = (Nonprofit._funds || [])
-            .filter(f => !f.is_archived || f.id === fundSelected)
-            .map(f => `<option value="${f.id}" ${fundSelected === f.id ? 'selected' : ''}>${escapeHtml(f.name)}${f.is_archived ? ' (archived)' : ''}</option>`).join('');
-        return `<td><select class="${cls}-fund" data-no-search><option value="">Same as header</option>${funds}</select></td>`;
+    // the line's Class cell is drawn: shown, or hidden holding the line's
+    // class while Classes is turned off (#1648)
+    _lineClassDrawn() { return Nonprofit.lineClassShown() || !ClassPick.shown(); },
+    classHeadHtml() { return Nonprofit._lineClassDrawn() ? ClassPick.lineHead() : ''; },
+    classCellHtml(cls, fundSelected, empty = 'Same as header') {
+        if (!Nonprofit._lineClassDrawn()) return '';
+        return ClassPick.lineCell({
+            cls: `${cls}-fund`, attrs: ' data-no-search', list: Nonprofit._funds || [],
+            lead: `<option value="">${empty}</option>`, archived: 'own', mark: true,
+            // a line's own class, strictly: a string id chose none here
+            selected: typeof fundSelected === 'number' ? fundSelected : null,
+            kept: fundSelected,
+        });
     },
     // The same cell where the form has no header class to fall back on
     // (Quick Entry, #1051): the empty choice is "No class".
     classCellNoHeaderHtml(cls, fundSelected) {
-        return Nonprofit.classCellHtml(cls, fundSelected)
-            .replace('<option value="">Same as header</option>', '<option value="">No class</option>');
+        return Nonprofit.classCellHtml(cls, fundSelected, 'No class');
     },
     headHtml() { return Nonprofit.classHeadHtml() + (Nonprofit.enabled() ? `<th scope="col">Function</th>` : ''); },
     // The Function picker and Split share the cell side by side, the picker
@@ -2843,15 +3565,16 @@ const PaymentClass = {
     groupHtml(id) {
         if (!PaymentClass.shown()) return '';
         const blank = ClassWarn.enabled();
-        const opts = (blank ? `<option value="" selected>— choose a ${T('class').toLowerCase()} —</option>` : '')
-            + PaymentClass._classes.filter(c => !c.is_archived)
-                .map(c => `<option value="${c.id}"${!blank && c.is_system_default ? ' selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
-        return `<div class="form-group"><label for="${id}">${T('Class')}</label>
-            <select id="${id}" name="class_id" data-write data-no-search onchange="this.dataset.edited = '1'">${opts}</select></div>`;
+        return ClassPick.group({
+            id, name: 'class_id', attrs: ` data-write data-no-search onchange="this.dataset.edited = '1'"`,
+            list: PaymentClass._classes, archived: 'none', pickDefault: !blank,
+            lead: blank ? ClassPick.chooseOption() : '',
+        });
     },
     // `classIds`: the class of each document applied (null for none)
     follow(select, classIds) {
-        if (!select || select.dataset.edited) return;
+        // a hidden field (Classes turned off, #1648) is left as it is
+        if (!select || select.tagName !== 'SELECT' || select.dataset.edited) return;
         const ids = [...new Set((classIds || []).map(v => (v ? String(v) : '')))];
         const has = v => [...select.options].some(o => o.value === v);
         let want = ids.length === 1 && ids[0] && has(ids[0]) ? ids[0] : null;
@@ -3121,6 +3844,17 @@ function jobIdFromForm(form) {
 // when the shell is not loaded (a page probe), so nothing hides by mistake.
 function featureOn(key) {
     return typeof App === 'undefined' || !App || typeof App.featureOn !== 'function' || App.featureOn(key);
+}
+
+// The No online payment box (#1295) of an invoice and of a recurring
+// schedule. Online Payments turned off (#1648): no box shows, and the form
+// still sends the document's own choice in a hidden box, so an edit never
+// changes it.
+function noOnlinePaymentGroupHtml(checked, title) {
+    if (!featureOn('online_payments')) {
+        return `<input type="checkbox" name="no_online_payment" aria-label="No online payment" hidden ${checked ? 'checked' : ''}>`;
+    }
+    return `<div class="form-group"><label>Online payment</label><label style="font-weight:normal;"><input type="checkbox" name="no_online_payment" title="${escapeHtml(title)}" ${checked ? 'checked' : ''}> No online payment (no pay link)</label></div>`;
 }
 
 // ---------------------------------------------------------------------------

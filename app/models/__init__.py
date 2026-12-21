@@ -250,3 +250,32 @@ from app.models.collections import (  # noqa: F401 — registers the tables
 )
 from app.models.bank_check_details import BankCheckDetails  # noqa: E402,F401
 from app.models.deposit_lines import DepositOtherLine  # noqa: E402,F401
+
+# Union payroll (#1654): the locals, their classifications and funds, and
+# the dated rate sheets; employees.union_local_id names union_locals. Piece
+# 2: what a pay stub was paid and charged from a sheet (PayStubUnion*).
+# Piece 3: the account number with each fund office, for fund reports.
+# Piece 4: the burden setups the labor rate sheet is figured with.
+from app.models.union_payroll import (  # noqa: E402,F401
+    PayStubUnionFund,
+    PayStubUnionWage,
+    UnionClassification,
+    UnionFund,
+    UnionFundOfficeAccount,
+    UnionFundRate,
+    UnionLaborRateSetup,
+    UnionLocal,
+    UnionRateSheet,
+    UnionSheetExtra,
+    UnionWageRow,
+)
+
+# Union payroll, piece 5 (#1654): certified payroll jobs and weekly reports,
+# prevailing-wage plan credits, and each time entry as a stub paid it.
+from app.models.certified_payroll import (  # noqa: E402,F401
+    CertifiedPayrollClass,
+    CertifiedPayrollJob,
+    CertifiedPayrollReport,
+    PayStubCertifiedEntry,
+    PrevailingPlanCredit,
+)

@@ -15,7 +15,7 @@ const ctx = {
   formatDate: (d) => d,
   todayISO: () => '2026-11-07',
   ReportsPage: { viewUrl: (n, p) => `#/reports/${n}?as_of_date=${p.as_of_date}`, _leaveFrom: () => {} },
-  API: { get: async (url) => { ctx.calls.push(url); return input.retainage; } },
+  API: { get: async (url) => { ctx.calls.push(url); return url.startsWith('/change-orders/pending-summary') ? (input.pending || null) : input.retainage; } },
   calls: [],
 };
 vm.createContext(ctx);

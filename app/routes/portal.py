@@ -250,11 +250,24 @@ def portal_actor(emp: Employee) -> str:
     """Who the audit log names for a change made in the portal: the employee,
     in words no staff sign-in can have (a staff username is lowercase
     letters, digits, dots, dashes and underscores, app/routes/users.py), so
-    "employee: Jane Doe (portal)" is never mistaken for a user named jane."""
+    "employee: Jane Doe (portal)" is never mistaken for a user named jane.
+
+    An employee with an employee number (2.33.1) is named with it, so two of
+    one name are told apart: "employee: Jane Doe, no. 1042 (portal)". The
+    label is written when the change is made; rows already in the log keep
+    the words they were written with."""
     name = " ".join(f"{emp.first_name or ''} {emp.last_name or ''}".split())
+    number = (emp.employee_number or "").strip()
+    tail = f"no. {number}" if number else ""
     room = _PORTAL_ACTOR_MAX - len(_PORTAL_ACTOR_PREFIX) - len(_PORTAL_ACTOR_SUFFIX)
-    name = name[:room].rstrip() or f"#{emp.id}"
-    return f"{_PORTAL_ACTOR_PREFIX}{name}{_PORTAL_ACTOR_SUFFIX}"
+    if tail:
+        room -= len(tail) + (2 if name else 0)
+    name = name[: max(room, 0)].rstrip()
+    if tail:
+        who = f"{name}, {tail}" if name else tail
+    else:
+        who = name or f"#{emp.id}"
+    return f"{_PORTAL_ACTOR_PREFIX}{who}{_PORTAL_ACTOR_SUFFIX}"
 
 
 def _act_as(emp: Employee, db: Session) -> None:

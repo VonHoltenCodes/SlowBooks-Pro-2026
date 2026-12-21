@@ -11,6 +11,9 @@ const ctx = {
   statusBadge: (s) => `<span class="badge">${s}</span>`,
 };
 vm.createContext(ctx);
+// the row's buttons are drawn by utils.js's rowAction (#1647)
+const utils = fs.readFileSync('app/static/js/utils.js', 'utf8');
+vm.runInContext(utils.slice(utils.indexOf('let _rowActionSeq = 0;'), utils.indexOf('// An unavailable row action (rowAction) does nothing')), ctx);
 vm.runInContext(fs.readFileSync('app/static/js/bills.js', 'utf8') + '\nthis.BillsPage = BillsPage;', ctx);
 const B = ctx.BillsPage;
 

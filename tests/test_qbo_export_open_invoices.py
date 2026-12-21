@@ -417,6 +417,48 @@ def test_a_row_of_another_kind_stays_with_a_note(client, db_session, seed_accoun
     assert any("Credit Memo CM-7" in w for w in data["warnings"])
 
 
+def _imported_counts_of_the_fixture():
+    return 2  # as test_the_open_invoices_and_unapplied_payments_come_across
+
+
+def test_a_deposit_row_comes_across_as_an_unapplied_payment(
+    client, db_session, seed_accounts
+):
+    """#1461: a customer's deposit with no invoice is on the report as a
+    Deposit row. It was left out, so the carried total differed from the
+    receivable; it is carried the way a Payment row is."""
+    row = ",10/01/2026,Payment,,Dana Reyes - CUST,10/01/2026,-100,-100\n"
+    original = (FIXTURES / AGING).read_text()
+    assert original.count(row) == 1
+    text = original.replace(row, row.replace(",Payment,", ",Deposit,"))
+    as_payment, _, _ = qbo.parse_ar_aging(original)
+    items, errors, notes = qbo.parse_ar_aging(text)
+    assert errors == []
+    assert [i["kind"] for i in items] == [i["kind"] for i in as_payment]
+    assert [i["open"] for i in items] == [i["open"] for i in as_payment]
+    assert not any("Deposit" in n and "not carried over" in n for n in notes)
+    data = client.post("/api/migration/qbo_export/import", files=_files(text)).json()
+    assert data["ok"] is True, data["errors"]
+    assert data["imported_unapplied_payments"] == _imported_counts_of_the_fixture()
+    assert not any("not carried over" in w and "Deposit" in w for w in data["warnings"])
+
+
+def test_a_deposit_row_with_an_amount_owed_stays_with_a_note():
+    """Only money received is carried: a Deposit row whose open amount is
+    owed (positive) is no payment, and stays on the export's receivable."""
+    row = ",10/01/2026,Payment,,Dana Reyes - CUST,10/01/2026,-100,-100\n"
+    text = (
+        (FIXTURES / AGING)
+        .read_text()
+        .replace(
+            row, row + ",10/06/2026,Deposit,D-9,Dana Reyes - CUST,10/06/2026,40,40\n"
+        )
+    )
+    items, errors, notes = qbo.parse_ar_aging(text)
+    assert errors == []
+    assert any("Deposit D-9" in n and "not carried over" in n for n in notes)
+
+
 def test_an_ap_aging_report_is_not_read_as_invoices(client, db_session, seed_accounts):
     text = (
         (FIXTURES / AGING)

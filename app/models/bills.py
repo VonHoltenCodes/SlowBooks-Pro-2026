@@ -155,6 +155,12 @@ class BillLine(Base):
         nullable=True,
     )
     function = Column(String(20), nullable=True)  # nonprofit function
+    # Construction (#1568): the piece of equipment this cost is for (a
+    # repair, fuel, a rental); it rides to the line's journal line, which is
+    # what the equipment report reads. NULL = no unit.
+    equipment_id = Column(
+        Integer, ForeignKey("equipment.id"), nullable=True, index=True
+    )
     # Cost billable to the job's customer; set when it is pulled onto an invoice
     is_billable = Column(Boolean, nullable=False, default=False)
     billed_invoice_line_id = Column(

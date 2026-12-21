@@ -94,6 +94,11 @@ const App = {
         '/hr/time-entries': { page: 'hr-time-entries', label: 'Time Entries',      render: () => TimeEntriesPage.render() },
         '/hr/pto':          { page: 'hr-pto',           label: 'Time Off',         render: () => PTOPage.render() },
         '/hr/benefits':     { page: 'hr-benefits',     label: 'Benefits',          render: () => BenefitsPage.render() },
+        // Union Payroll (#1654): the locals, a local, a rate sheet
+        '/hr/union':        { page: 'hr-union',        label: 'Union Payroll',     render: () => UnionPage.render() },
+        '/hr/union/:id':    { page: 'hr-union',        label: 'Union Local',       render: (id) => UnionPage.renderLocal(id) },
+        '/hr/union/sheets/:id': { page: 'hr-union',    label: 'Rate Sheet',        render: (id) => UnionPage.renderSheet(id) },
+        '/hr/union/certified/:id': { page: 'hr-union', label: 'Certified Payroll', render: (id) => CertifiedPayrollPage.render(id) },
         '/hr/deductions':   { page: 'hr-deductions',   label: 'Garnishments',      render: () => DeductionsPage.render() },
         '/hr/tax-forms':    { page: 'hr-tax-forms',    label: 'Tax Forms',         render: () => TaxFormsPage.render() },
         '/reseller-permits':{ page: 'reseller-permits',label: 'Reseller Permits', render: () => ResellerPermitsPage.render() },
@@ -335,6 +340,9 @@ const App = {
         const page = $('#page-content');
         if (!page || !page.classList || !page.querySelector) return;
         page.classList.toggle('page-content--wide', !!page.querySelector('[data-page-wide]'));
+        // a record list takes the window's height, its box scrolling under
+        // held headings with the pager below (#1647, style.css)
+        page.classList.toggle('page-content--list', !!page.querySelector('[data-list-view]'));
     },
     printClasses(printing) {
         if (typeof document === 'undefined' || !document.body) return;
@@ -342,6 +350,9 @@ const App = {
         const inDialog = printing && document.querySelector('#modal-overlay:not(.hidden) .table-container--frozen');
         document.body.classList.toggle('prints-month-grid', !!grid);
         document.body.classList.toggle('prints-month-grid-dialog', !!inDialog);
+        // a record list prints every row, not the page in view (#1647)
+        document.body.classList.toggle('prints-list', !!(printing && document.querySelector('[data-list-view]')));
+        if (typeof ListView !== 'undefined') ListView.printing(printing);
     },
     revealInTable(e) {
         const a = e.target, c = a && a.closest && a.closest('.table-container');
@@ -1169,6 +1180,8 @@ const App = {
     rolePass(root) {
         App.adminPass(root);
         App.readOnlyPass(root);
+        // a row's More with every item hidden goes too (#1647, utils.js)
+        if (typeof RowMore !== 'undefined') RowMore.prune(root);
     },
 
     // ---- The administrator's controls (Server Edition) ---------------------
@@ -1242,16 +1255,16 @@ const App = {
         'JobsPage.saveBudget', 'JobsPage.seedBudget', 'JobsPage.saveContract', 'JobsPage.saveSov', 'JobsPage.buildSov',
         'JobsPage.coNew', 'JobsPage.coEdit', 'JobsPage.coSave', 'JobsPage.coAddLine', 'JobsPage.coRemoveLine',
         'JobsPage.coSubmit', 'JobsPage.coApprove', 'JobsPage.coReject', 'JobsPage.coVoid', 'JobsPage.coPromote',
-        'JobsPage.coMakeSub', 'JobsPage.coSubmitSubOrder',
+        'JobsPage.coMakeSub', 'JobsPage.coSubmitSubOrder', 'JobsPage.coWithdraw', 'JobsPage.coSubmitSend', 'SettingsPage.saveEquipmentAsset',
         'JobsPage.paNew', 'JobsPage.paEdit', 'JobsPage.paSave', 'JobsPage.paSubmit', 'JobsPage.paApprove',
         'JobsPage.paVoid', 'JobsPage.paDelete', 'JobsPage.paMakeWaiver', 'JobsPage.paAddDeposit', 'JobsPage.paSaveDeposit', 'JobsPage.paVoidDeposit',
-        'PurchaseOrdersPage.subPayApp', 'PurchaseOrdersPage.releaseRetainage', 'PurchaseOrdersPage.doReleaseRetainage',
+        'PurchaseOrdersPage.issue', 'PurchaseOrdersPage.subPayApp', 'PurchaseOrdersPage.releaseRetainage', 'PurchaseOrdersPage.doReleaseRetainage',
         'InKindPage.voidEntry', 'ReleasesPage.voidEntry',
         'AllocationsPage.voidEntry', 'AllocationsPage.deleteRule', 'AllocationsPage.showRun', 'RecurringPage.generateNow',
         'RecurringPage.del', 'MemorizedPage.enter', 'MemorizedPage.doEnter', 'MemorizedPage.pause', 'MemorizedPage.resume',
         'MemorizedPage.del', 'MemorizedPage.enterAllDue', 'MemorizedPage.memorizeBill', 'MemorizedPage.memorizeJournal',
         'ResellerPermitsPage.del', 'ResellerPermitsPage.verifyWorkflow', 'TimeEntriesPage.approve',
-        'TimeEntriesPage.reject', 'PayrollPage.process', 'PTOPage.approveRequest', 'PTOPage.rejectRequest',
+        'TimeEntriesPage.reject', 'PayrollPage.process', 'PayrollPage.discard', 'PayrollPage.void', 'PTOPage.approveRequest', 'PTOPage.rejectRequest', 'PTOPage.cancelRequest',
         'PTOPage.runAccrual', 'PTOPage.revalue', 'DeductionsPage.endGarnishment', 'BenefitsPage.endEnrollment',
         'BenefitsPage.retireCode', 'BenefitsPage.seedStandard', 'BenefitsPage.setupAccounts', 'BenefitsPage.rebuildYTD',
         'BenefitsPage.createRemittanceBill', 'BenefitsPage.deleteRate', 'BenefitsPage.deleteGroup',
@@ -1709,7 +1722,7 @@ const App = {
                 </div>
             </div>
             <nav aria-labelledby="accounts-heading"><div class="table-container"><table>
-                <thead><tr>${numbers ? '<th scope="col" style="width:80px;">Number</th>' : ''}<th scope="col">Name</th><th scope="col" style="width:160px;">Type</th><th scope="col" class="amount" style="width:100px;">Balance</th><th scope="col" style="width:190px;">Actions</th></tr></thead>
+                <thead><tr>${numbers ? '<th scope="col" style="width:80px;">Number</th>' : ''}<th scope="col">Name</th><th scope="col" style="width:160px;">Type</th><th scope="col" class="amount" style="width:100px;">Balance</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>`;
 
         for (const type of typeOrder) {
@@ -1746,7 +1759,7 @@ const App = {
                         ${inactive
                             ? `<button class="btn btn-sm btn-secondary" data-write onclick="App.setAccountActive(${a.id}, true)">Reactivate</button>`
                             : `<button class="btn btn-sm btn-secondary" data-write onclick="App.setAccountActive(${a.id}, false)">Deactivate</button>`}
-                        ${a.is_control ? '' : `<button data-destructive class="btn btn-sm btn-secondary" data-write onclick="App.deleteAccount(${a.id})">Delete</button>`}
+                        ${rowAction('Delete', `App.deleteAccount(${a.id})`, { attrs: 'data-destructive data-write', off: a.is_control ? 'SlowBooks Pro finds this account by its number, so it cannot be deleted' : '' })}
                     </td>
                 </tr>`;
             }
@@ -2266,6 +2279,10 @@ const App = {
                       text: (c) => App.searchContactText(c) },
                     { key: 'vendors', label: 'Vendors', onClick: (item) => `App.navigate('#/vendors/${Number(item.id)}');closeSearchDropdown();`,
                       text: (v) => App.searchContactText(v) },
+                    // an employee by name or employee number opens its details;
+                    // only the id crosses into the attribute
+                    { key: 'employees', label: 'Employees', onClick: (item) => `EmployeesPage.viewDetails(${Number(item.id)});closeSearchDropdown();`,
+                      text: (e) => e.employee_number ? `${e.name} · No. ${e.employee_number}` : e.name },
                     { key: 'items', label: 'Items', onClick: (item) => `App.navigate('#/items');closeSearchDropdown();` },
                     // an account opens its register (#240): the bank register for a
                     // bank or card account, the drill-down for the rest
@@ -2327,6 +2344,7 @@ const App = {
                     <div style="display:flex; flex-direction:column; gap:8px;">
                         <a href="/api/csv/export/customers" class="btn btn-secondary" download>Export ${T('Customers')}</a>
                         <a href="/api/csv/export/vendors" class="btn btn-secondary" download>Export Vendors</a>
+                        <a href="/api/csv/export/employees" class="btn btn-secondary" download data-admin>Export Employees</a>
                         <a href="/api/csv/export/items" class="btn btn-secondary" download>Export Items</a>
                         <a href="/api/csv/export/invoices" class="btn btn-secondary" download>Export ${T('Invoices')}</a>
                         <a href="/api/csv/export/bills" class="btn btn-secondary" download>Export Bills</a>
@@ -2569,7 +2587,7 @@ const App = {
                         </select></div>
                     <div class="form-group"><label>PO #</label>
                         <input name="po_number" id="qe-po"></div>
-                    <div class="form-group"><label for="qe-tax-rate">Tax Rate (%)</label>
+                    <div class="form-group"><label for="qe-tax-rate">Sales Tax Rate (%)</label>
                         <input name="tax_rate" id="qe-tax-rate" type="number" step="0.0001" value="${taxPct}" oninput="App.qeRecalc()"></div>
                 </div>
                 <h3 style="margin:12px 0 8px; font-size:14px;">Line Items</h3>
@@ -2922,9 +2940,11 @@ const App = {
     // buttons for them and its new-document buttons (`rack`), the Report
     // Center's cards (`reports`), the global search's results (`search`),
     // the Home page's cards (`widgets`) and the form fields that ask
-    // featureOn(key). Nothing is deleted and the API answers as before. A
+    // featureOn(key). Nothing is deleted and the API answers as before. An
+    // area marked `offByDefault` is off until the setting is "true". A
     // construction company keeps the areas marked `construction`: its
-    // contractor features are built on them.
+    // contractor features are built on them; a nonprofit keeps the ones
+    // marked `nonprofit` (Classes: its funds are its classes).
     FEATURES: {
         estimates: { setting: 'feature_estimates', label: 'Estimates', construction: true,
             hides: "The Estimates page and its Fast Rack buttons, estimates in Search, the Estimate Closing Rate report and a job budget's Seed from an estimate.",
@@ -2935,7 +2955,7 @@ const App = {
         payroll: { setting: 'feature_payroll', label: 'Payroll & HR', construction: true,
             hides: "Employees, Payroll, Onboarding, Time Entries, Time Off, Benefits and Garnishments, their Fast Rack buttons, and the payroll sections of Settings. Tax Forms stays, for vendors' 1099s and the year-end forms of payroll already run.",
             pages: ['employees', 'payroll', 'hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-deductions'],
-            rack: ['new_employee', 'new_time_entry'] },
+            rack: ['new_employee', 'new_time_entry'], search: ['employees'] },
         budgets: { setting: 'feature_budgets', label: 'Budgets',
             hides: "The Budgets page and the Budget vs Actual report. A job's own budget stays with the job.",
             pages: ['budgets'], reports: ['budget-vs-actual'] },
@@ -2947,6 +2967,26 @@ const App = {
             pages: ['reseller-permits'], rack: ['new_reseller_permit'] },
         foreign_currency: { setting: 'feature_foreign_currency', label: 'Foreign currencies',
             hides: 'The Currency and Exchange Rate fields on invoices, sales receipts and bills: every new document is in the home currency.' },
+        // Off until turned on (`offByDefault`): few companies pay union wages.
+        union_payroll: { setting: 'feature_union_payroll', label: 'Union Payroll', offByDefault: true,
+            hides: "Union and prevailing-wage payroll: the Union Payroll page with its locals, wage determinations, rate sheets and certified payroll reports, and an employee's Home local and Union classification. A shop that is not union turns it on for prevailing-wage jobs. It is off until turned on; what was entered stays.",
+            pages: ['hr-union'] },
+        // #1648: a pay link the company cannot see it is sending would be
+        // sent unseen, so documents and emails stop offering one while off
+        // (invoice_pay_url in app/services/payments). The pay page and the
+        // providers' webhooks are outside the window and keep working.
+        online_payments: { setting: 'feature_online_payments', label: 'Online Payments',
+            hides: "The Online Payments section of Settings, an invoice's Copy Payment Link button and No online payment box (each invoice keeps its choice), and the Pay Online link in invoice emails. A link already sent still works, and a payment made through it is recorded as before." },
+        email_reminders: { setting: 'feature_email_reminders', label: 'Email Reminders',
+            hides: "The Collections page and its Fast Rack button, the Collections section of Settings with the reminder rules, and a customer's Send invoice reminders box (each customer keeps its choice). No reminder is sent from the window while it is off. Statements and collection letters still go out from Reports.",
+            pages: ['collections'], rack: ['collections'] },
+        // #1648: every class field, column and filter is drawn by ClassPick
+        // (utils.js), which asks this switch; a hidden field keeps a
+        // record's own class through an edit.
+        // (its label in the company's words: a nonprofit's are Funds)
+        classes: { setting: 'feature_classes', get label() { return T('Classes'); }, nonprofit: true,
+            hides: "The Classes page and its Fast Rack button, classes in Search, the Classes section of Settings, the P&L by Class, P&L Unclassified and Reclassify Transactions reports, and the Class fields, line and list columns and filters on every form, register and report. Each record keeps its class, and a new one gets none. Exports keep their Class column, and imports go on reading a file's classes, archived ones included.",
+            pages: ['classes'], rack: ['classes'], reports: ['profit-loss-by-class', 'profit-loss-unclassified', 'reclassify'], search: ['classes'] },
     },
 
     // Is the area shown? An unknown key is: nothing hides by mistake.
@@ -2954,7 +2994,8 @@ const App = {
         const f = App.FEATURES[key];
         if (!f) return true;
         if (f.construction && typeof Terms !== 'undefined' && Terms.isConstruction && Terms.isConstruction()) return true;
-        return String((App.settings || {})[f.setting] ?? 'true') !== 'false';
+        if (f.nonprofit && typeof Terms !== 'undefined' && Terms.isNonprofit && Terms.isNonprofit()) return true;
+        return String((App.settings || {})[f.setting] ?? (f.offByDefault ? 'false' : 'true')) !== 'false';
     },
 
     // The area a page (data-page), a Fast Rack id, a report view, a search
@@ -3226,7 +3267,7 @@ const App = {
     // Sidebar entries the server serves to admins only (app.main RBAC).
     // Migrate Data too: its dry run and its import are refused to every
     // other role, so a bookkeeper had a page on which nothing worked.
-    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-deductions', 'hr-tax-forms', 'users', 'migrate'],
+    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-union', 'hr-deductions', 'hr-tax-forms', 'users', 'migrate'],
     // Pages the server refuses a read-only sign-in, reads included.
     NOT_FOR_READONLY_PAGES: ['audit'],
 
@@ -3647,6 +3688,8 @@ const App = {
     // role gets a 403). Not marked done on a 401: the sign-in reloads the
     // page, and the check should run then.
     checkReminders() {
+        // Email Reminders turned off (#1648): the window sends none
+        if (!App.featureOn('email_reminders')) return;
         const KEY = 'sb_reminders_checked';
         try { if (sessionStorage.getItem(KEY)) return; } catch (e) { return; }
         const done = () => { try { sessionStorage.setItem(KEY, '1'); } catch (e) { /* no storage */ } };
@@ -3790,7 +3833,75 @@ const App = {
                 + `<span class="update-badge__text">Version ${escapeHtml(check.latest_version)} is available`
                 + `<span class="update-badge__cta">See what changed &rarr;</span></span>`;
             mount.appendChild(link);
+            if (check.in_app_update) App.offerUpdateNow(mount, check);
         } catch (e) { /* offline or pre-auth — footer stays as shipped */ }
+    },
+
+    // Update now (#765), under the banner when an administrator turned on
+    // Settings > Users and security > Updates > "Install updates from inside
+    // the app". The server reads the release list itself, downloads this
+    // computer's installer, checks it and opens it; nothing here names a
+    // file or an address.
+    offerUpdateNow(mount, check) {
+        if (mount.querySelector('.update-install')) return;
+        const box = document.createElement('div');
+        box.className = 'update-install';
+        box.innerHTML = `<button type="button" class="btn btn-sm btn-secondary update-install__go">Update now</button>
+            <button type="button" class="btn btn-sm btn-secondary update-install__cancel" hidden>Cancel</button>
+            <div class="update-install__status" role="status" aria-live="polite"></div>`;
+        const go = box.querySelector('.update-install__go');
+        go.setAttribute('aria-label', `Update now to version ${check.latest_version}`);
+        go.addEventListener('click', () => App.startUpdate(box));
+        box.querySelector('.update-install__cancel').addEventListener('click', async (ev) => {
+            ev.currentTarget.disabled = true;
+            try { App.showUpdateJob(box, await API.post('/system/app-update/cancel', {})); } catch (e) { /* the next poll says */ }
+        });
+        mount.appendChild(box);
+    },
+
+    async startUpdate(box) {
+        const go = box.querySelector('.update-install__go');
+        go.disabled = true;
+        let job;
+        try {
+            job = await API.post('/system/app-update/start', {});
+        } catch (e) {
+            go.disabled = false;
+            box.querySelector('.update-install__status').textContent = e.message || 'The update could not be started.';
+            return;
+        }
+        App.showUpdateJob(box, job);
+        const poll = async () => {
+            let now;
+            try { now = await API.get('/system/app-update/status'); } catch (e) { setTimeout(poll, 2000); return; }
+            if (App.showUpdateJob(box, now)) setTimeout(poll, 700);
+        };
+        setTimeout(poll, 700);
+    },
+
+    // Draws one status answer; true while the update is still going.
+    showUpdateJob(box, job) {
+        const status = box.querySelector('.update-install__status');
+        const go = box.querySelector('.update-install__go');
+        const cancel = box.querySelector('.update-install__cancel');
+        const state = (job && job.state) || 'idle';
+        const going = ['checking', 'downloading', 'verifying', 'launching'].includes(state);
+        cancel.hidden = !going || state === 'launching';
+        cancel.disabled = false;
+        go.hidden = going || state === 'launched';
+        go.disabled = false;
+        if (state === 'checking') status.textContent = 'Reading the release list…';
+        else if (state === 'downloading') {
+            const mb = n => (n / 1048576).toFixed(1);
+            status.textContent = job.total
+                ? `Downloading the installer: ${mb(job.received)} of ${mb(job.total)} MB`
+                : `Downloading the installer: ${mb(job.received)} MB`;
+        } else if (state === 'verifying') status.textContent = 'Checking the installer…';
+        else if (state === 'launching') status.textContent = 'Opening the installer…';
+        else if (state === 'failed') {
+            status.innerHTML = `${escapeHtml(job.message)} <a href="${escapeHtml(job.download_url)}" target="_blank" rel="noopener">Download it from the website instead</a>.`;
+        } else status.textContent = (job && job.message) || '';
+        return going;
     },
 
     // The backup at close that was not made (#1538): an administrator is told

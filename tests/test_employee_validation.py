@@ -73,7 +73,11 @@ def test_good_values_are_kept_and_tidied(client):
 def test_the_form_asks_for_the_right_shapes():
     js = (JS / "employees.js").read_text(encoding="utf-8")
     form = js[js.index("async showForm(") : js.index("async save(")]
-    assert 'name="ssn_last_four" maxlength="4" pattern="[0-9]{4}"' in form
+    # one box for the full number or only the last four (#1654), sent
+    # through EmployeesPage._ssnFields; the server checks the shape
+    assert "EmployeesPage._ssnFieldHtml(id, emp)" in form
+    box = js[js.index("_ssnFieldHtml(id, emp) {") : js.index("_ssnFields(typed")]
+    assert 'name="ssn_entry"' in box and 'inputmode="numeric" maxlength="11"' in box
     # the app's amount box (#1442): a minus or a figure finer than a cent is
     # refused in the server's words, at the box, not by the browser's bubble
     assert 'name="pay_rate" class="money" type="number" step="any"' in form

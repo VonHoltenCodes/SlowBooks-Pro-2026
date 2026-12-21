@@ -4,26 +4,33 @@
  * item, then marks the estimate CONVERTED.
  */
 const EstimatesPage = {
-    showAll() { EstimatesPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
-        const { rows: estimates, note: capNote } = await listRows(EstimatesPage, '/estimates', 'EstimatesPage.showAll()', 'estimates');
+        // every estimate, the first page at once (#1647)
+        const source = await listSource('/estimates');
+        const estimates = source.rows;
         const con = Terms.isConstruction();
         return renderListPage({
             title: 'Estimates',
             // a bid log needs a status filter; a business estimate list is as it was
             filter: con ? {
                 id: 'est-status-filter',
-                rowSelector: '.est-row',
                 options: [['pending', 'Pending'], ['accepted', 'Accepted'], ['rejected', 'Lost'], ['converted', 'Converted'], ['void', 'Void']],
             } : null,
-            headerHtml: `<button class="btn btn-primary" onclick="EstimatesPage.showForm()">+ New Estimate</button>` + capNote,
+            headerHtml: `<button class="btn btn-primary" onclick="EstimatesPage.showForm()">+ New Estimate</button>`,
             empty: `<p>No estimates yet.</p>
                 <button class="btn btn-primary" onclick="EstimatesPage.showForm()" style="margin-top:10px;">+ Create your first estimate</button>`,
-            columns: ['#', T('Customer'), 'Date', 'Expires', 'Status',
-                { label: 'Total', cls: 'amount' }, 'Actions'],
+            columns: [
+                { label: '#', key: 'estimate_number' },
+                { label: T('Customer'), key: 'customer_name' },
+                { label: 'Date', key: 'date' },
+                { label: 'Expires', key: 'expiration_date' },
+                { label: 'Status', key: 'status' },
+                { label: 'Total', cls: 'amount', key: 'total' },
+                'Actions'],
+            sort: { id: 'est-list' },
             items: estimates,
-            row: est => `<tr class="est-row" data-status="${est.status}">
+            source,
+            row: est => `<tr class="est-row" data-status="${est.status}" data-id="${Number(est.id)}">
                     <td><strong>${escapeHtml(est.estimate_number)}</strong></td>
                     <td>${escapeHtml(est.customer_name || '')}</td>
                     <td>${formatDate(est.date)}</td>
@@ -32,8 +39,8 @@ const EstimatesPage = {
                     <td class="amount">${formatCurrency(est.total)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="EstimatesPage.view(${est.id})">View</button>
-                        ${est.status === 'void' ? '' : `<button class="btn btn-sm btn-secondary" onclick="EstimatesPage.showForm(${est.id})">Edit</button>`}
-                        ${est.status === 'void' ? '' : con ? EstimatesPage.constructionActionsHtml(est) : (est.status !== 'converted' ? `<button class="btn btn-sm btn-primary" onclick="EstimatesPage.convert(${est.id})">Convert</button>` : '')}
+                        ${rowAction('Edit', `EstimatesPage.showForm(${est.id})`, { off: est.status === 'void' ? 'A void estimate cannot be edited' : '' })}
+                        ${con ? EstimatesPage.constructionActionsHtml(est) : rowAction('Convert', `EstimatesPage.convert(${est.id})`, { cls: 'btn-primary', off: EstimatesPage.convertOff(est) })}
                     </td>
                 </tr>`,
         });
@@ -42,12 +49,33 @@ const EstimatesPage = {
     // A construction estimate's main action is Accept (the job is won), then
     // Convert only on a job that does not bill by pay application; a bid that
     // is still open can be marked lost.
+    // A button one row cannot use is drawn grayed with its reason (#1647).
     constructionActionsHtml(est) {
         const canAccept = est.status === 'pending' && !!est.job_id;
-        const canConvert = est.status !== 'converted' && est.status !== 'rejected' && !est.bills_by_pay_app;
-        return (canAccept ? `<button class="btn btn-sm btn-primary" onclick="EstimatesPage.accept(${est.id})">Accept</button>` : '')
-            + (canConvert ? `<button class="btn btn-sm ${canAccept ? 'btn-secondary' : 'btn-primary'}" onclick="EstimatesPage.convert(${est.id})">Convert</button>` : '')
-            + (est.status === 'pending' ? `<button class="btn btn-sm btn-secondary" onclick="EstimatesPage.markLost(${est.id})">Mark lost</button>` : '');
+        return rowAction('Accept', `EstimatesPage.accept(${est.id})`, { cls: 'btn-primary', off: EstimatesPage.acceptOff(est) })
+            + rowAction('Convert', `EstimatesPage.convert(${est.id})`, { cls: canAccept ? 'btn-secondary' : 'btn-primary', off: EstimatesPage.convertOff(est, true) })
+            + rowAction('Mark lost', `EstimatesPage.markLost(${est.id})`, { off: est.status === 'pending' ? '' : EstimatesPage.decidedWhy(est, 'marked lost') });
+    },
+
+    // Why a row's Accept, Convert or Mark lost is unavailable ('' when it
+    // is not), said on the grayed button (#1647).
+    decidedWhy(est, done) {
+        if (est.status === 'void') return `A void estimate cannot be ${done}`;
+        return {
+            accepted: 'This estimate is already accepted',
+            converted: 'This estimate is already converted',
+            rejected: 'This estimate is marked lost',
+        }[est.status] || `Only a pending estimate can be ${done}`;
+    },
+    acceptOff(est) {
+        if (est.status !== 'pending') return EstimatesPage.decidedWhy(est, 'accepted');
+        return est.job_id ? '' : Terms.text('This estimate needs a job to accept: Edit and pick one');
+    },
+    convertOff(est, construction = false) {
+        if (est.status === 'void' || est.status === 'converted') return EstimatesPage.decidedWhy(est, 'converted');
+        if (!construction) return '';
+        if (est.status === 'rejected') return EstimatesPage.decidedWhy(est, 'converted');
+        return est.bills_by_pay_app ? Terms.text('Its job bills by pay application, not from this estimate') : '';
     },
 
     // Why a pending estimate has no Accept: it has no job to budget.
@@ -82,6 +110,7 @@ const EstimatesPage = {
         openModal(`Estimate #${est.estimate_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(est.customer_name || '')}<br>
+                ${est.contact_name ? `<strong>Attn:</strong> ${escapeHtml(est.contact_name)}<br>` : ''}
                 ${construction && est.job_name ? `<strong>Project:</strong> ${escapeHtml(est.job_name)}${est.job_site_address ? ', ' + escapeHtml(est.job_site_address) : ''}<br>` : ''}
                 <strong>Date:</strong> ${formatDate(est.date)}<br>
                 ${est.expiration_date ? `<strong>Expires:</strong> ${formatDate(est.expiration_date)}<br>` : ''}
@@ -257,6 +286,14 @@ const EstimatesPage = {
         }
         const ncf = $('#est-new-customer-form');
         if (ncf) ncf.style.display = 'none';
+        const contactSel = $('#est-contact-select');
+        if (contactSel) contactSel.innerHTML = EstimatesPage.contactOptions(customerId, '');
+    },
+
+    // The contacts the estimate's customer has, for its Attn picker (#1231).
+    contactOptions(customerId, selectedId = '', savedName = '') {
+        if (typeof ContactsPanel === 'undefined') return '<option value="">None</option>';
+        return ContactsPanel.contactOptions(EstimatesPage._customers, customerId, selectedId, savedName);
     },
 
     async saveNewCustomer() {
@@ -272,6 +309,8 @@ const EstimatesPage = {
             const opt = document.createElement('option');
             opt.value = cust.id; opt.textContent = cust.name; opt.selected = true;
             sel.appendChild(opt);
+            const contactSel = $('#est-contact-select');
+            if (contactSel) contactSel.innerHTML = EstimatesPage.contactOptions(cust.id, '');
             $('#est-new-customer-form').style.display = 'none';
             toast(`${T('Customer')} "${cust.name}" created`);
         } catch (err) { toast(err.message, 'error'); }
@@ -343,7 +382,9 @@ const EstimatesPage = {
                         <input name="date" type="date" required value="${est.date}"></div>
                     <div class="form-group"><label>Expiration Date</label>
                         <input name="expiration_date" type="date" value="${est.expiration_date || ''}"></div>
-                    <div class="form-group"><label>Tax Rate (%)</label>
+                    <div class="form-group"><label for="est-contact-select">Attn:</label>
+                        <select name="contact_id" id="est-contact-select">${EstimatesPage.contactOptions(est.customer_id, est.contact_id, est.contact_name)}</select></div>
+                    <div class="form-group"><label>Sales Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${+((est.tax_rate || 0) * 100).toFixed(4)}"
                             oninput="EstimatesPage.recalc()"></div>
                     ${classGroup}${jobGroup}${TaxExempt.switchHtml(!!est.tax_exempt, 'EstimatesPage.recalc()')}
@@ -951,6 +992,7 @@ const EstimatesPage = {
             expiration_date: form.expiration_date.value || null,
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.contactPayload(form)),
             class_id: classIdFromForm(form),
             job_id: jobIdFromForm(form),
             tax_exempt: TaxExempt.value(form),

@@ -49,6 +49,8 @@ async function run(c) {
     },
   };
   vm.createContext(ctx);
+  // the shared class pickers (#1648), as utils.js has them
+  vm.runInContext(require('./class_pick_source.cjs')(), ctx);
   vm.runInContext(JS('api.js') + '\nthis.API = API;', ctx);
   vm.runInContext(JS('bank_rules.js') + '\nthis.BankRulesPage = BankRulesPage;', ctx);
   ctx.FormData = class {

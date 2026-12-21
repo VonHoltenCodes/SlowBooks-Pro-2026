@@ -70,6 +70,9 @@ function load(file, name, { accounts, settings = {}, routes = {} }) {
     };
     context.fetchAllPages = url => context.API.get(url);
     vm.createContext(context);
+    // the row's buttons are drawn by utils.js's rowAction (#1647)
+    const utilsSrc = fs.readFileSync(path.join(__dirname, '../../app/static/js/utils.js'), 'utf8');
+    vm.runInContext(utilsSrc.slice(utilsSrc.indexOf('let _rowActionSeq = 0;'), utilsSrc.indexOf('// An unavailable row action (rowAction) does nothing')), context);
     // the tortoise helper the forms' teaching text sits behind (#977)
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/hint.js'), 'utf8'), context);
     // the files a new document holds before its first save (#881): not this test's

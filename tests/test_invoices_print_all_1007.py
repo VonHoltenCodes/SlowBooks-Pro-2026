@@ -204,16 +204,21 @@ def test_print_all_is_in_the_list_header_and_prints_the_shown_rows():
     ]
     assert 'onclick="InvoicesPage.printAll()"' in header
     assert ">Print all</button>" in header
-    body = JS[JS.index("    printAll() {") :]
+    body = JS[JS.index("    async printAll() {") :]
     body = body[: body.index("\n    },")]
-    # the rows the status filter left showing, in the order on screen
-    assert "$$('.inv-row')" in body
-    assert "row.style.display !== 'none'" in body
+    # the whole list as filtered and sorted, every page of it (#1647): not
+    # only the rows drawn on the page in view
+    assert "await ListView.whole('inv-list')" in body
+    # up to the route's limit it opens at once; past it, in parts of that
+    # size ("1–200", "201–400", ...), each opened from the dialog
+    assert "if (ids.length <= max) {" in body
+    assert "InvoicesPage.printPart(ids);" in body
+    assert "InvoicesPage.PRINT_ALL_MAX" in body
+    assert "data-print-part=" in body
     assert (
         "window.open(`/api/invoices/print-preview?ids=${ids.join(',')}`, '_blank')"
-        in body
+        in JS
     )
-    assert "InvoicesPage.PRINT_ALL_MAX" in body
     assert f"PRINT_ALL_MAX: {MAX_INVOICES}," in JS
 
 

@@ -313,16 +313,18 @@ payment's check prints from its bill.
 ### Where bill payments come from
 
 Settings → Connections → Bill Payments holds the **default pay-from
-account** (#1423): the account Pay Bills opens on in Pay From Account, on
-the Bills page and from a vendor's page. It can still be changed for a run.
-Only an account Pay Bills itself offers can be the default: an active bank
-or credit card account from the chart. Left blank, Pay Bills opens on
-Select... as it always did (a payment with no account chosen pays from
-Checking), and so it does when the default has since been made inactive or
-deleted; Settings then names it *(unavailable)* until another is picked.
-The default only chooses where the form starts: a bill payment sent to the
-API without an account still pays from Checking, and one already saved keeps
-its account.
+account** (#1423, #1457): the account Pay Bills opens on in Pay From
+Account, on the Bills page and from a vendor's page, and Enter Expense opens
+on in Paid From. It can still be changed for a run. Only an account Pay
+Bills itself offers can be the default: an active bank or credit card
+account from the chart. Left blank, Pay Bills opens on Select... and Enter
+Expense keeps its own starting account (the default deposit account, then
+the first active checking) as they always did, and so they do when the
+default has since been made inactive or deleted; Settings then names it
+*(unavailable)* until another is picked. A bill payment sent to the API
+without an account pays from the default and records that account, falling
+back to Checking when there is none or it is no longer usable; a payment
+already saved keeps its account.
 
 ### A bill payment's check memo
 

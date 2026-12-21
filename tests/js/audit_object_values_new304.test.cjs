@@ -13,11 +13,15 @@ async function rendered(logs) {
     const results = { innerHTML: '' };
     const context = {
         console,
+        URLSearchParams,
         setTimeout: () => 0,
         escapeHtml: (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'),
         hint: () => '',
         $: (sel) => (sel === '#audit-results' ? results : null),
         API: { get: async () => logs },
+        // the shared list (utils.js, #1647): its rows, drawn by the page
+        listSource: async () => ({ rows: logs }),
+        listViewHtml: (opts) => opts.items.map(opts.row).join(''),
     };
     vm.createContext(context);
     vm.runInContext(JS('audit.js') + '\nthis.AuditPage = AuditPage;', context);

@@ -38,6 +38,8 @@ CO_KINDS = ("pco", "owner", "sub")
 # Lifecycle. "promoted" is only ever a PCO's — the state it lands in once it
 # has been promoted to an owner CO.
 # "superseded" is only ever a PCO's — replaced by a newer revision.
+# "withdrawn" is a potential or owner change order the contractor took back
+# before the owner answered (#1570); like a rejected one it stays on the log.
 CO_STATUSES = (
     "draft",
     "pending",
@@ -46,7 +48,14 @@ CO_STATUSES = (
     "void",
     "promoted",
     "superseded",
+    "withdrawn",
 )
+
+# Priced but not yet approved (#1570): a potential or owner change order in
+# draft or pending. Exposure, not contract: it posts nothing and moves no
+# contract or budget figure until an owner change order is approved.
+CO_OPEN_KINDS = ("pco", "owner")
+CO_OPEN_STATUSES = ("draft", "pending")
 
 # What pays for an owner change order. "contract" adds to the contract sum;
 # "contingency" draws the owner's contingency down; "allowance" spends an
@@ -128,6 +137,12 @@ class ChangeOrder(Base):
         Boolean, nullable=False, default=False, server_default=false()
     )
     voided_at = Column(DateTime(timezone=True), nullable=True)
+
+    # The pending change order log (#1570): who the priced change went to
+    # and the day it went, and the contractor's own notes. Words, no money.
+    sent_to = Column(String(200), nullable=True)
+    sent_on = Column(Date, nullable=True)
+    notes = Column(Text, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(

@@ -285,6 +285,13 @@ class PayStubBenefit(Base):
     # The amounts
     employee_amount = Column(Numeric(15, 2), nullable=False, default=0)
     employer_amount = Column(Numeric(15, 2), nullable=False, default=0)
+    # The vendor bill that remitted this line (#1654, piece 3): set by
+    # create_remittance_bill, from the Benefits remittance screen or a union
+    # fund report, so neither bills a line twice. A void bill counts as
+    # none (the line can be billed again); NULL = not billed here.
+    remittance_bill_id = Column(
+        Integer, ForeignKey("bills.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     pay_stub = relationship("PayStub", back_populates="benefits")
     benefit_code = relationship("BenefitCode")

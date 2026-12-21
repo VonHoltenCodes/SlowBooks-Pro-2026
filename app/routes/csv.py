@@ -130,6 +130,17 @@ def csv_export_invoices(
     return _csv_response(csv_data, "invoices.csv", request)
 
 
+@router.get("/export/employees")
+def csv_export_employees(request: Request, db: Session = Depends(get_db)):
+    """The Employees list as CSV (2.33.1), with each employee number. An
+    administrator's, or a token allowed to run payroll: the list is HR's."""
+    from app.routes._roles import may_run_payroll
+
+    if not may_run_payroll(request):
+        raise HTTPException(status_code=403, detail="Admin role required")
+    return _csv_response(csv_export.export_employees(db), "employees.csv", request)
+
+
 @router.get("/export/accounts")
 def csv_export_accounts(request: Request, db: Session = Depends(get_db)):
     csv_data = export_accounts(db)

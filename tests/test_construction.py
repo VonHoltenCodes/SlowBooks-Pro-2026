@@ -150,8 +150,10 @@ def test_report_center_holds_the_contractor_cards_in_the_jobs_section_and_keeps_
         "wip-schedule",
         "cost-to-complete",
         "change-order-log",
+        "pending-change-order-log",  # #1570
         "buyout",
         "job-cost-by-vendor",
+        "equipment-earnings",  # #1568
         "cost-to-complete-forecast",
         "commitment-status",
         "field-ticket-log",
@@ -162,14 +164,14 @@ def test_report_center_holds_the_contractor_cards_in_the_jobs_section_and_keeps_
     # by title, between the vendor side and the books tools
     jobs = [v for v in got["construction"] if v in construction_only]
     start = got["construction"].index(jobs[0])
-    block = got["construction"][start : start + 13]
+    block = got["construction"][start : start + len(construction_only) + 3]
     assert set(block) == set(construction_only) | {
         "job-profitability",
         "job-budget-vs-actual",
         "unbilled-job-costs",  # every business has it (#1206)
     }
     assert got["construction"].index("ap-aging") < start
-    assert got["construction"].index("books-check") > start + 12
+    assert got["construction"].index("books-check") > start + len(construction_only) + 2
     # the five show in construction mode only; everything else is the business
     # set, unchanged
     assert set(got["construction"]) - set(got["business"]) == set(construction_only)

@@ -264,6 +264,7 @@ def _notice_out(n: LienNotice, counts: dict) -> LienNoticeOut:
     out = LienNoticeOut.model_validate(n)
     out.job_name = n.job.name if n.job else None
     out.vendor_name = n.vendor.name if n.vendor else None
+    out.subcontractor_name = n.subcontractor.name if n.subcontractor else None
     out.attachment_count = int(counts.get(n.id, 0))
     return out
 
@@ -286,6 +287,37 @@ def _check_sender(db: Session, vendor_id, sender_name) -> None:
         )
 
 
+def _check_joint_check(
+    db: Session, subcontractor_id, joint_check: bool, vendor_id
+) -> None:
+    """A second-tier party's notice names the Sub its sender works for: a
+    vendor marked Sub, and not the sender itself. A joint check is asked
+    for on a payment to that Sub, so the mark needs it."""
+    if subcontractor_id is not None:
+        sub = db.get(Vendor, subcontractor_id)
+        if sub is None:
+            raise HTTPException(status_code=404, detail="Vendor not found")
+        if sub.vendor_type != "sub":
+            raise HTTPException(
+                status_code=422,
+                detail=f"{sub.name} is not marked as a Sub. Pick the "
+                "subcontractor the sender works for.",
+            )
+        if vendor_id is not None and vendor_id == subcontractor_id:
+            raise HTTPException(
+                status_code=422,
+                detail="The notice is from the Sub itself. Pick the Sub the "
+                "sender works for only on a notice from a supplier or a "
+                "sub-subcontractor.",
+            )
+    if joint_check and subcontractor_id is None:
+        raise HTTPException(
+            status_code=422,
+            detail="A joint check is paid to a Sub and the sender together: "
+            "pick the Sub the sender works for.",
+        )
+
+
 @notices_router.get("", response_model=list[LienNoticeOut])
 def list_lien_notices(
     job_id: int | None = Query(None),
@@ -296,7 +328,11 @@ def list_lien_notices(
     if job_id is not None:
         q = q.filter(LienNotice.job_id == job_id)
     if vendor_id is not None:
-        q = q.filter(LienNotice.vendor_id == vendor_id)
+        # the notices it sent, and those from the parties behind it
+        q = q.filter(
+            (LienNotice.vendor_id == vendor_id)
+            | (LienNotice.subcontractor_id == vendor_id)
+        )
     rows = q.order_by(LienNotice.received_date.desc(), LienNotice.id.desc()).all()
     counts = _attachment_counts(db, NOTICE_ENTITY, [n.id for n in rows])
     return [_notice_out(n, counts) for n in rows]
@@ -313,11 +349,15 @@ def create_lien_notice(data: LienNoticeCreate, db: Session = Depends(get_db)):
     if db.get(Job, data.job_id) is None:
         raise HTTPException(status_code=404, detail="Job not found")
     _check_sender(db, data.vendor_id, data.sender_name)
+    _check_joint_check(db, data.subcontractor_id, data.joint_check, data.vendor_id)
     fields = data.model_dump()
     if fields.get("received_date") is None:
         fields["received_date"] = _date.today()
     n = LienNotice(**fields)
     db.add(n)
+    if n.joint_check:
+        # the Sub's open bills on the job take the joint check fact
+        _vendors_changed(db, [n.subcontractor_id])
     db.commit()
     db.refresh(n)
     return _notice_out(n, {})
@@ -331,15 +371,34 @@ def update_lien_notice(
     sent = reject_null_updates(
         LienNotice,
         data.model_dump(exclude_unset=True),
-        allow_null=("vendor_id", "sender_name", "notice_date", "amount", "notes"),
+        allow_null=(
+            "vendor_id",
+            "sender_name",
+            "notice_date",
+            "amount",
+            "notes",
+            "subcontractor_id",
+        ),
     )
     _check_sender(
         db,
         sent.get("vendor_id", n.vendor_id),
         sent.get("sender_name", n.sender_name),
     )
+    _check_joint_check(
+        db,
+        sent.get("subcontractor_id", n.subcontractor_id),
+        sent.get("joint_check", n.joint_check),
+        sent.get("vendor_id", n.vendor_id),
+    )
+    before = n.subcontractor_id if n.joint_check else None
     for key, value in sent.items():
         setattr(n, key, value)
+    after = n.subcontractor_id if n.joint_check else None
+    if before != after:
+        # a joint check asked for, moved or settled: the Subs' open bills
+        # are read again (a hold SlowBooks Pro placed for it is lifted)
+        _vendors_changed(db, [v for v in (before, after) if v is not None])
     db.commit()
     db.refresh(n)
     return _notice_out(n, _attachment_counts(db, NOTICE_ENTITY, [n.id]))
@@ -348,7 +407,10 @@ def update_lien_notice(
 @notices_router.delete("/{notice_id}")
 def delete_lien_notice(notice_id: int, db: Session = Depends(get_db)):
     n = _get_notice(db, notice_id)
+    sub = n.subcontractor_id if n.joint_check else None
     _remove_attachments(db, NOTICE_ENTITY, n.id)
     db.delete(n)
+    if sub is not None:
+        _vendors_changed(db, [sub])
     db.commit()
     return {"status": "deleted"}

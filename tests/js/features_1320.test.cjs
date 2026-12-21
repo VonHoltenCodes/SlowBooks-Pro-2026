@@ -39,7 +39,10 @@ const OFF = (keys) => Object.fromEntries(keys.map(k => [`feature_${k}`, 'false']
 
 test('every area is on by default, and on for a setting left out', () => {
     const { App } = load({});
-    for (const key of Object.keys(App.FEATURES)) assert.equal(App.featureOn(key), true, key);
+    // Union Payroll (#1654) is the one area off until turned on
+    for (const key of Object.keys(App.FEATURES)) assert.equal(App.featureOn(key), key !== 'union_payroll', key);
+    assert.equal(App.FEATURES.union_payroll.offByDefault, true);
+    assert.equal(load({ feature_union_payroll: 'true' }).App.featureOn('union_payroll'), true);
     assert.equal(App.featureOn('no_such_area'), true);
     const { App: App2 } = load({ feature_budgets: 'true' });
     assert.equal(App2.featureOn('budgets'), true);
@@ -49,14 +52,17 @@ test('the table names the switches the server has, each with its words', () => {
     const { App } = load({});
     const server = fs.readFileSync(path.join(ROOT, 'app/services/features.py'), 'utf8').replace(/\s+/g, ' ');
     const found = {};
-    for (const m of server.matchAll(/Feature\( ?"([a-z_]+)", "([^"]+)",?( "[^"]+",?)? ?\)/g)) {
-        found[m[1]] = { label: m[2], construction: !!m[3] };
+    // Feature("key", "Label"[, _kept("company type", "why" ...)][, on_by_default=False])
+    for (const m of server.matchAll(/Feature\( ?"([a-z_]+)", "([^"]+)",?( _kept\( ?"([a-z]+)",(?: "[^"]*")+,? ?\),?)?( on_by_default=False,?)? ?\)/g)) {
+        found[m[1]] = { label: m[2], kept: m[4] || '', offByDefault: !!m[5] };
     }
     assert.deepEqual(Object.keys(found).sort(), Object.keys(App.FEATURES).sort());
     for (const [key, f] of Object.entries(App.FEATURES)) {
         assert.equal(f.setting, `feature_${key}`);
         assert.equal(f.label, found[key].label, key);
-        assert.equal(!!f.construction, found[key].construction, key);
+        assert.equal(!!f.construction, found[key].kept === 'construction', key);
+        assert.equal(!!f.nonprofit, found[key].kept === 'nonprofit', key);
+        assert.equal(!!f.offByDefault, found[key].offByDefault, key);
         assert.ok(f.hides && f.hides.endsWith('.'), key);
     }
 });
@@ -142,7 +148,11 @@ test('the sidebar leaves out an area off, and shows it again when it is back on'
         assert.equal(shown[p], true, p);
     }
     for (const p of ['hr-tax-forms', 'reseller-permits', 'estimates', 'budgets', 'customers']) assert.equal(shown[p], false, p);
+    // Union Payroll (#1654) is off until turned on
     shown = sidebarWith(ctx, {});
+    assert.equal(shown['hr-union'], true);
+    assert.ok(Object.entries(shown).every(([p, h]) => h === (p === 'hr-union')));
+    shown = sidebarWith(ctx, { feature_union_payroll: 'true' });
     assert.ok(Object.values(shown).every(h => h === false));
 });
 
@@ -222,7 +232,7 @@ test('the Settings page draws one box per area, ticked while it shows', () => {
         const box = html.match(new RegExp(`<input type="checkbox" id="feature-${key}"[^>]*>`))[0];
         assert.match(box, new RegExp(`name="${f.setting}"`));
         assert.match(box, /data-bool/);
-        assert.equal(/ checked /.test(box), key !== 'budgets', key);
+        assert.equal(/ checked /.test(box), key !== 'budgets' && key !== 'union_payroll', key);
         assert.doesNotMatch(box, /disabled/);
     }
     // a construction company's contractor areas are ticked and locked
@@ -235,4 +245,120 @@ test('the Settings page draws one box per area, ticked while it shows', () => {
     assert.equal(SettingsPage._featureHidden({ feature_payroll: 'false' }, 'payroll'), ' hidden');
     assert.equal(SettingsPage._featureHidden({}, 'payroll'), '');
     assert.equal((settings.match(/data-feature="payroll"\$\{SettingsPage\._featureHidden\(s, 'payroll'\)\}/g) || []).length, 3);
+});
+
+// ---- Online Payments and Email Reminders (#1648) ---------------------------
+
+test('Email Reminders off: the Collections page, its Fast Rack button and its sidebar entry', () => {
+    const { App, FastRack } = load(OFF(['email_reminders']));
+    assert.equal(App.featureOfPage('collections', true), 'email_reminders');
+    assert.equal(FastRack.allowed(FastRack.byId('collections')), false);
+    assert.equal(FastRack.allowed(FastRack.byId('create_invoice')), true);
+    const shown = sidebarWith(load({}), OFF(['email_reminders']));
+    assert.equal(shown.collections, true);
+    assert.equal(shown.customers, false);
+    assert.equal(load({}).App.featureOfPage('collections', true), null);
+});
+
+test('Email Reminders off: the window asks for no reminder run', () => {
+    for (const [settings, asked] of [[{}, 1], [OFF(['email_reminders']), 0]]) {
+        const ctx = load(settings);
+        const calls = [];
+        ctx.sessionStorage = { getItem: () => null, setItem() {} };
+        ctx.API = { post: (url) => { calls.push(url); return Promise.resolve({ ran: false }); } };
+        vm.runInContext('sessionStorage = this.sessionStorage; API = this.API;', ctx);
+        ctx.App.checkReminders();
+        assert.equal(calls.length, asked, JSON.stringify(settings));
+        if (asked) assert.equal(calls[0], '/collections/reminders/run-if-due');
+    }
+});
+
+test('Online Payments off: the No online payment box is kept, unseen, with the document\'s choice', () => {
+    const ctx = { escapeHtml: s => String(s ?? '').replace(/"/g, '&quot;'), App: undefined };
+    vm.createContext(ctx);
+    const utils = read('utils.js');
+    const start = utils.indexOf('function featureOn(key)');
+    const end = utils.indexOf('// Multi-currency:');
+    vm.runInContext(utils.slice(start, end) + '\nthis.f = noOnlinePaymentGroupHtml;', ctx);
+    const on = ctx.f(true, 'Paid some other way');
+    assert.match(on, /<label>Online payment<\/label>/);
+    assert.match(on, /name="no_online_payment" title="Paid some other way" checked/);
+    ctx.App = { featureOn: (k) => k !== 'online_payments' };
+    const kept = ctx.f(true, 'Paid some other way');
+    assert.doesNotMatch(kept, /<label|form-group/);
+    assert.match(kept, /type="checkbox" name="no_online_payment"[^>]* hidden checked>/);
+    assert.doesNotMatch(ctx.f(false, 'x'), /checked/);
+    // the invoice and the recurring schedule both draw it there
+    assert.match(read('invoices.js'), /const onlineGroup = noOnlinePaymentGroupHtml\(/);
+    assert.match(read('recurring.js'), /\$\{noOnlinePaymentGroupHtml\(rec\.no_online_payment,/);
+    assert.doesNotMatch(read('invoices.js') + read('recurring.js'), /<input type="checkbox" name="no_online_payment"/);
+    // the invoice view's Copy Payment Link follows the switch
+    assert.match(read('invoices.js'), /inv\.no_online_payment \|\| !featureOn\('online_payments'\) \? '' : `<button[^`]*copyPaymentLink/);
+});
+
+test('the Online Payments and Collections sections of Settings go with their switches', () => {
+    const settings = read('settings.js');
+    assert.match(settings, /data-feature="online_payments"\$\{SettingsPage\._featureHidden\(s, 'online_payments'\)\} role="group" aria-labelledby="settings-h-online-payments"/);
+    assert.match(settings, /id="settings-collections" data-feature="email_reminders"\$\{SettingsPage\._featureHidden\(s, 'email_reminders'\)\}/);
+});
+
+// ---- Classes (#1648) --------------------------------------------------------
+// Every class field, column and filter goes through ClassPick (utils.js),
+// tests/js/class_pickers_shared_1648.test.cjs; here, the area's own parts.
+
+test('Classes off: the Classes page, its Fast Rack button, search section, reports and sidebar entry', () => {
+    const { App, FastRack } = load(OFF(['classes']));
+    assert.equal(App.featureOn('classes'), false);
+    assert.equal(App.featureOfPage('classes', true), 'classes');
+    assert.equal(FastRack.allowed(FastRack.byId('classes')), false);
+    for (const view of ['profit-loss-by-class', 'profit-loss-unclassified', 'reclassify']) {
+        assert.equal(App.featureOff('reports', view), true, view);
+    }
+    assert.equal(App.featureOff('reports', 'profit-loss'), false);
+    assert.equal(App.featureOff('search', 'classes'), true);
+    assert.equal(App.featureOff('search', 'customers'), false);
+    const shown = sidebarWith(load({}), OFF(['classes']));
+    assert.equal(shown.classes, true);
+    assert.equal(shown.accounts, false);
+    assert.equal(load({}).App.featureOfPage('classes', true), null);
+});
+
+test('a nonprofit keeps Classes, its funds, whatever is stored; a construction company does not', () => {
+    const settings = OFF(['classes', 'budgets']);
+    const { App, FastRack } = load(settings, 'nonprofit');
+    assert.equal(App.featureOn('classes'), true);
+    assert.equal(App.featureOn('budgets'), false);
+    assert.equal(FastRack.allowed(FastRack.byId('classes')), true);
+    // the contractor areas are a construction company's, not a nonprofit's
+    assert.equal(load(OFF(['estimates']), 'nonprofit').App.featureOn('estimates'), false);
+    assert.equal(load(settings, 'construction').App.featureOn('classes'), false);
+    assert.equal(load(settings, 'business').App.featureOn('classes'), false);
+});
+
+test('Settings: a nonprofit\'s Classes box is ticked and locked with its reason; the Classes section goes with the switch', () => {
+    const settings = read('settings.js');
+    const body = settings.slice(settings.indexOf('    _featureTable() {'), settings.indexOf('    // what the server said of each area'));
+    for (const kind of ['nonprofit', 'construction', 'business']) {
+        const ctx = load({}, kind);
+        vm.runInContext(`const SettingsPage = {\n${body}\n};\nthis.SettingsPage = SettingsPage;`, ctx);
+        const html = ctx.SettingsPage._featureSwitches({ company_type: kind, feature_classes: 'false' });
+        const box = html.match(/<input type="checkbox" id="feature-classes"[^>]*>/)[0];
+        const note = html.match(/<div class="hint" id="feature-classes-note"[^>]*>([^<]*)<\/div>/);
+        if (kind === 'nonprofit') {
+            assert.match(box, / checked /);
+            assert.match(box, /disabled/);
+            assert.equal(note[1], 'Classes stays on for a nonprofit company.');
+            assert.doesNotMatch(note[0], / hidden/);
+            assert.equal(ctx.SettingsPage._featureHidden({ company_type: kind, feature_classes: 'false' }, 'classes'), '');
+        } else {
+            assert.doesNotMatch(box, / checked /, kind);
+            assert.doesNotMatch(box, /disabled/, kind);
+            assert.equal(note[1], '', kind);
+            assert.equal(ctx.SettingsPage._featureHidden({ company_type: kind, feature_classes: 'false' }, 'classes'), ' hidden');
+        }
+        // the construction lock is as it was
+        const est = html.match(/<div class="hint" id="feature-estimates-note"[^>]*>([^<]*)<\/div>/)[1];
+        assert.equal(est, kind === 'construction' ? 'Estimates stays on for a construction company.' : '', kind);
+    }
+    assert.match(settings, /data-group="lists" data-feature="classes"\$\{SettingsPage\._featureHidden\(s, 'classes'\)\} role="group" aria-labelledby="settings-h-classes"/);
 });

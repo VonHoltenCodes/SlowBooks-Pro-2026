@@ -132,6 +132,99 @@ def _no_name_column(fieldnames, columns: dict) -> str:
     )
 
 
+# ── whose layout a heading row is (#1500) ──────────────────────────────────
+#
+# A file in another layout was read for whatever of its headings matched: a
+# chart of accounts on the customer import made a customer of every account.
+# The chart import refuses a heading row that is not its own layout
+# (chart_import._unrecognized_layout, which names QuickBooks Online's Account
+# List); each list import on the CSV Import/Export screen checks the heading
+# row first with the same sentence. A row this import reads (other columns
+# ignored, as before) goes ahead; a row that is QuickBooks Online's Account
+# List, or that is wholly another import's layout here, is refused whole,
+# naming the headings this import expects and the Entity Type that reads it.
+
+# What each list import reads, in its own words, for the sentence; and the
+# Entity Type that reads the file.
+_READS = {
+    "customers": "Name, Company, Email, Phone, Address, City, State, ZIP, Terms",
+    "vendors": "Name, Company, Email, Phone, Address, City, State, ZIP, Terms",
+    "items": "Name, Code, Type, Description, Rate, Cost, Income Account, Negative Price",
+}
+_ENTITY = {
+    "customers": "Customers",
+    "vendors": "Vendors",
+    "items": "Items",
+    "accounts": "Chart of Accounts",
+    "invoices": "Invoices",
+}
+
+
+def _column_keys(columns: dict) -> set[str]:
+    return {
+        _header_key(name)
+        for column, aliases in columns.items()
+        for name in (column, *aliases)
+    }
+
+
+def _layouts() -> dict[str, set[str]]:
+    """Every heading each import here reads, and the ones its own export
+    writes beside them (an ID, a Balance), which it ignores."""
+    from app.services.chart_import import _HEADER_ALIASES
+    from app.services.csv_invoice_import import COLUMN_NAMES
+
+    contacts = _column_keys(CUSTOMER_COLUMNS) | _column_keys(VENDOR_COLUMNS)
+    contacts |= {"id", "balance"}
+    return {
+        "customers": contacts,
+        "vendors": contacts,
+        "items": _column_keys(ITEM_COLUMNS) | {"id", "taxable"},
+        "accounts": {_header_key(h) for h in _HEADER_ALIASES},
+        "invoices": {_header_key(h) for h in COLUMN_NAMES},
+    }
+
+
+def other_imports(fieldnames, own: str) -> list[str]:
+    """The Entity Types, other than ``own``, whose import reads every one of
+    these headings (a chart of accounts given to Customers: Chart of
+    Accounts)."""
+    keys = {_header_key(h) for h in (fieldnames or []) if h and h.strip()}
+    if not keys:
+        return []
+    layouts = _layouts()
+    return [
+        _ENTITY[name]
+        for name, known in layouts.items()
+        if known is not layouts[own] and keys <= known
+    ]
+
+
+def layout_problem(db: Session, fieldnames, own: str) -> str | None:
+    """The sentence that refuses a file whose heading row is not the
+    ``own`` list import's layout, in the company's words; None when the
+    import reads it."""
+    from app.services.chart_import import _is_qbo_account_list, _unrecognized_layout
+    from app.services.terminology import terms_from_db
+
+    headings = [h.strip() for h in (fieldnames or []) if h and h.strip()]
+    keys = {_header_key(h) for h in headings}
+    if not keys:
+        return None
+    others = other_imports(headings, own)
+    if not _is_qbo_account_list(headings):
+        if keys <= _layouts()[own] or not others:
+            return None  # a spreadsheet of its own: the columns it has are read
+    if own == "invoices":
+        from app.services.csv_invoice_import import COLUMN_NAMES
+
+        expects = ", ".join(COLUMN_NAMES)
+    else:
+        expects = _READS[own]
+    sentence = _unrecognized_layout(headings, _ENTITY[own], expects, others)
+    return terms_from_db(db).worded(sentence)
+
+
 def _read_rows(reader, headers: dict[str, str]):
     """Each row keyed by our column names, whatever the file headed them."""
     for row in reader:
@@ -217,6 +310,10 @@ def _contact_import(
     db: Session, csv_text: str, model, schema, fields, default_terms, columns
 ):
     reader = UnguardedDictReader(io.StringIO(csv_text))
+    own = "customers" if model is Customer else "vendors"
+    problem = layout_problem(db, reader.fieldnames, own)
+    if problem:
+        return {"created": 0, "skipped": 0, "errors": [problem]}
     headers = _match_headers(reader.fieldnames, columns)
     if "Name" not in headers:
         return {
@@ -377,6 +474,16 @@ class _IncomeAccounts:
         )
         if len(income) == 1:
             return income[0], None
+        if len(income) > 1 and ":" not in key:
+            # a bare name is the top-level account of that name, as in every
+            # import (#1435); several sub-accounts and no top-level one
+            # are named, not picked
+            from app.services.account_names import AmbiguousAccount, bare_name_account
+
+            try:
+                return bare_name_account(raw.strip(), income), None
+            except AmbiguousAccount as problem:
+                return None, f"{heading}: {problem.user_text}"
         if len(income) > 1:
             return None, (
                 f'{heading} "{raw[:80]}" names more than one income '
@@ -409,6 +516,9 @@ def import_items(db: Session, csv_text: str) -> dict:
         for (c, n) in db.query(Item.code, Item.name).filter(Item.code.isnot(None))
     }
     reader = UnguardedDictReader(io.StringIO(csv_text))
+    problem = layout_problem(db, reader.fieldnames, "items")
+    if problem:
+        return {"created": 0, "skipped": 0, "errors": [problem]}
     headers = _match_headers(reader.fieldnames, ITEM_COLUMNS)
     if "Name" not in headers:
         return {
