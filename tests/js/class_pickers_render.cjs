@@ -151,6 +151,14 @@ function isClassSelect(tag) {
     return ['id', 'name', 'class'].some(k => a[k] !== undefined && CLASS_TOKEN.test(a[k]) && !/union/.test(a[k]));
 }
 
+// A heading's words: its markup taken away, again until none is left (what
+// one pass leaves can itself read as a tag).
+function textOf(html) {
+    let was;
+    do { was = html; html = html.replace(/<[^>]*>/g, ''); } while (html !== was);
+    return html.trim();
+}
+
 function classFragments(raw) {
     const html = normalize(raw);
     const out = [];
@@ -177,7 +185,7 @@ function classFragments(raw) {
     }
     for (const m of html.matchAll(/<tr[\s>]/g)) {
         const tr = element(html, m.index, 'tr');
-        const heads = [...tr.matchAll(/<th[\s>].*?<\/th>/g)].map(h => h[0].replace(/<[^>]*>/g, '').trim());
+        const heads = [...tr.matchAll(/<th[\s>].*?<\/th>/g)].map(h => textOf(h[0]));
         if (!heads.some(h => /^Class\b/.test(h))) continue;
         out.push(tr);
         // the first row under the heading
