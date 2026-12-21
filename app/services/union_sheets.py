@@ -21,6 +21,8 @@ from sqlalchemy.orm import Session
 
 from app.models.payroll import Employee
 from app.models.union_payroll import (
+    PayStubUnionFund,
+    PayStubUnionWage,
     UnionClassification,
     UnionFund,
     UnionFundRate,
@@ -690,11 +692,28 @@ def classification_in_use(db: Session, c: UnionClassification) -> Optional[str]:
     cells = (
         db.query(UnionFundRate).filter(UnionFundRate.classification_id == c.id).count()
     )
+    from app.models.time_entries import TimeEntry
+
+    entries = (
+        db.query(TimeEntry).filter(TimeEntry.union_classification_id == c.id).count()
+    )
+    paid = (
+        db.query(PayStubUnionWage)
+        .filter(PayStubUnionWage.classification_id == c.id)
+        .count()
+        + db.query(PayStubUnionFund)
+        .filter(PayStubUnionFund.classification_id == c.id)
+        .count()
+    )
     parts = []
     if employees:
         parts.append(_n(employees, "employee works", "employees work") + " in it")
     if wages or cells:
         parts.append("a rate sheet gives it a wage or a fund rate")
+    if entries:
+        parts.append(_n(entries, "time entry names", "time entries name") + " it")
+    if paid:
+        parts.append("pay stubs were paid in it")
     if not parts:
         return None
     return (
@@ -706,9 +725,29 @@ def classification_in_use(db: Session, c: UnionClassification) -> Optional[str]:
 
 def fund_in_use(db: Session, f: UnionFund) -> Optional[str]:
     cells = db.query(UnionFundRate).filter(UnionFundRate.fund_id == f.id).count()
-    if not cells:
+    charged = (
+        db.query(PayStubUnionFund).filter(PayStubUnionFund.fund_id == f.id).count()
+    )
+    if not cells and not charged:
+        return None
+    why = "a rate sheet gives it a rate" if cells else "pay stubs were charged to it"
+    return (
+        f"{f.name} can't be deleted: {why}. Mark it inactive instead; it stays "
+        "for history."
+    )
+
+
+def sheet_in_use(db: Session, sheet: UnionRateSheet) -> Optional[str]:
+    """A sheet pay stubs were paid or charged from stays: the stubs name it."""
+    paid = (
+        db.query(PayStubUnionWage).filter(PayStubUnionWage.sheet_id == sheet.id).count()
+        + db.query(PayStubUnionFund)
+        .filter(PayStubUnionFund.sheet_id == sheet.id)
+        .count()
+    )
+    if not paid:
         return None
     return (
-        f"{f.name} can't be deleted: a rate sheet gives it a rate. Mark it "
-        "inactive instead; it stays for history."
+        f'The sheet "{sheet.label}" can\'t be deleted: pay stubs were paid or '
+        "charged from it. Give it an end date instead; it stays for history."
     )

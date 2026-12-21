@@ -828,6 +828,146 @@ const UnionPage = {
         if (!sel) return;
         sel.innerHTML = localId ? await UnionPage._classOptions(localId, null) : '<option value="">None</option>';
     },
+
+    // ── Piece 2: a time entry's classification, the pay run's breakdown ──
+
+    // The classifications a time entry may name, a group per local with
+    // the employee's home local first: another of the home local's (a
+    // journeyman working as foreman for a day) or one of another local's
+    // (work in that local's area). The blank choice is the employee's own.
+    // Pure, so tests read it.
+    timeEntryClassOptions(locals, emp, selected) {
+        const home = emp && emp.union_local_id;
+        const own = home && (locals.find(l => l.id === home) || { classifications: [] })
+            .classifications.find(c => c.id === emp.union_classification_id);
+        const blank = `<option value="">${own ? `${escapeHtml(own.name)} (the employee's own)` : "The employee's own"}</option>`;
+        const ordered = [...locals].sort((a, b) => (b.id === home) - (a.id === home) || String(a.name).localeCompare(String(b.name)));
+        return blank + ordered.map(l => {
+            const opts = (l.classifications || []).filter(c => c.is_active || c.id === selected)
+                .map(c => `<option value="${c.id}" ${String(c.id) === String(selected ?? '') ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+            if (!opts) return '';
+            const label = l.id === home ? `${l.name} (home local)` : `${l.name} (work in its area: wage from its sheet, funds to the home local)`;
+            return `<optgroup label="${escapeHtml(label)}">${opts}</optgroup>`;
+        }).join('');
+    },
+
+    // The time entry form's union fields, with the area on: the
+    // classification and the shift or off-hours mark. Hidden until an
+    // employee with a home local is chosen.
+    async timeEntryFieldsHtml(emps) {
+        if (typeof App === 'undefined' || !App.featureOn('union_payroll')) return '';
+        let locals = [];
+        try {
+            const list = await API.get('/union/locals?include_inactive=false');
+            locals = await Promise.all(list.map(l => API.get(`/union/locals/${l.id}`)));
+        } catch (e) { return ''; }
+        UnionPage._teLocals = locals;
+        UnionPage._teEmps = Object.fromEntries((emps || []).map(e => [String(e.id), e]));
+        return `<fieldset id="te-union" class="form-group" hidden style="grid-column:1/-1;border:0;padding:0;margin:0">
+                <legend style="font-weight:600;font-size:12px">Union</legend>
+                <div class="form-grid">
+                    <div class="form-group"><label for="te-union-class">Union classification ${hint("The wage comes from this classification's local's sheet in force on the entry's date; the funds always go to the employee's home local.", 'Union classification')}</label>
+                        <select id="te-union-class" name="union_classification_id">${UnionPage.timeEntryClassOptions(locals, null, null)}</select></div>
+                    <div class="form-group"><label><input type="checkbox" id="te-union-second" name="union_second_wage" value="true"> Shift or off-hours work (the second wage)</label></div>
+                </div>
+            </fieldset>`;
+    },
+
+    // The employee chosen: show the union fields for one with a home local
+    // and default the classification to theirs.
+    timeEntryEmployeeChanged(empId) {
+        const box = document.getElementById('te-union');
+        if (!box) return;
+        const emp = (UnionPage._teEmps || {})[String(empId)];
+        const union = !!(emp && emp.union_local_id);
+        box.hidden = !union;
+        const sel = document.getElementById('te-union-class');
+        if (sel) sel.innerHTML = UnionPage.timeEntryClassOptions(UnionPage._teLocals || [], union ? emp : null, null);
+        const second = document.getElementById('te-union-second');
+        if (second && !union) second.checked = false;
+    },
+
+    // The form's values as the API takes them: the classification an id or
+    // null (the employee's own), the mark true or false. A form without the
+    // fields (the area off) sends neither. Pure, so tests read it.
+    timeEntryPayload(data) {
+        if ('union_classification_id' in data) {
+            data.union_classification_id = data.union_classification_id ? parseInt(data.union_classification_id, 10) : null;
+        }
+        if ('union_classification_id' in data || 'union_second_wage' in data) {
+            data.union_second_wage = data.union_second_wage === 'true' || data.union_second_wage === true;
+        }
+        return data;
+    },
+
+    // The time entry list's Classification cell.
+    timeEntryClassCell(en) {
+        const name = en.union_classification_name ? escapeHtml(en.union_classification_name) : '';
+        return name + (en.union_second_wage ? ' <span class="badge" style="font-size:9px">shift wage</span>' : '');
+    },
+
+    BASIS_WORDS: {
+        hours_worked: 'hours worked',
+        hours_paid: 'hours paid',
+        percent_gross: 'percent of gross',
+        percent_straight_rate: 'percent of straight time',
+        flat_monthly: 'a month',
+    },
+
+    // A fund line's rate in words: "$10.00/hr", "5%", "$25.00 a month",
+    // with a flat part "+ $0.25/hr".
+    fundRateWords(f) {
+        const pct = f.basis === 'percent_gross' || f.basis === 'percent_straight_rate';
+        let out;
+        if (pct) out = `${Number(f.rate)}%`;
+        else if (f.basis === 'flat_monthly') out = `${formatCurrency(f.rate)} a month`;
+        else out = `${formatCurrency(f.rate)}/hr`;
+        if (f.flat_amount) out += ` + ${formatCurrency(f.flat_amount)}/hr`;
+        return out;
+    },
+
+    // A fund line's base: hours, dollars for a percent, the month charged.
+    fundBaseWords(f) {
+        if (f.basis === 'percent_gross' || f.basis === 'percent_straight_rate') return formatCurrency(f.base);
+        if (f.basis === 'flat_monthly') return f.charge_month ? `${escapeHtml(f.charge_month)}` : 'already charged this month';
+        return `${Number(f.base).toFixed(2)} hrs`;
+    },
+
+    // A union stub's breakdown on the pay run (the preview before Process
+    // and the run after): the hours by classification with the wage used,
+    // then every fund line. '' for any other stub. Pure, so tests read it.
+    payBreakdownHtml(stub, who) {
+        const wages = stub.union_wages || [];
+        if (!wages.length) return '';
+        const name = escapeHtml(who || stub.employee_name || `Employee ${stub.employee_id}`);
+        const h = v => Number(v || 0).toFixed(2);
+        const wageRows = wages.map(w => `<tr>
+                <td>${escapeHtml(w.classification_name)}${w.second_wage ? ' (shift wage)' : ''}</td>
+                <td>${escapeHtml(w.local_name)}, ${escapeHtml(w.sheet_label)}</td>
+                <td class="amount">${h(w.hours_regular)}</td><td class="amount">${h(w.hours_overtime)}</td><td class="amount">${h(w.hours_doubletime)}</td>
+                <td class="amount">${formatCurrency(w.wage)}</td><td class="amount">${formatCurrency(w.amount)}</td></tr>`).join('');
+        const who_ = { employer: 'Employer', member: 'Deducted after tax', taxed_then_deducted: 'Taxed as wages, then deducted' };
+        const funds = stub.union_funds || [];
+        const fundRows = funds.map(f => `<tr>
+                <td>${escapeHtml(f.fund_name)}</td><td>${who_[f.paid_by] || escapeHtml(f.paid_by)}</td>
+                <td>${escapeHtml(f.classification_name)}, ${escapeHtml(f.sheet_label)}</td>
+                <td class="amount">${h(f.hours_worked)}</td><td class="amount">${h(f.hours_reported)}</td>
+                <td class="amount">${UnionPage.fundBaseWords(f)}</td><td class="amount">${UnionPage.fundRateWords(f)}</td>
+                <td class="amount">${f.employee_amount ? formatCurrency(f.employee_amount) : '—'}</td>
+                <td class="amount">${f.employer_amount ? formatCurrency(f.employer_amount) : '—'}</td></tr>`).join('');
+        return `<section class="card union-breakdown" aria-label="Union pay: ${name}" style="padding:10px 12px;margin:8px 0">
+            <h4 style="margin:0 0 6px">Union pay: ${name}</h4>
+            <p style="margin:0 0 6px;font-size:12px">Each entry is paid at its classification's wage on the sheet in force on its date (overtime 1.5x, double time 2x); the employee's own pay rate is not used. The funds go to the home local.</p>
+            <div class="table-container"><table>
+                <caption style="text-align:left;font-size:12px">Hours by classification and the wage used</caption>
+                <thead><tr><th scope="col">Classification</th><th scope="col">Local, sheet</th><th scope="col" class="amount">Reg</th><th scope="col" class="amount">OT</th><th scope="col" class="amount">DT</th><th scope="col" class="amount">Wage used</th><th scope="col" class="amount">Amount</th></tr></thead>
+                <tbody>${wageRows}</tbody></table></div>
+            ${funds.length ? `<div class="table-container"><table>
+                <caption style="text-align:left;font-size:12px">Funds</caption>
+                <thead><tr><th scope="col">Fund</th><th scope="col">Who pays</th><th scope="col">Classification, sheet</th><th scope="col" class="amount">Hours worked</th><th scope="col" class="amount">Hours reported</th><th scope="col" class="amount">Base</th><th scope="col" class="amount">Rate</th><th scope="col" class="amount">Employee</th><th scope="col" class="amount">Employer</th></tr></thead>
+                <tbody>${fundRows}</tbody></table></div>` : ''}
+        </section>`;
+    },
 };
 
 window.UnionPage = UnionPage;

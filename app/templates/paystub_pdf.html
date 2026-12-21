@@ -102,11 +102,21 @@
                     <th>Description</th><th class="r">Current</th><th class="r">YTD</th>
                 </tr></thead>
                 <tbody>
+                    {% if union_earnings %}
+                    {% for e in union_earnings %}
+                    <tr>
+                        <td>{{ e.label }}</td>
+                        <td class="r">{{ e.amount | currency }}</td>
+                        <td class="r">&mdash;</td>
+                    </tr>
+                    {% endfor %}
+                    {% else %}
                     <tr>
                         <td>Gross Wages</td>
                         <td class="r">{{ gross_pay | currency }}</td>
                         <td class="r">{{ ytd.get('gross', 0) | currency }}</td>
                     </tr>
+                    {% endif %}
                     <tr class="total">
                         <td>Total Gross</td>
                         <td class="r">{{ gross_pay | currency }}</td>

@@ -97,6 +97,58 @@ def _parsed_detail(stub) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def _union_names(stub) -> dict[str, str]:
+    """A union stub's fund codes by the fund's name (#1654): its member
+    deductions print as "Dues", not as the managed code. Empty for every
+    other stub."""
+    names = {}
+    for b in getattr(stub, "benefits", None) or ():
+        try:
+            rule = json.loads(getattr(b, "rule_json", None) or "{}")
+        except (ValueError, TypeError):
+            continue
+        if isinstance(rule, dict) and rule.get("union"):
+            names[f"benefit:{b.code}"] = b.name
+    return names
+
+
+def _hours(value) -> str:
+    return f"{_q(value):,.2f}"
+
+
+def union_earning_lines(stub) -> list[dict]:
+    """A union stub's earnings (#1654): one line per classification and
+    wage (the local and sheet it came from, the hours), then each fund
+    that is taxed as wages and then deducted. Empty for every other stub,
+    whose earnings are the one Gross Wages line."""
+    lines = []
+    for w in getattr(stub, "union_wages", None) or ():
+        parts = [f"{_hours(w.hours_regular)} reg"]
+        if w.hours_overtime:
+            parts.append(f"{_hours(w.hours_overtime)} OT")
+        if w.hours_doubletime:
+            parts.append(f"{_hours(w.hours_doubletime)} DT")
+        shift = ", shift wage" if w.second_wage else ""
+        lines.append(
+            {
+                "label": (
+                    f"{w.classification_name} ({w.local_name}{shift}): "
+                    f"{', '.join(parts)} hrs at ${_q(w.wage):,.2f}"
+                ),
+                "amount": _q(w.amount),
+            }
+        )
+    taxed: dict[str, Decimal] = {}
+    for f in getattr(stub, "union_funds", None) or ():
+        if f.paid_by == "taxed_then_deducted":
+            taxed[f.fund_name] = taxed.get(f.fund_name, Decimal("0")) + _q(
+                f.employee_amount
+            )
+    for name, amount in taxed.items():
+        lines.append({"label": f"{name} (taxed, then deducted)", "amount": amount})
+    return lines
+
+
 def _deduction_items(stub) -> list[tuple[str, str, Decimal]]:
     """(key, label, amount) for every employee-side deduction on one stub.
 
@@ -108,6 +160,7 @@ def _deduction_items(stub) -> list[tuple[str, str, Decimal]]:
     gate, macbase1 NEW-2)."""
     parsed = _parsed_detail(stub)
     items: list[tuple[str, str, Decimal]] = []
+    union_names = _union_names(stub)
     if parsed:
         # Benefit codes are itemized individually; the pre/post-tax totals
         # that also live in the blob would double-count them.
@@ -130,7 +183,7 @@ def _deduction_items(stub) -> list[tuple[str, str, Decimal]]:
                 continue  # a note or other text, not an amount
             if value == 0:
                 continue
-            items.append((key, _humanize(key), value))
+            items.append((key, union_names.get(key) or _humanize(key), value))
         if items:
             return items
 
@@ -250,6 +303,8 @@ def generate_paystub_pdf(
         "additions": additions,
         "total_additions": _q(total_additions),
         "gross_pay": _q(stub.gross_pay),
+        # a union stub's wage lines by classification and rate (#1654)
+        "union_earnings": union_earning_lines(stub),
         "net_pay": _q(stub.net_pay),
         "regular_hours": _q(stub.regular_hours),
         "overtime_hours": _q(stub.overtime_hours),

@@ -48,6 +48,7 @@ from app.schemas.union_payroll import (
     WageRowResponse,
 )
 from app.services import union_sheets as sheets
+from app.services.union_pay import sync_fund_code
 from app.services.terminology import said
 
 router = APIRouter(prefix="/api/union", tags=["union payroll"])
@@ -287,6 +288,9 @@ def create_fund(local_id: int, data: UnionFundCreate, db: Session = Depends(get_
     _check_fund_links(db, payload)
     f = UnionFund(local_id=local_id, **payload)
     db.add(f)
+    db.flush()
+    # the benefit code the pay run posts the fund through (piece 2)
+    sync_fund_code(db, f)
     db.commit()
     db.refresh(f)
     return _fund_response(f)
@@ -301,6 +305,7 @@ def update_fund(fund_id: int, data: UnionFundUpdate, db: Session = Depends(get_d
     _check_fund_links(db, changes)
     for k, v in changes.items():
         setattr(f, k, v)
+    sync_fund_code(db, f)
     db.commit()
     db.refresh(f)
     return _fund_response(f)
@@ -312,6 +317,13 @@ def delete_fund(fund_id: int, db: Session = Depends(get_db)):
     why = sheets.fund_in_use(db, f)
     if why:
         raise HTTPException(status_code=409, detail=why)
+    if f.benefit_code_id:
+        # the code stays for the stubs that snapshot it, retired
+        from app.models.benefits import BenefitCode
+
+        code = db.get(BenefitCode, f.benefit_code_id)
+        if code is not None:
+            code.is_active = False
     db.delete(f)
     db.commit()
     return {"status": "deleted", "id": fund_id}
@@ -404,6 +416,9 @@ def delete_sheet(sheet_id: int, db: Session = Depends(get_db)):
     """A sheet removed; the sheet it took over from runs on through its
     dates again."""
     s = _get_sheet(db, sheet_id)
+    why = sheets.sheet_in_use(db, s)
+    if why:
+        raise HTTPException(status_code=409, detail=why)
     sheets.reopen_before(db, s)
     db.delete(s)
     db.commit()

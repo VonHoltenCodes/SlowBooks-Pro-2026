@@ -30,8 +30,24 @@
 #                        every classification on the sheet.
 #   UnionSheetExtra      per-hour premiums and daily allowances.
 #
-# Pay runs (piece 2) and fund reports (piece 3) read these; nothing here
-# posts or computes pay.
+# Pay runs (piece 2) and fund reports (piece 3) read these.
+#
+# Piece 2, what a pay stub was paid and charged from the sheets, frozen when
+# the run is figured (as PayStubBenefit is) and kept with a void run (whose
+# status leaves it out of every total):
+#   PayStubUnionWage     the hours paid at one wage: the local and sheet the
+#                        wage came from, the classification, the regular,
+#                        overtime and double-time hours, the wage and the
+#                        amount.
+#   PayStubUnionFund     one fund charged for one classification on one home
+#                        sheet: hours worked, hours reported to the fund,
+#                        the base, the rate and flat part, the employee's and
+#                        the employer's amounts, and for a flat monthly fund
+#                        the month it charged (charge_month, "YYYY-MM").
+#
+# Each fund owns a managed benefit code (UnionFund.benefit_code_id), kept in
+# step with the fund by app/services/union_pay.py, so a fund's amounts post,
+# accumulate, route to jobs and are remitted by the benefits engine.
 # ============================================================================
 
 from sqlalchemy import (
@@ -165,6 +181,9 @@ class UnionFund(Base):
     association_only = Column(Boolean, nullable=False, default=False)
     sort_order = Column(Integer, nullable=False, default=100)
     is_active = Column(Boolean, nullable=False, default=True)
+    # The benefit code the pay run posts this fund through (piece 2): made
+    # and kept in step with the fund, never edited on the Benefits page.
+    benefit_code_id = Column(Integer, ForeignKey("benefit_codes.id"), nullable=True)
 
     local = relationship("UnionLocal", back_populates="funds")
     vendor = relationship("Vendor")
@@ -297,3 +316,75 @@ class UnionSheetExtra(Base):
     sort_order = Column(Integer, nullable=False, default=100)
 
     sheet = relationship("UnionRateSheet", back_populates="extras")
+
+
+class PayStubUnionWage(Base):
+    __tablename__ = "pay_stub_union_wages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    pay_stub_id = Column(
+        Integer,
+        ForeignKey("pay_stubs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # Where the wage came from: the local whose area the work was in
+    local_id = Column(Integer, ForeignKey("union_locals.id"), nullable=True)
+    local_name = Column(String(120), nullable=False)
+    sheet_id = Column(Integer, ForeignKey("union_rate_sheets.id"), nullable=True)
+    sheet_label = Column(String(120), nullable=False)
+    classification_id = Column(
+        Integer, ForeignKey("union_classifications.id"), nullable=True
+    )
+    classification_name = Column(String(120), nullable=False)
+    # Paid at the row's second wage (shift or off-hours work)
+    second_wage = Column(Boolean, nullable=False, default=False)
+    wage = Column(Numeric(12, 4), nullable=False, default=0)
+    hours_regular = Column(Numeric(10, 2), nullable=False, default=0)
+    hours_overtime = Column(Numeric(10, 2), nullable=False, default=0)
+    hours_doubletime = Column(Numeric(10, 2), nullable=False, default=0)
+    amount = Column(Numeric(15, 2), nullable=False, default=0)
+    sort_order = Column(Integer, nullable=False, default=0)
+
+    pay_stub = relationship("PayStub", back_populates="union_wages")
+
+
+class PayStubUnionFund(Base):
+    __tablename__ = "pay_stub_union_funds"
+
+    id = Column(Integer, primary_key=True, index=True)
+    pay_stub_id = Column(
+        Integer,
+        ForeignKey("pay_stubs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    fund_id = Column(Integer, ForeignKey("union_funds.id"), nullable=True, index=True)
+    fund_name = Column(String(120), nullable=False)
+    benefit_code_id = Column(Integer, ForeignKey("benefit_codes.id"), nullable=True)
+    # The home local and its sheet the fund was charged from
+    local_id = Column(Integer, ForeignKey("union_locals.id"), nullable=True)
+    local_name = Column(String(120), nullable=False)
+    sheet_id = Column(Integer, ForeignKey("union_rate_sheets.id"), nullable=True)
+    sheet_label = Column(String(120), nullable=False)
+    # The classification whose cell gave the rate
+    classification_id = Column(
+        Integer, ForeignKey("union_classifications.id"), nullable=True
+    )
+    classification_name = Column(String(120), nullable=False)
+    paid_by = Column(String(24), nullable=False)
+    basis = Column(String(24), nullable=False)
+    hours_worked = Column(Numeric(10, 2), nullable=False, default=0)
+    # Hours as the fund counts them (overtime weighted where it says so)
+    hours_reported = Column(Numeric(10, 2), nullable=False, default=0)
+    # What the rate was applied to: hours, dollars for a percent, 1 month
+    base = Column(Numeric(15, 2), nullable=False, default=0)
+    rate = Column(Numeric(12, 4), nullable=False, default=0)
+    flat_amount = Column(Numeric(12, 4), nullable=True)
+    employee_amount = Column(Numeric(15, 2), nullable=False, default=0)
+    employer_amount = Column(Numeric(15, 2), nullable=False, default=0)
+    # A flat monthly fund: the month (of the run's pay date) it charged
+    charge_month = Column(String(7), nullable=True, index=True)
+    sort_order = Column(Integer, nullable=False, default=0)
+
+    pay_stub = relationship("PayStub", back_populates="union_funds")

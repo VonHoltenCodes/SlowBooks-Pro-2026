@@ -6,6 +6,7 @@
 import enum
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Integer,
     String,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     Text,
     Enum,
     ForeignKey,
+    false,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -50,6 +52,16 @@ class TimeEntry(Base):
     # Set once the entry has been posted to its job as labor cost
     job_cost_id = Column(Integer, ForeignKey("job_costs.id"), nullable=True)
     notes = Column(Text, nullable=True)
+    # Union payroll (#1654): the classification the hours were worked in,
+    # of the employee's home local or of another local whose area the work
+    # was in (NULL = the employee's own classification), and whether they
+    # are paid at the wage row's second wage (shift or off-hours work).
+    union_classification_id = Column(
+        Integer, ForeignKey("union_classifications.id"), nullable=True, index=True
+    )
+    union_second_wage = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     # Time that came from QuickBooks Desktop's Time by Name by Job detail
     # report (#323): the importer's name (a pay run never sweeps imported
@@ -76,3 +88,4 @@ class TimeEntry(Base):
     employee = relationship("Employee")
     job = relationship("Job")
     cost_code = relationship("CostCode")
+    union_classification = relationship("UnionClassification")

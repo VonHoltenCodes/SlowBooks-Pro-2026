@@ -785,8 +785,10 @@ def test_the_docs_say_it():
     unreleased = changelog[
         changelog.index("### Unreleased") : changelog.index("### v2.33.0")
     ]
-    first = unreleased.split("\n\n")[1]
-    assert first.startswith("**Union Payroll: rate sheets (#1654).**")
+    paragraphs = unreleased.split("\n\n")
+    # pay runs (piece 2) sit on top, the rate sheets right after
+    assert paragraphs[1].startswith("**Union Payroll: pay runs from the rate sheets")
+    assert paragraphs[2].startswith("**Union Payroll: rate sheets (#1654).**")
     feats = (ROOT / "docs/features.md").read_text(encoding="utf-8")
     assert "**Union Payroll**" in feats
     assert "| `/api/union` |" in feats
@@ -878,7 +880,7 @@ def test_the_migration_is_the_head():
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     assert script.get_revision(REVISION).down_revision == BELOW
-    # the full Social Security number (ef0e37ee346e) sits on this one and is the head
+    # the full Social Security number (ef0e37ee346e) sits on this one
     assert script.get_revision("ef0e37ee346e").down_revision == REVISION
 
 

@@ -348,3 +348,17 @@ class PayStub(Base):
         cascade="all, delete-orphan",
         order_by="PayStubBenefit.sequence",
     )
+    # Union payroll (#1654): the wages paid and the funds charged from a
+    # rate sheet, frozen with the stub (empty for every other stub)
+    union_wages = relationship(
+        "PayStubUnionWage",
+        back_populates="pay_stub",
+        cascade="all, delete-orphan",
+        order_by="PayStubUnionWage.sort_order",
+    )
+    union_funds = relationship(
+        "PayStubUnionFund",
+        back_populates="pay_stub",
+        cascade="all, delete-orphan",
+        order_by="PayStubUnionFund.sort_order",
+    )

@@ -393,6 +393,7 @@ const PayrollPage = {
             ${PayrollPage._directDepositNote(run)}
             ${run.warnings && run.warnings.length ? `<div class="card note--caution" role="note" style="padding:10px 12px;margin:8px 0">${run.warnings.map(w => `<p style="margin:0">${escapeHtml(w)}</p>`).join('')}</div>` : ''}
             ${(run.notes || []).length ? `<div class="card" role="note" style="padding:10px 12px;margin:8px 0">${run.notes.map(n => `<p style="margin:0">${escapeHtml(n)}</p>`).join('')}</div>` : ''}
+            ${typeof UnionPage !== 'undefined' ? run.stubs.map(s => UnionPage.payBreakdownHtml(s, who(s))).join('') : ''}
             ${stubNotes(run).length ? `<div class="card" role="note" style="padding:10px 12px;margin:8px 0">${stubNotes(run).map(([s, n]) => `<p style="margin:0">${escapeHtml(`${who(s)}: ${n}`)}</p>`).join('')}</div>` : ''}
             <div class="form-actions">
                 ${run.status === 'processed' && run.stubs.some(s => s.direct_deposit) ? `<button class="btn btn-primary" onclick="PayrollPage.downloadDirectDeposit(${run.id})" title="The ACH file to upload to the bank">Direct deposit file</button>` : ''}

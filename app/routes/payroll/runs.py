@@ -57,7 +57,7 @@ from app.services.garnishment import (
 from app.services.audit import log_event
 from app.services.gross_up import gross_up
 from app.services.state_tax.reciprocity import withholding_state
-from app.services import benefits_engine
+from app.services import benefits_engine, union_pay
 
 
 def _stub_detail(stub) -> dict:
@@ -148,7 +148,10 @@ def list_pay_runs(skip: int = 0, limit: int = 200, db: Session = Depends(get_db)
         .options(
             joinedload(PayRun.stubs)
             .joinedload(PayStub.employee)
-            .selectinload(Employee.bank_accounts)
+            .selectinload(Employee.bank_accounts),
+            # a union stub's wage and fund lines (#1654)
+            joinedload(PayRun.stubs).selectinload(PayStub.union_wages),
+            joinedload(PayRun.stubs).selectinload(PayStub.union_funds),
         )
         .order_by(PayRun.pay_date.desc(), PayRun.id.desc())
         .offset(skip)
@@ -165,7 +168,10 @@ def get_pay_run(run_id: int, db: Session = Depends(get_db)):
         .options(
             joinedload(PayRun.stubs)
             .joinedload(PayStub.employee)
-            .selectinload(Employee.bank_accounts)
+            .selectinload(Employee.bank_accounts),
+            # a union stub's wage and fund lines (#1654)
+            joinedload(PayRun.stubs).selectinload(PayStub.union_wages),
+            joinedload(PayRun.stubs).selectinload(PayStub.union_funds),
         )
         .filter(PayRun.id == run_id)
         .first()
@@ -422,6 +428,10 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         code: employer_share.setting_value(db, code) for code in employer_share.PROGRAMS
     }
     share_warnings: dict[str, str] = {}
+    # Union Payroll (#1654): with the switch on, an hourly employee with a
+    # home local is paid from the rate sheets (app/services/union_pay.py).
+    # With it off, or for anyone else, nothing below changes.
+    union_switch = union_pay.union_on(db)
     total_gross = total_taxes = total_net = total_employer = Decimal("0")
     total_employer_benefits = Decimal("0")
     period = f"{data.period_start} to {data.period_end}"
@@ -444,6 +454,7 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         rate = Decimal(str(emp.pay_rate or 0))
         time_entry_ids: list[int] = []
         waiting = (0, Decimal("0"))
+        union = None
 
         if stub_input.gross_override is not None:
             gross = Decimal(str(stub_input.gross_override))
@@ -477,8 +488,27 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
                     db, emp.id, data.period_start, data.period_end
                 )
             else:
+                entries = None
                 reg, ot, dt = _entered_hours(stub_input)
-            gross = reg * rate + ot * rate * Decimal("1.5") + dt * rate * Decimal("2")
+            if union_pay.pays_union(union_switch, emp):
+                # each entry at its classification's wage on the sheet in
+                # force on its date; hours typed on the stub are one piece
+                # of work in the employee's own classification
+                works = (
+                    union_pay.works_from_entries(entries)
+                    if entries is not None
+                    else [union_pay.Work(data.period_end, None, False, reg, ot, dt)]
+                )
+                try:
+                    union = union_pay.figure(db, emp, works, data.pay_date)
+                except union_pay.UnionPayProblem as exc:
+                    refused.append(str(exc))
+                    continue
+                gross = union.gross
+            else:
+                gross = (
+                    reg * rate + ot * rate * Decimal("1.5") + dt * rate * Decimal("2")
+                )
 
         gross = _q(gross)
         if gross < 0:
@@ -596,6 +626,18 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         # then the group), in sequence, at the rate in force on the period
         # end date. Ad-hoc amounts on the request are added on top and
         # treated as reducing income-tax wages (pre-tax) or nothing (post).
+        # A union employee's funds join the codes as lines of their managed
+        # codes, in sequence; for everyone else `resolved` stays None and the
+        # engine resolves the codes itself, as it always has.
+        resolved = None
+        if union is not None and union.resolved:
+            resolved = sorted(
+                benefits_engine.resolve_for_employee(
+                    db, emp, data.period_start, data.period_end
+                )
+                + union.resolved,
+                key=lambda r: r.sort_key,
+            )
         ben = benefits_engine.compute(
             db,
             emp,
@@ -605,6 +647,7 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
             data.period_end,
             year,
             ytd_gross_before=ytd["gross"],
+            resolved=resolved,
         )
         adhoc_pretax = _q(Decimal(str(stub_input.pretax_deductions or 0)))
         adhoc_posttax = _q(Decimal(str(stub_input.posttax_deductions or 0)))
@@ -670,6 +713,7 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
                 data.period_end,
                 year,
                 ytd_gross_before=ytd["gross"],
+                resolved=resolved,
                 posttax_available=available,
             )
             adhoc_posttax = _q(
@@ -757,6 +801,8 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         # Snapshot the resolved rules + amounts on the stub and bump the
         # YTD accumulators / loan balances.
         benefits_engine.record_on_stub(db, stub, ben, year)
+        if union is not None:
+            union_pay.record(db, stub, union)
         total_employer_benefits += ben.employer_total
 
         # Mark the consumed time entries so they cannot be paid twice.

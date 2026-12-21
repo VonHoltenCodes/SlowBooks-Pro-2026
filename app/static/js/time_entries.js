@@ -37,6 +37,9 @@ const TimeEntriesPage = {
             ? entries.filter(en => String(en.employee_id) === String(TimeEntriesPage._selectedEmpId))
             : entries;
 
+        // Union Payroll (#1654): the classification each entry was worked in
+        const union = typeof App !== 'undefined' && App.featureOn('union_payroll') && typeof UnionPage !== 'undefined';
+
         if (filtered.length === 0) {
             html += '<div class="empty-state"><p>No time entries found</p></div>';
         } else {
@@ -48,6 +51,7 @@ const TimeEntriesPage = {
                     <th scope="col" class="amount">Regular Hrs</th>
                     <th scope="col" class="amount">OT Hrs</th>
                     <th scope="col" class="amount">DT Hrs</th>
+                    ${union ? '<th scope="col">Classification</th>' : ''}
                     <th scope="col">Description</th>
                     <th scope="col">Status</th>
                     <th scope="col">Actions</th>
@@ -66,6 +70,7 @@ const TimeEntriesPage = {
                     <td class="amount">${hrs(en.hours_regular)}</td>
                     <td class="amount">${hrs(en.hours_overtime)}</td>
                     <td class="amount">${hrs(en.hours_doubletime)}</td>
+                    ${union ? `<td>${UnionPage.timeEntryClassCell(en)}</td>` : ''}
                     <td>${escapeHtml(en.notes || '')}</td>
                     <td>${statusBadge(en.status)}${en.pay_run_id ? ' <span class="badge" style="font-size:9px">paid</span>' : ''}${en.source ? ' <span class="badge" style="font-size:9px" title="Imported from QuickBooks; never paid by a pay run">QuickBooks</span>' : ''}</td>
                     <td class="actions">
@@ -87,12 +92,15 @@ const TimeEntriesPage = {
         const empOptions = emps.map(e =>
             `<option value="${e.id}">${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}</option>`
         ).join('');
+        // Union Payroll (#1654): the classification and the shift mark, shown
+        // for an employee with a home local while the area is on
+        const unionGroup = typeof UnionPage !== 'undefined' ? await UnionPage.timeEntryFieldsHtml(emps) : '';
 
         openModal('Log Time Entry', `
             <form onsubmit="TimeEntriesPage.save(event)">
                 <div class="form-grid">
                     <div class="form-group"><label>Employee *</label>
-                        <select name="employee_id" required>
+                        <select name="employee_id" required${unionGroup ? ' onchange="UnionPage.timeEntryEmployeeChanged(this.value)"' : ''}>
                             <option value="">Select employee…</option>
                             ${empOptions}
                         </select></div>
@@ -110,7 +118,7 @@ const TimeEntriesPage = {
                         <input name="clock_out" type="time" oninput="TimeEntriesPage._hoursFromClock(this.form)"></div>
                     <div class="form-group"><label>Break (minutes)</label>
                         <input name="break_minutes" type="number" min="0" value="0" oninput="TimeEntriesPage._hoursFromClock(this.form)"></div>
-                    ${jobGroup}${codeGroup}
+                    ${jobGroup}${codeGroup}${unionGroup}
                 </div>
                 <div class="form-group"><label>Description</label>
                     <textarea name="description" rows="3" style="width:100%;box-sizing:border-box;"></textarea></div>
@@ -176,6 +184,7 @@ const TimeEntriesPage = {
         // (_hoursFromClock); an entry stores hours only, and the API refuses
         // fields it does not know.
         delete data.break_minutes; delete data.clock_in; delete data.clock_out;
+        if (typeof UnionPage !== 'undefined') UnionPage.timeEntryPayload(data);
         try {
             await API.post('/time-entries', data);
             toast('Time entry logged');

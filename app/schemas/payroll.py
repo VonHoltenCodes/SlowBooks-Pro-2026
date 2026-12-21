@@ -202,6 +202,45 @@ class PayRunCreate(StrictModel):
     use_prior_state_tables: SkipJsonSchema[bool] = False
 
 
+class PayStubUnionWageResponse(BaseModel):
+    """Hours a union stub paid at one wage (#1654): where the wage came
+    from (the local whose area the work was in, its sheet), the
+    classification, the hours and the amount."""
+
+    local_name: str
+    sheet_label: str
+    classification_name: str
+    second_wage: bool = False
+    wage: float = 0
+    hours_regular: float = 0
+    hours_overtime: float = 0
+    hours_doubletime: float = 0
+    amount: float = 0
+    model_config = {"from_attributes": True}
+
+
+class PayStubUnionFundResponse(BaseModel):
+    """A fund charged on a union stub for one classification on one home
+    sheet (#1654)."""
+
+    fund_id: Optional[int] = None
+    fund_name: str
+    local_name: str
+    sheet_label: str
+    classification_name: str
+    paid_by: str
+    basis: str
+    hours_worked: float = 0
+    hours_reported: float = 0
+    base: float = 0
+    rate: float = 0
+    flat_amount: Optional[float] = None
+    employee_amount: float = 0
+    employer_amount: float = 0
+    charge_month: Optional[str] = None
+    model_config = {"from_attributes": True}
+
+
 class PayStubResponse(BaseModel):
     id: int
     employee_id: int
@@ -232,6 +271,10 @@ class PayStubResponse(BaseModel):
     state_other_employer: float = 0
     employer_benefits: float = 0
     benefits: list[PayStubBenefitResponse] = []
+    # a union employee's stub (#1654): the hours by classification with the
+    # wage used, and each fund line; empty on every other stub
+    union_wages: list[PayStubUnionWageResponse] = []
+    union_funds: list[PayStubUnionFundResponse] = []
     # how the stub was figured, when it needs saying: "work state missing",
     # the L&I hours of a salaried stub with none entered (#818, #826)
     notes: list[str] = []

@@ -46,7 +46,22 @@ def _resp(entry: TimeEntry) -> TimeEntryResponse:
         r.job_name = entry.job.full_name
     if entry.cost_code_id and entry.cost_code:
         r.cost_code_label = entry.cost_code.label
+    if entry.union_classification_id and entry.union_classification:
+        c = entry.union_classification
+        r.union_classification_name = (
+            f"{c.name} ({c.local.name})" if c.local else c.name
+        )
     return r
+
+
+def _check_union(db: Session, emp: Employee, classification_id) -> None:
+    """A time entry's union classification (#1654): on file, and only for
+    an employee with a home local."""
+    from app.services.union_pay import check_entry_classification
+
+    why = check_entry_classification(db, emp, classification_id)
+    if why:
+        raise HTTPException(status_code=422, detail=why)
 
 
 class PostToJobRequest(StrictModel):
@@ -121,9 +136,19 @@ def list_time_entries(
 
 @router.post("", response_model=TimeEntryResponse, status_code=201)
 def create_time_entry(data: TimeEntryCreate, db: Session = Depends(get_db)):
-    if not db.query(Employee).filter(Employee.id == data.employee_id).first():
+    emp = db.query(Employee).filter(Employee.id == data.employee_id).first()
+    if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
-    entry = TimeEntry(**data.model_dump())
+    fields = data.model_dump()
+    _check_union(db, emp, fields.get("union_classification_id"))
+    if fields.get("union_classification_id") is None and emp.union_local_id:
+        # with Union Payroll on, a new entry for a union employee is worked
+        # in the employee's own classification unless it says another
+        from app.services.union_pay import union_on
+
+        if union_on(db):
+            fields["union_classification_id"] = emp.union_classification_id
+    entry = TimeEntry(**fields)
     db.add(entry)
     db.commit()
     db.refresh(entry)
@@ -166,6 +191,8 @@ def update_time_entry(
                     "reject to move a time entry through its workflow."
                 ),
             )
+    if fields.get("union_classification_id") is not None:
+        _check_union(db, entry.employee, fields["union_classification_id"])
     for key, val in fields.items():
         setattr(entry, key, val)
     db.commit()

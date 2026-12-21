@@ -43,6 +43,27 @@ from app.services.terminology import said
 router = APIRouter(prefix="/api/benefits", tags=["benefits"])
 
 
+def _not_managed(db: Session, code_id: int) -> None:
+    """A union fund's code (#1654) is changed on the Union Payroll page, not
+    here: its amounts come from the rate sheet."""
+    from app.services.union_pay import managed_refusal
+
+    why = managed_refusal(db, code_id)
+    if why:
+        raise HTTPException(status_code=409, detail=why)
+
+
+def _managed_ids(db: Session) -> set:
+    from app.models.union_payroll import UnionFund
+
+    return {
+        cid
+        for (cid,) in db.query(UnionFund.benefit_code_id).filter(
+            UnionFund.benefit_code_id.isnot(None)
+        )
+    }
+
+
 def _code_response(code: BenefitCode, as_of: date = None) -> BenefitCodeResponse:
     resp = BenefitCodeResponse.model_validate(code)
     cur = engine.resolve_rate(code, as_of or date.today())
@@ -70,8 +91,12 @@ def list_codes(
     q = db.query(BenefitCode).options(joinedload(BenefitCode.rates))
     if not include_inactive:
         q = q.filter(BenefitCode.is_active)
+    # a union fund's code is the fund's, listed on the Union Payroll page
+    managed = _managed_ids(db)
     return [
-        _code_response(c) for c in q.order_by(BenefitCode.sequence, BenefitCode.code)
+        _code_response(c)
+        for c in q.order_by(BenefitCode.sequence, BenefitCode.code)
+        if c.id not in managed
     ]
 
 
@@ -120,6 +145,7 @@ def get_code(code_id: int, db: Session = Depends(get_db)):
 @router.put("/codes/{code_id}", response_model=BenefitCodeResponse)
 def update_code(code_id: int, data: BenefitCodeUpdate, db: Session = Depends(get_db)):
     code = _get_code(db, code_id)
+    _not_managed(db, code.id)
     changes = reject_null_updates(BenefitCode, data.model_dump(exclude_unset=True))
     if "code" in changes and changes["code"]:
         new = changes["code"].strip().upper()
@@ -143,6 +169,7 @@ def update_code(code_id: int, data: BenefitCodeUpdate, db: Session = Depends(get
 def deactivate_code(code_id: int, db: Session = Depends(get_db)):
     """Codes are never deleted — posted stubs snapshot them — only retired."""
     code = _get_code(db, code_id)
+    _not_managed(db, code.id)
     code.is_active = False
     db.commit()
     return {"status": "deactivated", "id": code_id}
@@ -160,6 +187,7 @@ def add_rate(code_id: int, data: BenefitRateIn, db: Session = Depends(get_db)):
     """A new dated rate. The previous open row closes the day before, so
     runs already posted keep resolving to the rate they used."""
     code = _get_code(db, code_id)
+    _not_managed(db, code.id)
     if data.effective_from is None:
         raise HTTPException(status_code=400, detail="effective_from is required")
     for r in code.rates:
@@ -177,6 +205,7 @@ def add_rate(code_id: int, data: BenefitRateIn, db: Session = Depends(get_db)):
 @router.delete("/codes/{code_id}/rates/{rate_id}")
 def delete_rate(code_id: int, rate_id: int, db: Session = Depends(get_db)):
     code = _get_code(db, code_id)
+    _not_managed(db, code.id)
     row = next((r for r in code.rates if r.id == rate_id), None)
     if not row:
         raise HTTPException(status_code=404, detail="Rate not found")
@@ -266,6 +295,7 @@ def _set_group_codes(db: Session, g: EmployeeGroup, codes: list[GroupCodeIn]):
             raise HTTPException(
                 status_code=404, detail=f"Benefit code {c.benefit_code_id} not found"
             )
+        _not_managed(db, c.benefit_code_id)
     db.query(EmployeeGroupBenefit).filter(
         EmployeeGroupBenefit.group_id == g.id
     ).delete()
@@ -357,6 +387,7 @@ def create_enrollment(data: EmployeeBenefitCreate, db: Session = Depends(get_db)
     code = db.query(BenefitCode).filter(BenefitCode.id == data.benefit_code_id).first()
     if not code:
         raise HTTPException(status_code=404, detail="Benefit code not found")
+    _not_managed(db, code.id)
     dup = (
         db.query(EmployeeBenefit)
         .filter(

@@ -73,12 +73,13 @@ def _row(db):
         con.close()
 
 
-def test_the_migration_is_the_head():
+def test_the_migration_sits_in_the_chain():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
-    assert script.get_heads() == [REVISION]
     assert script.get_revision(REVISION).down_revision == PREV
+    # union pay runs (#1654) sit on this one
+    assert script.get_revision("5b8e2d4c7a91").down_revision == REVISION
 
 
 def test_upgrade_adds_the_column_and_keeps_the_last_four(tmp_path):

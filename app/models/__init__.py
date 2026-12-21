@@ -252,8 +252,11 @@ from app.models.bank_check_details import BankCheckDetails  # noqa: E402,F401
 from app.models.deposit_lines import DepositOtherLine  # noqa: E402,F401
 
 # Union payroll (#1654): the locals, their classifications and funds, and
-# the dated rate sheets; employees.union_local_id names union_locals.
+# the dated rate sheets; employees.union_local_id names union_locals. Piece
+# 2: what a pay stub was paid and charged from a sheet (PayStubUnion*).
 from app.models.union_payroll import (  # noqa: E402,F401
+    PayStubUnionFund,
+    PayStubUnionWage,
     UnionClassification,
     UnionFund,
     UnionFundRate,

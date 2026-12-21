@@ -130,6 +130,10 @@ class Resolved:
     employer_annual_cap: Optional[Decimal] = None
     employer_match_limit_pct: Optional[Decimal] = None
     tiers: list = field(default_factory=list)
+    # A union fund's line (#1654, source "union"): which fund, local, payer
+    # and basis, frozen into the snapshot's rule as "union". Empty for
+    # every other code, whose snapshot is unchanged.
+    extra: dict = field(default_factory=dict)
 
     @property
     def sort_key(self):
@@ -627,6 +631,8 @@ def record_on_stub(db: Session, stub: PayStub, result: CalcResult, year: int) ->
             # discarding the draft gives it back (unrecord_stub).
             "assignment_id": r.assignment.id if r.assignment is not None else None,
         }
+        if r.extra:
+            rule["union"] = r.extra
         reduces_balance = bool(
             code.tracks_balance
             and r.assignment is not None

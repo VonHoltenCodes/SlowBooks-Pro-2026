@@ -14,6 +14,13 @@ class TimeEntryCreate(StrictModel):
     job_id: Optional[int] = None
     cost_code_id: Optional[int] = None
     notes: Optional[str] = None
+    # Union payroll (#1654): the classification the hours were worked in
+    # (blank = the employee's own; with Union Payroll on, a new entry for
+    # an employee with a home local takes the employee's), of the home
+    # local or of another local whose area the work was in; and whether
+    # the hours are paid at the row's second wage (shift or off-hours).
+    union_classification_id: Optional[int] = None
+    union_second_wage: bool = False
 
 
 class TimeEntryUpdate(StrictModel):
@@ -25,6 +32,8 @@ class TimeEntryUpdate(StrictModel):
     job_id: Optional[int] = None
     cost_code_id: Optional[int] = None
     notes: Optional[str] = None
+    union_classification_id: Optional[int] = None
+    union_second_wage: Optional[bool] = None
     # Accepted so a client can round-trip the whole entry, but PUT may only
     # resend the CURRENT status. A real change (e.g. to "approved")
     # is rejected — status moves only through /submit, /approve and /reject.
@@ -46,6 +55,9 @@ class TimeEntryResponse(BaseModel):
     cost_code_label: Optional[str] = None
     job_cost_id: Optional[int] = None
     notes: Optional[str] = None
+    union_classification_id: Optional[int] = None
+    union_classification_name: Optional[str] = None
+    union_second_wage: bool = False
     status: str
     approved_by: Optional[str] = None
     approved_at: Optional[datetime] = None
