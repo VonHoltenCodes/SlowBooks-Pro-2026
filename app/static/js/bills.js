@@ -523,6 +523,10 @@ const BillsPage = {
             id ? API.get(`/bills/${id}`) : Promise.resolve(null),
         ]);
         if (bill && bill.status === 'void') { toast('A voided bill cannot be edited', 'error'); return; }
+        // A bill the QuickBooks Online A/P carry-over made has no posting of
+        // its own, so its lines and amount stay as they came (#713); its edit
+        // form shows them locked and says why (#1458).
+        const carried = !!(bill && bill.carried_over);
         // the bill's own vendor stays listed even if it has since gone inactive
         if (bill && !vendors.some(v => v.id === bill.vendor_id)) {
             vendors.push({ id: bill.vendor_id, name: bill.vendor_name || `Vendor #${bill.vendor_id}` });
@@ -570,11 +574,12 @@ const BillsPage = {
                     ${currencyFormGroupsHtml(bill ? bill.currency : undefined, bill ? bill.exchange_rate : undefined)}
                 </div>
                 <h3 style="margin:12px 0 8px;font-size:14px;">Line Items</h3>
+                ${carried ? `<div class="hint" role="status" style="margin:0 0 8px;">This bill was carried over from QuickBooks Online as an open balance, so its lines and amount stay as they came. Void it and enter the bill again, or enter a vendor credit for the difference.</div>` : ''}
                 <div class="table-container table-container--scroll"><table class="line-items-table bill-lines-table">
                     <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-billable" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
-                    <tbody id="bill-lines">${bill ? '' : BillsPage.lineHtml(0)}</tbody>
+                    <tbody id="bill-lines"${carried ? ' data-carried="1"' : ''}>${bill ? '' : BillsPage.lineHtml(0)}</tbody>
                 </table></div>
-                <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="BillsPage.addLine()">+ Add Line</button>
+                ${carried ? '' : '<button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="BillsPage.addLine()">+ Add Line</button>'}
                 <div class="invoice-totals">
                     ${BillsPage._taxRate ? `<div class="total-row"><span class="label">Subtotal</span><span class="value" id="bill-subtotal">$0.00</span></div>
                     <div class="total-row" title="Part of what the goods cost: it posts with the lines, not to Sales Tax Payable"><span class="label">Tax (${Number((BillsPage._taxRate * 100).toFixed(4))}%)</span><span class="value" id="bill-tax">$0.00</span></div>` : ''}
@@ -591,7 +596,7 @@ const BillsPage = {
             </form></div>
             <aside id="bill-vendor-summary" class="bill-vendor-summary" aria-label="Vendor summary" aria-live="polite" hidden></aside></div>`, { wide: true, onClose: () => PendingFiles.discard() });
         BillsPage._summaryFor = null;
-        typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
+        !carried && typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
         // a date typed in the Due Date box changes what the line under Terms says
         const dueBox = document.getElementById('bill-due-date');
         if (dueBox && typeof dueBox.addEventListener === 'function') dueBox.addEventListener('input', () => BillsPage.drawTermsHint());
@@ -603,6 +608,7 @@ const BillsPage = {
             BillsPage.lineCount = 0;
             bill.lines.forEach(l => BillsPage.addLine(l));
             BillsPage.recalc();
+            if (carried) BillsPage.lockLines();
         } else {
             ScanHelper.wire(BillsPage._applyScan, BillsPage._applyScanField, BillsPage._scanFieldTarget);
             if (startVendor) {
@@ -922,6 +928,16 @@ const BillsPage = {
         $('#bill-lines').insertAdjacentHTML('beforeend', BillsPage.lineHtml(idx, line));
     },
 
+    // A carried-over bill's lines stay as they came (#713): its edit form
+    // draws them locked, with no line controls, quick-add or Add Line, and
+    // says why (#1458).
+    lockLines() {
+        const body = $('#bill-lines');
+        if (!body) return;
+        body.querySelectorAll('input, select, textarea, button').forEach(el => { el.disabled = true; });
+        body.querySelectorAll('.aqa-add').forEach(el => el.remove());
+    },
+
     // The grid's lines as the API takes them, and the first line with an
     // amount but no account (`missing`), for Save Bill and for a memorized
     // bill's form (#605), which draws the same grid.
@@ -934,9 +950,12 @@ const BillsPage = {
         }
         const lines = [];
         let missing = null;
+        // a carried-over bill's locked line is sent back as it came, its
+        // account included, so a header edit still saves (#1458)
+        const lockedCarried = !!($('#bill-lines') && $('#bill-lines').dataset.carried === '1');
         $$('#bill-lines tr').forEach((row, i) => {
             const acct = row.querySelector('.line-account');
-            const accountId = acct && !acct.disabled && acct.value ? parseInt(acct.value) : null;
+            const accountId = acct && (!acct.disabled || lockedCarried) && acct.value ? parseInt(acct.value) : null;
             // a construction line with a cost code or type posts to that
             // code's or type's account when it names none (the server resolves it)
             const costed = CostTypes.accountFor(CostCodes.fromRow(row, 'line-cost-code'), CostTypes.fromRow(row, 'line-cost-type'));

@@ -100,6 +100,13 @@ def list_bills(
     terms_reader = DocumentTerms(db, "bill").prefetch(bills)
     # the paperwork facts behind a suggested hold (#1569), for the page
     facts = program_holds.standing_facts(db, bills)
+    # a carried-over bill is told apart once for the page (one lookup)
+    from app.services.qbo_export_import import is_carried_payable
+
+    try:
+        carried_ap = get_ap_account_id(db)
+    except Exception:
+        carried_ap = None
     for b in bills:
         resp = BillResponse.model_validate(b)
         terms_reader.fill(resp, b)
@@ -107,14 +114,21 @@ def list_bills(
             resp.vendor_name = b.vendor.name
             resp.vendor_compliance = VendorCompliance(**vendor_compliance(b.vendor))
         resp.hold_suggestions = program_holds.suggestions_for(b, facts.get(b.id, []))
+        resp.carried_over = bool(
+            carried_ap is not None and is_carried_payable(db, b, carried_ap)
+        )
         results.append(resp)
     return results
 
 
 def _suggest(db: Session, resp: BillResponse, bill: Bill) -> BillResponse:
-    """The bill's suggested holds from the paperwork (#1569)."""
+    """The bill's suggested holds from the paperwork (#1569), and whether
+    the QuickBooks Online carry-over made it (#713)."""
     facts = program_holds.standing_facts(db, [bill]).get(bill.id, [])
     resp.hold_suggestions = program_holds.suggestions_for(bill, facts)
+    from app.services.qbo_export_import import is_carried_payable
+
+    resp.carried_over = is_carried_payable(db, bill)
     return resp
 
 
