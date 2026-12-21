@@ -410,7 +410,14 @@ def test_full_ssn_for_document_is_the_audited_door(client, db_session):
         .one()
     )
     assert row.username == "payroll-clerk" and row.record_id == emp.id
-    assert row.new_values == {"field": "Social Security number", "purpose": "print"}
+    # the row says whose number it was by name: the Audit Log otherwise
+    # shows the employee as a record number
+    assert row.new_values == {
+        "field": "Social Security number",
+        "purpose": "print",
+        "employee": f"{emp.first_name} {emp.last_name}",
+    }
+    assert emp.first_name and emp.last_name
     with pytest.raises(ValueError):
         employee_ssn.full_ssn_for_document(db_session, emp, "curious", "x")
     # only the last four on file: nothing read, no row

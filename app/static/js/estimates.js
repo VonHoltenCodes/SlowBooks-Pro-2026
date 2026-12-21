@@ -337,6 +337,7 @@ const EstimatesPage = {
             lines: [],
         };
         if (id) est = await API.get(`/estimates/${id}`);
+        if (id) await ItemQuickAdd.hold(items, est.lines);  // an item made inactive since stays on its line
         // a new construction estimate starts with the company's default terms
         else est.terms = settings.estimate_terms || '';
         // A construction estimate's layout (#774): an estimate's own (the

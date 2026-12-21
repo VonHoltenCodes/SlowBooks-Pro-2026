@@ -1756,6 +1756,12 @@ const UnionPage = {
         };
     },
 
+    // Whether a labor rate sheet is drawn on the page now.
+    laborSheetShown() {
+        const out = document.getElementById('lr-out');
+        return !!(out && out.querySelector && out.querySelector('.lr-sheet'));
+    },
+
     async showLaborRate(e) {
         if (e) e.preventDefault();
         const p = UnionPage._lrParams();
@@ -1971,6 +1977,9 @@ const UnionPage = {
             toast(id ? 'Setup saved' : 'Setup added');
             closeModal();
             await UnionPage.laborLoadSetups(saved.id);
+            // a sheet already on the screen was figured from the setup as it
+            // was: draw it again, so the screen and the PDF agree
+            if (UnionPage.laborSheetShown()) await UnionPage.showLaborRate();
         } catch (err) { toast(err.message, 'error'); }
     },
 

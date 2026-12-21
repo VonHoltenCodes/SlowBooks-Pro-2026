@@ -947,6 +947,7 @@ const InvoicesPage = {
         // opened from a job (Bill job costs, #1206): the job is chosen
         if (!id && opts && opts.jobId) inv.job_id = opts.jobId;
         if (id) inv = await API.get(`/invoices/${id}`);
+        if (id) await ItemQuickAdd.hold(items, inv.lines);  // an item made inactive since stays on its line
         // Bill job costs (#1206): what the Job costs to bill panel starts with
         InvoicesPage._jobCosts = [];
         InvoicesPage._jobCostSettings = {

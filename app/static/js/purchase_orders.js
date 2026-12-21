@@ -250,6 +250,7 @@ const PurchaseOrdersPage = {
             ...(preset || {}),
         };
         if (id) po = await API.get(`/purchase-orders/${id}`);
+        if (id) await ItemQuickAdd.hold(items, po.lines);  // an item made inactive since stays on its line
         if (po.lines.length === 0) po.lines = [{ item_id: '', description: '', quantity: 1, rate: 0 }];
         PurchaseOrdersPage.lineCount = po.lines.length;
         PurchaseOrdersPage._vendors = vendors;

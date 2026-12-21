@@ -433,3 +433,12 @@ def test_the_docs_say_it():
         "/api/union/certified/determinations",
     ):
         assert f"`{route}" in feats, route
+
+
+def test_the_token_refusal_names_no_one_report():
+    """One sentence refuses a token the full numbers on the fund reports and
+    on this report alike, so it must not call the document a fund report."""
+    from app.routes.union_payroll import _TOKEN_FULL_SSN_REFUSAL
+
+    assert "fund report" not in _TOKEN_FULL_SSN_REFUSAL
+    assert "a report carries them only for an administrator" in _TOKEN_FULL_SSN_REFUSAL

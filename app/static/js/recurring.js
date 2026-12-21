@@ -86,6 +86,7 @@ const RecurringPage = {
             lines: [],
         };
         if (id) rec = await API.get(`/recurring/${id}`);
+        if (id) await ItemQuickAdd.hold(items, rec.lines);  // an item made inactive since stays on its line
         // the terms list (#664); each invoice's due date follows its rule
         await PaymentTerms.load();
         const classGroup = await classFormGroupHtml(rec.class_id);

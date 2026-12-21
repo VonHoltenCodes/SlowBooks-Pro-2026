@@ -169,3 +169,28 @@ test('the local box starts on a union local, though a wage determination sorts a
     html = UnionPage.laborRateFormHtml([locals[0]]);
     assert.match(html, /<option value="7" selected>/);
 });
+
+test('a setup saved while a sheet is on the screen draws the sheet again', async () => {
+    // The sheet shown was figured from the setup as it was; the PDF follows
+    // the saved one, so the screen must too.
+    for (const shown of [true, false]) {
+        const ctx = load();
+        const calls = [];
+        ctx.toast = () => {};
+        ctx.closeModal = () => {};
+        ctx.API = {
+            get: async url => { calls.push(`GET ${url}`); return url.endsWith('/setups') ? [] : { wc_overrides: [] }; },
+            put: async url => { calls.push(`PUT ${url}`); return { id: 2 }; },
+            post: async url => { calls.push(`POST ${url}`); return { id: 2 }; },
+        };
+        const UP = ctx.UnionPage;
+        UP._lrFormClassIds = [];
+        UP._values = () => ({ name: 'Test Contractor A' });
+        UP.laborSetupPayload = () => ({ name: 'Test Contractor A', wc_overrides: [] });
+        UP.laborLoadSetups = async id => { calls.push(`setups ${id}`); };
+        UP.showLaborRate = async () => { calls.push('show'); };
+        ctx.document.getElementById = id => (id === 'lr-out' ? { querySelector: sel => (shown && sel === '.lr-sheet' ? {} : null) } : null);
+        await UP.saveLaborSetup({ preventDefault() {}, target: {} }, 2);
+        assert.deepEqual(calls.filter(c => c === 'show' || c.startsWith('setups')), shown ? ['setups 2', 'show'] : ['setups 2']);
+    }
+});
