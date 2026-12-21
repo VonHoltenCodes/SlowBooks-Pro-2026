@@ -22,18 +22,25 @@
     .fact-label { font-size: 7pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; border-bottom: 1px solid #003366; padding-bottom: 1px; margin-bottom: 2px; }
     .changed { border: 2px solid #b00020; color: #b00020; padding: 4px 8px; margin: 0 0 8px; font-weight: 700; }
     table.grid { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 6px; }
-    {# percentages that add to 100, so the table fits the landscape page #}
-    col.c-name { width: 8%; }
-    col.c-ssn { width: 4.5%; }
-    col.c-class { width: 7%; }
-    col.c-day { width: 3%; }
+    {# percentages that add to 100, so the table fits the landscape page.
+       The ID no. holds "XXX-XX-1234" or a full "123-45-6789" on one line
+       with room before Work classification, and a day holds "OT 2.00" on
+       one line (2.33.1 NEW-316: both ran into the next column); the width
+       came from columns with room to spare: Employee and Work
+       classification (names wrap between words), Fringes, State
+       withholding and Net pay (each still wider than its heading's longest
+       word and its figures), and Other deductions (its lines wrap). #}
+    col.c-name { width: 6.5%; }
+    col.c-ssn { width: 6.25%; }
+    col.c-class { width: 6.5%; }
+    col.c-day { width: 3.75%; }
     col.c-hours { width: 4%; }
     col.c-rate { width: 5%; }
-    col.c-fringe { width: 5.5%; }
+    col.c-fringe { width: 5%; }
     col.c-money { width: 5%; }
-    col.c-state { width: 5.5%; }
-    col.c-other { width: 9%; }
-    col.c-net { width: 5.5%; }
+    col.c-state { width: 5%; }
+    col.c-other { width: 5.5%; }
+    col.c-net { width: 5%; }
     table.grid th { background: #003366; color: white; padding: 2px 2px; font-size: 6pt; font-weight: 700; text-align: left; vertical-align: bottom; white-space: normal; }
     table.grid th.r { text-align: right; }
     table.grid td { padding: 2px 2px; font-size: 6.8pt; overflow-wrap: anywhere; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
