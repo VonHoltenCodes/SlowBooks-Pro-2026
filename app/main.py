@@ -22,7 +22,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+)
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -2332,8 +2338,30 @@ async def health_check():
 
 
 @app.get("/")
-async def serve_index():
-    return FileResponse(str(index_path))
+async def serve_index(request: Request):
+    from html import escape
+
+    from app.routes.auth import page_app_icon_urls
+
+    urls = page_app_icon_urls(request)
+    if not urls:
+        return FileResponse(str(index_path))
+    html = index_path.read_text(encoding="utf-8")
+    manifest = escape(urls["app_manifest_url"], quote=True)
+    touch = escape(urls["app_touch_icon_url"], quote=True)
+    html = html.replace(
+        '<link rel="manifest" href="/static/manifest.webmanifest" '
+        'crossorigin="use-credentials">',
+        f'<link rel="manifest" href="{manifest}" crossorigin="use-credentials">',
+        1,
+    )
+    html = html.replace(
+        '<link rel="apple-touch-icon" sizes="180x180" '
+        'href="/static/img/apple-touch-icon.png">',
+        f'<link rel="apple-touch-icon" sizes="180x180" href="{touch}">',
+        1,
+    )
+    return HTMLResponse(html)
 
 
 @app.get("/analytics")
