@@ -63,6 +63,15 @@ def test_a_sheet_is_typed_saved_reopened_and_copied_forward(
         # the sidebar shows the page with the switch on
         assert page.locator('#sidebar .nav-link[data-page="hr-union"]').is_visible()
 
+        # the sheet takes the wide page, and with no apprentice step on the
+        # local the next-step columns are off it until their box is ticked
+        assert page.locator("#page-content.page-content--wide").count() == 1
+        step = page.get_by_label("Journeyman: hours to the next step")
+        assert step.is_hidden()
+        page.get_by_label("Show the apprentice columns").check()
+        assert step.is_visible()
+        page.get_by_label("Show the apprentice columns").uncheck()
+        assert step.is_hidden()
         # typed from the keyboard, by the fields' own names
         page.get_by_label("Journeyman wage (dollars)").fill("40.00")
         page.get_by_label("Journeyman wage (dollars)").press("Tab")
