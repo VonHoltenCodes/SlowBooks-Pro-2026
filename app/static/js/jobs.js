@@ -1377,24 +1377,33 @@ const JobsPage = {
         const id = co.id;
         const draftOrPending = co.status === 'draft' || co.status === 'pending';
         const off = a => JobsPage.coRowOff(co, a);
-        // one line, the same buttons in the same places on every row: the
-        // change order's course and its document, then the rest under More
-        // (#1647; on one line all ten ran past the table's edge)
+        // one short line (#1647): Edit or View, the change order's next
+        // step where it has one (Submit a draft, Approve a pending owner or
+        // sub change order, Promote a pending potential one), its PDF, and
+        // More, which lists every step on every row, the ones the change
+        // order rules out grayed with why. Four at most: six ran past the
+        // table's edge at 1280 in the Mac's wider fonts (NEW-319). The
+        // column is right-aligned, so PDF and More line up on every row.
+        const step = JobsPage.CO_ROW_STEPS.find(([action]) => !off(action));
         return [
             `<button class="btn btn-sm btn-secondary" onclick="JobsPage.coEdit(${id})">${draftOrPending ? 'Edit' : 'View'}</button>`,
-            rowAction('Submit', `JobsPage.coSubmit(${id})`, { attrs: 'data-write', off: off('submit') }),
-            rowAction('Approve', `JobsPage.coApprove(${id})`, { attrs: 'data-write', off: off('approve') }),
-            rowAction('Reject', `JobsPage.coReject(${id})`, { attrs: 'data-write', off: off('reject') }),
+            step ? rowAction(step[1], `JobsPage.${step[2]}(${id})`, { attrs: 'data-write' }) : '',
             rowAction('PDF', `window.open('/api/change-orders/${id}/pdf','_blank')`, { off: off('pdf'), read: true }),
             rowMore([
+                rowMenuItem('Submit', `JobsPage.coSubmit(${id})`, { attrs: 'data-write', off: off('submit') }),
+                rowMenuItem('Approve', `JobsPage.coApprove(${id})`, { attrs: 'data-write', off: off('approve') }),
+                rowMenuItem('Reject', `JobsPage.coReject(${id})`, { attrs: 'data-write', off: off('reject') }),
                 rowMenuItem('Withdraw', `JobsPage.coWithdraw(${id})`, { attrs: 'data-write title="Take the price back before the owner answers; it stays on the log"', off: off('withdraw') }),
                 rowMenuItem('Promote', `JobsPage.coPromote(${id})`, { attrs: 'data-write', off: off('promote') }),
                 rowMenuItem('Revise', `JobsPage.coRevise(${id})`, { attrs: 'data-write', off: off('revise') }),
                 rowMenuItem('Make sub order', `JobsPage.coMakeSub(${id})`, { attrs: 'data-write', off: off('sub') }),
                 rowMenuItem('Void', `JobsPage.coVoid(${id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: off('void') }),
             ]),
-        ].join(' ');
+        ].filter(Boolean).join(' ');
     },
+    // the step a row offers on itself, the first of these its change order
+    // can take: [action, label, the page's call]
+    CO_ROW_STEPS: [['submit', 'Submit', 'coSubmit'], ['approve', 'Approve', 'coApprove'], ['promote', 'Promote', 'coPromote']],
 
     coNew() { JobsPage._coEditing = null; JobsPage.coShowForm(null); },
     async coEdit(id) {

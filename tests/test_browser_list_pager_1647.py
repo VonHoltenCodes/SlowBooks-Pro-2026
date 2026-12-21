@@ -638,9 +638,16 @@ def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
     gone = co("pco", title="Second-floor lintels", date="2026-11-05")
     _ok(client.post(f"/api/change-orders/{gone['id']}/withdraw"))
 
-    # on the row; the rest are under its More (#1647, row_more test)
-    labels = ["Submit", "Approve", "Reject", "PDF", "More"]
-    more = ["Withdraw", "Promote", "Revise", "Make sub order", "Void"]
+    # on the row: Edit or View, the next step where there is one, PDF and
+    # More; every step under More (#1647, row_more test; NEW-319)
+    step = {
+        pco["id"]: ["Submit"],
+        pending["id"]: ["Approve"],
+        approved["id"]: [],
+        gone["id"]: [],
+    }
+    more = ["Submit", "Approve", "Reject", "Withdraw", "Promote", "Revise"]
+    more += ["Make sub order", "Void"]
 
     def test(page):
         page.locator("#page-content h2").first.wait_for()
@@ -650,22 +657,14 @@ def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
         rows = page.evaluate(_ROW_BUTTONS, "#co-log tbody tr[data-id]")
         assert len(rows) == 4
         for rid, buttons in rows.items():
-            assert [b["label"] for b in buttons][1:] == labels, rid
-        # (the first is Edit on an open one and View on the rest: the others
-        # sit at the same x on every row)
-        xs = {tuple(b["x"] for b in buttons[1:]) for buttons in rows.values()}
+            labels = [b["label"] for b in buttons][1:]
+            assert labels == step[int(rid)] + ["PDF", "More"], rid
+            # the next step on the row is always one it can take
+            assert not any(b["off"] for b in buttons), rid
+        # (the column is right-aligned: PDF and More sit at the same x on
+        # every row, whether or not a step is before them)
+        xs = {tuple(b["x"] for b in buttons[-2:]) for buttons in rows.values()}
         assert len(xs) == 1, xs
-        off = {
-            rid: {b["label"]: b["why"] for b in buttons if b["off"]}
-            for rid, buttons in rows.items()
-        }
-        assert off[str(pco["id"])]["Approve"] == (
-            "A potential change order is promoted to an owner change order, not approved"
-        )
-        assert "Promote" not in off[str(pco["id"])]
-        assert off[str(approved["id"])]["Approve"] == (
-            "This change order is already approved"
-        )
         for buttons in rows.values():
             for b in buttons:
                 assert b["said"] == (b["why"] if b["off"] else ""), b
@@ -677,6 +676,12 @@ def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
             rid: {i["label"]: i["why"] for i in listed if i["off"]}
             for rid, listed in items.items()
         }
+        assert why[str(pco["id"])]["Approve"] == (
+            "A potential change order is promoted to an owner change order, not approved"
+        )
+        assert why[str(approved["id"])]["Approve"] == (
+            "This change order is already approved"
+        )
         assert "Promote" not in why[str(pco["id"])]
         assert why[str(pending["id"])]["Make sub order"] == (
             "Approve this change order first"
