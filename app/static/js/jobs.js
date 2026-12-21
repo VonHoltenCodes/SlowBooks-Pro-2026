@@ -238,6 +238,7 @@ const JobsPage = {
                     <button class="btn btn-secondary" data-write onclick="InvoicesPage.showForm(null, ${job.customer_id}${Terms.isNonprofit() ? `, {jobId: ${job.id}}` : ''})">${Terms.isNonprofit() ? 'New Pledge or Invoice' : T('New Invoice')}</button>
                     ${waiting ? `<button class="btn btn-secondary" data-write title="${escapeHtml(Terms.isNonprofit() ? 'Open a new invoice for this grant with its billable costs ready to add' : Terms.text('Open a new invoice for this job with its billable costs ready to add'))}" onclick="InvoicesPage.showForm(null,${job.customer_id},{jobId:${job.id},openJobCosts:true})">${escapeHtml(Terms.text(`Bill job costs (${waiting})`))}</button>` : ''}
                     <button class="btn btn-secondary" data-write onclick="JobCostsPage.showForm(null, ${job.id})">${T('Job')} Cost Entry</button>
+                    ${typeof CertifiedPayrollPage !== 'undefined' ? CertifiedPayrollPage.jobButtonHtml(job) : ''}
                     <button class="btn btn-secondary" onclick="JobsPage.showForm(${job.id})">Edit</button>
                 </div>
             </div>

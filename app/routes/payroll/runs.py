@@ -57,7 +57,7 @@ from app.services.garnishment import (
 from app.services.audit import log_event
 from app.services.gross_up import gross_up
 from app.services.state_tax.reciprocity import withholding_state
-from app.services import benefits_engine, union_pay
+from app.services import benefits_engine, prevailing, union_pay
 
 
 def _stub_detail(stub) -> dict:
@@ -455,6 +455,7 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         time_entry_ids: list[int] = []
         waiting = (0, Decimal("0"))
         union = None
+        entries = prevailing_pay = None  # piece 5 of #1654
 
         if stub_input.gross_override is not None:
             gross = Decimal(str(stub_input.gross_override))
@@ -509,6 +510,16 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
                 gross = (
                     reg * rate + ot * rate * Decimal("1.5") + dt * rate * Decimal("2")
                 )
+                # piece 5: no home local, time on a job a wage determination
+                # governs (app/services/prevailing.py); None for anyone else
+                if union_switch and entries:
+                    try:
+                        prevailing_pay = prevailing.figure(db, emp, entries, rate)
+                    except prevailing.PrevailingProblem as exc:
+                        refused.append(str(exc))
+                        continue
+                    if prevailing_pay is not None:
+                        gross = prevailing_pay.gross
 
         gross = _q(gross)
         if gross < 0:
@@ -806,6 +817,13 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
             # check could not cover in full keeps what it figured)
             union_pay.reconcile(union, ben)
             union_pay.record(db, stub, union)
+        if union_switch:
+            # piece 5: each entry with a job frozen for certified payroll
+            warnings.extend(
+                prevailing.after_stub(
+                    db, stub, emp, entries, union, prevailing_pay, rate
+                )
+            )
         total_employer_benefits += ben.employer_total
 
         # Mark the consumed time entries so they cannot be paid twice.

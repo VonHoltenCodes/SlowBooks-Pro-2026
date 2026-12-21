@@ -149,6 +149,14 @@ def union_earning_lines(stub) -> list[dict]:
     return lines
 
 
+def _prevailing_earnings(stub) -> list[dict]:
+    """A prevailing-wage stub's earnings (#1654, piece 5): the hours at the
+    determination, the cash in lieu of fringes, the rest at the own rate."""
+    from app.services.prevailing import earning_lines
+
+    return earning_lines(stub)
+
+
 def _deduction_items(stub) -> list[tuple[str, str, Decimal]]:
     """(key, label, amount) for every employee-side deduction on one stub.
 
@@ -304,7 +312,7 @@ def generate_paystub_pdf(
         "total_additions": _q(total_additions),
         "gross_pay": _q(stub.gross_pay),
         # a union stub's wage lines by classification and rate (#1654)
-        "union_earnings": union_earning_lines(stub),
+        "union_earnings": union_earning_lines(stub) or _prevailing_earnings(stub),
         "net_pay": _q(stub.net_pay),
         "regular_hours": _q(stub.regular_hours),
         "overtime_hours": _q(stub.overtime_hours),

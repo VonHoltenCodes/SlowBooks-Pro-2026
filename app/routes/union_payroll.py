@@ -202,6 +202,17 @@ def update_local(local_id: int, data: UnionLocalUpdate, db: Session = Depends(ge
                 status_code=409,
                 detail=said("A local named {} is already on file.", changes["name"]),
             )
+    if changes.get("kind") == "prevailing_wage" and local.kind != "prevailing_wage":
+        # piece 5: a determination is no one's home local
+        if db.query(Employee.id).filter(Employee.union_local_id == local.id).first():
+            raise HTTPException(
+                status_code=409,
+                detail=said(
+                    "{} is an employee's home local, so it can't be a wage "
+                    "determination. Add the determination as its own local.",
+                    local.name,
+                ),
+            )
     for k, v in changes.items():
         setattr(local, k, v)
     db.commit()

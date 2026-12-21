@@ -97,6 +97,8 @@ PERCENT_BASES = ("percent_gross", "percent_straight_rate")
 BURDEN_ROUTINGS = ("fringe_pool", "job_burden")
 WAGE_METHODS = ("amount", "percent_of", "dollars_over")
 EXTRA_KINDS = ("premium_per_hour", "daily_allowance")
+# A local is a union local or a prevailing wage determination (piece 5)
+LOCAL_KINDS = ("union", "prevailing_wage")
 
 
 class UnionLocal(Base):
@@ -112,6 +114,10 @@ class UnionLocal(Base):
     # marked "association members only" apply.
     association_member = Column(Boolean, nullable=False, default=False)
     is_active = Column(Boolean, nullable=False, default=True)
+    # Piece 5: "union" (a union local) or "prevailing_wage" (a wage
+    # determination entered as a rate sheet: its classifications, wages
+    # and fringe amounts as funds). Only the wording and who it pays differ.
+    kind = Column(String(20), nullable=False, default="union", server_default="union")
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(

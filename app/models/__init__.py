@@ -267,3 +267,13 @@ from app.models.union_payroll import (  # noqa: E402,F401
     UnionSheetExtra,
     UnionWageRow,
 )
+
+# Union payroll, piece 5 (#1654): certified payroll jobs and weekly reports,
+# prevailing-wage plan credits, and each time entry as a stub paid it.
+from app.models.certified_payroll import (  # noqa: E402,F401
+    CertifiedPayrollClass,
+    CertifiedPayrollJob,
+    CertifiedPayrollReport,
+    PayStubCertifiedEntry,
+    PrevailingPlanCredit,
+)

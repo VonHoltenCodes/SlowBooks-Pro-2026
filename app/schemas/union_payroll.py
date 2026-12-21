@@ -14,6 +14,7 @@ from app.models.union_payroll import (
     EXTRA_KINDS,
     FUND_BASES,
     FUND_PAID_BY,
+    LOCAL_KINDS,
     WAGE_METHODS,
 )
 from app.schemas.common import StrictModel
@@ -75,6 +76,11 @@ class _LocalChecks(StrictModel):
     def _n(cls, v):
         return _name(v, "A local's name")
 
+    @field_validator("kind", check_fields=False)
+    @classmethod
+    def _kind(cls, v):
+        return _one_of(v, LOCAL_KINDS, "A local's kind")
+
 
 class UnionLocalCreate(_LocalChecks):
     name: str
@@ -83,6 +89,8 @@ class UnionLocalCreate(_LocalChecks):
     trade: Optional[str] = None
     notes: Optional[str] = None
     association_member: bool = False
+    # union, or prevailing_wage: a wage determination (piece 5)
+    kind: str = "union"
 
 
 class UnionLocalUpdate(_LocalChecks):
@@ -93,6 +101,7 @@ class UnionLocalUpdate(_LocalChecks):
     notes: Optional[str] = None
     association_member: Optional[bool] = None
     is_active: Optional[bool] = None
+    kind: Optional[str] = None
 
 
 # --- Classifications -------------------------------------------------------
@@ -365,6 +374,7 @@ class UnionLocalResponse(BaseModel):
     notes: Optional[str] = None
     association_member: bool
     is_active: bool
+    kind: str = "union"
     member_count: int = 0
     sheet_count: int = 0
     model_config = {"from_attributes": True}
