@@ -1061,7 +1061,7 @@ const SettingsPage = {
                             <select name="default_terms">
                                 ${PaymentTerms.optionsHtml(s.default_terms || 'Net 30')}
                             </select></div>
-                        <div class="form-group"><label>Default Tax Rate (%)</label>
+                        <div class="form-group"><label>Default Sales Tax Rate (%)</label>
                             <input name="default_tax_rate" type="number" min="0" max="100" step="0.0001"
                                 title="A percent from 0 to 100, up to four decimal places: 8.875 means 8.875%"
                                 value="${escapeHtml(SettingsPage._ratePercent(s.default_tax_rate))}"></div>
