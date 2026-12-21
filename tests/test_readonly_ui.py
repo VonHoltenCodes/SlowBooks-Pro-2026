@@ -121,7 +121,7 @@ MARKED = {
     "settings.js": [
         r'id="settings-savebar" data-write',
         r'data-write onclick="SettingsPage\.testEmail\(\)"',
-        r"data-write>\s*<button[^>]*SettingsPage\.seedTemplates\(\)",
+        r'data-write onclick="SettingsPage\.sendTestTemplate\(\$\{t\.id\}\)"',
         r'data-write>\s*<input type="text" id="new-class-name"',
         r'data-write>\s*<input type="text" id="new-ct-code"',
         r'data-write>\s*<input type="text" id="new-cc-code"',

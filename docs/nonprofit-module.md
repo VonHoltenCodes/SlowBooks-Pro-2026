@@ -187,8 +187,8 @@ Donation so it is revenue the day it arrives.
 Every gift gets a written acknowledgment: **Acknowledgment (PDF)** and
 **Email Acknowledgment** on the donation, payment and in-kind views. The
 wording is yours — **Settings → Email → Email Templates → donation_acknowledgment**
-(press **Seed Default Templates** first if the list is empty; until then the
-built-in wording is used) — with `{{ irs.text }}` supplying the sentence the
+(the default templates are created automatically; until a template is saved
+the built-in wording is used) — with `{{ irs.text }}` supplying the sentence the
 IRS requires (no goods
 or services were provided; or the fair value of what was, and the
 deductible portion). A receipt's own payment is not a second gift; the

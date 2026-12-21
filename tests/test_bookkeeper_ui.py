@@ -54,8 +54,8 @@ UPLOAD = "a file"  # the logo picker sends the image itself, not JSON
 
 # Settings: what a bookkeeper keeps, and the answer it gets.
 SETTINGS_KEPT = {
-    "Email Templates › Seed Default Templates": [
-        ("POST", "/api/email-templates/seed-defaults", None, 200)
+    "Email Templates › Send Test": [
+        ("POST", "/api/email-templates/{template}/send-test", None, 200)
     ],
     "Email Templates › Edit": [("GET", "/api/email-templates/{template}", None, 200)],
     "Edit Email Template › Preview": [
@@ -660,9 +660,13 @@ def _send(c, method, path, body, made):
 
 
 @pytest.fixture
-def made(client, db_session, seed_accounts, seed_customer):
+def made(client, db_session, seed_accounts, seed_customer, monkeypatch):
     """What the controls act on, made by the administrator."""
     from app.models.invoices import Invoice, InvoiceStatus
+
+    # Sending a template test goes through SMTP; the sweep is about who may
+    # call the route, not reaching a real mail server.
+    monkeypatch.setattr("app.services.email_service.send_email", lambda *a, **k: True)
 
     invoice = Invoice(
         invoice_number="1001",
