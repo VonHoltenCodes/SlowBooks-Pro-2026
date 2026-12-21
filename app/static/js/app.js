@@ -1180,6 +1180,8 @@ const App = {
     rolePass(root) {
         App.adminPass(root);
         App.readOnlyPass(root);
+        // a row's More with every item hidden goes too (#1647, utils.js)
+        if (typeof RowMore !== 'undefined') RowMore.prune(root);
     },
 
     // ---- The administrator's controls (Server Edition) ---------------------

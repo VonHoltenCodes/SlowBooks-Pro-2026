@@ -2396,6 +2396,222 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
     }, true);
 }
 
+/**
+ * A row's less-used actions under one More button (#1647), so a row with
+ * many buttons stays on one line: the WAI-ARIA menu button, the same on
+ * every list that uses it.
+ *
+ * rowMore(items) draws the button and its menu, last on the row; each
+ * item is rowMenuItem(label, onclick, { cls, attrs, off, read }), the
+ * action rowAction draws on the row, with the same arguments and the same
+ * rules. A live item carries its call and its attributes (data-write,
+ * data-destructive, data-admin), so the read-only, bookkeeper, accountant
+ * and administrator passes hide it as they hide a row's button
+ * (App.hideWriteControls, App.adminPass); one the row cannot use is
+ * listed in its place, grayed and aria-disabled, its reason written under
+ * its words and as its description, and choosing it does nothing (the
+ * capture listener above); one a locked sign-in may not use is never drawn
+ * (as rowAction leaves it out). A menu with nothing drawn draws no button,
+ * and one whose items the passes hid all is hidden with its button
+ * (RowMore.prune, from App.rolePass). cls 'btn-danger' or data-destructive
+ * marks the destructive item (Void), drawn in the danger color.
+ *
+ * Enter, Space or Down on the button open the menu at its first item (Up
+ * at its last), Up and Down move round it, Home and End go to its ends,
+ * Escape closes it back to the button, Tab closes it and moves on, and a
+ * click elsewhere closes it; one is open at a time. It opens fixed to the
+ * window beside its button, under it or else over it, kept inside the
+ * window, so a list's scrolling box never clips it; a scroll that moves
+ * the button, or the window's resize, closes it.
+ */
+let _rowMoreSeq = 0;
+function rowMenuItem(label, onclick, { cls = '', attrs = '', off = '', read = false } = {}) {
+    attrs = attrs ? ` ${attrs.trim()}` : '';
+    const item = `type="button" role="menuitem" tabindex="-1" class="row-more-item${cls === 'btn-danger' ? ' row-more-item--danger' : ''}"`;
+    if (!off) return `<button ${item}${attrs} onclick="${onclick}">${label}</button>`;
+    if (typeof App !== 'undefined') {
+        if (!read && typeof App.isLocked === 'function' && App.isLocked()) return '';
+        if (/\sdata-admin\b/.test(attrs) && typeof App.isAdmin === 'function' && !App.isAdmin()) return '';
+    }
+    const id = `row-more-why-${++_rowMoreSeq}`;
+    const why = escapeHtml(off);
+    attrs = attrs.replace(/\stitle="[^"]*"/, '');
+    // named by its words, described by its reason (written under them)
+    return `<button ${item}${attrs} onclick="${onclick}" aria-disabled="true" data-unavailable`
+        + ` title="${why}" aria-labelledby="${id}-label" aria-describedby="${id}">`
+        + `<span id="${id}-label">${label}</span><span class="row-more-why" id="${id}">${why}</span></button>`;
+}
+function rowMore(items) {
+    const drawn = (items || []).filter(Boolean);
+    if (!drawn.length) return '';
+    const n = ++_rowMoreSeq;
+    return `<span class="row-more" data-row-more><button type="button" class="btn btn-sm btn-secondary row-more-btn"`
+        + ` id="row-more-btn-${n}" aria-haspopup="menu" aria-expanded="false" aria-controls="row-more-${n}">More</button>`
+        + `<span class="row-more-menu" role="menu" id="row-more-${n}" aria-labelledby="row-more-btn-${n}" hidden>${drawn.join('')}</span></span>`;
+}
+const RowMore = {
+    _open: null,  // { btn, menu, at: the button's place when it opened }
+
+    // the items a sign-in is offered: not hidden by the role passes
+    items(menu) {
+        return [...menu.querySelectorAll('[role="menuitem"]')]
+            .filter(el => !el.hidden && !el.classList.contains('hidden'));
+    },
+
+    // A More whose items the role passes hid all is hidden itself.
+    prune(root) {
+        if (!root || !root.querySelectorAll) return;
+        root.querySelectorAll('[data-row-more]').forEach(w => {
+            const menu = w.querySelector('[role="menu"]');
+            w.classList.toggle('hidden', !menu || !RowMore.items(menu).length);
+        });
+    },
+
+    open(btn, last) {
+        const menu = document.getElementById(btn.getAttribute('aria-controls'));
+        RowMore.close(false);
+        const items = menu ? RowMore.items(menu) : [];
+        if (!items.length) return;
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+        RowMore._open = { btn, menu, at: null };
+        RowMore.place(btn, menu);
+        items[last ? items.length - 1 : 0].focus({ preventScroll: true });
+    },
+
+    close(refocus) {
+        const o = RowMore._open;
+        if (!o) return;
+        RowMore._open = null;
+        o.menu.hidden = true;
+        o.btn.setAttribute('aria-expanded', 'false');
+        if (refocus && o.btn.isConnected) o.btn.focus();
+    },
+
+    // Fixed to the window: under the button, its right edge at the
+    // button's, or over it where the window has no room below; inside the
+    // window. Measured where the menu lies at the window's corners, so the
+    // page's text size (html zoom) is counted however the engine reports it.
+    place(btn, menu) {
+        const s = menu.style;
+        Object.assign(s, { left: '0px', top: '0px', right: 'auto', bottom: 'auto' });
+        const o = menu.getBoundingClientRect();
+        Object.assign(s, { left: 'auto', top: 'auto', right: '0px', bottom: '0px' });
+        const e = menu.getBoundingClientRect();
+        const k = o.width ? menu.offsetWidth / o.width : 1;
+        const b = btn.getBoundingClientRect();
+        const w = o.width, h = o.height, gap = 2 / k;
+        const x = Math.max(o.left + gap, Math.min(b.right - w, e.right - w - gap));
+        let y = b.bottom + gap;
+        if (y + h > e.bottom - gap) y = b.top - gap - h >= o.top + gap ? b.top - gap - h : Math.max(o.top + gap, e.bottom - gap - h);
+        Object.assign(s, { left: `${(x - o.left) * k}px`, top: `${(y - o.top) * k}px`, right: 'auto', bottom: 'auto' });
+        RowMore._open.at = `${b.left},${b.top}`;
+    },
+
+    // what is open, still on the page (a list drawn again drops it)
+    current() {
+        const o = RowMore._open;
+        if (o && !o.menu.isConnected) RowMore._open = null;
+        return RowMore._open;
+    },
+
+    onKeydown(e) {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        const t = e.target;
+        const o = RowMore.current();
+        if (t && t.classList && t.classList.contains('row-more-btn')) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                e.stopPropagation();
+                RowMore.open(t, e.key === 'ArrowUp');
+            } else if (e.key === 'Escape' && o && o.btn === t) {
+                e.preventDefault();
+                e.stopPropagation();
+                RowMore.close(true);
+            }
+            return;
+        }
+        if (!o || !o.menu.contains(t)) return;
+        if (e.key === 'Tab') {
+            // on from the button, as if the menu were not there
+            RowMore.close(true);
+            return;
+        }
+        const items = RowMore.items(o.menu);
+        const at = items.indexOf(t);
+        const to = {
+            ArrowDown: () => items[(at + 1) % items.length],
+            ArrowUp: () => items[(at - 1 + items.length) % items.length],
+            Home: () => items[0],
+            End: () => items[items.length - 1],
+        }[e.key];
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            RowMore.close(true);
+        } else if (to) {
+            e.preventDefault();
+            e.stopPropagation();
+            to().focus({ preventScroll: true });
+        }
+    },
+
+    onClick(e) {
+        const t = e.target && e.target.closest ? e.target : null;
+        if (!t) return;
+        const btn = t.closest('.row-more-btn');
+        if (btn) {
+            const o = RowMore.current();
+            if (o && o.btn === btn) RowMore.close(true);
+            else RowMore.open(btn, false);
+            return;
+        }
+        // an item chosen (an unavailable one never gets here): its call has
+        // run; the menu closes, the focus back on More unless the call took
+        // it (a dialog)
+        const o = RowMore.current();
+        if (o && t.closest('.row-more-item') && o.menu.contains(t)) {
+            const back = !document.activeElement || document.activeElement === document.body || o.menu.contains(document.activeElement);
+            RowMore.close(back);
+        }
+    },
+
+    onPointerDown(e) {
+        const o = RowMore.current();
+        if (!o) return;
+        const t = e.target;
+        if (o.menu.contains(t)) {
+            // the menu's own edge is not the row under it
+            if (!(t.closest && t.closest('.row-more-item'))) e.preventDefault();
+            return;
+        }
+        if (!o.btn.contains(t)) RowMore.close(false);
+    },
+
+    onFocusIn(e) {
+        const o = RowMore.current();
+        if (o && !o.menu.contains(e.target) && e.target !== o.btn) RowMore.close(false);
+    },
+
+    onScroll(e) {
+        const o = RowMore.current();
+        if (!o || (e.target && e.target.nodeType === 1 && o.menu.contains(e.target))) return;
+        const b = o.btn.getBoundingClientRect();
+        if (`${b.left},${b.top}` !== o.at) RowMore.close(false);
+    },
+};
+if (typeof window !== 'undefined') window.RowMore = RowMore;
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', RowMore.onKeydown, true);
+    document.addEventListener('click', RowMore.onClick);
+    document.addEventListener('mousedown', RowMore.onPointerDown, true);
+    document.addEventListener('focusin', RowMore.onFocusIn);
+    document.addEventListener('scroll', RowMore.onScroll, true);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', () => RowMore.close(false));
+    }
+}
+
 // Every row a list endpoint has, a page at a time. For lists that must be
 // complete — the open invoices a payment can go to — never just the newest
 // page (issue #191). It asks until a page comes back empty, so a server that

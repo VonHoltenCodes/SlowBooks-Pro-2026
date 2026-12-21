@@ -16,6 +16,9 @@ const read = (f) => fs.readFileSync(path.join(JS, f), 'utf8');
 const UTILS = read('utils.js');
 const ESCAPE = UTILS.slice(UTILS.indexOf('function escapeHtml('), UTILS.indexOf('\n}\n', UTILS.indexOf('function escapeHtml(')) + 3);
 const HELPER = UTILS.slice(UTILS.indexOf('let _rowActionSeq = 0;'), UTILS.indexOf('// An unavailable row action (rowAction) does nothing'));
+// a row's More and its items (rowMore, rowMenuItem): the drawing, not the
+// menu's keys (row_more_1647.test.cjs)
+const MORE = UTILS.slice(UTILS.indexOf('let _rowMoreSeq = 0;'), UTILS.indexOf('const RowMore = {'));
 
 function context(app) {
     const ctx = {
@@ -27,7 +30,7 @@ function context(app) {
     };
     if (app) ctx.App = app;
     vm.createContext(ctx);
-    vm.runInContext(ESCAPE + HELPER + '\nthis.rowAction = rowAction;', ctx);
+    vm.runInContext(ESCAPE + HELPER + MORE + '\nthis.rowAction = rowAction;', ctx);
     return ctx;
 }
 
@@ -78,8 +81,9 @@ test('an action the sign-in may not use is never drawn grayed', () => {
 });
 
 // Every list whose row had a button left out by the row's state: the label
-// is drawn through rowAction, and no button of that label is left in the
-// row as plain markup (which a state condition could leave out).
+// is drawn through rowAction (or rowMenuItem, the same action under the
+// row's More), and no button of that label is left in the row as plain
+// markup (which a state condition could leave out).
 const LISTS = [
     ['invoices.js', 'row: inv =>', ['Mark Sent', 'Write Off']],
     ['bills.js', 'row: b =>', ['Edit', 'Void']],
@@ -129,7 +133,8 @@ for (const [file, marker, labels] of LISTS) {
         const end = marker.endsWith('{') ? src.indexOf('\n    },', at) : src.indexOf('</tr>', at);
         const row = src.slice(at, end);
         for (const label of labels) {
-            assert.ok(row.includes(`rowAction('${label}'`), `${file}: ${label} drawn by rowAction`);
+            assert.ok(row.includes(`rowAction('${label}'`) || row.includes(`rowMenuItem('${label}'`),
+                `${file}: ${label} drawn by rowAction or rowMenuItem`);
             assert.ok(!row.includes(`>${label}</button>`), `${file}: ${label} not drawn by hand`);
         }
     });
@@ -241,9 +246,17 @@ test('Memorized: Enter now and Pause on an ended or paused schedule', () => {
 
 test('Change orders: every button on every row, grayed where the change order rules it out', () => {
     const J = page('jobs.js', 'JobsPage');
-    const said = (co) => [...J.coRowActions({ id: 1, ...co }).matchAll(/<button[^>]*>([^<]+)<\/button>/g)]
-        .map(m => [m[1], /aria-disabled/.test(m[0]) ? /title="([^"]*)"/.exec(m[0])[1] : '']);
-    const labels = ['Submit', 'Approve', 'Reject', 'Withdraw', 'Promote', 'Revise', 'Void', 'Make sub order', 'PDF'];
+    // each button's words and, where it is unavailable, why: the row's own,
+    // then its More's items (the menu's words are its first span's)
+    const said = (co) => [...J.coRowActions({ id: 1, ...co }).matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)]
+        .map(m => [/aria-labelledby/.test(m[1]) ? /^<span[^>]*>([^<]*)</.exec(m[2])[1] : m[2],
+            /aria-disabled/.test(m[1]) ? /title="([^"]*)"/.exec(m[1])[1] : '']);
+    // on the row: the change order's course and its document; under More,
+    // the rest (#1647: the row on one line)
+    const labels = ['Submit', 'Approve', 'Reject', 'PDF', 'More', 'Withdraw', 'Promote', 'Revise', 'Make sub order', 'Void'];
+    const menu = (co) => J.coRowActions({ id: 1, ...co }).split('role="menu"')[1];
+    assert.deepEqual([...menu({ kind: 'pco', status: 'draft' }).matchAll(/role="menuitem"/g)].length, 5);
+    assert.match(menu({ kind: 'owner', status: 'approved' }), /class="row-more-item row-more-item--danger" data-destructive onclick="JobsPage\.coVoid\(1\)">Void</);
     const off = (co) => Object.fromEntries(said(co).slice(1).filter(([, why]) => why));
     // the same buttons in the same order on every row
     for (const co of [{ kind: 'pco', status: 'draft' }, { kind: 'owner', status: 'approved' }, { kind: 'sub', status: 'void' }]) {

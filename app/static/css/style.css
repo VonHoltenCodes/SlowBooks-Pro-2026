@@ -1547,10 +1547,75 @@ td.actions > .actions-set { display: inline-block; }
     margin-right: auto;
 }
 .page-header__filters select { font-size: 11px; padding: 3px 6px; }
-/* A job's change orders draw their row buttons on three lines, broken at
-   the same buttons on every row (JobsPage.coRowActions): a little air
-   between the lines. */
-.co-log-list td.actions .btn { margin: 1px 0; }
+/* A row's More and its menu (#1647, rowMore in utils.js): the menu opens
+   fixed to the window (RowMore.place sets where), so the list's scrolling
+   box never clips it; drawn as the toolbar's More list is (.tb-more-menu),
+   an unavailable item as a row's unavailable button is (.btn-unavailable:
+   muted words, no hover), its reason under its words. */
+.row-more { display: inline-block; }
+.row-more-btn::after {
+    /* a caret drawn, not written, so the button's name is "More" */
+    content: '';
+    display: inline-block;
+    margin-left: 5px;
+    vertical-align: middle;
+    border-style: solid;
+    border-width: 4px 4px 0;
+    border-color: currentColor transparent transparent;
+}
+.row-more-menu {
+    position: fixed;
+    z-index: 250;
+    min-width: 160px;
+    max-width: 280px;
+    max-height: calc(100vh / var(--ui-scale) - 16px);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    padding: 4px 0;
+    text-align: left;
+    white-space: nowrap;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+}
+.row-more-menu[hidden] { display: none; }
+.row-more-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text-primary);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+.row-more-item:hover,
+.row-more-item:focus-visible { background: var(--primary-light); }
+/* the keyboard's ring, inside the item as the toolbar's More draws it: an
+   item takes focus by the arrows (tabindex -1), which the rule for a place
+   taking focus by script ([tabindex="-1"]:focus) would leave unmarked */
+.row-more-item:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -4px;
+    box-shadow: none;
+}
+.row-more-item--danger,
+.row-more-item[data-destructive] { color: var(--text-danger); }
+.row-more-item[aria-disabled="true"],
+.row-more-item[aria-disabled="true"]:hover {
+    color: var(--text-muted);
+    background: transparent;
+    cursor: not-allowed;
+}
+.row-more-why {
+    display: block;
+    margin-top: 1px;
+    font-size: 11px;
+    white-space: normal;
+}
 /* Printed, a list is every row of it (ListView.printing draws them all)
    in a box that clips nothing, headings repeated on each sheet. */
 @media print {
