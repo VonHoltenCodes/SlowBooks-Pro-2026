@@ -31,6 +31,7 @@ function fixture(settings = {}) {
         $: () => null, $$: () => [],
         // utils.js's helper: every optional area on
         featureOn: () => true,
+        noOnlinePaymentGroupHtml: () => '',
     };
     vm.createContext(context);
     // the tortoise helper the forms' teaching text sits behind (#977)

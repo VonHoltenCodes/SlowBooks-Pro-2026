@@ -6,7 +6,10 @@ One switch per area a company may not use, a company setting that is
 only: nothing is deleted, nothing posted changes and the REST API answers
 as before. An area that holds records says what stays when it is turned
 off; Foreign currencies cannot be turned off while a document is in
-another currency; a construction company keeps its contractor areas. Only
+another currency, nor Email Reminders while the app sends reminders itself
+(#1648); a construction company keeps its contractor areas. Online
+Payments off takes the pay link out of invoice emails, and a provider's
+webhook still records a payment. Only
 an administrator changes it, and the change is audited as every setting is.
 
 What the window hides is tests/js/features_1320.test.cjs and
@@ -44,9 +47,11 @@ OFF_BY_DEFAULT = ["feature_union_payroll"]
 def test_every_switch_is_a_setting_that_defaults_on():
     assert SETTINGS == [
         "feature_budgets",
+        "feature_email_reminders",
         "feature_estimates",
         "feature_fixed_assets",
         "feature_foreign_currency",
+        "feature_online_payments",
         "feature_payroll",
         "feature_purchase_orders",
         "feature_reseller_permits",
@@ -282,3 +287,178 @@ def test_payroll_says_its_employees_stay_and_tax_forms_keep_the_year_end(client)
     r = client.put("/api/settings", json={"feature_payroll": "false"})
     assert r.status_code == 200, r.text
     assert r.json()["feature_notes"] == [note]
+
+
+# ---- Online Payments and Email Reminders (#1648) ---------------------------
+
+
+class _Connected:
+    """A payment provider the company has turned on and set up (no network:
+    nothing here reaches a provider)."""
+
+    name = "stripe"
+    display_name = "Stripe"
+
+
+def _sent_invoice(client, cust, **extra):
+    r = client.post(
+        "/api/invoices",
+        json={
+            "customer_id": cust,
+            "date": date.today().isoformat(),
+            "lines": [{"description": "Cake", "quantity": 1, "rate": 40}],
+            **extra,
+        },
+    )
+    assert r.status_code == 201, r.text
+    inv = r.json()
+    r = client.post(f"/api/invoices/{inv['id']}/send")
+    assert r.status_code == 200, r.text
+    return inv
+
+
+def _preview(client, invoice_id):
+    r = client.post(f"/api/invoices/{invoice_id}/email-preview", json={})
+    assert r.status_code == 200, r.text
+    return r.json()["html_body"]
+
+
+def test_online_payments_off_takes_the_pay_link_out_of_emails_only(
+    client, seed_accounts, monkeypatch
+):
+    import app.services.payments as payments
+
+    monkeypatch.setattr(payments, "enabled_providers", lambda db: [_Connected()])
+    cust = _customer(client)
+    inv = _sent_invoice(client, cust)
+    link = f"/pay/{inv['payment_token']}"
+    assert link in _preview(client, inv["id"])
+
+    note = _status(client)["online_payments"]["note"]
+    assert note == (
+        "Stripe is connected. 1 open invoice has a pay link; one already "
+        "sent still works, and a payment made through it is recorded as "
+        "before. While Online Payments is off, invoices and their emails "
+        "offer no Pay Online link and the window has no Copy Payment Link; "
+        "the connection stays as set up."
+    )
+    r = client.put("/api/settings", json={"feature_online_payments": "false"})
+    assert r.status_code == 200, r.text
+    assert r.json()["feature_notes"] == [note]
+
+    # the email offers no link the window does not show ...
+    body = _preview(client, inv["id"])
+    assert link not in body and "Pay Online" not in body
+    # ... and the API answers as before: the invoice keeps its token, and
+    # the payment link is still read for an integration or an agent
+    assert client.get(f"/api/invoices/{inv['id']}").json()["payment_token"] == (
+        inv["payment_token"]
+    )
+    r = client.get(f"/api/payments/payment-link/{inv['id']}")
+    assert r.status_code == 200 and r.json()["url"].endswith(link)
+
+    # back on, the email carries it again
+    assert (
+        client.put("/api/settings", json={"feature_online_payments": "true"})
+    ).status_code == 200
+    assert link in _preview(client, inv["id"])
+
+
+def test_online_payments_says_nothing_with_no_provider(client, seed_accounts):
+    _sent_invoice(client, _customer(client))
+    st = _status(client)["online_payments"]
+    assert st["note"] is None and st["why_not"] is None
+
+
+def test_a_webhook_still_records_a_payment_with_online_payments_off(
+    client, unauthed_client, db_session, seed_accounts, monkeypatch
+):
+    from decimal import Decimal
+
+    from app.models.invoices import Invoice
+    from app.services.payments import PaymentResult, get_provider
+
+    inv = _sent_invoice(client, _customer(client))
+    r = client.put("/api/settings", json={"feature_online_payments": "false"})
+    assert r.status_code == 200, r.text
+    # the provider's signed word that the customer paid, checked by the fake
+    paid = PaymentResult(
+        status="paid",
+        external_id="cs_feature_off_1",
+        amount=Decimal("40.00"),
+        invoice_id=inv["id"],
+    )
+    monkeypatch.setattr(
+        get_provider("stripe"), "verify_webhook", lambda payload, headers, s: paid
+    )
+    r = unauthed_client.post("/api/payments/stripe/webhook", content=b"{}")
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "payment_recorded", r.json()
+    db_session.expire_all()
+    assert db_session.get(Invoice, inv["id"]).status.value == "paid"
+
+
+def _rules(db_session):
+    from app.services.collections import seed_default_rules
+
+    return seed_default_rules(db_session)
+
+
+def test_email_reminders_stay_on_while_the_app_sends_them(
+    client, db_session, seed_accounts
+):
+    rules = _rules(db_session)
+    assert rules == 4
+    r = client.put("/api/settings", json={"invoice_reminders_auto": "true"})
+    assert r.status_code == 200, r.text
+    st = _status(client)["email_reminders"]
+    assert st["why_not"] == (
+        "Email Reminders stays on while SlowBooks Pro sends reminders itself "
+        "(4 rules are on): hidden, they would go on emailing customers with "
+        "nothing in the window to say so. Set Send reminders automatically to "
+        "Off under Settings → Collections first."
+    )
+    r = client.put(
+        "/api/settings",
+        json={"feature_email_reminders": "false", "company_phone": "555-0102"},
+    )
+    assert r.status_code == 422
+    assert r.json()["detail"] == st["why_not"] + " Nothing was saved."
+    body = client.get("/api/settings").json()
+    assert body["feature_email_reminders"] == "true"
+    assert body["company_phone"] != "555-0102"
+
+    # one save that turns the automatic sending off may turn the area off
+    r = client.put(
+        "/api/settings",
+        json={"invoice_reminders_auto": "false", "feature_email_reminders": "false"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["feature_notes"] == [
+        "4 reminder rules stay as entered, and each customer keeps its "
+        "reminder choice. No reminder is sent while Email Reminders is off: "
+        "Send reminders automatically is Off."
+    ]
+    # nothing deleted, and the API answers as before
+    assert len(client.get("/api/collections/rules").json()) == 4
+    assert client.get("/api/collections/invoices").status_code == 200
+    # the automatic run the window asks for has nothing to send
+    assert client.post("/api/collections/reminders/run-if-due").json() == {
+        "ran": False,
+        "reason": "off",
+    }
+
+
+def test_email_reminders_turn_off_with_every_rule_off(client, db_session):
+    from app.models.collections import InvoiceReminderRule
+
+    _rules(db_session)
+    db_session.query(InvoiceReminderRule).update({"enabled": False})
+    db_session.commit()
+    r = client.put("/api/settings", json={"invoice_reminders_auto": "true"})
+    assert r.status_code == 200, r.text
+    st = _status(client)["email_reminders"]
+    assert st["why_not"] is None
+    assert st["note"].endswith("off: no reminder rule is on.")
+    r = client.put("/api/settings", json={"feature_email_reminders": "false"})
+    assert r.status_code == 200, r.text

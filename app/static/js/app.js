@@ -2968,6 +2968,15 @@ const App = {
         union_payroll: { setting: 'feature_union_payroll', label: 'Union Payroll', offByDefault: true,
             hides: "Union and prevailing-wage payroll: the Union Payroll page with its locals, wage determinations, rate sheets and certified payroll reports, and an employee's Home local and Union classification. A shop that is not union turns it on for prevailing-wage jobs. It is off until turned on; what was entered stays.",
             pages: ['hr-union'] },
+        // #1648: a pay link the company cannot see it is sending would be
+        // sent unseen, so documents and emails stop offering one while off
+        // (invoice_pay_url in app/services/payments). The pay page and the
+        // providers' webhooks are outside the window and keep working.
+        online_payments: { setting: 'feature_online_payments', label: 'Online Payments',
+            hides: "The Online Payments section of Settings, an invoice's Copy Payment Link button and No online payment box (each invoice keeps its choice), and the Pay Online link in invoice emails. A link already sent still works, and a payment made through it is recorded as before." },
+        email_reminders: { setting: 'feature_email_reminders', label: 'Email Reminders',
+            hides: "The Collections page and its Fast Rack button, the Collections section of Settings with the reminder rules, and a customer's Send invoice reminders box (each customer keeps its choice). No reminder is sent from the window while it is off. Statements and collection letters still go out from Reports.",
+            pages: ['collections'], rack: ['collections'] },
     },
 
     // Is the area shown? An unknown key is: nothing hides by mistake.
@@ -3668,6 +3677,8 @@ const App = {
     // role gets a 403). Not marked done on a 401: the sign-in reloads the
     // page, and the check should run then.
     checkReminders() {
+        // Email Reminders turned off (#1648): the window sends none
+        if (!App.featureOn('email_reminders')) return;
         const KEY = 'sb_reminders_checked';
         try { if (sessionStorage.getItem(KEY)) return; } catch (e) { return; }
         const done = () => { try { sessionStorage.setItem(KEY, '1'); } catch (e) { /* no storage */ } };

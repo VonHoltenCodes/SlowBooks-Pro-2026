@@ -13,10 +13,11 @@ shows everything again.
 An area that already holds records says so before it is hidden (the note
 below, shown under its switch and returned by the save); one whose records
 would go on affecting the books unseen cannot be turned off while they are
-there (Foreign currencies). A construction company keeps the areas its
-contractor features are built on.
+there (Foreign currencies; Email Reminders while the app sends them
+itself). A construction company keeps the areas its contractor features
+are built on.
 
-Areas the issue asked for that are not here, and why, are in
+Areas the issues asked for that are not here, and why, are in
 docs/features.md: Classes and Job Costing are fields on nearly every form,
 and Sales Tax posts from a rate that a hidden field would still apply.
 """
@@ -65,6 +66,8 @@ FEATURES: tuple[Feature, ...] = (
     Feature("reseller_permits", "Reseller Permits"),
     Feature("foreign_currency", "Foreign currencies"),
     Feature("union_payroll", "Union Payroll", on_by_default=False),
+    Feature("online_payments", "Online Payments"),
+    Feature("email_reminders", "Email Reminders"),
 )
 
 BY_KEY = {f.key: f for f in FEATURES}
@@ -205,6 +208,85 @@ def _union_payroll_note(db: Session) -> Optional[str]:
     )
 
 
+def open_pay_links(db: Session) -> int:
+    """Open invoices a customer can still pay online: sent or part paid,
+    money owed, and not kept off online payment (#1295)."""
+    from app.models.invoices import Invoice, InvoiceStatus
+
+    return (
+        db.query(Invoice)
+        .filter(
+            Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PARTIAL]),
+            Invoice.balance_due > 0,
+            Invoice.is_sales_receipt.is_(False),
+            Invoice.no_online_payment.is_(False),
+            Invoice.payment_token.isnot(None),
+        )
+        .count()
+    )
+
+
+def _online_payments_note(db: Session) -> Optional[str]:
+    from app.services.payments import enabled_providers
+
+    names = [p.display_name for p in enabled_providers(db)]
+    if not names:
+        return None
+    links = open_pay_links(db)
+    connected = "is" if len(names) == 1 else "are"
+    held = ""
+    if links:
+        held = (
+            f" {_n(links, 'open invoice has', 'open invoices have')} a pay "
+            "link; one already sent still works, and a payment made through "
+            "it is recorded as before."
+        )
+    return (
+        f"{_listed(names)} {connected} connected.{held} While Online Payments "
+        "is off, invoices and their emails offer no Pay Online link and the "
+        "window has no Copy Payment Link; the connection stays as set up."
+    )
+
+
+def reminder_rules_on(db: Session) -> int:
+    from app.models.collections import InvoiceReminderRule
+
+    return (
+        db.query(InvoiceReminderRule)
+        .filter(InvoiceReminderRule.enabled.is_(True))
+        .count()
+    )
+
+
+def _email_reminders_note(db: Session) -> Optional[str]:
+    from app.models.collections import InvoiceReminder, InvoiceReminderRule
+    from app.services.settings_service import get_all_settings
+
+    rules = db.query(InvoiceReminderRule).count()
+    sent = db.query(InvoiceReminder).count()
+    if not rules and not sent:
+        return None
+    parts = []
+    if rules:
+        parts.append(_n(rules, "reminder rule", "reminder rules"))
+    if sent:
+        parts.append("the log of " + _n(sent, "reminder", "reminders"))
+    verb = "stays" if not sent and rules == 1 else "stay"
+    # turning off is refused while the app sends them itself with a rule
+    # on, so one of the two holds by the time this is said
+    auto = get_all_settings(db).get("invoice_reminders_auto") == "true"
+    why = (
+        "no reminder rule is on"
+        if auto and not reminder_rules_on(db)
+        else "Send reminders automatically is Off"
+    )
+    return (
+        " and ".join(parts) + f" {verb} as entered, and each customer keeps "
+        "its reminder choice. No reminder is sent while Email Reminders is "
+        f"off: {why}."
+    )
+
+
 def foreign_documents(db: Session) -> int:
     """Documents and payments in a currency other than the home currency."""
     from sqlalchemy import func
@@ -226,7 +308,7 @@ def foreign_documents(db: Session) -> int:
     return total
 
 
-def _foreign_currency_refusal(db: Session) -> Optional[str]:
+def _foreign_currency_refusal(db: Session, settings: dict) -> Optional[str]:
     from app.services.currency import home_currency
 
     count = foreign_documents(db)
@@ -240,6 +322,20 @@ def _foreign_currency_refusal(db: Session) -> Optional[str]:
     )
 
 
+def _email_reminders_refusal(db: Session, settings: dict) -> Optional[str]:
+    if settings.get("invoice_reminders_auto") != "true":
+        return None
+    rules = reminder_rules_on(db)
+    if not rules:
+        return None
+    return (
+        "Email Reminders stays on while SlowBooks Pro sends reminders itself "
+        f"({_n(rules, 'rule is', 'rules are')} on): hidden, they would go on "
+        "emailing customers with nothing in the window to say so. Set Send "
+        "reminders automatically to Off under Settings → Collections first."
+    )
+
+
 NOTES: dict[str, Callable[[Session], Optional[str]]] = {
     "estimates": _estimates_note,
     "purchase_orders": _purchase_orders_note,
@@ -248,12 +344,17 @@ NOTES: dict[str, Callable[[Session], Optional[str]]] = {
     "fixed_assets": _fixed_assets_note,
     "reseller_permits": _reseller_permits_note,
     "union_payroll": _union_payroll_note,
+    "online_payments": _online_payments_note,
+    "email_reminders": _email_reminders_note,
 }
 
-# An area whose records would go on affecting the books unseen: it cannot
-# be turned off while it holds them.
-REFUSALS: dict[str, Callable[[Session], Optional[str]]] = {
+# An area whose records would go on affecting the books, or the customers,
+# unseen: it cannot be turned off while it holds them. Each is asked with
+# the settings as they would stand after the save, so one save may clear
+# what stood in the way and turn the area off.
+REFUSALS: dict[str, Callable[[Session, dict], Optional[str]]] = {
     "foreign_currency": _foreign_currency_refusal,
+    "email_reminders": _email_reminders_refusal,
 }
 
 
@@ -275,6 +376,15 @@ def is_on(settings: dict, feature: Feature, company_type: str) -> bool:
     return stored != "false"
 
 
+def area_on(db: Session, key: str) -> bool:
+    """Is the area shown in this company? For the few things outside the
+    window that follow the window's switch (an invoice's emailed pay link)."""
+    from app.services.settings_service import get_all_settings
+
+    settings = get_all_settings(db)
+    return is_on(settings, BY_KEY[key], settings.get("company_type") or "business")
+
+
 def status(db: Session) -> list[dict]:
     """Every switch: its key, setting and label, whether it is on, and, for
     one that is on, the sentence that turning it off would bring (`note`)
@@ -290,7 +400,7 @@ def status(db: Session) -> list[dict]:
         if company_type == "construction":
             why_not = construction_refusal(f)
         if why_not is None and f.key in REFUSALS and on:
-            why_not = REFUSALS[f.key](db)
+            why_not = REFUSALS[f.key](db, settings)
         note = NOTES[f.key](db) if f.key in NOTES else None
         out.append(
             {
@@ -311,6 +421,7 @@ def check_turning_off(db: Session, cleaned: dict, stored: dict) -> list[str]:
     the rest return their notes, to say what stays."""
     company_type = cleaned.get("company_type") or stored.get("company_type")
     company_type = company_type or "business"
+    after = {**stored, **cleaned}
     notes = []
     for f in FEATURES:
         if cleaned.get(f.setting) != "false":
@@ -320,7 +431,7 @@ def check_turning_off(db: Session, cleaned: dict, stored: dict) -> list[str]:
         if company_type == "construction" and f.construction_why:
             raise ValueError(construction_refusal(f))
         refusal = REFUSALS.get(f.key)
-        sentence = refusal(db) if refusal else None
+        sentence = refusal(db, after) if refusal else None
         if sentence:
             raise ValueError(sentence)
         note = NOTES[f.key](db) if f.key in NOTES else None

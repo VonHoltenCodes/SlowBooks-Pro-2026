@@ -405,6 +405,10 @@ DEFAULT_SETTINGS = {
     # Union Payroll (#1654) is the one area off until turned on: locals,
     # rate sheets and an employee's home local and classification.
     "feature_union_payroll": "false",
+    # Online Payments and Email Reminders (#1648): on, as every company
+    # had them before.
+    "feature_online_payments": "true",
+    "feature_email_reminders": "true",
     # A union pay stub lists each employer fund contribution in its own
     # section, labeled as paid by the employer and not part of net pay
     # (#1654). On by default; non-union stubs never show it.

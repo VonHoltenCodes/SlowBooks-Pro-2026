@@ -234,8 +234,8 @@ const CustomersPage = {
                     </div>
                     ${exemption && exemption.warning ? `<div class="tax-exempt-warning" role="status" style="margin-top:4px;font-size:12px;font-weight:600;color:var(--text-warning)">${escapeHtml(exemption.warning)}</div>` : ''}
                     <div style="margin-top:4px;font-size:12px;color:var(--text-muted)">
-                        ${T('Invoice')} reminders: ${customer.invoice_reminders_enabled === false ? 'Off' : 'Enabled'}
-                        &nbsp;·&nbsp; Monthly statement: ${customer.monthly_statement ? 'Enabled' : 'Off'}
+                        ${(typeof featureOn !== 'function' || featureOn('email_reminders')) ? `${T('Invoice')} reminders: ${customer.invoice_reminders_enabled === false ? 'Off' : 'Enabled'}
+                        &nbsp;·&nbsp; ` : ''}Monthly statement: ${customer.monthly_statement ? 'Enabled' : 'Off'}
                     </div>
                 </div>
                 <div style="text-align:right">
@@ -530,7 +530,8 @@ const CustomersPage = {
                     ${id ? `<div class="form-group"><label>Status</label>
                         <label style="font-weight:normal;"><input type="checkbox" name="is_active" ${c.is_active === false ? '' : 'checked'}>
                             Active (an inactive one is left out of the lists you pick from)</label></div>` : ''}
-                    <div class="form-group full-width"><label style="font-weight:normal;"><input type="checkbox" name="invoice_reminders_enabled" ${c.invoice_reminders_enabled === false ? '' : 'checked'}> Send ${T('invoice')} reminders</label></div>
+                    ${(typeof featureOn !== 'function' || featureOn('email_reminders')) ? `<div class="form-group full-width"><label style="font-weight:normal;"><input type="checkbox" name="invoice_reminders_enabled" ${c.invoice_reminders_enabled === false ? '' : 'checked'}> Send ${T('invoice')} reminders</label></div>`
+                        : `<input type="checkbox" name="invoice_reminders_enabled" aria-label="Send ${T('invoice')} reminders" hidden ${c.invoice_reminders_enabled === false ? '' : 'checked'}>`}
                     <div class="form-group full-width"><label style="font-weight:normal;"><input type="checkbox" name="monthly_statement" ${c.monthly_statement ? 'checked' : ''}> Send a monthly statement</label></div>
                     ${Terms.isNonprofit() ? `
                     <div class="form-group"><label>${T('Customer')} type</label>

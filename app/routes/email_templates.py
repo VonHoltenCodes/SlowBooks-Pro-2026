@@ -197,7 +197,7 @@ def preview_template(
         recording_template_env,
         render_subject,
     )
-    from app.services.payments import enabled_providers
+    from app.services.payments import invoice_pay_url
     from app.services.settings_service import get_all_settings
 
     company = get_all_settings(db)
@@ -212,9 +212,7 @@ def preview_template(
         if not inv:
             raise HTTPException(status_code=404, detail="Invoice not found")
 
-        pay_url = None
-        if inv.payment_token and enabled_providers(db):
-            pay_url = f"{str(request.base_url).rstrip('/')}/pay/{inv.payment_token}"
+        pay_url = invoice_pay_url(db, request.base_url, inv)
 
         ctx = invoice_email_context(inv, company, pay_url=pay_url)
     env, resolved_to_nothing = recording_template_env()

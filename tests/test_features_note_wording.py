@@ -74,3 +74,40 @@ def test_no_records_no_note():
     assert features._estimates_note(_Rows()) is None
     assert features._purchase_orders_note(_Rows()) is None
     assert features._budgets_note(_Rows()) is None
+
+
+class _Provider:
+    def __init__(self, display_name):
+        self.display_name = display_name
+
+
+@pytest.mark.parametrize(
+    "names, links, opening",
+    [
+        (["Stripe"], 0, "Stripe is connected. While Online Payments is off,"),
+        (["Stripe"], 1, "Stripe is connected. 1 open invoice has a pay link;"),
+        (
+            ["Stripe", "Square"],
+            3,
+            "Stripe and Square are connected. 3 open invoices have a pay link;",
+        ),
+    ],
+)
+def test_online_payments_note_agrees_with_its_count(monkeypatch, names, links, opening):
+    # #1648: the providers turned on, and the open invoices with a pay link
+    import app.services.payments as payments
+
+    monkeypatch.setattr(
+        payments, "enabled_providers", lambda db: [_Provider(n) for n in names]
+    )
+    monkeypatch.setattr(features, "open_pay_links", lambda db: links)
+    note = features._online_payments_note(_Rows())
+    assert note.startswith(opening), note
+    assert note.endswith("the connection stays as set up.")
+
+
+def test_no_provider_no_online_payments_note(monkeypatch):
+    import app.services.payments as payments
+
+    monkeypatch.setattr(payments, "enabled_providers", lambda db: [])
+    assert features._online_payments_note(_Rows()) is None

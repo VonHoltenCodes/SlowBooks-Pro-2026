@@ -244,3 +244,58 @@ test('the Settings page draws one box per area, ticked while it shows', () => {
     assert.equal(SettingsPage._featureHidden({}, 'payroll'), '');
     assert.equal((settings.match(/data-feature="payroll"\$\{SettingsPage\._featureHidden\(s, 'payroll'\)\}/g) || []).length, 3);
 });
+
+// ---- Online Payments and Email Reminders (#1648) ---------------------------
+
+test('Email Reminders off: the Collections page, its Fast Rack button and its sidebar entry', () => {
+    const { App, FastRack } = load(OFF(['email_reminders']));
+    assert.equal(App.featureOfPage('collections', true), 'email_reminders');
+    assert.equal(FastRack.allowed(FastRack.byId('collections')), false);
+    assert.equal(FastRack.allowed(FastRack.byId('create_invoice')), true);
+    const shown = sidebarWith(load({}), OFF(['email_reminders']));
+    assert.equal(shown.collections, true);
+    assert.equal(shown.customers, false);
+    assert.equal(load({}).App.featureOfPage('collections', true), null);
+});
+
+test('Email Reminders off: the window asks for no reminder run', () => {
+    for (const [settings, asked] of [[{}, 1], [OFF(['email_reminders']), 0]]) {
+        const ctx = load(settings);
+        const calls = [];
+        ctx.sessionStorage = { getItem: () => null, setItem() {} };
+        ctx.API = { post: (url) => { calls.push(url); return Promise.resolve({ ran: false }); } };
+        vm.runInContext('sessionStorage = this.sessionStorage; API = this.API;', ctx);
+        ctx.App.checkReminders();
+        assert.equal(calls.length, asked, JSON.stringify(settings));
+        if (asked) assert.equal(calls[0], '/collections/reminders/run-if-due');
+    }
+});
+
+test('Online Payments off: the No online payment box is kept, unseen, with the document\'s choice', () => {
+    const ctx = { escapeHtml: s => String(s ?? '').replace(/"/g, '&quot;'), App: undefined };
+    vm.createContext(ctx);
+    const utils = read('utils.js');
+    const start = utils.indexOf('function featureOn(key)');
+    const end = utils.indexOf('// Multi-currency:');
+    vm.runInContext(utils.slice(start, end) + '\nthis.f = noOnlinePaymentGroupHtml;', ctx);
+    const on = ctx.f(true, 'Paid some other way');
+    assert.match(on, /<label>Online payment<\/label>/);
+    assert.match(on, /name="no_online_payment" title="Paid some other way" checked/);
+    ctx.App = { featureOn: (k) => k !== 'online_payments' };
+    const kept = ctx.f(true, 'Paid some other way');
+    assert.doesNotMatch(kept, /<label|form-group/);
+    assert.match(kept, /type="checkbox" name="no_online_payment"[^>]* hidden checked>/);
+    assert.doesNotMatch(ctx.f(false, 'x'), /checked/);
+    // the invoice and the recurring schedule both draw it there
+    assert.match(read('invoices.js'), /const onlineGroup = noOnlinePaymentGroupHtml\(/);
+    assert.match(read('recurring.js'), /\$\{noOnlinePaymentGroupHtml\(rec\.no_online_payment,/);
+    assert.doesNotMatch(read('invoices.js') + read('recurring.js'), /<input type="checkbox" name="no_online_payment"/);
+    // the invoice view's Copy Payment Link follows the switch
+    assert.match(read('invoices.js'), /inv\.no_online_payment \|\| !featureOn\('online_payments'\) \? '' : `<button[^`]*copyPaymentLink/);
+});
+
+test('the Online Payments and Collections sections of Settings go with their switches', () => {
+    const settings = read('settings.js');
+    assert.match(settings, /data-feature="online_payments"\$\{SettingsPage\._featureHidden\(s, 'online_payments'\)\} role="group" aria-labelledby="settings-h-online-payments"/);
+    assert.match(settings, /id="settings-collections" data-feature="email_reminders"\$\{SettingsPage\._featureHidden\(s, 'email_reminders'\)\}/);
+});
