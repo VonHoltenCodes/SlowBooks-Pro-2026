@@ -2008,7 +2008,11 @@ function _listColumn(c) {
 function _listTableHtml(state) {
     const { columns, row, sort } = state;
     const view = _listPageOf(state);
-    state.page = view.page;
+    // While rows are still being read the page asked for is kept, even past
+    // the rows in so far: a list left on its third page comes back on it as
+    // the rest arrives (NEW-317). Once all are in, a page the list no longer
+    // has settles on its last.
+    if (!state.loading) state.page = view.page;
     const rows = state.printing ? view.rows : view.shown;
     if (!state.printing) state._shownIds = view.shown.map(r => r && r.id).join(',');
     const cols = columns.map(_listColumn);
@@ -2095,13 +2099,16 @@ function listViewHtml(opts) {
         sort.direction = sort.direction || 'asc';
     }
     const source = opts.source || null;
+    // the same list read under other filters (the audit log's) is another
+    // list: it opens on its first page
+    const samePath = !(kept && kept.source && source && kept.source.path !== source.path);
     const state = {
         ...opts, id, sort,
         items: opts.items || [],
-        page: kept ? kept.page : 0,
+        page: kept && samePath ? kept.page : 0,
         filterValue: opts.filter ? (kept ? kept.filterValue : '') || '' : '',
         loading: !!source,
-        likelyMore: !!source && (opts.items || []).length >= source.asked,
+        likelyMore: !!source && !source.ended && (opts.items || []).length >= source.asked,
         seq: typeof App !== 'undefined' ? App._navSeq : 0,
     };
     _listSortState[id] = state;
@@ -2149,7 +2156,31 @@ async function listSource(path, { chunk = LIST_CHUNK, skipParam = 'skip' } = {})
     const asked = Math.min(chunk, per ? Math.max(per, 200) : chunk);
     const sep = path.includes('?') ? '&' : '?';
     const rows = await API.get(path + sep + 'limit=' + asked);
-    return { path, asked, rows, chunk, skipParam };
+    let ended = !rows || rows.length < asked;
+    // Coming back to a list left past the rows read first (its third page
+    // of 100, say): read on until that page is there, so the list opens on
+    // it rather than on its second and moving after (NEW-317). The page
+    // waits meanwhile with its usual "Loading" status.
+    const kept = Object.values(_listSortState)
+        .find(s => s && s.source && s.source.path === path && s.page > 0);
+    if (kept && rows && !ended) {
+        const covers = () => _listPageOf({ ...kept, items: rows, match: null }).pages > kept.page;
+        const seen = new Set(rows.map(r => r && r.id));
+        let skip = rows.length;
+        while (!covers()) {
+            let part;
+            try {
+                part = await API.get(path + sep + skipParam + '=' + skip + '&limit=' + chunk);
+            } catch (err) {
+                break;  // the background read tries again; the page moves then
+            }
+            const fresh = (part || []).filter(r => !(r && r.id !== undefined && seen.has(r.id)));
+            fresh.forEach(r => { seen.add(r && r.id); rows.push(r); });
+            skip += (part || []).length;
+            if (!fresh.length || part.length < chunk) { ended = true; break; }
+        }
+    }
+    return { path, asked, rows, chunk, skipParam, ended };
 }
 
 const ListView = {

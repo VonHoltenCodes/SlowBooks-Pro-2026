@@ -173,6 +173,29 @@ def test_invoices_page_sort_filter_and_come_back(client, db_session):
             "Records 51–100 of 260"
         )
         assert page.locator("th.sort-active", has_text="Total").count() == 1
+        # page 5, past the 200 rows read first (NEW-317: it came back on
+        # page 2): the list opens on it, with the same rows, no jump
+        for _ in range(3):
+            page.locator('#inv-list-pager [data-pager="next"]').click()
+        assert _until(page, "inv-list", "Records 201–250 of 260") == (
+            "Records 201–250 of 260"
+        )
+        left = page.evaluate(NUMBERS)
+        page.evaluate("location.hash = '#/customers'")
+        page.locator("#page-content h2", has_text="Customers").wait_for()
+        page.evaluate(
+            "window.__counts = [];"
+            " new MutationObserver(() => { const c = document.getElementById("
+            "'inv-list-count'); if (c) window.__counts.push(c.textContent.trim()); })"
+            ".observe(document.getElementById('page-content'),"
+            " { childList: true, subtree: true, characterData: true })"
+        )
+        page.evaluate("location.hash = '#/invoices'")
+        page.locator("tr.inv-row").first.wait_for()
+        assert _count(page, "inv-list") == "Records 201–250 of 260"
+        assert page.evaluate(NUMBERS) == left
+        # no other page was ever shown on the way
+        assert set(page.evaluate("window.__counts")) == {"Records 201–250 of 260"}
         page.evaluate("localStorage.removeItem('slowbooks.list.rows')")
 
     _in_the_app(client, "#/invoices", test)
