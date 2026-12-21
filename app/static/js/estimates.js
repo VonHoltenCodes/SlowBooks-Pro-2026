@@ -82,6 +82,7 @@ const EstimatesPage = {
         openModal(`Estimate #${est.estimate_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(est.customer_name || '')}<br>
+                ${est.contact_name ? `<strong>Attn:</strong> ${escapeHtml(est.contact_name)}<br>` : ''}
                 ${construction && est.job_name ? `<strong>Project:</strong> ${escapeHtml(est.job_name)}${est.job_site_address ? ', ' + escapeHtml(est.job_site_address) : ''}<br>` : ''}
                 <strong>Date:</strong> ${formatDate(est.date)}<br>
                 ${est.expiration_date ? `<strong>Expires:</strong> ${formatDate(est.expiration_date)}<br>` : ''}
@@ -257,6 +258,14 @@ const EstimatesPage = {
         }
         const ncf = $('#est-new-customer-form');
         if (ncf) ncf.style.display = 'none';
+        const contactSel = $('#est-contact-select');
+        if (contactSel) contactSel.innerHTML = EstimatesPage.contactOptions(customerId, '');
+    },
+
+    // The contacts the estimate's customer has, for its Attn picker (#1231).
+    contactOptions(customerId, selectedId = '', savedName = '') {
+        if (typeof ContactsPanel === 'undefined') return '<option value="">None</option>';
+        return ContactsPanel.contactOptions(EstimatesPage._customers, customerId, selectedId, savedName);
     },
 
     async saveNewCustomer() {
@@ -272,6 +281,8 @@ const EstimatesPage = {
             const opt = document.createElement('option');
             opt.value = cust.id; opt.textContent = cust.name; opt.selected = true;
             sel.appendChild(opt);
+            const contactSel = $('#est-contact-select');
+            if (contactSel) contactSel.innerHTML = EstimatesPage.contactOptions(cust.id, '');
             $('#est-new-customer-form').style.display = 'none';
             toast(`${T('Customer')} "${cust.name}" created`);
         } catch (err) { toast(err.message, 'error'); }
@@ -343,6 +354,8 @@ const EstimatesPage = {
                         <input name="date" type="date" required value="${est.date}"></div>
                     <div class="form-group"><label>Expiration Date</label>
                         <input name="expiration_date" type="date" value="${est.expiration_date || ''}"></div>
+                    <div class="form-group"><label for="est-contact-select">Attn:</label>
+                        <select name="contact_id" id="est-contact-select">${EstimatesPage.contactOptions(est.customer_id, est.contact_id, est.contact_name)}</select></div>
                     <div class="form-group"><label>Sales Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${+((est.tax_rate || 0) * 100).toFixed(4)}"
                             oninput="EstimatesPage.recalc()"></div>
@@ -951,6 +964,7 @@ const EstimatesPage = {
             expiration_date: form.expiration_date.value || null,
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.contactPayload(form)),
             class_id: classIdFromForm(form),
             job_id: jobIdFromForm(form),
             tax_exempt: TaxExempt.value(form),

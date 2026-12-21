@@ -397,6 +397,7 @@ class InvoiceResponse(BaseModel):
     terms: Optional[str]
     po_number: Optional[str]
     contact_id: Optional[int] = None
+    # the contact's name as saved with the pick, which the Attn line prints
     contact_name: Optional[str] = None
     bill_address1: Optional[str]
     bill_address2: Optional[str]

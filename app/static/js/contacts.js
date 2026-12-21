@@ -170,6 +170,38 @@ const ContactsPanel = {
             return { to: out.to || '', cc: (out.cc || []).join(', ') };
         } catch (e) { return { to: '', cc: '' }; }
     },
+
+    // ---- Attn (#1231) ----------------------------------------------------
+    // The one contact an invoice, sales receipt, estimate, credit memo or
+    // purchase order is addressed to, picked on its form from the
+    // customer's (or vendor's) contacts in `owners`, the list the form
+    // already read. The pick is saved with the contact's name as it was, so
+    // the document's own pick is listed under that name, inactive or not;
+    // other inactive contacts are left out, as the server refuses them. A
+    // name saved on the document whose contact row is gone stays listed as
+    // "kept", and a save leaves it as it is.
+    contactOptions(owners, ownerId, selectedId = '', savedName = '') {
+        const owner = (owners || []).find(x => String(x.id) === String(ownerId));
+        const contacts = (owner && owner.contacts) || [];
+        let found = false;
+        const opts = contacts.map(p => {
+            const picked = !!selectedId && String(selectedId) === String(p.id);
+            if (p.is_active === false && !picked) return '';
+            found = found || picked;
+            const name = picked && savedName ? savedName : (p.display_name || p.title || '');
+            return `<option value="${Number(p.id)}" ${picked ? 'selected' : ''}>${escapeHtml(name)}${p.is_active === false ? ' (inactive)' : ''}</option>`;
+        }).join('');
+        const kept = !found && savedName ? `<option value="kept" selected>${escapeHtml(savedName)}</option>` : '';
+        return `<option value="">None</option>${opts}${kept}`;
+    },
+
+    // What a save sends: the contact picked, null for None, and nothing for
+    // a kept name (the document keeps it).
+    contactPayload(form) {
+        const select = form && form.contact_id;
+        if (!select || select.value === 'kept') return {};
+        return { contact_id: select.value ? parseInt(select.value) : null };
+    },
 };
 
 window.ContactsPanel = ContactsPanel;

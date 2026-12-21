@@ -20,7 +20,7 @@ from app.routes._helpers import (
     reject_null_updates,
 )
 from app.models.purchase_orders import PurchaseOrder, PurchaseOrderLine, POStatus
-from app.models.contacts import Contact, Vendor
+from app.models.contacts import Vendor
 from app.schemas.purchase_orders import (
     POConvertToBill,
     POCreate,
@@ -38,7 +38,7 @@ from app.services.job_costing import line_cost_type
 from app.services.invoice_po_links import invoice_to_fill
 from app.services.numbering import next_po_number
 from app.services import pending_attachments
-from app.services.contacts import contact_or_404
+from app.services import attention
 from app.services.payment_terms import term_id_for
 from app.services.request_utils import content_disposition
 from app.services.purchase_posting import (
@@ -58,7 +58,7 @@ def po_response(po: PurchaseOrder) -> POResponse:
     """A purchase order as the API answers it: with its vendor's and its
     package's names, and the number of the invoice it fills (#986)."""
     resp = POResponse.model_validate(po)
-    resp.contact_name = po.contact.display_name if po.contact else None
+    resp.contact_name = attention.printed_name(po)
     if po.vendor:
         resp.vendor_name = po.vendor.name
     if po.trade_package:
@@ -157,12 +157,11 @@ def create_po(data: POCreate, db: Session = Depends(get_db)):
     vendor = db.query(Vendor).filter(Vendor.id == data.vendor_id).first()
     if not vendor:
         raise HTTPException(status_code=404, detail="Vendor not found")
-    contact = None
-    if data.contact_id is not None:
-        contact = contact_or_404(db, Contact.vendor_id, vendor.id, data.contact_id)
+    # the Attn contact (#1231): one of the vendor's active contacts, saved
+    # with its name
+    contact = attention.for_new(db, vendor, data.contact_id)
 
     vendor_id = vendor.id
-    contact_id = contact.id if contact is not None else None
     # the invoice it fills (#986), checked before anything is written
     invoice_id = invoice_to_fill(db, data.invoice_id).id if data.invoice_id else None
     subtotal, tax_amount, total = compute_line_totals(data.lines, data.tax_rate)
@@ -179,7 +178,8 @@ def create_po(data: POCreate, db: Session = Depends(get_db)):
         po = PurchaseOrder(
             po_number=po_number,
             vendor_id=vendor_id,
-            contact_id=contact_id,
+            contact_id=contact["contact_id"],
+            contact_name=contact["contact_name"],
             date=data.date,
             expected_date=data.expected_date,
             ship_to=data.ship_to,
@@ -244,15 +244,14 @@ def update_po(po_id: int, data: POUpdate, db: Session = Depends(get_db)):
         PurchaseOrder,
         empty_tax_rate_is_zero(data.model_dump(exclude_unset=True, exclude={"lines"})),
     )
-    vendor_after = update_data.get("vendor_id") or po.vendor_id
-    if update_data.get("contact_id") is not None:
-        contact_or_404(db, Contact.vendor_id, vendor_after, update_data["contact_id"])
-    if (
-        update_data.get("vendor_id") not in (None, po.vendor_id)
-        and "contact_id" not in update_data
-    ):
-        # The old vendor's contact does not carry to the new vendor.
-        update_data["contact_id"] = None
+    # The Attn contact (#1231), checked before anything changes: one of the
+    # vendor's active contacts; the one already picked keeps the name saved
+    # with it, and a move to another vendor clears it, the contact being the
+    # old vendor's.
+    vendor_after = db.get(Vendor, update_data.get("vendor_id") or po.vendor_id)
+    if vendor_after is None:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    attention.check_edit(db, po, vendor_after, update_data)
     # A new invoice to fill (#986) must be one a link can be made to; the
     # one it already fills, or none, is always allowed.
     if update_data.get("invoice_id") not in (None, po.invoice_id):

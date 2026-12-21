@@ -74,6 +74,10 @@ class Invoice(Base):
         nullable=True,
         index=True,
     )
+    # The contact's name as it was when it was picked (#1231): an issued
+    # document prints the name it was issued with after the contact is
+    # renamed, or its row goes and contact_id is cleared.
+    contact_name = Column(String(200), nullable=True)
 
     bill_address1 = Column(String(200), nullable=True)
     bill_address2 = Column(String(200), nullable=True)

@@ -1469,10 +1469,22 @@ out no deadline from these dates, or any lien or notice date of any kind:
 lien periods are each state's law and change, and a wrong date could cost
 someone their lien rights. The dates are the ones you typed.
 
+A notice from a **second-tier party** (a supplier or sub-subcontractor of one
+of your Subs) names the Sub it stands behind in **Works for (your Sub)**
+(`subcontractor_id`, a vendor marked Sub, never the sender itself), and
+**Joint check asked for** (`joint_check`, which needs that Sub) marks a notice
+whose sender asked to be paid by a check made out to it and the Sub together
+(2.33.1). The notices list shows the Sub under the sender and a **Joint
+check** column; a Sub's notices (`GET /api/lien-notices?vendor_id=`) include
+the ones from the parties behind it. While the mark stands, the Sub's open
+bills on that job carry it as a paperwork fact (below); clear the mark once
+the joint check is arranged. SlowBooks Pro writes no joint check and works out
+no deadline from the notice.
+
 ## Payment holds from the paperwork
 
 A bill can be put on payment hold by hand (#1555). For a **Sub**'s open bill
-(unpaid or part paid), three facts already in the books say it should wait
+(unpaid or part paid), four facts already in the books say it should wait
 (#1569):
 
 1. the Sub's **certificate of insurance has expired** (its Insurance Expires
@@ -1484,7 +1496,13 @@ A bill can be put on payment hold by hand (#1555). For a **Sub**'s open bill
    covers a paid bill when it is unconditional and names the bill, or names
    no bill and is for the bill's job and is a final waiver or waived through
    a date on or after the bill's date. A bill whose lien-waiver status says
-   Unconditional or Not required counts as covered.
+   Unconditional or Not required counts as covered;
+4. a lien notice received on the bill's job from a supplier or
+   sub-subcontractor of the Sub has **Joint check asked for** marked (2.33.1):
+   "a joint check with <the sender> was asked for on this job". It stands
+   until the mark is cleared or the notice deleted (SlowBooks Pro then lifts
+   its own hold), or a person releases the hold. A bill on no job never gets
+   it.
 
 **Off (the default):** these are suggestions only. The bill's view and its
 Pay Bills row say **Suggested payment hold:** and why; **Put on hold** on the

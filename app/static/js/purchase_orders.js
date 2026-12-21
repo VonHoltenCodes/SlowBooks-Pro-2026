@@ -204,7 +204,7 @@ const PurchaseOrdersPage = {
                     <div class="form-group"><label>Vendor *</label>
                         <select name="vendor_id" required onchange="PurchaseOrdersPage.vendorSelected()"><option value="">Select...</option>${vendorOpts}</select></div>
                     <div class="form-group"><label for="po-contact-select">Attn:</label>
-                        <select name="contact_id" id="po-contact-select">${PurchaseOrdersPage.contactOptions(po.vendor_id, po.contact_id)}</select></div>
+                        <select name="contact_id" id="po-contact-select">${PurchaseOrdersPage.contactOptions(po.vendor_id, po.contact_id, po.contact_name)}</select></div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${po.date}"></div>
                     <div class="form-group"><label>Expected Date</label>
@@ -303,11 +303,9 @@ const PurchaseOrdersPage = {
     },
 
     // The contacts the order's vendor has, for its Attn picker (#1231).
-    contactOptions(vendorId, selectedId = '') {
-        const v = (PurchaseOrdersPage._vendors || []).find(x => String(x.id) === String(vendorId));
-        const contacts = (v && v.contacts) || [];
-        const opts = contacts.map(p => `<option value="${Number(p.id)}" ${String(selectedId || '') === String(p.id) ? 'selected' : ''}>${escapeHtml(p.display_name || p.title || '')}${p.is_active === false ? ' (inactive)' : ''}</option>`).join('');
-        return `<option value="">None</option>${opts}`;
+    contactOptions(vendorId, selectedId = '', savedName = '') {
+        if (typeof ContactsPanel === 'undefined') return '<option value="">None</option>';
+        return ContactsPanel.contactOptions(PurchaseOrdersPage._vendors, vendorId, selectedId, savedName);
     },
 
     vendorSelected() {
@@ -382,7 +380,7 @@ const PurchaseOrdersPage = {
         });
         const data = {
             vendor_id: parseInt(form.vendor_id.value),
-            contact_id: form.contact_id && form.contact_id.value ? parseInt(form.contact_id.value) : null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.contactPayload(form)),
             job_id: jobIdFromForm(form),
             date: form.date.value,
             expected_date: form.expected_date.value || null,

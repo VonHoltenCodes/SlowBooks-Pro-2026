@@ -116,7 +116,7 @@
         <div class="address-block">
             <div class="address-label">Prepared For</div>
             <div class="address-text">
-                <strong>{{ est.customer.name if est.customer else '' }}</strong><br>
+                <strong>{{ est.customer.name if est.customer else '' }}</strong><br>{% if est.contact_name %}<span class="attn">Attn: {{ est.contact_name }}</span><br>{% endif %}
                 {% if est.bill_address1 %}{{ est.bill_address1 }}<br>{% endif %}
                 {% if est.bill_address2 %}{{ est.bill_address2 }}<br>{% endif %}
                 {% set bill_city = city_line(est.bill_city, est.bill_state, est.bill_zip) %}

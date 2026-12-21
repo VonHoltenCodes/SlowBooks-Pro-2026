@@ -66,6 +66,7 @@ const SalesReceiptsPage = {
         openModal(`${SalesReceiptsPage.docName()} #${sr.invoice_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(sr.customer_name || '')}<br>
+                ${sr.contact_name ? `<strong>Attn:</strong> ${escapeHtml(sr.contact_name)}<br>` : ''}
                 <strong>Date:</strong> ${formatDate(sr.date)}<br>
                 <strong>Status:</strong> ${statusBadge(sr.status)}<br>
                 ${payment && payment.method ? `<strong>Payment Method:</strong> ${escapeHtml(payment.method)}<br>` : ''}
@@ -130,6 +131,7 @@ const SalesReceiptsPage = {
 
     lineCount: 0,
     _customers: [],
+    _walkInId: '',
     _items: [],
 
     async showForm() {
@@ -160,6 +162,7 @@ const SalesReceiptsPage = {
         // recorded against the built-in walk-in customer (S-c), which is
         // listed once, as that choice.
         const walkInId = String(settings.walk_in_customer_id || '');
+        SalesReceiptsPage._walkInId = walkInId;
         const walkInLabel = Terms.isNonprofit() ? 'Anonymous Donor' : 'Walk-in Customer';
         const custOpts = customers.filter(c => String(c.id) !== walkInId)
             .map(c => `<option value="${c.id}">${escapeHtml(customerLabel(c))}</option>`).join('');
@@ -194,6 +197,8 @@ const SalesReceiptsPage = {
                                 <button type="button" class="btn btn-sm btn-secondary" onclick="SalesReceiptsPage.cancelNewCustomer()">Cancel</button>
                             </div>
                         </div></div>
+                    <div class="form-group"><label for="sr-contact-select">Attn:</label>
+                        <select name="contact_id" id="sr-contact-select">${SalesReceiptsPage.contactOptions('')}</select></div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${sr.date}"></div>
                     <div class="form-group"><label>Payment Method</label>
@@ -355,9 +360,19 @@ const SalesReceiptsPage = {
 
     customerSelected(customerId) {
         setTimeout(() => SalesReceiptsPage.recalc(), 0);
+        const contactSel = $('#sr-contact-select');
+        if (contactSel) contactSel.innerHTML = SalesReceiptsPage.contactOptions(customerId);
         const form = $('#sr-new-customer-form');
         if (!form) return;
         form.style.display = customerId === '__new__' ? 'block' : 'none';
+    },
+
+    // The contacts the receipt's customer has, for its Attn picker (#1231);
+    // left blank, the walk-in customer's.
+    contactOptions(customerId) {
+        if (typeof ContactsPanel === 'undefined') return '<option value="">None</option>';
+        const owner = customerId === '' ? (SalesReceiptsPage._walkInId || '') : customerId;
+        return ContactsPanel.contactOptions(SalesReceiptsPage._customers, owner, '');
     },
 
     async saveNewCustomer() {
@@ -373,6 +388,8 @@ const SalesReceiptsPage = {
             const opt = document.createElement('option');
             opt.value = cust.id; opt.textContent = cust.name; opt.selected = true;
             sel.appendChild(opt);
+            const contactSel = $('#sr-contact-select');
+            if (contactSel) contactSel.innerHTML = SalesReceiptsPage.contactOptions(cust.id);
             $('#sr-new-customer-form').style.display = 'none';
             toast(`${T('Customer')} "${cust.name}" created`);
         } catch (err) { toast(err.message, 'error'); }
@@ -381,6 +398,8 @@ const SalesReceiptsPage = {
     cancelNewCustomer() {
         $('#sr-new-customer-form').style.display = 'none';
         $('#sr-customer-select').value = '';
+        const contactSel = $('#sr-contact-select');
+        if (contactSel) contactSel.innerHTML = SalesReceiptsPage.contactOptions('');
     },
 
     // The line's cost code and type cells (#1055), the shared helper in
@@ -465,6 +484,7 @@ const SalesReceiptsPage = {
             ...currencyPayloadFromForm(form),
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.contactPayload(form)),
             fair_value_amount: form.fair_value_amount && form.fair_value_amount.value ? parseFloat(form.fair_value_amount.value) : null,
             fair_value_description: form.fair_value_description ? (form.fair_value_description.value || null) : null,
             lines,
