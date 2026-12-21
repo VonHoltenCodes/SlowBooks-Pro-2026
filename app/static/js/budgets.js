@@ -65,6 +65,24 @@ const BudgetsPage = {
         };
     },
 
+    // What one month cell saves: {account_id, year, month, amount}, or
+    // null when there is nothing to save. A cell that held an amount and was
+    // cleared or set to 0 saves 0, so a budget can be taken back out; an
+    // empty cell that held nothing saves nothing.
+    monthItem(cell, year) {
+        const raw = String(cell.value == null ? '' : cell.value).trim();
+        const had = String(cell.dataset.was || '').trim() !== '';
+        let val = raw === '' ? 0 : parseFloat(raw);
+        if (isNaN(val)) return null;
+        if (val === 0 && !had) return null;
+        return {
+            account_id: parseInt(cell.dataset.acct, 10),
+            year,
+            month: parseInt(cell.dataset.month, 10),
+            amount: val,
+        };
+    },
+
     // A row's total: the sum of its cells' amounts, to the cent.
     rowTotal(values) {
         let cents = 0;
@@ -108,7 +126,7 @@ const BudgetsPage = {
                 <td class="budget-acct" title="${words}">${words}</td>`;
             for (let m = 1; m <= 12; m++) {
                 const val = budgetMap[acct.id]?.[m] || '';
-                rows += `<td><input type="number" step="0.01" class="budget-cell" data-write data-acct="${acct.id}" data-month="${m}"
+                rows += `<td><input type="number" step="0.01" class="budget-cell" data-write data-acct="${acct.id}" data-month="${m}" data-was="${val}"
                     value="${val}" style="width:70px; padding:2px 4px; font-size:11px; text-align:right;"></td>`;
             }
             rows += '</tr>';
@@ -316,15 +334,8 @@ const BudgetsPage = {
                 if (item) { items.push(item); sent.push([input, item]); }
                 return;
             }
-            const val = parseFloat(input.value);
-            if (!isNaN(val) && val !== 0) {
-                items.push({
-                    account_id: parseInt(input.dataset.acct),
-                    year: BudgetsPage._year,
-                    month: parseInt(input.dataset.month),
-                    amount: val,
-                });
-            }
+            const item = BudgetsPage.monthItem(input, BudgetsPage._year);
+            if (item) { items.push(item); sent.push([input, item]); }
         });
         try {
             const result = await API.post('/budgets/bulk', items);
