@@ -1798,7 +1798,7 @@ const JobsPage = {
                 <td class="amount">${m(t.current_due)}</td>
                 <td class="amount">${m(t.net_due)}</td>
                 <td>${inv}</td>
-                <td style="white-space:nowrap">${JobsPage.paRowActions(a)}</td>
+                <td class="actions">${JobsPage.paRowActions(a)}</td>
             </tr>`;
         }).join('');
         return `${hasSov ? `<div class="form-actions" data-write style="justify-content:flex-start;margin-bottom:8px">
@@ -1812,30 +1812,58 @@ const JobsPage = {
                     <th scope="col" class="amount" title="Retainage released this period">Released</th>
                     <th scope="col" class="amount">Tax</th>
                     <th scope="col" class="amount" title="Billed less retainage, plus released, plus tax">Current due</th><th scope="col" class="amount">Net due</th>
-                    <th scope="col">${T('Invoice')}</th><th scope="col"></th>
+                    <th scope="col">${T('Invoice')}</th><th scope="col" class="actions">Actions</th>
                 </tr></thead>
                 <tbody>${body || '<tr><td colspan="12" style="color:var(--text-muted)">No pay applications yet.</td></tr>'}</tbody>
             </table></div>`;
     },
 
+    // Why a pay application's row button is unavailable (#1647), or ''.
+    paRowOff(a, action) {
+        const open = a.status === 'draft' || a.status === 'submitted';
+        const empty = open && !(a.lines || []).length;
+        const said = { submitted: 'This application is already submitted', approved: 'This application is already approved', void: 'This application is void' };
+        switch (action) {
+        case 'delete':
+            if (open) return '';
+            return a.status === 'approved' ? 'An approved application is voided, not deleted' : said.void;
+        case 'submit':
+            if (a.status !== 'draft') return said[a.status] || said.void;
+            return empty ? 'This application has no lines: delete it' : '';
+        case 'approve':
+            if (!open) return said[a.status] || said.void;
+            return empty ? 'This application has no lines: delete it' : '';
+        case 'void':
+            if (a.status === 'approved') return a.can_void ? '' : 'Only the latest approved application, its invoice unpaid, can be voided';
+            return open ? 'A draft or submitted application is deleted, not voided' : 'This application is already void';
+        case 'waivers':
+            return a.status === 'approved' && a.invoice_id ? '' : "Lien waivers come with an approved application's invoice";
+        default:
+            return '';
+        }
+    },
+
     paRowActions(a) {
         const id = a.id;
         const open = a.status === 'draft' || a.status === 'submitted';
-        const parts = [`<button class="btn btn-sm btn-secondary" onclick="JobsPage.paEdit(${id})">${open ? 'Edit' : 'View'}</button>`];
         // An open application with no lines (made before the job had a
         // schedule of values) has nothing to submit or approve: it is
         // deleted, so the job can be billed again (#723).
         const empty = open && !(a.lines || []).length;
+        const off = action => JobsPage.paRowOff(a, action);
         // A draft or submitted application is deleted whatever its lines;
-        // an approved one is voided.
-        if (open) parts.push(`<button class="btn btn-sm btn-danger" data-write data-destructive onclick="JobsPage.paDelete(${id}, ${empty})">Delete</button>`);
-        if (a.status === 'draft' && !empty) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.paSubmit(${id})">Submit</button>`);
-        if (open && !empty) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.paApprove(${id})">Approve</button>`);
-        // Void is for the latest approved application, its invoice unpaid.
-        if (a.status === 'approved' && a.can_void) parts.push(`<button class="btn btn-sm btn-danger" data-destructive onclick="JobsPage.paVoid(${id})">Void</button>`);
-        parts.push(`<button class="btn btn-sm btn-secondary" onclick="window.open('/api/pay-applications/${id}/pdf','_blank')">PDF</button>`);
-        if (a.status === 'approved' && a.invoice_id) parts.push(`<button class="btn btn-sm btn-secondary" onclick="JobsPage.paWaivers(${id})">Waivers</button>`);
-        return parts.join(' ');
+        // an approved one is voided. Void is for the latest approved
+        // application, its invoice unpaid. Every button is on every row, in
+        // its place; one the application rules out is unavailable (#1647).
+        return [
+            `<button class="btn btn-sm btn-secondary" onclick="JobsPage.paEdit(${id})">${open ? 'Edit' : 'View'}</button>`,
+            rowAction('Delete', `JobsPage.paDelete(${id}, ${empty})`, { cls: 'btn-danger', attrs: 'data-write data-destructive', off: off('delete') }),
+            rowAction('Submit', `JobsPage.paSubmit(${id})`, { attrs: 'data-write', off: off('submit') }),
+            rowAction('Approve', `JobsPage.paApprove(${id})`, { attrs: 'data-write', off: off('approve') }),
+            rowAction('Void', `JobsPage.paVoid(${id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: off('void') }),
+            `<button class="btn btn-sm btn-secondary" onclick="window.open('/api/pay-applications/${id}/pdf','_blank')">PDF</button>`,
+            rowAction('Waivers', `JobsPage.paWaivers(${id})`, { off: off('waivers'), read: true }),
+        ].filter(Boolean).join(' ');
     },
 
     async paNew() {
@@ -2153,8 +2181,8 @@ const JobsPage = {
         const rows = (data.deposits || []).map(dp => `<tr>
             <td>${escapeHtml(dp.date || '')}</td>
             <td class="amount">${m(dp.amount)}</td>
-            <td>${escapeHtml(dp.memo || '')}</td>
-            <td>${dp.voided_at ? '<span class="badge">Void</span>' : `<button class="btn btn-sm btn-danger" data-destructive onclick="JobsPage.paVoidDeposit(${dp.id})">Void</button>`}</td>
+            <td>${escapeHtml(dp.memo || '')}${dp.voided_at ? ' <span class="badge">Void</span>' : ''}</td>
+            <td class="actions">${rowAction('Void', `JobsPage.paVoidDeposit(${dp.id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: dp.voided_at ? 'This deposit is already void' : '' })}</td>
         </tr>`).join('');
         return `<h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:22px 0 6px 0">Owner deposits</h4>
             <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px">
@@ -2166,7 +2194,7 @@ const JobsPage = {
                 <button class="btn btn-sm btn-secondary" onclick="JobsPage.paAddDeposit()">+ Record deposit</button>
             </div>
             <div class="table-container"><table class="data-table" id="pa-deposits" style="font-size:12px">
-                <thead><tr><th scope="col">Date</th><th scope="col" class="amount">Amount</th><th scope="col">Memo</th><th scope="col"></th></tr></thead>
+                <thead><tr><th scope="col">Date</th><th scope="col" class="amount">Amount</th><th scope="col">Memo</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows || '<tr><td colspan="4" style="color:var(--text-muted)">No deposits recorded.</td></tr>'}</tbody>
             </table></div>`;
     },

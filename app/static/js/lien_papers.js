@@ -82,7 +82,7 @@ const LienPapers = {
                 </td>
             </tr>`).join('');
         return `<div class="table-container"><table>
-                <thead><tr><th scope="col">Received</th>${hide.vendor ? '' : '<th scope="col">Vendor</th>'}${hide.job ? '' : `<th scope="col">${T('Job')}</th>`}${hide.bill ? '' : '<th scope="col">Bill</th>'}<th scope="col">Kind</th><th scope="col">Through</th><th scope="col" class="amount">Amount</th><th scope="col">Signed paper</th><th scope="col"></th></tr></thead>
+                <thead><tr><th scope="col">Received</th>${hide.vendor ? '' : '<th scope="col">Vendor</th>'}${hide.job ? '' : `<th scope="col">${T('Job')}</th>`}${hide.bill ? '' : '<th scope="col">Bill</th>'}<th scope="col">Kind</th><th scope="col">Through</th><th scope="col" class="amount">Amount</th><th scope="col">Signed paper</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${body}</tbody>
             </table></div>`;
     },
@@ -321,7 +321,7 @@ const LienPapers = {
                 </td>
             </tr>`).join('');
         return `<div class="table-container"><table>
-                <thead><tr><th scope="col">Received</th><th scope="col">From</th><th scope="col">Kind</th><th scope="col">Joint check</th><th scope="col">Date on the notice</th><th scope="col" class="amount">Amount</th><th scope="col">Paper</th><th scope="col"></th></tr></thead>
+                <thead><tr><th scope="col">Received</th><th scope="col">From</th><th scope="col">Kind</th><th scope="col">Joint check</th><th scope="col">Date on the notice</th><th scope="col" class="amount">Amount</th><th scope="col">Paper</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${body}</tbody>
             </table></div>`;
     },

@@ -67,7 +67,7 @@ const ContactsPanel = {
         }).join('');
         return `<div style="margin-bottom:14px" id="contacts-${ownerId}">${heading}
             <table class="data-table" style="font-size:12px" aria-labelledby="contacts-heading-${ownerId}">
-                <thead><tr><th scope="col">Name</th><th scope="col">Title</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Receives</th><th scope="col">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Name</th><th scope="col">Title</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Receives</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>
         </div>`;

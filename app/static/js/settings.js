@@ -2558,14 +2558,14 @@ const SettingsPage = {
                         onchange="SettingsPage.updateUser(${u.id}, {expires_on: this.value || null})">${u.ended ? '<div style="font-size:10px; color:var(--danger);">ended</div>' : ''}`
                     : `<span style="color:var(--text-muted);">none</span> <button type="button" class="btn btn-sm btn-secondary" aria-label="Set a day ${escapeHtml(u.username)}'s sign-in ends"
                         onclick="SettingsPage.askEndDate(${u.id}, '${escapeHtml(u.username)}')">Set…</button>`}</td>
-                <td>${u.is_active
+                <td class="actions">${u.is_active
                     ? `<button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.updateUser(${u.id}, {is_active: false})">Deactivate</button>`
                     : `<button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.updateUser(${u.id}, {is_active: true})">Reactivate</button>`}
                     <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.resetUserPassword(${u.id}, '${escapeHtml(u.username)}')">Reset password</button>
                 </td>
             </tr>`).join('');
             $('#users-list').innerHTML = `<div class="table-container"><table>
-                <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Last login</th><th scope="col">Ends</th><th scope="col"></th></tr></thead>
+                <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Last login</th><th scope="col">Ends</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`;
             SettingsPage._showSection(section, true);
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
@@ -2612,7 +2612,7 @@ const SettingsPage = {
                 return;
             }
             const rows = tokens.map(t => `<tr>
-                <td>${escapeHtml(t.label)}</td>
+                <td>${escapeHtml(t.label)}${t.is_active ? '' : ' <span class="badge badge-draft">Revoked</span>'}</td>
                 <td style="font-family:var(--font-mono); font-size:10px;">${escapeHtml(t.token_hint)}&hellip;</td>
                 <td>${escapeHtml(t.role)}${t.refused ? `<div style="font-size:10px;color:var(--text-danger)">no longer accepted: tokens can't be administrators. Revoke it and make a bookkeeper, accountant or read-only token (tick Can make backups if it makes backups). Settings, payroll and HR need an administrator signed in.</div>` : ''}${t.maker_gone ? `<div style="font-size:10px;color:var(--text-danger)">not working: the administrator who made it is no longer an administrator of this company. Revoke it and make a new one.</div>` : ''}</td>
                 <td>${t.is_active
@@ -2622,13 +2622,11 @@ const SettingsPage = {
                     ? `<input type="checkbox" aria-label="${escapeHtml(t.label)} can ${k === 'payroll' ? 'run payroll' : 'import'}" style="width:auto;" ${t['allow_' + k] ? 'checked' : ''} onchange="SettingsPage.updateApiToken(${t.id}, {allow_${k}: this.checked})">`
                     : (t['allow_' + k] ? 'Yes' : 'No')}</td>`).join('')}
                 <td>${t.last_used_at ? formatDate(t.last_used_at) : '—'}</td>
-                <td>${t.is_active
-                    ? `<button type="button" class="btn btn-sm btn-secondary" onclick="if (confirm('Revoke this token? A revoked token stays revoked.')) SettingsPage.updateApiToken(${t.id}, {is_active: false})" aria-label="Revoke ${escapeHtml(t.label)}">Revoke</button>`
-                    : 'Revoked'}
+                <td class="actions">${rowAction('Revoke', `if (confirm('Revoke this token? A revoked token stays revoked.')) SettingsPage.updateApiToken(${t.id}, {is_active: false})`, { attrs: `type="button" aria-label="Revoke ${escapeHtml(t.label)}"`, off: t.is_active ? '' : 'This token is already revoked: a revoked token stays revoked' })}
                 </td>
             </tr>`).join('');
             $('#api-token-list').innerHTML = `<div class="table-container"><table>
-                <thead><tr><th scope="col">Label</th><th scope="col">Token</th><th scope="col">Role</th><th scope="col">Backups</th><th scope="col">Payroll</th><th scope="col">Imports</th><th scope="col">Last used</th><th scope="col"></th></tr></thead>
+                <thead><tr><th scope="col">Label</th><th scope="col">Token</th><th scope="col">Role</th><th scope="col">Backups</th><th scope="col">Payroll</th><th scope="col">Imports</th><th scope="col">Last used</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`;
             SettingsPage._showSection(section, true);
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
@@ -4789,7 +4787,7 @@ const SettingsPage = {
         }
         const rows = SettingsPage._rules.map(r => SettingsPage._ruleRowHtml(r)).join('');
         el.innerHTML = `<div class="table-container"><table>
-            <thead><tr><th scope="col">Days from due</th><th scope="col">Enabled</th><th scope="col">Subject</th><th scope="col">Body</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Days from due</th><th scope="col">Enabled</th><th scope="col">Subject</th><th scope="col">Body</th><th scope="col" class="actions">Actions</th></tr></thead>
             <tbody>${rows}${SettingsPage._ruleRowHtml(null)}</tbody></table></div>`;
     },
 
@@ -4856,7 +4854,7 @@ const SettingsPage = {
         // form, and a named radio in it would be sent to PUT /api/settings as
         // a setting (and count as an edit). The handler unchecks the rest.
         el.innerHTML = `<div class="table-container"><table>
-            <thead><tr><th scope="col">Default</th><th scope="col">Name</th><th scope="col">Message</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Default</th><th scope="col">Name</th><th scope="col">Message</th><th scope="col" class="actions">Actions</th></tr></thead>
             <tbody>${messages.map(m => `<tr>
                 <td><input type="radio" class="msg-default" aria-label="Default: ${escapeHtml(m.name)}"
                     data-admin data-write ${m.is_default ? 'checked' : ''} onchange="SettingsPage.setDefaultInvoiceMessage(${m.id}, this, '${kind}')"></td>
@@ -4943,7 +4941,7 @@ const SettingsPage = {
             <thead><tr><th scope="col">Name</th><th scope="col">Rule</th>
                 <th scope="col" class="amount" title="${T('Invoices')} and bills saved under it; their rule stays">${T('Invoices')} &amp; bills</th>
                 <th scope="col" class="amount" title="${T('Customers')}, vendors, recurring ${T('invoices')}, memorized bills and Default Terms that carry it: a change of its rule reaches their next documents">${T('Customers')}, vendors &amp; schedules</th>
-                <th scope="col">Actions</th></tr></thead>
+                <th scope="col" class="actions">Actions</th></tr></thead>
             <tbody>${terms.map(t => `<tr${t.is_active ? '' : ' style="color:var(--text-muted);"'}>
                 <td><strong>${escapeHtml(t.name)}</strong>${t.is_active ? '' : ' (inactive)'}</td>
                 <td style="font-size:11px;">${escapeHtml(t.description)}</td>
@@ -6517,16 +6515,15 @@ SettingsPage.loadClasses = async function () {
                 <td>${escapeHtml(SettingsPage.FUNCTION_LABELS[c.default_function] || '—')}</td>
                 <td style="font-size:10px;">${escapeHtml(c.donor_name || '')}${c.donor_name && c.purpose ? ' — ' : ''}${escapeHtml(c.purpose || '')}</td>` : '';
         el.innerHTML = `<div class="table-container"><table>
-            <thead><tr><th scope="col">Name</th>${fundCols}<th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Name</th>${fundCols}<th scope="col">Status</th><th scope="col" class="actions">Actions</th></tr></thead>
             <tbody>` + classes.map(c => `<tr>
                 <td>${escapeHtml(c.name)}${c.is_system_default ? ' <span style="font-size:9px;color:var(--text-muted);">(default)</span>' : ''}</td>
                 ${fundCells(c)}
                 <td>${c.is_archived ? 'Archived' : 'Active'}</td>
                 <td class="actions">
                     ${np ? `<button type="button" class="btn btn-sm btn-secondary" data-readonly-ok onclick="SettingsPage.editFund(${c.id})">Edit</button>` : ''}
-                    ${c.is_system_default ? '' : `
-                        <button type="button" class="btn btn-sm btn-secondary" data-write onclick="SettingsPage.renameClass(${c.id})">Rename</button>
-                        <button type="button" class="btn btn-sm btn-secondary" data-write onclick="SettingsPage.toggleArchiveClass(${c.id}, ${!c.is_archived})">${c.is_archived ? 'Unarchive' : 'Archive'}</button>`}
+                    ${rowAction('Rename', `SettingsPage.renameClass(${c.id})`, { attrs: 'type="button" data-write', off: c.is_system_default ? Terms.text('The default class holds what has no class: it keeps its name') : '' })}
+                    ${rowAction(c.is_archived ? 'Unarchive' : 'Archive', `SettingsPage.toggleArchiveClass(${c.id}, ${!c.is_archived})`, { attrs: 'type="button" data-write', off: c.is_system_default ? Terms.text('The default class holds what has no class: it cannot be archived') : '' })}
                 </td>
             </tr>`).join('') + `</tbody></table></div>`;
     } catch (err) {
@@ -6629,7 +6626,7 @@ SettingsPage.loadCostCodes = async function () {
         const parentSel = document.getElementById('new-cc-parent');
         if (parentSel) parentSel.innerHTML = '<option value="">(top level)</option>' + codes.filter(c => c.is_active).map(c => `<option value="${c.id}">${'\u00a0\u00a0'.repeat(c.depth || 0)}${escapeHtml(c.label)}</option>`).join('');
         el.innerHTML = `<div class="table-container"><table>
-            <thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Level</th><th scope="col">Type</th><th scope="col">Default account</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Level</th><th scope="col">Type</th><th scope="col">Default account</th><th scope="col">Status</th><th scope="col" class="actions">Actions</th></tr></thead>
             <tbody>` + codes.map(c => `<tr>
                 <td style="padding-left:${8 + (c.depth || 0) * 16}px">${c.depth ? '<span style="color:var(--text-muted)">└ </span>' : ''}<code>${escapeHtml(c.code)}</code></td>
                 <td>${escapeHtml(c.name)}</td>
@@ -6750,7 +6747,7 @@ SettingsPage.loadTradePackages = async function () {
         const sectionOptions = (selectedIds) => sections.map(s =>
             `<option value="${s.id}" ${selectedIds.includes(s.id) ? 'selected' : ''}>${escapeHtml(s.label)}</option>`).join('');
         el.innerHTML = `<div class="table-container"><table style="font-size:12px">
-            <thead><tr><th scope="col">Package</th><th scope="col">Sections</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Package</th><th scope="col">Sections</th><th scope="col">Status</th><th scope="col" class="actions">Actions</th></tr></thead>
             <tbody>` + packages.map(p => `<tr data-tp="${p.id}">
                 <td>${escapeHtml(p.name)}</td>
                 <td><select class="tp-sections" multiple size="4" style="min-width:220px" aria-label="Sections for ${escapeHtml(p.name)}" data-write>${sectionOptions(p.section_ids || [])}</select></td>
@@ -6840,7 +6837,7 @@ SettingsPage.loadCostTypes = async function () {
             </tr>`);
         }
         el.innerHTML = `<div class="table-container"><table style="font-size:12px">
-            <thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Labor?</th><th scope="col">Burden %</th><th scope="col">Burden method</th><th scope="col">Cost account</th><th scope="col">Offset account</th><th scope="col">Burden offset</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Labor?</th><th scope="col">Burden %</th><th scope="col">Burden method</th><th scope="col">Cost account</th><th scope="col">Offset account</th><th scope="col">Burden offset</th><th scope="col" class="actions">Actions</th></tr></thead>
             <tbody>${rows.join('')}</tbody></table></div>`;
     } catch (err) {
         el.innerHTML = `<div style="color:var(--danger); font-size:11px;">${escapeHtml(err.message)}</div>`;

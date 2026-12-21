@@ -100,6 +100,25 @@ const LISTS = [
     ['items.js', 'row: item =>', ['Adjust', 'History']],
     // the lists the 2.33.1 features added (union payroll, construction)
     ['jobs.js', 'coRowActions(co) {', ['Submit', 'Approve', 'Reject', 'Withdraw', 'Promote', 'Revise', 'Void', 'Make sub order', 'PDF']],
+    // the short tables whose buttons column took the list's look (#1647,
+    // "a list fix goes to every list")
+    ['app.js', 'const showPath = parent && (depth === 0 || tree.collides(a));', ['Delete']],
+    ['tax.js', 'const lineRows = sheet.lines.map', ['Remove']],
+    ['journal.js', 'rowEditHtml(e) {', ['Edit']],
+    ['journal.js', 'rowVoidHtml(e) {', ['Void']],
+    ['benefits.js', 'async showRates(codeId) {', ['Delete']],
+    ['employees.js', 'for (const doc of docs) {', ['Download']],
+    ['settings.js', 'classes.map(c => `<tr>', ['Rename']],
+    ['settings.js', 'const rows = tokens.map(t => `<tr>', ['Revoke']],
+    ['deposits.js', 'const rows = recent.map(d => {', ['Print', 'Void']],
+    ['bills.js', '_paymentsHtml(bill, payments) {', ['Print Check', 'Void']],
+    ['bills.js', 'const rows = allocations.map(a => {', ['Take discount']],
+    ['banking.js', 'async showTransfers() {', ['Void']],
+    ['banking.js', '_reconRowActions(r) {', ['Report', 'Print', 'Save PDF', 'Continue']],
+    ['field_tickets.js', 'rowActions(t) {', ['Sign', 'Post', 'Delete', 'Void']],
+    ['billing_schedule.js', 'rowActions(m) {', ['Mark complete', 'Reopen', 'View invoice']],
+    ['jobs.js', 'paRowActions(a) {', ['Delete', 'Submit', 'Approve', 'Void', 'Waivers']],
+    ['jobs.js', 'depositsBlockHtml(data) {', ['Void']],
 ];
 
 for (const [file, marker, labels] of LISTS) {
@@ -270,4 +289,43 @@ test('Change orders: every button on every row, grayed where the change order ru
     vm.runInContext(read('jobs.js') + '\nthis._page = JobsPage;', ro);
     const html = ro._page.coRowActions({ id: 2, kind: 'sub', status: 'void' });
     assert.deepEqual([...html.matchAll(/aria-disabled[^>]*>([^<]+)</g)].map(m => m[1]), ['PDF']);
+});
+
+test('Journal: Edit and Void on every entry, each saying why it is unavailable', () => {
+    const J = page('journal.js', 'JournalPage', { formatDate: (d) => d, formatCurrency: (v) => `$${v}` });
+    const said = (e) => [J.rowEditHtml({ id: 1, ...e }), J.rowVoidHtml({ id: 1, ...e })]
+        .map(h => (/aria-disabled/.test(h) ? /title="([^"]*)"/.exec(h)[1] : ''));
+    assert.deepEqual(said({ source_type: 'manual', editable: true, voidable: true }), ['', '']);
+    assert.deepEqual(said({ source_type: 'manual', voided: true, voidable: false }), ['A void entry cannot be edited', 'This entry is already void']);
+    assert.deepEqual(said({ source_type: 'invoice', voidable: false }), [
+        'Only a hand-entered entry is edited here: an imported entry or a document&#39;s posting is corrected where it came from',
+        'A document&#39;s posting is voided from its document']);
+    assert.equal(said({ source_type: 'manual_void', voidable: false })[1], 'This entry is a reversal: it voids another entry');
+    // the accountant's sign-in: no Edit, and no grayed Void
+    const A = page('journal.js', 'JournalPage', { App: { ...ADMIN, isAccountant: () => true, username: 'cpa' } });
+    assert.equal(A.rowEditHtml({ id: 1, editable: true }), '');
+    assert.equal(A.rowVoidHtml({ id: 1, source_type: 'manual', voidable: true, posted_by: 'admin' }), '');
+});
+
+test('Field tickets and billing milestones: every button, each reason', () => {
+    const F = page('field_tickets.js', 'FieldTickets');
+    const labels = (html) => [...html.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(m => m[1]);
+    assert.deepEqual(labels(F.rowActions({ id: 1, kind: 'tm', status: 'draft' })), ['Edit', 'Sign', 'Delete', 'Void']);
+    assert.deepEqual(labels(F.rowActions({ id: 1, kind: 'material', status: 'closed' })), ['View', 'Post', 'Delete', 'Void']);
+    assert.equal(F.rowOff({ kind: 'tm', status: 'signed', can_void: true }, 'void'), '');
+    assert.equal(F.rowOff({ kind: 'tm', status: 'signed', can_void: false }, 'void'), 'What this ticket led to is approved or billed, or its date is in a closed period');
+    assert.equal(F.rowOff({ kind: 'tm', status: 'draft' }, 'void'), 'A draft is deleted, not voided');
+    assert.equal(F.rowOff({ kind: 'tm', status: 'signed' }, 'delete'), 'Only a draft is deleted: void this ticket instead');
+    assert.equal(F.rowOff({ kind: 'material', status: 'closed' }, 'post'), 'This slip is already posted');
+    assert.equal(F.rowOff({ kind: 'tm', status: 'void' }, 'sign'), 'This ticket is void');
+    const B = page('billing_schedule.js', 'BillingSchedulePage');
+    assert.deepEqual(labels(B.rowActions({ id: 1, status: 'pending' })), ['Mark complete', 'Invoice', 'Reopen', 'View invoice']);
+    assert.deepEqual(['complete', 'invoice', 'reopen', 'view'].map(a => B.rowOff({ status: 'ready', completed_on: '2026-04-01' }, a)),
+        ['This milestone is already complete', '', '', 'This milestone is not on an invoice yet']);
+    assert.deepEqual(['complete', 'invoice', 'reopen', 'view'].map(a => B.rowOff({ status: 'invoiced', invoice_id: 4 }, a)),
+        ['This milestone is already on an invoice', 'This milestone is already on an invoice', 'This milestone is already on an invoice', '']);
+    const Bills = page('bills.js', 'BillsPage');
+    assert.equal(Bills.takeDiscountOff({ discounts: [] }, { bill_id: 1, can_take_discount: true }), '');
+    assert.equal(Bills.takeDiscountOff({ is_voided: true }, { bill_id: 1 }), 'This payment is void');
+    assert.equal(Bills.takeDiscountOff({ discounts: [{ bill_id: 1 }] }, { bill_id: 1 }), 'A discount is already taken on this bill');
 });

@@ -285,16 +285,16 @@ const DepositsPage = {
                 <td class="amount">${d.items == null ? '' : d.items}${d.other_items ? ` <span style="color:var(--text-muted);">+ ${d.other_items} other</span>` : ''}</td>
                 <td class="amount">${formatCurrency(d.amount)}</td>
                 <td>${escapeHtml(status)}</td>
-                <td class="actions"><button class="btn btn-sm btn-secondary" onclick="DepositsPage.view(${d.id})">View</button>
-                    ${d.voided ? '' : `<button class="btn btn-sm btn-secondary" onclick="window.open('/api/deposits/${d.id}/print-preview','_blank')" title="The deposit slip">Print</button>`}
-                    ${canVoid ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="DepositsPage.voidDeposit(${d.id})">Void</button>` : ''}</td>
+                <td class="actions"><span class="actions-set"><button class="btn btn-sm btn-secondary" onclick="DepositsPage.view(${d.id})">View</button>
+                    ${rowAction('Print', `window.open('/api/deposits/${d.id}/print-preview','_blank')`, { attrs: 'title="The deposit slip"', off: d.voided ? 'A void deposit has no slip to print' : '', read: true })}
+                    ${rowAction('Void', `DepositsPage.voidDeposit(${d.id})`, { attrs: 'data-destructive', off: canVoid ? '' : d.voided ? 'This deposit is already void' : 'This deposit is on a reconciled bank statement, so it cannot be voided' })}</span></td>
             </tr>`;
         }).join('');
         return `
             <h3 style="margin:20px 0 8px; font-size:14px;">Recent deposits ${hint('To take a payment out of a deposit, void the deposit: its payments go back on the list above to deposit again.', 'Recent deposits')}</h3>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Date</th><th scope="col">Deposited To</th><th scope="col">Slip #</th>
-                <th scope="col" class="amount">Payments</th><th scope="col" class="amount">Amount</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
+                <th scope="col" class="amount">Payments</th><th scope="col" class="amount">Amount</th><th scope="col">Status</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table></div>`;
     },

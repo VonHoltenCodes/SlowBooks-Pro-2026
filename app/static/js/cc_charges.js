@@ -35,9 +35,9 @@ const CCChargesPage = {
                     <td>${escapeHtml(c.card_account_name || '')}</td>
                     <td>${escapeHtml(c.reference || '')}</td>
                     <td class="amount">${formatCurrency(c.amount)}</td>
-                    <td class="actions" style="text-decoration:none;"><button class="btn btn-sm btn-secondary" onclick="CCChargesPage.view(${c.id})">View</button>
+                    <td class="actions"><span class="actions-set"><button class="btn btn-sm btn-secondary" onclick="CCChargesPage.view(${c.id})">View</button>
                         <button class="btn btn-sm btn-secondary" onclick="CCChargesPage.showFiles(${c.id})">Files</button>
-                        ${rowAction('Void', `CCChargesPage.voidCharge(${c.id})`, { attrs: 'data-destructive', off: voided ? 'This charge is already void' : '' })}</td>
+                        ${rowAction('Void', `CCChargesPage.voidCharge(${c.id})`, { attrs: 'data-destructive', off: voided ? 'This charge is already void' : '' })}</span></td>
                 </tr>`;
                 },
             });

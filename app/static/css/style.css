@@ -1467,6 +1467,9 @@ thead th.amount {
    get the room; its heading lines up with them. */
 td.actions, th.actions { width: 1%; }
 th.actions { text-align: right; }
+/* A void row struck through: its buttons in one box, so the line runs
+   through the row's words and not the gaps between its buttons. */
+td.actions > .actions-set { display: inline-block; }
 /* The list scrolls inside its own box with its headings held at its top,
    and the box takes the window's height that is left (App.pageWidth puts
    page-content--list on a page that has a list), the pager always in view

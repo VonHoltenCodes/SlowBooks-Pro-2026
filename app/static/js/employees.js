@@ -970,7 +970,7 @@ const EmployeesPage = {
                 html = '<p class="text-muted">No bank accounts on file.</p>';
             } else {
                 html = `<table>
-                    <thead><tr><th scope="col">Nickname</th><th scope="col">Kind</th><th scope="col">Account</th><th scope="col">Deposit Split</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                    <thead><tr><th scope="col">Nickname</th><th scope="col">Kind</th><th scope="col">Account</th><th scope="col">Deposit Split</th><th scope="col">Status</th><th scope="col" class="actions">Actions</th></tr></thead>
                     <tbody>`;
                 for (const acct of accounts) {
                     const last4 = acct.account_last_four || acct.last_four || '????';
@@ -1147,7 +1147,7 @@ const EmployeesPage = {
                 html = '<p class="text-muted">No documents on file.</p>';
             } else {
                 html = `<table>
-                    <thead><tr><th scope="col">Filename</th><th scope="col">Category</th><th scope="col">Size</th><th scope="col">Uploaded</th><th scope="col">Actions</th></tr></thead>
+                    <thead><tr><th scope="col">Filename</th><th scope="col">Category</th><th scope="col">Size</th><th scope="col">Uploaded</th><th scope="col" class="actions">Actions</th></tr></thead>
                     <tbody>`;
                 for (const doc of docs) {
                     // file_size is what the API sends; `size` never came, so
@@ -1159,7 +1159,7 @@ const EmployeesPage = {
                         <td>${bytes ? formatFileSize(bytes) : '—'}</td>
                         <td>${formatDate(doc.uploaded_at || doc.uploaded || doc.created_at)}</td>
                         <td class="actions">
-                            ${doc.missing ? '' : `<a class="btn btn-sm btn-secondary" href="/api/employees/${id}/documents/${doc.id}" target="_blank">Download</a>`}
+                            ${doc.missing ? rowAction('Download', '', { off: 'This file is missing: delete this entry and upload the file again', read: true }) : `<a class="btn btn-sm btn-secondary" href="/api/employees/${id}/documents/${doc.id}" target="_blank">Download</a>`}
                             <button data-destructive class="btn btn-sm btn-danger" onclick="EmployeesPage._deleteDocument(${id}, ${doc.id})">Delete</button>
                         </td>
                     </tr>`;

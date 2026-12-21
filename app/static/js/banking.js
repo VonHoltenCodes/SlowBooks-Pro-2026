@@ -2037,14 +2037,14 @@ const BankingPage = {
                 <td>${escapeHtml(l.payee || '')}<div style="font-size:10px; color:var(--gray-400);">${escapeHtml(l.description || '')}</div></td>
                 <td class="amount">${formatCurrency(l.amount)}</td>
                 <td>${escapeHtml(why(l))}</td>
-                <td><button type="button" class="btn btn-sm btn-secondary" data-write onclick="BankingPage.restoreLine(${l.id}, ${accountId})" aria-label="Restore ${escapeHtml(l.payee || 'the line')}, ${formatDate(l.date)}, ${formatCurrency(l.amount)}, to To review">Restore</button></td>
+                <td class="actions"><button type="button" class="btn btn-sm btn-secondary" data-write onclick="BankingPage.restoreLine(${l.id}, ${accountId})" aria-label="Restore ${escapeHtml(l.payee || 'the line')}, ${formatDate(l.date)}, ${formatCurrency(l.amount)}, to To review">Restore</button></td>
             </tr>`).join('');
         return `<div class="excluded-lines" style="margin-bottom:16px;">
             <button type="button" class="btn btn-sm btn-secondary" id="excluded-toggle" data-readonly-ok aria-expanded="false" aria-controls="excluded-list" onclick="BankingPage.toggleExcluded(this)">Show excluded (${n})</button>
             <div id="excluded-list" class="card" hidden style="margin-top:6px;">
                 <div class="card-header">Excluded — ${n} statement line${n === 1 ? '' : 's'} set aside, not in To review ${hint('<strong>Restore</strong> returns a line to To review, where it can be added or matched. Nothing here is posted.', 'Excluded')}</div>
                 <div class="table-container"><table>
-                    <thead><tr><th scope="col">Date</th><th scope="col">Bank says</th><th scope="col" class="amount">Amount</th><th scope="col">Why</th><th scope="col"></th></tr></thead>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Bank says</th><th scope="col" class="amount">Amount</th><th scope="col">Why</th><th scope="col" class="actions">Actions</th></tr></thead>
                     <tbody>${rows}</tbody></table></div>
             </div>
         </div>`;
@@ -2837,7 +2837,7 @@ const BankingPage = {
                 <td>${escapeHtml(c.payee || c.description || '')}</td>
                 <td>${escapeHtml(c.reference || '')}</td>
                 <td style="font-size:10px;">${escapeHtml(sourceWord(c.source_type, c.source_kind, c.doc_label))}</td>
-                <td><button class="btn btn-sm btn-primary" onclick="BankingPage.matchLine(${lineId}, ${c.line_id}, ${accountId})" aria-label="Match to ${escapeHtml(c.payee || c.description || 'this posting')}, ${formatDate(c.date)}">Match</button></td>
+                <td class="actions"><button class="btn btn-sm btn-primary" onclick="BankingPage.matchLine(${lineId}, ${c.line_id}, ${accountId})" aria-label="Match to ${escapeHtml(c.payee || c.description || 'this posting')}, ${formatDate(c.date)}">Match</button></td>
             </tr>`).join('');
             const range = BankingPage.MATCH_RANGES.find(([v]) => v === days)[1];
             const within = days === 'all' ? 'on any date' : `within ${range.toLowerCase()} of this line`;
@@ -2854,7 +2854,7 @@ const BankingPage = {
                 : moneyIn ? ` If it is a ${T('customer').toLowerCase()}'s payment, pick or check the ${T('customer').toLowerCase()} under <strong>Receive payment</strong> above.`
                 : ' If it pays open bills, pick or check the vendor under <strong>Pay bills</strong> above.';
             openModal('Match to a posting', bar + offer + (rows
-                ? `<div class="table-container"><table><thead><tr><th scope="col">Date</th><th scope="col">Payee / description</th><th scope="col">Ref #</th><th scope="col">Type</th><th scope="col"></th></tr></thead><tbody>${rows}</tbody></table></div>`
+                ? `<div class="table-container"><table><thead><tr><th scope="col">Date</th><th scope="col">Payee / description</th><th scope="col">Ref #</th><th scope="col">Type</th><th scope="col" class="actions">Actions</th></tr></thead><tbody>${rows}</tbody></table></div>`
                 : `<p>Nothing in the books has this amount ${within}.${payWay} Otherwise look further back, or use <strong>Add</strong> to post it.</p>`));
             if (!rows && offer) await BankingPage.openFeedPay(lineId, accountId, { focus: !refocus });
             if (refocus) { const sel = document.getElementById('match-range'); if (sel) sel.focus(); }
@@ -4207,11 +4207,11 @@ const BankingPage = {
     async showTransfers() {
         const rows = await API.get('/transfers');
         const body = rows.length ? `<div class="table-container"><table>
-            <thead><tr><th scope="col">Date</th><th scope="col">From</th><th scope="col">To</th><th scope="col" class="amount">Amount</th><th scope="col">Memo</th>${rows.some(t => t.class_name) ? `<th scope="col">${T('Class')}</th>` : ''}<th scope="col"></th></tr></thead>
+            <thead><tr><th scope="col">Date</th><th scope="col">From</th><th scope="col">To</th><th scope="col" class="amount">Amount</th><th scope="col">Memo</th>${rows.some(t => t.class_name) ? `<th scope="col">${T('Class')}</th>` : ''}<th scope="col" class="actions">Actions</th></tr></thead>
             <tbody>${rows.map(t => `<tr style="${t.status === 'void' ? 'color:var(--gray-400); text-decoration:line-through;' : ''}">
                 <td>${formatDate(t.date)}</td><td>${escapeHtml(t.from_account_name)}</td><td>${escapeHtml(t.to_account_name)}</td>
                 <td class="amount">${formatCurrency(t.amount)}</td><td>${escapeHtml(t.memo || '')}</td>${rows.some(x => x.class_name) ? `<td>${escapeHtml(t.class_name || '')}</td>` : ''}
-                <td>${t.status === 'void' ? '' : `<button data-destructive class="btn btn-sm btn-secondary" onclick="BankingPage.voidTransfer(${t.id})">Void</button>`}</td>
+                <td class="actions"><span class="actions-set">${rowAction('Void', `BankingPage.voidTransfer(${t.id})`, { attrs: 'data-destructive', off: t.status === 'void' ? 'This transfer is already void' : '' })}</span></td>
             </tr>`).join('')}</tbody></table></div>` : '<p>No transfers yet.</p>';
         openModal('Transfer History', body);
     },
@@ -4559,20 +4559,29 @@ const BankingPage = {
         }
     },
 
+    // A reconciliation's buttons (#1647): a finished one has its report, an
+    // unfinished one is continued; each row has all four in their places.
+    _reconRowActions(r) {
+        const done = r.status === 'completed';
+        const unfinished = done ? '' : 'This reconciliation is not finished: Continue it first';
+        return [
+            rowAction('Report', `BankingPage.showReconReport(${r.id})`, { attrs: done ? 'data-row-open' : '', off: unfinished, read: true }),
+            rowAction('Print', `window.open('/api/banking/reconciliations/${r.id}/print', '_blank')`, { off: unfinished, read: true }),
+            rowAction('Save PDF', `window.open('/api/banking/reconciliations/${r.id}/pdf', '_blank')`, { off: unfinished, read: true }),
+            rowAction('Continue', `closeModal(); BankingPage.showReconcileView(${r.id})`, { cls: done ? 'btn-secondary' : 'btn-primary', off: done ? 'This reconciliation is finished' : '' }),
+        ].join(' ');
+    },
+
     async showReconciliations(accountId) {
         try {
             const rows = await API.get(`/banking/reconciliations?account_id=${accountId}`);
             const body = rows.length ? `<div class="table-container"><table>
-                <thead><tr><th scope="col">Statement date</th><th scope="col" class="amount">Ending balance</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
+                <thead><tr><th scope="col">Statement date</th><th scope="col" class="amount">Ending balance</th><th scope="col">Status</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows.map(r => `<tr>
                     <td>${formatDate(r.statement_date)}</td>
                     <td class="amount">${formatCurrency(r.statement_balance)}</td>
                     <td>${r.status === 'completed' ? `Completed ${r.completed_at ? formatDate(r.completed_at) : ''}` : 'In progress'}</td>
-                    <td style="white-space:nowrap;">${r.status === 'completed'
-                        ? `<button class="btn btn-sm btn-secondary" data-row-open onclick="BankingPage.showReconReport(${r.id})">Report</button>
-                           <button class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/print', '_blank')">Print</button>
-                           <button class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/pdf', '_blank')">Save PDF</button>`
-                        : `<button class="btn btn-sm btn-primary" onclick="closeModal(); BankingPage.showReconcileView(${r.id})">Continue</button>`}</td>
+                    <td class="actions">${BankingPage._reconRowActions(r)}</td>
                 </tr>`).join('')}</tbody></table></div>` : '<p>No reconciliations for this account yet.</p>';
             openModal('Reconciliations', body + `<div class="form-actions"><button class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
         } catch (err) { toast(err.message, 'error'); }
