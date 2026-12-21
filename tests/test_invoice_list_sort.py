@@ -46,8 +46,15 @@ def _helper_source():
 
 
 def _run(script):
+    # on standard input, not as an argument: the helper's source is longer
+    # than a Windows command line may be (32,767 characters)
     out = subprocess.run(
-        ["node", "-e", script], capture_output=True, text=True, check=True
+        ["node", "-"],
+        input=script,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
     )
     return json.loads(out.stdout)
 
