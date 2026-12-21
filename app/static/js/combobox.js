@@ -314,7 +314,15 @@ class ComboBox {
         // reaches a 1px hidden element and does nothing (2.23.1 gate, NEW-103 /
         // W-5: the bill form's Account box stayed 55px wide).
         for (const c of sel.classList) if (c !== 'cbx-select') wrap.classList.add(`cbx--${c}`);
-        if (parent && (parent.classList.contains('form-group') || /^(TD|TH)$/.test(parent.tagName))) {
+        // A picker with an Add button beside it (AccountQuickAdd.picker,
+        // the Account cell of Enter Expense, a vendor credit, Bill Quick
+        // Entry, the bank review, converting a purchase order...) fills the
+        // room the button leaves, too: given the select's own width it took
+        // the width of the longest account name in the chart, and the line
+        // table grew past its dialog (#1452 on the bill, #1475 on the rest).
+        const filled = parent && (parent.classList.contains('form-group') || /^(TD|TH)$/.test(parent.tagName)
+            || parent.classList.contains('aqa-wrap'));
+        if (filled) {
             wrap.classList.add('cbx--fill');
         } else if (!sel.style.width && sel.offsetWidth) {
             wrap.style.width = `${sel.offsetWidth}px`;

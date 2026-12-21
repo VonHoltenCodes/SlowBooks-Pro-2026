@@ -634,15 +634,15 @@ const BillsPage = {
         const rate = line && !amountOnly ? Number(l.rate) : '';
         const amount = line ? Number(l.amount).toFixed(2) : '';
         const acctOpts = PurchaseAccounts.options(BillsPage._accounts, stock ? null : (l.account_id || BillsPage._defaultExpenseAccountId));
-        // The Account picker takes its cell's width (the type-ahead box keeps
-        // a select's own width: style.css's 200px least width and the room
-        // the table gives it), not the width of its longest account name as
-        // the browser measures it, which made the column 313px wide, wider on
-        // a Mac's fonts, and the lines too wide for the dialog beside the
-        // vendor summary (#1452).
+        // The Account picker takes its cell's width (style.css's 200px least
+        // width and the room the table gives it), not the width of its
+        // longest account name as the browser measures it, which made the
+        // column 313px wide, wider on a Mac's fonts, and the lines too wide
+        // for the dialog beside the vendor summary (#1452). The shared
+        // picker does this for every form since #1475 (combobox.js _size).
         return `<tr data-billline="${idx}" data-line-id="${l.id || ''}" data-po-line="${l.purchase_order_line_id || ''}">
                 <td><select class="line-item" onchange="BillsPage.itemSelected(this)">${ItemQuickAdd.options(BillsPage._items, l.item_id)}</select></td>
-                <td>${AccountQuickAdd.picker(`<select class="line-account" style="width:100%;"${stock ? ' disabled title="Stock items are recorded in Inventory"' : ''}><option value="">Choose...</option>${acctOpts}</select>`, 'bill', { disabled: stock })}</td>
+                <td>${AccountQuickAdd.picker(`<select class="line-account"${stock ? ' disabled title="Stock items are recorded in Inventory"' : ''}><option value="">Choose...</option>${acctOpts}</select>`, 'bill', { disabled: stock })}</td>
                 <td><input class="line-desc" value="${escapeHtml(l.description || '')}"></td>
                 ${CostCodes.cellHtml('line-cost-code', l.cost_code_id)}${CostTypes.cellHtml('line-cost-type', l.cost_type)}${BillsPage.useTaxCellHtml(l)}${Nonprofit.cellHtml('line-function', l.function, l.class_id)}
                 <td style="text-align:center;"><input type="checkbox" class="line-billable" title="Billable"${l.is_billable ? ' checked' : ''}></td>
