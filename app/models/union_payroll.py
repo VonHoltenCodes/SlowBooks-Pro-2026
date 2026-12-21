@@ -427,3 +427,60 @@ class UnionFundOfficeAccount(Base):
     )
     vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=False)
     account_number = Column(String(60), nullable=True)
+
+
+# Piece 4, the labor rate sheet for change orders:
+#   UnionLaborRateSetup  a named set of the contractor's own burden figures
+#                        (payroll tax percents, workers' compensation,
+#                        liability insurance, added lines, overhead and
+#                        profit), one per general contractor or per year,
+#                        with one default. The labor rate sheet is figured
+#                        from a rate sheet and a setup
+#                        (app/services/union_labor_rate.py); the setup
+#                        remembers the rate sheet it was last printed from.
+LABOR_GL_BASES = ("wages", "wages_fringes")
+LABOR_PROFIT_BASES = ("subtotal", "subtotal_overhead")
+
+
+class UnionLaborRateSetup(Base):
+    __tablename__ = "union_labor_rate_setups"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(120), nullable=False, unique=True)
+    is_default = Column(Boolean, nullable=False, default=False)
+    # Printed as "Prepared for" unless the sheet is given another
+    prepared_for = Column(String(200), nullable=True)
+    # Payroll taxes, each a percent of the taxable wage in each column
+    ss_percent = Column(Numeric(8, 4), nullable=False, default=0)
+    medicare_percent = Column(Numeric(8, 4), nullable=False, default=0)
+    futa_percent = Column(Numeric(8, 4), nullable=False, default=0)
+    suta_percent = Column(Numeric(8, 4), nullable=False, default=0)
+    # Workers' compensation: percent of wages (per $100 of payroll); the
+    # premium part of overtime pay counted only when ticked. Overrides per
+    # classification: JSON {"<classification id>": {"percent": "..",
+    # "code": ".."}}.
+    wc_percent = Column(Numeric(8, 4), nullable=False, default=0)
+    wc_include_overtime_premium = Column(Boolean, nullable=False, default=False)
+    wc_overrides_json = Column(Text, nullable=True)
+    # General liability insurance: percent of wages, or of wages plus fringes
+    gl_percent = Column(Numeric(8, 4), nullable=False, default=0)
+    gl_base = Column(String(16), nullable=False, default="wages")
+    # Lines the contractor adds (small tools, safety, bonds): a JSON list of
+    # {"name", "kind": "per_hour"|"percent", "amount", "base":
+    # "base_wage"|"wages_fringes"|"subtotal", "scales": bool}
+    extra_lines_json = Column(Text, nullable=True)
+    overhead_percent = Column(Numeric(8, 4), nullable=False, default=0)
+    profit_percent = Column(Numeric(8, 4), nullable=False, default=0)
+    profit_base = Column(String(20), nullable=False, default="subtotal")
+    notes = Column(Text, nullable=True)
+    # The rate sheet a labor rate sheet was last printed or saved from with
+    # this setup (the label kept: a sheet can be deleted later)
+    last_sheet_id = Column(Integer, nullable=True)
+    last_sheet_label = Column(String(120), nullable=True)
+    last_local_name = Column(String(120), nullable=True)
+    last_printed_at = Column(DateTime(timezone=True), nullable=True)
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

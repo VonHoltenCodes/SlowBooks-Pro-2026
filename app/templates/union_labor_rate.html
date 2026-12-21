@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Labor rate sheet</title>
+    <meta charset="utf-8">
+<style>
+{% include '_print_text.html' %}
+    {# Labor rate sheet (#1654, piece 4): the loaded hourly rate by
+       classification at straight time, time and a half and double time.
+       Classifications go down the page, never across: a summary of the
+       totals first, then a block per classification with its lines down and
+       the three columns across, so 3 or 12 classifications print on a
+       portrait page with the same four columns. The footer is printed once,
+       in the flow at the end, kept with the block before it. #}
+    @page { size: {{ 'A4' if paper_size == 'a4' else 'letter' }}; margin: 0.5in 0.5in; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 9pt; color: #1a1a2e; line-height: 1.35; margin: 0; }
+    .header { display: flex; justify-content: space-between; margin-bottom: 12px; }
+    .company-name { font-size: 14pt; font-weight: 700; color: #003366; margin-bottom: 2px; }
+    .company-info { font-size: 9pt; color: #4a4a6a; }
+    .doc-title { text-align: right; }
+    .doc-title h1 { font-size: 16pt; font-weight: 700; color: #003366; margin: 0; letter-spacing: 0.04em; }
+    .doc-title .sub { font-size: 9pt; color: #444; margin-top: 3px; }
+    .addresses { display: flex; gap: 24px; margin-bottom: 12px; }
+    .address-block { flex: 1; }
+    .address-label { font-size: 7.5pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; margin-bottom: 3px; border-bottom: 1px solid #003366; padding-bottom: 2px; }
+    .address-text { font-size: 9pt; color: #333; }
+    h2 { font-size: 10.5pt; color: #003366; margin: 12px 0 4px; }
+    table.grid { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 6px; }
+    col.c-amt { width: 1.15in; }
+    table.grid th { background: #003366; color: white; padding: 3px 5px; font-size: 8pt; font-weight: 700; text-align: left; vertical-align: bottom; }
+    table.grid th.r { text-align: right; }
+    table.grid td { padding: 3px 5px; font-size: 9pt; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+    table.grid td.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    col.c-line { width: 2.1in; }
+    table.grid td { padding: 2px 5px; }
+    table.grid td.words { font-size: 7.5pt; color: #555; }
+    table.grid tr.subtotal td, table.grid tr.total td { font-weight: 700; background: #f2f5f9; }
+    table.grid tr.total td { color: #003366; border-top: 2px solid #003366; }
+    .block { break-inside: avoid; page-break-inside: avoid; }
+    .close { break-inside: avoid; page-break-inside: avoid; }
+    .notes { font-size: 8.5pt; margin: 8px 0; break-inside: avoid; page-break-inside: avoid; }
+    .notes p { margin: 2px 0; }
+    .sign { display: flex; gap: 24px; margin-top: 28px; break-inside: avoid; page-break-inside: avoid; }
+    .sign div { flex: 1; border-top: 1px solid #333; padding-top: 3px; font-size: 8pt; color: #333; }
+    .sign div.wide { flex: 2; }
+    .footer { margin-top: 10px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 6px 0; }
+</style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            {% if company_logo_data_uri %}<img class="company-logo" src="{{ company_logo_data_uri }}" alt="" style="display:block;max-height:40px;max-width:160px;margin-bottom:4px">{% endif %}
+            <div class="company-name">{{ employer.get('name') or 'Company' }}</div>
+            <div class="company-info">
+                {% if employer.get('address') %}{{ employer.get('address') }}<br>{% endif %}
+                {% if employer.get('city') %}{{ employer.get('city') }}, {{ employer.get('state', '') }} {{ employer.get('zip', '') }}<br>{% endif %}
+                {% if employer.get('phone') %}{{ employer.get('phone') }}{% endif %}
+            </div>
+        </div>
+        <div class="doc-title">
+            <h1>LABOR RATE SHEET</h1>
+            <div class="sub">Prepared {{ report.prepared | fdate }}</div>
+        </div>
+    </div>
+
+    <div class="addresses">
+        <div class="address-block">
+            <div class="address-label">Local and trade</div>
+            <div class="address-text">
+                {{ report.local_words }}
+                {% if report.trade_words %}<br>{{ report.trade_words }}{% endif %}
+            </div>
+        </div>
+        <div class="address-block">
+            <div class="address-label">Rate sheet</div>
+            <div class="address-text">{{ report.sheet_label }}<br>In force {{ dates_words }}</div>
+        </div>
+        {% if report.prepared_for or report.project %}
+        <div class="address-block">
+            <div class="address-label">Prepared for</div>
+            <div class="address-text">
+                {% if report.prepared_for %}{{ report.prepared_for }}{% endif %}
+                {% if report.project %}{% if report.prepared_for %}<br>{% endif %}Project: {{ report.project }}{% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <h2>Hourly rates</h2>
+    <table class="grid">
+        <colgroup><col>{% for c in report.columns %}<col class="c-amt">{% endfor %}</colgroup>
+        <thead><tr><th>Classification</th>{% for c in report.columns %}<th class="r">{{ c.title }}</th>{% endfor %}</tr></thead>
+        <tbody>
+            {% for b in report.blocks %}
+            <tr><td>{{ b.classification }}</td>{% for a in b.total %}<td class="r">{{ a | currency }}</td>{% endfor %}</tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {% for b in report.blocks %}
+    <div class="block">
+        <h2>{{ b.classification }}</h2>
+        <table class="grid">
+            <colgroup><col class="c-line"><col>{% for c in report.columns %}<col class="c-amt">{% endfor %}</colgroup>
+            <thead><tr><th>{{ b.classification }}</th><th>Basis</th>{% for c in report.columns %}<th class="r">{{ c.title }}</th>{% endfor %}</tr></thead>
+            <tbody>
+                {% for ln in b.lines %}
+                <tr class="{{ ln.kind }}"><td>{{ ln.label }}</td><td class="words">{{ ln.words }}</td>{% for a in ln.amounts %}<td class="r">{{ a | currency }}</td>{% endfor %}</tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endfor %}
+
+    {# the notes, the signature and the footer stay together #}
+    <div class="close">
+    <div class="notes">
+        {% for n in report.monthly_notes %}<p>{{ n.text }}</p>{% endfor %}
+        <p>Rates are per hour worked. Each line is rounded to the cent, and each column adds up as printed. Figured from the rate sheet "{{ report.sheet_label }}" of {{ report.local_name }}{% if report.setup_name %} with the setup "{{ report.setup_name }}"{% endif %}.</p>
+    </div>
+
+    <div class="sign">
+        <div class="wide">Signature</div>
+        <div class="wide">Name and title</div>
+        <div>Date</div>
+    </div>
+
+    <div class="footer">Prepared with {{ product_name }} on {{ report.prepared | fdate }}</div>
+    </div>
+</body>
+</html>
