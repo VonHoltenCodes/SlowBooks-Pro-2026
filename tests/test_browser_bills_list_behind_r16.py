@@ -423,3 +423,84 @@ def test_close_goes_to_the_status_filter_when_the_bills_row_is_not_shown(
         assert page.evaluate("document.activeElement.id") == "bill-status-filter"
 
     _in_the_app(client, test)
+
+
+# WebKit (Safari, the Mac app) does not focus a button that is clicked
+# (2.33.1 round 2, NEW-320): a dialog opened with the mouse found the page's
+# body focused, and Close or Escape left the keyboard there. Chromium is
+# made to do the same: the press's default (which focuses) is refused, and
+# anything focused is blurred before the button's own handler runs.
+WEBKIT_CLICKS = """() => {
+    window.addEventListener('mousedown', e => e.preventDefault(), true);
+    window.addEventListener('click', () => {
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    }, true);
+}"""
+
+
+def test_a_bill_opened_with_the_mouse_gives_the_keyboard_back_to_view(
+    client, seed_accounts, seed_customer
+):
+    client.put("/api/settings", json={"company_type": "construction"})
+    v, job, first, second = _paid_draw(client, seed_accounts, seed_customer.id)
+
+    def test(page):
+        page.evaluate(WEBKIT_CLICKS)
+        view = _row(page, "D-1").get_by_role("button", name="View")
+        view.click()
+        page.locator("#modal-title", has_text="Bill D-1").wait_for()
+        # the click left nothing focused, as WebKit does
+        page.locator("#modal-body").get_by_role("button", name="Close").click()
+        assert page.evaluate(FOCUS) == ["View", "D-1", True]
+        # Escape too, and with the list drawn again under the dialog (a
+        # hold placed and released): the same row's new View button
+        _row(page, "D-2").get_by_role("button", name="View").click()
+        page.locator("#modal-title", has_text="Bill D-2").wait_for()
+        page.keyboard.press("Escape")
+        assert page.evaluate(FOCUS) == ["View", "D-2", True]
+        _row(page, "D-2").get_by_role("button", name="View").click()
+        page.locator("#modal-body .form-actions").get_by_role(
+            "button", name="Put on hold"
+        ).click()
+        page.locator("#bill-hold-form").get_by_role(
+            "button", name="Put on hold"
+        ).click()
+        page.locator("#modal-body").get_by_role(
+            "button", name="Release hold"
+        ).wait_for()
+        assert _marks(page, {"D-2": True}) == {"D-1": False, "D-2": True}
+        page.locator("#modal-body").get_by_role("button", name="Close").click()
+        assert page.evaluate(FOCUS) == ["View", "D-2", True]
+        # the page was not scrolled to it
+        assert page.evaluate("document.getElementById('content').scrollTop") == 0
+
+    _in_the_app(client, test)
+
+
+def test_pay_bills_opened_with_the_mouse_gives_the_keyboard_back(
+    client, seed_accounts, seed_customer
+):
+    """Another dialog, from the page's heading row: Pay Bills."""
+    client.put("/api/settings", json={"company_type": "construction"})
+    _paid_draw(client, seed_accounts, seed_customer.id)
+
+    def test(page):
+        page.evaluate(WEBKIT_CLICKS)
+        page.locator(".page-header").get_by_role("button", name="Pay Bills").click()
+        page.locator("#modal-overlay:not(.hidden)").wait_for()
+        assert page.evaluate(OPEN)
+        page.keyboard.press("Escape")
+        assert not page.evaluate(OPEN)
+        assert page.evaluate("document.activeElement.textContent.trim()") == (
+            "Pay Bills"
+        )
+        # the same from the keyboard is as it was
+        page.locator(".page-header").get_by_role("button", name="Pay Bills").focus()
+        page.keyboard.press("Enter")
+        page.locator("#modal-overlay:not(.hidden)").wait_for()
+        page.keyboard.press("Escape")
+        assert page.evaluate("document.activeElement.textContent.trim()") == (
+            "Pay Bills"
+        )
+
+    _in_the_app(client, test)
