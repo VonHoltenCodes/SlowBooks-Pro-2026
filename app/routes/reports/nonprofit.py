@@ -61,56 +61,97 @@ def statement_of_financial_position(
     )
 
 
-def _sofp_section(data: dict) -> dict:
+def _line_key(item: dict):
+    return item.get("account_id") or ("name", item.get("account_name"))
+
+
+def _paired(current: list, prior: list) -> list:
+    """(line, its amount, the prior date's amount) for every line of either
+    date: one with a balance on only one date prints with 0 on the other."""
+    before = {_line_key(i): i for i in prior}
+    out = [
+        (i, i["amount"], before.pop(_line_key(i), {}).get("amount", 0)) for i in current
+    ]
+    return out + [(i, 0, i["amount"]) for i in before.values()]
+
+
+def _sofp_section(data: dict, prior: dict | None = None, label: str = "") -> dict:
+    """The Statement of Financial Position for the PDF; with `prior` (the
+    statement on an earlier date: the Financial Statements Pack's
+    comparison, #1459) a column of that date's figures beside, headed
+    `label`."""
+    p = prior or {}
+
+    def money(cur, before):
+        return [_money(cur)] + ([_money(before)] if prior else [])
+
+    blank = [""] * (2 if prior else 1)
     rows = []
-    for label, key, total_key in (
+    for title, key, total_key in (
         ("Assets", "assets", "total_assets"),
         ("Liabilities", "liabilities", "total_liabilities"),
         ("Net Assets", "net_assets", "total_net_assets"),
     ):
-        rows.append({"cells": [label, ""], "style": "subtotal"})
+        rows.append({"cells": [title] + blank, "style": "subtotal"})
         groups = (data.get("groups") or {}).get(key)
         if groups is None:
-            for item in data[key]:
+            for item, cur, before in _paired(data[key], p.get(key) or []):
                 rows.append(
                     {
-                        "cells": [f"  {item['account_name']}", _money(item["amount"])],
+                        "cells": [f"  {item['account_name']}"] + money(cur, before),
                         "indent": 1,
                     }
                 )
-        # Current / Fixed / Other Assets, Current / Long Term Liabilities (#390)
-        for g in groups or ():
-            rows.append({"cells": [g["heading"], ""], "style": "group", "indent": 1})
-            for item in g["lines"]:
+        # Current / Fixed / Other Assets, Current / Long Term Liabilities
+        # (#390); a group only the prior date has prints too
+        prior_groups = {g["heading"]: g for g in (p.get("groups") or {}).get(key) or ()}
+        shown = [g["heading"] for g in groups or ()]
+        shown += [h for h in prior_groups if h not in shown]
+        own = {g["heading"]: g for g in groups or ()}
+        for heading in shown:
+            g = own.get(heading) or prior_groups[heading]
+            rows.append({"cells": [heading] + blank, "style": "group", "indent": 1})
+            lines = (own.get(heading) or {}).get("lines") or []
+            before_lines = (prior_groups.get(heading) or {}).get("lines") or []
+            for item, cur, before in _paired(lines, before_lines):
                 rows.append(
                     {
-                        "cells": [f"  {item['account_name']}", _money(item["amount"])],
+                        "cells": [f"  {item['account_name']}"] + money(cur, before),
                         "indent": 2,
                     }
                 )
             rows.append(
                 {
-                    "cells": [f"Total {g['heading']}", _money(data[g["total_key"]])],
+                    "cells": [f"Total {heading}"]
+                    + money(data.get(g["total_key"], 0), p.get(g["total_key"], 0)),
                     "style": "subtotal",
                     "indent": 1,
                 }
             )
         rows.append(
-            {"cells": [f"Total {label}", _money(data[total_key])], "style": "subtotal"}
+            {
+                "cells": [f"Total {title}"]
+                + money(data[total_key], p.get(total_key, 0)),
+                "style": "subtotal",
+            }
         )
     rows.append(
         {
-            "cells": [
-                "Liabilities + Net Assets",
-                _money(data["total_liabilities_and_net_assets"]),
-            ],
+            "cells": ["Liabilities + Net Assets"]
+            + money(
+                data["total_liabilities_and_net_assets"],
+                p.get("total_liabilities_and_net_assets", 0),
+            ),
             "style": "grand-total",
         }
     )
+    period = f"As of {data['as_of_date']}"
+    if prior:
+        period += f" · compared with {prior['as_of_date']}"
     return {
         "title": "Statement of Financial Position",
-        "period": f"As of {data['as_of_date']}" + _basis_words(data),
-        "columns": ["", "Amount"],
+        "period": period + _basis_words(data),
+        "columns": ["", "Current", label] if prior else ["", "Amount"],
         "rows": rows,
         "note": data.get("basis_note"),
     }
@@ -178,7 +219,10 @@ def statement_of_activities(
     return _soa(db, start_date, end_date, compare, basis)
 
 
-def _soa_section(data: dict) -> dict:
+def _soa_section(data: dict, show_changes: bool = True) -> dict:
+    """The Statement of Activities for the PDF; compared, a column of the
+    prior figures and, unless `show_changes` is off (the Financial
+    Statements Pack's comparison, #1459), the change."""
     t = data["totals"]
     cmp = data.get("compare") == "prior_year"
     pt = data.get("prior", {}).get("totals", {}) if cmp else {}
@@ -186,17 +230,17 @@ def _soa_section(data: dict) -> dict:
     def line(label, without, with_, total, prior=None, style=None):
         cells = [label, _money(without), _money(with_), _money(total)]
         if cmp:
-            cells += [
-                _money(prior or 0),
-                _money(Decimal(str(total or 0)) - Decimal(str(prior or 0))),
-            ]
+            cells.append(_money(prior or 0))
+        if cmp and show_changes:
+            cells.append(_money(Decimal(str(total or 0)) - Decimal(str(prior or 0))))
         row = {"cells": cells}
         if style:
             row["style"] = style
         return row
 
     def head(label):
-        return {"cells": [label] + [""] * (5 if cmp else 3), "style": "subtotal"}
+        width = 3 + (1 if cmp else 0) + (1 if cmp and show_changes else 0)
+        return {"cells": [label] + [""] * width, "style": "subtotal"}
 
     tree = data.get("tree") or {}
 
@@ -264,10 +308,21 @@ def _soa_section(data: dict) -> dict:
     )
     columns = ["", "Without Donor Restrictions", "With Donor Restrictions", "Total"]
     if cmp:
-        columns += [f"Prior year ({data['prior']['start_date'][:4]})", "Change"]
+        columns.append(
+            data["prior"].get("label")
+            or f"Prior year ({data['prior']['start_date'][:4]})"
+        )
+    if cmp and show_changes:
+        columns.append("Change")
+    period = f"{data['start_date']} — {data['end_date']}"
+    if cmp and data["prior"].get("label"):
+        period += (
+            f" · compared with {data['prior']['start_date']} — "
+            f"{data['prior']['end_date']}"
+        )
     return {
         "title": "Statement of Activities",
-        "period": f"{data['start_date']} — {data['end_date']}" + _basis_words(data),
+        "period": period + _basis_words(data),
         "columns": columns,
         "rows": rows,
         "note": data.get("basis_note"),
@@ -496,11 +551,30 @@ def functional_expenses_csv(
 
 
 def nonprofit_statement_sections(
-    db: Session, start: date, end: date, basis: str = "accrual"
+    db: Session,
+    start: date,
+    end: date,
+    basis: str = "accrual",
+    prior: tuple[date, date] | None = None,
+    label: str = "",
 ) -> list[dict]:
     """The statements pack in nonprofit words: Activities + Financial
-    Position (used by the pack endpoint when company_type is nonprofit)."""
+    Position (used by the pack endpoint when company_type is nonprofit).
+    With `prior` (the Financial Statements Pack's comparison, #1459) the
+    Activities beside that period's and the Financial Position beside its
+    end date's, the column headed `label`."""
+    if prior is None:
+        return [
+            _soa_section(svc.statement_of_activities(db, start, end, basis)),
+            _sofp_section(svc.statement_of_financial_position(db, end, basis)),
+        ]
+    activities = svc.statement_of_activities_compared(db, start, end, basis, prior)
+    activities["prior"]["label"] = label
     return [
-        _soa_section(svc.statement_of_activities(db, start, end, basis)),
-        _sofp_section(svc.statement_of_financial_position(db, end, basis)),
+        _soa_section(activities, show_changes=False),
+        _sofp_section(
+            svc.statement_of_financial_position(db, end, basis),
+            svc.statement_of_financial_position(db, prior[1], basis),
+            label,
+        ),
     ]

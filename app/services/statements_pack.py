@@ -10,7 +10,11 @@ accountant who prepares or compiles them for a client it can also print:
 - a page legend at the foot of every statement page ("See accountant's
   compilation report.");
 - basis wording under each statement's title ("Income Tax Basis");
-- the Statement of Cash Flows, and the Trial Balance left out or in.
+- the Statement of Cash Flows, and the Trial Balance left out or in;
+- each statement beside the prior period or the prior year (#1459), a
+  statement of changes in equity, notes to the financial statements (the
+  accountant's own text, the last statement page) and the Balance Sheet
+  first.
 
 Each choice is a company setting (the ``statements_pack_*`` keys below), so
 an accountant sets them once per client; the pack route takes a query
@@ -52,9 +56,28 @@ PACK_SETTINGS = {
     "statements_pack_omit_disclosures": "false",
     "statements_pack_other_basis": "false",
     "statements_pack_not_independent": "false",
+    # #1459: a prior-period column beside each statement: none |
+    # prior_period (the same length just before) | prior_year
+    "statements_pack_compare": "none",
+    # a statement of changes in equity (net assets) for the period
+    "statements_pack_changes_in_equity": "false",
+    # the Balance Sheet ahead of the Profit & Loss
+    "statements_pack_balance_sheet_first": "false",
+    # notes to the financial statements: the accountant's own text, plain
+    # text with paragraphs, printed after the statements when not empty
+    "statements_pack_notes": "",
 }
 
 REPORT_KINDS = ("none", "preparation", "compilation")
+
+# The comparison column (#1459): what the reports' own comparison calls
+# each (financial._compare_columns names the column), and the dates it reads
+# (financial._compare_range: the prior period is the range of the same
+# length just before, fiscal_ranges.prior_period_range; the prior year is
+# the Profit & Loss's own prior-year comparison).
+COMPARE_KINDS = ("none", "prior_period", "prior_year")
+
+NOTES_TITLE = "Notes to the Financial Statements"
 
 DEFAULT_LEGENDS = {
     "preparation": "No assurance is provided on these financial statements.",
@@ -69,6 +92,7 @@ TEXT_LIMITS = {
     "statements_pack_firm_name": ("Firm name", 120),
     "statements_pack_firm_location": ("Firm city and state", 120),
     "statements_pack_signature": ("Signature line", 120),
+    "statements_pack_notes": ("Notes to the financial statements", 20000),
 }
 # the ones printed on one line: a line break typed into them is a space
 ONE_LINE_KEYS = frozenset(
@@ -87,6 +111,8 @@ BOOLEAN_KEYS = (
     "statements_pack_omit_disclosures",
     "statements_pack_other_basis",
     "statements_pack_not_independent",
+    "statements_pack_changes_in_equity",
+    "statements_pack_balance_sheet_first",
 )
 
 # The placeholders the report's text may hold, and what each prints.
@@ -195,6 +221,12 @@ def choices(settings: dict, **overrides) -> dict:
             value = settings.get(key) or ""
         return one_line(value)
 
+    compare = overrides.get("compare")
+    if compare is None:
+        compare = settings.get("statements_pack_compare") or "none"
+    if compare not in COMPARE_KINDS:
+        compare = "none"
+
     legend = text("legend", "statements_pack_legend")
     if not legend:
         legend = DEFAULT_LEGENDS.get(kind, "")
@@ -205,6 +237,13 @@ def choices(settings: dict, **overrides) -> dict:
         "report": kind,
         "legend": legend,
         "basis_wording": text("basis_wording", "statements_pack_basis_wording"),
+        "compare": compare,
+        "changes_in_equity": flag(
+            "changes_in_equity", "statements_pack_changes_in_equity"
+        ),
+        "balance_sheet_first": flag(
+            "balance_sheet_first", "statements_pack_balance_sheet_first"
+        ),
     }
 
 
@@ -249,6 +288,22 @@ def resolve(text: str, values: dict) -> str:
     return _PLACEHOLDER.sub(lambda m: str(values.get(m.group(1), "")), text or "")
 
 
+def paragraphs(text: str) -> list[str]:
+    """Plain text in paragraphs, split at a blank line; each keeps its own
+    line breaks. Nothing in it is markup: the page escapes all of it."""
+    return [
+        p.strip("\n")
+        for p in re.split(r"\n[ \t]*\n", (text or "").replace("\r\n", "\n"))
+        if p.strip()
+    ]
+
+
+def notes(settings: dict) -> list[str]:
+    """The notes to the financial statements (#1459) as paragraphs; none
+    when the box is empty, and the pack then prints no notes page."""
+    return paragraphs(settings.get("statements_pack_notes") or "")
+
+
 def report_day(settings: dict) -> date:
     """The day the report is dated: the saved date, or today."""
     raw = (settings.get("statements_pack_report_date") or "").strip()
@@ -263,17 +318,12 @@ def letter(settings: dict, values: dict) -> dict:
     date, the body (paragraphs split at a blank line) and the signature
     block. Every value is plain text; the template escapes it."""
     body = resolve(settings.get("statements_pack_report_text") or "", values)
-    paragraphs = [
-        p.strip("\n")
-        for p in re.split(r"\n[ \t]*\n", body.replace("\r\n", "\n"))
-        if p.strip()
-    ]
     return {
         "firm": one_line(settings.get("statements_pack_firm_name")),
         "location": one_line(settings.get("statements_pack_firm_location")),
         "signature": one_line(settings.get("statements_pack_signature")),
         "date": long_date(report_day(settings)),
-        "paragraphs": paragraphs,
+        "paragraphs": paragraphs(body),
     }
 
 

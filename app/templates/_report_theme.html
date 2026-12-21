@@ -67,6 +67,10 @@
     .pack-letter .pack-signature-rule { width: 3.2in; border-bottom: 1px solid #1a1a2e; height: 30px; margin-bottom: 4px; }
     .report-basis { font-size: 11px; font-weight: 600; margin: 2px 0 0; }
     {% endif %}
+    {# the Financial Statements Pack's notes page (#1459): paragraphs of the
+       accountant's text, each keeping its own line breaks #}
+    .pack-notes { font-size: 11px; line-height: 1.5; }
+    .pack-notes p { margin: 0 0 10px; white-space: pre-line; }
     body {
         font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
         font-size: 10.5px;
