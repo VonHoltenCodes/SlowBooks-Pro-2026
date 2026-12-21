@@ -1,4 +1,17 @@
 {
+  "2.33.1": {
+    "title": "Reports name their basis and have their own Settings section, an income or expense account's drill-down runs from zero, Receive Payment keeps typed amounts when the date changes, and fixes to the Bills list and Bill Quick Entry",
+    "items": [
+      "Reports have their own section in Settings: Report Basis and PDF Paper Size moved from Invoice Defaults to Settings → Company → Reports. Saved values are kept.",
+      "A report's Basis box has two choices, Accrual and Cash, and shows the one the report is on. Reports name the accrual basis on screen, in the PDF and in the CSV wherever they name the cash basis.",
+      "Opening an income or expense account's lines from a report runs from zero for the period: no Opening figure, no balance brought forward and no cleared column. Asset, liability and equity accounts are unchanged.",
+      "Receive Payment: changing the payment date keeps the amounts typed in Apply. Only an early-payment discount that the new date moves is updated.",
+      "An invoice no longer shows its Linked purchase orders section with Purchase Orders turned off under Settings → Company → Features.",
+      "Bills: a bill's dialog closed while the list is being updated stays closed, and Close returns to the bill's View button.",
+      "Bill Quick Entry: the Job box tells apart jobs whose names differ in the middle, long names are cut at whole words, and the Account and Job columns are closer to even.",
+      "Windows: the app is built with a fixed version of GLib, the last one it closes cleanly on."
+    ]
+  },
   "2.33.0": {
     "title": "Contacts on customers and vendors, billing schedules, bill job costs, a fiscal calendar of periods, a Bank Accounts overview, and lists and forms that work from the keyboard",
     "items": [
