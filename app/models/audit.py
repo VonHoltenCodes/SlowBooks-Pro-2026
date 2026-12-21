@@ -24,3 +24,9 @@ class AuditLog(Base):
     # Server Edition: which user made the change (NULL on pre-multi-user
     # rows and system-originated writes)
     username = Column(String(100), nullable=True, index=True)
+    # Which save wrote the row (2.33.1): every row one request writes, or
+    # one commit outside a request, carries the same random id, so a
+    # record's Activity shows one save as one entry however long it took.
+    # NULL on rows written before 2.33.1 (Activity groups those by the
+    # clock, as it always did). Nothing filters on it, so no index.
+    save_id = Column(String(32), nullable=True)

@@ -228,7 +228,9 @@ The app emits enough breadcrumbs to back-trace any change. Wire these
 into your SIEM, or just `tail -f` them for small deployments:
 
 - **`audit_log`** — every model insert/update/delete with
-  old/new values. Source = `api`.
+  old/new values. Source = `api`. `save_id` (2.33.1) is a random id
+  shared by every row one save wrote (one request, or one commit outside
+  a request); NULL on older rows.
 - **`login_attempts`** — every sign-in attempt, any role, with IP +
   user-agent, success or failure.
 - **`portal_accesses`** — every employee-portal hit (cookieless and

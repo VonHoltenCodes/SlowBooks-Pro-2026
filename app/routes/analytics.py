@@ -492,7 +492,12 @@ def _owner_from_audit(db: Session) -> Optional[str]:
     if key_id is None:
         return None
     rows = (
-        db.query(AuditLog.timestamp, AuditLog.record_id, AuditLog.new_values)
+        db.query(
+            AuditLog.timestamp,
+            AuditLog.record_id,
+            AuditLog.new_values,
+            AuditLog.save_id,
+        )
         .filter(
             AuditLog.table_name == "settings",
             AuditLog.record_id.in_([i for i in (provider_id, key_id) if i]),
@@ -511,10 +516,18 @@ def _owner_from_audit(db: Session) -> Optional[str]:
     # which may have been its own save's or the next one's. That can't be
     # told, so the key is nobody's (gate round 3, NEW-54: a script's Custom
     # key and its switch to OpenAI in one second read as OpenAI's).
+    # A row written since 2.33.1 names its save (save_id): its save's rows
+    # are the rows with that id, whatever second each was stamped in, and
+    # the rule above stays for the rows from before, which name none.
+    def save_of(r):
+        return ("save", r[3]) if r[3] else ("second", r[0])
+
     provider, owner = "", None
-    for _when, second in groupby(rows, key=lambda r: r[0]):
+    for _save, second in groupby(rows, key=save_of):
         second = [
-            (rid, v) for _t, rid, v in second if isinstance(v, dict) and "value" in v
+            (rid, v)
+            for _t, rid, v, _s in second
+            if isinstance(v, dict) and "value" in v
         ]
         ps = [
             (i, v["value"] or "")
