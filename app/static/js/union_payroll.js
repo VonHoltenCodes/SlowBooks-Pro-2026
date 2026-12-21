@@ -217,11 +217,13 @@ const UnionPage = {
     },
 
     // The company's choice to list employer fund contributions on union pay
-    // stubs (#1654), on unless turned off. Pure.
+    // stubs (#1654), on unless turned off. A company setting, so the
+    // administrator's (data-admin: the server keeps /settings for it), and a
+    // write (data-write: locked in an accountant's copy). Pure.
     stubSettingHtml(on) {
         return `<section aria-labelledby="union-stub-h" style="margin-top:24px">
             <h3 id="union-stub-h" style="margin:0 0 4px;font-size:14px">Pay Stubs</h3>
-            <label for="union-stub-employer" style="font-weight:normal"><input type="checkbox" id="union-stub-employer" data-write style="width:auto" ${on ? 'checked' : ''} onchange="UnionPage.saveStubSetting(this.checked)">
+            <label for="union-stub-employer" style="font-weight:normal"><input type="checkbox" id="union-stub-employer" data-write data-admin style="width:auto" ${on ? 'checked' : ''} onchange="UnionPage.saveStubSetting(this.checked)">
                 Show employer fund contributions on union pay stubs</label>
             ${hint('A union pay stub lists what the company paid to each fund in its own section, marked as paid by the employer and not part of net pay. Other pay stubs never show it.', 'Show employer fund contributions on union pay stubs')}
         </section>`;
@@ -387,7 +389,7 @@ const UnionPage = {
                     <div class="form-group"><label for="uc-kind">Kind</label>
                         <select id="uc-kind" name="kind">${kinds}</select></div>
                     <div class="form-group"><label for="uc-order">Order on the sheet</label>
-                        <input id="uc-order" name="sort_order" type="number" step="1" value="${Number(c.sort_order)}"></div>
+                        <input id="uc-order" name="sort_order" type="number" step="any" inputmode="numeric" value="${Number(c.sort_order)}"></div>
                     ${id ? `<div class="form-group"><label for="uc-active" style="font-weight:normal;">
                         <input type="checkbox" id="uc-active" name="is_active" style="width:auto;" ${c.is_active ? 'checked' : ''}> Active</label></div>` : ''}
                 </div>
@@ -401,7 +403,7 @@ const UnionPage = {
     async saveClass(e, id, localId) {
         e.preventDefault();
         const v = UnionPage._values(e.target);
-        const body = { name: v.name, kind: v.kind, sort_order: parseInt(v.sort_order, 10) || 100 };
+        const body = { name: v.name, kind: v.kind, sort_order: UnionPage._order(v.sort_order) };
         if (id) body.is_active = v.is_active === 'on';
         try {
             if (id) await API.put(`/union/classifications/${Number(id)}`, body);
@@ -463,7 +465,7 @@ const UnionPage = {
                     <div class="form-group"><label for="uf-routing">${Terms.text('Burden routing (job costing)')}</label>
                         <select id="uf-routing" name="burden_routing">${UnionPage._options({ fringe_pool: 'Fringe pool (stay in expense)', job_burden: Terms.text('Distribute to jobs as labor burden') }, f.burden_routing)}</select></div>
                     <div class="form-group"><label for="uf-order">Order on the sheet</label>
-                        <input id="uf-order" name="sort_order" type="number" step="1" value="${Number(f.sort_order)}"></div>
+                        <input id="uf-order" name="sort_order" type="number" step="any" inputmode="numeric" value="${Number(f.sort_order)}"></div>
                     <div class="form-group full-width">
                         ${check('percent_includes_foreman_premium', 'A percent counts the foreman premium', f.percent_includes_foreman_premium)}
                         ${check('percent_includes_vacation', 'A percent counts vacation pay', f.percent_includes_vacation)}
@@ -490,7 +492,7 @@ const UnionPage = {
             vendor_id: idOf('vendor_id'), expense_account_id: idOf('expense_account_id'), liability_account_id: idOf('liability_account_id'),
             burden_routing: v.burden_routing, association_only: v.association_only === 'on',
             member_chooses: v.member_chooses === 'on',
-            sort_order: parseInt(v.sort_order, 10) || 100,
+            sort_order: UnionPage._order(v.sort_order),
         };
         if (id) body.is_active = v.is_active === 'on';
         try {
@@ -635,10 +637,10 @@ const UnionPage = {
             const c = cellBy[`${f.id}-${rowKey}`] || {};
             const key = `c-${f.id}-${rowKey}`;
             return `<td class="union-cell">
-                <input name="${key}-rate" type="number" step="any" min="0" inputmode="decimal" value="${val(c.rate)}" data-write
+                <input name="${key}-rate" type="number" step="any" inputmode="decimal" value="${val(c.rate)}" data-write
                     aria-label="${escapeHtml(UnionPage.cellName(f, rowName))}" class="union-rate">
                 <div class="union-more" ${showMore ? '' : 'hidden'}>
-                    <input name="${key}-flat" type="number" step="any" min="0" inputmode="decimal" value="${val(c.flat_amount)}" data-write placeholder="+ flat"
+                    <input name="${key}-flat" type="number" step="any" inputmode="decimal" value="${val(c.flat_amount)}" data-write placeholder="+ flat"
                         aria-label="${escapeHtml(UnionPage.cellName(f, rowName, 'flat'))}" class="union-rate" style="margin-top:2px;">
                     <label style="font-weight:normal; font-size:11px; display:block;"><input type="checkbox" name="${key}-ot" data-write style="width:auto;" ${c.at_overtime_multiplier ? 'checked' : ''}
                         aria-label="${escapeHtml(UnionPage.cellName(f, rowName, 'ot'))}"> OT</label>
@@ -659,13 +661,13 @@ const UnionPage = {
                     <div class="union-wage-how"><select name="w-${cid}-method" data-write aria-label="${escapeHtml(name)} wage: how it is figured" onchange="UnionPage.methodChanged(this, ${cid})">${UnionPage._options(UnionPage.METHODS, w.method)}</select>
                     <input name="w-${cid}-value" type="number" step="any" inputmode="decimal" value="${val(w.value)}" data-write
                         aria-label="${escapeHtml(name)} wage (${w.method === 'percent_of' ? 'percent' : 'dollars'})" class="union-rate"></div>
-                    <div class="union-wage-from"><select name="w-${cid}-base" data-write aria-label="${escapeHtml(name)} wage: figured from" ${w.method === 'amount' ? 'hidden' : ''}>${classOpts(w.base_classification_id, c.id)}</select>
+                    <div class="union-wage-from" ${w.method === 'amount' ? 'hidden' : ''}><select name="w-${cid}-base" data-write aria-label="${escapeHtml(name)} wage: figured from" ${w.method === 'amount' ? 'hidden' : ''}>${classOpts(w.base_classification_id, c.id)}</select>
                     ${figured}</div>
                 </td>
-                <td><input name="w-${cid}-second" type="number" step="any" min="0" inputmode="decimal" value="${val(w.second_wage)}" data-write
+                <td><input name="w-${cid}-second" type="number" step="any" inputmode="decimal" value="${val(w.second_wage)}" data-write
                     aria-label="${escapeHtml(name)} shift or off-hours wage" class="union-rate"></td>
                 <td class="union-adv" ${advHidden}>
-                    <input name="w-${cid}-adv-hours" type="number" step="any" min="0" inputmode="decimal" value="${val(w.advance_after_hours)}" data-write
+                    <input name="w-${cid}-adv-hours" type="number" step="any" inputmode="decimal" value="${val(w.advance_after_hours)}" data-write
                         aria-label="${escapeHtml(name)}: hours to the next step" class="union-rate">
                     <select name="w-${cid}-adv-to" data-write aria-label="${escapeHtml(name)}: next step">${classOpts(w.advance_to_classification_id, c.id).replace('>Choose<', '>None<')}</select>
                 </td>
@@ -700,16 +702,18 @@ const UnionPage = {
                         <tbody>${defaults}${body}</tbody>
                     </table>
                 </div>
-                <label for="union-show-more" style="font-weight:normal; display:block; margin:6px 0;">
-                    <input type="checkbox" id="union-show-more" data-readonly-ok style="width:auto;" ${showMore ? 'checked' : ''} onchange="UnionPage.showMore(this.checked)">
-                    Show each fund rate's flat part and overtime-multiplier box</label>
-                <label for="union-show-adv" style="font-weight:normal; display:block; margin:6px 0;">
-                    <input type="checkbox" id="union-show-adv" data-readonly-ok style="width:auto;" ${showAdv ? 'checked' : ''} onchange="UnionPage.showAdv(this.checked)">
-                    Show the apprentice columns: hours to the next step, and the step</label>
                 <div class="form-actions" style="justify-content:flex-start;">
                     <button type="submit" class="btn btn-primary">Save Rates</button>
                 </div>
             </form>
+            <!-- outside the form: what the grid shows is a read, never locked
+                 with the form in an accountant's copy -->
+            <label for="union-show-more" style="font-weight:normal; display:block; margin:6px 0;">
+                <input type="checkbox" id="union-show-more" data-readonly-ok style="width:auto;" ${showMore ? 'checked' : ''} onchange="UnionPage.showMore(this.checked)">
+                Show each fund rate's flat part and overtime-multiplier box</label>
+            <label for="union-show-adv" style="font-weight:normal; display:block; margin:6px 0;">
+                <input type="checkbox" id="union-show-adv" data-readonly-ok style="width:auto;" ${showAdv ? 'checked' : ''} onchange="UnionPage.showAdv(this.checked)">
+                Show the apprentice columns: hours to the next step, and the step</label>
         </section>`;
     },
 
@@ -726,10 +730,21 @@ const UnionPage = {
         const form = sel.form;
         const base = form && form.elements[`w-${cid}-base`];
         if (base) base.hidden = sel.value === 'amount';
+        // the "figured from" line: an amount has neither a base nor a figured wage
+        const from = base && base.closest && base.closest('.union-wage-from');
+        if (from) from.hidden = sel.value === 'amount';
         const value = form && form.elements[`w-${cid}-value`];
         const row = sel.closest && sel.closest('tr');
         const name = row ? row.querySelector('th').textContent.trim() : '';
         if (value) value.setAttribute('aria-label', `${name} wage (${sel.value === 'percent_of' ? 'percent' : 'dollars'})`);
+    },
+
+    // A sort order as typed: blank is the default, anything else is sent
+    // as it is, so the server's sentence answers a figure that is not a
+    // whole number (the box carries no browser limits, #1442). Pure.
+    _order(raw) {
+        const t = String(raw ?? '').trim();
+        return t === '' ? 100 : Number(t);
     },
 
     async saveGrid(e, sheetId) {
@@ -753,7 +768,7 @@ const UnionPage = {
         return `<tr data-extra>
             <td>${x.id ? `<input type="hidden" name="x-${i}-id" value="${Number(x.id)}">` : ''}<input name="x-${i}-name" maxlength="120" value="${escapeHtml(x.name || '')}" data-write aria-label="Extra ${n}: name" autocomplete="off"></td>
             <td><select name="x-${i}-kind" data-write aria-label="Extra ${n}: kind">${UnionPage._options(UnionPage.EXTRA_KINDS, x.kind || 'premium_per_hour')}</select></td>
-            <td><input name="x-${i}-amount" type="number" step="any" min="0" inputmode="decimal" value="${x.amount == null ? '' : escapeHtml(String(x.amount))}" data-write aria-label="Extra ${n}: amount" style="width:90px; text-align:right;"></td>
+            <td><input name="x-${i}-amount" type="number" step="any" inputmode="decimal" value="${x.amount == null ? '' : escapeHtml(String(x.amount))}" data-write aria-label="Extra ${n}: amount" style="width:90px; text-align:right;"></td>
             <td><input type="checkbox" name="x-${i}-taxable" data-write style="width:auto;" ${x.taxable === false ? '' : 'checked'} aria-label="Extra ${n}: taxable"></td>
         </tr>`;
     },
@@ -833,7 +848,7 @@ const UnionPage = {
             }
             if (o.kind === 'number') {
                 return `<div class="form-group"><label for="${id}">${escapeHtml(o.label)} ${help}</label>
-                    <input id="${id}" name="opt-${o.key}" type="number" step="any" min="${Number(o.low)}" max="${Number(o.high)}" value="${opts[o.key] == null ? '' : Number(opts[o.key])}" placeholder="Off"></div>`;
+                    <input id="${id}" name="opt-${o.key}" type="number" step="any" inputmode="decimal" value="${opts[o.key] == null ? '' : Number(opts[o.key])}" placeholder="Off"></div>`;
             }
             const g = opts[o.key] || {};
             return `<fieldset class="form-group full-width" style="border:1px solid var(--border-color, #ccc); padding:6px 10px;">
@@ -881,7 +896,7 @@ const UnionPage = {
                 <select id="${fid}" name="${name}"><option value="">Not set</option>${opts}</select></div>`;
         }
         return `<div class="form-group"><label for="${fid}">${escapeHtml(f.label)}</label>
-            <input id="${fid}" name="${name}" type="number" step="any" min="${Number(f.low)}" max="${Number(f.high)}" value="${val}" placeholder="Off"></div>`;
+            <input id="${fid}" name="${name}" type="number" step="any" inputmode="decimal" value="${val}" placeholder="Off"></div>`;
     },
 
     async saveHeader(e, sheetId) {
@@ -935,7 +950,7 @@ const UnionPage = {
         const funds = (u.choosable_funds || []).map(f => `<label for="emp-union-optin-${Number(f.id)}" style="display:block;font-weight:normal;text-transform:none;letter-spacing:0;font-size:13px;">
                 <input type="checkbox" id="emp-union-optin-${Number(f.id)}" name="union_optin_${Number(f.id)}" style="width:auto;" ${f.on ? 'checked' : ''}> ${escapeHtml(f.name)}</label>`).join('');
         return `<div class="form-group"><label for="emp-union-step-hours">Hours toward the next step</label>
-                <input id="emp-union-step-hours" name="union_step_hours" type="number" step="0.01" min="0" value="${u.step_hours == null ? '' : Number(u.step_hours)}">
+                <input id="emp-union-step-hours" name="union_step_hours" type="number" step="any" inputmode="decimal" value="${u.step_hours == null ? '' : Number(u.step_hours)}">
                 <div id="emp-union-step-words" style="font-size:11px;">${u.step ? `Next step: ${escapeHtml(u.step.advance_to || '')} after ${Number(u.step.advance_after_hours)} hours.` : 'The home classification has no next step on the sheet in force.'}</div>
                 ${hint(`Each processed pay run adds the hours worked in the home classification. ${step}`, 'Hours toward the next step')}</div>
             ${funds ? `<fieldset class="form-group" style="border:0;padding:0;margin:0"><legend style="font-weight:600;font-size:12px">Funds the member chooses</legend>${funds}</fieldset>` : ''}`;
@@ -1096,7 +1111,8 @@ const UnionPage = {
             parts.push(`<div class="form-group full-width union-rule" role="note" style="font-size:12px;margin:4px 0">
                     Overtime rule of the sheet "${escapeHtml(ctx.work_sheet ? ctx.work_sheet.label : '')}": ${escapeHtml(ctx.overtime_rule)}. Type the day's hours and the split above is filled in; change it by hand to keep your own.</div>
                 <div class="form-group"><label for="te-union-total">Hours worked that day</label>
-                    <input id="te-union-total" type="number" step="0.01" min="0" max="24" value="${total}" oninput="UnionPage.timeEntryTotalTyped(this.value)"></div>
+                    <input id="te-union-total" type="number" step="any" inputmode="decimal" value="${total}" aria-describedby="te-union-total-msg" oninput="UnionPage.timeEntryTotalTyped(this.value)">
+                    <small id="te-union-total-msg" role="status" style="display:block;"></small></div>
                 <div class="form-group"><label for="te-union-hand"><input type="checkbox" id="te-union-hand" name="union_split_by_hand" value="true" style="width:auto;" ${state.byHand ? 'checked' : ''} onchange="UnionPage.timeEntryHandChanged(this.checked)"> Split changed by hand (the rule leaves it as typed)</label></div>`);
         }
         if (ctx.daily_minimum_hours) {
@@ -1177,13 +1193,22 @@ const UnionPage = {
         const form = box && box.closest ? box.closest('form') : null;
         if (!form) return;
         const state = UnionPage._teState(form);
+        const msg = document.getElementById('te-union-total-msg');
+        if (msg) msg.textContent = '';
         if (state.byHand || value === '') return;
-        const q = new URLSearchParams({ employee_id: form.employee_id.value, date: form.date.value, hours: String(Number(value)) });
+        // the box carries no browser limits (#1442): the app says what is
+        // wrong with a day's hours, and the split boxes stay as typed
+        const n = Number(value);
+        if (!Number.isFinite(n) || n < 0 || n > 24) {
+            if (msg) msg.textContent = "A day's hours are from 0 to 24.";
+            return;
+        }
+        const q = new URLSearchParams({ employee_id: form.employee_id.value, date: form.date.value, hours: String(n) });
         if (form.union_classification_id && form.union_classification_id.value) q.set('classification_id', form.union_classification_id.value);
         try {
             const ctx = await API.get(`/union/entry-context?${q}`);
             UnionPage._fillSplit(form, ctx.split, false);
-        } catch (e) { /* the split boxes stay as typed */ }
+        } catch (e) { if (msg) msg.textContent = e.message; }
     },
 
     // A Regular / Overtime / Double-Time box typed by hand while a rule is
@@ -1374,7 +1399,7 @@ const UnionPage = {
                 { name: 'Social Security numbers', text: 'The screen shows the last four. Print and Save CSV can carry the full numbers for an administrator; each number read is recorded in the audit log.' },
                 { name: 'Make Bill', text: 'A vendor bill to the fund office for what of the report no bill holds yet. The same amounts show as billed on Benefits → Remittance, so nothing is billed twice.' },
             ])}</div>
-            <form id="ufr-form" onsubmit="UnionPage.showFundReport(event)" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:6px 0 8px;">
+            <form id="ufr-form" onsubmit="UnionPage.showFundReport(event)" data-readonly-ok style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:6px 0 8px;">
                 <div class="form-group" style="margin:0;"><label for="ufr-local">Local</label>
                     <select id="ufr-local" name="local_id" onchange="UnionPage.fundReportLocalChanged(this.value)">${localOpts}</select></div>
                 <div class="form-group" style="margin:0;"><label for="ufr-office">Fund office</label>
@@ -1613,7 +1638,7 @@ const UnionPage = {
                 { name: 'Setups', text: 'Payroll taxes, workers\' compensation, liability insurance, your own added lines, overhead and profit are your figures, saved as a setup: one per general contractor or per year. Every percent is yours to type; the taxes start from what pay runs use.' },
                 { name: 'Without a union', text: 'A shop that is not union quotes from a prevailing wage determination the same way: its wages, and its fringes as the employer\'s cost. A local or determination with wages and no funds still gives a sheet: wage, taxes, insurance, overhead and profit.' },
             ])}</div>
-            <form id="lr-form" onsubmit="UnionPage.showLaborRate(event)" style="margin:6px 0 8px;">
+            <form id="lr-form" onsubmit="UnionPage.showLaborRate(event)" data-readonly-ok style="margin:6px 0 8px;">
                 <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;">
                     <div class="form-group" style="margin:0;"><label for="lr-local">${locals.some(l => l.kind === 'prevailing_wage') ? 'Local or wage determination' : 'Local'}</label>
                         <select id="lr-local" name="local_id" onchange="UnionPage.laborLocalChanged(this.value)">${localOpts}</select></div>
@@ -1839,7 +1864,7 @@ const UnionPage = {
         const startWords = start.notes.map(n => escapeHtml(n)).join(' ');
         const wcRows = classes.map(c => `<tr><th scope="row" style="text-align:left;font-weight:normal;">${escapeHtml(c.name)}</th>
             <td><input name="wc-${Number(c.id)}-percent" inputmode="decimal" autocomplete="off" aria-label="Workers' compensation percent, ${escapeHtml(c.name)}" value="${ov[c.id] ? escapeHtml(String(ov[c.id].percent)) : ''}" style="width:90px;"></td>
-            <td><input name="wc-${Number(c.id)}-code" maxlength="20" autocomplete="off" aria-label="Workers' compensation class code, ${escapeHtml(c.name)}" value="${ov[c.id] ? escapeHtml(ov[c.id].code || '') : ''}" style="width:90px;"></td></tr>`).join('');
+            <td><input name="wc-${Number(c.id)}-code" maxlength="20" autocomplete="off" aria-label="Workers' compensation classification code, ${escapeHtml(c.name)}" value="${ov[c.id] ? escapeHtml(ov[c.id].code || '') : ''}" style="width:90px;"></td></tr>`).join('');
         UnionPage._lrFormClassIds = classes.map(c => c.id);
         openModal(id ? 'Edit Labor Rate Setup' : 'New Labor Rate Setup', `
             <form id="lr-setup-form" onsubmit="UnionPage.saveLaborSetup(event, ${id ? Number(id) : 'null'})">
@@ -1867,7 +1892,7 @@ const UnionPage = {
                         <select id="lrs-gl-base" name="gl_base">${opts(UnionPage.LR_GL_BASES, s.gl_base)}</select></div>
                 </div>
                 ${classes.length ? `<details style="margin:6px 0;"><summary style="cursor:pointer;font-size:13px;">Workers' compensation by classification (${escapeHtml(l.name)})</summary>
-                    <div class="table-container"><table><thead><tr><th scope="col">Classification</th><th scope="col">Percent</th><th scope="col">Class code</th></tr></thead>
+                    <div class="table-container"><table><thead><tr><th scope="col">Classification</th><th scope="col">Percent</th><th scope="col">Classification code</th></tr></thead>
                     <tbody>${wcRows}</tbody></table></div>
                     <p style="font-size:12px;color:var(--text-muted);">Blank: the percent above.</p></details>` : ''}
                 <h4 style="margin:12px 0 4px;font-size:13px;">Added lines</h4>

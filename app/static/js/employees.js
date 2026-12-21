@@ -192,9 +192,31 @@ const EmployeesPage = {
                         <div style="display:flex;gap:6px;align-items:center;">
                         <input id="emp-ssn" name="ssn_entry" autocomplete="off" spellcheck="false" inputmode="numeric" maxlength="11"
                             title="The full Social Security number, like 123-45-6789, or only its last four" aria-describedby="emp-ssn-hint"
-                            data-ssn-mask="${escapeHtml(mask)}" value="${escapeHtml(mask)}" onfocus="if (this.value === this.dataset.ssnMask) this.select();">
+                            data-ssn-mask="${escapeHtml(mask)}" value="${escapeHtml(mask)}" onbeforeinput="EmployeesPage._ssnBeforeInput(this, event)">
                         ${show}</div>
                         <small id="emp-ssn-hint" style="color:var(--gray-400);">${escapeHtml(note ? note + ' ' : '')}Fund reports and year-end forms need all nine digits; everywhere else shows the last four.</small></div>`;
+    },
+
+    // Typing in the box while it shows the mask starts the number afresh:
+    // the dots are never part of what is typed, and a delete key empties
+    // it. A click only places the caret (no box selects all its text on a
+    // click). Anything else (undo, a box already changed) is left alone.
+    _ssnBeforeInput(box, e) {
+        const mask = box.dataset.ssnMask;
+        if (!mask || box.value !== mask) return;
+        const type = (e && e.inputType) || '';
+        let text;
+        if (type.startsWith('insert')) {
+            text = e.data != null ? e.data : (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
+        } else if (type.startsWith('delete')) {
+            text = '';
+        } else {
+            return;
+        }
+        e.preventDefault();
+        const max = box.maxLength > 0 ? box.maxLength : 11;
+        box.value = String(text || '').replace(/[\r\n]/g, '').slice(0, max);
+        if (box.setSelectionRange) box.setSelectionRange(box.value.length, box.value.length);
     },
 
     // What the box adds to the saved body: nothing when it still shows what

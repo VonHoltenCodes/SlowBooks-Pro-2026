@@ -14,7 +14,8 @@
  * last four of each Social Security number.
  */
 const CertifiedPayrollPage = {
-    ROLES: { prime: 'Prime contractor', sub: 'Subcontractor' },
+    // a getter, so the words are the company's at the time they are drawn
+    get ROLES() { return { prime: 'Prime contractor', sub: T('Subcontractor') }; },
     FRINGE: {
         plans: 'Paid to approved plans, funds or programs',
         cash: 'Paid in cash',
@@ -62,11 +63,11 @@ const CertifiedPayrollPage = {
                 <td class="actions"><button type="button" class="btn btn-sm btn-secondary" data-write aria-label="Edit plan credit ${escapeHtml(c.employee_name)}" onclick="CertifiedPayrollPage.creditForm(${Number(c.employee_id)})">Edit</button></td>
             </tr>`).join('');
         return `<section aria-labelledby="cp-h" style="margin-top:24px;">
-            <div class="settings-h-row"><h3 id="cp-h" style="margin:0;font-size:14px;">Certified Payroll</h3>${hint('The weekly certified payroll report for a covered project, union or not: mark the job, name the wage determination that governs it, and each week print the report with its Statement of Compliance. A shop that is not union enters the determination as a local of the kind Prevailing wage determination.', 'Certified Payroll')}</div>
+            <div class="settings-h-row"><h3 id="cp-h" style="margin:0;font-size:14px;">Certified Payroll</h3>${hint(Terms.text('The weekly certified payroll report for a covered project, union or not: mark the job, name the wage determination that governs it, and each week print the report with its Statement of Compliance. A shop that is not union enters the determination as a local of the kind Prevailing wage determination.'), 'Certified Payroll')}</div>
             ${rows ? `<div class="table-container"><table>
-                <thead><tr><th scope="col">Job</th><th scope="col">Project or contract no.</th><th scope="col">Wage determination</th><th scope="col">The company is</th></tr></thead>
-                <tbody>${rows}</tbody></table></div>` : '<p style="color:var(--text-muted);margin:4px 0 0;">No job is marked for certified payroll yet.</p>'}
-            <div style="margin-top:8px;"><button type="button" class="btn btn-sm btn-primary" data-write onclick="CertifiedPayrollPage.markJobForm()">Mark a Job</button></div>
+                <thead><tr><th scope="col">${T('Job')}</th><th scope="col">Project or contract no.</th><th scope="col">Wage determination</th><th scope="col">The company is</th></tr></thead>
+                <tbody>${rows}</tbody></table></div>` : `<p style="color:var(--text-muted);margin:4px 0 0;">${Terms.text('No job is marked for certified payroll yet.')}</p>`}
+            <div style="margin-top:8px;"><button type="button" class="btn btn-sm btn-primary" data-write onclick="CertifiedPayrollPage.markJobForm()">${Terms.text('Mark a Job')}</button></div>
             <div class="settings-h-row" style="margin-top:14px;"><h4 id="cp-credits-h" style="margin:0;font-size:13px;">Plan credits (prevailing wage)</h4>${hint("What the company already pays per hour toward bona fide plans (health, pension) for an employee who is not in a union. On a prevailing-wage job it reduces the cash owed in lieu of the determination's fringes. Typed here, with a note; benefit codes are not read.", 'Plan credits')}</div>
             ${creditRows ? `<div class="table-container"><table aria-labelledby="cp-credits-h">
                 <thead><tr><th scope="col">Employee</th><th scope="col" class="amount">Credit per hour</th><th scope="col">Note</th><th scope="col"></th></tr></thead>
@@ -80,9 +81,9 @@ const CertifiedPayrollPage = {
         try { jobs = await API.get('/jobs'); } catch (err) { toast(err.message, 'error'); return; }
         const opts = jobs.filter(j => j.is_active !== false)
             .map(j => `<option value="${Number(j.id)}">${escapeHtml(j.customer_name ? `${j.customer_name}: ${j.name}` : j.name)}</option>`).join('');
-        openModal('Mark a Job for Certified Payroll', `
+        openModal(Terms.text('Mark a Job for Certified Payroll'), `
             <form onsubmit="event.preventDefault(); closeModal(); App.navigate('#/hr/union/certified/' + Number(this.job.value));">
-                <div class="form-group"><label for="cp-mark-job">Job</label>
+                <div class="form-group"><label for="cp-mark-job">${T('Job')}</label>
                     <select id="cp-mark-job" name="job" required>${opts}</select></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -108,7 +109,7 @@ const CertifiedPayrollPage = {
                     <select id="cp-credit-emp" name="employee_id" required ${employeeId ? 'disabled' : ''}>${opts}</select>
                     ${employeeId ? `<input type="hidden" name="employee_id" value="${Number(employeeId)}">` : ''}</div>
                 <div class="form-group"><label for="cp-credit-amt">Credit per hour ($)</label>
-                    <input id="cp-credit-amt" name="hourly_credit" type="number" step="0.0001" min="0" required value="${escapeHtml(String(c.hourly_credit))}">
+                    <input id="cp-credit-amt" name="hourly_credit" type="number" step="any" inputmode="decimal" value="${escapeHtml(String(c.hourly_credit))}">
                     ${hint('0 removes the credit.', 'Credit per hour')}</div>
                 <div class="form-group"><label for="cp-credit-note">Note</label>
                     <textarea id="cp-credit-note" name="note" rows="2" maxlength="1000">${escapeHtml(c.note || '')}</textarea></div>
@@ -122,8 +123,15 @@ const CertifiedPayrollPage = {
     async saveCredit(e) {
         e.preventDefault();
         const v = CertifiedPayrollPage._values(e.target);
+        // the box carries no browser limits (#1442): a blank is said in the
+        // app's words, and the server answers a figure it refuses
+        if (String(v.hourly_credit ?? '').trim() === '') {
+            toast('Type the credit per hour; 0 removes the credit.', 'error');
+            if (e.target.hourly_credit) e.target.hourly_credit.focus();
+            return;
+        }
         try {
-            await API.put(`/union/certified/plan-credits/${Number(v.employee_id)}`, { hourly_credit: v.hourly_credit || '0', note: v.note || null });
+            await API.put(`/union/certified/plan-credits/${Number(v.employee_id)}`, { hourly_credit: v.hourly_credit, note: v.note || null });
             toast('Plan credit saved');
             closeModal();
             App.navigate('#/hr/union');
@@ -156,7 +164,7 @@ const CertifiedPayrollPage = {
                     <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(s.job_full_name)}${s.marked ? (s.required ? ' · certified payroll required' : ' · not required') : ' · not marked yet'}</div></div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
                     <a class="btn btn-secondary" href="#/hr/union">Back to Union Payroll</a>
-                    <a class="btn btn-secondary" href="#/jobs/${Number(s.job_id)}">Open the job</a>
+                    <a class="btn btn-secondary" href="#/jobs/${Number(s.job_id)}">${Terms.text('Open the job')}</a>
                 </div>
             </div>
             ${CertifiedPayrollPage.settingsFormHtml(s, dets)}
@@ -223,7 +231,7 @@ const CertifiedPayrollPage = {
     // for any other week. Pure, so tests read it.
     weekFormHtml(s, week) {
         const opts = s.weeks.map(w => `<option value="${escapeHtml(w.week_ending)}" ${w.week_ending === week ? 'selected' : ''}>${escapeHtml(formatDate(w.week_ending))} (no. ${Number(w.payroll_number)})${w.saved ? '' : ', not saved'}</option>`).join('');
-        return `<form id="cp-week" onsubmit="CertifiedPayrollPage.showReport(event)" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:6px 0 8px;">
+        return `<form id="cp-week" onsubmit="CertifiedPayrollPage.showReport(event)" data-readonly-ok style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:6px 0 8px;">
             ${opts ? `<div class="form-group" style="margin:0;"><label for="cp-week-pick">Week</label>
                 <select id="cp-week-pick" onchange="document.getElementById('cp-week-date').value=this.value">${opts}</select></div>` : ''}
             <div class="form-group" style="margin:0;"><label for="cp-week-date">Week ending</label>
@@ -317,10 +325,10 @@ const CertifiedPayrollPage = {
                     <th scope="col" class="amount">Total hours</th><th scope="col" class="amount">Rate of pay</th><th scope="col" class="amount">Fringes per hour</th><th scope="col" class="amount">Gross this project</th>
                     <th scope="col" class="amount">Gross all work</th><th scope="col" class="amount">Social Security and Medicare</th><th scope="col" class="amount">Federal withholding</th><th scope="col" class="amount">State withholding</th><th scope="col">Other deductions</th><th scope="col" class="amount">Total deductions</th><th scope="col" class="amount">Net pay</th></tr></thead>
                 <tbody>${body}</tbody><tfoot>${foot}</tfoot>
-            </table></div>` : '<p>No processed pay for time on this job this week.</p>';
+            </table></div>` : `<p>${Terms.text('No processed pay for time on this job this week.')}</p>`;
         const periods = rep.lines.filter(l => l.money && l.money.covers_more_than_week)
             .map(l => `<li>${escapeHtml(l.name)}: ${l.money.periods.map(p => `${escapeHtml(formatDate(p.period_start))} to ${escapeHtml(formatDate(p.period_end))}, paid ${escapeHtml(formatDate(p.pay_date))}`).join('; ')}</li>`).join('');
-        const unpaid = rep.unpaid.length ? `<div class="card note--caution" role="note" style="padding:8px 12px;margin:8px 0;font-size:12px;"><strong>Left off: time on this job not yet on a processed pay run.</strong> Pay it, then show the week again.
+        const unpaid = rep.unpaid.length ? `<div class="card note--caution" role="note" style="padding:8px 12px;margin:8px 0;font-size:12px;"><strong>${Terms.text('Left off: time on this job not yet on a processed pay run.')}</strong> Pay it, then show the week again.
             <ul style="margin:4px 0 0 18px;padding:0;">${rep.unpaid.map(u => `<li>${escapeHtml(u.employee_name)}, ${escapeHtml(formatDate(u.date))}, ${Number(u.hours).toFixed(2)} hours: ${escapeHtml(u.reason)}</li>`).join('')}</ul></div>` : '';
         const allowances = rep.lines.filter(l => l.allowance_taxable || l.allowance_other)
             .map(l => `<li>${escapeHtml(l.name)}, ${escapeHtml(l.classification)}: ${[l.allowance_taxable ? `${formatCurrency(l.allowance_taxable)} taxable` : '', l.allowance_other ? `${formatCurrency(l.allowance_other)} not taxable` : ''].filter(Boolean).join(', ')}</li>`).join('');
@@ -385,7 +393,7 @@ const CertifiedPayrollPage = {
                 <div class="form-grid">
                     <div class="form-group"><label for="cp-signer">Signer's name</label><input id="cp-signer" name="signer_name" maxlength="120" value="${escapeHtml(st.signer_name)}"></div>
                     <div class="form-group"><label for="cp-title">Signer's title</label><input id="cp-title" name="signer_title" maxlength="120" value="${escapeHtml(st.signer_title)}"></div>
-                    <div class="form-group"><label for="cp-number">Payroll number</label><input id="cp-number" name="payroll_number" type="number" min="1" step="1" value="${Number(rep.payroll_number)}"></div>
+                    <div class="form-group"><label for="cp-number">Payroll number</label><input id="cp-number" name="payroll_number" type="number" step="any" inputmode="numeric" value="${Number(rep.payroll_number)}"></div>
                 </div>
                 <fieldset style="border:0;padding:0;margin:6px 0;"><legend style="font-weight:600;font-size:12px;">Fringe benefits</legend>
                     ${Object.entries(CertifiedPayrollPage.FRINGE).map(([k, v]) => `<label style="display:block;font-weight:normal;"><input type="radio" name="fringe_choice" value="${k}" style="width:auto;" ${st.fringe_choice === k ? 'checked' : ''}> ${escapeHtml(v)}</label>`).join('')}

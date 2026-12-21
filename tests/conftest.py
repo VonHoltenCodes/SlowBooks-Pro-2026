@@ -814,4 +814,13 @@ def books_fixture(client, seed_accounts, db_session):
     uncategorized_class_id(db_session)
     ensure_seeded(db_session)
     db_session.commit()
-    return seed_books(client, seed_accounts)
+    books = seed_books(client, seed_accounts)
+    # Union Payroll is the one area off until a company turns it on (#1654):
+    # on here, so the sweeps that open every page (read-only, bookkeeper,
+    # field names, contrast, the Fast Rack) open its page as they do every
+    # other area's, rather than its "turned off" notice. The bakery has no
+    # union local, so no pay is figured differently
+    # (tests/test_union_pay_unchanged_1654.py).
+    r = client.put("/api/settings", json={"feature_union_payroll": "true"})
+    assert r.status_code == 200, r.text
+    return books

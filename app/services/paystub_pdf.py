@@ -335,6 +335,29 @@ def _stub_notes(stub) -> list[str]:
     ]
 
 
+def _employer_funds_shown(stub, show) -> list[dict]:
+    """A union stub's employer fund lines, unless the company has them off
+    (#1654 setting union_stub_employer_funds, on by default). `show` None
+    reads the setting through the stub's session; a stub that is not a
+    stored row (a test's stand-in) has none to read, and shows them."""
+    lines = union_employer_fund_lines(stub)
+    if not lines or show is not None:
+        return lines if show is not False else []
+    from sqlalchemy.orm import object_session
+    from sqlalchemy.orm.exc import UnmappedInstanceError
+
+    try:
+        db = object_session(stub)
+    except UnmappedInstanceError:
+        db = None
+    if db is None:
+        return lines
+    from app.services.settings_service import get_setting_raw
+
+    off = (get_setting_raw(db, "union_stub_employer_funds") or "true") == "false"
+    return [] if off else lines
+
+
 def generate_paystub_pdf(
     stub,
     employee,
@@ -342,7 +365,7 @@ def generate_paystub_pdf(
     company: dict,
     ytd: dict,
     ytd_stubs=None,
-    show_employer_funds: bool = True,
+    show_employer_funds: bool | None = None,
 ) -> bytes:
     """Render an itemized employee pay stub to a PDF.
 
@@ -351,6 +374,10 @@ def generate_paystub_pdf(
     including this one; each deduction line's YTD is that line summed over
     them, and Total Deductions YTD is every line's (the template used to
     guess a line's YTD from its label, and read a total nothing filled in).
+
+    `show_employer_funds` is whether a union stub lists the employer's fund
+    contributions (#1654). Left out, it is the company's setting, read
+    through the stub's own session, so a caller need not know of it.
     """
     deductions = _deduction_lines(stub, ytd_stubs)
     total_deductions = sum((d["amount"] for d in deductions), Decimal("0"))
@@ -386,9 +413,7 @@ def generate_paystub_pdf(
         # a union stub's wage lines by classification and rate (#1654)
         "union_earnings": union_earning_lines(stub) or _prevailing_earnings(stub),
         # its employer fund contributions, by the company's setting (#1654)
-        "employer_funds": (
-            union_employer_fund_lines(stub) if show_employer_funds else []
-        ),
+        "employer_funds": _employer_funds_shown(stub, show_employer_funds),
         "net_pay": _q(stub.net_pay),
         "regular_hours": _q(stub.regular_hours),
         "overtime_hours": _q(stub.overtime_hours),

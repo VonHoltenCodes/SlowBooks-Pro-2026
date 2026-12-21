@@ -143,3 +143,30 @@ test('save sends the box through _ssnFields, never as ssn_entry', () => {
     assert.ok(save.includes('EmployeesPage._ssnFields(ssnTyped'));
     assert.ok(!src.includes('name="ssn_last_four"'));
 });
+
+test('typing over the mask starts the number afresh; a click selects nothing', () => {
+    const { P } = page('admin');
+    const ev = (inputType, data) => ({ inputType, data, prevented: false, preventDefault() { this.prevented = true; } });
+    const b = { ...box('•••-••-2468'), maxLength: 11 };
+    let e = ev('insertText', '5');
+    P._ssnBeforeInput(b, e);
+    assert.equal(b.value, '5');
+    assert.equal(e.prevented, true);
+    // once changed, typing is the browser's own
+    e = ev('insertText', '1');
+    P._ssnBeforeInput(b, e);
+    assert.equal(b.value, '5');
+    assert.equal(e.prevented, false);
+    // a delete key on the mask empties the box
+    const c = { ...box('•••-••-2468'), maxLength: 11 };
+    P._ssnBeforeInput(c, ev('deleteContentBackward', null));
+    assert.equal(c.value, '');
+    // a paste replaces it, cut to the box's length
+    const d = { ...box('•••-••-2468'), maxLength: 11 };
+    P._ssnBeforeInput(d, { inputType: 'insertFromPaste', data: null, dataTransfer: { getData: () => '000-00-0000 extra' }, preventDefault() {} });
+    assert.equal(d.value, '000-00-0000');
+    // undo is left alone
+    const u = { ...box('•••-••-2468'), maxLength: 11 };
+    P._ssnBeforeInput(u, ev('historyUndo', null));
+    assert.equal(u.value, '•••-••-2468');
+});

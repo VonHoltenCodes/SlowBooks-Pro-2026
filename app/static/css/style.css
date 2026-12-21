@@ -2116,7 +2116,6 @@ a:hover { text-decoration: underline; }
 .union-grid td.union-wage,
 .union-grid td.union-adv { white-space: nowrap; }
 .union-grid .union-wage-from { margin-top: 2px; }
-.union-grid .union-wage-from:not(:has(select:not([hidden]))):not(:has(.union-resolved)) { display: none; }
 .union-grid .union-wage-from select { max-width: 118px; }
 .union-grid .union-resolved { font-size: 11px; color: var(--text-muted); margin-left: 4px; }
 .union-grid td.union-adv select { max-width: 130px; }

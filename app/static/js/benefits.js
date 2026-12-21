@@ -517,7 +517,7 @@ const BenefitsPage = {
             const billedNote = bills.size ? `<span style="font-size:11px;">Billed: ${[...bills.values()].map(b => `<a href="#/bills/${Number(b.bill_id)}">${escapeHtml(b.bill_number)}</a>`).join(', ')}</span>` : '';
             let action;
             if (!v.id) action = '<span style="font-size:11px;color:var(--gray-400);">set a remittance vendor on the code to bill it</span>';
-            else if (unbilled + untracked > 0.004) action = `<button class="btn btn-sm btn-primary" onclick="BenefitsPage.createRemittanceBill(${Number(v.id)}, '${escapeHtml(start)}', '${escapeHtml(end)}')">Create bill</button>`;
+            else if (unbilled + untracked > 0.004) action = `<button class="btn btn-sm btn-primary" data-start="${escapeHtml(start)}" data-end="${escapeHtml(end)}" onclick="BenefitsPage.createRemittanceBill(${Number(v.id)}, this.dataset.start, this.dataset.end)">Create bill</button>`;
             else action = '<span style="font-size:11px;">Already billed</span>';
             const head = `
             <h3 style="font-size:14px;margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px;">

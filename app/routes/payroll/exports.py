@@ -65,8 +65,8 @@ def paystub_pdf_response(db: Session, stub: PayStub) -> Response:
     if po.counts_before(opening, run.pay_date):
         ytd["gross"] += po.amount(opening, "gross")
         ytd["net"] += po.amount(opening, "net")
-    from app.services.settings_service import get_setting_raw
-
+    # a union stub's employer fund contributions follow the company's
+    # setting, which the renderer reads through the stub's session (#1654)
     pdf = generate_paystub_pdf(
         stub,
         emp,
@@ -74,9 +74,6 @@ def paystub_pdf_response(db: Session, stub: PayStub) -> Response:
         employer_block(db),
         {k: str(v) for k, v in ytd.items()},
         ytd_stubs=ytd_stubs,
-        # a union stub's employer fund contributions (#1654), on by default
-        show_employer_funds=(get_setting_raw(db, "union_stub_employer_funds") or "true")
-        != "false",
     )
     # Named for the person and the pay date, not internal ids
     # ("paystub_1_1.pdf"; 2.18.0 gate, NEW-6).

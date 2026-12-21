@@ -68,3 +68,37 @@ def test_show_and_hide(browser, client, seed_accounts, db_session):
     )
     assert [r.new_values["purpose"] for r in rows] == ["view"]
     assert rows[0].record_id == emp["id"]
+
+
+def test_a_click_places_the_caret_and_typing_replaces_the_mask(
+    browser, client, seed_accounts
+):
+    """No box selects all its text on a click (test_2240_round4); the mask
+    still never becomes part of what is typed."""
+    emp = _create_employee(client, ssn=_number())
+    page, handled = _open(browser, client)
+    try:
+        page.evaluate(NO_SPLASH)
+        page.evaluate("(id) => EmployeesPage.showForm(id)", emp["id"])
+        page.wait_for_selector("#emp-ssn")
+        settle(page, handled)
+        box = page.locator("#emp-ssn")
+        box.click()
+        selected = page.evaluate(
+            "() => { const b = document.getElementById('emp-ssn');"
+            " return b.selectionEnd - b.selectionStart; }"
+        )
+        assert selected == 0
+        page.keyboard.type("0042")
+        assert box.input_value() == "0042"
+        # a delete key on the mask empties the box
+        page.evaluate("(id) => EmployeesPage.showForm(id)", emp["id"])
+        page.wait_for_function(
+            "() => document.getElementById('emp-ssn')"
+            " && document.getElementById('emp-ssn').value.startsWith('•')"
+        )
+        page.locator("#emp-ssn").click()
+        page.keyboard.press("Backspace")
+        assert page.locator("#emp-ssn").input_value() == ""
+    finally:
+        page.close()

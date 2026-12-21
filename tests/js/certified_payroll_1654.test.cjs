@@ -25,7 +25,8 @@ function load(files = ['certified_payroll.js']) {
         window: {},
     };
     vm.createContext(ctx);
-    for (const f of files) vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), ctx);
+    // the page's business words go through the company's terms (T, Terms.text)
+    for (const f of ['terms.js', ...files]) vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), ctx);
     vm.runInContext('globalThis.CertifiedPayrollPage = CertifiedPayrollPage;'
         + (files.includes('union_payroll.js') ? 'globalThis.UnionPage = UnionPage;' : ''), ctx);
     return ctx;
@@ -186,4 +187,17 @@ test('the Union Payroll page puts its sections in order and leaves out what does
     assert.deepEqual(order(UnionPage.pageHtml([det], cp, true)), ['cp-h', 'union-labor-h']);
     assert.deepEqual(order(UnionPage.pageHtml([union], cp, true)), ['union-reports-h', 'cp-h', 'union-labor-h', 'union-stub-h']);
     assert.deepEqual(order(UnionPage.pageHtml([union, det], cp, false)), ['union-reports-h', 'cp-h', 'union-labor-h', 'union-stub-h']);
+});
+
+test("the section speaks the company's words: a contractor's Sub, a nonprofit's Grant", () => {
+    const ctx = load();
+    const P = ctx.CertifiedPayrollPage;
+    const job = { job_id: 3, job_full_name: 'Test Owner: Test School', required: true, project_number: 'P-100', determination_name: 'Test Determination 1', role: 'sub' };
+    assert.match(P.sectionBodyHtml([job], []), /<th scope="col">Job<\/th>[\s\S]*<td>Subcontractor<\/td>/);
+    vm.runInContext("Terms.mode = 'construction';", ctx);
+    assert.match(P.sectionBodyHtml([job], []), /<td>Sub<\/td>/);
+    vm.runInContext("Terms.mode = 'nonprofit';", ctx);
+    const html = P.sectionBodyHtml([], []);
+    assert.match(html, /No grant is marked for certified payroll yet/);
+    assert.match(html, /Mark a Grant</);
 });
