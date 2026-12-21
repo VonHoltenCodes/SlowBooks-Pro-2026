@@ -111,8 +111,10 @@ def log_event(
     new_values: dict = None,
     changed_fields: list = None,
     source: str = "api",
+    username: str | None = None,
 ):
-    """Manually log an audit event."""
+    """Manually log an audit event. ``username`` names the actor when the
+    caller knows it; otherwise the session's own (see _actor)."""
     entry = AuditLog(
         table_name=table_name,
         record_id=record_id,
@@ -121,7 +123,7 @@ def log_event(
         new_values=new_values,
         changed_fields=changed_fields,
         source=source,
-        username=_actor(db),
+        username=username or _actor(db),
     )
     db.add(entry)
 

@@ -96,6 +96,16 @@ class Employee(Base):
     first_name = Column(String(100), nullable=False)
     last_name = Column(String(100), nullable=False)
     ssn_last_four = Column(String(4), nullable=True)
+    # The full Social Security number (#1654), for the documents that must
+    # carry it: fund reports and year-end wage forms. Encrypted with the
+    # payroll key the way a direct-deposit account number is
+    # (app.services.encryption; the key is kept outside the database), and
+    # read only through app.services.employee_ssn, which writes an audit row
+    # for every read. Never part of an API answer: the API says
+    # `has_full_ssn` and the last four. `ssn_last_four` is kept in step with
+    # it. An audit snapshot shows this column as changed, never its value
+    # (the `_enc` suffix, app.services.audit_redaction).
+    ssn_enc = Column(Text, nullable=True)
     pay_type = Column(Enum(PayType), default=PayType.HOURLY)
     pay_rate = Column(Numeric(15, 2), default=0)  # hourly rate or annual salary
     pay_frequency = Column(Enum(PayFrequency), default=PayFrequency.BIWEEKLY)
@@ -213,6 +223,11 @@ class Employee(Base):
     @property
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}"
+
+    @property
+    def has_full_ssn(self) -> bool:
+        """Whether a full Social Security number is on file (never the number)."""
+        return bool(self.ssn_enc)
 
     @property
     def portal_token(self) -> str | None:

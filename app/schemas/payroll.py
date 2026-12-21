@@ -16,6 +16,12 @@ class EmployeeCreate(StrictModel):
     first_name: str
     last_name: str
     ssn_last_four: Optional[str] = None
+    # The full Social Security number, nine digits with or without dashes
+    # (#1654): saved encrypted and never answered back (responses carry
+    # has_full_ssn and the last four). "" or null clears it. Kept as text
+    # whatever is sent, so a refusal is the route's sentence, not a
+    # validation error that repeats the value.
+    ssn: Optional[SkipJsonSchema[object] | str] = None
     pay_type: PayType = PayType.HOURLY
     pay_rate: WholeCents("A pay rate", float) = 0
     cost_rate: Optional[WholeCents("A cost rate", float)] = None
@@ -56,6 +62,8 @@ class EmployeeUpdate(StrictModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     ssn_last_four: Optional[str] = None
+    # see EmployeeCreate.ssn
+    ssn: Optional[SkipJsonSchema[object] | str] = None
     pay_type: Optional[PayType] = None
     pay_rate: Optional[WholeCents("A pay rate", float)] = None
     cost_rate: Optional[WholeCents("A cost rate", float)] = None
@@ -97,6 +105,9 @@ class EmployeeResponse(BaseModel):
     first_name: str
     last_name: str
     ssn_last_four: Optional[str] = None
+    # whether a full Social Security number is on file; the number itself is
+    # read only through POST /api/employees/{id}/ssn (#1654)
+    has_full_ssn: bool = False
     pay_type: PayType
     pay_rate: float = 0
     cost_rate: Optional[float] = None

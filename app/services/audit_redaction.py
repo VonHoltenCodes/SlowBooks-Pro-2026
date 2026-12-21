@@ -142,6 +142,9 @@ REDACT_COLUMNS = frozenset(
         "api_key_enc",
         "routing_number_enc",
         "account_number_enc",
+        # an employee's full Social Security number (#1654): a snapshot says
+        # it changed, never what it was or became, ciphertext included
+        "ssn_enc",
         "webhook_secret",
         "signing_secret",
     }
