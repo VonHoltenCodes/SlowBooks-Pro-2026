@@ -3,18 +3,11 @@
  * Feature 1: Enter bills, pay bills
  */
 const BillsPage = {
-    showAll() {
-        BillsPage._showAll = true;
-        App.navigate(location.hash || '#/bills');
-    },
-
     async render() {
-        // The newest 500, and a way to see the rest (issue #191).
-        const all = BillsPage._showAll;
-        BillsPage._showAll = false;
-        BillsPage._allShown = all;  // a redraw in place shows the same (listBehind)
-        const rows = all ? await fetchAllPages('/bills') : await API.get('/bills?limit=501');
-        const bills = all ? rows : rows.slice(0, 500);
+        // Every bill: the first page at once, the rest in the background
+        // (#1647; issue #191 is why every row).
+        const source = await listSource('/bills');
+        const bills = source.rows;
         return renderListPage({
             title: 'Bills (Accounts Payable)',
             headerHtml: `<div class="btn-group">
@@ -22,10 +15,9 @@ const BillsPage = {
                     <button class="btn btn-secondary" onclick="BillsPage.showPayForm()">Pay Bills</button>
                     <button class="btn btn-secondary" onclick="BillsPage.showPrintChecks()" title="Print the checks Pay Bills wrote, in one go">Print Checks</button>
                     <button class="btn btn-secondary" data-write onclick="App.navigate('#/bill-entry')" title="A stack of bills, one after another">Quick Entry</button>
-                </div>` + (all ? '' : listCapNote(rows, 500, 'BillsPage.showAll()', 'bills')),
+                </div>`,
             filter: {
                 id: 'bill-status-filter',
-                rowSelector: '.bill-row',
                 options: [['unpaid', 'Unpaid'], ['partial', 'Partial'], ['paid', 'Paid'], ['void', 'Void']],
             },
             empty: `<p>No bills entered yet.</p>
@@ -42,6 +34,7 @@ const BillsPage = {
             ],
             sort: { id: 'bills', column: 'date', direction: 'desc' },
             items: bills,
+            source,
             row: b => `<tr class="bill-row" data-id="${Number(b.id)}" data-status="${b.status}">
                     <td><strong>${escapeHtml(b.bill_number)}</strong></td>
                     <td>${escapeHtml(b.vendor_name || '')}</td>
@@ -52,11 +45,18 @@ const BillsPage = {
                     <td class="amount">${formatCurrency(b.balance_due)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="BillsPage.view(${b.id})">View</button>
-                        ${b.status !== 'void' ? `<button class="btn btn-sm btn-secondary" data-write onclick="BillsPage.showForm(${b.id})">Edit</button>` : ''}
-                        ${b.status !== 'void' && b.status !== 'paid' ? `<button data-destructive class="btn btn-sm btn-danger" onclick="BillsPage.void(${b.id})">Void</button>` : ''}
+                        ${rowAction('Edit', `BillsPage.showForm(${b.id})`, { attrs: 'data-write', off: b.status === 'void' ? 'A void bill cannot be edited' : '' })}
+                        ${rowAction('Void', `BillsPage.void(${b.id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: BillsPage.voidOff(b) })}
                     </td>
                 </tr>`,
         });
+    },
+
+    // Why a row's Void is unavailable ('' when it is not), said on the
+    // grayed button (#1647)
+    voidOff(b) {
+        if (b.status === 'void') return 'This bill is already void';
+        return b.status === 'paid' ? 'This bill is paid: void its payment first, then the bill' : '';
     },
 
     async view(id) {
@@ -1635,7 +1635,7 @@ const BillsPage = {
     // for the list's address on the bar, which a bill opened with View
     // never has (NEW-313). A bill opened over another page (a register
     // line) has that page under it, and nothing is drawn. The list keeps
-    // its status filter, its sort (renderListPage) and Show all.
+    // its status filter, its sort and its page (renderListPage).
     // The dialog closed while the list was read (Close puts the list's own
     // address on the bar, App.dialogClosed) is not a move: the list is
     // drawn all the same. Only a move to another page (App.navigate)
@@ -1649,9 +1649,6 @@ const BillsPage = {
         const box = $('#page-content');
         if (!box) return;
         const move = App._navSeq;
-        const filter = $('#bill-status-filter');
-        const kept = filter ? filter.value : '';
-        BillsPage._showAll = !!BillsPage._allShown;
         let html;
         // the list as it was, if it can't be read: the change itself is saved
         try { html = await BillsPage.render(); } catch (err) { return; }
@@ -1664,8 +1661,6 @@ const BillsPage = {
         const openerBill = openerOnList ? BillsPage._billOf(opener) : null;
         const focusBill = focusOnList ? BillsPage._billOf(focused) : null;
         box.innerHTML = html;
-        const again = $('#bill-status-filter');
-        if (kept && again) { again.value = kept; filterRows('bill-status-filter', '.bill-row'); }
         if (openerOnList) setModalOpener(BillsPage._standIn(box, openerBill));
         if (focusOnList) focusFor(BillsPage._standIn(box, focusBill), _byKeyboard());
     },

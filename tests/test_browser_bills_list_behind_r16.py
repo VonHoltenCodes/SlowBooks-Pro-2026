@@ -97,8 +97,9 @@ def _in_the_app(client, test, slow=None, hold=None):
 
 
 class Held:
-    """The Bills list's own read (GET /api/bills?limit=501), held once it
-    is armed: the server has not answered it until the test says so."""
+    """The Bills list's own first read (GET /api/bills?limit=200, the
+    shared list's first rows since #1647), held once it is armed: the
+    server has not answered it until the test says so."""
 
     def __init__(self):
         self.armed = False
@@ -108,7 +109,7 @@ class Held:
     def takes(self, method, url):
         if not (self.armed and method == "GET" and url.path == "/api/bills"):
             return False
-        if "limit=501" not in url.query:
+        if "limit=" not in url.query or "skip=" in url.query:
             return False
         self.armed = False
         return True
@@ -406,15 +407,18 @@ def test_close_goes_to_the_status_filter_when_the_bills_row_is_not_shown(
             "button", name="Put on hold"
         ).click()
         # the list under the dialog now shows paid bills only: D-2, unpaid,
-        # is not on it once it is drawn again
-        page.evaluate("document.querySelector('#bill-status-filter').value = 'paid'")
+        # is not on it once it is drawn again (the shared list keeps its
+        # filter, #1647; set here without drawing the list, so the row
+        # goes only when the hold draws it again)
+        page.evaluate("_listSortState['bills'].filterValue = 'paid'")
         page.locator("#bill-hold-form").get_by_role(
             "button", name="Put on hold"
         ).click()
         page.locator("#modal-body").get_by_role(
             "button", name="Release hold"
         ).wait_for()
-        assert _marks(page, {"D-2": True}) == {"D-1": False, "D-2": True}
+        _row(page, "D-2").wait_for(state="detached")
+        assert _marks(page, {"D-1": False}) == {"D-1": False}
         page.locator("#modal-body").get_by_role("button", name="Close").click()
         assert page.evaluate("document.activeElement.id") == "bill-status-filter"
 

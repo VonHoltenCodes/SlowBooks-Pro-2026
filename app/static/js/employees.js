@@ -9,21 +9,29 @@ const EmployeesPage = {
         const emps = await API.get(`/employees${ActiveLists.query('employees')}`);
         ActiveLists.remember('employees', emps);
         let html = `
-            <div class="page-header">
+            <div class="page-header page-header--filters">
                 <h2>Employees</h2>
+                <div class="page-header__filters">${ActiveLists.pickerHtml('employees')}</div>
                 <button class="btn btn-primary" onclick="EmployeesPage.showForm()">+ Add Employee</button>
-            </div>
-            <div class="toolbar">${ActiveLists.pickerHtml('employees')}</div>`;
+            </div>`;
 
         if (emps.length === 0 && ActiveLists.emptyText('employees')) {
             html += `<div class="empty-state"><p>${ActiveLists.emptyText('employees')}</p></div>`;
         } else if (emps.length === 0) {
             html += '<div class="empty-state"><p>No employees added yet</p></div>';
         } else {
-            html += `<div class="table-container"><table>
-                <thead><tr><th scope="col">Name</th><th scope="col">Pay Type</th><th scope="col" class="amount">Rate</th><th scope="col">Status</th><th scope="col">Filing</th><th scope="col">Actions</th></tr></thead><tbody>`;
-            for (const e of emps) {
-                html += `<tr>
+            html += listViewHtml({
+                id: 'emp-list',
+                columns: [
+                    { label: 'Name', key: 'last_name' },
+                    { label: 'Pay Type', key: 'pay_type' },
+                    { label: 'Rate', cls: 'amount', key: 'pay_rate' },
+                    'Status',
+                    { label: 'Filing', key: 'filing_status' },
+                    'Actions'],
+                sort: { id: 'emp-list' },
+                items: emps,
+                row: e => `<tr data-id="${Number(e.id)}">
                     <td><strong>${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}</strong></td>
                     <td>${e.pay_type}</td>
                     <td class="amount">${formatCurrency(e.pay_rate)}${e.pay_type==='hourly'?'/hr':'/yr'}</td>
@@ -34,9 +42,8 @@ const EmployeesPage = {
                         <button class="btn btn-sm btn-secondary" onclick="EmployeesPage.viewDetails(${e.id})">Details</button>
                         ${ActiveLists.buttonHtml('employees', e)}
                     </td>
-                </tr>`;
-            }
-            html += '</tbody></table></div>';
+                </tr>`,
+            });
         }
         return html;
     },

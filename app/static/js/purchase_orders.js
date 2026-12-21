@@ -10,24 +10,31 @@ const PurchaseOrdersPage = {
         return `<span class="badge badge-${status}">${label}</span>`;
     },
 
-    showAll() { PurchaseOrdersPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
         if (Terms.isConstruction()) await TradePackages.load();
-        const { rows: pos, note: capNote } = await listRows(PurchaseOrdersPage, '/purchase-orders', 'PurchaseOrdersPage.showAll()', 'purchase orders');
+        // every purchase order, the first page at once (#1647)
+        const source = await listSource('/purchase-orders');
+        const pos = source.rows;
         // Construction shows a commitment's type and its package; a business
         // company keeps today's columns.
         const con = Terms.isConstruction();
-        const columns = con
-            ? ['#', 'Vendor', 'Type', 'Package', 'Date', 'Status', { label: 'Total', cls: 'amount' }, 'Actions']
-            : ['#', 'Vendor', 'Date', 'Status', { label: 'Total', cls: 'amount' }, 'Actions'];
+        const columns = [
+            { label: '#', key: 'po_number' },
+            { label: 'Vendor', key: 'vendor_name' },
+            ...(con ? [{ label: 'Type', key: 'commitment_type' }, { label: 'Package', key: 'trade_package_name' }] : []),
+            { label: 'Date', key: 'date' },
+            { label: 'Status', key: 'status' },
+            { label: 'Total', cls: 'amount', key: 'total' },
+            'Actions'];
         return renderListPage({
             title: 'Purchase Orders',
-            headerHtml: `<button class="btn btn-primary" onclick="PurchaseOrdersPage.showForm()">+ New PO</button>` + capNote,
+            headerHtml: `<button class="btn btn-primary" onclick="PurchaseOrdersPage.showForm()">+ New PO</button>`,
             empty: '<p>No purchase orders yet</p>',
             columns,
+            sort: { id: 'po-list' },
             items: pos,
-            row: po => `<tr>
+            source,
+            row: po => `<tr data-id="${Number(po.id)}">
                     <td><strong>${escapeHtml(po.po_number)}</strong></td>
                     <td>${escapeHtml(po.vendor_name || '')}</td>
                     ${con ? `<td>${po.commitment_type === 'subcontract' ? 'Subcontract' : 'Purchase order'}</td>` : ''}
@@ -38,12 +45,24 @@ const PurchaseOrdersPage = {
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="PurchaseOrdersPage.view(${po.id})">View</button>
                         <button class="btn btn-sm btn-secondary" onclick="PurchaseOrdersPage.showForm(${po.id})">Edit</button>
-                        ${con && po.status === 'draft' ? `<button class="btn btn-sm btn-primary" onclick="PurchaseOrdersPage.issue(${po.id})" title="Issue it to the vendor; it then counts as bought and committed">Issue</button>` : ''}
-                        ${con && po.status !== 'closed' ? `<button class="btn btn-sm btn-primary" onclick="PurchaseOrdersPage.subPayApp(${po.id})">Sub pay app</button>` : (po.status !== 'closed' ? `<button class="btn btn-sm btn-primary" onclick="PurchaseOrdersPage.convertToBill(${po.id})">To Bill</button>` : '')}
-                        ${con && (po.retainage_pct || Number(po.retainage_released)) ? `<button class="btn btn-sm btn-secondary" onclick="PurchaseOrdersPage.releaseRetainage(${po.id})">Release retainage</button>` : ''}
+                        ${con ? rowAction('Issue', `PurchaseOrdersPage.issue(${po.id})`, { cls: 'btn-primary', attrs: 'title="Issue it to the vendor; it then counts as bought and committed"', off: PurchaseOrdersPage.issueOff(po) }) : ''}
+                        ${con ? rowAction('Sub pay app', `PurchaseOrdersPage.subPayApp(${po.id})`, { cls: 'btn-primary', off: PurchaseOrdersPage.closedOff(po) })
+                            : rowAction('To Bill', `PurchaseOrdersPage.convertToBill(${po.id})`, { cls: 'btn-primary', off: PurchaseOrdersPage.closedOff(po) })}
+                        ${con ? rowAction('Release retainage', `PurchaseOrdersPage.releaseRetainage(${po.id})`, { off: po.retainage_pct || Number(po.retainage_released) ? '' : 'This purchase order holds no retainage' }) : ''}
                     </td>
                 </tr>`,
         });
+    },
+
+    // Why a row's Issue, Sub pay app or To Bill is unavailable ('' when it
+    // is not), said on the grayed button (#1647). The construction-only
+    // buttons are left out of a company that is not construction.
+    issueOff(po) {
+        if (po.status === 'draft') return '';
+        return po.status === 'closed' ? 'This purchase order is closed' : 'This purchase order is already issued';
+    },
+    closedOff(po) {
+        return po.status === 'closed' ? 'This purchase order is closed' : '';
     },
 
     // A purchase order is for sending: View shows it, Save PDF and Print

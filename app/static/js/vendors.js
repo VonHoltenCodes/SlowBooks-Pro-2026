@@ -29,18 +29,20 @@ const VendorsPage = {
             // a contractor's list shows which vendors are subs and when each
             // certificate of insurance runs out
             const subs = Terms.isConstruction();
-            html += `<div class="table-container"><table>
-                <thead><tr>
-                    <th scope="col">Name</th><th scope="col">Company</th><th scope="col">Phone</th><th scope="col">Email</th>
-                    ${subs ? '<th scope="col">Sub</th><th scope="col">COI expires</th>' : ''}
-                    <th scope="col" class="amount">Balance</th><th scope="col">Actions</th>
-                </tr></thead><tbody>`;
-            for (const v of vendors) {
-                const inactive = v.is_active === false;
-                // a row opens the vendor's page, as a customer's does (#223);
-                // the buttons on it keep to themselves
-                const haystack = escapeHtml((`${v.name} ${v.company || ''} ${v.phone || ''} ${v.email || ''}` + ' ' + ContactsPanel.searchText(v.contacts)).toLowerCase());
-                html += `<tr class="clickable vendor-row${inactive ? ' row--dim' : ''}" data-vendor-row="${haystack}" onclick="VendorsPage.showDetails(${v.id})">
+            VendorsPage._q = '';
+            html += listViewHtml({
+                id: 'vend-list',
+                columns: ['Name', 'Company', 'Phone', 'Email',
+                    ...(subs ? ['Sub', 'COI expires'] : []),
+                    { label: 'Balance', cls: 'amount' }, 'Actions'],
+                items: vendors,
+                // the search box keeps the rows it matches, across every page
+                match: v => !VendorsPage._q || VendorsPage._haystack(v).includes(VendorsPage._q),
+                row: v => {
+                    const inactive = v.is_active === false;
+                    // a row opens the vendor's page, as a customer's does (#223);
+                    // the buttons on it keep to themselves
+                    return `<tr class="clickable vendor-row${inactive ? ' row--dim' : ''}" data-id="${Number(v.id)}" data-vendor-row="${escapeHtml(VendorsPage._haystack(v))}" onclick="VendorsPage.showDetails(${v.id})">
                     <td><strong>${escapeHtml(v.name)}</strong>${inactive ? ' <span class="badge badge-draft">inactive</span>' : ''}</td>
                     <td>${escapeHtml(v.company) || ''}</td>
                     <td>${escapeHtml(v.phone) || ''}</td>
@@ -52,10 +54,15 @@ const VendorsPage = {
                         ${ActiveLists.buttonHtml('vendors', v)}
                     </td>
                 </tr>`;
-            }
-            html += `</tbody></table></div>`;
+                },
+            });
         }
         return html;
+    },
+
+    // What the search box looks through for a vendor (#335, #1231).
+    _haystack(v) {
+        return (`${v.name} ${v.company || ''} ${v.phone || ''} ${v.email || ''}` + ' ' + ContactsPanel.searchText(v.contacts)).toLowerCase();
     },
 
     // A sub's COI expiry for the list: red once past (or with no date),
@@ -73,16 +80,12 @@ const VendorsPage = {
     // phone or email, or the name, title or email of one of the vendor's
     // contacts (#1231); the note says how many of how many show.
     filterRows(text) {
-        const needle = (text || '').trim().toLowerCase();
-        const rows = [...document.querySelectorAll('tr[data-vendor-row]')];
-        let shown = 0;
-        for (const row of rows) {
-            const hit = !needle || row.dataset.vendorRow.includes(needle);
-            row.style.display = hit ? '' : 'none';
-            if (hit) shown++;
-        }
+        VendorsPage._q = (text || '').trim().toLowerCase();
+        // every page of the list, not only the one in view (#1647)
+        ListView.refresh('vend-list');
         const note = document.getElementById('vendors-filter-note');
-        if (note) note.textContent = needle ? `${shown} of ${rows.length} vendors` : '';
+        const all = (_listSortState['vend-list'] || { items: [] }).items.length;
+        if (note) note.textContent = VendorsPage._q ? `${ListView.rows('vend-list').length} of ${all} vendors` : '';
     },
 
     // -- Vendor details modal (#223) ----------------------------------------

@@ -93,9 +93,10 @@ test('opened from the order view, Cancel opens the order again; from the list it
 test("the order view's Release retainage button says it came from the view", () => {
     const body = SRC.slice(SRC.indexOf('async view('), SRC.indexOf('fillsInvoiceHtml(po) {'));
     assert.match(body, /PurchaseOrdersPage\.releaseRetainage\(\$\{po\.id\}, true\)/);
-    // the list row's button stays a plain open
+    // the list row's button stays a plain open (its call drawn by
+    // rowAction, #1647: the call is a template of its own)
     const list = SRC.slice(0, SRC.indexOf('async view('));
-    assert.match(list, /PurchaseOrdersPage\.releaseRetainage\(\$\{po\.id\}\)"/);
+    assert.match(list, /PurchaseOrdersPage\.releaseRetainage\(\$\{po\.id\}\)[`"]/);
 });
 
 test('a refused release keeps the dialog open with the reason; a release closes it', async () => {

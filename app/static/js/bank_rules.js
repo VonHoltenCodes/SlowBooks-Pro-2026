@@ -22,13 +22,19 @@ const BankRulesPage = {
             const withJob = rules.some(r => r.job_id);
             // the Customer column (#1075) once a rule names one
             const withCustomer = rules.some(r => r.customer_id);
-            html += `<div class="table-container"><table>
-                <thead><tr>
-                    <th scope="col">Name</th><th scope="col">Look For</th>
-                    <th scope="col">Category Account</th><th scope="col">Vendor</th>${withCustomer ? `<th scope="col">${T('Customer')}</th>` : ''}${withClass ? `<th scope="col">${T('Class')}</th>` : ''}${withJob ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col">Priority</th><th scope="col">Active</th><th scope="col">Actions</th>
-                </tr></thead><tbody>`;
-            for (const r of rules) {
-                html += `<tr>
+            html += listViewHtml({
+                id: 'rules-list',
+                columns: [
+                    { label: 'Name', key: 'name' }, 'Look For',
+                    { label: 'Category Account', key: 'account_name' },
+                    { label: 'Vendor', key: 'vendor_name' },
+                    ...(withCustomer ? [{ label: T('Customer'), key: 'customer_name' }] : []),
+                    ...(withClass ? [{ label: T('Class'), key: 'class_name' }] : []),
+                    ...(withJob ? [{ label: T('Job'), key: 'job_name' }] : []),
+                    { label: 'Priority', key: 'priority' }, 'Active', 'Actions'],
+                sort: { id: 'rules-list' },
+                items: rules,
+                row: r => `<tr data-id="${Number(r.id)}">
                     <td><strong>${escapeHtml(r.name)}</strong></td>
                     <td>${BankRulesPage.patternCell(r)}</td>
                     <td>${r.account_name ? escapeHtml(r.account_name) : '—'}</td>
@@ -42,9 +48,8 @@ const BankRulesPage = {
                         <button class="btn btn-sm btn-secondary" onclick="BankRulesPage.showForm(${r.id})">Edit</button>
                         <button data-destructive class="btn btn-sm btn-danger" onclick="BankRulesPage.deleteRule(${r.id})">Delete</button>
                     </td>
-                </tr>`;
-            }
-            html += '</tbody></table></div>';
+                </tr>`,
+            });
         }
         return html;
     },

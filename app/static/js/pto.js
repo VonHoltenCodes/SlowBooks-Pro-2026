@@ -14,13 +14,8 @@ const PTOPage = {
         const empById = Object.fromEntries(employees.map(e => [e.id, `${e.first_name} ${e.last_name}`]));
         const polById = Object.fromEntries(policies.map(p => [p.id, p.name]));
 
-        // --- Policies section ---
-        let policiesBody = '';
-        if (policies.length === 0) {
-            policiesBody = '<tr><td colspan="7"><em>No policies defined yet</em></td></tr>';
-        } else {
-            for (const p of policies) {
-                policiesBody += `<tr>
+        // Three record lists, each with the shared box and pager (#1647).
+        const policyRow = p => `<tr data-id="${Number(p.id)}">
                     <td><strong>${escapeHtml(p.name)}</strong></td>
                     <td>${escapeHtml(p.pto_type)}</td>
                     <td>${escapeHtml(p.accrual_method)}</td>
@@ -31,29 +26,21 @@ const PTOPage = {
                         <button class="btn btn-sm btn-secondary" onclick="PTOPage.showPolicyForm(${p.id})">Edit</button>
                     </td>
                 </tr>`;
-            }
-        }
 
-        // --- Requests section ---
         this._requests = requests;
-        let requestsBody = '';
-        if (requests.length === 0) {
-            requestsBody = '<tr><td colspan="7"><em>No PTO requests on file</em></td></tr>';
-        } else {
-            for (const r of requests) {
-                const isPending = r.status === 'pending';
-                const approveBtn = isPending
-                    ? `<button class="btn btn-sm btn-primary" onclick="PTOPage.approveRequest(${r.id})">Approve</button>`
-                    : '';
-                const rejectBtn = isPending
-                    ? `<button class="btn btn-sm btn-secondary" onclick="PTOPage.rejectRequest(${r.id})">Reject</button>`
-                    : '';
-                // a pending or approved request can be taken back; an
-                // approved one gives the bank its hours back
-                const cancelBtn = (isPending || r.status === 'approved')
-                    ? `<button class="btn btn-sm btn-secondary" onclick="PTOPage.cancelRequest(${r.id})">Cancel</button>`
-                    : '';
-                requestsBody += `<tr>
+        const requestRow = r => {
+            // A button the request's status rules out is drawn grayed,
+            // with why (#1647).
+            const isPending = r.status === 'pending';
+            const decided = { approved: 'This request is already approved', denied: 'This request was denied',
+                cancelled: 'This request was cancelled' }[r.status] || 'Only a pending request can be decided';
+            const approveBtn = rowAction('Approve', `PTOPage.approveRequest(${r.id})`, { cls: 'btn-primary', off: isPending ? '' : decided });
+            const rejectBtn = rowAction('Reject', `PTOPage.rejectRequest(${r.id})`, { off: isPending ? '' : decided });
+            // a pending or approved request can be taken back; an
+            // approved one gives the bank its hours back
+            const cancelBtn = rowAction('Cancel', `PTOPage.cancelRequest(${r.id})`,
+                { off: isPending || r.status === 'approved' ? '' : decided });
+            return `<tr data-id="${Number(r.id)}">
                     <td>${escapeHtml(r.employee_name || String(r.employee_id))}</td>
                     <td>${formatDate(r.start_date)}</td>
                     <td>${formatDate(r.end_date)}</td>
@@ -62,46 +49,9 @@ const PTOPage = {
                     <td>${statusBadge(r.status)}</td>
                     <td class="actions">${approveBtn}${rejectBtn}${cancelBtn}</td>
                 </tr>`;
-            }
-        }
-
-        return `
-            <div class="page-header">
-                <h2>PTO Policies</h2>
-                <button class="btn btn-primary" onclick="PTOPage.showPolicyForm()">+ Add Policy</button>
-            </div>
-            <div class="table-container">
-                <table>
-                    <thead><tr>
-                        <th scope="col">Name</th>
-                        <th scope="col">Type</th>
-                        <th scope="col">Accrual Method</th>
-                        <th scope="col" class="amount">Accrual Rate</th>
-                        <th scope="col" class="amount">Max Balance</th>
-                        <th scope="col">Liability</th>
-                        <th scope="col">Actions</th>
-                    </tr></thead>
-                    <tbody>${policiesBody}</tbody>
-                </table>
-            </div>
-
-            <div class="page-header" style="margin-top:2rem">
-                <h2>Employee Accruals</h2>
-                <button class="btn btn-primary" onclick="PTOPage.showAccrualForm()">+ Enroll Employee</button>
-            </div>
-            <div class="table-container">
-                <table>
-                    <thead><tr>
-                        <th scope="col">Employee</th>
-                        <th scope="col">Policy</th>
-                        <th scope="col" class="amount">Balance (hrs)</th>
-                        <th scope="col" class="amount">Liability ($)</th>
-                        <th scope="col" class="amount">Accrued YTD</th>
-                        <th scope="col" class="amount">Used YTD</th>
-                        <th scope="col">Actions</th>
-                    </tr></thead>
-                    <tbody>${accruals.length === 0 ? '<tr><td colspan="7"><em>No employees enrolled in any PTO policy yet</em></td></tr>' : accruals.map(a => `
-                        <tr>
+        };
+        const accrualRow = a => `
+                        <tr data-id="${Number(a.id)}">
                             <td>${escapeHtml(empById[a.employee_id] || `Employee ${a.employee_id}`)}</td>
                             <td>${escapeHtml(polById[a.policy_id] || `Policy ${a.policy_id}`)}</td>
                             <td class="amount">${a.balance}</td>
@@ -112,28 +62,40 @@ const PTOPage = {
                                 <button class="btn btn-sm btn-secondary" onclick="PTOPage.runAccrual(${a.id})">Run Accrual</button>
                                 <button class="btn btn-sm btn-secondary" onclick="PTOPage.revalue(${a.id})" title="Restate the dollar balance at the employee's current rate">Revalue</button>
                             </td>
-                        </tr>`).join('')}</tbody>
-                </table>
+                        </tr>`;
+        const list = (items, none, opts) => items.length === 0
+            ? `<div class="empty-state"><p><em>${none}</em></p></div>`
+            : listViewHtml({ items, ...opts });
+
+        return `
+            <div class="page-header">
+                <h2>PTO Policies</h2>
+                <button class="btn btn-primary" onclick="PTOPage.showPolicyForm()">+ Add Policy</button>
             </div>
+            ${list(policies, 'No policies defined yet', {
+                id: 'pto-policies', name: 'PTO Policies', row: policyRow,
+                columns: ['Name', 'Type', 'Accrual Method', { label: 'Accrual Rate', cls: 'amount' },
+                    { label: 'Max Balance', cls: 'amount' }, 'Liability', 'Actions'],
+            })}
+
+            <div class="page-header" style="margin-top:2rem">
+                <h2>Employee Accruals</h2>
+                <button class="btn btn-primary" onclick="PTOPage.showAccrualForm()">+ Enroll Employee</button>
+            </div>
+            ${list(accruals, 'No employees enrolled in any PTO policy yet', {
+                id: 'pto-accruals', name: 'Employee Accruals', row: accrualRow,
+                columns: ['Employee', 'Policy', { label: 'Balance (hrs)', cls: 'amount' }, { label: 'Liability ($)', cls: 'amount' },
+                    { label: 'Accrued YTD', cls: 'amount' }, { label: 'Used YTD', cls: 'amount' }, 'Actions'],
+            })}
 
             <div class="page-header" style="margin-top:2rem">
                 <h2>PTO Requests</h2>
                 <button class="btn btn-primary" onclick="PTOPage.showRequestForm()">+ New Request</button>
             </div>
-            <div class="table-container">
-                <table>
-                    <thead><tr>
-                        <th scope="col">Employee</th>
-                        <th scope="col">Start</th>
-                        <th scope="col">End</th>
-                        <th scope="col" class="amount">Hours</th>
-                        <th scope="col">Type</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Actions</th>
-                    </tr></thead>
-                    <tbody>${requestsBody}</tbody>
-                </table>
-            </div>`;
+            ${list(requests, 'No PTO requests on file', {
+                id: 'pto-requests', name: 'PTO Requests', row: requestRow,
+                columns: ['Employee', 'Start', 'End', { label: 'Hours', cls: 'amount' }, 'Type', 'Status', 'Actions'],
+            })}`;
     },
 
     async showPolicyForm(id = null) {

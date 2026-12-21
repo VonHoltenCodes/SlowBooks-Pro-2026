@@ -3,18 +3,26 @@
  * Feature 5: Credit memo UI with apply-to-invoice workflow
  */
 const CreditMemosPage = {
-    showAll() { CreditMemosPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
-        const { rows: memos, note: capNote } = await listRows(CreditMemosPage, '/credit-memos', 'CreditMemosPage.showAll()', 'credit memos');
+        // every credit memo, the first page at once (#1647)
+        const source = await listSource('/credit-memos');
+        const memos = source.rows;
         return renderListPage({
             title: 'Credit Memos',
-            headerHtml: `<button class="btn btn-primary" onclick="CreditMemosPage.showForm()">+ New Credit Memo</button>` + capNote,
+            headerHtml: `<button class="btn btn-primary" onclick="CreditMemosPage.showForm()">+ New Credit Memo</button>`,
             empty: '<p>No credit memos yet</p>',
-            columns: ['#', T('Customer'), 'Date', 'Status',
-                { label: 'Total', cls: 'amount' }, { label: 'Remaining', cls: 'amount' }, 'Actions'],
+            columns: [
+                { label: '#', key: 'memo_number' },
+                { label: T('Customer'), key: 'customer_name' },
+                { label: 'Date', key: 'date' },
+                { label: 'Status', key: 'status' },
+                { label: 'Total', cls: 'amount', key: 'total' },
+                { label: 'Remaining', cls: 'amount', key: 'balance_remaining' },
+                'Actions'],
+            sort: { id: 'cm-list' },
             items: memos,
-            row: m => `<tr>
+            source,
+            row: m => `<tr data-id="${Number(m.id)}">
                     <td><strong>${escapeHtml(m.memo_number)}</strong></td>
                     <td>${escapeHtml(m.customer_name || '')}</td>
                     <td>${formatDate(m.date)}</td>
@@ -23,11 +31,20 @@ const CreditMemosPage = {
                     <td class="amount">${formatCurrency(m.balance_remaining)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="CreditMemosPage.view(${m.id})">View</button>
-                        ${m.status === 'issued' ? `<button class="btn btn-sm btn-primary" onclick="CreditMemosPage.showApply(${m.id})">Apply</button>` : ''}
-                        ${m.status !== 'void' ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="CreditMemosPage.void(${m.id})">Void</button>` : ''}
+                        ${rowAction('Apply', `CreditMemosPage.showApply(${m.id})`, { cls: 'btn-primary', off: CreditMemosPage.applyOff(m) })}
+                        ${rowAction('Void', `CreditMemosPage.void(${m.id})`, { attrs: 'data-destructive', off: m.status === 'void' ? 'This credit memo is already void' : '' })}
                     </td>
                 </tr>`,
         });
+    },
+
+    // Why a row's Apply is unavailable ('' when it is not), said on the
+    // grayed button (#1647)
+    applyOff(m) {
+        if (m.status === 'issued') return '';
+        if (m.status === 'void') return 'A void credit memo cannot be applied';
+        if (m.status === 'applied') return 'Nothing is left on this credit memo to apply';
+        return 'Only an issued credit memo can be applied';
     },
 
     // A credit memo could be created and applied but never looked at, saved

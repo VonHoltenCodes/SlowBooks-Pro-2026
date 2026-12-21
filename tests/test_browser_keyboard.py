@@ -2488,7 +2488,7 @@ SPILL = """() => { const c = [...document.querySelectorAll('#page-content .table
         .find(c => c.offsetParent && !c.classList.contains('table-container--scroll')),
         content = document.getElementById('content'), r = c.getBoundingClientRect();
     return { content: [content.scrollWidth, content.clientWidth], box: [Math.round(r.left), Math.round(r.right)],
-             overflow: getComputedStyle(c).overflow }; }"""
+             overflow: getComputedStyle(c).overflow, list: c.classList.contains('list-scroll') }; }"""
 FIRST_IN_TABLE = """() => [...document.querySelectorAll('#page-content .table-container')]
     .find(c => c.offsetParent && !c.classList.contains('table-container--scroll'))
     .querySelector('tbody button, tbody a[href]')"""
@@ -2516,7 +2516,10 @@ def test_focus_in_a_wide_table_spills_nothing(browser, company, books):
                             c.querySelector('tbody button, tbody a[href]')), { focus: false })"""
                     )
                 rest = page.evaluate(SPILL)
-                assert rest["overflow"] == "auto hidden", (width, route, rest)
+                # a record list's box scrolls both ways, its headings held
+                # (#1647); any other table's box scrolls sideways only
+                held = "auto" if rest["list"] else "auto hidden"
+                assert rest["overflow"] == held, (width, route, rest)
                 # a mouse's focus: the button pressed, not released
                 box = page.evaluate(
                     f"""() => {{ const r = ({FIRST_IN_TABLE})().getBoundingClientRect();
@@ -2539,7 +2542,7 @@ def test_focus_in_a_wide_table_spills_nothing(browser, company, books):
                         now,
                     )
                     assert now["box"] == rest["box"], (width, route, what, rest, now)
-                    assert now["overflow"] == "auto hidden", (width, route, what, now)
+                    assert now["overflow"] == held, (width, route, what, now)
                 page.evaluate("() => document.activeElement.blur()")
     finally:
         page.set_viewport_size({"width": 1500, "height": 980})
@@ -4324,7 +4327,6 @@ WIDE_TABLES = [
     (1024, "#/jobs"),
     (900, "#/items"),
     (900, "#/hr/time-entries"),
-    (900, "#/hr/pto"),
     (900, "#/fixed-assets"),
     (390, "#/journal"),
     (390, "#/customers"),
@@ -4341,11 +4343,13 @@ def test_a_table_wider_than_its_container_scrolls_and_tab_shows_its_stops_whole(
     container scrolls it sideways now, and Tab brings a stop in whole. At
     1440 and 1280, on every page, no container that fits shows a scrollbar
     or overflows by a pixel of rounding; where a table is wider (Budgets at
-    1440; Fixed Assets and Jobs at 1024; Items, Time Entries, Time Off and
-    Fixed Assets at 900; the Journal and the customers at 390) its
+    1440; Fixed Assets and Jobs at 1024; Items, Time Entries and Fixed
+    Assets at 900; the Journal and the customers at 390) its
     container scrolls sideways, and each of its last row's stops, reached
     by Tab, ends with its ring and halo (a field, its border) inside what
-    the container shows, the ring painted on all four sides."""
+    the container shows, the ring painted on all four sides. (Time Off's
+    lists fit at 900 since their amount headings are set in the headings'
+    own type, #1647.)"""
     page, handled = _open(browser, company)
     try:
         _no_splash(page)

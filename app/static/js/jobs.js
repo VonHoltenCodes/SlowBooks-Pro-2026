@@ -97,11 +97,13 @@ const JobsPage = {
                 ${ActiveLists.pickerHtml('jobs')}
                 <span style="font-size:11px; color:var(--gray-500);">${Terms.text('Job-to-date figures from posted lines.')} ${hint(Terms.text('Click a job to drill down.'), T('Jobs'))}</span>
             </div>
-            <div id="jobs-table">${JobsPage._tableHtml()}</div>`;
+            <div id="jobs-table" class="list-host" data-list-view>${JobsPage._tableHtml()}</div>`;
     },
 
     setFilter(key, value) {
         JobsPage._filter[key] = value;
+        // the whole list under the filters, from its first page (#1647)
+        if (_listSortState['jobs-list']) _listSortState['jobs-list'].page = 0;
         const el = $('#jobs-table');
         if (el) el.innerHTML = JobsPage._tableHtml();
     },
@@ -127,11 +129,39 @@ const JobsPage = {
                 ${JobsPage._jobs.length ? '' : '<button class="btn btn-primary" onclick="JobsPage.showForm()" style="margin-top:10px;">+ ' + Terms.text('Create your first job') + '</button>'}
             </div>`;
         }
-        const t = { revised: 0, committed: 0, actual: 0, projected: 0, variance: 0, act_revenue: 0 };
-        const rows = jobs.map(j => {
-            const b = JobsPage._bva[j.id] || {};
-            for (const k of Object.keys(t)) t[k] += (b[k] || 0);
-            return `<tr class="clickable" onclick="App.navigate('#/jobs/${j.id}')">
+        // the totals are the whole list's under the filters, every page
+        const foot = view => {
+            const t = { revised: 0, committed: 0, actual: 0, projected: 0, variance: 0, act_revenue: 0 };
+            for (const j of view.rows) {
+                const b = JobsPage._bva[j.id] || {};
+                for (const k of Object.keys(t)) t[k] += (b[k] || 0);
+            }
+            return `<tfoot><tr style="font-weight:700; background:var(--gray-50);">
+                <td colspan="3">Total (${view.rows.length})</td>
+                <td class="amount">${JobsPage.money(t.revised)}</td>
+                <td class="amount">${JobsPage.money(t.committed)}</td>
+                <td class="amount">${JobsPage.money(t.actual)}</td>
+                <td class="amount">${JobsPage.money(t.projected)}</td>
+                <td class="amount">${JobsPage.money(t.variance)}</td>
+                <td></td>
+                <td class="amount">${JobsPage.money(t.act_revenue)}</td>
+                <td></td>
+            </tr></tfoot>`;
+        };
+        return listViewHtml({
+            id: 'jobs-list',
+            columns: [T('Customer'), T('Job'), 'Status',
+                { label: 'Budget', cls: 'amount', title: 'Original budget + changes' },
+                { label: 'Committed', cls: 'amount', title: 'Open purchase orders not yet billed' },
+                { label: 'Actual', cls: 'amount', title: Terms.text('Posted job-to-date cost') },
+                { label: 'Projected', cls: 'amount', title: 'Actual + committed' },
+                { label: 'Variance', cls: 'amount', title: 'Budget − projected (positive = under)' },
+                { label: '% Used', cls: 'amount' }, { label: 'Revenue', cls: 'amount' }, 'Actions'],
+            items: jobs,
+            foot,
+            row: j => {
+                const b = JobsPage._bva[j.id] || {};
+                return `<tr class="clickable" data-id="${Number(j.id)}" onclick="App.navigate('#/jobs/${j.id}')">
                 <td>${escapeHtml(j.customer_name)}</td>
                 <td><strong>${escapeHtml(j.name)}</strong>${j.job_number ? ` <span style="color:var(--gray-500); font-size:11px;">#${escapeHtml(j.job_number)}</span>` : ''}</td>
                 <td><span class="badge">${escapeHtml(JobsPage.STATUS_LABELS[j.status] || j.status)}</span>${j.is_active ? '' : ' <span style="color:var(--gray-500); font-size:11px;">inactive</span>'}</td>
@@ -145,28 +175,8 @@ const JobsPage = {
                 <td class="actions"><button class="btn btn-sm btn-secondary" onclick="event.stopPropagation(); JobsPage.showForm(${j.id})">Edit</button>
                     ${ActiveLists.buttonHtml('jobs', j)}</td>
             </tr>`;
-        }).join('');
-        return `<div class="table-container"><table>
-            <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col">Status</th>
-            <th scope="col" class="amount" title="Original budget + changes">Budget</th>
-            <th scope="col" class="amount" title="Open purchase orders not yet billed">Committed</th>
-            <th scope="col" class="amount" title="${Terms.text('Posted job-to-date cost')}">Actual</th>
-            <th scope="col" class="amount" title="Actual + committed">Projected</th>
-            <th scope="col" class="amount" title="Budget − projected (positive = under)">Variance</th>
-            <th scope="col" class="amount">% Used</th><th scope="col" class="amount">Revenue</th><th scope="col"></th></tr></thead>
-            <tbody>${rows}</tbody>
-            <tfoot><tr style="font-weight:700; background:var(--gray-50);">
-                <td colspan="3">Total (${jobs.length})</td>
-                <td class="amount">${JobsPage.money(t.revised)}</td>
-                <td class="amount">${JobsPage.money(t.committed)}</td>
-                <td class="amount">${JobsPage.money(t.actual)}</td>
-                <td class="amount">${JobsPage.money(t.projected)}</td>
-                <td class="amount">${JobsPage.money(t.variance)}</td>
-                <td></td>
-                <td class="amount">${JobsPage.money(t.act_revenue)}</td>
-                <td></td>
-            </tr></tfoot>
-        </table></div>`;
+            },
+        });
     },
 
     // ---- formatting helpers -------------------------------------------------

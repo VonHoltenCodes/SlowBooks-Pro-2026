@@ -259,6 +259,18 @@ const InvoicesPage = {
     viewWord(inv) {
         return Terms.isNonprofit() ? InvoicesPage.docLabel(inv).toLowerCase() : T('invoice');
     },
+    // Why a row's Mark Sent or Write Off is unavailable ('' when it is
+    // not): the row keeps the button, grayed, with this as its reason (#1647)
+    markSentOff(inv) {
+        if (inv.status === 'draft') return '';
+        const w = InvoicesPage.viewWord(inv);
+        return inv.status === 'void' ? `A void ${w} cannot be marked sent` : `This ${w} is already sent`;
+    },
+    writeOffOff(inv) {
+        const w = InvoicesPage.viewWord(inv);
+        if (inv.status === 'void') return `A void ${w} has nothing to write off`;
+        return parseFloat(inv.balance_due) > 0 ? '' : `Nothing is open on this ${w}`;
+    },
     // viewNoun as an onclick argument, so a dialog or toast opened from the
     // window names the same document the window does
     nounArg(inv) {
@@ -281,28 +293,18 @@ const InvoicesPage = {
         if (andNew) andNew.title = `Save this ${noun} and start the next one`;
     },
 
-    showAll() {
-        InvoicesPage._showAll = true;
-        App.navigate(location.hash || '#/invoices');
-    },
-
     async render() {
         // Sales receipts are invoices under the hood; they get their own
-        // page, so keep them out of this list.
-        // The newest 500, and a way to see the rest (issue #191).
-        const all = InvoicesPage._showAll;
-        InvoicesPage._showAll = false;
-        const rows = all ? await fetchAllPages('/invoices?is_sales_receipt=false')
-            : await API.get('/invoices?is_sales_receipt=false&limit=501');
-        const invoices = all ? rows : rows.slice(0, 500);
+        // page, so keep them out of this list. The first page at once and
+        // the rest in the background (#1647; issue #191 is why every row).
+        const source = await listSource('/invoices?is_sales_receipt=false');
+        const invoices = source.rows;
         return renderListPage({
             title: T('Invoices'),
             headerHtml: `<button class="btn btn-primary" ${App.shortcutAttrs('N', T('New Invoice'))} onclick="InvoicesPage.showForm()">+ ${T('New Invoice')}</button>`
-                + (invoices.length ? ` <button class="btn btn-secondary" data-invoice-print-all onclick="InvoicesPage.printAll()" title="Print every ${T('invoice')} the list shows, each on its own page">Print all</button>` : '')
-                + (all ? '' : listCapNote(rows, 500, 'InvoicesPage.showAll()', Terms.text('invoices'))),
+                + (invoices.length ? ` <button class="btn btn-secondary" data-invoice-print-all onclick="InvoicesPage.printAll()" title="Print every ${T('invoice')} the list holds, as filtered and sorted, each on its own page">Print all</button>` : ''),
             filter: {
                 id: 'inv-status-filter',
-                rowSelector: '.inv-row',
                 options: [['draft', 'Draft'], ['sent', 'Sent'], ['partial', 'Partial'], ['paid', 'Paid'], ['void', 'Void']],
             },
             empty: Terms.text(`<p>No invoices yet.</p>
@@ -321,6 +323,7 @@ const InvoicesPage = {
             ],
             sort: { id: 'inv-list' },
             items: invoices,
+            source,
             row: inv => `<tr class="inv-row" data-status="${inv.status}" data-id="${inv.id}">
                     <td><strong>${escapeHtml(inv.invoice_number)}</strong></td>
                     <td>${escapeHtml(inv.customer_name || '')}</td>
@@ -333,33 +336,59 @@ const InvoicesPage = {
                         <button class="btn btn-sm btn-secondary" onclick="InvoicesPage.view(${inv.id})">View</button>
                         <button class="btn btn-sm btn-secondary" onclick="window.open('/api/invoices/${inv.id}/print-preview','_blank')">Print</button>
                         <button class="btn btn-sm btn-secondary" onclick="InvoicesPage.showForm(${inv.id})">Edit</button>
-                        ${inv.status === 'draft' ? `<button class="btn btn-sm btn-primary" onclick="InvoicesPage.markSent(${inv.id}, ${InvoicesPage.nounArg(inv)})">Mark Sent</button>` : ''}
-                        ${inv.status !== 'void' && parseFloat(inv.balance_due) > 0 ? `<button class="btn btn-sm btn-secondary" onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)}, ${InvoicesPage.nounArg(inv)})">Write Off</button>` : ''}
+                        ${rowAction('Mark Sent', `InvoicesPage.markSent(${inv.id}, ${InvoicesPage.nounArg(inv)})`, { cls: 'btn-primary', off: InvoicesPage.markSentOff(inv) })}
+                        ${rowAction('Write Off', `InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due) || 0}, ${InvoicesPage.nounArg(inv)})`, { off: InvoicesPage.writeOffOff(inv) })}
                     </td>
                 </tr>`,
         });
     },
 
-    // Print all (#1007): every invoice the list shows, as filtered and in
-    // the order it is sorted, in one print preview, each on a page of its
-    // own. The same window.open as one invoice's Print, so the desktop app
-    // opens its print window (#823). Printing marks nothing as sent.
-    printAll() {
-        const ids = $$('.inv-row')
-            .filter(row => row.style.display !== 'none')
-            .map(row => row.dataset.id)
-            .filter(Boolean);
+    // Print all (#1007): every invoice the list holds, as filtered and in
+    // the order it is sorted, across all its pages (#1647), in one print
+    // preview, each on a page of its own. The same window.open as one
+    // invoice's Print, so the desktop app opens its print window (#823).
+    // Printing marks nothing as sent. A print preview draws up to
+    // PRINT_ALL_MAX (the server's print_all.MAX_INVOICES: a Mac prints the
+    // run's PDF, about 19 seconds for 200 and a minute and a half for
+    // 1,000); a longer list is offered in consecutive parts.
+    async printAll() {
+        const ids = (await ListView.whole('inv-list')).map(inv => inv.id).filter(Boolean);
         if (!ids.length) {
             toast(`No ${T('invoices')} in the list to print.`, 'error');
             return;
         }
-        if (ids.length > InvoicesPage.PRINT_ALL_MAX) {
-            toast(`Print all prints up to ${InvoicesPage.PRINT_ALL_MAX} ${T('invoices')} at a time. Narrow the list and print it in parts.`, 'error');
+        const max = InvoicesPage.PRINT_ALL_MAX;
+        if (ids.length <= max) {
+            InvoicesPage.printPart(ids);
             return;
         }
-        window.open(`/api/invoices/print-preview?ids=${ids.join(',')}`, '_blank');
+        InvoicesPage._printIds = ids;
+        const n = v => Number(v).toLocaleString('en-US');
+        const parts = [];
+        for (let from = 0; from < ids.length; from += max) {
+            const to = Math.min(ids.length, from + max);
+            parts.push(`<button type="button" class="btn btn-secondary" data-print-part="${from}" onclick="InvoicesPage.printPartAt(this)">${n(from + 1)}–${n(to)}</button>`);
+        }
+        openModal(`Print all ${T('invoices')}`, `
+            <p style="margin:0 0 10px;">The list holds ${n(ids.length)} ${T('invoices')}. They print ${n(max)} at a time:
+                print each part in turn, in the list's order.</p>
+            <div class="btn-group" style="flex-wrap:wrap;">${parts.join('')}</div>
+            <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
     },
     PRINT_ALL_MAX: 200,
+
+    // One part of a long Print all; the button says it was opened.
+    printPartAt(button) {
+        const from = Number(button.dataset.printPart);
+        const ids = (InvoicesPage._printIds || []).slice(from, from + InvoicesPage.PRINT_ALL_MAX);
+        if (!ids.length) return;
+        InvoicesPage.printPart(ids);
+        if (!/opened/.test(button.textContent)) button.textContent = `${button.textContent.trim()} (opened)`;
+    },
+
+    printPart(ids) {
+        window.open(`/api/invoices/print-preview?ids=${ids.join(',')}`, '_blank');
+    },
 
     // Forgive an open balance (a pledge that will never be paid, a balance
     // too small to collect): a write-off credit memo to Bad Debt Expense,

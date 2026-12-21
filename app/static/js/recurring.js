@@ -34,10 +34,18 @@ const RecurringPage = {
         if (recs.length === 0) {
             html += '<div class="empty-state"><p>No recurring invoices set up</p></div>';
         } else {
-            html += `<div class="table-container"><table>
-                <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">Frequency</th><th scope="col">Next Due</th><th scope="col">Active</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead><tbody>`;
-            for (const r of recs) {
-                html += `<tr>
+            html += listViewHtml({
+                id: 'rec-list',
+                columns: [
+                    { label: T('Customer'), key: 'customer_name' },
+                    { label: 'Frequency', key: 'frequency' },
+                    { label: 'Next Due', key: 'next_due' },
+                    'Active',
+                    { label: 'Created', key: 'invoices_created' },
+                    'Actions'],
+                sort: { id: 'rec-list' },
+                items: recs,
+                row: r => `<tr data-id="${Number(r.id)}">
                     <td><strong>${escapeHtml(r.customer_name || '')}</strong></td>
                     <td>${r.frequency}</td>
                     <td>${formatDate(r.next_due)}</td>
@@ -47,9 +55,8 @@ const RecurringPage = {
                         <button class="btn btn-sm btn-secondary" onclick="RecurringPage.showForm(${r.id})">Edit</button>
                         <button data-destructive class="btn btn-sm btn-danger" onclick="RecurringPage.del(${r.id})">Delete</button>
                     </td>
-                </tr>`;
-            }
-            html += '</tbody></table></div>';
+                </tr>`,
+            });
         }
         return html;
     },

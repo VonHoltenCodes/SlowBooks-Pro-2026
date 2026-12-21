@@ -40,6 +40,9 @@ function context(mode, api = {}) {
     };
     vm.createContext(ctx);
     vm.runInContext(read('terms.js') + '\nthis.Terms = Terms; this.T = T;', ctx);
+    // the shared list the pages draw their tables with (#1647)
+    const utils = read('utils.js');
+    vm.runInContext(utils.slice(utils.indexOf('const _listSortState = {};'), utils.indexOf('function filterRows(')), ctx);
     ctx.Terms.init({ company_type: mode });
     return ctx;
 }

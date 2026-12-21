@@ -67,7 +67,7 @@ const BenefitsPage = {
 
     async _codesTab() {
         const codes = await API.get('/benefits/codes?include_inactive=true');
-        const rows = codes.map(c => `<tr ${c.is_active ? '' : 'class="row--dim"'}>
+        const codeRow = c => `<tr data-id="${Number(c.id)}" ${c.is_active ? '' : 'class="row--dim"'}>
             <td class="amount">${c.sequence}</td>
             <td><strong>${escapeHtml(c.code)}</strong><br><span style="font-size:12px;">${escapeHtml(c.name)}</span></td>
             <td>${escapeHtml(c.kind)} · ${c.category === 'pretax' ? 'pre-tax' : 'post-tax'}</td>
@@ -78,23 +78,23 @@ const BenefitsPage = {
             <td class="actions">
                 <button class="btn btn-sm btn-secondary" onclick="BenefitsPage.showCodeForm(${c.id})">Edit</button>
                 <button class="btn btn-sm btn-secondary" onclick="BenefitsPage.showRates(${c.id})">Rates</button>
-                ${c.is_active ? `<button class="btn btn-sm btn-secondary" onclick="BenefitsPage.retireCode(${c.id})">Retire</button>` : ''}
+                ${rowAction('Retire', `BenefitsPage.retireCode(${c.id})`, { off: c.is_active ? '' : 'This code is already retired' })}
             </td>
-        </tr>`).join('');
+        </tr>`;
         return `
             <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
                 <button class="btn btn-primary" onclick="BenefitsPage.showCodeForm()">+ Add Code</button>
                 <button class="btn btn-secondary" onclick="BenefitsPage.seedStandard()">Seed standard codes</button>
                 <button class="btn btn-secondary" onclick="BenefitsPage.setupAccounts()">Create default accounts</button>
             </div>
-            <div class="table-container"><table>
-                <thead><tr>
-                    <th scope="col" class="amount">Seq</th><th scope="col">Code</th><th scope="col">Kind</th>
-                    <th scope="col">Method (EE / ER)</th><th scope="col">Reduces</th><th scope="col">Rate in force</th>
-                    <th scope="col">Routing</th><th scope="col">Actions</th>
-                </tr></thead>
-                <tbody>${rows || '<tr><td colspan="8" style="text-align:center;color:var(--gray-400);">No benefit codes yet — seed the standard set or add one.</td></tr>'}</tbody>
-            </table></div>`;
+            ${codes.length ? listViewHtml({
+                id: 'benefit-codes',
+                columns: [{ label: 'Seq', cls: 'amount', key: 'sequence' }, { label: 'Code', key: 'code' }, 'Kind',
+                    'Method (EE / ER)', 'Reduces', 'Rate in force', 'Routing', 'Actions'],
+                sort: { id: 'benefit-codes' },
+                items: codes,
+                row: codeRow,
+            }) : '<div class="empty-state"><p>No benefit codes yet — seed the standard set or add one.</p></div>'}`;
     },
 
     async showCodeForm(id = null) {
@@ -262,7 +262,7 @@ const BenefitsPage = {
     // ----------------------------------------------------------------- groups
     async _groupsTab() {
         const groups = await API.get('/benefits/groups');
-        const rows = groups.map(g => `<tr>
+        const groupRow = g => `<tr data-id="${Number(g.id)}">
             <td><strong>${escapeHtml(g.name)}</strong><br><span style="font-size:12px;">${escapeHtml(g.description || '')}</span></td>
             <td>${g.codes.map(c => escapeHtml(c.code)).join(', ') || '—'}</td>
             <td class="amount">${g.member_count}</td>
@@ -271,13 +271,16 @@ const BenefitsPage = {
                 <button class="btn btn-sm btn-secondary" onclick="BenefitsPage.showMembers(${g.id})">Members</button>
                 <button data-destructive class="btn btn-sm btn-secondary" onclick="BenefitsPage.deleteGroup(${g.id})">Delete</button>
             </td>
-        </tr>`).join('');
+        </tr>`;
         return `
             <div style="margin-bottom:12px;"><button class="btn btn-primary" onclick="BenefitsPage.showGroupForm()">+ Add Group</button></div>
-            <div class="table-container"><table>
-                <thead><tr><th scope="col">Group ${hint("A group is a template: every employee in it gets the group's codes. An enrollment on the employee overrides the group for that code.", 'Group')}</th><th scope="col">Codes</th><th scope="col" class="amount">Members</th><th scope="col">Actions</th></tr></thead>
-                <tbody>${rows || '<tr><td colspan="4" style="text-align:center;color:var(--gray-400);">No groups yet</td></tr>'}</tbody>
-            </table></div>`;
+            ${groups.length ? listViewHtml({
+                id: 'benefit-groups',
+                columns: [`Group ${hint("A group is a template: every employee in it gets the group's codes. An enrollment on the employee overrides the group for that code.", 'Group')}`,
+                    'Codes', { label: 'Members', cls: 'amount' }, 'Actions'],
+                items: groups,
+                row: groupRow,
+            }) : '<div class="empty-state"><p>No groups yet</p></div>'}`;
     },
 
     async showGroupForm(id = null) {

@@ -1203,6 +1203,20 @@ body.sidebar-hidden #sidebar { display: none; }
     cursor: not-allowed;
 }
 
+/* A record list's action the row cannot use (rowAction, #1647): in its
+   place, grayed, flat and dashed, whatever its kind (primary, danger), at
+   the live one's weight so it is as wide and the row's buttons line up. It
+   stays a Tab stop that says why (aria-disabled, not disabled), so its words
+   keep AA contrast rather than the disabled button's dimming. */
+.btn.btn-unavailable[aria-disabled="true"],
+.btn.btn-unavailable[aria-disabled="true"]:hover,
+.btn.btn-unavailable[aria-disabled="true"]:active {
+    background: var(--gray-100);
+    color: var(--text-muted);
+    border: 1px dashed var(--gray-300);
+    cursor: not-allowed;
+}
+
 .btn-group {
     display: flex;
     gap: 4px;
@@ -1437,6 +1451,118 @@ td.amount, th.amount {
     /* an amount is one piece: a negative balance in a narrowed column broke
        after its minus sign and read as positive (2.23.5 round 3, NEW-147) */
     white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------------
+ * Record lists (#1647): every list of records is drawn by listViewHtml()
+ * (utils.js) and looks and behaves the same.
+ * ------------------------------------------------------------------------ */
+/* An amount's heading is a heading: the headings' typeface and size,
+   right-aligned over its figures, which keep the figures' typeface. */
+thead th.amount {
+    font-family: var(--font);
+    font-size: 10px;
+}
+/* The buttons' column is only as wide as its buttons, so the other columns
+   get the room; its heading lines up with them. */
+td.actions, th.actions { width: 1%; }
+th.actions { text-align: right; }
+/* The list scrolls inside its own box with its headings held at its top,
+   and the box takes the window's height that is left (App.pageWidth puts
+   page-content--list on a page that has a list), the pager always in view
+   under it. A list inside another box has at most the window's height. */
+#page-content.page-content--list {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 360px;
+}
+#page-content.page-content--list > * { flex-shrink: 0; }
+#page-content.page-content--list > .list-view,
+#page-content.page-content--list > .list-host {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+}
+/* a longer list keeps room for a few rows; a short one is as tall as it is */
+#page-content.page-content--list > .list-view--tall,
+.list-host > .list-view--tall {
+    min-height: 160px;
+}
+/* a box filled in later is as tall as the room left, not its rows */
+#page-content.page-content--list > .list-host { min-height: 0; }
+/* a box the page fills in later (the audit log's results, a job list
+   drawn again on a filter): marked data-list-view and list-host */
+.list-host > .list-view {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.list-view > .table-container.list-scroll {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+    max-height: max(240px, calc(100vh / var(--ui-scale, 1) - 120px));
+    /* a row Tab reaches is never left under the held headings */
+    scroll-padding-top: 32px;
+}
+.list-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-shadow: inset 0 -1px 0 var(--panel-border);
+}
+.list-none td {
+    text-align: center;
+    color: var(--text-secondary);
+    padding: 12px;
+}
+/* The pager under every list: Rows per page, the count, the page buttons */
+.list-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 5px 8px;
+    background: var(--toolbar-bg);
+    border: 1px solid var(--panel-border);
+    border-top: 0;
+    font-size: 11px;
+}
+.list-pager__rows { display: flex; align-items: center; gap: 6px; }
+.list-pager__rows label { font-weight: 700; color: var(--text-secondary); }
+.list-pager__count { color: var(--text-secondary); }
+.list-pager__turn { display: flex; gap: 4px; margin-left: auto; }
+/* A document list's status filter sits in its heading row, beside the
+   title; the page's buttons stay at the right. */
+.page-header.page-header--filters { flex-wrap: wrap; gap: 6px 12px; }
+.page-header__filters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-right: auto;
+}
+.page-header__filters select { font-size: 11px; padding: 3px 6px; }
+/* Printed, a list is every row of it (ListView.printing draws them all)
+   in a box that clips nothing, headings repeated on each sheet. */
+@media print {
+    body.prints-list #app,
+    body.prints-list #main-area,
+    body.prints-list #content {
+        display: block;
+        height: auto;
+        max-height: none;
+        overflow: visible;
+    }
+    #page-content.page-content--list,
+    #page-content.page-content--list > .list-view,
+    #page-content.page-content--list > .list-host,
+    .list-host > .list-view { display: block; height: auto; min-height: 0; }
+    .list-view > .table-container.list-scroll { overflow: visible; max-height: none; }
+    .list-scroll thead { display: table-header-group; }
+    .list-scroll thead th { position: static; box-shadow: none; }
+    .list-pager { display: none; }
 }
 
 /* ========================================================================
@@ -1943,6 +2069,10 @@ a:hover { text-decoration: underline; }
    grid's top, and below the last row (the grid's own padding, as a plain
    table's container has, above) */
 .pivot-grid thead th { padding-top: 8px; }
+/* A scroll lands on a whole pixel and a heading's width need not be one
+   (an amount heading in the headings' own type, #1647): a pixel more
+   than the ring and halo, so neither ends a fraction past the edge */
+.pivot-grid a { scroll-margin: 9px; }
 .pivot-grid tbody th {
     font-weight: inherit;
     text-align: left;

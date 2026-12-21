@@ -340,6 +340,9 @@ const App = {
         const page = $('#page-content');
         if (!page || !page.classList || !page.querySelector) return;
         page.classList.toggle('page-content--wide', !!page.querySelector('[data-page-wide]'));
+        // a record list takes the window's height, its box scrolling under
+        // held headings with the pager below (#1647, style.css)
+        page.classList.toggle('page-content--list', !!page.querySelector('[data-list-view]'));
     },
     printClasses(printing) {
         if (typeof document === 'undefined' || !document.body) return;
@@ -347,6 +350,9 @@ const App = {
         const inDialog = printing && document.querySelector('#modal-overlay:not(.hidden) .table-container--frozen');
         document.body.classList.toggle('prints-month-grid', !!grid);
         document.body.classList.toggle('prints-month-grid-dialog', !!inDialog);
+        // a record list prints every row, not the page in view (#1647)
+        document.body.classList.toggle('prints-list', !!(printing && document.querySelector('[data-list-view]')));
+        if (typeof ListView !== 'undefined') ListView.printing(printing);
     },
     revealInTable(e) {
         const a = e.target, c = a && a.closest && a.closest('.table-container');
@@ -1250,13 +1256,13 @@ const App = {
         'JobsPage.coMakeSub', 'JobsPage.coSubmitSubOrder', 'JobsPage.coWithdraw', 'JobsPage.coSubmitSend', 'SettingsPage.saveEquipmentAsset',
         'JobsPage.paNew', 'JobsPage.paEdit', 'JobsPage.paSave', 'JobsPage.paSubmit', 'JobsPage.paApprove',
         'JobsPage.paVoid', 'JobsPage.paDelete', 'JobsPage.paMakeWaiver', 'JobsPage.paAddDeposit', 'JobsPage.paSaveDeposit', 'JobsPage.paVoidDeposit',
-        'PurchaseOrdersPage.subPayApp', 'PurchaseOrdersPage.releaseRetainage', 'PurchaseOrdersPage.doReleaseRetainage',
+        'PurchaseOrdersPage.issue', 'PurchaseOrdersPage.subPayApp', 'PurchaseOrdersPage.releaseRetainage', 'PurchaseOrdersPage.doReleaseRetainage',
         'InKindPage.voidEntry', 'ReleasesPage.voidEntry',
         'AllocationsPage.voidEntry', 'AllocationsPage.deleteRule', 'AllocationsPage.showRun', 'RecurringPage.generateNow',
         'RecurringPage.del', 'MemorizedPage.enter', 'MemorizedPage.doEnter', 'MemorizedPage.pause', 'MemorizedPage.resume',
         'MemorizedPage.del', 'MemorizedPage.enterAllDue', 'MemorizedPage.memorizeBill', 'MemorizedPage.memorizeJournal',
         'ResellerPermitsPage.del', 'ResellerPermitsPage.verifyWorkflow', 'TimeEntriesPage.approve',
-        'TimeEntriesPage.reject', 'PayrollPage.process', 'PTOPage.approveRequest', 'PTOPage.rejectRequest',
+        'TimeEntriesPage.reject', 'PayrollPage.process', 'PayrollPage.discard', 'PayrollPage.void', 'PTOPage.approveRequest', 'PTOPage.rejectRequest', 'PTOPage.cancelRequest',
         'PTOPage.runAccrual', 'PTOPage.revalue', 'DeductionsPage.endGarnishment', 'BenefitsPage.endEnrollment',
         'BenefitsPage.retireCode', 'BenefitsPage.seedStandard', 'BenefitsPage.setupAccounts', 'BenefitsPage.rebuildYTD',
         'BenefitsPage.createRemittanceBill', 'BenefitsPage.deleteRate', 'BenefitsPage.deleteGroup',

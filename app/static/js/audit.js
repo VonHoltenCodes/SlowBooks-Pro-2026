@@ -48,7 +48,7 @@ const AuditPage = {
                 <label style="font-size:10px;font-weight:700;color:var(--text-secondary);">To:</label>
                 <input type="date" id="audit-end" onchange="AuditPage.load()">
             </div>
-            <div id="audit-results"></div>`;
+            <div id="audit-results" class="list-host" data-list-view></div>`;
     },
 
     async load() {
@@ -57,25 +57,33 @@ const AuditPage = {
         const start = $('#audit-start')?.value || '';
         const end = $('#audit-end')?.value || '';
 
-        let url = '/audit?limit=100';
-        if (table) url += `&table_name=${table}`;
-        if (action) url += `&action=${action}`;
-        if (start) url += `&start_date=${start}`;
-        if (end) url += `&end_date=${end}`;
-
-        const logs = await API.get(url);
+        // Every entry under the filters, newest first: the first page at
+        // once, the rest in the background (#1647; it stopped at 100)
+        const params = new URLSearchParams();
+        if (table) params.set('table_name', table);
+        if (action) params.set('action', action);
+        if (start) params.set('start_date', start);
+        if (end) params.set('end_date', end);
+        const query = params.toString();
+        const source = await listSource('/audit' + (query ? '?' + query : ''), { chunk: 500, skipParam: 'offset' });
+        const logs = source.rows;
         const container = $('#audit-results');
+        if (!container) return;
         if (!logs.length) {
             container.innerHTML = '<div class="empty-state"><p>No audit entries found</p></div>';
             return;
         }
 
-        let html = `<div class="table-container"><table>
-            <thead><tr>
-                <th scope="col">Time</th><th scope="col">User</th><th scope="col">Table</th><th scope="col">ID</th><th scope="col">Action</th><th scope="col">Changes</th>
-            </tr></thead><tbody>`;
+        container.innerHTML = listViewHtml({
+            id: 'audit-list',
+            columns: ['Time', 'User', 'Table', 'ID', 'Action', 'Changes'],
+            items: logs,
+            source,
+            row: log => AuditPage._rowHtml(log),
+        });
+    },
 
-        for (const log of logs) {
+    _rowHtml(log) {
             const actionClass = log.action === 'INSERT' ? 'badge-paid' :
                                 log.action === 'DELETE' ? 'badge-void' : 'badge-sent';
             // Timestamps arrive as naive UTC; without an explicit Z the Date
@@ -106,7 +114,7 @@ const AuditPage = {
                     .join('<br>');
             }
 
-            html += `<tr>
+            return `<tr data-id="${Number(log.id)}">
                 <td style="white-space:nowrap;font-size:10px;">${ts}</td>
                 <td style="font-size:10px;">${escapeHtml(log.username || '—')}</td>
                 <td><strong>${escapeHtml(log.table_name)}</strong></td>
@@ -114,8 +122,5 @@ const AuditPage = {
                 <td><span class="badge ${actionClass}">${log.action}</span></td>
                 <td style="font-size:10px;">${changes}</td>
             </tr>`;
-        }
-        html += '</tbody></table></div>';
-        container.innerHTML = html;
     },
 };
