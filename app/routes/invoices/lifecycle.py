@@ -765,6 +765,7 @@ def duplicate_invoice(
         terms=original.terms,
         payment_term_id=original.payment_term_id,
         po_number=original.po_number,
+        contact_id=original.contact_id,
         subtotal=subtotal,
         tax_rate=original.tax_rate,
         tax_amount=tax_amount,
@@ -835,6 +836,9 @@ def duplicate_invoice(
     DocumentTerms(db, "invoice").fill(resp, new_invoice)
     if new_invoice.customer:
         resp.customer_name = invoice_customer_name(new_invoice)
+    resp.contact_name = (
+        new_invoice.contact.display_name if new_invoice.contact else None
+    )
     resp.jobs_left_off = left_off
     # the copy is a new sale: its answer says what a new invoice's says
     # about a missing or expired exemption certificate
