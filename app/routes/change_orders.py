@@ -636,7 +636,11 @@ def promote_change_order(
                     "message": f"{pco.number} has already been promoted or closed.",
                 },
             )
-        db.refresh(pco)
+        # The row has moved. The same values go on the object, which still
+        # holds what was read, so the session sees the change and Activity
+        # records the promotion as it always has.
+        pco.status = "promoted"
+        pco.promoted_to_id = owner.id
     db.refresh(owner)
     recompute(owner, owner.job)
     check_line_figures(owner)  # several PCOs can sum past what one CO holds

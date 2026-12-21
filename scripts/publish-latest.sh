@@ -67,8 +67,8 @@ asset_sha256() {
         || { echo "ERROR: could not download $name from release $TAG" >&2; return 1; }
     [ -s "$TMP/assets/$name" ] || { echo "ERROR: $name from release $TAG is missing or empty" >&2; return 1; }
     local got listed
-    got="$(sha256sum "$TMP/assets/$name" | cut -d' ' -f1)"
-    listed="$(awk -v n="$name" '$2 == n || $2 == "*" n { print tolower($1) }' "$TMP/assets/$sums" | head -1)"
+    got=$(sha256sum "$TMP/assets/$name" | cut -d' ' -f1)
+    listed=$(awk -v n="$name" '$2 == n || $2 == "*" n { print tolower($1) }' "$TMP/assets/$sums" | head -1)
     [ -n "$listed" ] || { echo "ERROR: $sums does not list $name" >&2; return 1; }
     [ "$got" = "$listed" ] || { echo "ERROR: $name's SHA-256 ($got) is not the one $sums lists ($listed)" >&2; return 1; }
     printf '%s' "$got"

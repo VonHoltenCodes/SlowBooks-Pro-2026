@@ -328,9 +328,11 @@ def test_the_rule_form_has_look_for_and_change_to():
     # the list shows the description pattern under the payee's, and the
     # amount under them, in one Look For column
     assert "patternCell(r)" in src
-    assert '<th scope="col">Look For</th>' in src
-    assert '<th scope="col">Match Type</th>' not in src
-    assert '<th scope="col">Amount</th>' not in src
+    # (the headings are the shared list's columns since discussion #1647)
+    columns = src[src.index("columns: [") : src.index("],", src.index("columns: ["))]
+    assert "'Look For'" in columns
+    assert "Match Type" not in columns
+    assert "Amount" not in columns
     # the amount boxes sit in Look for
     look_for = src[
         src.index("<legend>Look for</legend>") : src.index("<legend>Change to</legend>")

@@ -149,6 +149,12 @@ SETTINGS_KEPT = {
     "Equipment › Deactivate": [
         ("PUT", "/api/equipment/{equipment}", {"is_active": False}, 200)
     ],
+    # the fixed asset a unit is on the books as (#1568): the picker reads
+    # the fixed assets, Save sends the unit its asset
+    "Equipment › Fixed asset": [
+        ("GET", "/api/fixed-assets?include_disposed=false", None, 200),
+        ("PUT", "/api/equipment/{equipment}", {"fixed_asset_id": None}, 200),
+    ],
     # The post-transaction sound (#476) is a per-user preference, not a
     # company setting, so a bookkeeper keeps it and sets their own.
     "Sounds › #post-sound-pref": [

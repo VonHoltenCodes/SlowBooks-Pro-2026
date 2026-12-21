@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from app.models.accounts import Account, AccountType
 from app.models.job_costing import Equipment, JobCost, JobCostLine
 from app.models.transactions import Transaction, TransactionLine
+from app.services.account_label import label_for
 from app.services.bank_register import source_link, source_word
 
 ZERO = Decimal("0")
@@ -247,7 +248,9 @@ def equipment_detail(db: Session, equipment_id: int, start: date, end: date) -> 
                 "kind": "Job cost",
                 "reference": jc.number,
                 "name": job.full_name if job else "",
-                "account": ln.credit_account.name if ln.credit_account else "",
+                "account": (
+                    label_for(ln.credit_account, db) if ln.credit_account else ""
+                ),
                 "description": ln.description or jc.memo or "",
                 "hours": _d(ln.quantity),
                 "earned": _q(_d(ln.amount)),
@@ -265,7 +268,7 @@ def equipment_detail(db: Session, equipment_id: int, start: date, end: date) -> 
                     "kind": source_word(txn.source_type),
                     "reference": reference,
                     "name": name,
-                    "account": f"{acct.account_number or ''} {acct.name}".strip(),
+                    "account": label_for(acct, db),
                     "description": ln.description or "",
                     "hours": None,
                     "earned": None,
