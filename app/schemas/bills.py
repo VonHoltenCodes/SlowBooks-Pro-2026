@@ -287,6 +287,9 @@ class BillResponse(BaseModel):
     # The paperwork facts that stand for an open Sub's bill not on hold
     # (#1569), as suggestions; set by the route.
     hold_suggestions: list[HoldSuggestion] = []
+    # True when the QuickBooks Online A/P carry-over made this bill (#713):
+    # it has no posting of its own, so its lines and amount stay as they came.
+    carried_over: bool = False
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     currency: Optional[str] = None
