@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**The default pay-from account now opens Enter Expense and is the API's fallback (#1457).** Settings → Connections → Bill Payments → Default pay-from account already opened Pay Bills on the account. Enter Expense now opens its Paid From on it too, falling back to its old starting account (the default deposit account, then the first active checking) when none is chosen or the account has been made inactive or deleted since. A bill payment sent through the API without `pay_from_account_id` now pays from the default and records that account, falling back to Checking when none is usable. A bill payment already saved keeps its own account, and with no default an API payment still pays from Checking as before.
+
 **Windows: the build ships a fixed GLib.** The Windows app takes its PDF libraries from MSYS2, which moves on its own schedule. After GLib there went from 2.90.2 to 2.90.3, some builds of the app passed their self-test and then ended with an access violation as the process closed. The build now installs GLib 2.90.2 from its exact package file, checked against its checksum, and stops if any other version is in place.
 
 **Receive Payment: changing the date keeps the amounts typed in Apply (#1639).** Any change to the payment date filled the Apply column again oldest invoice first, so amounts moved by hand between invoices were lost, and a discount typed by hand with them. Only early-payment discounts depend on the date. A date that moves no discount now leaves the form as it is. When the date does move a discount, amounts and discounts typed by hand stay, and only the discounts nobody typed follow the terms; with nothing typed, Apply is filled again as before.

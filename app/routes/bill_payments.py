@@ -103,6 +103,19 @@ def _validated(db: Session, payment: BillPayment) -> BillPaymentResponse:
     return resp
 
 
+def _default_pay_from_account_id(db: Session) -> int | None:
+    """The active bank or credit card account Settings names as the default
+    pay-from account (#1457), or None when unset or no longer offered."""
+    from app.models.accounts import Account
+    from app.services.settings_service import get_setting_raw
+
+    text = str(get_setting_raw(db, "default_pay_from_account_id") or "").strip()
+    acct = db.get(Account, int(text)) if text.isdigit() else None
+    if acct is None or not acct.bank_kind or acct.is_active is False:
+        return None
+    return acct.id
+
+
 def _fill_can_take(
     db: Session, payment: BillPayment, resp: BillPaymentResponse
 ) -> None:
@@ -256,7 +269,8 @@ def create_bill_payment(
     # bill balances left behind (#284: the default bank answered None
     # when 1000 was missing, and the payment committed without a journal).
     ap_id = get_ap_account_id(db)
-    bank_id = data.pay_from_account_id or get_checking_account_id(db)
+    pay_from_id = data.pay_from_account_id or _default_pay_from_account_id(db)
+    bank_id = pay_from_id or get_checking_account_id(db)
     # a check number the paying account already has (#481): after the
     # replay check, so a payment sent again answers with itself
     refuse_duplicate(db, bank_id, data.check_number, allow=allow_duplicate_check_number)
@@ -267,7 +281,7 @@ def create_bill_payment(
         amount=data.amount,
         method=data.method,
         check_number=data.check_number,
-        pay_from_account_id=data.pay_from_account_id,
+        pay_from_account_id=pay_from_id,
         notes=data.notes,
         currency=pay_currency,
         exchange_rate=pay_rate,
