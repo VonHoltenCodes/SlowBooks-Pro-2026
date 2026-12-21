@@ -94,6 +94,7 @@ from app.routes import trade_packages as trade_packages_routes
 from app.routes import change_orders as change_orders_routes
 from app.routes import field_tickets as field_tickets_routes
 from app.routes import billing_schedules as billing_schedules_routes
+from app.routes import leases as leases_routes
 from app.routes import pay_applications as pay_applications_routes
 from app.routes import lien_waivers as lien_waivers_routes
 from app.routes import incoming_lien_waivers as incoming_lien_waivers_routes
@@ -2045,6 +2046,7 @@ app.include_router(trade_packages_routes.router)
 app.include_router(change_orders_routes.router)
 app.include_router(field_tickets_routes.router)
 app.include_router(billing_schedules_routes.router)
+app.include_router(leases_routes.router)
 app.include_router(pay_applications_routes.router)
 app.include_router(lien_waivers_routes.router)
 app.include_router(incoming_lien_waivers_routes.router)

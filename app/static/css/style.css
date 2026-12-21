@@ -4599,3 +4599,10 @@ select {
     -webkit-user-select: text;
     user-select: text;
 }
+
+/* Rent roll and leases (leases.js): a property's heading row, its total and
+   the grand total, and the small notes under a field or a rent */
+.rent-roll tr.rr-property td { background: var(--gray-100); font-weight: 700; }
+.rent-roll tr.rr-total td { font-weight: 700; border-top: 1px solid var(--panel-border); }
+.rent-roll tfoot tr.rr-total td { border-top: 2px solid var(--qb-navy); color: var(--qb-navy); }
+.lease-hint, .rr-step { font-size: 10px; color: var(--text-muted); }

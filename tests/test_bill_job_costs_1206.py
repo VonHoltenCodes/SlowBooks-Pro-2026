@@ -957,9 +957,7 @@ def test_the_migration_makes_the_table_and_takes_it_away(tmp_path):
     cfg.set_main_option("script_location", str(root / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == [
-        "a1569c3e7d2b"
-    ]  # lien waivers received, program holds
+    assert script.get_heads() == ["b7e2a4c61d90"]  # leases and the rent roll
     assert script.get_revision("c1206a3f5d7b").down_revision == "c1090b5d7f9a"
     command.upgrade(cfg, "c1090b5d7f9a")
     command.upgrade(cfg, "c1206a3f5d7b")  # its own step (#770)
