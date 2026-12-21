@@ -205,7 +205,7 @@ class Invoice(Base):
     )
 
     customer = relationship("Customer", backref="invoices")
-    contact = relationship("Contact", foreign_keys=[contact_id], lazy="joined")
+    contact = relationship("Contact", foreign_keys=[contact_id], lazy="selectin")
     lines = relationship(
         "InvoiceLine",
         back_populates="invoice",
