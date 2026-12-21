@@ -503,3 +503,163 @@ def test_a_hand_built_list_items_row_buttons_line_up(client, db_session):
             assert all(b["label"] == "History" for b in buttons if b["off"])
 
     _in_the_app(client, "#/items", test)
+
+
+# ── The lists the 2.33.1 features added draw through the same list ───────
+
+
+def _ok(r):
+    assert r.status_code in (200, 201), r.text
+    return r.json()
+
+
+def test_union_payroll_locals_are_a_record_list(client, db_session):
+    """Union Payroll's locals: the shared pager, held headings and a sort
+    that covers the whole list; a local's classifications are one too."""
+    _ok(client.put("/api/settings", json={"feature_union_payroll": "true"}))
+    ids = []
+    for n in range(3):
+        ids.append(
+            _ok(
+                client.post(
+                    "/api/union/locals",
+                    json={"name": f"Test Local {n + 1:02d}", "trade": f"Trade {3 - n}"},
+                )
+            )["id"]
+        )
+    for n in range(2):
+        _ok(
+            client.post(
+                f"/api/union/locals/{ids[0]}/classifications",
+                json={"name": f"Step {n + 1}", "sort_order": 10 * (n + 1)},
+            )
+        )
+
+    def test(page):
+        page.locator("#union-locals-table tbody tr").first.wait_for()
+        assert _count(page, "union-locals") == "Records 1–3 of 3"
+        names = """() => [...document.querySelectorAll('#union-locals-table tbody tr td:first-child')]
+            .map(td => td.textContent.trim())"""
+        assert page.evaluate(names) == [
+            "Test Local 01",
+            "Test Local 02",
+            "Test Local 03",
+        ]
+        # a sort covers the list; the heading is a button the keyboard reaches
+        page.locator("#union-locals-table th button.th-sort", has_text="Trade").click()
+        assert page.evaluate(names)[0] == "Test Local 03"
+        assert (
+            page.evaluate(
+                "() => getComputedStyle(document.querySelector('#union-locals-table thead th')).position"
+            )
+            == "sticky"
+        )
+        # the sections under the list keep their place on the page
+        assert page.locator("#union-labor-h").count() == 1
+        # a local's classifications: the same list, its Actions over its buttons
+        page.evaluate(f"location.hash = '#/hr/union/{ids[0]}'")
+        page.locator("#union-classes-table tbody tr").first.wait_for()
+        assert _count(page, "union-classes") == "Records 1–2 of 2"
+        th = page.locator("#union-classes-table th.actions")
+        assert th.inner_text().strip().lower() == "actions"
+        assert th.evaluate("t => getComputedStyle(t).textAlign") == "right"
+
+    _in_the_app(client, "#/hr/union", test)
+
+
+def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
+    """A job's Change orders tab: the shared pager, and every row's buttons
+    in the same places, the ones its change order rules out grayed with the
+    reason; a read-only sign-in sees no grayed write button."""
+    _ok(client.put("/api/settings", json={"company_type": "construction"}))
+    owner = _ok(client.post("/api/customers", json={"name": "Test Clinic"}))
+    job = _ok(
+        client.post(
+            "/api/jobs", json={"customer_id": owner["id"], "name": "Test addition"}
+        )
+    )
+    _ok(
+        client.put(
+            f"/api/jobs/{job['id']}/contract",
+            json={"contract_type": "lump_sum", "contract_amount": 100000},
+        )
+    )
+    line = {"description": "Added lintels", "cost_type": "material", "quantity": 4}
+    line.update({"unit_cost": 250, "markup_pct": 10})
+
+    def co(kind, **extra):
+        body = {"job_id": job["id"], "kind": kind, "lines": [line], **extra}
+        return _ok(client.post("/api/change-orders", json=body))
+
+    pco = co("pco", title="Lintels", date="2026-11-02")
+    pending = co("owner", title="Door hardware", date="2026-11-03")
+    _ok(client.post(f"/api/change-orders/{pending['id']}/submit", json={}))
+    approved = co("owner", title="Paint", date="2026-11-04")
+    _ok(client.post(f"/api/change-orders/{approved['id']}/submit", json={}))
+    _ok(client.post(f"/api/change-orders/{approved['id']}/approve", json={}))
+    gone = co("pco", title="Second-floor lintels", date="2026-11-05")
+    _ok(client.post(f"/api/change-orders/{gone['id']}/withdraw"))
+
+    labels = ["Submit", "Approve", "Reject", "Withdraw", "Promote", "Revise"]
+    labels += ["Void", "Make sub order", "PDF"]
+
+    def test(page):
+        page.locator("#page-content h2").first.wait_for()
+        page.evaluate("async () => { await JobsPage.setTab('changeorders'); }")
+        page.locator("#co-log tbody tr").first.wait_for()
+        assert _count(page, "co-log-list") == "Records 1–4 of 4"
+        rows = page.evaluate(_ROW_BUTTONS, "#co-log tbody tr[data-id]")
+        assert len(rows) == 4
+        for rid, buttons in rows.items():
+            assert [b["label"] for b in buttons][1:] == labels, rid
+        # (the first is Edit on an open one and View on the rest: the others
+        # sit at the same x on every row)
+        xs = {tuple(b["x"] for b in buttons[1:]) for buttons in rows.values()}
+        assert len(xs) == 1, xs
+        off = {
+            rid: {b["label"]: b["why"] for b in buttons if b["off"]}
+            for rid, buttons in rows.items()
+        }
+        assert off[str(pco["id"])]["Approve"] == (
+            "A potential change order is promoted to an owner change order, not approved"
+        )
+        assert "Promote" not in off[str(pco["id"])]
+        assert off[str(pending["id"])]["Make sub order"] == (
+            "Approve this change order first"
+        )
+        assert off[str(approved["id"])]["Approve"] == (
+            "This change order is already approved"
+        )
+        assert "Void" not in off[str(approved["id"])]
+        assert off[str(gone["id"])]["Withdraw"] == (
+            "This change order is already withdrawn"
+        )
+        for buttons in rows.values():
+            for b in buttons:
+                assert b["said"] == (b["why"] if b["off"] else ""), b
+        # an unavailable one does nothing
+        page.evaluate(
+            "() => { window._calls = []; JobsPage.coVoid = (...a) => window._calls.push(a); }"
+        )
+        void = page.locator(f'#co-log tr[data-id="{pco["id"]}"]').get_by_role(
+            "button", name="Void"
+        )
+        void.click(force=True)
+        void.focus()
+        page.keyboard.press("Enter")
+        assert page.evaluate("window._calls") == []
+
+        # read-only: no write button, grayed or live
+        page.evaluate("() => App.setRole('readonly')")
+        page.evaluate("location.hash = '#/customers'")
+        page.locator("#page-content h2", has_text="Customers").wait_for()
+        page.evaluate(f"location.hash = '#/jobs/{job['id']}'")
+        page.locator("#page-content h2").first.wait_for()
+        page.evaluate("async () => { await JobsPage.setTab('changeorders'); }")
+        page.locator("#co-log tbody tr").first.wait_for()
+        rows = page.evaluate(_ROW_BUTTONS, "#co-log tbody tr[data-id]")
+        for buttons in rows.values():
+            assert not ({b["label"] for b in buttons} & set(labels[:-1]))
+        assert page.locator("#co-log [aria-disabled]").count() == 0
+
+    _in_the_app(client, f"#/jobs/{job['id']}", test)

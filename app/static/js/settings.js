@@ -4307,7 +4307,7 @@ const SettingsPage = {
                 return;
             }
             el.innerHTML = `<div class="table-container"><table>
-                <thead><tr><th scope="col">Filename</th><th scope="col">Size</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Filename</th><th scope="col">Size</th><th scope="col">Created</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${backups.map(b => `<tr>
                     <td>${escapeHtml(b.filename)}${b.backup_type === 'pre-restore'
                         ? ' <span style="font-size:10px; color:var(--text-muted);">(taken before a restore)</span>' : ''}${b.backup_type === 'at-close'
@@ -4580,7 +4580,7 @@ const SettingsPage = {
             // kind of email it renders. Send Test mails the template filled with
             // sample data to the configured From address.
             el.innerHTML = `<div class="table-container"><table>
-                <thead><tr><th scope="col">Name (fixed key)</th><th scope="col">Type (email kind)</th><th scope="col">Subject</th><th scope="col">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Name (fixed key)</th><th scope="col">Type (email kind)</th><th scope="col">Subject</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${templates.map(t => `<tr>
                     <td><strong>${escapeHtml(t.name)}</strong></td>
                     <td>${escapeHtml(t.template_type)}</td>
@@ -6905,7 +6905,7 @@ SettingsPage.loadEquipment = async function () {
         const list = await API.get('/equipment?include_inactive=true');
         if (!list.length) { el.innerHTML = '<div style="font-size:11px; color:var(--text-muted);">No equipment yet.</div>'; return; }
         el.innerHTML = `<div class="table-container"><table>
-            <thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col" class="amount">$/hr</th><th scope="col">Cost code</th><th scope="col">Fixed asset</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col" class="amount">$/hr</th><th scope="col">Cost code</th><th scope="col">Fixed asset</th><th scope="col">Status</th><th scope="col" class="actions">Actions</th></tr></thead>
             <tbody>` + list.map(q => `<tr>
                 <td><code>${escapeHtml(q.code || '')}</code></td>
                 <td>${escapeHtml(q.name)}</td>

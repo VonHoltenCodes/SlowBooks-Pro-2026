@@ -176,3 +176,93 @@ test('the status filter sits in the heading row, not a toolbar', () => {
     assert.match(html, /<div class="page-header__filters"><select id="h-status" aria-label="Status"/);
     assert.doesNotMatch(html, /class="toolbar"/);
 });
+
+// The record lists the 2.33.1 features added draw through the same list:
+// union payroll's locals, a local's rate sheets, classifications and funds,
+// certified payroll's jobs and plan credits, and a job's change orders.
+// Each page's own code, with the real list and row-button helpers.
+const JS = path.join(__dirname, '../../app/static/js');
+function pageContext(files, extra = {}) {
+    const { ctx } = context();
+    Object.assign(ctx, {
+        escapeHtml: (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]),
+        formatDate: (d) => String(d), formatCurrency: (n) => `$${Number(n).toFixed(2)}`, todayISO: () => '2027-06-01',
+        hint: () => '', hintList: () => '', T: (s) => s, Terms: { text: (s) => s, isConstruction: () => true },
+        ...extra,
+    });
+    // (the list's code above carries rowAction too)
+    for (const f of files) vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), ctx);
+    return ctx;
+}
+const listOf = (html, id) => {
+    const at = html.indexOf(`id="${id}-view"`);
+    assert.ok(at >= 0, `${id} is a shared record list`);
+    return html.slice(at, html.indexOf(`id="${id}-count"`, at) + 200);
+};
+
+test('Union Payroll: the locals are a record list with the shared pager and sortable headings', () => {
+    const ctx = pageContext(['union_payroll.js'], { setTimeout: () => 0 });
+    const locals = Array.from({ length: 120 }, (_, i) => ({
+        id: i + 1, name: `Test Local ${i + 1}`, kind: 'union', is_active: true, member_count: i, sheet_count: 1,
+    }));
+    const html = vm.runInContext('UnionPage', ctx).pageHtml(locals, '', true);
+    const list = listOf(html, 'union-locals');
+    assert.equal((list.match(/<tr data-id=/g) || []).length, 100);
+    assert.match(list, /Records 1–100 of 120/);
+    assert.match(list, /<th scope="col" class="amount sortable"[^>]*><button[^>]*>Members/);
+    // the list sits in a box of its own, so the sections under it keep their room
+    assert.match(html, /<div class="union-list"><div class="list-view/);
+});
+
+test("Union Payroll: a local's rate sheets, classifications and funds, each named by its heading", async () => {
+    const local = {
+        id: 1, name: 'Test Local 1', is_active: true, kind: 'union',
+        sheets: [{ id: 5, label: 'June 2027', effective_from: '2027-06-01' }],
+        classifications: [{ id: 10, name: 'Journeyman', kind: 'journeyman', sort_order: 10, is_active: true }],
+        funds: [{ id: 20, name: 'Test Fund', paid_by: 'employer', basis: 'hours_worked', is_active: false }],
+    };
+    const ctx = pageContext(['union_payroll.js'], {
+        API: { get: async (p) => (p.includes('in-force') ? null : local) },
+    });
+    const html = await vm.runInContext('UnionPage', ctx).renderLocal(1);
+    for (const [id, name] of [['union-sheets', 'rate sheets'], ['union-classes', 'classifications'], ['union-funds', 'funds']]) {
+        const list = listOf(html, id);
+        assert.match(list, new RegExp(`<table aria-labelledby="${id}-h">`));
+        assert.match(list, /<th scope="col" class="actions">Actions<\/th>/);
+        assert.match(list, new RegExp(`aria-label="Pages of ${name}"`));
+        assert.match(list, /Records 1–1 of 1/);
+    }
+});
+
+test('Certified Payroll: the jobs and the plan credits are record lists', () => {
+    const ctx = pageContext(['certified_payroll.js']);
+    const html = vm.runInContext('CertifiedPayrollPage', ctx).sectionBodyHtml(
+        [{ job_id: 7, job_full_name: 'Test Owner: Test School', required: true, role: 'prime' }],
+        [{ employee_id: 2, employee_name: 'Pat Example', hourly_credit: 4 }],
+    );
+    assert.match(listOf(html, 'cp-jobs'), /Records 1–1 of 1/);
+    const credits = listOf(html, 'cp-credits');
+    assert.match(credits, /<th scope="col" class="amount sortable"[^>]*><button[^>]*>Credit per hour/);
+    assert.match(credits, /<th scope="col" class="actions">Actions<\/th>/);
+});
+
+test("A job's change orders: the shared pager, and a tick to roll up is kept across its pages", () => {
+    const ctx = pageContext(['jobs.js']);
+    const J = vm.runInContext('JobsPage', ctx);
+    const cos = Array.from({ length: 130 }, (_, i) => ({
+        id: i + 1, number: `1-PCO-${String(i + 1).padStart(3, '0')}`, kind: 'pco', status: 'draft', funding: 'contract',
+        cost_total: 100, markup_total: 10, sell_total: 110,
+    }));
+    J._coPicks = new Set([125]);
+    const html = J.coLogHtml(cos);
+    const list = listOf(html, 'co-log-list');
+    assert.match(list, /<table id="co-log" class="data-table">/);
+    assert.match(list, /Records 1–100 of 130/);
+    assert.match(list, /<th scope="col" class="actions">Actions<\/th>/);
+    // the tick on the second page is drawn there, and Promote selected reads every page's
+    ctx.ListView.go('co-log-list', 'next');
+    J.coPick({ value: '7', checked: true });
+    assert.deepEqual([...J._coPicks].sort((a, b) => a - b), [7, 125]);
+    const again = vm.runInContext('_listTableHtml(_listSortState["co-log-list"])', ctx);
+    assert.match(again, /value="125" checked/);
+});

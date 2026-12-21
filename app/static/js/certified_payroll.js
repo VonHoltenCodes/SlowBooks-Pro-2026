@@ -50,28 +50,32 @@ const CertifiedPayrollPage = {
 
     // Pure, so tests read it.
     sectionBodyHtml(jobs, credits) {
-        const rows = jobs.map(j => `<tr ${j.required ? '' : 'class="row--dim"'}>
+        // the jobs and the plan credits are record lists like every other
+        // (#1647): the shared pager, held headings and sortable columns
+        const jobRow = j => `<tr data-id="${Number(j.job_id)}"${j.required ? '' : ' class="row--dim"'}>
                 <td><a href="#/hr/union/certified/${Number(j.job_id)}">${escapeHtml(j.job_full_name)}</a>${j.required ? '' : ' <span class="badge badge-draft">not required</span>'}</td>
                 <td>${escapeHtml(j.project_number || '')}</td>
                 <td>${escapeHtml(j.determination_name || '')}</td>
                 <td>${escapeHtml(CertifiedPayrollPage.ROLES[j.role] || j.role)}</td>
-            </tr>`).join('');
-        const creditRows = credits.map(c => `<tr>
+            </tr>`;
+        const creditRow = c => `<tr data-id="${Number(c.employee_id)}">
                 <td>${escapeHtml(c.employee_name)}</td>
                 <td class="amount">${formatCurrency(c.hourly_credit)}</td>
                 <td>${escapeHtml(c.note || '')}</td>
                 <td class="actions"><button type="button" class="btn btn-sm btn-secondary" data-write aria-label="Edit plan credit ${escapeHtml(c.employee_name)}" onclick="CertifiedPayrollPage.creditForm(${Number(c.employee_id)})">Edit</button></td>
-            </tr>`).join('');
+            </tr>`;
+        const list = (id, name, columns, items, row, labelledBy) => `<div class="union-list">${listViewHtml({ id, name, columns, sort: { id }, items, row, labelledBy })}</div>`;
         return `<section aria-labelledby="cp-h" style="margin-top:24px;">
             <div class="settings-h-row"><h3 id="cp-h" style="margin:0;font-size:14px;">Certified Payroll</h3>${hint(Terms.text('The weekly certified payroll report for a covered project, union or not: mark the job, name the wage determination that governs it, and each week print the report with its Statement of Compliance. A shop that is not union enters the determination as a local of the kind Prevailing wage determination.'), 'Certified Payroll')}</div>
-            ${rows ? `<div class="table-container"><table>
-                <thead><tr><th scope="col">${T('Job')}</th><th scope="col">Project or contract no.</th><th scope="col">Wage determination</th><th scope="col">The company is</th></tr></thead>
-                <tbody>${rows}</tbody></table></div>` : `<p style="color:var(--text-muted);margin:4px 0 0;">${Terms.text('No job is marked for certified payroll yet.')}</p>`}
+            ${jobs.length ? list('cp-jobs', Terms.text('certified payroll jobs'),
+                [{ label: T('Job'), key: 'job_full_name' }, { label: 'Project or contract no.', key: 'project_number' },
+                    { label: 'Wage determination', key: 'determination_name' }, { label: 'The company is', key: 'role' }],
+                jobs, jobRow) : `<p style="color:var(--text-muted);margin:4px 0 0;">${Terms.text('No job is marked for certified payroll yet.')}</p>`}
             <div style="margin-top:8px;"><button type="button" class="btn btn-sm btn-primary" data-write onclick="CertifiedPayrollPage.markJobForm()">${Terms.text('Mark a Job')}</button></div>
             <div class="settings-h-row" style="margin-top:14px;"><h4 id="cp-credits-h" style="margin:0;font-size:13px;">Plan credits (prevailing wage)</h4>${hint("What the company already pays per hour toward bona fide plans (health, pension) for an employee who is not in a union. On a prevailing-wage job it reduces the cash owed in lieu of the determination's fringes. Typed here, with a note; benefit codes are not read.", 'Plan credits')}</div>
-            ${creditRows ? `<div class="table-container"><table aria-labelledby="cp-credits-h">
-                <thead><tr><th scope="col">Employee</th><th scope="col" class="amount">Credit per hour</th><th scope="col">Note</th><th scope="col"></th></tr></thead>
-                <tbody>${creditRows}</tbody></table></div>` : '<p style="color:var(--text-muted);margin:4px 0 0;">No plan credits.</p>'}
+            ${credits.length ? list('cp-credits', 'plan credits',
+                [{ label: 'Employee', key: 'employee_name' }, { label: 'Credit per hour', cls: 'amount', key: 'hourly_credit' }, 'Note', 'Actions'],
+                credits, creditRow, 'cp-credits-h') : '<p style="color:var(--text-muted);margin:4px 0 0;">No plan credits.</p>'}
             <div style="margin-top:8px;"><button type="button" class="btn btn-sm btn-secondary" data-write onclick="CertifiedPayrollPage.creditForm()">Add Plan Credit</button></div>
         </section>`;
     },
