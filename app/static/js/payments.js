@@ -55,6 +55,10 @@ const PaymentsPage = {
         if (Terms.isNonprofit() && !p.is_voided) {
             try { ack = await API.get(`/donors/gifts/payment/${id}/acknowledgment/preview`); } catch (e) { ack = null; }
         }
+        // Every invoice and credit memo named here opens its own document
+        // (#1653): a click on its link, or a double-click on its row.
+        const invoiceLink = (id, number) => `<a href="#/invoices/${Number(id)}" data-row-open style="color:var(--text-link); text-decoration:none;">#${escapeHtml(number || String(id))}</a>`;
+        const creditMemoLink = (id, number) => `<a href="#/credit-memos/${Number(id)}" style="color:var(--text-link); text-decoration:none;">${escapeHtml(number || `#${Number(id)}`)}</a>`;
         let allocHtml = '';
         if (p.allocations.length) {
             allocHtml = `<h4 style="margin:12px 0 8px;">Applied to ${T('Invoices')}</h4>
@@ -67,7 +71,7 @@ const PaymentsPage = {
                 // response without the field still offers it
                 const take = !p.is_voided && !discounted.has(a.invoice_id) && a.can_take_discount !== false
                     ? ` <button type="button" class="btn btn-sm btn-secondary" data-write onclick="PaymentsPage.showTakeDiscount(${p.id}, ${a.invoice_id})">Take discount</button>` : '';
-                allocHtml += `<tr><td>#${escapeHtml(a.invoice_number || String(a.invoice_id))}</td><td class="amount">${formatCurrency(a.amount)}${take}</td></tr>`;
+                allocHtml += `<tr><td>${invoiceLink(a.invoice_id, a.invoice_number)}</td><td class="amount">${formatCurrency(a.amount)}${take}</td></tr>`;
             }
             allocHtml += `</tbody></table></div>`;
         }
@@ -76,7 +80,7 @@ const PaymentsPage = {
             allocHtml += `<h4 style="margin:12px 0 8px;">Discounts taken</h4>
                 <div class="table-container"><table><thead><tr>
                 <th scope="col">${T('Invoice')}</th><th scope="col">Credit memo</th><th scope="col" class="amount">Discount</th></tr></thead><tbody>
-                ${p.discounts.map(d => `<tr><td>#${escapeHtml(d.invoice_number || String(d.invoice_id))}</td><td>${escapeHtml(d.memo_number)}${d.override ? ' (against the terms)' : ''}</td><td class="amount">${formatCurrency(d.amount)}</td></tr>`).join('')}
+                ${p.discounts.map(d => `<tr><td>${invoiceLink(d.invoice_id, d.invoice_number)}</td><td>${creditMemoLink(d.credit_memo_id, d.memo_number)}${d.override ? ' (against the terms)' : ''}</td><td class="amount">${formatCurrency(d.amount)}</td></tr>`).join('')}
                 </tbody></table></div>`;
         }
         // a discount taken against the terms says who and why (#665)
