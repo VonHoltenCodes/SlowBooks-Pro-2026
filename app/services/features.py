@@ -2,7 +2,8 @@
 
 Each area a company may not use has one switch, a company setting
 "feature_<key>" that is "true" (the default, so an upgraded or new company
-looks as it always did) or "false". Off hides the area from the window: its
+looks as it always did) or "false". An area added later that a company
+would not expect to see is off until turned on (Union Payroll). Off hides the area from the window: its
 sidebar entries, pages, Fast Rack buttons, form fields and report cards
 (app.js App.FEATURES holds that side, and the words for what each hides).
 Nothing is deleted, no posting changes, the REST API answers as before (the
@@ -35,6 +36,8 @@ class Feature:
     # a construction company keeps it on, and why (None: every company may
     # turn it off)
     construction_why: Optional[str] = None
+    # off until a company turns it on (an area few companies use)
+    on_by_default: bool = True
 
     @property
     def setting(self) -> str:
@@ -61,11 +64,12 @@ FEATURES: tuple[Feature, ...] = (
     Feature("fixed_assets", "Fixed Assets"),
     Feature("reseller_permits", "Reseller Permits"),
     Feature("foreign_currency", "Foreign currencies"),
+    Feature("union_payroll", "Union Payroll", on_by_default=False),
 )
 
 BY_KEY = {f.key: f for f in FEATURES}
 BY_SETTING = {f.setting: f for f in FEATURES}
-DEFAULTS = {f.setting: "true" for f in FEATURES}
+DEFAULTS = {f.setting: "true" if f.on_by_default else "false" for f in FEATURES}
 
 
 def _n(count: int, one: str, many: str) -> str:
@@ -185,6 +189,22 @@ def _reseller_permits_note(db: Session) -> Optional[str]:
     )
 
 
+def _union_payroll_note(db: Session) -> Optional[str]:
+    from app.models.union_payroll import UnionLocal, UnionRateSheet
+
+    locals_ = db.query(UnionLocal).count()
+    if not locals_:
+        return None
+    sheets = db.query(UnionRateSheet).count()
+    held = f" and {_n(sheets, 'rate sheet', 'rate sheets')}" if sheets else ""
+    verb = "stays" if locals_ == 1 and not sheets else "stay"
+    return (
+        f"{_n(locals_, 'union local', 'union locals')}{held} {verb} as entered, "
+        "and each employee keeps a home local and classification. They show "
+        "again when Union Payroll is turned back on."
+    )
+
+
 def foreign_documents(db: Session) -> int:
     """Documents and payments in a currency other than the home currency."""
     from sqlalchemy import func
@@ -227,6 +247,7 @@ NOTES: dict[str, Callable[[Session], Optional[str]]] = {
     "budgets": _budgets_note,
     "fixed_assets": _fixed_assets_note,
     "reseller_permits": _reseller_permits_note,
+    "union_payroll": _union_payroll_note,
 }
 
 # An area whose records would go on affecting the books unseen: it cannot
@@ -250,7 +271,8 @@ def is_on(settings: dict, feature: Feature, company_type: str) -> bool:
     construction company keeps its contractor areas."""
     if company_type == "construction" and feature.construction_why:
         return True
-    return (settings.get(feature.setting) or "true") != "false"
+    stored = settings.get(feature.setting) or DEFAULTS[feature.setting]
+    return stored != "false"
 
 
 def status(db: Session) -> list[dict]:

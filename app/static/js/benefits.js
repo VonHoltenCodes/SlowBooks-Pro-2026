@@ -478,17 +478,7 @@ const BenefitsPage = {
             API.get(`/benefits/remittance?start_date=${start}&end_date=${end}`),
             API.get(`/benefits/ytd?year=${today.getFullYear()}`),
         ]);
-        const byVendor = {};
-        for (const r of rep.rows) (byVendor[r.vendor_name || '(no vendor set)'] ||= { id: r.vendor_id, rows: [] }).rows.push(r);
-        const sections = Object.entries(byVendor).map(([name, v]) => `
-            <h3 style="font-size:14px;margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center;">
-                <span>${escapeHtml(name)}</span>
-                ${v.id ? `<button class="btn btn-sm btn-primary" onclick="BenefitsPage.createRemittanceBill(${v.id}, '${start}', '${end}')">Create bill</button>` : '<span style="font-size:11px;color:var(--gray-400);">set a remittance vendor on the code to bill it</span>'}
-            </h3>
-            <div class="table-container"><table>
-                <thead><tr><th scope="col">Code</th><th scope="col" class="amount">Withheld (EE)</th><th scope="col" class="amount">Employer</th><th scope="col" class="amount">Total</th><th scope="col" class="amount">Stubs</th></tr></thead>
-                <tbody>${v.rows.map(r => `<tr><td>${escapeHtml(r.code)} — ${escapeHtml(r.name)}</td><td class="amount">${formatCurrency(r.employee_amount)}</td><td class="amount">${formatCurrency(r.employer_amount)}</td><td class="amount">${formatCurrency(r.total)}</td><td class="amount">${r.stub_count}</td></tr>`).join('')}</tbody>
-            </table></div>`).join('');
+        const sections = BenefitsPage.remittanceSectionsHtml(rep.rows, start, end, rep.billing_tracked_since);
         const ytdRows = ytd.map(r => `<tr><td>${r.employee_id}</td><td>${escapeHtml(r.code || '')} — ${escapeHtml(r.name || '')}</td><td class="amount">${formatCurrency(r.employee_amount)}</td><td class="amount">${formatCurrency(r.employer_amount)}</td></tr>`).join('');
         return `
             <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-bottom:8px;">
@@ -508,6 +498,49 @@ const BenefitsPage = {
             </table></div>`;
     },
 
+    // The remittance per vendor: each code's amounts, what a bill already
+    // holds (with a link to it) and what is left; Create bill only while
+    // something is left (union fund reports bill the same lines, #1654).
+    // Pay processed before billing was tracked (`trackedSince`, the day of
+    // the upgrade that began marking each amount with its bill) shows as
+    // it always did, with Create bill as always and a sentence saying it
+    // was not tracked: an old bill may hold it, so it is never "not yet
+    // billed". Pure, so tests read it.
+    remittanceSectionsHtml(rows, start, end, trackedSince) {
+        const byVendor = {};
+        for (const r of rows) (byVendor[r.vendor_name || '(no vendor set)'] ||= { id: r.vendor_id, rows: [] }).rows.push(r);
+        return Object.entries(byVendor).map(([name, v]) => {
+            const unbilled = v.rows.reduce((t, r) => t + Number(r.unbilled_total ?? r.total), 0);
+            const untracked = v.rows.reduce((t, r) => t + Number(r.untracked_total || 0), 0);
+            const bills = new Map();
+            for (const r of v.rows) for (const b of (r.bills || [])) bills.set(b.bill_id, b);
+            const billedNote = bills.size ? `<span style="font-size:11px;">Billed: ${[...bills.values()].map(b => `<a href="#/bills/${Number(b.bill_id)}">${escapeHtml(b.bill_number)}</a>`).join(', ')}</span>` : '';
+            let action;
+            if (!v.id) action = '<span style="font-size:11px;color:var(--gray-400);">set a remittance vendor on the code to bill it</span>';
+            else if (unbilled + untracked > 0.004) action = `<button class="btn btn-sm btn-primary" data-start="${escapeHtml(start)}" data-end="${escapeHtml(end)}" onclick="BenefitsPage.createRemittanceBill(${Number(v.id)}, this.dataset.start, this.dataset.end)">Create bill</button>`;
+            else action = '<span style="font-size:11px;">Already billed</span>';
+            const head = `
+            <h3 style="font-size:14px;margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span>${escapeHtml(name)}</span>
+                <span style="display:flex;gap:8px;align-items:center;">${billedNote}${action}</span>
+            </h3>`;
+            if (untracked > 0.004) {
+                const since = trackedSince ? ` before ${escapeHtml(formatDate(trackedSince))}` : ' before this version';
+                return `${head}
+            <p class="remit-untracked" style="font-size:12px;margin:0 0 6px;">Billing was not tracked for pay processed${since}, so this period may already be on a bill you made then. Check this vendor's bills before you create one.</p>
+            <div class="table-container"><table>
+                <thead><tr><th scope="col">Code</th><th scope="col" class="amount">Withheld (EE)</th><th scope="col" class="amount">Employer</th><th scope="col" class="amount">Total</th><th scope="col" class="amount">Stubs</th></tr></thead>
+                <tbody>${v.rows.map(r => `<tr><td>${escapeHtml(r.code)} — ${escapeHtml(r.name)}</td><td class="amount">${formatCurrency(r.employee_amount)}</td><td class="amount">${formatCurrency(r.employer_amount)}</td><td class="amount">${formatCurrency(r.total)}</td><td class="amount">${r.stub_count}</td></tr>`).join('')}</tbody>
+            </table></div>`;
+            }
+            return `${head}
+            <div class="table-container"><table>
+                <thead><tr><th scope="col">Code</th><th scope="col" class="amount">Withheld (EE)</th><th scope="col" class="amount">Employer</th><th scope="col" class="amount">Total</th><th scope="col" class="amount">Not yet billed</th><th scope="col" class="amount">Stubs</th></tr></thead>
+                <tbody>${v.rows.map(r => `<tr><td>${escapeHtml(r.code)} — ${escapeHtml(r.name)}</td><td class="amount">${formatCurrency(r.employee_amount)}</td><td class="amount">${formatCurrency(r.employer_amount)}</td><td class="amount">${formatCurrency(r.total)}</td><td class="amount">${formatCurrency(r.unbilled_total ?? r.total)}</td><td class="amount">${r.stub_count}</td></tr>`).join('')}</tbody>
+            </table></div>`;
+        }).join('');
+    },
+
     reloadRemittance() {
         BenefitsPage._remStart = $('#rem-start').value; BenefitsPage._remEnd = $('#rem-end').value;
         App.navigate('#/hr/benefits');
@@ -515,7 +548,7 @@ const BenefitsPage = {
 
     async createRemittanceBill(vendorId, start, end) {
         if (!confirm('Create a vendor bill for this period\'s withholdings and employer contributions?')) return;
-        try { const r = await API.post('/benefits/remittance/bill', { vendor_id: vendorId, start_date: start, end_date: end }); toast(`Bill ${r.bill_number} created for ${formatCurrency(r.total)}`); }
+        try { const r = await API.post('/benefits/remittance/bill', { vendor_id: vendorId, start_date: start, end_date: end }); toast(`Bill ${r.bill_number} created for ${formatCurrency(r.total)}`); App.navigate('#/hr/benefits'); }
         catch (err) { toast(err.message, 'error'); }
     },
 

@@ -341,7 +341,7 @@ const PayrollPage = {
         const benefitCell = (s) => {
             const b = s.benefits || [];
             if (!b.length) return '—';
-            return b.map(x => `${escapeHtml(x.code)} ${formatCurrency(x.employee_amount)}${x.employer_amount ? ` <span style="color:var(--gray-400)">(+${formatCurrency(x.employer_amount)} ER)</span>` : ''}`).join('<br>');
+            return b.map(x => `${escapeHtml(String(x.code || '').startsWith('UNION-F') && x.name ? x.name : x.code)} ${formatCurrency(x.employee_amount)}${x.employer_amount ? ` <span style="color:var(--gray-400)">(+${formatCurrency(x.employer_amount)} ER)</span>` : ''}`).join('<br>');
         };
         // Every amount between Gross and Net has a column, so a row adds up:
         // "Other" is what is withheld besides income tax, SS and Medicare
@@ -393,7 +393,8 @@ const PayrollPage = {
             ${PayrollPage._directDepositNote(run)}
             ${run.warnings && run.warnings.length ? `<div class="card note--caution" role="note" style="padding:10px 12px;margin:8px 0">${run.warnings.map(w => `<p style="margin:0">${escapeHtml(w)}</p>`).join('')}</div>` : ''}
             ${(run.notes || []).length ? `<div class="card" role="note" style="padding:10px 12px;margin:8px 0">${run.notes.map(n => `<p style="margin:0">${escapeHtml(n)}</p>`).join('')}</div>` : ''}
-            ${stubNotes(run).length ? `<div class="card" role="note" style="padding:10px 12px;margin:8px 0">${stubNotes(run).map(([s, n]) => `<p style="margin:0">${escapeHtml(`${who(s)}: ${n}`)}</p>`).join('')}</div>` : ''}
+            ${typeof UnionPage !== 'undefined' ? run.stubs.map(s => UnionPage.payBreakdownHtml(s, who(s))).join('') : ''}
+            ${stubNotes(run).length ? `<div class="card" role="note" style="padding:10px 12px;margin:8px 0">${stubNotes(run).map(([s, n]) => `<p style="margin:0">${escapeHtml(n.startsWith(`${who(s)}:`) ? n : `${who(s)}: ${n}`)}</p>`).join('')}</div>` : ''}
             <div class="form-actions">
                 ${run.status === 'processed' && run.stubs.some(s => s.direct_deposit) ? `<button class="btn btn-primary" onclick="PayrollPage.downloadDirectDeposit(${run.id})" title="The ACH file to upload to the bank">Direct deposit file</button>` : ''}
                 ${run.status === 'processed' ? `<button class="btn btn-secondary" data-destructive onclick="PayrollPage.void(${run.id})">Void</button>` : ''}

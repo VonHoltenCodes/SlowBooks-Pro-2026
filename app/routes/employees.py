@@ -19,6 +19,9 @@ from fastapi import (
     Form,
 )
 from sqlalchemy.orm import Session
+from typing import Literal
+
+from app.schemas.common import StrictModel
 
 from app.services.terminology import said
 from app.database import get_db
@@ -30,7 +33,7 @@ from app.models.bank_accounts import (
     DepositType,
 )
 from app.models.payroll import Employee
-from app.routes._roles import may_run_payroll
+from app.routes._roles import may_run_payroll, require_admin
 from app.routes.attachments import (
     _sanitize_filename,
     ALLOWED_EXTENSIONS,
@@ -47,7 +50,7 @@ from app.schemas.payroll import (
     BankAccountResponse,
     YTDResponse,
 )
-from app.services import file_store
+from app.services import employee_ssn, file_store
 from app.services.encryption import encrypt
 from app.services.nacha_export import (
     next_split_priority,
@@ -93,6 +96,7 @@ router = APIRouter(prefix="/api/employees", tags=["employees"])
 # tax elections, home address and the SSN tail are HR's (GHSA-pwj7-6qq3-h4fj).
 _EMPLOYEE_PRIVATE_DEFAULTS = {
     "ssn_last_four": None,
+    "has_full_ssn": False,
     "pay_rate": 0,
     "cost_rate": None,
     "burden_pct": None,
@@ -113,6 +117,10 @@ _EMPLOYEE_PRIVATE_DEFAULTS = {
     "state_extra_withholding": 0,
     "state_rate_override": None,
     "local_tax_rate": None,
+    # the union classification says the wage (#1654)
+    "union_local_id": None,
+    "union_classification_id": None,
+    "union_member_number": None,
 }
 
 
@@ -152,6 +160,71 @@ def get_employee(request: Request, emp_id: int, db: Session = Depends(get_db)):
 _TERRITORIES = {"PR", "GU", "VI", "AS", "MP"}
 
 
+def _take_full_ssn(request: Request, fields: dict):
+    """Pull the full Social Security number (#1654) out of a create or
+    update body: absent, or the value to save ("" or None clears it).
+
+    Saving or clearing it is a payroll role's: an administrator signed in.
+    An API token never writes it, whatever its grants, the way no token
+    reaches an employee's bank accounts. The value is checked here and never
+    repeated in a refusal."""
+    if "ssn" not in fields:
+        return _ABSENT
+    raw = fields.pop("ssn")
+    if getattr(getattr(request, "state", None), "token_principal", None):
+        raise HTTPException(status_code=403, detail=_TOKEN_SSN_REFUSAL)
+    if not may_run_payroll(request):
+        raise HTTPException(status_code=403, detail="Admin role required")
+    if raw is not None and not isinstance(raw, str):
+        raise HTTPException(status_code=400, detail=employee_ssn.INVALID_MESSAGE)
+    if raw and raw.strip():
+        try:
+            digits = employee_ssn.normalize(raw)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        last = (fields.get("ssn_last_four") or "").strip()
+        if "ssn_last_four" in fields and last and last != digits[-4:]:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "The last four don't match the full Social Security "
+                    "number. Enter one or the other; the last four are taken "
+                    "from the full number."
+                ),
+            )
+        fields.pop("ssn_last_four", None)
+        return digits
+    return None
+
+
+def _guard_last_four(fields: dict, emp: Employee | None, full) -> None:
+    """A new last four on a record holding a full number would leave the
+    two out of step: refused, unless the same request replaces or clears
+    the full number."""
+    if emp is None or not emp.ssn_enc or full is not _ABSENT:
+        return
+    if "ssn_last_four" not in fields:
+        return
+    last = (fields["ssn_last_four"] or "").strip() or None
+    if last != emp.ssn_last_four:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "This employee has a full Social Security number on file. "
+                "Enter the new full number, or clear it, to change the last four."
+            ),
+        )
+
+
+# no "ssn" in the body: leave the stored full number as it is
+_ABSENT = object()
+_TOKEN_SSN_REFUSAL = (
+    "An API token cannot save or clear a full Social Security number: it is "
+    "entered by an administrator signed in to SlowBooks Pro. Send the last "
+    "four in ssn_last_four instead."
+)
+
+
 def _clean_employee_fields(fields: dict) -> dict:
     """Refuse, in words, the values payroll cannot use, and tidy the rest.
 
@@ -170,6 +243,11 @@ def _clean_employee_fields(fields: dict) -> dict:
                 ),
             )
         fields["ssn_last_four"] = ssn or None
+    if "union_member_number" in fields:
+        # the member's union number (#1654): text, blank is none
+        fields["union_member_number"] = (
+            fields["union_member_number"] or ""
+        ).strip() or None
     if fields.get("pay_rate") is not None and fields["pay_rate"] < 0:
         raise HTTPException(
             status_code=400,
@@ -197,9 +275,78 @@ def _clean_employee_fields(fields: dict) -> dict:
     return fields
 
 
+def _check_union_home(db: Session, fields: dict, emp: Employee = None) -> None:
+    """The home local and classification (#1654) are on file and agree: a
+    classification belongs to one local. A classification sent without a
+    local takes its own local."""
+    from app.models.union_payroll import UnionClassification, UnionLocal
+
+    if "union_local_id" not in fields and "union_classification_id" not in fields:
+        return
+    local_id = fields.get(
+        "union_local_id", emp.union_local_id if emp is not None else None
+    )
+    class_id = fields.get(
+        "union_classification_id",
+        emp.union_classification_id if emp is not None else None,
+    )
+    if local_id is not None and not db.get(UnionLocal, local_id):
+        raise HTTPException(
+            status_code=422, detail="The home local chosen is not on file."
+        )
+    if class_id is None:
+        _not_a_determination(db, local_id)
+        return
+    c = db.get(UnionClassification, class_id)
+    if c is None:
+        raise HTTPException(
+            status_code=422, detail="The union classification chosen is not on file."
+        )
+    _not_a_determination(db, local_id if local_id is not None else c.local_id)
+    if local_id is None:
+        fields["union_local_id"] = c.local_id
+    elif c.local_id != local_id:
+        raise HTTPException(
+            status_code=422,
+            detail=said(
+                "{} is a classification of another local. Choose one of the "
+                "home local's classifications, or change the home local.",
+                c.name,
+            ),
+        )
+
+
+def _not_a_determination(db: Session, local_id) -> None:
+    """A wage determination (#1654, piece 5) is no one's home local: an
+    employee with none is paid at least its wage on the jobs it governs."""
+    from app.models.union_payroll import UnionLocal
+
+    local = db.get(UnionLocal, local_id) if local_id is not None else None
+    if local is not None and local.kind == "prevailing_wage":
+        raise HTTPException(
+            status_code=422,
+            detail=said(
+                "{} is a wage determination, not a union local, so it can't be "
+                "a home local. Leave the home local empty: on a job the "
+                "determination governs the pay run pays at least its wage.",
+                local.name,
+            ),
+        )
+
+
 @router.post("", response_model=EmployeeResponse, status_code=201)
-def create_employee(data: EmployeeCreate, db: Session = Depends(get_db)):
-    emp = Employee(**_clean_employee_fields(data.model_dump()))
+def create_employee(
+    request: Request, data: EmployeeCreate, db: Session = Depends(get_db)
+):
+    fields = data.model_dump(exclude={"ssn"})
+    if "ssn" in data.model_fields_set:
+        fields["ssn"] = data.ssn
+    full = _take_full_ssn(request, fields)
+    fields = _clean_employee_fields(fields)
+    _check_union_home(db, fields)
+    emp = Employee(**fields)
+    if full is not _ABSENT:
+        employee_ssn.store(emp, full)
     # Every new hire gets a self-service portal token and an onboarding checklist.
     _mint_portal_token(emp)
     db.add(emp)
@@ -211,16 +358,78 @@ def create_employee(data: EmployeeCreate, db: Session = Depends(get_db)):
 
 
 @router.put("/{emp_id}", response_model=EmployeeResponse)
-def update_employee(emp_id: int, data: EmployeeUpdate, db: Session = Depends(get_db)):
+def update_employee(
+    request: Request, emp_id: int, data: EmployeeUpdate, db: Session = Depends(get_db)
+):
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
     update_data = reject_null_updates(Employee, data.model_dump(exclude_unset=True))
+    full = _take_full_ssn(request, update_data)
+    _guard_last_four(update_data, emp, full)
+    _check_union_home(db, update_data, emp)
     for key, val in _clean_employee_fields(update_data).items():
         setattr(emp, key, val)
+    if full is not _ABSENT:
+        employee_ssn.store(emp, full)
     db.commit()
     db.refresh(emp)
     return emp
+
+
+# --- The full Social Security number (#1654) --------------------------------
+class SsnRevealRequest(StrictModel):
+    # why it is read: shown on the screen, printed, or written to a file
+    purpose: Literal["view", "print", "export"] = "view"
+
+
+@router.post("/{emp_id}/ssn")
+def reveal_full_ssn(
+    request: Request,
+    emp_id: int,
+    data: SsnRevealRequest,
+    db: Session = Depends(get_db),
+):
+    """The employee's full Social Security number, for an administrator
+    signed in (the employee form's Show button). Every call writes an audit
+    row naming who, which employee and the purpose, never the number.
+
+    The role gate in app.main already refuses every other role and every
+    API token on this path (it is one of the employee's HR parts, like the
+    bank accounts); the check here says so again, so the rule holds if the
+    gate's list ever changes. ``ssn`` is null with ``note`` when only the
+    last four are on file."""
+    if getattr(getattr(request, "state", None), "token_principal", None):
+        raise HTTPException(status_code=403, detail=_TOKEN_REVEAL_REFUSAL)
+    require_admin(request)
+    emp = db.query(Employee).filter(Employee.id == emp_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    try:
+        number = employee_ssn.full_ssn_for_document(
+            db, emp, data.purpose, db.info.get("acting_username")
+        )
+    except employee_ssn.SsnUnreadable as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    db.commit()
+    answer = {
+        "employee_id": emp.id,
+        "ssn": number,
+        "ssn_last_four": emp.ssn_last_four,
+        "has_full_ssn": emp.has_full_ssn,
+    }
+    if number is None:
+        answer["note"] = (
+            "Only the last four of this employee's Social Security number "
+            "are on file."
+        )
+    return answer
+
+
+_TOKEN_REVEAL_REFUSAL = (
+    "An API token cannot read a full Social Security number: it is shown to "
+    "an administrator signed in to SlowBooks Pro."
+)
 
 
 # --- Self-service portal access -------------------------------------------

@@ -102,11 +102,21 @@
                     <th>Description</th><th class="r">Current</th><th class="r">YTD</th>
                 </tr></thead>
                 <tbody>
+                    {% if union_earnings %}
+                    {% for e in union_earnings %}
+                    <tr>
+                        <td>{{ e.label }}</td>
+                        <td class="r">{{ e.amount | currency }}</td>
+                        <td class="r">&mdash;</td>
+                    </tr>
+                    {% endfor %}
+                    {% else %}
                     <tr>
                         <td>Gross Wages</td>
                         <td class="r">{{ gross_pay | currency }}</td>
                         <td class="r">{{ ytd.get('gross', 0) | currency }}</td>
                     </tr>
+                    {% endif %}
                     <tr class="total">
                         <td>Total Gross</td>
                         <td class="r">{{ gross_pay | currency }}</td>
@@ -164,6 +174,7 @@
     </div>
     {% endif %}
 
+    <div style="break-inside: avoid; page-break-inside: avoid;">
     <div class="net-box">
         <div>
             <span class="label">Net Wages (Current)</span>
@@ -174,6 +185,27 @@
         <td class="meta-label">Net Wages YTD:</td>
         <td>{{ ytd.get('net', 0) | currency }}</td>
     </tr></table>
+    </div>
+
+    {% if employer_funds %}
+    <div style="margin-top:14px">
+        <div class="section-label">Paid by your employer to union funds (not part of net pay)</div>
+        <table class="grid">
+            <thead><tr>
+                <th>Fund</th><th class="r">Current</th>
+            </tr></thead>
+            <tbody>
+            {% for f in employer_funds %}
+                <tr><td>{{ f.label }}</td><td class="r">{{ f.amount | currency }}</td></tr>
+            {% endfor %}
+                <tr class="total">
+                    <td>Total employer contributions</td>
+                    <td class="r">{{ total_employer_funds | currency }}</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
 
     {% if notes %}
     <div style="margin-top:10px">

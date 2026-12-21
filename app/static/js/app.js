@@ -94,6 +94,11 @@ const App = {
         '/hr/time-entries': { page: 'hr-time-entries', label: 'Time Entries',      render: () => TimeEntriesPage.render() },
         '/hr/pto':          { page: 'hr-pto',           label: 'Time Off',         render: () => PTOPage.render() },
         '/hr/benefits':     { page: 'hr-benefits',     label: 'Benefits',          render: () => BenefitsPage.render() },
+        // Union Payroll (#1654): the locals, a local, a rate sheet
+        '/hr/union':        { page: 'hr-union',        label: 'Union Payroll',     render: () => UnionPage.render() },
+        '/hr/union/:id':    { page: 'hr-union',        label: 'Union Local',       render: (id) => UnionPage.renderLocal(id) },
+        '/hr/union/sheets/:id': { page: 'hr-union',    label: 'Rate Sheet',        render: (id) => UnionPage.renderSheet(id) },
+        '/hr/union/certified/:id': { page: 'hr-union', label: 'Certified Payroll', render: (id) => CertifiedPayrollPage.render(id) },
         '/hr/deductions':   { page: 'hr-deductions',   label: 'Garnishments',      render: () => DeductionsPage.render() },
         '/hr/tax-forms':    { page: 'hr-tax-forms',    label: 'Tax Forms',         render: () => TaxFormsPage.render() },
         '/reseller-permits':{ page: 'reseller-permits',label: 'Reseller Permits', render: () => ResellerPermitsPage.render() },
@@ -2922,7 +2927,8 @@ const App = {
     // buttons for them and its new-document buttons (`rack`), the Report
     // Center's cards (`reports`), the global search's results (`search`),
     // the Home page's cards (`widgets`) and the form fields that ask
-    // featureOn(key). Nothing is deleted and the API answers as before. A
+    // featureOn(key). Nothing is deleted and the API answers as before. An
+    // area marked `offByDefault` is off until the setting is "true". A
     // construction company keeps the areas marked `construction`: its
     // contractor features are built on them.
     FEATURES: {
@@ -2947,6 +2953,10 @@ const App = {
             pages: ['reseller-permits'], rack: ['new_reseller_permit'] },
         foreign_currency: { setting: 'feature_foreign_currency', label: 'Foreign currencies',
             hides: 'The Currency and Exchange Rate fields on invoices, sales receipts and bills: every new document is in the home currency.' },
+        // Off until turned on (`offByDefault`): few companies pay union wages.
+        union_payroll: { setting: 'feature_union_payroll', label: 'Union Payroll', offByDefault: true,
+            hides: "Union and prevailing-wage payroll: the Union Payroll page with its locals, wage determinations, rate sheets and certified payroll reports, and an employee's Home local and Union classification. A shop that is not union turns it on for prevailing-wage jobs. It is off until turned on; what was entered stays.",
+            pages: ['hr-union'] },
     },
 
     // Is the area shown? An unknown key is: nothing hides by mistake.
@@ -2954,7 +2964,7 @@ const App = {
         const f = App.FEATURES[key];
         if (!f) return true;
         if (f.construction && typeof Terms !== 'undefined' && Terms.isConstruction && Terms.isConstruction()) return true;
-        return String((App.settings || {})[f.setting] ?? 'true') !== 'false';
+        return String((App.settings || {})[f.setting] ?? (f.offByDefault ? 'false' : 'true')) !== 'false';
     },
 
     // The area a page (data-page), a Fast Rack id, a report view, a search
@@ -3226,7 +3236,7 @@ const App = {
     // Sidebar entries the server serves to admins only (app.main RBAC).
     // Migrate Data too: its dry run and its import are refused to every
     // other role, so a bookkeeper had a page on which nothing worked.
-    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-deductions', 'hr-tax-forms', 'users', 'migrate'],
+    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-union', 'hr-deductions', 'hr-tax-forms', 'users', 'migrate'],
     // Pages the server refuses a read-only sign-in, reads included.
     NOT_FOR_READONLY_PAGES: ['audit'],
 

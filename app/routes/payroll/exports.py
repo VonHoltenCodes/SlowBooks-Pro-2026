@@ -65,6 +65,8 @@ def paystub_pdf_response(db: Session, stub: PayStub) -> Response:
     if po.counts_before(opening, run.pay_date):
         ytd["gross"] += po.amount(opening, "gross")
         ytd["net"] += po.amount(opening, "net")
+    # a union stub's employer fund contributions follow the company's
+    # setting, which the renderer reads through the stub's session (#1654)
     pdf = generate_paystub_pdf(
         stub,
         emp,

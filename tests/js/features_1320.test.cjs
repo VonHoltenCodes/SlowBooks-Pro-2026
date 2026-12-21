@@ -39,7 +39,10 @@ const OFF = (keys) => Object.fromEntries(keys.map(k => [`feature_${k}`, 'false']
 
 test('every area is on by default, and on for a setting left out', () => {
     const { App } = load({});
-    for (const key of Object.keys(App.FEATURES)) assert.equal(App.featureOn(key), true, key);
+    // Union Payroll (#1654) is the one area off until turned on
+    for (const key of Object.keys(App.FEATURES)) assert.equal(App.featureOn(key), key !== 'union_payroll', key);
+    assert.equal(App.FEATURES.union_payroll.offByDefault, true);
+    assert.equal(load({ feature_union_payroll: 'true' }).App.featureOn('union_payroll'), true);
     assert.equal(App.featureOn('no_such_area'), true);
     const { App: App2 } = load({ feature_budgets: 'true' });
     assert.equal(App2.featureOn('budgets'), true);
@@ -49,14 +52,15 @@ test('the table names the switches the server has, each with its words', () => {
     const { App } = load({});
     const server = fs.readFileSync(path.join(ROOT, 'app/services/features.py'), 'utf8').replace(/\s+/g, ' ');
     const found = {};
-    for (const m of server.matchAll(/Feature\( ?"([a-z_]+)", "([^"]+)",?( "[^"]+",?)? ?\)/g)) {
-        found[m[1]] = { label: m[2], construction: !!m[3] };
+    for (const m of server.matchAll(/Feature\( ?"([a-z_]+)", "([^"]+)",?( "[^"]+",?)?( on_by_default=False,?)? ?\)/g)) {
+        found[m[1]] = { label: m[2], construction: !!m[3], offByDefault: !!m[4] };
     }
     assert.deepEqual(Object.keys(found).sort(), Object.keys(App.FEATURES).sort());
     for (const [key, f] of Object.entries(App.FEATURES)) {
         assert.equal(f.setting, `feature_${key}`);
         assert.equal(f.label, found[key].label, key);
         assert.equal(!!f.construction, found[key].construction, key);
+        assert.equal(!!f.offByDefault, found[key].offByDefault, key);
         assert.ok(f.hides && f.hides.endsWith('.'), key);
     }
 });
@@ -142,7 +146,11 @@ test('the sidebar leaves out an area off, and shows it again when it is back on'
         assert.equal(shown[p], true, p);
     }
     for (const p of ['hr-tax-forms', 'reseller-permits', 'estimates', 'budgets', 'customers']) assert.equal(shown[p], false, p);
+    // Union Payroll (#1654) is off until turned on
     shown = sidebarWith(ctx, {});
+    assert.equal(shown['hr-union'], true);
+    assert.ok(Object.entries(shown).every(([p, h]) => h === (p === 'hr-union')));
+    shown = sidebarWith(ctx, { feature_union_payroll: 'true' });
     assert.ok(Object.values(shown).every(h => h === false));
 });
 
@@ -222,7 +230,7 @@ test('the Settings page draws one box per area, ticked while it shows', () => {
         const box = html.match(new RegExp(`<input type="checkbox" id="feature-${key}"[^>]*>`))[0];
         assert.match(box, new RegExp(`name="${f.setting}"`));
         assert.match(box, /data-bool/);
-        assert.equal(/ checked /.test(box), key !== 'budgets', key);
+        assert.equal(/ checked /.test(box), key !== 'budgets' && key !== 'union_payroll', key);
         assert.doesNotMatch(box, /disabled/);
     }
     // a construction company's contractor areas are ticked and locked

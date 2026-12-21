@@ -153,6 +153,8 @@ ENUM_SETTINGS = {
     # The Financial Statements Pack's choices (#1446)
     **{key: frozenset({"true", "false"}) for key in _statements_pack.BOOLEAN_KEYS},
     "statements_pack_report": frozenset(_statements_pack.REPORT_KINDS),
+    # Employer fund contributions on union pay stubs (#1654)
+    "union_stub_employer_funds": frozenset({"true", "false"}),
 }
 
 # The sentence a settings save answers with when the company type changed:

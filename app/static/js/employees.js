@@ -54,12 +54,17 @@ const EmployeesPage = {
             wc_class_code: '', notes: ''
         };
         if (id) emp = await API.get(`/employees/${id}`);
+        // what the SSN box started as, to tell a new number from the shown one
+        EmployeesPage._ssnEmp = emp;
+        EmployeesPage._ssnRevealed = '';
 
         const groups = await API.get('/benefits/groups').catch(() => []);
         const states = await API.get('/payroll/states').catch(() => []);
         EmployeesPage._states = states;
         const stateHint = (code) => { const st = states.find(x => x.code === (code || '').toUpperCase()); return st ? `${st.name}: ${st.summary}${st.uses_local_rate ? ' · needs a local rate' : ''}${st.uses_rate_election ? ' · elected rate' : ''}` : 'Type a 2-letter code; every state + DC is supported'; };
         const stateList = '<datalist id="state-codes">' + states.map(x => `<option value="${x.code}">${escapeHtml(x.name)} — ${escapeHtml(x.summary)}</option>`).join('') + '</datalist>';
+        // Union Payroll (#1654): the home local and classification, with the area on
+        const unionFields = typeof UnionPage !== 'undefined' ? await UnionPage.employeeFieldsHtml(emp) : '';
         const groupOpts = '<option value="">— none —</option>' + groups.map(g => `<option value="${g.id}" ${String(g.id) === String(emp.employee_group_id || '') ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('');
         openModal(id ? 'Edit Employee' : 'Add Employee', `
             <form onsubmit="EmployeesPage.save(event, ${id})" data-amount-form>
@@ -68,8 +73,7 @@ const EmployeesPage = {
                         <input name="first_name" required value="${escapeHtml(emp.first_name)}"></div>
                     <div class="form-group"><label>Last Name *</label>
                         <input name="last_name" required value="${escapeHtml(emp.last_name)}"></div>
-                    <div class="form-group"><label>SSN Last 4</label>
-                        <input name="ssn_last_four" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" title="The last four digits of the Social Security number" value="${escapeHtml(emp.ssn_last_four || '')}"></div>
+                    ${EmployeesPage._ssnFieldHtml(id, emp)}
                     <div class="form-group"><label>Email</label>
                         <input name="email" type="email" value="${escapeHtml(emp.email || '')}"></div>
                     <div class="form-group"><label>Pay Type</label>
@@ -85,6 +89,7 @@ const EmployeesPage = {
                         <input name="burden_pct" type="number" step="0.01" value="${emp.burden_pct ?? ''}" placeholder="blank = Labor cost type's" title="Overrides the labor cost type's burden % for this employee"></div>
                     <div class="form-group"><label>Benefit group</label>
                         <select name="employee_group_id" title="The group's benefit codes apply unless an enrollment overrides them">${groupOpts}</select></div>
+                    ${unionFields}
                     <div class="form-group"><label>Pay Frequency</label>
                         <select name="pay_frequency">
                             <option value="biweekly" ${(emp.pay_frequency||'biweekly')==='biweekly'?'selected':''}>Bi-Weekly</option>
@@ -167,13 +172,107 @@ const EmployeesPage = {
             </form>`);
     },
 
+    // ---- Social Security number (#1654) ---------------------------------
+    // The box shows •••-••-1234. It takes the full number (nine digits, with
+    // or without dashes) or only the last four. An administrator with a full
+    // number on file gets Show, which reads it from the server (recorded in
+    // the audit log) and Hide, which puts the mask back. The page holds the
+    // shown number only until Hide, Save, or the next employee form.
+    _ssnMask(lastFour) { return lastFour ? `•••-••-${lastFour}` : ''; },
+
+    _ssnFieldHtml(id, emp) {
+        const mask = EmployeesPage._ssnMask(emp.ssn_last_four);
+        const canShow = Boolean(id && emp.has_full_ssn && typeof App !== 'undefined' && App.isAdmin());
+        const show = canShow
+            ? `<button type="button" id="emp-ssn-show" class="btn btn-sm btn-secondary" data-admin aria-pressed="false" aria-controls="emp-ssn"
+                    title="Show the full number (recorded in the audit log)" onclick="EmployeesPage.toggleSsn(${Number(id)})">Show</button>`
+            : '';
+        const note = emp.has_full_ssn ? 'Full number on file.' : (emp.ssn_last_four ? 'Last four on file.' : '');
+        return `<div class="form-group"><label for="emp-ssn">Social Security number</label>
+                        <div style="display:flex;gap:6px;align-items:center;">
+                        <input id="emp-ssn" name="ssn_entry" autocomplete="off" spellcheck="false" inputmode="numeric" maxlength="11"
+                            title="The full Social Security number, like 123-45-6789, or only its last four" aria-describedby="emp-ssn-hint"
+                            data-ssn-mask="${escapeHtml(mask)}" value="${escapeHtml(mask)}" onbeforeinput="EmployeesPage._ssnBeforeInput(this, event)">
+                        ${show}</div>
+                        <small id="emp-ssn-hint" style="color:var(--gray-400);">${escapeHtml(note ? note + ' ' : '')}Fund reports and year-end forms need all nine digits; everywhere else shows the last four.</small></div>`;
+    },
+
+    // Typing in the box while it shows the mask starts the number afresh:
+    // the dots are never part of what is typed, and a delete key empties
+    // it. A click only places the caret (no box selects all its text on a
+    // click). Anything else (undo, a box already changed) is left alone.
+    _ssnBeforeInput(box, e) {
+        const mask = box.dataset.ssnMask;
+        if (!mask || box.value !== mask) return;
+        const type = (e && e.inputType) || '';
+        let text;
+        if (type.startsWith('insert')) {
+            text = e.data != null ? e.data : (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
+        } else if (type.startsWith('delete')) {
+            text = '';
+        } else {
+            return;
+        }
+        e.preventDefault();
+        const max = box.maxLength > 0 ? box.maxLength : 11;
+        box.value = String(text || '').replace(/[\r\n]/g, '').slice(0, max);
+        if (box.setSelectionRange) box.setSelectionRange(box.value.length, box.value.length);
+    },
+
+    // What the box adds to the saved body: nothing when it still shows what
+    // it was given; a full number as `ssn`; four digits as `ssn_last_four`
+    // (and the full number cleared, so the two never disagree); an emptied
+    // box clears both. Anything else goes as `ssn` and the server says why
+    // it is not a number.
+    _ssnFields(typed, emp, revealed) {
+        const t = String(typed ?? '').trim();
+        const mask = EmployeesPage._ssnMask(emp.ssn_last_four);
+        if (t === mask || (revealed && t === revealed)) return {};
+        if (t === '') {
+            if (emp.has_full_ssn) return { ssn: '', ssn_last_four: '' };
+            return emp.ssn_last_four ? { ssn_last_four: '' } : {};
+        }
+        if (/^\d{4}$/.test(t)) return emp.has_full_ssn ? { ssn: '', ssn_last_four: t } : { ssn_last_four: t };
+        return { ssn: t };
+    },
+
+    async toggleSsn(id) {
+        const box = document.getElementById('emp-ssn');
+        const btn = document.getElementById('emp-ssn-show');
+        if (!box || !btn) return;
+        if (btn.getAttribute('aria-pressed') === 'true') {
+            if (box.value === EmployeesPage._ssnRevealed) box.value = box.dataset.ssnMask || '';
+            EmployeesPage._ssnRevealed = '';
+            btn.setAttribute('aria-pressed', 'false');
+            btn.textContent = 'Show';
+            return;
+        }
+        try {
+            const r = await API.post(`/employees/${id}/ssn`, { purpose: 'view' });
+            if (!r.ssn) { toast(r.note || 'Only the last four are on file.'); return; }
+            EmployeesPage._ssnRevealed = r.ssn;
+            box.value = r.ssn;
+            btn.setAttribute('aria-pressed', 'true');
+            btn.textContent = 'Hide';
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
     async save(e, id) {
         e.preventDefault();
         const data = Object.fromEntries(new FormData(e.target).entries());
+        const ssnTyped = data.ssn_entry;
+        delete data.ssn_entry;
+        Object.assign(data, EmployeesPage._ssnFields(ssnTyped, EmployeesPage._ssnEmp || {}, EmployeesPage._ssnRevealed));
         data.pay_rate = parseFloat(data.pay_rate) || 0;
         data.cost_rate = data.cost_rate === '' || data.cost_rate === undefined ? null : parseFloat(data.cost_rate);
         data.burden_pct = data.burden_pct === '' || data.burden_pct === undefined ? null : parseFloat(data.burden_pct);
         data.employee_group_id = data.employee_group_id ? parseInt(data.employee_group_id) : null;
+        for (const k of ['union_local_id', 'union_classification_id']) {
+            if (k in data) data[k] = data[k] ? parseInt(data[k], 10) : null;
+        }
+        if ('union_member_number' in data) data.union_member_number = data.union_member_number.trim() || null;
+        // the union options (#1654) are saved on their own, after the employee
+        const unionExtras = typeof UnionPage !== 'undefined' ? UnionPage.takeEmployeeExtras(data) : null;
         data.state_allowances = parseInt(data.state_allowances) || 0;
         data.state_extra_withholding = parseFloat(data.state_extra_withholding) || 0;
         data.state_rate_override = data.state_rate_override === '' || data.state_rate_override === undefined ? null : parseFloat(data.state_rate_override);
@@ -187,8 +286,11 @@ const EmployeesPage = {
         else { delete data.manager_id; }
         if (!data.hire_date) delete data.hire_date;
         try {
-            if (id) { await API.put(`/employees/${id}`, data); toast('Employee updated'); }
-            else { await API.post('/employees', data); toast('Employee added'); }
+            let saved;
+            if (id) { saved = await API.put(`/employees/${id}`, data); toast('Employee updated'); }
+            else { saved = await API.post('/employees', data); toast('Employee added'); }
+            if (unionExtras && data.union_local_id) await UnionPage.saveEmployeeExtras((saved && saved.id) || id, unionExtras);
+            EmployeesPage._ssnRevealed = '';
             closeModal();
             App.navigate('#/employees');
         } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
@@ -224,7 +326,7 @@ const EmployeesPage = {
                 <dl class="detail-list" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 16px">
                     <dt>Name</dt><dd>${fullName}</dd>
                     <dt>Email</dt><dd>${escapeHtml(emp.email || '—')}</dd>
-                    <dt>SSN Last 4</dt><dd>${escapeHtml(emp.ssn_last_four || '—')}</dd>
+                    <dt>SSN</dt><dd>${escapeHtml(EmployeesPage._ssnMask(emp.ssn_last_four) || '—')}${emp.has_full_ssn ? ' · full number on file' : ''}</dd>
                     <dt>Pay Type</dt><dd>${emp.pay_type}</dd>
                     <dt>Pay Rate</dt><dd>${formatCurrency(emp.pay_rate)}${emp.pay_type==='hourly'?'/hr':'/yr'}</dd>
                     <dt>${Terms.text('Job cost rate')}</dt><dd>${emp.cost_rate ? formatCurrency(emp.cost_rate) + '/hr' : 'pay rate'}${emp.burden_pct ? ` + ${emp.burden_pct}% burden` : ''}</dd>

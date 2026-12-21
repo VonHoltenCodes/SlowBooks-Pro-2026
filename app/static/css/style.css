@@ -2054,6 +2054,77 @@ a:hover { text-decoration: underline; }
 .table--frozen tbody tr:nth-child(even) td:first-child { background: #f7f9fb; }
 .table--frozen tbody tr:hover td:first-child { background: #e8f0f8; }
 .table--frozen tbody td input { scroll-margin: 8px; }
+/* A grid whose row heads are th (the union rate sheet, #1654): the frozen
+   first column has a cell's padding and a ground of its own, as a td there
+   has. Without one the columns scrolled under it showed through the name. */
+.table--frozen tbody th:first-child {
+    padding: 3px 10px;
+    border-bottom: 1px solid #e8ecf0;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: left;
+    background: var(--panel-bg);
+}
+.table--frozen tbody tr:nth-child(even) th:first-child { background: #f7f9fb; }
+.table--frozen tbody tr:hover th:first-child { background: #e8f0f8; }
+/* A frozen table's footer rows (a report's rate, who pays and totals) are
+   set as its body rows are, the first cell frozen with them. */
+.table--frozen tfoot td,
+.table--frozen tfoot th {
+    padding: 3px 10px;
+    border-top: 1px solid #e8ecf0;
+    font-size: 11px;
+    white-space: nowrap;
+}
+.table--frozen tfoot th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    text-align: left;
+    background: var(--panel-bg);
+    box-shadow: inset -1px 0 0 var(--panel-border);
+}
+/* The union rate sheet (#1654): a local's sheet runs to a dozen funds or
+   more across, so the grid is set close and takes the wide page
+   (data-page-wide): a rate's box is 62px with no spinner (four decimals
+   fit), a fund's heading wraps to its box's width or its longest word, a
+   wage figured from another classification names it on a second line, and
+   the apprentice's next-step columns are off the sheet until a row needs
+   them (UnionPage.showAdv). */
+.union-grid thead th,
+.union-grid tbody td { padding-left: 5px; padding-right: 5px; }
+.union-grid thead th.union-fund {
+    white-space: normal;
+    vertical-align: bottom;
+}
+.union-grid .union-fund-head {
+    width: min-content;
+    min-width: 62px;
+    margin-left: auto;
+}
+.union-grid .union-fund-unit { font-weight: 400; font-size: 10px; }
+.union-grid input.union-rate { width: 62px; text-align: right; }
+.union-grid input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+.union-grid input[type="number"]::-webkit-inner-spin-button,
+.union-grid input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.union-grid td.union-wage,
+.union-grid td.union-adv { white-space: nowrap; }
+.union-grid .union-wage-from { margin-top: 2px; }
+.union-grid .union-wage-from select { max-width: 118px; }
+.union-grid .union-resolved { font-size: 11px; color: var(--text-muted); margin-left: 4px; }
+.union-grid td.union-adv select { max-width: 130px; }
+.union-grid .union-defaults-note {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: normal;
+    max-width: 200px;
+}
 /* the budget grid: the account's name at most 280px, all of it in its
    tooltip; each month's box 80px */
 .budget-grid { font-size: 11px; }
@@ -4605,4 +4676,11 @@ input,
 select {
     -webkit-user-select: text;
     user-select: text;
+}
+/* The labor rate sheet on screen (#1654): its line names are row heads,
+   set with a cell's padding so they do not touch the table's edge. */
+#lr-out tbody th[scope="row"] {
+    padding: 3px 10px;
+    border-bottom: 1px solid #e8ecf0;
+    font-size: 12px;
 }

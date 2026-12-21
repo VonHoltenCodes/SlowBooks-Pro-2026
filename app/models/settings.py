@@ -395,6 +395,13 @@ DEFAULT_SETTINGS = {
     "feature_fixed_assets": "true",
     "feature_reseller_permits": "true",
     "feature_foreign_currency": "true",
+    # Union Payroll (#1654) is the one area off until turned on: locals,
+    # rate sheets and an employee's home local and classification.
+    "feature_union_payroll": "false",
+    # A union pay stub lists each employer fund contribution in its own
+    # section, labeled as paid by the employer and not part of net pay
+    # (#1654). On by default; non-union stubs never show it.
+    "union_stub_employer_funds": "true",
     # Direct deposit (discussion #211): what the bank needs at the top of
     # an ACH file, saved once so a processed pay run downloads its file
     # from the page. The bank's routing number is the file's destination

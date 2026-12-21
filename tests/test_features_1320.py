@@ -37,6 +37,10 @@ def _customer(client):
     return r.json()["id"]
 
 
+# Union Payroll (#1654) is the one switch off until a company turns it on
+OFF_BY_DEFAULT = ["feature_union_payroll"]
+
+
 def test_every_switch_is_a_setting_that_defaults_on():
     assert SETTINGS == [
         "feature_budgets",
@@ -46,9 +50,12 @@ def test_every_switch_is_a_setting_that_defaults_on():
         "feature_payroll",
         "feature_purchase_orders",
         "feature_reseller_permits",
+        "feature_union_payroll",
     ]
     for key in SETTINGS:
-        assert DEFAULT_SETTINGS[key] == "true", key
+        want = "false" if key in OFF_BY_DEFAULT else "true"
+        assert DEFAULT_SETTINGS[key] == want, key
+        assert features.DEFAULTS[key] == want, key
 
 
 def test_an_upgraded_company_has_every_area_on(client, db_session):
@@ -59,11 +66,11 @@ def test_an_upgraded_company_has_every_area_on(client, db_session):
     db_session.commit()
     body = client.get("/api/settings").json()
     for key in SETTINGS:
-        assert body[key] == "true", key
+        assert body[key] == ("false" if key in OFF_BY_DEFAULT else "true"), key
     status = _status(client)
     assert set(status) == {f.key for f in features.FEATURES}
     for st in status.values():
-        assert st["on"] is True, st
+        assert st["on"] is (st["setting"] not in OFF_BY_DEFAULT), st
         assert st["why_not"] is None, st
         # an empty company holds nothing, so nothing to say
         assert st["note"] is None, st
