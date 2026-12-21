@@ -28,10 +28,19 @@
                "</style" in it cannot end the string or this block. Every
                other report has none: the footer is as it was. #}
             content: {% if pack_legend_css %}{{ pack_legend_css }} "\A" {% endif %}{{ company.get('company_name', '') | css_line }} " — page " counter(page) " of " counter(pages);
-            {% if pack_legend_css %}white-space: pre-wrap;{% endif %}
             font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-            font-size: 8px;
+            {# With the pack's legend (#1459) the footer is the size and
+               color of the report heading's meta line, the smallest running
+               text a report prints (9.5px, #555: 7.5:1 on white, past the
+               4.5:1 the contrast tests hold text to); the 8px #888 it had
+               was too small and too light to read as a line the statements
+               rest on. Every other report's footer is as it was. #}
+            {% if pack_legend_css %}white-space: pre-wrap;
+            font-size: 9.5px;
+            color: #555;
+            {% else %}font-size: 8px;
             color: #888;
+            {% endif %}
         }
     }
     {% if pack %}
