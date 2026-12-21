@@ -155,6 +155,7 @@ ENUM_SETTINGS = {
     "statements_pack_report": frozenset(_statements_pack.REPORT_KINDS),
     # Employer fund contributions on union pay stubs (#1654)
     "union_stub_employer_funds": frozenset({"true", "false"}),
+    "statements_pack_compare": frozenset(_statements_pack.COMPARE_KINDS),
 }
 
 # The sentence a settings save answers with when the company type changed:

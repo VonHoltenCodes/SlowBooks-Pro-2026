@@ -880,8 +880,13 @@ def reports(client, acc, db, w):
             ],
         },
     )
+    # the Financial Statements Pack beside the prior year, with its
+    # statement of changes in equity and the accountant's notes (#1459)
+    send(client, "put", "/api/settings", {"statements_pack_notes": w("notes")})
     span = "start_date=2026-01-01&end_date=2026-12-31"
     return [
+        f"/api/reports/financial-statements/pdf?{span}&compare=prior_year"
+        "&changes_in_equity=true&cash_flows=true",
         "/api/reports/ar-aging/pdf?as_of_date=2026-10-01",
         "/api/reports/ap-aging/pdf?as_of_date=2026-10-01",
         f"/api/reports/profit-loss/pdf?{span}",

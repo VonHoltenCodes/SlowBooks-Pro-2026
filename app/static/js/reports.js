@@ -4244,6 +4244,11 @@ ReportsPage._packFromSettings = function (s) {
         omit_disclosures: yes('statements_pack_omit_disclosures', 'false'),
         other_basis: yes('statements_pack_other_basis', 'false'),
         not_independent: yes('statements_pack_not_independent', 'false'),
+        // #1459
+        compare: ['prior_period', 'prior_year'].includes(s.statements_pack_compare) ? s.statements_pack_compare : 'none',
+        changes_in_equity: yes('statements_pack_changes_in_equity', 'false'),
+        balance_sheet_first: yes('statements_pack_balance_sheet_first', 'false'),
+        notes: s.statements_pack_notes || '',
         range: null,
     };
 };
@@ -4262,6 +4267,9 @@ ReportsPage.packQuery = function () {
         accountant_report: p.report,
         legend: p.legend,
         basis_wording: p.basis_wording,
+        compare: p.compare,
+        changes_in_equity: String(p.changes_in_equity),
+        balance_sheet_first: String(p.balance_sheet_first),
     });
     return q.toString();
 };
@@ -4306,6 +4314,7 @@ ReportsPage.packOptionsHtml = function () {
     const cashNote = p.cashBasis
         ? `<p id="pack-cash-flows-note" class="hint" style="margin:0 0 6px;">The Statement of Cash Flows is drawn on the accrual basis, and this company's reports run on the cash basis (Settings → Company → Reports), so the pack leaves it out.</p>`
         : '';
+    const compares = [['none', 'Nothing (one column of figures)'], ['prior_period', 'Prior period (the same length just before)'], ['prior_year', 'Prior year (the same dates a year earlier)']];
     const kinds = [['none', 'None'], ['preparation', 'Preparation (no report; the legend says no assurance is provided)'], ['compilation', 'Compilation (a report ahead of the statements)']];
     return `<details id="pack-options" style="margin-top:12px;" ${ReportsPage._packOpen ? 'open' : ''} ontoggle="ReportsPage._packOpen = this.open">
         <summary>Pack choices</summary>
@@ -4315,7 +4324,20 @@ ReportsPage.packOptionsHtml = function () {
             ${cashNote}
             ${box('pack-trial-balance', 'trial_balance', 'Trial Balance')}
             ${box('pack-cover', 'cover', 'Cover page')}
+            ${box('pack-changes-in-equity', 'changes_in_equity', escapeHtml(T('Statement of Changes in Equity')), 'aria-describedby="pack-changes-in-equity-hint"')}
+            <p id="pack-changes-in-equity-hint" class="hint" style="margin:0 0 6px;">${escapeHtml(T('Equity') === 'Equity'
+                ? `Equity at the start of the period, the period's net income, what the owners put in and took out, and equity at the end, which is the ${T('Balance Sheet')}'s total equity. Printed after the ${T('Profit & Loss')}.`
+                : `Net assets at the start of the period, the change in net assets, any other change, and net assets at the end, which is the ${T('Balance Sheet')}'s total. Printed after the ${T('Profit & Loss')}.`)}</p>
+            ${box('pack-balance-sheet-first', 'balance_sheet_first', `${escapeHtml(T('Balance Sheet'))} first`, 'aria-describedby="pack-balance-sheet-first-hint"')}
+            <p id="pack-balance-sheet-first-hint" class="hint" style="margin:0 0 6px;">${escapeHtml(`Compiled statements usually open with the ${T('Balance Sheet')}. Off, the ${T('Profit & Loss')} comes first.`)}</p>
         </fieldset>
+        <div class="form-group">
+            <label for="pack-compare">Compare with</label>
+            <select id="pack-compare" data-pack="compare" aria-describedby="pack-compare-hint" ${set}>
+                ${compares.map(([v, words]) => `<option value="${v}" ${p.compare === v ? 'selected' : ''}>${words}</option>`).join('')}
+            </select>
+            <p id="pack-compare-hint" class="hint" style="margin:4px 0 0;">${escapeHtml(`A column of the earlier period's figures beside each statement, totals included; the ${T('Balance Sheet')} beside the earlier period's end date.`)}</p>
+        </div>
         <div class="form-grid">
             ${field('pack-basis-wording', 'basis_wording', 'Basis wording (printed under each title)', 'maxlength="80" placeholder="Modified Cash Basis"')}
             <div class="form-group">
@@ -4349,6 +4371,11 @@ ReportsPage.packOptionsHtml = function () {
                 ${box('pack-not-independent', 'not_independent', 'The accountant is not independent', 'data-admin')}
             </fieldset>
             <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packStandardWording()" data-admin>Use standard wording</button>
+        </div>
+        <div class="form-group">
+            <label for="pack-notes">Notes to the financial statements</label>
+            <textarea id="pack-notes" data-pack="notes" rows="8" maxlength="20000" aria-describedby="pack-notes-hint" ${typed} data-admin>${escapeHtml(p.notes)}</textarea>
+            <p id="pack-notes-hint" class="hint" style="margin:4px 0 0;">The accountant's own text, printed as plain text on the last statement page (ahead of the Trial Balance). A blank line starts a new paragraph. The notes print as saved: use Save choices before Print or Save PDF. With no text, the pack prints no notes page.</p>
         </div>
         <div class="form-actions" style="justify-content:flex-start;">
             <button type="button" class="btn btn-primary btn-sm" onclick="ReportsPage.packSave(this)" data-admin>Save choices</button>
@@ -4415,6 +4442,10 @@ ReportsPage.packSave = async function (button) {
             statements_pack_omit_disclosures: str(p.omit_disclosures),
             statements_pack_other_basis: str(p.other_basis),
             statements_pack_not_independent: str(p.not_independent),
+            statements_pack_compare: p.compare,
+            statements_pack_changes_in_equity: str(p.changes_in_equity),
+            statements_pack_balance_sheet_first: str(p.balance_sheet_first),
+            statements_pack_notes: p.notes,
         });
         toast('Pack choices saved for this company');
     } catch (err) {
