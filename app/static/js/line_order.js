@@ -3,9 +3,11 @@
  * below any line, on every document line grid (invoices, estimates, sales
  * receipts, credit memos, bills, vendor credits, purchase orders, recurring
  * invoices). Alt+Enter inserts a line below the line the keyboard is on,
- * Alt+Shift+Enter one above it (#1411; Option on a Mac). Alt+ArrowUp moves
- * the line up one place and Alt+ArrowDown down one (#1458; Option+arrows on
- * a Mac).
+ * Alt+Shift+Enter one above it (#1411; Option on a Mac). Alt+Shift+ArrowUp
+ * moves the line up one place and Alt+Shift+ArrowDown down one (#1458;
+ * Option+Shift+arrows on a Mac). Alt+ArrowUp / Alt+ArrowDown without Shift
+ * stay the type-ahead picker's keys (combobox.js: open its list, take the
+ * highlighted name and close it), so a line's Item or Account box keeps them.
  *
  * A grid opts in with one call once its <tbody> is on the page:
  *
@@ -106,14 +108,16 @@ const LineOrder = {
         };
     },
 
-    // The move keys (#1458): Alt+ArrowUp up one place, Alt+ArrowDown down
-    // one; Option+arrows on a Mac. As a person reads them, and as
-    // aria-keyshortcuts spells them.
+    // The move keys (#1458): Alt+Shift+ArrowUp up one place,
+    // Alt+Shift+ArrowDown down one; Option+Shift+arrows on a Mac. Shift,
+    // because Alt+ArrowDown / Alt+ArrowUp open and close a type-ahead
+    // picker's list (combobox.js), and a line's Item and Account boxes are
+    // pickers. As a person reads them, and as aria-keyshortcuts spells them.
     moveKeys() {
         const mac = typeof App !== 'undefined' && App && typeof App.isMac === 'function' && App.isMac();
         return {
-            up: { text: mac ? '\u2325\u2191' : 'Alt+\u2191', aria: 'Alt+ArrowUp' },
-            down: { text: mac ? '\u2325\u2193' : 'Alt+\u2193', aria: 'Alt+ArrowDown' },
+            up: { text: mac ? '\u2325\u21e7\u2191' : 'Alt+Shift+\u2191', aria: 'Alt+Shift+ArrowUp' },
+            down: { text: mac ? '\u2325\u21e7\u2193' : 'Alt+Shift+\u2193', aria: 'Alt+Shift+ArrowDown' },
         };
     },
 
@@ -229,9 +233,11 @@ const LineOrder = {
     onKey(e) {
         if (!e || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return false;
         const enter = LineOrder._isEnter(e);
-        const arrow = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+        const dir = enter ? 0 : LineOrder._moveDir(e);
+        const arrow = dir !== 0;
         if (!enter && !arrow) return false;
-        if (arrow && e.shiftKey) return false;
+        // Alt+arrow without Shift is the picker's (see moveKeys)
+        if (arrow && !e.shiftKey) return false;
         if (e.defaultPrevented) return false;
         const el = e.target;
         if (!el || !el.closest) return false;
@@ -243,7 +249,6 @@ const LineOrder = {
         if (!tbody || !LineOrder._opts.has(tbody)) return false;
         const row = LineOrder.lineOf(tr);
         if (arrow) {
-            const dir = e.key === 'ArrowUp' ? -1 : 1;
             const btn = row.querySelector(`[data-line-order="${dir < 0 ? 'up' : 'down'}"]`);
             if (!btn || btn.disabled || btn.offsetParent === null) return false;
             const rows = LineOrder.rows(tbody);
@@ -255,6 +260,7 @@ const LineOrder = {
             if (list) LineOrder._closeList(list);
             LineOrder.moveRow(row, dir);
             LineOrder._changed(tbody);
+            LineOrder._keepFocus(el);
             return true;
         }
         const btn = row.querySelector(`[data-line-order="${e.shiftKey ? 'insert-above' : 'insert'}"]`);
@@ -265,6 +271,25 @@ const LineOrder = {
         if (list) LineOrder._closeList(list);
         LineOrder.insert(tbody, row, e.shiftKey);
         return true;
+    },
+
+    // An arrow of the move keys, by the key it is (e.code) as well as by
+    // what it reports, as Return is read below: -1 up, 1 down, 0 neither.
+    _moveDir(e) {
+        if (e.key === 'ArrowUp' || e.code === 'ArrowUp') return -1;
+        if (e.key === 'ArrowDown' || e.code === 'ArrowDown') return 1;
+        return 0;
+    },
+
+    // After a move key the keyboard stays on the control it was on, which
+    // went with its line: a line moved up is taken out and put back, which
+    // drops its focus, so the control is focused again, and a screen reader
+    // reads its name with the line's new place ("Description, line 2"), as
+    // it reads an inserted line's first field (#1458).
+    _keepFocus(control) {
+        if (!control || control.isConnected === false || control.disabled || typeof control.focus !== 'function') return;
+        if (typeof document !== 'undefined' && document.activeElement === control && typeof control.blur === 'function') control.blur();
+        control.focus();
     },
 
     // The Return key, by the key it is (e.code) as well as by what it types

@@ -114,8 +114,8 @@ def test_a_carried_bills_edit_form_offers_no_line_changes_and_says_why(
         for key in (
             "Alt+Enter",
             "Alt+Shift+Enter",
-            "Alt+ArrowUp",
-            "Alt+ArrowDown",
+            "Alt+Shift+ArrowUp",
+            "Alt+Shift+ArrowDown",
         ):
             page.keyboard.press(key)
         assert page.evaluate(FORM_STATE)["rows"] == 1

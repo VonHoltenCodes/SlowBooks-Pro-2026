@@ -166,3 +166,17 @@ test('Budget vs Actual renders and refreshes without a date choice, keeping date
     m.ctx.ReportsPage._live.step(1);
     assert.equal(m.location.hash, '#/reports/budget-vs-actual?year=2026');
 });
+
+test('an older Budget vs Actual address with dates opens on its year, saying nothing of dates', async () => {
+    const m = mount(MONTHS_SETTINGS);
+    const said = [];
+    let read = 0;
+    m.ctx.toast = (msg) => { said.push(msg); };
+    m.ctx.datesFromQuery = () => { read++; return { start_date: '', end_date: '' }; };
+    m.ctx.BudgetsPage._year = 2026;
+    m.ctx.BudgetsPage._fyChosen = true;
+    await m.ctx.BudgetsPage.showVariance({ year: '2026', period: 'this_year', start_date: '2026-02-30', end_date: '2026-01-01' });
+    assert.equal(read, 0);
+    assert.deepEqual(said, []);
+    assert.equal(m.location.hash, '#/reports/budget-vs-actual?year=2026');
+});
