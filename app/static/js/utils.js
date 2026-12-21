@@ -2035,7 +2035,7 @@ function _listTableHtml(state) {
     // the filter left nothing: say so in the list's own box
     const none = !rows.length && (state.items || []).length
         ? `<tr class="list-none"><td colspan="${cols.length}">${state.noneText || 'No records match.'}</td></tr>` : '';
-    return `<table${state.tableId ? ` id="${state.tableId}"` : ''}${state.tableClass ? ` class="${state.tableClass}"` : ''}>
+    return `<table${state.tableId ? ` id="${state.tableId}"` : ''}${state.tableClass ? ` class="${state.tableClass}"` : ''}${state.labelledBy ? ` aria-labelledby="${state.labelledBy}"` : ''}>
         <thead><tr>${ths}</tr></thead><tbody${state.tbodyId ? ` id="${state.tbodyId}"` : ''}>${rows.map(row).join('')}${none}</tbody>${state.foot ? state.foot(view) : ''}</table>`;
 }
 
@@ -2078,7 +2078,8 @@ function _listPagerHtml(state) {
 // takes it, with `id` (or sort.id), and optionally `match` (item => bool,
 // the page's own filters: a search box, a Show choice), `name` (said after
 // each pager control where a page has several lists), `noneText`,
-// `tableClass`, `foot` (view => '<tfoot>…</tfoot>'), `source` (listSource).
+// `tableClass`, `labelledBy` (the id of the heading that names the table),
+// `foot` (view => '<tfoot>…</tfoot>'), `source` (listSource).
 function listViewHtml(opts) {
     const id = opts.id || (opts.sort && opts.sort.id);
     const kept = _listSortState[id];

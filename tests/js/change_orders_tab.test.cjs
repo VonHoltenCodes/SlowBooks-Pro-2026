@@ -162,9 +162,12 @@ test('a draft or pending change order offers Withdraw, and the log shows where i
         { id: 7, number: '1-SCO-001', kind: 'sub', status: 'draft', funding: 'contract', cost_total: 1, markup_total: 0, sell_total: 1 },
         { id: 8, number: '1-PCO-003', kind: 'pco', status: 'withdrawn', funding: 'contract', cost_total: 1, markup_total: 0, sell_total: 1 },
     ]);
-    assert.match(log, /JobsPage\.coWithdraw\(6\)/);
-    assert.doesNotMatch(log, /JobsPage\.coWithdraw\(7\)/); // a sub CO is rejected
-    assert.doesNotMatch(log, /JobsPage\.coWithdraw\(8\)/);
+    // every row draws Withdraw in its place (#1647): live on the open one,
+    // grayed with the reason where the change order rules it out
+    const withdraw = id => (new RegExp(`<button[^>]*onclick="JobsPage\\.coWithdraw\\(${id}\\)"[^>]*>`).exec(log) || [''])[0];
+    assert.doesNotMatch(withdraw(6), /aria-disabled/);
+    assert.match(withdraw(7), /aria-disabled="true"[^>]*title="A sub change order is rejected, not withdrawn"/);
+    assert.match(withdraw(8), /aria-disabled="true"[^>]*title="This change order is already withdrawn"/);
     assert.match(log, /Owner rep<div[^>]*>2026-10-02<\/div>/);
     assert.match(log, /Withdrawn/);
     assert.match(log, /<th scope="col">Sent<\/th>/);

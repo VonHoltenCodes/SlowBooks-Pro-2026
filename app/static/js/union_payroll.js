@@ -189,23 +189,33 @@ const UnionPage = {
     // for the forms' setTimeout fills.
     pageHtml(locals, certified, stubOn) {
         const unions = locals.filter(l => l.kind !== 'prevailing_wage');
-        const rows = locals.map(l => `<tr ${l.is_active ? '' : 'class="row--dim"'}>
+        // the locals are a record list like every other (#1647): the shared
+        // pager, held headings and sortable columns, in a box of its own so
+        // the sections under it keep their room
+        const row = l => `<tr data-id="${Number(l.id)}"${l.is_active ? '' : ' class="row--dim"'}>
                 <td><a href="#/hr/union/${Number(l.id)}">${escapeHtml(l.name)}</a>${l.kind === 'prevailing_wage' ? ' <span class="badge">wage determination</span>' : ''}${l.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}</td>
                 <td>${escapeHtml(l.union_name || '')}</td>
                 <td>${escapeHtml(l.local_number || '')}</td>
                 <td>${escapeHtml(l.trade || '')}</td>
                 <td class="amount">${Number(l.member_count)}</td>
                 <td class="amount">${Number(l.sheet_count)}</td>
-            </tr>`).join('');
+            </tr>`;
+        const rows = locals.length ? `<div class="union-list">${listViewHtml({
+            id: 'union-locals',
+            name: 'locals',
+            columns: [{ label: 'Local', key: 'name' }, { label: 'Union', key: 'union_name' },
+                { label: 'Number', key: 'local_number' }, { label: 'Trade', key: 'trade' },
+                { label: 'Members', cls: 'amount', key: 'member_count' }, { label: 'Rate sheets', cls: 'amount', key: 'sheet_count' }],
+            sort: { id: 'union-locals' },
+            items: locals,
+            row,
+        })}</div>` : '';
         return `
             <div class="page-header">
                 <div style="display:flex; gap:4px; align-items:center;"><h2>Union Payroll</h2>${hint('Enter each local you work under, its classifications and funds, and its wage sheet the way the local prints it. When a new sheet arrives, copy the last one forward to its start date and change what changed; the old one stays for history. SlowBooks Pro ships no local\'s rates.', 'Union Payroll')}</div>
                 <div><button class="btn btn-primary" data-write onclick="UnionPage.localForm()">+ Add Local</button></div>
             </div>
-            ${rows ? `<div class="table-container"><table>
-                <thead><tr><th scope="col">Local</th><th scope="col">Union</th><th scope="col">Number</th><th scope="col">Trade</th><th scope="col" class="amount">Members</th><th scope="col" class="amount">Rate sheets</th></tr></thead>
-                <tbody>${rows}</tbody>
-            </table></div>` : '<div class="empty-state"><p>No locals yet. Add the local your employees belong to, then its classifications, funds and wage sheet. A shop that is not union adds the prevailing wage determination for a covered project here the same way, as the kind Prevailing wage determination.</p></div>'}
+            ${rows || '<div class="empty-state"><p>No locals yet. Add the local your employees belong to, then its classifications, funds and wage sheet. A shop that is not union adds the prevailing wage determination for a covered project here the same way, as the kind Prevailing wage determination.</p></div>'}
             ${unions.length ? UnionPage.fundReportFormHtml(unions) : ''}
             ${certified || ''}
             ${locals.length ? UnionPage.laborRateFormHtml(locals) : ''}
@@ -308,7 +318,7 @@ const UnionPage = {
         } catch (err) { return UnionPage._failed(err); }
         UnionPage._local = l;
         const lid = Number(l.id);
-        const classRows = l.classifications.map(c => `<tr ${c.is_active ? '' : 'class="row--dim"'}>
+        const classRow = c => `<tr data-id="${Number(c.id)}"${c.is_active ? '' : ' class="row--dim"'}>
                 <td>${escapeHtml(c.name)}${c.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}</td>
                 <td>${escapeHtml(UnionPage.KINDS[c.kind] || c.kind)}</td>
                 <td class="amount">${Number(c.sort_order)}</td>
@@ -316,8 +326,8 @@ const UnionPage = {
                     <button class="btn btn-sm btn-secondary" aria-label="Edit classification ${escapeHtml(c.name)}" onclick="UnionPage.classForm(${Number(c.id)})">Edit</button>
                     <button data-destructive data-write class="btn btn-sm btn-danger" aria-label="Delete classification ${escapeHtml(c.name)}" onclick="UnionPage.deleteClass(${Number(c.id)})">Delete</button>
                 </td>
-            </tr>`).join('');
-        const fundRows = l.funds.map(f => `<tr ${f.is_active ? '' : 'class="row--dim"'}>
+            </tr>`;
+        const fundRow = f => `<tr data-id="${Number(f.id)}"${f.is_active ? '' : ' class="row--dim"'}>
                 <td>${escapeHtml(f.name)}${f.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}${f.association_only ? ' <span class="badge badge-draft">association only</span>' : ''}</td>
                 <td>${escapeHtml(UnionPage.PAID_BY[f.paid_by] || f.paid_by)}${f.member_chooses ? ', the member chooses' : ''}</td>
                 <td>${escapeHtml(UnionPage.BASES[f.basis] || f.basis)}</td>
@@ -326,8 +336,8 @@ const UnionPage = {
                     <button class="btn btn-sm btn-secondary" aria-label="Edit fund ${escapeHtml(f.name)}" onclick="UnionPage.fundForm(${Number(f.id)})">Edit</button>
                     <button data-destructive data-write class="btn btn-sm btn-danger" aria-label="Delete fund ${escapeHtml(f.name)}" onclick="UnionPage.deleteFund(${Number(f.id)})">Delete</button>
                 </td>
-            </tr>`).join('');
-        const sheetRows = [...l.sheets].reverse().map(s => `<tr>
+            </tr>`;
+        const sheetRow = s => `<tr data-id="${Number(s.id)}">
                 <td><a href="#/hr/union/sheets/${Number(s.id)}">${escapeHtml(s.label)}</a>${current && current.id === s.id ? ' <span class="badge badge-paid">in force today</span>' : ''}</td>
                 <td>${escapeHtml(UnionPage.sheetDates(s))}</td>
                 <td>${escapeHtml(s.counties || '')}</td>
@@ -335,7 +345,7 @@ const UnionPage = {
                     <button class="btn btn-sm btn-secondary" data-write aria-label="Copy ${escapeHtml(s.label)} forward" onclick="UnionPage.copyForwardForm(${Number(s.id)})">Copy forward</button>
                     <button data-destructive data-write class="btn btn-sm btn-danger" aria-label="Delete sheet ${escapeHtml(s.label)}" onclick="UnionPage.deleteSheet(${Number(s.id)}, ${lid})">Delete</button>
                 </td>
-            </tr>`).join('');
+            </tr>`;
         const facts = [l.union_name, l.local_number ? `Local ${l.local_number}` : '', l.trade].filter(Boolean).map(escapeHtml).join(' · ');
         return `
             <div class="page-header">
@@ -350,25 +360,31 @@ const UnionPage = {
             </div>
             <section aria-labelledby="union-sheets-h" style="margin-bottom:20px;">
                 <div class="settings-h-row"><h3 id="union-sheets-h" style="margin:0;font-size:14px;">Rate sheets</h3>${hint('Each sheet is in force from its date to the next sheet\'s. Copy forward makes the next one from this one, every rate included, and ends this one the day before.', 'Rate sheets')}</div>
-                ${sheetRows ? `<div class="table-container"><table>
-                    <thead><tr><th scope="col">Sheet</th><th scope="col">In force</th><th scope="col">Counties</th><th scope="col"></th></tr></thead>
-                    <tbody>${sheetRows}</tbody></table></div>` : UnionPage._empty('No rate sheets yet.')}
+                ${l.sheets.length ? UnionPage._localList('union-sheets', 'rate sheets',
+                    [{ label: 'Sheet', key: 'label' }, { label: 'In force', key: 'effective_from' }, { label: 'Counties', key: 'counties' }, 'Actions'],
+                    [...l.sheets].reverse(), sheetRow) : UnionPage._empty('No rate sheets yet.')}
                 <div style="margin-top:8px;"><button class="btn btn-sm btn-primary" data-write onclick="UnionPage.sheetForm(${lid})">+ New Rate Sheet</button></div>
             </section>
             <section aria-labelledby="union-classes-h" style="margin-bottom:20px;">
                 <div class="settings-h-row"><h3 id="union-classes-h" style="margin:0;font-size:14px;">Classifications</h3>${hint('The rows of the sheet: journeyman, foreman levels, apprentice steps, equipment groups. They stay from sheet to sheet, so an employee\'s classification survives a new sheet.', 'Classifications')}</div>
-                ${classRows ? `<div class="table-container"><table>
-                    <thead><tr><th scope="col">Classification</th><th scope="col">Kind</th><th scope="col" class="amount">Order</th><th scope="col"></th></tr></thead>
-                    <tbody>${classRows}</tbody></table></div>` : UnionPage._empty('No classifications yet.')}
+                ${l.classifications.length ? UnionPage._localList('union-classes', 'classifications',
+                    [{ label: 'Classification', key: 'name' }, { label: 'Kind', key: 'kind' }, { label: 'Order', cls: 'amount', key: 'sort_order' }, 'Actions'],
+                    l.classifications, classRow) : UnionPage._empty('No classifications yet.')}
                 <div style="margin-top:8px;"><button class="btn btn-sm btn-primary" data-write onclick="UnionPage.classForm(null, ${lid})">+ Add Classification</button></div>
             </section>
             <section aria-labelledby="union-funds-h">
                 <div class="settings-h-row"><h3 id="union-funds-h" style="margin:0;font-size:14px;">Funds</h3>${hint('The columns of the sheet: health and welfare, pension, annuity, training, dues, vacation. Each says who pays it, what it is charged on and which fund office is paid; several funds can share one fund office.', 'Funds')}</div>
-                ${fundRows ? `<div class="table-container"><table>
-                    <thead><tr><th scope="col">Fund</th><th scope="col">Who pays</th><th scope="col">Charged on</th><th scope="col">Fund office</th><th scope="col"></th></tr></thead>
-                    <tbody>${fundRows}</tbody></table></div>` : UnionPage._empty('No funds yet.')}
+                ${l.funds.length ? UnionPage._localList('union-funds', 'funds',
+                    [{ label: 'Fund', key: 'name' }, { label: 'Who pays', key: 'paid_by' }, { label: 'Charged on', key: 'basis' }, { label: 'Fund office', key: 'vendor_name' }, 'Actions'],
+                    l.funds, fundRow) : UnionPage._empty('No funds yet.')}
                 <div style="margin-top:8px;"><button class="btn btn-sm btn-primary" data-write onclick="UnionPage.fundForm(null, ${lid})">+ Add Fund</button></div>
             </section>`;
+    },
+
+    // A local's rate sheets, classifications and funds: each a record list
+    // like every other (#1647), named for its pager, in a box of its own.
+    _localList(id, name, columns, items, row) {
+        return `<div class="union-list">${listViewHtml({ id, name, columns, sort: { id }, items, row, labelledBy: `${id}-h` })}</div>`;
     },
 
     _reloadLocal() {

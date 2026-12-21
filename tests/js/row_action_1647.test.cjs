@@ -98,6 +98,8 @@ const LISTS = [
     ['deductions.js', 'row: g =>', ['End order']],
     ['memorized.js', 'rowHtml(r) {', ['Enter now', 'Resume', 'Pause']],
     ['items.js', 'row: item =>', ['Adjust', 'History']],
+    // the lists the 2.33.1 features added (union payroll, construction)
+    ['jobs.js', 'coRowActions(co) {', ['Submit', 'Approve', 'Reject', 'Withdraw', 'Promote', 'Revise', 'Void', 'Make sub order', 'PDF']],
 ];
 
 for (const [file, marker, labels] of LISTS) {
@@ -111,6 +113,32 @@ for (const [file, marker, labels] of LISTS) {
             assert.ok(row.includes(`rowAction('${label}'`), `${file}: ${label} drawn by rowAction`);
             assert.ok(!row.includes(`>${label}</button>`), `${file}: ${label} not drawn by hand`);
         }
+    });
+}
+
+// The lists whose rows have no button the row's state rules out: none may
+// leave one out by a condition, so their rows stay alike (a button the
+// sign-in may not use is hidden by the read-only rules, not by the row).
+const NO_STATE_BUTTONS = [
+    ['union_payroll.js', 'const classRow = c =>'],
+    ['union_payroll.js', 'const fundRow = f =>'],
+    ['union_payroll.js', 'const sheetRow = s =>'],
+    ['union_payroll.js', 'const row = l =>'],
+    ['certified_payroll.js', 'const jobRow = j =>'],
+    ['certified_payroll.js', 'const creditRow = c =>'],
+    ['settings.js', 'list.map(q => `<tr>'],
+    ['settings.js', 'backups.map(b => `<tr>'],
+    ['settings.js', 'templates.map(t => `<tr>'],
+];
+
+for (const [file, marker] of NO_STATE_BUTTONS) {
+    test(`${file} (${marker}) leaves no button out by the row's state`, () => {
+        const src = read(file);
+        const at = src.indexOf(marker);
+        assert.ok(at >= 0, marker);
+        const row = src.slice(at, src.indexOf('</tr>', at));
+        assert.doesNotMatch(row, /\?\s*[`'"]\s*<button/, `${file}: a button drawn on a condition`);
+        assert.doesNotMatch(row, /:\s*[`'"]\s*<button/, `${file}: a button drawn on a condition`);
     });
 }
 
@@ -190,4 +218,56 @@ test('Memorized: Enter now and Pause on an ended or paused schedule', () => {
     assert.deepEqual(said({ status: 'active' }), [['Enter now', ''], ['Pause', ''], ['Edit', ''], ['Delete', '']]);
     assert.deepEqual(said({ status: 'paused' }), [['Enter now', 'This schedule is paused: resume it first'], ['Resume', ''], ['Edit', ''], ['Delete', '']]);
     assert.deepEqual(said({ status: 'ended' }), [['Enter now', 'This schedule has ended'], ['Pause', 'This schedule has ended'], ['Edit', ''], ['Delete', '']]);
+});
+
+test('Change orders: every button on every row, grayed where the change order rules it out', () => {
+    const J = page('jobs.js', 'JobsPage');
+    const said = (co) => [...J.coRowActions({ id: 1, ...co }).matchAll(/<button[^>]*>([^<]+)<\/button>/g)]
+        .map(m => [m[1], /aria-disabled/.test(m[0]) ? /title="([^"]*)"/.exec(m[0])[1] : '']);
+    const labels = ['Submit', 'Approve', 'Reject', 'Withdraw', 'Promote', 'Revise', 'Void', 'Make sub order', 'PDF'];
+    const off = (co) => Object.fromEntries(said(co).slice(1).filter(([, why]) => why));
+    // the same buttons in the same order on every row
+    for (const co of [{ kind: 'pco', status: 'draft' }, { kind: 'owner', status: 'approved' }, { kind: 'sub', status: 'void' }]) {
+        assert.deepEqual(said(co).map(([l]) => l), [co.status === 'draft' ? 'Edit' : 'View', ...labels]);
+    }
+    assert.deepEqual(off({ kind: 'pco', status: 'draft' }), {
+        Approve: 'A potential change order is promoted to an owner change order, not approved',
+        Void: 'Only an approved change order can be voided',
+        'Make sub order': 'A sub change order is made from an owner change order',
+    });
+    assert.deepEqual(off({ kind: 'owner', status: 'pending' }), {
+        Submit: 'This change order is already submitted',
+        Promote: 'Only a potential change order can be promoted',
+        Revise: 'Only a potential change order can be revised',
+        Void: 'Only an approved change order can be voided',
+        'Make sub order': 'Approve this change order first',
+    });
+    assert.deepEqual(off({ kind: 'owner', status: 'approved' }), {
+        Submit: 'This change order is approved',
+        Approve: 'This change order is already approved',
+        Reject: 'This change order is approved',
+        Withdraw: 'This change order is approved',
+        Promote: 'Only a potential change order can be promoted',
+        Revise: 'Only a potential change order can be revised',
+    });
+    assert.deepEqual(off({ kind: 'pco', status: 'promoted' }), {
+        Submit: 'This change order is promoted',
+        Approve: 'A potential change order is promoted to an owner change order, not approved',
+        Reject: 'This change order is promoted',
+        Withdraw: 'This change order is promoted',
+        Promote: 'This change order is already promoted',
+        Revise: 'This change order is promoted',
+        Void: 'Only an approved change order can be voided',
+        'Make sub order': 'A sub change order is made from an owner change order',
+    });
+    assert.equal(J.coRowOff({ kind: 'owner', status: 'withdrawn' }, 'withdraw'), 'This change order is already withdrawn');
+    assert.equal(J.coRowOff({ kind: 'sub', status: 'draft' }, 'withdraw'), 'A sub change order is rejected, not withdrawn');
+    assert.equal(J.coRowOff({ kind: 'sub', status: 'approved' }, 'pdf'), "A sub change order has no owner's document");
+    assert.equal(J.coRowOff({ kind: 'owner', status: 'void' }, 'void'), 'This change order is already void');
+    assert.equal(J.coRowOff({ kind: 'owner', status: 'draft' }, 'approve'), 'Submit this change order first');
+    // a read-only sign-in: no write grayed, the PDF (a read) still says why
+    const ro = context(READ_ONLY);
+    vm.runInContext(read('jobs.js') + '\nthis._page = JobsPage;', ro);
+    const html = ro._page.coRowActions({ id: 2, kind: 'sub', status: 'void' });
+    assert.deepEqual([...html.matchAll(/aria-disabled[^>]*>([^<]+)</g)].map(m => m[1]), ['PDF']);
 });

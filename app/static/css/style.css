@@ -1544,6 +1544,10 @@ th.actions { text-align: right; }
     margin-right: auto;
 }
 .page-header__filters select { font-size: 11px; padding: 3px 6px; }
+/* A job's change orders draw their row buttons on three lines, broken at
+   the same buttons on every row (JobsPage.coRowActions): a little air
+   between the lines. */
+.co-log-list td.actions .btn { margin: 1px 0; }
 /* Printed, a list is every row of it (ListView.printing draws them all)
    in a box that clips nothing, headings repeated on each sheet. */
 @media print {

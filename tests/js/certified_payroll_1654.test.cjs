@@ -13,6 +13,9 @@ const vm = require('node:vm');
 
 const JS = path.join(__dirname, '../../app/static/js');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// the shared record list (#1647): the section's lists draw through it
+const UTILS = fs.readFileSync(path.join(JS, 'utils.js'), 'utf8');
+const LIST = UTILS.slice(UTILS.indexOf('const _listSortState = {};'), UTILS.indexOf('function filterRows('));
 
 function load(files = ['certified_payroll.js']) {
     const ctx = {
@@ -25,6 +28,7 @@ function load(files = ['certified_payroll.js']) {
         window: {},
     };
     vm.createContext(ctx);
+    vm.runInContext(LIST, ctx);
     // the page's business words go through the company's terms (T, Terms.text)
     for (const f of ['terms.js', ...files]) vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), ctx);
     vm.runInContext('globalThis.CertifiedPayrollPage = CertifiedPayrollPage;'
@@ -136,6 +140,12 @@ test('the section lists the jobs and the plan credits', () => {
     assert.match(html, /<td>Subcontractor<\/td>/);
     assert.match(html, /<td class="amount">\$4\.00<\/td>/);
     assert.match(html, /aria-label="Edit plan credit Pat Example"/);
+    // each a record list like every other (#1647): the shared pager under
+    // it, the plan credits named by their heading, Actions as wide as its buttons
+    assert.match(html, /id="cp-jobs-pager"/);
+    assert.match(html, /id="cp-credits-pager"[^>]*aria-label="Pages of plan credits"/);
+    assert.match(html, /<table aria-labelledby="cp-credits-h">/);
+    assert.match(html, /<th scope="col" class="actions">Actions<\/th>/);
     assert.match(P.sectionBodyHtml([], []), /No job is marked for certified payroll yet/);
 });
 
@@ -197,7 +207,7 @@ test("the section speaks the company's words: a contractor's Sub, a nonprofit's 
     const ctx = load();
     const P = ctx.CertifiedPayrollPage;
     const job = { job_id: 3, job_full_name: 'Test Owner: Test School', required: true, project_number: 'P-100', determination_name: 'Test Determination 1', role: 'sub' };
-    assert.match(P.sectionBodyHtml([job], []), /<th scope="col">Job<\/th>[\s\S]*<td>Subcontractor<\/td>/);
+    assert.match(P.sectionBodyHtml([job], []), />Job<\/button><\/th>[\s\S]*<td>Subcontractor<\/td>/);
     vm.runInContext("Terms.mode = 'construction';", ctx);
     assert.match(P.sectionBodyHtml([job], []), /<td>Sub<\/td>/);
     vm.runInContext("Terms.mode = 'nonprofit';", ctx);
