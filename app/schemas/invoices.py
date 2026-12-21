@@ -187,6 +187,16 @@ class InvoiceLineResponse(BaseModel):
     rate: RateOut
     amount: Decimal
     class_name: Optional[str]
+    item_name: Optional[str] = Field(
+        None,
+        description="The line's item by name, whether or not the item is "
+        "active now (GET /invoices/{id} only; empty in lists).",
+    )
+    item_code: Optional[str] = Field(
+        None,
+        description="The line's item's short code, if it has one "
+        "(GET /invoices/{id} only).",
+    )
     job_id: Optional[int] = None
     class_id: Optional[int] = None
     cost_code_id: Optional[int] = None
