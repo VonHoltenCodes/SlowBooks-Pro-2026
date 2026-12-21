@@ -46,6 +46,7 @@ const ReportsPage = {
         'wip-schedule':         { label: 'WIP Schedule',       open: (p) => ReportsPage.wipSchedule(p), asOf: true, construction: true },
         'cost-to-complete':     { label: 'Cost to Complete',   open: (p) => ReportsPage.costToComplete(p), asOf: true, construction: true },
         'change-order-log':     { label: 'Change Order Log',   open: (p) => ReportsPage.changeOrderLog(p), asOf: true, construction: true },
+        'pending-change-order-log': { label: 'Pending Change Order Log', open: (p) => ReportsPage.pendingChangeOrderLog(p), asOf: true, construction: true, keep: ['job_id', 'log_status'] },
         'buyout':               { label: 'Buyout Report',      open: (p) => ReportsPage.buyoutReport(p), asOf: true, construction: true },
         'job-cost-by-vendor':   { label: () => `${T('Job')} Cost by Vendor`, open: (p) => ReportsPage.jobCostByVendor(p) },
         'cost-to-complete-forecast': { label: 'Cost-to-Complete Forecast', open: (p) => ReportsPage.costToCompleteForecast(p), asOf: true, construction: true },
@@ -458,6 +459,7 @@ const ReportsPage = {
                 card('wip-schedule', 'WIP Schedule', Terms.text('Work in progress: revised contract, cost to date, percent complete, earned vs billed and over/under billing per job')),
                 card('cost-to-complete', 'Cost to Complete', Terms.text('Per job and cost code: budget, committed, actual, cost to complete, projected final and variance')),
                 card('change-order-log', 'Change Order Log', Terms.text('Every change order per job — kind, status, funding, cost, markup, sell — with the running approved total')),
+                card('pending-change-order-log', 'Pending Change Order Log', Terms.text('Change orders priced but not yet approved, per job: sent to and when, status, cost estimate and proposed price, and the contract if all are approved')),
                 card('buyout', 'Buyout Report', Terms.text('Each job\'s trade packages: bid vs bought, variance, committed-remaining and billed to date')),
                 card('job-cost-by-vendor', `${T('Job')} Cost by Vendor`, Terms.text('Posted job cost grouped by vendor, with bills, paid to date, retainage held and open A/P')),
                 card('cost-to-complete-forecast', 'Cost-to-Complete Forecast', Terms.text('Enter the cost still to come per section and cost type; the WIP schedule uses it for estimated cost')),
@@ -506,6 +508,7 @@ const ReportsPage = {
         'ap-aging': 'vendors', 'purchases-by-item': 'vendors', '1099-summary': 'payroll',
         'job-budget-vs-actual': 'jobs', 'job-profitability': 'jobs', 'unbilled-job-costs': 'jobs',
         'wip-schedule': 'jobs', 'cost-to-complete': 'jobs', 'change-order-log': 'jobs',
+        'pending-change-order-log': 'jobs',
         'buyout': 'jobs', 'job-cost-by-vendor': 'jobs', 'cost-to-complete-forecast': 'jobs',
         'commitment-status': 'jobs', 'field-ticket-log': 'jobs', 'retainage': 'jobs',
         'compliance': 'jobs',
@@ -4696,6 +4699,63 @@ ReportsPage.changeOrderLog = async function (prefill) {
                 <tbody>${body || '<tr><td colspan="8">No jobs</td></tr>'}</tbody>
             </table></div>`;
     }, "As Of", true, { view: 'change-order-log', prefill, spotlight: false });
+};
+
+// Pending Change Order Log (#1570): the potential and owner change orders
+// priced but not yet approved (or, by the Status picker, rejected, withdrawn,
+// promoted, any), per job, with each job's pending total and the contract if
+// all were approved. Pending items post nothing.
+ReportsPage._PCO_LOG_STATUSES = [
+    ['open', 'Open (draft or pending)'], ['pending', 'Pending'], ['draft', 'Draft'],
+    ['promoted', 'Promoted'], ['approved', 'Approved'], ['rejected', 'Rejected'],
+    ['withdrawn', 'Withdrawn'], ['void', 'Void'], ['all', 'All'],
+];
+ReportsPage.pendingChangeOrderLog = async function (prefill) {
+    let jobs = [];
+    try { jobs = await API.get('/jobs?include_inactive=true'); } catch (e) { jobs = []; }
+    const params = {};
+    if (prefill && prefill.job_id) params.job_id = prefill.job_id;
+    if (prefill && prefill.log_status) params.log_status = prefill.log_status;
+    const opt = (v, label, cur) => `<option value="${escapeHtml(String(v))}" ${String(cur || '') === String(v) ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    const toolbar = `<div class="form-group">
+            <label for="pco-log-job">${T('Job')}</label>
+            <select id="pco-log-job" onchange="ReportsPage.setParam('job_id', this.value)">
+                ${opt('', 'All', params.job_id)}${jobs.map(j => opt(j.id, j.full_name || j.name, params.job_id)).join('')}
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="pco-log-status">Status</label>
+            <select id="pco-log-status" data-no-search onchange="ReportsPage.setParam('log_status', this.value === 'open' ? '' : this.value)">
+                ${ReportsPage._PCO_LOG_STATUSES.map(([k, label]) => opt(k, label, params.log_status || 'open')).join('')}
+            </select>
+        </div>`;
+    await ReportsPage.openPeriodModal('Pending Change Order Log', ReportsPage.defaultPeriod(), async (_period, params2, p) => {
+        const qs = new URLSearchParams({ as_of: params2.as_of_date });
+        if (p.job_id) { qs.set('job_id', p.job_id); qs.set('include_closed', 'true'); }
+        if (p.log_status) qs.set('log_status', p.log_status);
+        const data = await API.get(`/reports/pending-change-order-log?${qs}`);
+        const m = ReportsPage._money;
+        const cols = data.columns;
+        const cell = (r, c) => c.kind === 'money' ? `<td class="amount">${m(r[c.key])}</td>`
+            : `<td>${escapeHtml(r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))}</td>`;
+        const body = data.jobs.map(job => {
+            const pd = job.pending;
+            const ifAll = pd.contract_if_all_approved === null ? '' : ` · contract ${m(pd.contract)}, if all approved ${m(pd.contract_if_all_approved)}`;
+            const head = `<tr ${ReportsPage._jobRowOpen(job.job_id)} style="font-weight:600; background:var(--gray-50); cursor:pointer;">
+                <td colspan="${cols.length}">${escapeHtml(job.job_name)} — pending ${pd.count}, ${m(pd.price)} (cost estimate ${m(pd.cost)})${ifAll}</td></tr>`;
+            return head + job.rows.map(r => `<tr>${cols.map(c => cell(r, c)).join('')}</tr>`).join('');
+        }).join('');
+        const t = data.totals;
+        return `${ReportsPage._exportButtons('pending-change-order-log', qs.toString())}
+            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">As of ${escapeHtml(data.as_of)} · pending ${t.pending_count}: cost estimate ${m(t.pending_cost)}, proposed ${m(t.pending_price)}
+                ${hint('Potential and owner change orders priced but not yet approved are pending (draft or pending). They post nothing and change no contract or budget figure until an owner change order is approved. A promoted one shows the change order it became; rows dated after the date are left out, and each status is as it stands today.', 'Pending Change Order Log')}</div>
+            <div class="table-container table-container--frozen"><table class="table--frozen">
+                <thead><tr>${cols.map(c => `<th scope="col"${c.kind === 'money' ? ' class="amount"' : ''}>${escapeHtml(c.label)}</th>`).join('')}</tr></thead>
+                <tbody>${body || `<tr><td colspan="${cols.length}">No change orders</td></tr>`}
+                    <tr style="font-weight:700; background:var(--gray-50);"><td colspan="${cols.length - 2}">Pending total</td>
+                    <td class="amount">${m(t.pending_cost)}</td><td class="amount">${m(t.pending_price)}</td></tr></tbody>
+            </table></div>`;
+    }, "As Of", true, { view: 'pending-change-order-log', prefill, params, toolbar, wide: true, spotlight: false });
 };
 
 ReportsPage.buyoutReport = async function (prefill) {

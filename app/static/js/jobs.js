@@ -370,7 +370,9 @@ const JobsPage = {
         const construction = Terms.isConstruction();
         // retainage on this job: owed to us (1150) and owed by us (2050)
         let ret = null;
+        let pending = null;
         if (construction) {
+            pending = await API.get(`/change-orders/pending-summary?job_id=${job.id}`).catch(() => null);
             const r = await API.get(`/reports/retainage?as_of=${todayISO()}&job_id=${job.id}`).catch(() => null);
             ret = ((r && r.jobs) || []).find(j => j.job_id === job.id) || { receivable: { outstanding: 0 }, payable: { outstanding: 0 } };
         }
@@ -416,6 +418,7 @@ const JobsPage = {
         return `
             <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:16px">
                 ${stat(Terms.isNonprofit() ? 'Award' : 'Contract', contract !== null ? formatCurrency(contract) : '—')}
+                ${construction && pending ? JobsPage.pendingCoTilesHtml(pending, stat) : ''}
                 ${stat('Budget', JobsPage.money(t.revised), null, 'Original + changes')}
                 ${stat('Committed', JobsPage.money(t.committed), null, 'Open POs not yet billed')}
                 ${stat('Actual cost', JobsPage.money(t.actual))}
@@ -680,13 +683,14 @@ const JobsPage = {
     // ---- Budget editor -----------------------------------------------------------
     async budgetHtml() {
         const job = JobsPage._job;
-        const [rows, codes, types, estimates] = await Promise.all([
+        const [rows, codes, types, estimates, pending] = await Promise.all([
             API.get(`/jobs/${job.id}/budgets`),
             // inactive codes too: one this job has a budget on stays on the
             // screen (and in the save), #1412
             API.get('/cost-codes?include_inactive=true'),
             API.get('/cost-types'),
             API.get(`/estimates?customer_id=${job.customer_id}`).catch(() => []),
+            Terms.isConstruction() ? API.get(`/change-orders/pending-summary?job_id=${job.id}`).catch(() => null) : null,
         ]);
         // One screen line stands for every row on its key: a code's rows
         // (estimate rows carry the code's cost type), else the type or the
@@ -753,7 +757,7 @@ const JobsPage = {
         const estOpts = (estimates || []).filter(e => e.job_id === job.id || !e.job_id)
             .map(e => `<option value="${e.id}">${escapeHtml(e.estimate_number || ('#' + e.id))} · ${escapeHtml(e.date || '')} · ${formatCurrency(e.total)}${e.job_id === job.id ? ` (${Terms.text('this job')})` : ''}</option>`).join('');
         // no estimate to seed from with Estimates turned off (#1320)
-        return `
+        return `${JobsPage.pendingCoLineHtml(pending)}
             ${(typeof featureOn !== 'function' || featureOn('estimates')) ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px" data-write>
                 <span>Seed from an estimate:</span>
                 <select id="budget-estimate"><option value="">Pick an estimate…</option>${estOpts}</select>
@@ -926,6 +930,7 @@ const JobsPage = {
         return `<div style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 18px 0">
             ${tile('Contract sum', m(c.contract_amount))}
             ${tile('Changes', m(c.changes), 'Revised − original (approved owner change orders)')}
+            ${c.change_orders && c.change_orders.pending_exposure ? JobsPage.pendingCoTilesHtml(c.change_orders.pending_exposure, tile) : ''}
             ${tile('Fee', m(c.fee))}
             ${tile('Cost to date', m(c.cost_to_date))}
             ${tile('Cap remaining', c.cap_remaining === null || c.cap_remaining === undefined ? '—' : m(c.cap_remaining))}
@@ -1222,7 +1227,30 @@ const JobsPage = {
     // reverses on void.
     CO_KINDS: { pco: 'Potential', owner: 'Owner', sub: 'Sub' },
     CO_FUNDING: { contract: 'Contract', allowance: 'Allowance', contingency: 'Contingency' },
-    CO_STATUS_LABELS: { draft: 'Draft', pending: 'Pending', approved: 'Approved', rejected: 'Rejected', void: 'Void', promoted: 'Promoted', superseded: 'Superseded' },
+    CO_STATUS_LABELS: { draft: 'Draft', pending: 'Pending', approved: 'Approved', rejected: 'Rejected', void: 'Void', promoted: 'Promoted', superseded: 'Superseded', withdrawn: 'Withdrawn' },
+
+    // The job's pending change orders (#1570): potential and owner change
+    // orders priced but not yet approved (draft or pending). Exposure, not
+    // contract: they post nothing, and the contract and budget move only
+    // when an owner change order is approved.
+    _PENDING_CO_HINT: 'Potential and owner change orders priced but not yet approved (draft or pending). They post nothing and change no contract or budget figure. Contract if all approved adds the contract-funded ones to the contract sum; allowance- and contingency-funded work is paid from what the contract already holds.',
+    _pendingCoLogHref() { return `#/reports/pending-change-order-log?job_id=${JobsPage._job.id}`; },
+    pendingCoTilesHtml(p, tile) {
+        const m = JobsPage.money;
+        const words = 'Priced, not yet approved: posts nothing and moves no contract or budget figure';
+        return `${tile('Pending change orders', `${p.count} · ${m(p.price)}`, `${words}. Cost estimate ${m(p.cost)}.`)}
+            ${p.contract_if_all_approved === null || p.contract_if_all_approved === undefined ? '' : tile('Contract if all approved', m(p.contract_if_all_approved), 'The contract sum plus the contract-funded pending change orders')}`;
+    },
+    pendingCoLineHtml(p) {
+        if (!p) return '';
+        const m = JobsPage.money;
+        const ifAll = p.contract_if_all_approved === null || p.contract_if_all_approved === undefined ? ''
+            : ` · Contract if all approved <strong>${m(p.contract_if_all_approved)}</strong>`;
+        return `<div data-pending-co style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin:0 0 10px 0">
+            <span>Pending change orders: <strong>${p.count}, ${m(p.price)}</strong> (cost estimate ${m(p.cost)})${ifAll}</span>
+            ${hint(JobsPage._PENDING_CO_HINT, 'Pending change orders')}
+            <a href="${JobsPage._pendingCoLogHref()}">Pending Change Order Log</a></div>`;
+    },
 
     async changeOrdersHtml() {
         const job = JobsPage._job;
@@ -1239,14 +1267,15 @@ const JobsPage = {
         // Commitments to attach a sub CO to come from the buyout table.
         const buyout = await API.get(`/jobs/${job.id}/buyout`).catch(() => ({ rows: [] }));
         JobsPage._coCommitments = (buyout.rows || []).flatMap(r => r.commitments || []);
-        return JobsPage.coLogHtml(list) + `<div id="co-form-area" style="margin-top:16px"></div>`;
+        const pending = contract.contract && contract.contract.change_orders ? contract.contract.change_orders.pending_exposure : null;
+        return JobsPage.pendingCoLineHtml(pending) + JobsPage.coLogHtml(list) + `<div id="co-form-area" style="margin-top:16px"></div>`;
     },
 
     coLogHtml(list) {
         list = list || [];
         const m = JobsPage.money;
         const body = list.map(co => `<tr>
-            <td>${co.kind === 'pco' && (co.status === 'draft' || co.status === 'pending') ? `<input type="checkbox" class="co-pick" value="${co.id}" aria-label="Select ${escapeHtml(co.number)} to roll up"> ` : ''}${escapeHtml(co.number)}${co.revision > 1 ? ` <span style="color:var(--text-muted)">rev ${co.revision}</span>` : ''}</td>
+            <td style="white-space:nowrap">${co.kind === 'pco' && (co.status === 'draft' || co.status === 'pending') ? `<input type="checkbox" class="co-pick" value="${co.id}" aria-label="Select ${escapeHtml(co.number)} to roll up"> ` : ''}${escapeHtml(co.number)}${co.revision > 1 ? ` <span style="color:var(--text-muted)">rev ${co.revision}</span>` : ''}</td>
             <td>${escapeHtml(JobsPage.CO_KINDS[co.kind] || co.kind)}</td>
             <td><span class="badge">${escapeHtml(JobsPage.CO_STATUS_LABELS[co.status] || co.status)}</span></td>
             <td>${escapeHtml(co.title || '')}</td>
@@ -1254,8 +1283,9 @@ const JobsPage = {
             <td class="amount">${m(co.cost_total)}</td>
             <td class="amount">${m(co.markup_total)}</td>
             <td class="amount">${m(co.sell_total)}</td>
-            <td>${escapeHtml(co.date || '')}</td>
-            <td style="white-space:nowrap">${JobsPage.coRowActions(co)}</td>
+            <td style="white-space:nowrap">${escapeHtml(co.date || '')}</td>
+            <td>${escapeHtml(co.sent_to || '')}${co.sent_on ? `<div style="white-space:nowrap;color:var(--text-muted)">${escapeHtml(co.sent_on)}</div>` : ''}</td>
+            <td style="min-width:200px">${JobsPage.coRowActions(co)}</td>
         </tr>`).join('');
         return `<div class="form-actions" data-write style="justify-content:flex-start;margin-bottom:8px">
                 <button class="btn btn-primary" onclick="JobsPage.coNew()">+ New change order</button>
@@ -1266,9 +1296,9 @@ const JobsPage = {
                     <th scope="col">Number</th><th scope="col">Kind</th><th scope="col">Status</th>
                     <th scope="col">Title</th><th scope="col">Funding</th>
                     <th scope="col" class="amount">Cost</th><th scope="col" class="amount">Markup</th>
-                    <th scope="col" class="amount">Total</th><th scope="col">Date</th><th scope="col"></th>
+                    <th scope="col" class="amount">Total</th><th scope="col">Date</th><th scope="col">Sent</th><th scope="col"></th>
                 </tr></thead>
-                <tbody>${body || '<tr><td colspan="10" style="color:var(--text-muted)">No change orders yet.</td></tr>'}</tbody>
+                <tbody>${body || '<tr><td colspan="11" style="color:var(--text-muted)">No change orders yet.</td></tr>'}</tbody>
             </table></div>`;
     },
 
@@ -1279,6 +1309,7 @@ const JobsPage = {
         if (co.status === 'draft') parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.coSubmit(${id})">Submit</button>`);
         if (co.status === 'pending' && co.kind !== 'pco') parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.coApprove(${id})">Approve</button>`);
         if (draftOrPending) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.coReject(${id})">Reject</button>`);
+        if (draftOrPending && co.kind !== 'sub') parts.push(`<button class="btn btn-sm btn-secondary" data-write title="Take the price back before the owner answers; it stays on the log" onclick="JobsPage.coWithdraw(${id})">Withdraw</button>`);
         if (co.kind === 'pco' && draftOrPending) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.coPromote(${id})">Promote</button>`);
         if (co.kind === 'pco' && draftOrPending) parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.coRevise(${id})">Revise</button>`);
         if (co.status === 'approved') parts.push(`<button data-destructive class="btn btn-sm btn-danger" onclick="JobsPage.coVoid(${id})">Void</button>`);
@@ -1321,7 +1352,10 @@ const JobsPage = {
                 <div class="form-group"><label>Apply markup</label><label style="font-weight:400"><input id="co-apply-markup" ${d} ${co.funding === 'contract' ? 'disabled' : ''} type="checkbox" ${(co.apply_markup ?? (co.funding === 'contract')) ? 'checked' : ''} onchange="JobsPage.coRecalc()"> ${co.funding === 'contract' ? 'Markup applied' : 'Add markup to this allowance/contingency work'}</label></div>
                 <div class="form-group"><label>Markup %</label><input id="co-markup" ${d} type="number" step="0.0001" min="-99.9999" max="999.9999" value="${co.markup_pct ?? ''}" placeholder="default from contract" oninput="JobsPage.coRecalc()"></div>
                 <div class="form-group"><label>Date</label><input id="co-date" ${d} type="date" value="${co.date || ''}"></div>
+                <div class="form-group"><label for="co-sent-to">Sent to ${hint('Who the priced change went to (the owner, the architect, the owner\'s rep), and the day it went. Kept on the Pending Change Order Log.', 'Sent to')}</label><input id="co-sent-to" ${d} maxlength="200" value="${escapeHtml(co.sent_to || '')}"></div>
+                <div class="form-group"><label for="co-sent-on">Sent on</label><input id="co-sent-on" ${d} type="date" value="${co.sent_on || ''}"></div>
                 <div class="form-group full-width"><label>Description</label><textarea id="co-desc" ${d} rows="2">${escapeHtml(co.description || '')}</textarea></div>
+                <div class="form-group full-width"><label for="co-notes">Notes</label><textarea id="co-notes" ${d} rows="2">${escapeHtml(co.notes || '')}</textarea></div>
             </div>
             <div class="table-container"><table class="data-table" id="co-lines" style="font-size:12px">
                 <thead><tr>
@@ -1451,6 +1485,9 @@ const JobsPage = {
             apply_markup: $('#co-apply-markup').checked,
             date: $('#co-date').value || null,
             description: $('#co-desc').value.trim() || null,
+            sent_to: $('#co-sent-to').value.trim() || null,
+            sent_on: $('#co-sent-on').value || null,
+            notes: $('#co-notes').value.trim() || null,
             lines: JobsPage.coReadLines(),
         };
     },
@@ -1467,7 +1504,7 @@ const JobsPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    CO_VERB_PAST: { submit: 'submitted', approve: 'approved', reject: 'rejected', void: 'voided', promote: 'promoted', revise: 'revised' },
+    CO_VERB_PAST: { submit: 'submitted', approve: 'approved', reject: 'rejected', void: 'voided', promote: 'promoted', revise: 'revised', withdraw: 'withdrawn' },
 
     async _coAction(id, verb, confirmMsg) {
         if (confirmMsg && !confirm(confirmMsg)) return;
@@ -1489,7 +1526,30 @@ const JobsPage = {
             await JobsPage.setTab('changeorders');
         } catch (err) { toast(err.message, 'error'); }
     },
-    coSubmit(id) { JobsPage._coAction(id, 'submit'); },
+    // Submit sends the change order to the owner: who it went to and the
+    // day (#1570), both kept on the Pending Change Order Log.
+    coSubmit(id) {
+        const co = (JobsPage._coList || []).find(c => c.id === id) || {};
+        openModal('Submit change order', `<form id="co-submit-form" onsubmit="JobsPage.coSubmitSend(event, ${id})">
+            <p>Submitting ${escapeHtml(co.number || 'this change order')} marks it pending the owner's answer. It posts nothing.</p>
+            <div class="form-group"><label for="co-submit-to">Sent to</label>
+                <input id="co-submit-to" maxlength="200" value="${escapeHtml(co.sent_to || '')}"></div>
+            <div class="form-group"><label for="co-submit-on">Sent on</label>
+                <input id="co-submit-on" type="date" value="${escapeHtml(co.sent_on || todayISO())}"></div>
+            <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">Submit</button></div>
+        </form>`);
+    },
+    async coSubmitSend(e, id) {
+        if (e) e.preventDefault();
+        try {
+            await API.post(`/change-orders/${id}/submit`, { sent_to: $('#co-submit-to').value.trim() || null, sent_on: $('#co-submit-on').value || null });
+            toast('Change order submitted');
+            closeModal();
+            await JobsPage.setTab('changeorders');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+    coWithdraw(id) { JobsPage._coAction(id, 'withdraw', 'Withdraw this change order? It stays on the log as withdrawn.'); },
     // Approve asks for the day the change order takes effect (its own date by
     // default): the contract, WIP and pay-application sums read that day, not
     // the click.
