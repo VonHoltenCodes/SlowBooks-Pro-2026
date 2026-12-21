@@ -1425,8 +1425,9 @@ def parse_ar_aging(
 ) -> tuple[list[dict], list[str], list[str]]:
     """The A/R Aging Detail report's rows as {kind, type, date, num,
     customer, due_date, amount, open}: kind "invoice" for an invoice with
-    an open balance, "payment" for a payment not (fully) applied, whose
-    open balance is negative. The report's own layout: the title rows, a
+    an open balance, "payment" for a payment or customer deposit not
+    (fully) applied, whose open balance is negative. The report's own
+    layout: the title rows, a
     header row (Date, Transaction type, Num, Customer full name, Due date,
     Amount, Open balance), a section per aging bucket with its "Total for"
     row, a TOTAL row and a footer with the time it was run. Returns the
@@ -1520,7 +1521,11 @@ def parse_ar_aging(
         if not customer:
             errors.append(f"A/R Aging Detail row {n}: {what} names no customer")
             continue
-        kind = {"invoice": "invoice", "payment": "payment"}.get(ttype.lower())
+        kind = {
+            "invoice": "invoice",
+            "payment": "payment",
+            "deposit": "payment",
+        }.get(ttype.lower())
         if kind is None or (kind == "invoice") != (open_ > 0) or open_ == 0:
             left_alone += open_
             if open_ == 0:

@@ -4,7 +4,7 @@ that does not carry all the Journal leaves on it (#1448).
 With account numbers on, QuickBooks Online writes the receivable "11000
 Accounts Receivable"; the chart import puts it on the seeded 1100
 Accounts Receivable, as it does any numbered account the books hold under
-the same name (#767). A report row the import leaves out (a Deposit) made
+the same name (#767). A report row the import leaves out (a Credit Memo) made
 the report's total differ from the Journal's, and the dry run passed while
 the import looked the account up by the export's spelling, found nothing
 and failed with an HTTP 500 after the chart and the Journal were written.
@@ -22,6 +22,7 @@ import pytest
 
 from app.models.accounts import Account
 from app.models.invoices import Invoice
+from app.models.payments import Payment
 from app.models.transactions import Transaction
 from app.services import qbo_export_import as qbo
 from app.services.safe_errors import DataProblem
@@ -129,6 +130,7 @@ All Dates,,,,,,,
 """
 
 AGING_DEPOSIT = ",03/05/2026,Deposit,,Lakeview Music,03/05/2026,-100,-100\n"
+AGING_CREDIT = ",03/05/2026,Credit Memo,,Lakeview Music,03/05/2026,-100,-100\n"
 
 AGING_TAIL = """\
 Total for 1 - 30 days past due,,,,,,,
@@ -139,9 +141,10 @@ Total for 1 - 30 days past due,,,,,,,
 AGING = "Maple_Row_Studio_A_R_Aging_Detail_Report.csv"
 
 
-def _files(deposit=True):
-    """The export with the customer's deposit (the report's total then
-    differs from the Journal's by it) or without it (they agree)."""
+def _files(deposit=True, row=AGING_CREDIT):
+    """The export with the customer's deposit in the Journal and a report
+    row for it (by default a Credit Memo the import leaves out, so the
+    report's total differs from the Journal's), or without it."""
     checking = Decimal("1500.00") if deposit else Decimal("1400.00")
     ar = Decimal("150.00") if deposit else Decimal("250.00")
     assets = checking + ar
@@ -155,7 +158,7 @@ def _files(deposit=True):
         "Trial_balance.csv": TRIAL_BALANCE.format(
             checking=checking, ar=ar, assets=assets
         ),
-        AGING: AGING_HEAD + (AGING_DEPOSIT if deposit else "") + AGING_TAIL,
+        AGING: AGING_HEAD + (row if deposit else "") + AGING_TAIL,
     }
     return [
         ("files", (name, io.BytesIO(text.encode()), "text/csv"))
@@ -187,13 +190,36 @@ def test_the_dry_run_refuses_a_numbered_receivable_that_lands_on_1100(
     assert len(refusal) == 1, data["errors"]
     said = refusal[0]
     assert "has 1 row that is not carried over" in said
-    assert "Deposit for Lakeview Music (-100.00)" in said
+    assert "Credit Memo for Lakeview Music (-100.00)" in said
     assert (
         "The export's receivable account is '11000 Accounts Receivable', which "
         "is 1100 Accounts Receivable here" in said
     )
     assert "-100.00 would sit in 1100 with no document behind it" in said
     assert "Rename 1100 in the Chart of Accounts here" in said
+
+
+def test_a_deposit_row_carries_as_an_unapplied_payment(
+    client, db_session, seed_accounts
+):
+    files = _files(row=AGING_DEPOSIT)
+    dry = client.post("/api/migration/qbo_export/dry-run", files=files).json()
+    assert dry["ok"] is True, dry["errors"]
+    assert dry["open_invoices"] == 1 and dry["unapplied_payments"] == 1
+    data = client.post("/api/migration/qbo_export/import", files=files).json()
+    assert data["ok"] is True, data["errors"]
+    assert data["imported_open_invoices"] == 1
+    assert data["imported_unapplied_payments"] == 1
+    payment = db_session.query(Payment).one()
+    assert payment.amount == Decimal("100.00")
+    assert payment.customer.name == "Lakeview Music"
+    assert payment.allocations == []
+    accounts = {a["account_number"]: a for a in client.get("/api/accounts").json()}
+    assert Decimal(str(accounts["1100"]["balance"])) == Decimal("150.00")
+    assert (
+        db_session.query(Account).filter_by(name="11000 Accounts Receivable").count()
+        == 0
+    )
 
 
 def test_the_import_is_refused_with_the_same_sentence_and_writes_nothing(
