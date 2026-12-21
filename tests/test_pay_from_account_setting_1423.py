@@ -7,9 +7,10 @@ pay-from account" (default_pay_from_account_id) under Settings → Connections
 account (#734) is for Make Deposits. It is a company setting saved through
 PUT /api/settings like the rest: an administrator's to change, in the audit
 log, and only an account Pay Bills itself offers (the chart's active bank
-and credit card accounts). It chooses where the form starts and nothing
-else: a bill payment sent without an account still pays from Checking, and
-one already saved keeps its own account. tests/js/pay_from_account_1423.test.cjs
+and credit card accounts). It chooses where the form starts, and since
+#1457 a bill payment sent without an account pays from it and records it
+(with none set, from Checking as before); one already saved keeps its own
+account. tests/js/pay_from_account_1423.test.cjs
 draws Pay Bills and the Settings picker.
 """
 
@@ -218,20 +219,49 @@ def test_with_no_setting_a_payment_without_an_account_pays_from_checking(
     assert _balance(client, checking) == pytest.approx(before - 100.0)
 
 
-def test_the_setting_is_where_the_form_starts_not_the_apis_default(
+def test_a_payment_without_an_account_pays_from_the_default(
     client, seed_accounts, vendor
 ):
-    # an API caller that leaves the account out still pays from Checking:
-    # the setting chooses where Pay Bills opens, it never moves money itself
+    # an API caller that leaves the account out pays from the default
+    # (#1457), and the payment says which account it used
     checking = seed_accounts["1000"].id
     savings = seed_accounts["1010"].id
     assert _put(client, default_pay_from_account_id=str(savings)).status_code == 200
     bill = _bill(client, seed_accounts, vendor, "HS-2")
     before_checking = _balance(client, checking)
     before_savings = _balance(client, savings)
-    _pay(client, vendor, bill)
-    assert _balance(client, checking) == pytest.approx(before_checking - 100.0)
+    paid = _pay(client, vendor, bill)
+    assert paid["pay_from_account_id"] == savings
+    assert _balance(client, savings) == pytest.approx(before_savings - 100.0)
+    assert _balance(client, checking) == pytest.approx(before_checking)
+    again = client.get(f"/api/bill-payments/{paid['id']}").json()
+    assert again["pay_from_account_id"] == savings
+
+
+def test_a_payment_naming_an_account_pays_from_that_one(client, seed_accounts, vendor):
+    checking = seed_accounts["1000"].id
+    savings = seed_accounts["1010"].id
+    assert _put(client, default_pay_from_account_id=str(savings)).status_code == 200
+    bill = _bill(client, seed_accounts, vendor, "HS-4")
+    before_savings = _balance(client, savings)
+    paid = _pay(client, vendor, bill, pay_from_account_id=checking)
+    assert paid["pay_from_account_id"] == checking
     assert _balance(client, savings) == pytest.approx(before_savings)
+
+
+def test_a_default_made_inactive_since_pays_from_checking(
+    client, seed_accounts, vendor, db_session
+):
+    checking = seed_accounts["1000"].id
+    savings = seed_accounts["1010"]
+    assert _put(client, default_pay_from_account_id=str(savings.id)).status_code == 200
+    savings.is_active = False
+    db_session.commit()
+    bill = _bill(client, seed_accounts, vendor, "HS-5")
+    before_checking = _balance(client, checking)
+    paid = _pay(client, vendor, bill)
+    assert paid["pay_from_account_id"] is None
+    assert _balance(client, checking) == pytest.approx(before_checking - 100.0)
 
 
 def test_a_saved_payment_keeps_its_account_when_the_default_changes(
@@ -333,3 +363,30 @@ def test_an_inactive_account_newly_chosen_is_still_refused(
     s = _settings(client)
     assert s["default_pay_from_account_id"] == str(checking)
     assert s["invoice_notes"] != "Changed"
+
+
+def test_the_ai_assistants_note_says_the_default_was_used():
+    """The AI assistant's answer to a bill payment says where the money came
+    from (#1457): the default pay-from account when none was named."""
+    from app.switchboard.tools import money_went
+
+    class Chart:
+        def get(self, path):
+            assert path == "/api/accounts"
+            return [
+                {"id": 1, "name": "Checking", "account_number": "1000"},
+                {"id": 2, "name": "Savings", "account_number": "1010"},
+            ]
+
+    route = "/api/bill-payments"
+    used = money_went(Chart(), route, {"id": 9, "pay_from_account_id": 2}, {})
+    assert used["money_to"] == {"account_id": 2, "account": used["money_to"]["account"]}
+    assert "default pay-from account" in used["money_note"]
+    assert "Savings" in used["money_note"]
+    named = money_went(
+        Chart(), route, {"id": 9, "pay_from_account_id": 2}, {"pay_from_account_id": 2}
+    )
+    assert named["money_note"].startswith("The payment was paid from")
+    none = money_went(Chart(), route, {"id": 9, "pay_from_account_id": None}, {})
+    assert "Checking" in none["money_note"]
+    assert "default pay-from" not in none["money_note"]

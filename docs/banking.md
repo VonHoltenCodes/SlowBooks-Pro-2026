@@ -320,9 +320,14 @@ or credit card account from the chart. Left blank, Pay Bills opens on
 Select... as it always did (a payment with no account chosen pays from
 Checking), and so it does when the default has since been made inactive or
 deleted; Settings then names it *(unavailable)* until another is picked.
-The default only chooses where the form starts: a bill payment sent to the
-API without an account still pays from Checking, and one already saved keeps
-its account.
+Enter Expense opens with it in Paid From too, and it can still be changed
+for the expense (#1457); with none, Enter Expense opens on the default
+deposit account or the first checking account, as before. A bill payment
+sent to the API (or by an AI assistant) without `pay_from_account_id` pays
+from the default and records it, so the payment's `pay_from_account_id` says
+which account it used; with no default, or one made inactive or deleted
+since, it pays from Checking as it always did. A bill payment or expense
+already saved keeps its account.
 
 ### A bill payment's check memo
 

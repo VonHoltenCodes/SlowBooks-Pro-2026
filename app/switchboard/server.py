@@ -371,8 +371,8 @@ def build_registry(client) -> Registry:
             KEYED_WRITE,
             "Pay a vendor. Required data: vendor_id, date and amount; "
             "allocations apply it to bills. Without pay_from_account_id it is "
-            "paid from the default bank account; the answer's money_note says "
-            "which. A retry with the same key and data books it once.",
+            "paid from the company's default pay-from account, else Checking; "
+            "the answer's money_note says which. A retry with the same key and data books it once.",
             data=_DATA,
             key=_KEY,
         )

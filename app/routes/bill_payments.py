@@ -145,6 +145,22 @@ def _discounts(db: Session, payment: BillPayment) -> list[BillPaymentDiscountRes
     return rows
 
 
+def _default_pay_from_id(db: Session) -> int | None:
+    """The company's default pay-from account (#1423) when it is still an
+    active bank or credit card account in the chart; None otherwise (none
+    chosen, or one made inactive or deleted since), as Pay Bills opens."""
+    from app.models.accounts import Account
+    from app.services.settings_service import get_setting_raw
+
+    text = str(get_setting_raw(db, "default_pay_from_account_id") or "").strip()
+    if not text.isdigit():
+        return None
+    acct = db.get(Account, int(text))
+    if acct is None or not acct.bank_kind or acct.is_active is False:
+        return None
+    return acct.id
+
+
 @router.post("", response_model=BillPaymentResponse, status_code=201)
 def create_bill_payment(
     data: BillPaymentCreate,
@@ -256,7 +272,13 @@ def create_bill_payment(
     # bill balances left behind (#284: the default bank answered None
     # when 1000 was missing, and the payment committed without a journal).
     ap_id = get_ap_account_id(db)
-    bank_id = data.pay_from_account_id or get_checking_account_id(db)
+    # A payment that names no account pays from the company's default
+    # pay-from account (Settings, #1423) when it has one that is still an
+    # active bank or credit card account, and the payment records it, so
+    # the answer's pay_from_account_id says where the money came from
+    # (#1457); with none, from Checking as before.
+    pay_from_id = data.pay_from_account_id or _default_pay_from_id(db)
+    bank_id = pay_from_id or get_checking_account_id(db)
     # a check number the paying account already has (#481): after the
     # replay check, so a payment sent again answers with itself
     refuse_duplicate(db, bank_id, data.check_number, allow=allow_duplicate_check_number)
@@ -267,7 +289,7 @@ def create_bill_payment(
         amount=data.amount,
         method=data.method,
         check_number=data.check_number,
-        pay_from_account_id=data.pay_from_account_id,
+        pay_from_account_id=pay_from_id,
         notes=data.notes,
         currency=pay_currency,
         exchange_rate=pay_rate,
