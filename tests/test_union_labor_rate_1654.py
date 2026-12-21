@@ -749,10 +749,9 @@ def test_the_docs_say_it():
     unreleased = changelog[
         changelog.index("### Unreleased") : changelog.index("### v2.33.0")
     ]
-    assert (
-        "\n\n**Union Payroll: the labor rate sheet for change orders (#1654).**"
-        in unreleased
-    )
+    assert "\n\n*The labor rate sheet.* " in unreleased
+    assert "general contractor" in unreleased
     feats = (ROOT / "docs/features.md").read_text(encoding="utf-8")
-    assert "**Union Payroll: labor rate sheet for change orders**" in feats
+    assert "\n  - **The labor rate sheet** — " in feats
+    assert "Wage determination and trade" in feats
     assert "| `/api/union/labor-rate` |" in feats

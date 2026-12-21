@@ -858,8 +858,9 @@ def test_the_docs_say_it():
     unreleased = changelog[
         changelog.index("### Unreleased") : changelog.index("### v2.33.0")
     ]
-    assert "**Union Payroll: the sheet's options at work (#1654).**" in unreleased
+    assert "\n\n*Pay runs.* " in unreleased
+    assert "**daily minimum**" in unreleased
     feats = (root / "docs/features.md").read_text(encoding="utf-8")
-    assert "**Union Payroll: the sheet's options at work** (#1654)" in feats
+    assert "\n  - **Pay runs and the sheet's options** — " in feats
     for route in ("/api/union/entry-context", "/api/union/employees/{id}"):
         assert f"| `{route}` |" in feats, route

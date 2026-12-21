@@ -11,6 +11,7 @@ token's. Behind the Union Payroll switch, off until turned on.
 Every local, fund and number here is made up.
 """
 
+import re
 import secrets
 from datetime import date, time
 from decimal import Decimal
@@ -786,15 +787,36 @@ def test_the_docs_say_it():
         changelog.index("### Unreleased") : changelog.index("### v2.33.0")
     ]
     paragraphs = unreleased.split("\n\n")
-    # each part of union payroll has its paragraph, wherever it sits
-    for start in (
-        "**Union Payroll: monthly fund reports",
-        "**Union Payroll: pay runs from the rate sheets",
-        "**Union Payroll: rate sheets (#1654).**",
-    ):
-        assert any(x.startswith(start) for x in paragraphs), start
+    # union payroll is one entry, told in the order a company meets it
+    first = paragraphs.index(
+        next(x for x in paragraphs if x.startswith("**Union Payroll (#1654).**"))
+    )
+    parts = [x.split(".*", 1)[0] for x in paragraphs[first + 1 : first + 8]]
+    assert parts == [
+        "*Employees and time",
+        "*Pay runs",
+        "*Pay stubs",
+        "*Fund reports and paying the fund office",
+        "*The labor rate sheet",
+        "*Certified payroll and prevailing wage",
+        "*Social Security numbers",
+    ]
+    assert not any(x.startswith("**Union Payroll:") for x in paragraphs)
     feats = (ROOT / "docs/features.md").read_text(encoding="utf-8")
-    assert "**Union Payroll**" in feats
+    entry = feats[feats.index("- **Union Payroll** (#1654) — ") :]
+    heads = re.findall(r"\n  - \*\*([^*]+)\*\* — ", entry.split("\n- ", 1)[0])
+    assert heads == [
+        "Locals and rate sheets",
+        "Employees",
+        "Time",
+        "Pay runs and the sheet's options",
+        "Pay stubs",
+        "Fund reports and paying the fund office",
+        "The labor rate sheet",
+        "Certified payroll and prevailing wage",
+        "Social Security numbers",
+    ]
+    assert "piece" not in entry.split("\n- ", 1)[0]
     assert "| `/api/union` |" in feats
 
 

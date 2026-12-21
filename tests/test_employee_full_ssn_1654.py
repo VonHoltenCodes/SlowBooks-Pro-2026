@@ -673,5 +673,9 @@ def test_the_docs_say_where_the_number_lives():
     features = (ROOT / "docs/features.md").read_text(encoding="utf-8")
     assert "full Social Security number" in features
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    unreleased = changelog[changelog.index("### Unreleased") :][:4000]
-    assert "(#1654)" in unreleased
+    unreleased = changelog[changelog.index("### Unreleased") :]
+    unreleased = unreleased[: unreleased.index("\n### v")]
+    # its own paragraph, and the union entry's last part on the reports
+    assert "\n\n**An employee's full Social Security number can be kept" in unreleased
+    assert "\n\n*Social Security numbers.* " in unreleased
+    assert "full_ssn_for_document" in features

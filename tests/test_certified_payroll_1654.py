@@ -415,11 +415,13 @@ def test_the_docs_say_it():
     root = Path(__file__).resolve().parent.parent
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     unreleased = changelog[changelog.index("### Unreleased") :]
-    assert unreleased.split("\n\n")[1].startswith(
-        "**Union Payroll: certified payroll and prevailing wage (#1654).**"
-    )
+    assert unreleased.split("\n\n")[1].startswith("**Union Payroll (#1654).**")
+    assert "\n\n*Certified payroll and prevailing wage.* " in unreleased
     feats = (root / "docs/features.md").read_text(encoding="utf-8")
-    assert "**Union Payroll: certified payroll and prevailing wage**" in feats
+    assert "\n  - **Certified payroll and prevailing wage** — " in feats
+    # where allowances belong, and why the report and the stub can part
+    assert "a daily allowance is not a wage for the prevailing wage rate" in feats
+    assert "differ by under a cent per row" in feats
     for route in (
         "/api/union/certified/jobs",
         "/api/union/certified/report",
