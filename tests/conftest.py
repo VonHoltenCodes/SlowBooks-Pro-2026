@@ -586,6 +586,16 @@ def _forget_closing_date_override_attempts():
 
 
 @pytest.fixture(autouse=True)
+def _forget_exchange_rates():
+    """The rate feed's answers are kept in the process for the day; start
+    each test with none, so one test's rate never answers another's."""
+    import app.services.fx_service as fx_service
+
+    fx_service.clear_cache()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _release_closed_event_loops():
     """anyio 4.12 keeps a registry of per-run variables keyed weakly by
     event loop — and one of the values is the run's root Task, which holds
