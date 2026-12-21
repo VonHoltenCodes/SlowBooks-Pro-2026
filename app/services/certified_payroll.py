@@ -533,7 +533,8 @@ def build(db: Session, job_id: int, week_ending) -> dict:
             (r.employee.first_name or "").lower(),
             r.employee.id,
             r.classification.lower(),
-            r.rate,
+            r.rate_paid,
+            r.premium_names,
         ),
     )
     money = {
