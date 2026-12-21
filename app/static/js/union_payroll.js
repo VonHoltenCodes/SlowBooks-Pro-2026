@@ -167,9 +167,28 @@ const UnionPage = {
     },
 
     // ---- the locals ------------------------------------------------------
+    // Every section's data is fetched before any section's HTML is built: the
+    // Fund Reports and Labor Rate Sheet forms fill their selects from a
+    // setTimeout, which must run after the page is on the screen, never in
+    // the middle of an await while this function is still building it.
     async render() {
-        let locals;
-        try { locals = await API.get('/union/locals'); } catch (err) { return UnionPage._failed(err, ''); }
+        let locals, certified, stubOn;
+        try {
+            [locals, certified, stubOn] = await Promise.all([
+                API.get('/union/locals'),
+                typeof CertifiedPayrollPage !== 'undefined' ? CertifiedPayrollPage.sectionHtml() : Promise.resolve(''),
+                UnionPage._stubSetting(),
+            ]);
+        } catch (err) { return UnionPage._failed(err, ''); }
+        return UnionPage.pageHtml(locals, certified, stubOn);
+    },
+
+    // The page in its order: the locals, Fund Reports (union locals only),
+    // Certified Payroll, the Labor Rate Sheet (any local or determination
+    // with a sheet), then the pay stub setting (union locals only). Pure but
+    // for the forms' setTimeout fills.
+    pageHtml(locals, certified, stubOn) {
+        const unions = locals.filter(l => l.kind !== 'prevailing_wage');
         const rows = locals.map(l => `<tr ${l.is_active ? '' : 'class="row--dim"'}>
                 <td><a href="#/hr/union/${Number(l.id)}">${escapeHtml(l.name)}</a>${l.kind === 'prevailing_wage' ? ' <span class="badge">wage determination</span>' : ''}${l.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}</td>
                 <td>${escapeHtml(l.union_name || '')}</td>
@@ -186,11 +205,11 @@ const UnionPage = {
             ${rows ? `<div class="table-container"><table>
                 <thead><tr><th scope="col">Local</th><th scope="col">Union</th><th scope="col">Number</th><th scope="col">Trade</th><th scope="col" class="amount">Members</th><th scope="col" class="amount">Rate sheets</th></tr></thead>
                 <tbody>${rows}</tbody>
-            </table></div>` : '<div class="empty-state"><p>No locals yet. Add the local your employees belong to, then its classifications, funds and wage sheet.</p></div>'}
-            ${locals.some(l => l.kind !== 'prevailing_wage') ? UnionPage.fundReportFormHtml(locals.filter(l => l.kind !== 'prevailing_wage')) : ''}
+            </table></div>` : '<div class="empty-state"><p>No locals yet. Add the local your employees belong to, then its classifications, funds and wage sheet. A shop that is not union adds the prevailing wage determination for a covered project here the same way, as the kind Prevailing wage determination.</p></div>'}
+            ${unions.length ? UnionPage.fundReportFormHtml(unions) : ''}
+            ${certified || ''}
             ${locals.length ? UnionPage.laborRateFormHtml(locals) : ''}
-            ${typeof CertifiedPayrollPage !== 'undefined' ? await CertifiedPayrollPage.sectionHtml() : ''}
-            ${UnionPage.stubSettingHtml(await UnionPage._stubSetting())}`;
+            ${unions.length ? UnionPage.stubSettingHtml(stubOn) : ''}`;
     },
 
     async _stubSetting() {
@@ -200,8 +219,8 @@ const UnionPage = {
     // The company's choice to list employer fund contributions on union pay
     // stubs (#1654), on unless turned off. Pure.
     stubSettingHtml(on) {
-        return `<section aria-labelledby="union-stub-h" style="margin-top:16px">
-            <h3 id="union-stub-h" style="font-size:14px">Pay stubs</h3>
+        return `<section aria-labelledby="union-stub-h" style="margin-top:24px">
+            <h3 id="union-stub-h" style="margin:0 0 4px;font-size:14px">Pay Stubs</h3>
             <label for="union-stub-employer" style="font-weight:normal"><input type="checkbox" id="union-stub-employer" data-write style="width:auto" ${on ? 'checked' : ''} onchange="UnionPage.saveStubSetting(this.checked)">
                 Show employer fund contributions on union pay stubs</label>
             ${hint('A union pay stub lists what the company paid to each fund in its own section, marked as paid by the employer and not part of net pay. Other pay stubs never show it.', 'Show employer fund contributions on union pay stubs')}
@@ -1423,6 +1442,8 @@ const UnionPage = {
             <div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap;">
                 <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/fund-reports/print?${q}','_blank')">Print</button>
                 <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/fund-reports/print?${qFull}','_blank')">Print with full SSNs</button>
+                <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/fund-reports/pdf?${q}','_blank')">Save PDF</button>
+                <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/fund-reports/pdf?${qFull}','_blank')">Save PDF with full SSNs</button>
                 <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/fund-reports/csv?${q}','_blank')">Save CSV</button>
                 <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/fund-reports/csv?${qFull}','_blank')">Save CSV with full SSNs</button>
             </div>

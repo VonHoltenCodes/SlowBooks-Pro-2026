@@ -1044,6 +1044,45 @@ def certified_payroll(client, acc, db, w):
     ]
 
 
+_LABOR_BOOKS = {}
+
+
+def union_labor_rate(client, acc, db, w):
+    """The labor rate sheet (union_labor_rate.html): one book
+    (tests/test_union_labor_rate_1654.py), and each time the
+    classifications, a setup with an added line, and the heading's words
+    named anew, so the sheet holds this time's words."""
+    from tests.test_union_labor_rate_1654 import book, setup_body
+
+    if id(db) not in _LABOR_BOOKS:
+        _LABOR_BOOKS.clear()
+        _LABOR_BOOKS[id(db)] = {"book": book(client), "n": 0}
+    held = _LABOR_BOOKS[id(db)]
+    b = held["book"]
+    held["n"] += 1
+    for tag, cid in b["classes"].items():
+        send(
+            client,
+            "put",
+            f"/api/union/classifications/{cid}",
+            {"name": w(f"class{tag.lower()}", 60)},
+        )
+    body = setup_body(b, name=w(f"setup{held['n']}", 120), prepared_for=w("gc"))
+    body["extra_lines"][0]["name"] = w("addedline", 120)
+    setup = send(client, "post", "/api/union/labor-rate/setups", body)["id"]
+    q = f"sheet_id={b['sheet']}&setup_id={setup}" + "".join(
+        f"&class_ids={c}" for c in b["classes"].values()
+    )
+    words = {
+        "project": w("project"),
+        "local_words": w("localwords"),
+        "trade_words": w("tradewords"),
+    }
+    from urllib.parse import urlencode
+
+    return [f"/api/union/labor-rate/pdf?{q}&{urlencode(words)}"]
+
+
 MAKERS = {
     "invoice": invoice,
     "sales receipt": sales_receipt,
@@ -1070,6 +1109,7 @@ MAKERS = {
     "reports": reports,
     "union fund report": union_fund_report,
     "certified payroll": certified_payroll,
+    "union labor rate sheet": union_labor_rate,
 }
 
 

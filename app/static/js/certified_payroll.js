@@ -356,6 +356,8 @@ const CertifiedPayrollPage = {
         return `<div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/certified/report/print?${q}','_blank')">Print</button>
             <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/certified/report/print?${qFull}','_blank')">Print with full SSNs</button>
+            <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/certified/report/pdf?${q}','_blank')">Save PDF</button>
+            <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/certified/report/pdf?${qFull}','_blank')">Save PDF with full SSNs</button>
             <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/certified/report/csv?${q}','_blank')">Save CSV</button>
             <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/certified/report/csv?${qFull}','_blank')">Save CSV with full SSNs</button>
         </div>`;
