@@ -290,7 +290,7 @@ FOUND_ON_PAGES = {
     "#/settings": {
         "Save Settings",
         "Create Backup",
-        "Seed Default Templates",
+        "Send Test",
         "Create default offset accounts",
         "Load standard divisions and common sections",
         "Send Test Email",

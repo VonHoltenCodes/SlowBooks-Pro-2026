@@ -1595,11 +1595,10 @@ const SettingsPage = {
                 <div class="settings-section" data-group="email" role="group" aria-labelledby="settings-h-email-templates">
                     <div class="settings-h-row"><h3 id="settings-h-email-templates">Email Templates</h3>${hintList('Email Templates', [
                         { id: 'settings-email-templates-help', text: `Customize email templates for invoices, estimates, payment receipts, and collection notices.
-                        Templates use Jinja2 syntax. Available variables: {{ invoice }}, {{ customer_name }}, {{ company }}, {{ pay_url }}; the estimate email (estimate_email) gets {{ estimate }} in place of {{ invoice }}. The donation acknowledgment letter (nonprofit) also gets {{ donor }}, {{ donor_name }}, {{ gift }} and {{ irs.text }}.` },
+                        Templates use Jinja2 syntax. Available variables: {{ invoice }}, {{ customer_name }}, {{ company }}, {{ pay_url }}; the estimate email (estimate_email) gets {{ estimate }} in place of {{ invoice }}. The donation acknowledgment letter (nonprofit) also gets {{ donor }}, {{ donor_name }}, {{ gift }} and {{ irs.text }}. Missing default templates are created automatically when this page opens.` },
+                        { text: `<strong>Name</strong> is the template's fixed identifier: the key SlowBooks Pro uses to find the template when it sends an email, such as invoice_email. It cannot be changed.` },
+                        { text: `<strong>Type</strong> is which kind of email this template is used for: invoice, estimate, payment receipt, past due reminder, collection letter or donation acknowledgment. It decides which variables the template receives.` },
                     ])}</div>
-                    <div style="display:flex; gap:8px; margin-bottom:12px;" data-write>
-                        <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.seedTemplates()">Seed Default Templates</button>
-                    </div>
                     <div id="email-template-list"></div>
                 </div>
 
@@ -2024,6 +2023,7 @@ const SettingsPage = {
             giving_statement: 'Giving statement',
             collection: 'Collection letter',
             settings_test: 'Test',
+            email_template_test: 'Template test',
             portal: 'Portal',
             employee: 'Employee',
         };
@@ -4519,11 +4519,11 @@ const SettingsPage = {
         }
     },
 
-    async seedTemplates() {
+    async sendTestTemplate(id) {
         try {
-            const result = await API.post('/email-templates/seed-defaults');
-            toast(`Created ${result.created} default templates`);
-            SettingsPage.loadEmailTemplates();
+            const result = await API.post(`/email-templates/${id}/send-test`);
+            toast(result && result.note ? `Test email sent. ${result.note}` : 'Test email sent',
+                result && result.note ? 'warning' : 'success');
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -4533,21 +4533,25 @@ const SettingsPage = {
             const el = $('#email-template-list');
             if (!el) return;
             if (templates.length === 0) {
-                el.innerHTML = '<div style="font-size:11px; color:var(--text-muted);">No templates. Click "Seed Default Templates" to create them.</div>';
+                el.innerHTML = '<div style="font-size:11px; color:var(--text-muted);">No email templates are available.</div>';
                 return;
             }
             // Edit is type="button": the list is inside the Settings form, where
             // a button with no type submits it, so opening a template also saved
             // every setting on the page (and told a bookkeeper "Your role
             // doesn't allow this action").
+            // Name is the fixed key the app looks a template up by; Type is the
+            // kind of email it renders. Send Test mails the template filled with
+            // sample data to the configured From address.
             el.innerHTML = `<div class="table-container"><table>
-                <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Subject</th><th scope="col">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Name (fixed key)</th><th scope="col">Type (email kind)</th><th scope="col">Subject</th><th scope="col">Actions</th></tr></thead>
                 <tbody>${templates.map(t => `<tr>
                     <td><strong>${escapeHtml(t.name)}</strong></td>
                     <td>${escapeHtml(t.template_type)}</td>
                     <td style="font-size:11px;">${escapeHtml(t.subject_template)}</td>
                     <td class="actions">
                         <button type="button" class="btn btn-sm btn-secondary" data-readonly-ok onclick="SettingsPage.editTemplate(${t.id})">Edit</button>
+                        <button type="button" class="btn btn-sm btn-secondary" data-write onclick="SettingsPage.sendTestTemplate(${t.id})" title="Send this template with sample data to your From Email address">Send Test</button>
                     </td>
                 </tr>`).join('')}</tbody>
             </table></div>`;
@@ -4569,9 +4573,9 @@ const SettingsPage = {
         openModal('Edit Email Template', `
             <form id="email-template-editor" onsubmit="SettingsPage.saveTemplate(event, ${id})">
                 <div class="form-grid">
-                    <div class="form-group"><label>Name</label>
+                    <div class="form-group"><label>Name (fixed template key)</label>
                         <input name="name" value="${escapeHtml(t.name)}" readonly style="background:var(--gray-100);"></div>
-                    <div class="form-group"><label>Type</label>
+                    <div class="form-group"><label>Type (email it renders)</label>
                         <input name="template_type" value="${escapeHtml(t.template_type)}" readonly style="background:var(--gray-100);"></div>
                     <div class="form-group full-width"><label>Subject Template</label>
                         <input name="subject_template" value="${escapeHtml(t.subject_template)}"></div>

@@ -4,6 +4,9 @@
 # ============================================================================
 
 import re
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -84,8 +87,36 @@ DEFAULT_TEMPLATES = [
 ]
 
 
+def _seed_missing_defaults(db: Session) -> int:
+    """Create any default template that is missing; saved ones are untouched.
+
+    Runs whenever the Settings -> Email page lists the templates (#1655), so
+    the list is never empty and a newly added default appears on its own.
+    Defaults are seeded in the company's words: a nonprofit's saved, editable
+    template should not open with "Invoice #" when every screen says Pledge.
+    """
+    from app.services.terminology import terms_from_db
+
+    terms = terms_from_db(db)
+    created = 0
+    for tpl in DEFAULT_TEMPLATES:
+        existing = (
+            db.query(EmailTemplate).filter(EmailTemplate.name == tpl["name"]).first()
+        )
+        if not existing:
+            worded = dict(tpl)
+            for field in ("subject_template", "body_template"):
+                worded[field] = _prose_in_company_words(tpl[field], terms)
+            db.add(EmailTemplate(**worded))
+            created += 1
+    if created:
+        db.commit()
+    return created
+
+
 @router.get("", response_model=list[EmailTemplateResponse])
 def list_templates(db: Session = Depends(get_db)):
+    _seed_missing_defaults(db)
     return (
         db.query(EmailTemplate)
         .order_by(EmailTemplate.template_type, EmailTemplate.name)
@@ -274,21 +305,151 @@ def _prose_in_company_words(template_text: str, terms) -> str:
 @router.post("/seed-defaults")
 def seed_defaults(db: Session = Depends(get_db)):
     """Create default email templates if they don't exist."""
+    created = _seed_missing_defaults(db)
+    return {"created": created, "total_defaults": len(DEFAULT_TEMPLATES)}
+
+
+def _test_template_context(template_type: str, company_settings: dict, terms) -> dict:
+    """Fake data for a Send Test render (#1655), with every documented name
+    present so a template can be seen in an inbox without creating a real
+    invoice, estimate or gift first. The company itself is the real one."""
+    from app.services.donor_documents import irs_statement
+    from app.services.email_service import customer_facing_company
+
+    company = customer_facing_company(company_settings)
+    if not (company.get("company_name") or "").strip():
+        company["company_name"] = "Example Company"
+
+    fake_customer = SimpleNamespace(
+        name="Test Customer",
+        customer_name="Test Customer",
+        email="customer@example.com",
+        salutation="Dear Test Customer",
+    )
+    fake_donor = SimpleNamespace(
+        name="Test Donor",
+        customer_name="Test Donor",
+        email="donor@example.com",
+        salutation="Dear Test Donor",
+        donor_type="individual",
+    )
+    fake_invoice = SimpleNamespace(
+        id=0,
+        invoice_number="1001",
+        date=date(2026, 3, 1),
+        due_date=date(2026, 3, 31),
+        subtotal=Decimal("1250.00"),
+        total=Decimal("1250.00"),
+        amount_paid=Decimal("0"),
+        balance_due=Decimal("1250.00"),
+        terms="Net 30",
+        customer=fake_customer,
+        customer_name="Test Customer",
+        is_sales_receipt=False,
+        is_pledge=False,
+        status="sent",
+        notes="Sample note",
+    )
+    fake_estimate = SimpleNamespace(
+        id=0,
+        estimate_number="1001",
+        date=date(2026, 3, 1),
+        expiration_date=date(2026, 3, 31),
+        subtotal=Decimal("1250.00"),
+        total=Decimal("1250.00"),
+        customer=fake_customer,
+        customer_name="Test Customer",
+        status="pending",
+        notes="Sample note",
+    )
+    gift = {
+        "amount": Decimal("1250.00"),
+        "date": date(2026, 3, 1),
+        "number": "G-1001",
+        "fair_value_amount": None,
+        "fair_value_description": None,
+        "in_kind_lines": [],
+    }
+    doc_label = terms("Estimate") if template_type == "estimate" else terms("Invoice")
+    return {
+        "invoice": fake_invoice,
+        "inv": fake_invoice,
+        "estimate": fake_estimate,
+        "est": fake_estimate,
+        "customer": fake_customer,
+        "customer_name": "Test Customer",
+        "donor": fake_donor,
+        "donor_name": "Test Donor",
+        "gift": gift,
+        "irs": irs_statement(company, gift["amount"]),
+        "company": company,
+        "doc_label": doc_label,
+        "pay_url": "https://example.com/pay/sample-token",
+        "amount": gift["amount"],
+        "total_due": gift["amount"],
+        "terms": terms,
+    }
+
+
+@router.post("/{template_id}/send-test")
+def send_test_template(
+    template_id: int, request: Request, db: Session = Depends(get_db)
+):
+    """Render the saved template with sample data and mail it to the
+    configured From address (#1655), so the operator can see the real email
+    without creating or touching a document."""
+    from jinja2 import TemplateError
+
+    from app.routes._roles import reads_mail_server_words
+    from app.services.email_errors import send_failed_detail, sent_answer
+    from app.services.email_service import (
+        render_subject,
+        send_email,
+        template_env,
+    )
+    from app.services.settings_service import get_all_settings
     from app.services.terminology import terms_from_db
 
-    # Seeded in the company's words: a nonprofit's saved, editable template
-    # should not open with "Invoice #" when every screen says Pledge.
+    template = db.query(EmailTemplate).filter(EmailTemplate.id == template_id).first()
+    if not template:
+        raise HTTPException(status_code=404, detail="Template not found")
+
+    settings = get_all_settings(db)
     terms = terms_from_db(db)
-    created = 0
-    for tpl in DEFAULT_TEMPLATES:
-        existing = (
-            db.query(EmailTemplate).filter(EmailTemplate.name == tpl["name"]).first()
+    context = _test_template_context(template.template_type, settings, terms)
+    env = template_env()
+    try:
+        subject = render_subject(env, template.subject_template, context)
+        body = env.from_string(template.body_template).render(**context)
+    except (TemplateError, Exception) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Template could not be rendered. Check the template "
+                "variables and syntax."
+            ),
+        ) from exc
+
+    to_email = (
+        settings.get("smtp_from_email") or settings.get("smtp_user") or ""
+    ).strip()
+    entity_type = "email_template_test"
+    sent = send_email(
+        db=db,
+        to_email=to_email,
+        subject=subject,
+        html_body=body,
+        entity_type=entity_type,
+        entity_id=template.id,
+    )
+    if not sent:
+        raise HTTPException(
+            status_code=502,
+            detail=send_failed_detail(
+                db,
+                entity_type,
+                template.id,
+                reads_mail_server_words(request),
+            ),
         )
-        if not existing:
-            worded = dict(tpl)
-            for field in ("subject_template", "body_template"):
-                worded[field] = _prose_in_company_words(tpl[field], terms)
-            db.add(EmailTemplate(**worded))
-            created += 1
-    db.commit()
-    return {"created": created, "total_defaults": len(DEFAULT_TEMPLATES)}
+    return sent_answer(db, entity_type, template.id)
