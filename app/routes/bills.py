@@ -128,6 +128,10 @@ def get_bill(bill_id: int, db: Session = Depends(get_db)):
     if bill.vendor:
         resp.vendor_name = bill.vendor.name
         resp.vendor_compliance = VendorCompliance(**vendor_compliance(bill.vendor))
+    # carried over from QuickBooks Online (#713): its lines stay as they came
+    from app.services.qbo_export_import import is_carried_payable
+
+    resp.carried_over = is_carried_payable(db, bill)
     return _suggest(db, resp, bill)
 
 

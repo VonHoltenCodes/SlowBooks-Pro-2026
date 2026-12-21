@@ -322,6 +322,11 @@ class BillResponse(BaseModel):
             "tied to none."
         ),
     )
+    # Set by GET /api/bills/{id} (#1458): a bill the QuickBooks Online
+    # import carried over as an open balance (#713), whose lines and amount
+    # stay as they came, so the bill form offers no line to add, move or
+    # remove.
+    carried_over: bool = False
     model_config = {"from_attributes": True}
 
 

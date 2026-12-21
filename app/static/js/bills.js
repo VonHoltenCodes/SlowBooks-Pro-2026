@@ -548,6 +548,12 @@ const BillsPage = {
         const terms = bill && bill.terms ? bill.terms : 'Net 30';
         await PaymentTerms.load();
         PendingFiles.reset();  // files attached before the first save (#796)
+        // A bill carried over from QuickBooks Online as an open balance
+        // (#713) keeps its lines as they came: the server refuses any change
+        // to them, a blank line or a new order included, so no line is
+        // offered to add, insert, move or remove, and a sentence says why
+        // (#1458).
+        const carried = !!(bill && bill.carried_over);
 
         openModal(bill ? `Edit Bill ${bill.bill_number}` : 'Enter Bill', `
             <div class="bill-with-summary"><div class="bill-with-summary__form">
@@ -570,11 +576,12 @@ const BillsPage = {
                     ${currencyFormGroupsHtml(bill ? bill.currency : undefined, bill ? bill.exchange_rate : undefined)}
                 </div>
                 <h3 style="margin:12px 0 8px;font-size:14px;">Line Items</h3>
+                ${carried ? `<p class="hint bill-carried-note" id="bill-carried-note" role="note">This bill was carried over from QuickBooks Online as an open balance, so its lines and amount stay as they came: no line can be added, moved or removed. Void it and enter the bill again, or enter a vendor credit for the difference.</p>` : ''}
                 <div class="table-container table-container--scroll"><table class="line-items-table bill-lines-table">
                     <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-billable" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
                     <tbody id="bill-lines">${bill ? '' : BillsPage.lineHtml(0)}</tbody>
                 </table></div>
-                <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="BillsPage.addLine()">+ Add Line</button>
+                ${carried ? '' : `<button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="BillsPage.addLine()">+ Add Line</button>`}
                 <div class="invoice-totals">
                     ${BillsPage._taxRate ? `<div class="total-row"><span class="label">Subtotal</span><span class="value" id="bill-subtotal">$0.00</span></div>
                     <div class="total-row" title="Part of what the goods cost: it posts with the lines, not to Sales Tax Payable"><span class="label">Tax (${Number((BillsPage._taxRate * 100).toFixed(4))}%)</span><span class="value" id="bill-tax">$0.00</span></div>` : ''}
@@ -591,7 +598,7 @@ const BillsPage = {
             </form></div>
             <aside id="bill-vendor-summary" class="bill-vendor-summary" aria-label="Vendor summary" aria-live="polite" hidden></aside></div>`, { wide: true, onClose: () => PendingFiles.discard() });
         BillsPage._summaryFor = null;
-        typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
+        if (!carried) typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
         // a date typed in the Due Date box changes what the line under Terms says
         const dueBox = document.getElementById('bill-due-date');
         if (dueBox && typeof dueBox.addEventListener === 'function') dueBox.addEventListener('input', () => BillsPage.drawTermsHint());

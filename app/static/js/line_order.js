@@ -3,7 +3,8 @@
  * below any line, on every document line grid (invoices, estimates, sales
  * receipts, credit memos, bills, vendor credits, purchase orders, recurring
  * invoices). Alt+Enter inserts a line below the line the keyboard is on,
- * Alt+Shift+Enter one above it (#1411; Option on a Mac).
+ * Alt+Shift+Enter one above it (#1411; Option on a Mac); Alt+Shift+Up and
+ * Alt+Shift+Down move that line up or down (#1458).
  *
  * A grid opts in with one call once its <tbody> is on the page:
  *
@@ -104,14 +105,27 @@ const LineOrder = {
         };
     },
 
+    // The move keys (#1458), beside the insert keys: Alt+Shift+Up moves
+    // the line the keyboard is on up one place, Alt+Shift+Down down one;
+    // Option on a Mac.
+    moveKeys() {
+        const mac = typeof App !== 'undefined' && App && typeof App.isMac === 'function' && App.isMac();
+        return {
+            up: { text: mac ? '\u2325\u21e7\u2191' : 'Alt+Shift+\u2191', aria: 'Alt+Shift+ArrowUp' },
+            down: { text: mac ? '\u2325\u21e7\u2193' : 'Alt+Shift+\u2193', aria: 'Alt+Shift+ArrowDown' },
+        };
+    },
+
     // The insert buttons carry their keys (#1411) and data-write: a
     // read-only sign-in is offered no way to add a line (App.hideWriteControls).
+    // The move buttons carry theirs (#1458).
     cellHtml(remove = false) {
         const keys = LineOrder.insertKeys();
+        const moves = LineOrder.moveKeys();
         return `<td class="line-order-cell"><span class="line-order-controls">
             <span class="line-order-handle" draggable="true" data-line-order="drag" title="Drag to move this line" aria-hidden="true"></span>
-            <button type="button" class="btn btn-sm btn-secondary" data-line-order="up" aria-label="Move line up" title="Move line up">&#9650;</button>
-            <button type="button" class="btn btn-sm btn-secondary" data-line-order="down" aria-label="Move line down" title="Move line down">&#9660;</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-line-order="up" aria-label="Move line up" aria-keyshortcuts="${moves.up.aria}" title="Move line up (${moves.up.text})">&#9650;</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-line-order="down" aria-label="Move line down" aria-keyshortcuts="${moves.down.aria}" title="Move line down (${moves.down.text})">&#9660;</button>
             <button type="button" class="btn btn-sm btn-secondary line-order-insert" data-write data-line-order="insert-above" aria-label="Insert line above" aria-keyshortcuts="${keys.above.aria}" title="Insert line above (${keys.above.text})"><span aria-hidden="true">+&#8593;</span></button>
             <button type="button" class="btn btn-sm btn-secondary line-order-insert" data-write data-line-order="insert" aria-label="Insert line below" aria-keyshortcuts="${keys.below.aria}" title="Insert line below (${keys.below.text})"><span aria-hidden="true">+&#8595;</span></button>${remove ? `
             <button type="button" class="btn btn-sm btn-danger" data-line-order="remove" aria-label="Remove line" title="Remove line">X</button>` : ''}
@@ -213,6 +227,7 @@ const LineOrder = {
     // closes as Tab closes it (the highlighted name taken, else the box goes
     // back to what was chosen), and the line goes in.
     onKey(e) {
+        if (LineOrder._isMoveKey(e)) return LineOrder.onMoveKey(e);
         if (!e || !LineOrder._isEnter(e) || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return false;
         if (e.defaultPrevented) return false;
         const el = e.target;
@@ -231,6 +246,65 @@ const LineOrder = {
         if (e.repeat) return true;
         if (list) LineOrder._closeList(list);
         LineOrder.insert(tbody, row, e.shiftKey);
+        return true;
+    },
+
+    // Alt+Shift+Up or Alt+Shift+Down (#1458): the arrow by the key it is as
+    // well as by what it reports, as Return is read below.
+    _isMoveKey(e) {
+        if (!e || !e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.isComposing) return false;
+        return LineOrder._moveDir(e) !== 0;
+    },
+
+    _moveDir(e) {
+        if (e.key === 'ArrowUp' || e.code === 'ArrowUp') return -1;
+        if (e.key === 'ArrowDown' || e.code === 'ArrowDown') return 1;
+        return 0;
+    },
+
+    // The move keys (#1458), from any control on a line of an attached grid:
+    // they do what the line's Move line up or Move line down button does,
+    // and only where that button can be pressed (not at the ends, not on a
+    // locked document's lines). The keyboard stays on the control it was
+    // on, which goes with its line and is named by the line's new place, so
+    // a screen reader hears the new place as the keyboard lands on it, the
+    // way it hears an inserted line's first field ("Rate, line 2"). An open
+    // picker list closes first, as for the insert keys; the amount
+    // calculator's tape keeps its own keys.
+    onMoveKey(e) {
+        if (e.defaultPrevented) return false;
+        const el = e.target;
+        if (!el || !el.closest) return false;
+        if (typeof QuickMath !== 'undefined' && QuickMath && QuickMath._open && el === QuickMath._open.input) return false;
+        const list = LineOrder._openList(el);
+        if (!list && el.getAttribute && el.getAttribute('aria-expanded') === 'true') return false;
+        const tr = el.closest('tr');
+        const tbody = tr && tr.parentNode;
+        if (!tbody || !LineOrder._opts.has(tbody)) return false;
+        const dir = LineOrder._moveDir(e);
+        const row = LineOrder.lineOf(tr);
+        const btn = row.querySelector(`[data-line-order="${dir < 0 ? 'up' : 'down'}"]`);
+        if (!btn || btn.disabled || btn.offsetParent === null) return false;
+        e.preventDefault();
+        e.stopPropagation();
+        if (list) LineOrder._closeList(list);
+        LineOrder.moveByKey(tbody, row, dir, el);
+        return true;
+    },
+
+    // Move a line one place by its key, the keyboard staying on `control`
+    // (#1458). The line itself is what moves, so the control is taken out
+    // and put back and the keyboard is placed on it again; a screen reader
+    // reads its name, now with the line's new number.
+    moveByKey(tbody, row, dir, control) {
+        const rows = LineOrder.rows(tbody);
+        const other = rows[rows.indexOf(row) + (dir < 0 ? -1 : 1)];
+        if (!other || !LineOrder.moveNextTo(row, other, dir > 0)) return false;
+        LineOrder._changed(tbody);
+        if (control && control.isConnected && !control.disabled) {
+            if (document.activeElement === control) control.blur();
+            control.focus();
+        }
         return true;
     },
 
@@ -489,8 +563,8 @@ const LineOrder = {
     },
 };
 
-// The insert keys (#1411), in the capture phase so a line's type-ahead
-// picker does not take Alt+Enter to open its list first.
+// The insert keys (#1411) and the move keys (#1458), in the capture phase
+// so a line's type-ahead picker does not take them first.
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('keydown', (e) => LineOrder.onKey(e), true);
 }
