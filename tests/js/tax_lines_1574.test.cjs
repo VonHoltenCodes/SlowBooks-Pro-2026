@@ -32,6 +32,9 @@ function load(entity, answers, sent) {
         $: () => null,
     };
     vm.createContext(context);
+    // the row's buttons are drawn by utils.js's rowAction (#1647)
+    const utils = fs.readFileSync(path.join(__dirname, '../../app/static/js/utils.js'), 'utf8');
+    vm.runInContext(utils.slice(utils.indexOf('let _rowActionSeq = 0;'), utils.indexOf('// An unavailable row action (rowAction) does nothing')), context);
     const src = fs.readFileSync(path.join(__dirname, '../../app/static/js/tax.js'), 'utf8');
     return vm.runInContext(src + '\n({ TaxPage, TaxLinesPage });', context);
 }
@@ -111,9 +114,10 @@ test('the Tax Lines page draws each line and each account\'s picker', async () =
     assert.match(html, /Tax Lines — Schedule C/);
     assert.match(html, /<option value="" selected>Follow the entity type \(Schedule C\)<\/option>/);
     assert.match(html, /exactly as SlowBooks Pro ships it/);
-    // only a line no account is on can be removed
-    assert.match(html, /aria-label="Remove Line 12 - Depletion"/);
-    assert.doesNotMatch(html, /aria-label="Remove Line 18 - Office expense"/);
+    // only a line no account is on can be removed: the other's Remove is
+    // in its place, unavailable, saying why (#1647)
+    assert.match(html, /<button class="btn btn-sm btn-secondary" data-destructive data-write aria-label="Remove Line 12 - Depletion" onclick="[^"]*">Remove<\/button>/);
+    assert.match(html, /aria-label="Remove Line 18 - Office expense" onclick="[^"]*" aria-disabled="true" data-unavailable title="Accounts are on this line: move them to another line first"/);
     // the first line cannot move up, the last cannot move down
     assert.match(html, /aria-label="Move Line 1 - Gross receipts or sales up" disabled/);
     assert.match(html, /aria-label="Move Line 18 - Office expense down" disabled/);

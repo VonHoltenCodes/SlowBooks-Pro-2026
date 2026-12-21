@@ -215,13 +215,13 @@ const BenefitsPage = {
             <td class="amount">${r.per_period_cap ?? '—'}</td><td class="amount">${r.annual_cap ?? '—'}</td>
             <td class="amount">${r.wage_base_ceiling ?? '—'}</td><td class="amount">${r.employer_annual_cap ?? '—'}</td>
             <td style="font-size:11px;">${r.employer_match_limit_pct ? `limit ${r.employer_match_limit_pct}% ` : ''}${escapeHtml(r.tiers_json || '')}</td>
-            <td class="actions">${rates.length > 1 ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="BenefitsPage.deleteRate(${codeId}, ${r.id})" aria-label="Delete rate">Delete</button>` : ''}</td>
+            <td class="actions">${rowAction('Delete', `BenefitsPage.deleteRate(${codeId}, ${r.id})`, { attrs: 'data-destructive aria-label="Delete rate"', off: rates.length > 1 ? '' : 'A code keeps at least one rate: add a dated change instead' })}</td>
         </tr>`).join('');
         openModal(`Rates — ${escapeHtml(code.code)}`, `
             <div class="table-container"><table>
                 <thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col" class="amount">EE rate</th><th scope="col" class="amount">ER rate</th>
                 <th scope="col" class="amount">Period cap</th><th scope="col" class="amount">Annual cap</th><th scope="col" class="amount">Wage base</th>
-                <th scope="col" class="amount">ER annual cap</th><th scope="col">Match / tiers</th><th scope="col">Actions</th></tr></thead>
+                <th scope="col" class="amount">ER annual cap</th><th scope="col">Match / tiers</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table></div>
             <h3 style="margin:16px 0 8px;font-size:14px;">Add a dated change</h3>
@@ -409,7 +409,7 @@ const BenefitsPage = {
             <h3 style="font-size:14px;margin:0 0 8px;">Enrollments</h3>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Code</th><th scope="col" class="amount">EE rate</th><th scope="col" class="amount">ER rate</th>
-                <th scope="col" class="amount">Caps (period / annual)</th><th scope="col" class="amount">Balance</th><th scope="col">Dates</th><th scope="col">Actions</th></tr></thead>
+                <th scope="col" class="amount">Caps (period / annual)</th><th scope="col" class="amount">Balance</th><th scope="col">Dates</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${enrolled || '<tr><td colspan="7" style="text-align:center;color:var(--gray-400);">No enrollments — the group\'s codes still apply</td></tr>'}</tbody>
             </table></div>
             <h3 style="font-size:14px;margin:16px 0 8px;">What the next pay run applies (in sequence)</h3>

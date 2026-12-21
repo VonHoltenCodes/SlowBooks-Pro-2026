@@ -127,15 +127,15 @@ const BillsPage = {
             const how = [p.method ? p.method.replace('_', ' ') : '', p.check_number ? `#${p.check_number}` : ''].filter(Boolean).join(' ');
             return `<tr${p.is_voided ? ' class="row--dim"' : ''}>
                 <td>${formatDate(p.date)}</td>
-                <td>${escapeHtml(how)}${p.coi_override ? ` <span class="compliance-flag" style="color:var(--text-danger);font-size:11px" title="${escapeHtml(p.coi_override_note || '')}">(COI override)</span>` : ''}</td>
+                <td>${escapeHtml(how)}${p.is_voided ? ` ${statusBadge('void')}` : ''}${p.coi_override ? ` <span class="compliance-flag" style="color:var(--text-danger);font-size:11px" title="${escapeHtml(p.coi_override_note || '')}">(COI override)</span>` : ''}</td>
                 <td class="amount">${formatCurrency(applied)}</td>
-                <td class="actions">${p.is_voided ? statusBadge('void') : `${BillsPage._printCheckButton(p)}<button data-destructive class="btn btn-sm btn-danger" onclick="BillsPage.voidBillPayment(${p.id}, ${bill.id})">Void</button>`}</td>
+                <td class="actions">${BillsPage._printCheckButton(p) || `${rowAction('Print Check', '', { off: p.is_voided ? 'A void payment has no check to print' : 'This payment was not made by check', read: true })} `}${rowAction('Void', `BillsPage.voidBillPayment(${p.id}, ${bill.id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: p.is_voided ? 'This payment is already void' : '' })}</td>
             </tr>`;
         }).join('');
         return `<div style="margin-top:16px;">
                 <h3 style="font-size:13px; margin-bottom:8px;">Payments</h3>
                 <div class="table-container"><table>
-                    <thead><tr><th scope="col">Date</th><th scope="col">Paid by</th><th scope="col" class="amount">Applied</th><th scope="col"></th></tr></thead>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Paid by</th><th scope="col" class="amount">Applied</th><th scope="col" class="actions">Actions</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table></div>
             </div>`;
@@ -156,7 +156,7 @@ const BillsPage = {
                 <td>${escapeHtml(b.bill_number || '')}</td>
                 <td>${formatDate(b.date)}</td>
                 <td class="amount">${formatCurrency(a.amount)}</td>
-                <td class="actions"><button class="btn btn-sm btn-secondary" onclick="BillsPage.view(${a.bill_id})">View Bill</button>${!p.is_voided && !(p.discounts || []).some(d => d.bill_id === a.bill_id) && a.can_take_discount !== false ? ` <button type="button" class="btn btn-sm btn-secondary" data-write onclick="BillsPage.showTakeDiscount(${p.id}, ${a.bill_id})">Take discount</button>` : ''}</td>
+                <td class="actions"><button class="btn btn-sm btn-secondary" onclick="BillsPage.view(${a.bill_id})">View Bill</button> ${rowAction('Take discount', `BillsPage.showTakeDiscount(${p.id}, ${a.bill_id})`, { attrs: 'type="button" data-write', off: BillsPage.takeDiscountOff(p, a) })}</td>
             </tr>`;
         }).join('');
         const applied = allocations.reduce((sum, a) => sum + Number(a.amount), 0);
@@ -175,7 +175,7 @@ const BillsPage = {
                 ${typeof Replace === 'undefined' ? '' : Replace.links(p, 'bill_payment', n => `#/bill-payments/${n}`)}
             </div>
             ${rows ? `<div class="table-container"><table>
-                <thead><tr><th scope="col">Bill #</th><th scope="col">Date</th><th scope="col" class="amount">Applied</th><th scope="col"></th></tr></thead>
+                <thead><tr><th scope="col">Bill #</th><th scope="col">Date</th><th scope="col" class="amount">Applied</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>` : ''}
             ${(p.discounts || []).length ? `<p style="font-size:12px; margin:8px 0;"><strong>Discounts taken:</strong> ${p.discounts.map(d =>
                 `${formatCurrency(d.amount)} on bill ${escapeHtml(d.bill_number || String(d.bill_id))} (vendor credit ${escapeHtml(d.credit_number)}${d.override ? ', against the terms' : ''})`).join('; ')}</p>` : ''}
@@ -243,6 +243,15 @@ const BillsPage = {
             if (tab) tab.close();
             toast(err.message, 'error');
         }
+    },
+
+    // Take discount on a payment's bill (#1647: in its place on every row,
+    // unavailable where the row rules it out, saying why)
+    takeDiscountOff(p, a) {
+        if (p.is_voided) return 'This payment is void';
+        if ((p.discounts || []).some(d => d.bill_id === a.bill_id)) return 'A discount is already taken on this bill';
+        if (a.can_take_discount === false) return 'No discount can be taken on this bill from this payment';
+        return '';
     },
 
     // A payment by check (or one that carries a check number) prints its

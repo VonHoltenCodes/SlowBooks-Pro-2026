@@ -114,10 +114,11 @@ def test_only_a_button_is_read_for_its_word_and_the_lists_name_their_links():
     assert entry.startswith('<a href="${href}" data-row-open onclick=')
     assert "data-row-open" not in posting
     # a completed reconciliation opens its report from Banking too, as in
-    # the Report Center (whose button is View)
+    # the Report Center (whose button is View); an unfinished one's Report is
+    # drawn unavailable (#1647) and is not the row's way in
     assert (
-        'data-row-open onclick="BankingPage.showReconReport(${r.id})">Report</button>'
-        in banking
+        "rowAction('Report', `BankingPage.showReconReport(${r.id})`, "
+        "{ attrs: done ? 'data-row-open' : ''" in banking
     )
     # a report line opens the document its own link opens, beside TxnEdit's Edit
     reports = _js("reports.js")

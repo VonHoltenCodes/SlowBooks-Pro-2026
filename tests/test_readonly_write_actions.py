@@ -116,7 +116,12 @@ def test_field_ticket_and_estimate_write_buttons_are_marked_for_hiding():
         "FieldTickets.voidTicket(",
         "FieldTickets.deleteAttachment(",
     ):
-        button = next(l for l in ft.splitlines() if handler in l and "<button" in l)
+        # a row's buttons are drawn by rowAction (#1647), its attrs on the line
+        button = next(
+            l
+            for l in ft.splitlines()
+            if handler in l and ("<button" in l or "rowAction(" in l)
+        )
         assert "data-write" in button
 
 
@@ -130,7 +135,8 @@ def test_a_pay_applications_delete_is_marked_for_hiding():
     buttons = [
         line
         for line in jobs.splitlines()
-        if "JobsPage.paDelete(" in line and "<button" in line
+        if "JobsPage.paDelete(" in line
+        and ("<button" in line or "rowAction(" in line)  # the row's: #1647
     ]
     assert len(buttons) == 3
     assert all("data-write" in b for b in buttons), buttons

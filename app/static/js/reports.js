@@ -360,7 +360,7 @@ const ReportsPage = {
                     </div>
                     <div id="saved-reports-list" ${collapsed ? 'hidden' : ''} style="margin-bottom:20px;">
                         <div class="table-container"><table>
-                            <thead><tr><th scope="col">Name</th><th scope="col">Report</th><th scope="col">Period</th><th scope="col">Actions</th></tr></thead>
+                            <thead><tr><th scope="col">Name</th><th scope="col">Report</th><th scope="col">Period</th><th scope="col" class="actions">Actions</th></tr></thead>
                             <tbody>${rows}</tbody>
                         </table></div>
                     </div>`;
@@ -4180,7 +4180,7 @@ ReportsPage.reconciliationReports = async function () {
     const body = rows.length ? `<div class="table-container"><table>
         <thead><tr><th scope="col">Account</th><th scope="col">Statement date</th>
             <th scope="col" class="amount">Statement balance</th><th scope="col" class="amount">Cleared</th>
-            <th scope="col">Completed</th><th scope="col">Actions</th></tr></thead>
+            <th scope="col">Completed</th><th scope="col" class="actions">Actions</th></tr></thead>
         <tbody>${rows.map(r => `<tr>
             <td>${escapeHtml(r.account_name || '')}</td>
             <td>${formatDate(r.statement_date)}</td>

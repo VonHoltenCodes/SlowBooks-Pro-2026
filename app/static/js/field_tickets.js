@@ -59,7 +59,7 @@ const FieldTickets = {
             <td>${escapeHtml(t.description || '')}</td>
             <td class="amount" title="${t.kind === 'tm' ? 'At bill rates' : 'At cost'}">${m(t.kind === 'tm' ? t.bill_total : t.cost_total)}</td>
             <td>${FieldTickets.turnedInto(t)}</td>
-            <td style="white-space:nowrap">${FieldTickets.rowActions(t)}</td>
+            <td class="actions">${FieldTickets.rowActions(t)}</td>
         </tr>`).join('');
         return `<div class="form-actions" data-write style="justify-content:flex-start;margin-bottom:8px;flex-wrap:wrap;gap:6px">
                 <button class="btn btn-primary" onclick="FieldTickets.newTicket('tm')">+ T&amp;M ticket</button>
@@ -72,20 +72,47 @@ const FieldTickets = {
                 <thead><tr>
                     <th scope="col">Number</th><th scope="col">Kind</th><th scope="col">Date</th><th scope="col">Status</th>
                     <th scope="col">Signed by</th><th scope="col">Description</th><th scope="col" class="amount">Total</th>
-                    <th scope="col">Turned into</th><th scope="col"></th>
+                    <th scope="col">Turned into</th><th scope="col" class="actions">Actions</th>
                 </tr></thead>
                 <tbody>${body || '<tr><td colspan="9" style="color:var(--text-muted)">No field tickets yet. A T&amp;M ticket records extra work for the owner to sign; a material slip puts stock on the job; a delivery ticket receives a purchase order.</td></tr>'}</tbody>
             </table></div>`;
     },
 
+    // Why a ticket's row button is unavailable (#1647), or ''.
+    rowOff(t, action) {
+        const isVoid = t.status === 'void';
+        switch (action) {
+        case 'sign':
+        case 'post':
+        case 'delete':
+            if (t.status === 'draft') return '';
+            if (isVoid) return 'This ticket is void';
+            if (action === 'delete') return 'Only a draft is deleted: void this ticket instead';
+            if (action === 'post') return 'This slip is already posted';
+            return t.status === 'closed' ? 'This ticket is closed' : 'This ticket is already signed';
+        case 'void':
+            // can_void: the server says whether it would accept the void now
+            if (t.status !== 'void' && t.status !== 'draft' && t.can_void) return '';
+            if (isVoid) return 'This ticket is already void';
+            if (t.status === 'draft') return 'A draft is deleted, not voided';
+            return 'What this ticket led to is approved or billed, or its date is in a closed period';
+        default:
+            return '';
+        }
+    },
+
+    // Every button on every ticket, in its place (#1647): a material slip
+    // posts where the other kinds are signed.
     rowActions(t) {
-        const parts = [`<button class="btn btn-sm btn-secondary" onclick="FieldTickets.edit(${t.id})">${t.status === 'draft' ? 'Edit' : 'View'}</button>`];
-        if (t.status === 'draft' && t.kind !== 'material') parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="FieldTickets.sign(${t.id})">Sign</button>`);
-        if (t.status === 'draft' && t.kind === 'material') parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="FieldTickets.post(${t.id})" title="Put the stock on the job at its average cost">Post</button>`);
-        if (t.status === 'draft') parts.push(`<button data-destructive data-write class="btn btn-sm btn-danger" onclick="FieldTickets.del(${t.id})">Delete</button>`);
-        // can_void: the server says whether it would accept the void now
-        if (t.status !== 'void' && t.status !== 'draft' && t.can_void) parts.push(`<button data-destructive data-write class="btn btn-sm btn-danger" onclick="FieldTickets.voidTicket(${t.id})">Void</button>`);
-        return parts.join(' ');
+        const off = a => FieldTickets.rowOff(t, a);
+        return [
+            `<button class="btn btn-sm btn-secondary" onclick="FieldTickets.edit(${t.id})">${t.status === 'draft' ? 'Edit' : 'View'}</button>`,
+            t.kind === 'material'
+                ? rowAction('Post', `FieldTickets.post(${t.id})`, { attrs: 'data-write title="Put the stock on the job at its average cost"', off: off('post') })
+                : rowAction('Sign', `FieldTickets.sign(${t.id})`, { attrs: 'data-write', off: off('sign') }),
+            rowAction('Delete', `FieldTickets.del(${t.id})`, { cls: 'btn-danger', attrs: 'data-destructive data-write', off: off('delete') }),
+            rowAction('Void', `FieldTickets.voidTicket(${t.id})`, { cls: 'btn-danger', attrs: 'data-destructive data-write', off: off('void') }),
+        ].filter(Boolean).join(' ');
     },
 
     async refresh() { await JobsPage.setTab('fieldtickets'); },

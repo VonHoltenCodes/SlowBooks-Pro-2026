@@ -115,7 +115,7 @@ const OnboardingPage = {
             <div class="table-container">
                 <table>
                     <thead><tr>
-                        <th scope="col">Task</th><th scope="col">Status</th><th scope="col">Signed</th><th scope="col">Actions</th>
+                        <th scope="col">Task</th><th scope="col">Status</th><th scope="col">Signed</th><th scope="col" class="actions">Actions</th>
                     </tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
