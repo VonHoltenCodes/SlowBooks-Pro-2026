@@ -151,6 +151,7 @@ LIST_OPEN = """() => {
 def test_alt_arrows_stay_the_pickers_and_alt_shift_arrows_move_from_it(
     browser, company
 ):
+    checked = []
     for form in GRID_FORMS:
         name, sel = form[0], form[3]
         page, _handled = _open_form(browser, company, form)
@@ -182,5 +183,8 @@ def test_alt_arrows_stay_the_pickers_and_alt_shift_arrows_move_from_it(
             assert got["order"] == "BA", (name, got)
             assert (got["tag"], got["id"]) == ("A", "picker-A"), (name, got)
             assert errors == [], (name, errors)
+            checked.append(name)
         finally:
             page.close()
+    print("picker keys checked on:", checked)
+    assert len(checked) >= 3, checked
