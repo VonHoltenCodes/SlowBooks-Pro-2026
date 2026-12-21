@@ -269,7 +269,7 @@ def test_the_migration_adds_void_and_walks_back(tmp_path):
     cfg.set_main_option("script_location", str(root / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["5b8e2d4c7a91"]  # union pay runs (#1654)
+    assert script.get_heads() == ["d72f2630e918"]  # union fund reports (#1654)
     assert script.get_revision("c1128e5a7d0f").down_revision == "c1064a5e7b2d"
     command.upgrade(cfg, "c1064a5e7b2d")
     command.upgrade(cfg, "c1128e5a7d0f")  # its own step (#770)

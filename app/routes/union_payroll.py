@@ -1,6 +1,8 @@
 # ============================================================================
 # Union payroll, piece 1 (#1654): locals, classifications, funds, and the
-# dated rate sheets with their wages, fund rates, extras and options.
+# dated rate sheets with their wages, fund rates, extras and options; piece
+# 3: the monthly fund reports to each fund office, printed, exported and
+# billed.
 # Payroll data: an administrator's, or a token granted payroll (app.main's
 # role gate lists /api/union with /api/payroll and /api/benefits).
 # See app/services/union_sheets.py for the rules.
@@ -10,7 +12,9 @@ from datetime import date as dt_date
 from datetime import time as dt_time
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, Response
+from pydantic import Field
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
@@ -24,6 +28,8 @@ from app.models.union_payroll import (
     UnionRateSheet,
 )
 from app.routes._helpers import reject_null_updates
+from app.routes._roles import require_admin
+from app.schemas.common import StrictModel
 from app.schemas.union_payroll import (
     CopyForwardIn,
     FundCellResponse,
@@ -483,3 +489,233 @@ def resolve(sheet_id: int, db: Session = Depends(get_db)):
     if problem:
         raise HTTPException(status_code=422, detail=problem)
     return got
+
+
+# --- fund reports (piece 3) ------------------------------------------------
+# One local, one fund office, one month, from the frozen stub lines
+# (app/services/union_fund_report.py). The screen's answer shows the last
+# four of each Social Security number. The printed report (/pdf, /print)
+# and the CSV carry the full number only when an administrator signed in
+# asks (full_ssn=true): each number read writes an audit row (purpose print
+# or export). An API token is refused the full number, grant or not, as
+# POST /api/employees/{id}/ssn refuses it.
+class FundOfficeAccountIn(StrictModel):
+    account_number: Optional[str] = Field(default=None, max_length=60)
+
+
+class FundReportBillIn(StrictModel):
+    local_id: int
+    vendor_id: int
+    month: str = Field(max_length=7)
+    basis: str = Field(default="period_end", max_length=12)
+    bill_date: Optional[dt_date] = None
+
+
+_TOKEN_FULL_SSN_REFUSAL = (
+    "An API token cannot print or export full Social Security numbers: a fund "
+    "report carries them only for an administrator signed in to SlowBooks "
+    "Pro. Leave full_ssn off for the last four."
+)
+
+
+def _full_ssn_allowed(request: Request, full_ssn: bool) -> bool:
+    """Whether this request may have the full numbers: only when asked, and
+    only for an administrator signed in (never an API token)."""
+    if not full_ssn:
+        return False
+    if getattr(getattr(request, "state", None), "token_principal", None):
+        raise HTTPException(status_code=403, detail=_TOKEN_FULL_SSN_REFUSAL)
+    require_admin(request)
+    return True
+
+
+def _report(db: Session, local_id: int, vendor_id, month: str, basis: str):
+    from app.services import union_fund_report as ufr
+
+    _get_local(db, local_id)
+    try:
+        return ufr.build(db, local_id, vendor_id, month, basis)
+    except ufr.ReportProblem as exc:
+        _problem(exc)
+
+
+def _ssn_reader(db: Session, purpose: str):
+    """The door to each member's full number for one document: an audit
+    row per employee (employee_ssn.full_ssn_for_document), read once per
+    employee however many rows the member has."""
+    from app.services import employee_ssn
+
+    actor = db.info.get("acting_username")
+
+    def read(emp):
+        try:
+            return employee_ssn.full_ssn_for_document(db, emp, purpose, actor)
+        except employee_ssn.SsnUnreadable:
+            raise HTTPException(
+                status_code=409,
+                detail=said(
+                    "{}'s full Social Security number can't be read: it was "
+                    "saved under a payroll key this install no longer has. "
+                    "Enter it again on the employee, or print the report with "
+                    "the last four.",
+                    emp.full_name,
+                ),
+            ) from None
+
+    return read
+
+
+@router.get("/locals/{local_id}/fund-offices")
+def list_fund_offices(local_id: int, db: Session = Depends(get_db)):
+    """The fund offices the local's funds are paid to, each with its funds
+    and the company's account number with it; funds with no office are one
+    entry with vendor_id null."""
+    from app.services import union_fund_report as ufr
+
+    return {"offices": ufr.offices(db, _get_local(db, local_id))}
+
+
+@router.put("/locals/{local_id}/fund-offices/{vendor_id}")
+def set_fund_office_account(
+    local_id: int,
+    vendor_id: int,
+    data: FundOfficeAccountIn,
+    db: Session = Depends(get_db),
+):
+    """The company's account number with a fund office for this local,
+    printed on its fund reports (blank: the vendor's own Account number)."""
+    from app.services import union_fund_report as ufr
+
+    local = _get_local(db, local_id)
+    if not any(f.vendor_id == vendor_id for f in local.funds):
+        raise HTTPException(
+            status_code=422,
+            detail=said("No fund of {} is paid to that fund office.", local.name),
+        )
+    number = ufr.set_account_number(db, local.id, vendor_id, data.account_number)
+    db.commit()
+    return {"local_id": local.id, "vendor_id": vendor_id, "account_number": number}
+
+
+@router.get("/fund-reports")
+def fund_report(
+    local_id: int,
+    month: str = Query(..., max_length=7),
+    vendor_id: Optional[int] = None,
+    basis: str = Query("period_end", max_length=12),
+    db: Session = Depends(get_db),
+):
+    """The fund report for one local, one fund office (vendor_id; left out
+    for the funds with no office) and one month (YYYY-MM), by pay periods
+    ending in the month (basis=period_end) or pay dates in it (pay_date).
+    Social Security numbers are the last four."""
+    from app.services import union_fund_report as ufr
+
+    return ufr.as_json(_report(db, local_id, vendor_id, month, basis))
+
+
+@router.get("/fund-reports/pdf")
+def fund_report_pdf(
+    request: Request,
+    local_id: int,
+    month: str = Query(..., max_length=7),
+    vendor_id: Optional[int] = None,
+    basis: str = Query("period_end", max_length=12),
+    full_ssn: bool = False,
+    db: Session = Depends(get_db),
+):
+    """The printed fund report. full_ssn=true prints each member's full
+    Social Security number (an administrator signed in; each read is
+    audited with purpose print); otherwise the last four."""
+    from app.services import union_fund_report as ufr
+    from app.services.pdf_service import render_pdf
+    from app.services.request_utils import content_disposition, file_name
+
+    full = _full_ssn_allowed(request, full_ssn)
+    report = _report(db, local_id, vendor_id, month, basis)
+    html = ufr.render_html(
+        db, report, _ssn_reader(db, "print") if full else None, full_asked=full
+    )
+    pdf = render_pdf(html)
+    db.commit()  # the audit rows of the numbers read
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": content_disposition(
+                file_name(*ufr.file_stem(report)) + ".pdf"
+            )
+        },
+    )
+
+
+@router.get("/fund-reports/print", response_class=HTMLResponse)
+def fund_report_print(
+    request: Request,
+    local_id: int,
+    month: str = Query(..., max_length=7),
+    vendor_id: Optional[int] = None,
+    basis: str = Query("period_end", max_length=12),
+    full_ssn: bool = False,
+    db: Session = Depends(get_db),
+):
+    """The printed fund report as a page that opens the print dialog."""
+    from app.routes._print import print_page
+
+    return print_page(fund_report_pdf)(
+        request=request,
+        local_id=local_id,
+        month=month,
+        vendor_id=vendor_id,
+        basis=basis,
+        full_ssn=full_ssn,
+        db=db,
+    )
+
+
+@router.get("/fund-reports/csv")
+def fund_report_csv(
+    request: Request,
+    local_id: int,
+    month: str = Query(..., max_length=7),
+    vendor_id: Optional[int] = None,
+    basis: str = Query("period_end", max_length=12),
+    full_ssn: bool = False,
+    db: Session = Depends(get_db),
+):
+    """The fund report as CSV: a row per member line, a column per fund,
+    plain numbers. full_ssn=true as for the PDF, audited with purpose
+    export."""
+    from app.routes.csv import _csv_response
+    from app.services import union_fund_report as ufr
+    from app.services.request_utils import file_name
+
+    full = _full_ssn_allowed(request, full_ssn)
+    report = _report(db, local_id, vendor_id, month, basis)
+    text = ufr.csv_text(report, _ssn_reader(db, "export") if full else None)
+    db.commit()  # the audit rows of the numbers read
+    return _csv_response(text, file_name(*ufr.file_stem(report)) + ".csv", request)
+
+
+@router.post("/fund-reports/bill", status_code=201)
+def fund_report_bill(data: FundReportBillIn, db: Session = Depends(get_db)):
+    """A vendor bill to the fund office for what of the report no bill
+    holds yet, through the benefits remittance path: the liability accounts
+    clear as a benefits remittance clears them, and the lines billed are
+    marked so neither this report nor Benefits → Remittance bills them
+    again. 409 with the bill's number when it is all billed already."""
+    from app.services import benefits_engine
+    from app.services import union_fund_report as ufr
+
+    report = _report(db, data.local_id, data.vendor_id, data.month, data.basis)
+    try:
+        bill = ufr.make_bill(db, report, data.bill_date)
+    except benefits_engine.AlreadyBilled as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ValueError as exc:
+        _problem(exc)
+    return {
+        "bill_id": bill.id,
+        "bill_number": bill.bill_number,
+        "total": float(bill.total),
+    }

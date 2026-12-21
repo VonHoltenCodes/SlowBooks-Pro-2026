@@ -45,6 +45,11 @@
 #                        the employer's amounts, and for a flat monthly fund
 #                        the month it charged (charge_month, "YYYY-MM").
 #
+# Piece 3, the fund reports:
+#   UnionFundOfficeAccount  the company's account number with a fund office
+#                           for one local, printed on the report.
+#   A fund report reads only the frozen stub lines above.
+#
 # Each fund owns a managed benefit code (UnionFund.benefit_code_id), kept in
 # step with the fund by app/services/union_pay.py, so a fund's amounts post,
 # accumulate, route to jobs and are remitted by the benefits engine.
@@ -345,6 +350,13 @@ class PayStubUnionWage(Base):
     hours_doubletime = Column(Numeric(10, 2), nullable=False, default=0)
     amount = Column(Numeric(15, 2), nullable=False, default=0)
     sort_order = Column(Integer, nullable=False, default=0)
+    # The home local's classification the funds were charged at for these
+    # hours (piece 3): the line's own for work in the home local, the
+    # employee's home classification for work in another local's area. The
+    # fund report puts the wages on that row.
+    fund_classification_id = Column(
+        Integer, ForeignKey("union_classifications.id"), nullable=True
+    )
 
     pay_stub = relationship("PayStub", back_populates="union_wages")
 
@@ -383,8 +395,35 @@ class PayStubUnionFund(Base):
     flat_amount = Column(Numeric(12, 4), nullable=True)
     employee_amount = Column(Numeric(15, 2), nullable=False, default=0)
     employer_amount = Column(Numeric(15, 2), nullable=False, default=0)
+    # The member's amount as the sheet figured it, kept when the pay run
+    # took less because the check had not enough left after taxes and
+    # garnishments (piece 3); NULL when the full amount was withheld.
+    # employee_amount is what was withheld, and ties to the stub's benefit
+    # line and the liability posted.
+    employee_amount_figured = Column(Numeric(15, 2), nullable=True)
     # A flat monthly fund: the month (of the run's pay date) it charged
     charge_month = Column(String(7), nullable=True, index=True)
     sort_order = Column(Integer, nullable=False, default=0)
 
     pay_stub = relationship("PayStub", back_populates="union_funds")
+
+
+class UnionFundOfficeAccount(Base):
+    """The company's account number with a fund office for one local
+    (piece 3): printed on that local's fund reports to the office. One per
+    local and fund office (vendor)."""
+
+    __tablename__ = "union_fund_office_accounts"
+    __table_args__ = (
+        UniqueConstraint("local_id", "vendor_id", name="uq_union_fund_office_account"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    local_id = Column(
+        Integer,
+        ForeignKey("union_locals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=False)
+    account_number = Column(String(60), nullable=True)

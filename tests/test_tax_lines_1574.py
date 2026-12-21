@@ -850,7 +850,7 @@ def test_the_migration_is_the_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
-    assert script.get_heads() == ["5b8e2d4c7a91"]  # union pay runs, after the SSN
+    assert script.get_heads() == ["d72f2630e918"]  # union fund reports, after pay runs
     assert script.get_revision(REVISION).down_revision == BELOW
 
 

@@ -359,7 +359,7 @@ def test_the_migration_adds_the_columns_and_walks_back(tmp_path):
     db = tmp_path / "rules.db"
     cfg = _cfg(db)
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["5b8e2d4c7a91"]  # union pay runs (#1654)
+    assert script.get_heads() == ["d72f2630e918"]  # union fund reports (#1654)
     assert script.get_revision("e7b3c1d9a5f2").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == BELOW
     command.upgrade(cfg, BELOW)

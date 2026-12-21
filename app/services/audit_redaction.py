@@ -55,6 +55,8 @@ HR_TABLES = frozenset(
         "union_wage_rows",
         "union_fund_rates",
         "union_sheet_extras",
+        # the account number with each fund office (piece 3)
+        "union_fund_office_accounts",
     }
 )
 

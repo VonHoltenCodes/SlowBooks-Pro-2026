@@ -41,6 +41,11 @@ the remittance bill work as they do for any code:
   taxed_then_deducted  added to gross (wage expense, taxed by every tax),
                        then deducted in full after tax: CR the liability.
 
+When the check has not enough left after taxes and garnishments, the
+engine takes less of the after-tax funds; `reconcile` brings the stub's
+fund lines down to what was withheld and keeps what each figured, so a
+fund report ties to the stub and the liability (piece 3).
+
 Refusals are sentences naming the employee, the date and the local; the
 pay run says them all at once and writes nothing.
 """
@@ -385,6 +390,8 @@ class _Figuring:
             line["hours_doubletime"] += w.doubletime
 
             # the funds: always the home local's, from its sheet that day
+            # (the wage line's key holds the local and classification, so
+            # every piece of one line is charged at the same cell class)
             if local.id == self.home.id:
                 home_sheet = sheet
                 cell_class = cls
@@ -404,6 +411,7 @@ class _Figuring:
                         "is on file. Set it on the employee."
                     )
                 cell_class = self.cls(home_class)
+            line["fund_classification_id"] = cell_class.id
             gkey = (home_sheet.id, cell_class.id)
             group = groups.get(gkey)
             if group is None:
@@ -676,6 +684,65 @@ def works_from_entries(entries) -> list[Work]:
     ]
 
 
+def reconcile(pay: UnionPay, ben) -> list[str]:
+    """Bring each fund's member lines down to what the pay run withheld.
+
+    A member or taxed-then-deducted fund is an after-tax line of the
+    benefits engine, and when the check has not enough left after taxes and
+    garnishments the run's second pass takes less (the engine's "reduced
+    from ... not enough net pay"). The stub's fund lines were figured before
+    that; left as they were, a fund report would claim more than was
+    withheld and more than the liability holds. Here each such fund's lines
+    are brought down to the engine's amount, in proportion to what each
+    line figured (cent exact, the last line taking the remainder), and each
+    line keeps what it figured in ``employee_amount_figured``. A fund taken
+    in full is left as it is. Returns the funds' names that came up short.
+
+    ``ben`` is the final benefits_engine.CalcResult of the stub."""
+    taken: dict = {}
+    for ln in ben.lines:
+        r = ln.resolved
+        fund_id = (r.extra or {}).get("fund_id") if r.source == "union" else None
+        if fund_id is not None:
+            taken[fund_id] = taken.get(fund_id, ZERO) + _d(ln.employee_amount)
+    by_fund: dict = {}
+    for ln in pay.funds:
+        if _d(ln["employee_amount"]) > 0:
+            by_fund.setdefault(ln["fund_id"], []).append(ln)
+    short = []
+    for fund_id, lines in by_fund.items():
+        figured = _q(sum((_d(ln["employee_amount"]) for ln in lines), ZERO))
+        got = _q(max(ZERO, taken.get(fund_id, ZERO)))
+        if got >= figured:
+            continue
+        short.append(lines[0]["fund_name"])
+        for ln, amount in zip(
+            lines, _spread(got, [ln["employee_amount"] for ln in lines])
+        ):
+            ln["employee_amount_figured"] = _q(_d(ln["employee_amount"]))
+            ln["employee_amount"] = amount
+    return short
+
+
+def _spread(total: Decimal, parts: list) -> list:
+    """`total` (less than the parts' sum) shared among the parts in
+    proportion, in whole cents, each at most its part; what rounding leaves
+    goes to the last part with room, from the end."""
+    cents = [int((_d(p) * 100).to_integral_value()) for p in parts]
+    whole = sum(cents)
+    want = int((_d(total) * 100).to_integral_value())
+    shares = [want * c // whole if whole else 0 for c in cents]
+    left = want - sum(shares)
+    for i in range(len(shares) - 1, -1, -1):
+        if left <= 0:
+            break
+        room = cents[i] - shares[i]
+        add = min(room, left)
+        shares[i] += add
+        left -= add
+    return [_q(Decimal(n) / 100) for n in shares]
+
+
 def record(db: Session, stub: PayStub, pay: UnionPay) -> None:
     """Freeze the wage and fund lines on the stub."""
     for ln in pay.wages:
@@ -700,6 +767,7 @@ def record(db: Session, stub: PayStub, pay: UnionPay) -> None:
                         "sort_order",
                     )
                 },
+                fund_classification_id=ln.get("fund_classification_id"),
             )
         )
     for ln in pay.funds:
@@ -727,6 +795,7 @@ def record(db: Session, stub: PayStub, pay: UnionPay) -> None:
                         "flat_amount",
                         "employee_amount",
                         "employer_amount",
+                        "employee_amount_figured",
                         "charge_month",
                         "sort_order",
                     )

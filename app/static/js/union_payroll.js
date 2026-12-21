@@ -3,7 +3,7 @@
  * funds, and the dated rate sheets entered the way a local prints them.
  * SlowBooks Pro ships no local's numbers: each company types its own.
  *
- *   #/hr/union             the locals
+ *   #/hr/union             the locals, and the monthly fund reports
  *   #/hr/union/<id>        a local: classifications, funds, sheets
  *   #/hr/union/sheets/<id> a sheet: classifications down, funds across,
  *                          wages first; its options and extras; copy forward
@@ -178,7 +178,8 @@ const UnionPage = {
             ${rows ? `<div class="table-container"><table>
                 <thead><tr><th scope="col">Local</th><th scope="col">Union</th><th scope="col">Number</th><th scope="col">Trade</th><th scope="col" class="amount">Members</th><th scope="col" class="amount">Rate sheets</th></tr></thead>
                 <tbody>${rows}</tbody>
-            </table></div>` : '<div class="empty-state"><p>No locals yet. Add the local your employees belong to, then its classifications, funds and wage sheet.</p></div>'}`;
+            </table></div>` : '<div class="empty-state"><p>No locals yet. Add the local your employees belong to, then its classifications, funds and wage sheet.</p></div>'}
+            ${locals.length ? UnionPage.fundReportFormHtml(locals) : ''}`;
     },
 
     async localForm(id = null) {
@@ -827,7 +828,10 @@ const UnionPage = {
         return `<div class="form-group"><label for="emp-union-local">Home local</label>
                 <select id="emp-union-local" name="union_local_id" onchange="UnionPage.homeLocalChanged(this.value)">${localOpts}</select></div>
             <div class="form-group"><label for="emp-union-class">Union classification</label>
-                <select id="emp-union-class" name="union_classification_id">${classOpts}</select></div>`;
+                <select id="emp-union-class" name="union_classification_id">${classOpts}</select></div>
+            <div class="form-group"><label for="emp-union-member">Union member number</label>
+                <input id="emp-union-member" name="union_member_number" maxlength="40" autocomplete="off" value="${escapeHtml(emp.union_member_number || '')}">
+                ${hint('The number the union or its fund office knows this member by, printed on the fund reports. Optional.', 'Union member number')}</div>`;
     },
 
     async _classOptions(localId, selected) {
@@ -967,8 +971,9 @@ const UnionPage = {
                 <td>${escapeHtml(f.classification_name)}, ${escapeHtml(f.sheet_label)}</td>
                 <td class="amount">${h(f.hours_worked)}</td><td class="amount">${h(f.hours_reported)}</td>
                 <td class="amount">${UnionPage.fundBaseWords(f)}</td><td class="amount">${UnionPage.fundRateWords(f)}</td>
-                <td class="amount">${f.employee_amount ? formatCurrency(f.employee_amount) : '—'}</td>
+                <td class="amount">${UnionPage.memberAmountHtml(f)}</td>
                 <td class="amount">${f.employer_amount ? formatCurrency(f.employer_amount) : '—'}</td></tr>`).join('');
+        const short = funds.filter(f => f.employee_amount_figured != null);
         return `<section class="card union-breakdown" aria-label="Union pay: ${name}" style="padding:10px 12px;margin:8px 0">
             <h4 style="margin:0 0 6px">Union pay: ${name}</h4>
             <p style="margin:0 0 6px;font-size:12px">Each entry is paid at its classification's wage on the sheet in force on its date (overtime 1.5x, double time 2x); the employee's own pay rate is not used. The funds go to the home local.</p>
@@ -980,7 +985,234 @@ const UnionPage = {
                 <caption style="text-align:left;font-size:12px">Funds</caption>
                 <thead><tr><th scope="col">Fund</th><th scope="col">Who pays</th><th scope="col">Classification, sheet</th><th scope="col" class="amount">Hours worked</th><th scope="col" class="amount">Hours reported</th><th scope="col" class="amount">Base</th><th scope="col" class="amount">Rate</th><th scope="col" class="amount">Employee</th><th scope="col" class="amount">Employer</th></tr></thead>
                 <tbody>${fundRows}</tbody></table></div>` : ''}
+            ${short.length ? `<p class="union-short" style="margin:6px 0 0;font-size:12px"><strong>Withheld short:</strong> the check did not have the net pay for every member deduction, so ${short.length === 1 ? 'one fund line was' : `${short.length} fund lines were`} brought down to what was withheld (${formatCurrency(short.reduce((t, f) => t + Number(f.employee_amount_figured) - Number(f.employee_amount), 0))} short). The fund report shows the shortfall.</p>` : ''}
         </section>`;
+    },
+
+    // A fund line's member amount: what was withheld, and what it figured
+    // when the check was short ("$20.00 of $39.91"). Pure, so tests read it.
+    memberAmountHtml(f) {
+        if (f.employee_amount_figured != null) {
+            return `${formatCurrency(f.employee_amount)} <span class="union-short-of">of ${formatCurrency(f.employee_amount_figured)} figured</span>`;
+        }
+        return f.employee_amount ? formatCurrency(f.employee_amount) : '—';
+    },
+
+    // ── Piece 3: the monthly fund report to each fund office ──────────────
+    // One local, one fund office, one month, read from the processed pay
+    // runs' frozen lines. The screen shows the last four of each Social
+    // Security number; Print and Save CSV can carry the full numbers for an
+    // administrator signed in, each read audited on the server.
+    _fr: null,
+    BASIS_CHOICES: {
+        period_end: 'Pay periods ending in the month',
+        pay_date: 'Pay dates in the month',
+    },
+
+    // The month before today's, YYYY-MM: the report a company sends next.
+    lastMonth(today) {
+        const [y, m] = String(today).split('-').map(Number);
+        return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+    },
+
+    // The report's address on the server, with what to add (full_ssn).
+    // vendor_id '' is the funds with no fund office. Pure, so tests read it.
+    fundReportQuery(p, extra = {}) {
+        const q = new URLSearchParams({ local_id: String(p.local_id), month: p.month, basis: p.basis || 'period_end' });
+        if (p.vendor_id !== '' && p.vendor_id != null) q.set('vendor_id', String(p.vendor_id));
+        for (const [k, v] of Object.entries(extra)) q.set(k, String(v));
+        return q.toString();
+    },
+
+    // The fund offices of a local as choices: each office with its funds
+    // named, the funds with no office last. Pure, so tests read it.
+    fundOfficeOptions(offices, selected) {
+        return offices.map(o => {
+            const value = o.vendor_id == null ? '' : String(o.vendor_id);
+            const funds = o.funds.map(f => f.name).join(', ');
+            return `<option value="${value}" ${value === String(selected ?? '') ? 'selected' : ''}>${escapeHtml(o.vendor_name)}${funds ? ` (${escapeHtml(funds)})` : ''}</option>`;
+        }).join('');
+    },
+
+    fundReportFormHtml(locals) {
+        const fr = UnionPage._fr || {};
+        const active = locals.filter(l => l.is_active);
+        const localId = fr.local_id || (active[0] || locals[0]).id;
+        const month = fr.month || UnionPage.lastMonth(todayISO());
+        const basis = fr.basis || 'period_end';
+        const localOpts = locals.map(l => `<option value="${Number(l.id)}" ${l.id === localId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('');
+        const basisOpts = Object.entries(UnionPage.BASIS_CHOICES).map(([k, v]) => `<option value="${k}" ${k === basis ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('');
+        setTimeout(() => UnionPage.fundReportLocalChanged(localId, fr.vendor_id), 0);
+        return `<section aria-labelledby="union-reports-h" style="margin-top:24px;">
+            <div class="settings-h-row"><h3 id="union-reports-h" style="margin:0;font-size:14px;">Fund Reports</h3>${hintList('Fund Reports', [
+                { text: 'The monthly report to a fund office: each member, the hours, the gross wages and every fund it collects, from the processed pay runs. Void runs are left out.' },
+                { name: 'Which pay', text: 'By default a run is in the month its pay period ends in; choose pay dates if the fund office counts by the check date.' },
+                { name: 'Social Security numbers', text: 'The screen shows the last four. Print and Save CSV can carry the full numbers for an administrator; each number read is recorded in the audit log.' },
+                { name: 'Make Bill', text: 'A vendor bill to the fund office for what of the report no bill holds yet. The same amounts show as billed on Benefits → Remittance, so nothing is billed twice.' },
+            ])}</div>
+            <form id="ufr-form" onsubmit="UnionPage.showFundReport(event)" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:6px 0 8px;">
+                <div class="form-group" style="margin:0;"><label for="ufr-local">Local</label>
+                    <select id="ufr-local" name="local_id" onchange="UnionPage.fundReportLocalChanged(this.value)">${localOpts}</select></div>
+                <div class="form-group" style="margin:0;"><label for="ufr-office">Fund office</label>
+                    <select id="ufr-office" name="vendor_id"><option value="">Loading…</option></select></div>
+                <div class="form-group" style="margin:0;"><label for="ufr-month">Month</label>
+                    <input id="ufr-month" name="month" type="month" required value="${escapeHtml(month)}"></div>
+                <div class="form-group" style="margin:0;"><label for="ufr-basis">Pay included</label>
+                    <select id="ufr-basis" name="basis">${basisOpts}</select></div>
+                <button type="submit" class="btn btn-primary">Show Report</button>
+            </form>
+            <div id="ufr-out" aria-live="polite"></div>
+        </section>`;
+    },
+
+    async fundReportLocalChanged(localId, selected) {
+        const sel = document.getElementById('ufr-office');
+        if (!sel) return;
+        try {
+            const r = await API.get(`/union/locals/${Number(localId)}/fund-offices`);
+            sel.innerHTML = r.offices.length ? UnionPage.fundOfficeOptions(r.offices, selected) : '<option value="">No funds yet</option>';
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async showFundReport(e) {
+        if (e) e.preventDefault();
+        const v = UnionPage._values(document.getElementById('ufr-form'));
+        UnionPage._fr = { local_id: Number(v.local_id), vendor_id: v.vendor_id, month: v.month, basis: v.basis };
+        const out = document.getElementById('ufr-out');
+        if (!out) return;
+        try {
+            const rep = await API.get(`/union/fund-reports?${UnionPage.fundReportQuery(UnionPage._fr)}`);
+            out.innerHTML = UnionPage.fundReportHtml(rep);
+        } catch (err) {
+            out.innerHTML = `<p role="alert">${escapeHtml(err.message)}</p>`;
+        }
+        if (typeof App !== 'undefined' && App.pageWidth) App.pageWidth();
+    },
+
+    // The report on the screen: who and when above, the frozen table of
+    // members (the member's name stays in view across the fund columns),
+    // the shortfalls, what is billed, and the buttons. Pure, so tests read it.
+    fundReportHtml(rep) {
+        const h = v => (v == null ? '' : Number(v).toFixed(2));
+        const money = v => (v ? formatCurrency(v) : '');
+        const nHours = Math.max(1, rep.hours_columns.length);
+        const hoursHeads = rep.hours_columns.length
+            ? rep.hours_columns.map(g => `<th scope="col" class="amount">${escapeHtml(g.title)}</th>`).join('')
+            : '<th scope="col" class="amount">Hours reported</th>';
+        const fundHeads = rep.columns.map(c => `<th scope="col" class="amount">${escapeHtml(c.name)}</th>`).join('');
+        const pad = n => '<td></td>'.repeat(n);
+        const body = rep.rows.map(r => {
+            const sub = r.kind === 'subtotal';
+            const reported = (r.hours_reported.length ? r.hours_reported : [null]).map(x => `<td class="amount">${h(x)}</td>`).join('');
+            return `<tr class="${sub ? 'ufr-subtotal' : ''}${r.short && !sub ? ' ufr-short' : ''}" ${sub ? 'style="font-weight:600"' : ''}>
+                <th scope="row" style="text-align:left;">${escapeHtml(r.name)}${r.short && !sub ? ' <span class="badge badge-overdue" title="Withheld short">short</span>' : ''}</th>
+                <td>${sub ? '' : escapeHtml(r.ssn_masked)}</td>
+                <td>${sub ? '' : escapeHtml(r.member_number || '')}</td>
+                <td>${escapeHtml(r.classification)}</td>
+                <td class="amount">${h(r.hours_worked)}</td>${reported}
+                <td class="amount">${formatCurrency(r.wages)}</td>
+                ${r.amounts.map(a => `<td class="amount">${money(a)}</td>`).join('')}
+                <td class="amount">${formatCurrency(r.total)}</td>
+            </tr>`;
+        }).join('');
+        const totalsReported = (rep.hours_reported_totals.length ? rep.hours_reported_totals : [null]).map(x => `<td class="amount">${h(x)}</td>`).join('');
+        const foot = `
+            <tr><th scope="row" style="text-align:left;">Rate</th>${pad(4 + nHours + 1)}${rep.columns.map(c => `<td class="amount">${escapeHtml(c.rate_words)}</td>`).join('')}<td></td></tr>
+            <tr><th scope="row" style="text-align:left;">Who pays</th>${pad(4 + nHours + 1)}${rep.columns.map(c => `<td class="amount">${escapeHtml(c.paid_by_words)}</td>`).join('')}<td></td></tr>
+            <tr style="font-weight:600"><th scope="row" style="text-align:left;">Totals (${Number(rep.members)} member${rep.members === 1 ? '' : 's'})</th>${pad(3)}
+                <td class="amount">${h(rep.total_hours_worked)}</td>${totalsReported}
+                <td class="amount">${formatCurrency(rep.total_wages)}</td>
+                ${rep.columns.map(c => `<td class="amount">${formatCurrency(c.total)}</td>`).join('')}
+                <td class="amount">${formatCurrency(rep.total_due)}</td></tr>`;
+        const runs = rep.runs.length
+            ? rep.runs.map(r => `<a href="#/payroll/${Number(r.id)}">${escapeHtml(formatDate(r.period_start))} to ${escapeHtml(formatDate(r.period_end))}, paid ${escapeHtml(formatDate(r.pay_date))}</a>`).join('; ')
+            : 'none';
+        const shorts = rep.shortfalls.length ? `<div class="ufr-shortfalls" style="margin:8px 0;font-size:12px;"><strong>Withheld short.</strong> The check did not have the net pay for every member deduction:
+                <ul style="margin:4px 0 0 18px;padding:0;">${rep.shortfalls.map(x => `<li>${escapeHtml(x.employee_name)}, ${escapeHtml(x.fund_name)} (${escapeHtml(x.classification_name)}), paid ${escapeHtml(formatDate(x.pay_date))}: ${formatCurrency(x.withheld)} withheld of ${formatCurrency(x.figured)}, ${formatCurrency(x.short)} short</li>`).join('')}</ul></div>` : '';
+        const grid = rep.rows.length ? `<div class="table-container table-container--frozen" data-page-wide>
+                <table class="table--frozen" aria-label="Fund report: ${escapeHtml(rep.vendor_name)}, ${escapeHtml(rep.month_words)}">
+                    <thead><tr><th scope="col">Member</th><th scope="col">Social Security no.</th><th scope="col">Member no.</th><th scope="col">Classification</th><th scope="col" class="amount">Hours worked</th>${hoursHeads}<th scope="col" class="amount">Gross wages</th>${fundHeads}<th scope="col" class="amount">Total</th></tr></thead>
+                    <tbody>${body}</tbody>
+                    <tfoot>${foot}</tfoot>
+                </table></div>` : `<p>No processed pay for these funds in ${escapeHtml(rep.month_words)}.</p>`;
+        const q = UnionPage.fundReportQuery({ local_id: rep.local_id, vendor_id: rep.vendor_id ?? '', month: rep.month, basis: rep.basis });
+        const qFull = UnionPage.fundReportQuery({ local_id: rep.local_id, vendor_id: rep.vendor_id ?? '', month: rep.month, basis: rep.basis }, { full_ssn: true });
+        const account = rep.vendor_id != null ? `<button type="button" class="btn btn-sm btn-secondary" data-write onclick="UnionPage.accountNumberForm(${Number(rep.local_id)}, ${Number(rep.vendor_id)})">Edit account number</button>` : '';
+        return `<div class="ufr-report">
+            <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px;font-size:13px;">
+                <div><strong>${escapeHtml(rep.local_name)}</strong> → <strong>${escapeHtml(rep.vendor_name)}</strong>, ${escapeHtml(rep.month_words)}
+                    <div style="font-size:12px;color:var(--text-muted);">Pay included: ${escapeHtml(rep.basis_words)} · Employer account number: ${escapeHtml(rep.account_number || 'not set')} ${account}</div>
+                    ${rep.no_office_note ? `<div style="font-size:12px;">${escapeHtml(rep.no_office_note)}</div>` : ''}</div>
+                <div style="font-size:15px;"><strong>Total due ${formatCurrency(rep.total_due)}</strong></div>
+            </div>
+            <div style="font-size:12px;margin-bottom:6px;">Pay runs included: ${runs}</div>
+            ${grid}
+            ${rep.hours_columns.length > 1 ? '<p style="font-size:12px;margin:6px 0;">These funds count hours differently (a fund on hours paid counts overtime at its multiplier), so each count has a column of its own.</p>' : ''}
+            ${shorts}
+            ${UnionPage.fundBillingHtml(rep)}
+            <div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/fund-reports/print?${q}','_blank')">Print</button>
+                <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/fund-reports/print?${qFull}','_blank')">Print with full SSNs</button>
+                <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/fund-reports/csv?${q}','_blank')">Save CSV</button>
+                <button type="button" class="btn btn-secondary" onclick="window.open('/api/union/fund-reports/csv?${qFull}','_blank')">Save CSV with full SSNs</button>
+            </div>
+        </div>`;
+    },
+
+    // What of the report a bill holds, with links, and Make Bill while some
+    // is left. A report whose amounts cannot be billed exactly says why.
+    // Pure, so tests read it.
+    fundBillingHtml(rep) {
+        const b = rep.billing;
+        if (!rep.rows.length) return '';
+        const links = b.bills.map(x => `<a href="#/bills/${Number(x.bill_id)}">${escapeHtml(x.bill_number)}</a> (${formatCurrency(x.amount)})`).join(', ');
+        const parts = [];
+        if (b.problem) parts.push(`<p role="note" style="margin:4px 0;">${escapeHtml(b.problem)}</p>`);
+        if (b.bills.length) parts.push(`<p style="margin:4px 0;">${b.unbilled > 0.004 ? 'Part billed' : 'Already billed'}: ${links}.</p>`);
+        if (rep.vendor_id == null) {
+            parts.push('<p style="margin:4px 0;">Set a fund office on these funds to bill them.</p>');
+        } else if (!b.problem && b.unbilled > 0.004) {
+            parts.push(`<button type="button" class="btn btn-primary" data-write onclick="UnionPage.makeFundBill()">Make Bill for ${formatCurrency(b.unbilled)}</button>`);
+        }
+        return `<div class="ufr-billing" style="margin:8px 0;font-size:13px;">${parts.join('')}</div>`;
+    },
+
+    async makeFundBill() {
+        const fr = UnionPage._fr;
+        if (!fr || fr.vendor_id === '') return;
+        if (!confirm('Make a vendor bill to the fund office for what of this report is not billed yet?')) return;
+        try {
+            const r = await API.post('/union/fund-reports/bill', { local_id: fr.local_id, vendor_id: Number(fr.vendor_id), month: fr.month, basis: fr.basis });
+            toast(`Bill ${r.bill_number} made for ${formatCurrency(r.total)}`);
+        } catch (err) { toast(err.message, 'error'); }
+        UnionPage.showFundReport();
+    },
+
+    async accountNumberForm(localId, vendorId) {
+        let offices;
+        try { offices = (await API.get(`/union/locals/${Number(localId)}/fund-offices`)).offices; } catch (err) { toast(err.message, 'error'); return; }
+        const o = offices.find(x => x.vendor_id === vendorId) || { vendor_name: '', account_number: '' };
+        openModal('Employer Account Number', `
+            <form id="ufr-account-form" onsubmit="UnionPage.saveAccountNumber(event, ${Number(localId)}, ${Number(vendorId)})">
+                <div class="form-group"><label for="ufr-account">The company's account number with ${escapeHtml(o.vendor_name)} for this local</label>
+                    <input id="ufr-account" name="account_number" maxlength="60" autocomplete="off" value="${escapeHtml(o.account_number || '')}">
+                    ${hint("Printed on this fund office's reports. Left blank, the fund office vendor's own Account number is used.", 'Employer account number')}</div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Account Number</button>
+                </div>
+            </form>`);
+    },
+
+    async saveAccountNumber(e, localId, vendorId) {
+        e.preventDefault();
+        const v = UnionPage._values(e.target);
+        try {
+            await API.put(`/union/locals/${Number(localId)}/fund-offices/${Number(vendorId)}`, { account_number: v.account_number || null });
+            toast('Account number saved');
+            closeModal();
+            UnionPage.showFundReport();
+        } catch (err) { toast(err.message, 'error'); }
     },
 };
 

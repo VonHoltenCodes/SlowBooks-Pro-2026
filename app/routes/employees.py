@@ -120,6 +120,7 @@ _EMPLOYEE_PRIVATE_DEFAULTS = {
     # the union classification says the wage (#1654)
     "union_local_id": None,
     "union_classification_id": None,
+    "union_member_number": None,
 }
 
 
@@ -242,6 +243,11 @@ def _clean_employee_fields(fields: dict) -> dict:
                 ),
             )
         fields["ssn_last_four"] = ssn or None
+    if "union_member_number" in fields:
+        # the member's union number (#1654): text, blank is none
+        fields["union_member_number"] = (
+            fields["union_member_number"] or ""
+        ).strip() or None
     if fields.get("pay_rate") is not None and fields["pay_rate"] < 0:
         raise HTTPException(
             status_code=400,

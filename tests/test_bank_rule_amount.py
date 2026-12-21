@@ -328,7 +328,7 @@ def test_the_migration_adds_the_columns_and_walks_back(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision(REVISION).down_revision == BELOW
-    assert script.get_heads() == ["5b8e2d4c7a91"]  # union pay runs (#1654)
+    assert script.get_heads() == ["d72f2630e918"]  # union fund reports (#1654)
     command.upgrade(cfg, BELOW)  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

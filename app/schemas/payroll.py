@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 from typing import Optional
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from app.schemas.common import StrictModel, WholeCents
 
@@ -29,6 +29,7 @@ class EmployeeCreate(StrictModel):
     employee_group_id: Optional[int] = None
     union_local_id: Optional[int] = None
     union_classification_id: Optional[int] = None
+    union_member_number: Optional[str] = Field(default=None, max_length=40)
     # Typed against the model enums so a bad value is a 422 at the edge
     # instead of a LookupError at flush (an opaque 500).
     pay_frequency: PayFrequency = PayFrequency.BIWEEKLY
@@ -71,6 +72,7 @@ class EmployeeUpdate(StrictModel):
     employee_group_id: Optional[int] = None
     union_local_id: Optional[int] = None
     union_classification_id: Optional[int] = None
+    union_member_number: Optional[str] = Field(default=None, max_length=40)
     pay_frequency: Optional[PayFrequency] = None
     filing_status: Optional[FilingStatus] = None
     multiple_jobs: Optional[bool] = None
@@ -115,6 +117,7 @@ class EmployeeResponse(BaseModel):
     employee_group_id: Optional[int] = None
     union_local_id: Optional[int] = None
     union_classification_id: Optional[int] = None
+    union_member_number: Optional[str] = Field(default=None, max_length=40)
     pay_frequency: str = "biweekly"
     filing_status: str
     multiple_jobs: bool = False
@@ -237,6 +240,9 @@ class PayStubUnionFundResponse(BaseModel):
     flat_amount: Optional[float] = None
     employee_amount: float = 0
     employer_amount: float = 0
+    # what the sheet figured for the member when less was withheld (not
+    # enough net pay); null when the full amount was withheld
+    employee_amount_figured: Optional[float] = None
     charge_month: Optional[str] = None
     model_config = {"from_attributes": True}
 

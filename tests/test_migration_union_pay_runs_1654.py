@@ -86,8 +86,9 @@ def test_the_migration_is_the_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
-    assert script.get_heads() == [REVISION]
     assert script.get_revision(REVISION).down_revision == PREV
+    # the union fund reports (#1654, piece 3) follow it
+    assert script.get_revision("d72f2630e918").down_revision == REVISION
 
 
 def test_upgrade_adds_the_columns_and_tables_and_keeps_the_time(tmp_path):

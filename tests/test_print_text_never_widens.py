@@ -893,6 +893,68 @@ def reports(client, acc, db, w):
     ]
 
 
+_UNION_BOOKS = {}
+
+
+def union_fund_report(client, acc, db, w):
+    """The union fund report (union_fund_report.html): one book of union
+    funds (tests/test_union_pay_runs_1654.py), and each time a member with
+    long names, a local and a fund office named anew, and a month of its
+    own, so the report holds this time's member alone."""
+    from tests.test_union_pay_runs_1654 import book, entry, run
+
+    if id(db) not in _UNION_BOOKS:
+        _UNION_BOOKS.clear()
+        _UNION_BOOKS[id(db)] = {"book": book(client), "n": 0}
+    held = _UNION_BOOKS[id(db)]
+    b, month = held["book"], 7 + held["n"]
+    held["n"] += 1
+    send(client, "put", f"/api/union/locals/{b['local']}", {"name": w("localname")})
+    send(
+        client,
+        "put",
+        f"/api/vendors/{b['office']}",
+        {
+            "name": w("officename"),
+            "address1": w("officeaddrone"),
+            "city": w("officecity"),
+        },
+    )
+    send(
+        client,
+        "put",
+        f"/api/union/locals/{b['local']}/fund-offices/{b['office']}",
+        {"account_number": w("acct", 60)},
+    )
+    emp = send(
+        client,
+        "post",
+        "/api/employees",
+        {
+            "first_name": w("first"),
+            "last_name": w("last"),
+            "ssn_last_four": "1234",
+            "pay_type": "hourly",
+            "pay_rate": 20,
+            "pay_frequency": "biweekly",
+            "filing_status": "single",
+            "work_state": "WA",
+            "union_local_id": b["local"],
+            "union_classification_id": b["jm"],
+            "union_member_number": w("member", 40),
+        },
+    )["id"]
+    day = f"2026-{month:02d}"
+    entry(client, emp, f"{day}-06", hours_regular=8)
+    pay = run(client, emp, start=f"{day}-01", end=f"{day}-14", pay=f"{day}-17")
+    assert pay.status_code == 201, pay.text
+    send(client, "post", f"/api/payroll/{pay.json()['id']}/process", {})
+    return [
+        f"/api/union/fund-reports/pdf?local_id={b['local']}&vendor_id={b['office']}"
+        f"&month={day}"
+    ]
+
+
 MAKERS = {
     "invoice": invoice,
     "sales receipt": sales_receipt,
@@ -917,6 +979,7 @@ MAKERS = {
     "1099 forms": forms_1099,
     "labels": labels,
     "reports": reports,
+    "union fund report": union_fund_report,
 }
 
 

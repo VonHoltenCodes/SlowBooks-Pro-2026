@@ -248,6 +248,7 @@ const EmployeesPage = {
         for (const k of ['union_local_id', 'union_classification_id']) {
             if (k in data) data[k] = data[k] ? parseInt(data[k], 10) : null;
         }
+        if ('union_member_number' in data) data.union_member_number = data.union_member_number.trim() || null;
         data.state_allowances = parseInt(data.state_allowances) || 0;
         data.state_extra_withholding = parseFloat(data.state_extra_withholding) || 0;
         data.state_rate_override = data.state_rate_override === '' || data.state_rate_override === undefined ? null : parseFloat(data.state_rate_override);

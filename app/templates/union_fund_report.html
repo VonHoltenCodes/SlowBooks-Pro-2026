@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en"{% if landscape %} data-print-orientation="landscape"{% endif %}>
+<head>
+    <title>Union fund report</title>
+    <meta charset="utf-8">
+<style>
+{% include '_print_text.html' %}
+    {# Union fund report (#1654, piece 3): one local, one fund office, one
+       month. Landscape when the fund columns need the width. The footer is
+       printed once, in the flow at the end, kept with the block before it. #}
+    @page { size: {{ 'A4' if paper_size == 'a4' else 'letter' }}{{ ' landscape' if landscape else '' }}; margin: 0.4in 0.4in; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 8.5pt; color: #1a1a2e; line-height: 1.35; margin: 0; }
+    .header { display: flex; justify-content: space-between; margin-bottom: 10px; }
+    .company-name { font-size: 13pt; font-weight: 700; color: #003366; margin-bottom: 2px; }
+    .company-info { font-size: 8.5pt; color: #4a4a6a; }
+    .doc-title { text-align: right; }
+    .doc-title h1 { font-size: 15pt; font-weight: 700; color: #003366; margin: 0; letter-spacing: 0.04em; }
+    .doc-title .sub { font-size: 8.5pt; color: #444; margin-top: 3px; white-space: nowrap; }
+    .addresses { display: flex; gap: 24px; margin-bottom: 10px; }
+    .address-block { flex: 1; }
+    .address-label { font-size: 7.5pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; margin-bottom: 3px; border-bottom: 1px solid #003366; padding-bottom: 2px; }
+    .address-text { font-size: 8.5pt; color: #333; }
+    .runs { font-size: 8pt; color: #333; margin: 0 0 8px; }
+    {# fixed widths: what a person typed breaks inside its column, and the
+       fund columns share what is left of the line #}
+    table.grid { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 8px; }
+    col.c-name { width: 0.95in; }
+    col.c-ssn { width: 0.75in; }
+    col.c-member { width: 0.6in; }
+    col.c-class { width: 0.9in; }
+    col.c-hours { width: 0.55in; }
+    col.c-wages { width: 0.7in; }
+    col.c-total { width: 0.65in; }
+    table.grid th { background: #003366; color: white; padding: 3px 3px; font-size: 6.5pt; font-weight: 700; text-align: left; letter-spacing: 0; vertical-align: bottom; white-space: normal; }
+    table.grid th.r { text-align: right; }
+    table.grid td { padding: 3px 3px; font-size: 8pt; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+    table.grid td.r { text-align: right; font-variant-numeric: tabular-nums; }
+    table.grid td.ssn { white-space: nowrap; }
+    table.grid tr.subtotal td { font-weight: 700; background: #f2f5f9; }
+    table.grid tr.short td.name::after { content: " *"; color: #b00020; font-weight: 700; }
+    table.grid tfoot td { font-size: 7.5pt; color: #333; background: #fff; }
+    {# a fund's rate and who pays it: words, right under its figures, that wrap #}
+    table.grid td.words { text-align: right; }
+    table.grid tfoot tr.rates td { border-top: 2px solid #003366; }
+    table.grid tfoot tr.total td { font-weight: 700; color: #003366; font-size: 8pt; }
+    .due { display: flex; justify-content: flex-end; margin: 4px 0 10px; break-inside: avoid; page-break-inside: avoid; }
+    .due-box { border: 2px solid #003366; padding: 6px 12px; }
+    .due-box .label { font-weight: 700; color: #003366; font-size: 9.5pt; }
+    .due-box .amt { font-weight: 700; color: #003366; font-size: 12pt; font-variant-numeric: tabular-nums; white-space: nowrap; margin-left: 12px; }
+    .section-label { font-size: 7.5pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; margin: 8px 0 3px; }
+    .notes p { margin: 2px 0; }
+    .footer { margin-top: 10px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 6px 0; }
+</style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            {% if company_logo_data_uri %}<img class="company-logo" src="{{ company_logo_data_uri }}" alt="" style="display:block;max-height:40px;max-width:160px;margin-bottom:4px">{% endif %}
+            <div class="company-name">{{ employer.get('name') or 'Company' }}</div>
+            <div class="company-info">
+                {% if employer.get('address') %}{{ employer.get('address') }}<br>{% endif %}
+                {% if employer.get('city') %}{{ employer.get('city') }}, {{ employer.get('state', '') }} {{ employer.get('zip', '') }}<br>{% endif %}
+                {% if employer.get('ein') %}EIN: {{ employer.get('ein') }}{% endif %}
+            </div>
+        </div>
+        <div class="doc-title">
+            <h1>UNION FUND REPORT</h1>
+            <div class="sub">{{ report.month_words }}</div>
+            <div class="sub">Pay included: {{ report.basis_words }}</div>
+            <div class="sub">Prepared {{ report.prepared | fdate }}</div>
+        </div>
+    </div>
+
+    <div class="addresses">
+        <div class="address-block">
+            <div class="address-label">Local</div>
+            <div class="address-text">
+                {{ report.local_name }}
+                {% set l = report.local %}
+                {% if l.union_name %}<br>{{ l.union_name }}{% endif %}
+                {% if l.local_number %}<br>Local {{ l.local_number }}{% endif %}
+                {% if l.trade %}<br>{{ l.trade }}{% endif %}
+            </div>
+        </div>
+        <div class="address-block">
+            <div class="address-label">Fund office</div>
+            <div class="address-text">
+                {{ report.vendor_name }}
+                {% for line in report.vendor_address %}<br>{{ line }}{% endfor %}
+                {% if report.no_office_note %}<br>{{ report.no_office_note }}{% endif %}
+            </div>
+        </div>
+        <div class="address-block">
+            <div class="address-label">Employer account number</div>
+            <div class="address-text">{{ report.account_number or 'Not set' }}</div>
+        </div>
+    </div>
+
+    <p class="runs"><strong>Pay runs included:</strong>
+        {% for r in report.runs %}period {{ r.period_start | fdate }} to {{ r.period_end | fdate }}, paid {{ r.pay_date | fdate }}{% if not loop.last %}; {% endif %}{% else %}none{% endfor %}</p>
+
+    {% set ncols = 6 + (report.hours_groups | length or 1) %}
+    <table class="grid">
+        <colgroup>
+            <col class="c-name"><col class="c-ssn"><col class="c-member"><col class="c-class"><col class="c-hours">
+            {% for g in report.hours_groups %}<col class="c-hours">{% else %}<col class="c-hours">{% endfor %}
+            <col class="c-wages">
+            {% for c in report.columns %}<col>{% endfor %}
+            <col class="c-total">
+        </colgroup>
+        <thead>
+            <tr>
+                <th>Member</th>
+                <th>Social Security no.</th>
+                <th>Member no.</th>
+                <th>Classification</th>
+                <th class="r">Hours worked</th>
+                {% for g in report.hours_groups %}<th class="r">{{ g.title }}</th>{% else %}<th class="r">Hours reported</th>{% endfor %}
+                <th class="r">Gross wages</th>
+                {% for c in report.columns %}<th class="r">{{ c.name }}</th>{% endfor %}
+                <th class="r">Total</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in rows %}
+            <tr class="{{ r.kind }}{% if r.short and r.kind == 'line' %} short{% endif %}">
+                {% if r.kind == 'line' %}
+                <td class="name">{{ r.name }}</td>
+                <td class="ssn">{{ r.ssn }}</td>
+                <td>{{ r.member_number }}</td>
+                <td>{{ r.classification }}</td>
+                {% else %}
+                <td class="name" colspan="3">{{ r.name }}</td>
+                <td>{{ r.classification }}</td>
+                {% endif %}
+                <td class="r">{{ '%.2f' | format(r.hours_worked) }}</td>
+                {% for h in r.hours_reported %}<td class="r">{{ '%.2f' | format(h) if h is not none else '' }}</td>{% else %}<td class="r"></td>{% endfor %}
+                <td class="r">{{ r.wages | currency }}</td>
+                {% for a in r.amounts %}<td class="r">{{ a | currency if a else '' }}</td>{% endfor %}
+                <td class="r">{{ r.total | currency }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="{{ ncols + (report.columns | length) }}">No processed pay for these funds in {{ report.month_words }}.</td></tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr class="rates">
+                <td colspan="4">Rate</td>
+                <td class="r"></td>
+                {% for g in report.hours_groups %}<td class="r"></td>{% else %}<td class="r"></td>{% endfor %}
+                <td class="r"></td>
+                {% for c in report.columns %}<td class="words">{{ c.rate_words }}</td>{% endfor %}
+                <td class="r"></td>
+            </tr>
+            <tr>
+                <td colspan="4">Who pays</td>
+                <td class="r"></td>
+                {% for g in report.hours_groups %}<td class="r"></td>{% else %}<td class="r"></td>{% endfor %}
+                <td class="r"></td>
+                {% for c in report.columns %}<td class="words">{{ c.paid_by_words }}</td>{% endfor %}
+                <td class="r"></td>
+            </tr>
+            <tr class="total">
+                <td colspan="4">Totals ({{ report.members }} member{{ '' if report.members == 1 else 's' }})</td>
+                <td class="r">{{ '%.2f' | format(report.total_hours_worked) }}</td>
+                {% for h in hours_totals %}<td class="r">{{ '%.2f' | format(h) if h is not none else '' }}</td>{% else %}<td class="r"></td>{% endfor %}
+                <td class="r">{{ report.total_wages | currency }}</td>
+                {% for c in report.columns %}<td class="r">{{ c.total | currency }}</td>{% endfor %}
+                <td class="r">{{ report.total_due | currency }}</td>
+            </tr>
+        </tfoot>
+    </table>
+
+    <div class="due"><div class="due-box"><span class="label">Total due to {{ report.vendor_name }}</span><span class="amt">{{ report.total_due | currency }}</span></div></div>
+
+    <div class="notes">
+        {% if report.hours_groups | length > 1 %}
+        <p>The funds on this report count hours differently (a fund on hours paid counts overtime at its multiplier), so the hours each counts are in a column of their own, named by its funds.</p>
+        {% endif %}
+        {% if report.shortfalls %}
+        <div class="section-label">Withheld short (marked *)</div>
+        {% for s in report.shortfalls %}
+        <p>{{ s.employee_name }}, {{ s.classification_name }}: {{ s.fund_name }} withheld {{ s.withheld | currency }} of {{ s.figured | currency }} figured, {{ s.short | currency }} short; not enough net pay on the check for the period {{ s.period_start | fdate }} to {{ s.period_end | fdate }}.</p>
+        {% endfor %}
+        {% endif %}
+        {% if full_asked and report.missing_full_ssn %}
+        <p>{{ report.missing_full_ssn }} member{{ ' has' if report.missing_full_ssn == 1 else 's have' }} only the last four of the Social Security number on file; enter the full number on the employee to print it.</p>
+        {% endif %}
+    </div>
+
+    <div class="footer">Prepared with {{ product_name }} on {{ report.prepared | fdate }}</div>
+</body>
+</html>

@@ -546,6 +546,8 @@ def remittance(
         "start_date": start_date,
         "end_date": end_date,
         "rows": rows,
+        # what no standing bill holds yet (#1654)
+        "total_unbilled": float(sum(Decimal(str(r["unbilled_total"])) for r in rows)),
         "total_employee": float(sum(Decimal(str(r["employee_amount"])) for r in rows)),
         "total_employer": float(sum(Decimal(str(r["employer_amount"])) for r in rows)),
     }
@@ -562,6 +564,9 @@ def remittance_bill(data: RemittanceBillIn, db: Session = Depends(get_db)):
             data.bill_date,
             data.bill_number,
         )
+    except engine.AlreadyBilled as e:
+        # every line is on a standing bill already (#1654): never twice
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {

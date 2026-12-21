@@ -786,9 +786,11 @@ def test_the_docs_say_it():
         changelog.index("### Unreleased") : changelog.index("### v2.33.0")
     ]
     paragraphs = unreleased.split("\n\n")
-    # pay runs (piece 2) sit on top, the rate sheets right after
-    assert paragraphs[1].startswith("**Union Payroll: pay runs from the rate sheets")
-    assert paragraphs[2].startswith("**Union Payroll: rate sheets (#1654).**")
+    # fund reports (piece 3) on top, then pay runs (piece 2), then the
+    # rate sheets
+    assert paragraphs[1].startswith("**Union Payroll: monthly fund reports")
+    assert paragraphs[2].startswith("**Union Payroll: pay runs from the rate sheets")
+    assert paragraphs[3].startswith("**Union Payroll: rate sheets (#1654).**")
     feats = (ROOT / "docs/features.md").read_text(encoding="utf-8")
     assert "**Union Payroll**" in feats
     assert "| `/api/union` |" in feats

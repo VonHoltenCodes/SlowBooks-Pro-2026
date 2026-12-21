@@ -802,6 +802,9 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         # YTD accumulators / loan balances.
         benefits_engine.record_on_stub(db, stub, ben, year)
         if union is not None:
+            # the fund lines tie to what was withheld (a member fund the
+            # check could not cover in full keeps what it figured)
+            union_pay.reconcile(union, ben)
             union_pay.record(db, stub, union)
         total_employer_benefits += ben.employer_total
 

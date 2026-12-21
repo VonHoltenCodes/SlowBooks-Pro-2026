@@ -161,6 +161,9 @@ class Employee(Base):
     union_classification_id = Column(
         Integer, ForeignKey("union_classifications.id"), nullable=True, index=True
     )
+    # The member's number with the union, as fund reports print it (#1654,
+    # piece 3); optional text, shown on the form only with the switch on.
+    union_member_number = Column(String(40), nullable=True)
 
     hire_date = Column(Date, nullable=True)
     is_active = Column(Boolean, default=True)
