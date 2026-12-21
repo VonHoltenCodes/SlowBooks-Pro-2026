@@ -110,9 +110,7 @@ def test_a_carried_bills_edit_form_offers_no_line_changes_and_says_why(
         assert "lines and amount stay as they came" in state["notes"], state
 
         # the insert and move keys do nothing on its locked line
-        page.evaluate(
-            "() => document.querySelector('#bill-lines .line-desc').focus()"
-        )
+        page.evaluate("() => document.querySelector('#bill-lines .line-desc').focus()")
         for key in (
             "Alt+Enter",
             "Alt+Shift+Enter",
