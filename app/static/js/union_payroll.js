@@ -1864,7 +1864,7 @@ const UnionPage = {
         const startWords = start.notes.map(n => escapeHtml(n)).join(' ');
         const wcRows = classes.map(c => `<tr><th scope="row" style="text-align:left;font-weight:normal;">${escapeHtml(c.name)}</th>
             <td><input name="wc-${Number(c.id)}-percent" inputmode="decimal" autocomplete="off" aria-label="Workers' compensation percent, ${escapeHtml(c.name)}" value="${ov[c.id] ? escapeHtml(String(ov[c.id].percent)) : ''}" style="width:90px;"></td>
-            <td><input name="wc-${Number(c.id)}-code" maxlength="20" autocomplete="off" aria-label="Workers' compensation classification code, ${escapeHtml(c.name)}" value="${ov[c.id] ? escapeHtml(ov[c.id].code || '') : ''}" style="width:90px;"></td></tr>`).join('');
+            <td><input name="wc-${Number(c.id)}-code" maxlength="20" autocomplete="off" aria-label="Workers' compensation code, ${escapeHtml(c.name)}" value="${ov[c.id] ? escapeHtml(ov[c.id].code || '') : ''}" style="width:90px;"></td></tr>`).join('');
         UnionPage._lrFormClassIds = classes.map(c => c.id);
         openModal(id ? 'Edit Labor Rate Setup' : 'New Labor Rate Setup', `
             <form id="lr-setup-form" onsubmit="UnionPage.saveLaborSetup(event, ${id ? Number(id) : 'null'})">
@@ -1892,7 +1892,7 @@ const UnionPage = {
                         <select id="lrs-gl-base" name="gl_base">${opts(UnionPage.LR_GL_BASES, s.gl_base)}</select></div>
                 </div>
                 ${classes.length ? `<details style="margin:6px 0;"><summary style="cursor:pointer;font-size:13px;">Workers' compensation by classification (${escapeHtml(l.name)})</summary>
-                    <div class="table-container"><table><thead><tr><th scope="col">Classification</th><th scope="col">Percent</th><th scope="col">Classification code</th></tr></thead>
+                    <div class="table-container"><table><thead><tr><th scope="col">Classification</th><th scope="col">Percent</th><th scope="col">Workers' comp code</th></tr></thead>
                     <tbody>${wcRows}</tbody></table></div>
                     <p style="font-size:12px;color:var(--text-muted);">Blank: the percent above.</p></details>` : ''}
                 <h4 style="margin:12px 0 4px;font-size:13px;">Added lines</h4>
