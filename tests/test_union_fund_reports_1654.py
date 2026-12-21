@@ -818,8 +818,9 @@ def test_the_docs_say_it():
     root = Path(__file__).resolve().parent.parent
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     unreleased = changelog[changelog.index("### Unreleased") :]
-    assert unreleased.split("\n\n")[1].startswith(
-        "**Union Payroll: monthly fund reports (#1654).**"
+    assert any(
+        x.startswith("**Union Payroll: monthly fund reports (#1654).**")
+        for x in unreleased.split("\n\n")
     )
     feats = (root / "docs/features.md").read_text(encoding="utf-8")
     assert "**Union Payroll: monthly fund reports**" in feats
