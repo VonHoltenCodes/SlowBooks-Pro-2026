@@ -216,6 +216,12 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
                 "UPDATE bank_check_details "
                 "SET account_number_enc = NULL, account_last_four = NULL"
             )
+        # an employee's full Social Security number (#1654) never goes to
+        # the accountant: the copy keeps the last four, as every screen shows
+        if "employees" in tables:
+            cols = {r[1] for r in cur.execute("PRAGMA table_info(employees)")}
+            if "ssn_enc" in cols:
+                cur.execute("UPDATE employees SET ssn_enc = NULL")
         # the audit log stays (seeing what moved is the job), its snapshots
         # of the owner's hashes and secret settings redacted (NEW-148)
         if "audit_log" in tables:
@@ -224,7 +230,7 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
             rows = cur.execute(
                 "SELECT id, table_name, old_values, new_values FROM audit_log "
                 "WHERE table_name IN ('users', 'settings', 'api_tokens', "
-                "'employee_bank_accounts', 'portal_accesses')"
+                "'employee_bank_accounts', 'portal_accesses', 'employees')"
             ).fetchall()
             for row_id, table, old_raw, new_raw in rows:
                 new_pair = []

@@ -588,8 +588,8 @@ def test_the_email_log_sender_migration(tmp_path):
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision("c894a1e7d2b3").down_revision == "b8640c3e4a5b"
     assert script.get_heads() == [
-        "a1569c3e7d2b"
-    ]  # lien waivers received, program holds
+        "ef0e37ee346e"
+    ]  # an employee's full Social Security number
     command.upgrade(cfg, "b8640c3e4a5b")  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

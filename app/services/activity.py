@@ -336,7 +336,14 @@ _QUIET_FIELDS = {
 }
 # Shown as "<field> changed", never with the values: tax ids and bank numbers
 # a read-only sign-in may not see in their history
-_PRIVATE_FIELDS = {"tax_id", "ssn", "ein", "account_number", "routing_number"}
+_PRIVATE_FIELDS = {
+    "tax_id",
+    "ssn",
+    "ssn_enc",
+    "ein",
+    "account_number",
+    "routing_number",
+}
 # Text long enough to say only that it changed
 _PROSE_FIELDS = {"notes", "memo", "description", "scope_notes", "terms_text"}
 _MONEY_FIELDS = {
@@ -365,6 +372,8 @@ _MONEY_FIELDS = {
 _RATE_FIELDS = {"rate", "unit_cost"}
 # Field names in words; a vocabulary key where the company may say it its way
 _FIELD_WORDS = {
+    # said as changed, never with a value (the snapshot holds none, #1654)
+    "ssn_enc": "Social Security number",
     "date": "Date",
     "due_date": "Due date",
     "expiration_date": "Expiration date",
