@@ -825,8 +825,13 @@ jobs:
           # them: the More menu's browser module
           # (test_browser_row_more_menu_1647.py), the PostgreSQL check in
           # test_migration_audit_save_id.py and the laid-out page compared in
-          # test_document_attention_1231.py, which needs the PDF engine.
-          MAX_SKIPS: "571"
+          # test_document_attention_1231.py, which needs the PDF engine. 590
+          # with the fixes of the release's third round: the pages laid out
+          # in test_union_stub_one_page_1654.py (16) and
+          # test_certified_payroll_columns_1654.py (2), which need the PDF
+          # engine, and the browser module
+          # test_browser_inactive_item_kept.py.
+          MAX_SKIPS: "590"
         run: |
           total=0
           for f in shards/*/skips.txt; do
