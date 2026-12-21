@@ -41,6 +41,8 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from playwright.sync_api import expect  # noqa: E402
+
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     ORIGIN,
     SERVED,
@@ -1532,8 +1534,11 @@ def test_a_starred_card_joins_the_starred_reports_and_a_reload_keeps_it(
         "report:ar-aging",
         "report:ap-aging",
     ]
+    cards = "#starred-reports a.card-link"
     page = _open_at(browser, company, "#/reports")[0]
     try:
+        # the cards are drawn once the sign-in's stars are read: wait for them
+        expect(page.locator(cards)).to_have_count(4)
         assert page.evaluate(STARRED) == four
         assert not page.evaluate(ALL_OPEN)
         page.click("#all-reports-toggle")
@@ -1549,6 +1554,7 @@ def test_a_starred_card_joins_the_starred_reports_and_a_reload_keeps_it(
         page.close()
     page = _open_at(browser, company, "#/reports")[0]
     try:
+        expect(page.locator(cards)).to_have_count(5)
         assert page.evaluate(STARRED) == four + ["report:trial-balance"]
         page.click(PIN)
         page.wait_for_function(f"() => !({STARRED})().includes('report:trial-balance')")
