@@ -360,6 +360,11 @@ def apply_vendor_credit(
         raise HTTPException(status_code=404, detail="Bill not found")
     if bill.status == BillStatus.VOID:
         raise HTTPException(status_code=400, detail="That bill is voided")
+    if bill.status == BillStatus.DRAFT:
+        raise HTTPException(
+            status_code=409,
+            detail="That bill is a draft and cannot receive vendor credits yet.",
+        )
     # a hold blocks settling the bill by any means, a credit included (#1555)
     refuse_if_held(bill)
     if bill.vendor_id != vc.vendor_id:
