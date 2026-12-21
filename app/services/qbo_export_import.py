@@ -4121,19 +4121,25 @@ def run_import(db: Session, bundle: dict) -> dict:
     bills = credits = bill_payments = 0
     named = result.pop("named_control_lines", [])
     if result["ok"]:
-        _retire_deleted(db)
-        customers, vendors = _import_contacts(db, bundle)
-        employees = _import_employees(db, bundle)
-        # the carried bills are the payable by vendor, so the Journal's A/P
-        # entries are not named for their vendors as well (#713)
-        _name_control_lines(
-            db, named, {**plan, "ap_given": ap_plan["payable"] is not None}
-        )
-        if ap_plan["payable"] is not None and ap_plan["unname"]:
-            _unname_payable_entries(db, ap_plan["unname"])
-        invoices, payments = _import_carried(db, plan)
-        bills, credits, bill_payments = _import_carried_payables(db, ap_plan)
-        db.commit()
+        try:
+            _retire_deleted(db)
+            customers, vendors = _import_contacts(db, bundle)
+            employees = _import_employees(db, bundle)
+            # the carried bills are the payable by vendor, so the Journal's A/P
+            # entries are not named for their vendors as well (#713)
+            _name_control_lines(
+                db, named, {**plan, "ap_given": ap_plan["payable"] is not None}
+            )
+            if ap_plan["payable"] is not None and ap_plan["unname"]:
+                _unname_payable_entries(db, ap_plan["unname"])
+            invoices, payments = _import_carried(db, plan)
+            bills, credits, bill_payments = _import_carried_payables(db, ap_plan)
+            # the chart, the Journal and everything carried with them are one
+            # unit: a failure here rolls the whole import back (#1462)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
         # the payments it created get their cash-basis lines now (#483)
         from app.services.cash_basis import backfill_after_import
 

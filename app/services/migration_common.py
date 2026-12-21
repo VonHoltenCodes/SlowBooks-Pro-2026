@@ -751,7 +751,9 @@ def run_import_bundle(
 ) -> dict:
     """Execute the import. Refuses when the dry-run fails. A value longer
     than its column is cut to the column's length and the answer says so
-    (column_fit): PostgreSQL refuses it otherwise, and nothing is saved."""
+    (column_fit): PostgreSQL refuses it otherwise, and nothing is saved.
+    The caller commits once its whole import is done, so a source that
+    writes a second stage after this one is still one unit (#1462)."""
     cut: list[str] = []
     with fit_to_columns(db, cut):
         result = _run_import_bundle(
@@ -965,7 +967,7 @@ def _run_import_bundle(
                 {"kind": kind, "transaction_id": txn.id, "name": name}
             )
 
-    db.commit()
+    db.flush()
     return {
         **verdict,
         "warnings": warnings,

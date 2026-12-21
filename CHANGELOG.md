@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**QuickBooks Online export import rolls back as one unit (#1462).** A failure after the chart and Journal were written used to leave a half import committed. The whole import now commits once and rolls back together on failure.
+
 **Windows: the build ships a fixed GLib.** The Windows app takes its PDF libraries from MSYS2, which moves on its own schedule. After GLib there went from 2.90.2 to 2.90.3, some builds of the app passed their self-test and then ended with an access violation as the process closed. The build now installs GLib 2.90.2 from its exact package file, checked against its checksum, and stops if any other version is in place.
 
 **Receive Payment: changing the date keeps the amounts typed in Apply (#1639).** Any change to the payment date filled the Apply column again oldest invoice first, so amounts moved by hand between invoices were lost, and a discount typed by hand with them. Only early-payment discounts depend on the date. A date that moves no discount now leaves the form as it is. When the date does move a discount, amounts and discounts typed by hand stay, and only the discounts nobody typed follow the terms; with nothing typed, Apply is filled again as before.
