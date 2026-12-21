@@ -410,7 +410,7 @@ An optional LLM layer sits on top of the analytics snapshot and produces a compa
 - `POST /api/analytics/ai-config/test` — one-word smoke test against the configured provider
 - `POST /api/analytics/ai-insights?period=month|quarter|year[&force=true]` — run the full dashboard analysis; results are cached in-process for 10 minutes per `(provider, model, period)`, unless `force=true`
 
-All calls go through a **hardened** `httpx.Client` with a 60-second timeout (180 for a reasoning model), `verify=True` (TLS cert validation), `follow_redirects=False` (no sneaky 302-to-metadata tricks), and a minimal `User-Agent`. Error messages redact the API key before raising, so logs and 502 responses never leak your secret.
+All calls go through a **hardened** `httpx.Client` with a 60-second timeout (180 for a reasoning model, and for any model on Grok, Groq, Cloudflare, Gemini or a custom endpoint, whose names do not say whether they reason; those also get the larger answer ceiling, 2.33.1), `verify=True` (TLS cert validation), `follow_redirects=False` (no sneaky 302-to-metadata tricks), and a minimal `User-Agent`. Error messages redact the API key before raising, so logs and 502 responses never leak your secret.
 
 **Security hardening (April 2026 external audit pass):**
 - **SSRF guard #1** — Cloudflare account IDs must match `^[a-f0-9]{32}$` (regex enforced both at request-build time and in `PUT /ai-config`)
