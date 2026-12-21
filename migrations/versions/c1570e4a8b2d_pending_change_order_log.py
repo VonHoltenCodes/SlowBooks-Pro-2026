@@ -16,7 +16,7 @@ withdrawn change order reads as rejected, the nearest status the older
 program knows.
 
 Revision ID: c1570e4a8b2d
-Revises: a1569c3e7d2b
+Revises: b1231f7a9c2e
 Create Date: 2026-12-21
 """
 
@@ -26,7 +26,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "c1570e4a8b2d"
-down_revision: Union[str, None] = "a1569c3e7d2b"
+down_revision: Union[str, None] = "b1231f7a9c2e"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -389,7 +389,7 @@ def test_the_job_screens_show_the_pending_line():
 # ── Migration ─────────────────────────────────────────────────────────────
 
 REVISION = "c1570e4a8b2d"
-BELOW = "a1569c3e7d2b"
+BELOW = "b1231f7a9c2e"
 
 
 def _cfg(url):
