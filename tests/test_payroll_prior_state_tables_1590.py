@@ -292,7 +292,7 @@ def test_the_migration_is_the_head():
 
     script = ScriptDirectory.from_config(_cfg("unused.db"))
     assert script.get_heads() == [
-        "a1569c3e7d2b"
+        "b1231f7a9c2e"
     ]  # lien waivers received, program holds
     assert script.get_revision("a7d4e2c9b315").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == BELOW

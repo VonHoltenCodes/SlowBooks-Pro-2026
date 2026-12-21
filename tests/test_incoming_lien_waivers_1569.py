@@ -696,7 +696,7 @@ def test_the_migration_is_the_head():
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     assert script.get_revision(REVISION).down_revision == BELOW
-    assert script.get_heads() == [REVISION]
+    assert script.get_heads() == ["b1231f7a9c2e"]
 
 
 def test_the_migration_on_a_sqlite_file(tmp_path):

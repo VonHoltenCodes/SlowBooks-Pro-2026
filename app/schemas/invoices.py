@@ -226,6 +226,8 @@ class InvoiceCreate(StrictModel):
     # is a 422, not an OverflowError at the query (#665).
     payment_term_id: Optional[int] = Field(None, ge=1, le=9223372036854775807)
     po_number: Optional[str] = None
+    # The customer's contact this invoice is addressed to ("Attn:", #1231).
+    contact_id: Optional[int] = None
     bill_address1: Optional[str] = None
     bill_address2: Optional[str] = None
     bill_city: Optional[str] = None
@@ -286,6 +288,9 @@ class InvoiceUpdate(StrictModel):
     # text is the entry's own name can finally be tied to it. 1..2**63-1.
     payment_term_id: Optional[int] = Field(None, ge=1, le=9223372036854775807)
     po_number: Optional[str] = None
+    # The customer's contact this invoice is addressed to ("Attn:", #1231);
+    # null clears it.
+    contact_id: Optional[int] = None
     # The addresses (2.31.1 gate, W-72): sent, they correct the invoice's
     # Bill To street or its Ship To, the Ship To's country with it (round
     # 3), and nothing else of the Bill To (the name and country stay the
@@ -378,6 +383,8 @@ class InvoiceResponse(BaseModel):
     due_date: Optional[dt_date]
     terms: Optional[str]
     po_number: Optional[str]
+    contact_id: Optional[int] = None
+    contact_name: Optional[str] = None
     bill_address1: Optional[str]
     bill_address2: Optional[str]
     bill_city: Optional[str]

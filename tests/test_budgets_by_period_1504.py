@@ -612,7 +612,7 @@ def test_the_migration_is_the_head_on_the_review_row_cost_fields():
     assert script.get_revision(REVISION).down_revision == BELOW
     # payment holds on bills (#1555) sits on this one and is the head
     assert script.get_heads() == [
-        "a1569c3e7d2b"
+        "b1231f7a9c2e"
     ]  # lien waivers received, program holds
     assert script.get_revision("c2a7e4b9d1f3").down_revision == REVISION
 

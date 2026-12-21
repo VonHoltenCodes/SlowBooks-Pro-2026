@@ -270,7 +270,7 @@ def test_the_migration_adds_void_and_walks_back(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_heads() == [
-        "a1569c3e7d2b"
+        "b1231f7a9c2e"
     ]  # lien waivers received, program holds
     assert script.get_revision("c1128e5a7d0f").down_revision == "c1064a5e7b2d"
     command.upgrade(cfg, "c1064a5e7b2d")

@@ -958,7 +958,7 @@ def test_the_migration_makes_the_table_and_takes_it_away(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_heads() == [
-        "a1569c3e7d2b"
+        "b1231f7a9c2e"
     ]  # lien waivers received, program holds
     assert script.get_revision("c1206a3f5d7b").down_revision == "c1090b5d7f9a"
     command.upgrade(cfg, "c1090b5d7f9a")

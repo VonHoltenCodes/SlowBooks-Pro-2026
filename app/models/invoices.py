@@ -67,6 +67,13 @@ class Invoice(Base):
     # reading of "Net N" and nothing more, however the list changes later.
     payment_term_id = Column(Integer, ForeignKey("payment_terms.id"), nullable=True)
     po_number = Column(String(100), nullable=True)
+    # The customer contact this invoice is addressed to ("Attn:", #1231).
+    contact_id = Column(
+        Integer,
+        ForeignKey("contacts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
 
     bill_address1 = Column(String(200), nullable=True)
     bill_address2 = Column(String(200), nullable=True)
@@ -194,6 +201,7 @@ class Invoice(Base):
     )
 
     customer = relationship("Customer", backref="invoices")
+    contact = relationship("Contact", foreign_keys=[contact_id], lazy="joined")
     lines = relationship(
         "InvoiceLine",
         back_populates="invoice",

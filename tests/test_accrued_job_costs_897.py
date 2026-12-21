@@ -695,7 +695,7 @@ def test_the_accrual_migration_is_its_own_step(tmp_path):
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision("d897a2c4e6f1").down_revision == "c894a1e7d2b3"
     assert script.get_heads() == [
-        "a1569c3e7d2b"
+        "b1231f7a9c2e"
     ]  # lien waivers received, program holds
     command.upgrade(cfg, "c894a1e7d2b3")  # the step below it
     with sqlite3.connect(db) as conn:

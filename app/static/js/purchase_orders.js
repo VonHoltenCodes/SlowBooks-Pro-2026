@@ -72,6 +72,7 @@ const PurchaseOrdersPage = {
         openModal(`Purchase Order ${po.po_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>Vendor:</strong> ${escapeHtml(po.vendor_name || '')}<br>
+                ${po.contact_name ? `<strong>Attn:</strong> ${escapeHtml(po.contact_name)}<br>` : ''}
                 <strong>Date:</strong> ${formatDate(po.date)}<br>
                 ${po.expected_date ? `<strong>Expected:</strong> ${formatDate(po.expected_date)}<br>` : ''}
                 <strong>Status:</strong> ${PurchaseOrdersPage.statusBadge(po.status)}${conMeta}
@@ -171,6 +172,7 @@ const PurchaseOrdersPage = {
             date: todayISO(),
             expected_date: '',
             ship_to: '',
+            contact_id: null,
             tax_rate: 0,
             notes: '',
             commitment_type: 'po',
@@ -200,7 +202,9 @@ const PurchaseOrdersPage = {
             <form id="po-form" onsubmit="PurchaseOrdersPage.save(event, ${id})">
                 <div class="form-grid">
                     <div class="form-group"><label>Vendor *</label>
-                        <select name="vendor_id" required onchange="PurchaseOrdersPage.refreshVendorNote()"><option value="">Select...</option>${vendorOpts}</select></div>
+                        <select name="vendor_id" required onchange="PurchaseOrdersPage.vendorSelected()"><option value="">Select...</option>${vendorOpts}</select></div>
+                    <div class="form-group"><label for="po-contact-select">Attn:</label>
+                        <select name="contact_id" id="po-contact-select">${PurchaseOrdersPage.contactOptions(po.vendor_id, po.contact_id)}</select></div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${po.date}"></div>
                     <div class="form-group"><label>Expected Date</label>
@@ -298,6 +302,21 @@ const PurchaseOrdersPage = {
         return '';
     },
 
+    // The contacts the order's vendor has, for its Attn picker (#1231).
+    contactOptions(vendorId, selectedId = '') {
+        const v = (PurchaseOrdersPage._vendors || []).find(x => String(x.id) === String(vendorId));
+        const contacts = (v && v.contacts) || [];
+        const opts = contacts.map(p => `<option value="${Number(p.id)}" ${String(selectedId || '') === String(p.id) ? 'selected' : ''}>${escapeHtml(p.display_name || p.title || '')}${p.is_active === false ? ' (inactive)' : ''}</option>`).join('');
+        return `<option value="">None</option>${opts}`;
+    },
+
+    vendorSelected() {
+        const form = $('#po-form');
+        const contactSel = $('#po-contact-select');
+        if (form && contactSel) contactSel.innerHTML = PurchaseOrdersPage.contactOptions(form.vendor_id.value, '');
+        PurchaseOrdersPage.refreshVendorNote();
+    },
+
     refreshVendorNote() {
         const el = $('#po-vendor-note');
         const form = $('#po-form');
@@ -363,6 +382,7 @@ const PurchaseOrdersPage = {
         });
         const data = {
             vendor_id: parseInt(form.vendor_id.value),
+            contact_id: form.contact_id && form.contact_id.value ? parseInt(form.contact_id.value) : null,
             job_id: jobIdFromForm(form),
             date: form.date.value,
             expected_date: form.expected_date.value || null,
