@@ -519,10 +519,31 @@ def test_the_picker_escapes_the_logo_address_and_the_note_is_there():
     assert "'custom:' + Number(icon.id)" in text
     assert "app-icon-reinstall-note" in text
     assert (
-        "Already installed? iPhone, iPad and Mac Safari keep the old icon "
+        "Already installed? iPhone and iPad keep the old icon "
         "until you remove the app and add it again; Chrome, Edge and Android "
         "update it on their own, usually within a day."
     ) in text
+
+
+def test_the_hint_does_not_promise_safaris_add_to_dock():
+    """Safari's Add to Dock on a Mac reads the manifest the page's HTML
+    names before sign-in, the stock one, so its app has the turtle (#1523).
+    The hint no longer names Add to Dock as carrying the icon: it says what
+    does (Install app in Chrome or Edge, on a Mac too; Add to Home Screen on
+    an iPhone or iPad) and what Safari's Add to Dock does."""
+    path = Path(__file__).resolve().parents[1] / "app/static/js/settings.js"
+    text = path.read_text(encoding="utf-8")
+    line = next(ln for ln in text.splitlines() if "id: 'app-icon-help'" in ln)
+    assert "Add to Dock on a Mac)" not in line
+    assert "Install app in Chrome or Edge (on a Mac too)" in line
+    assert "Add to Home Screen on an iPhone or iPad" in line
+    assert "Safari\\'s Add to Dock on a Mac makes the app with the turtle" in line
+    assert "install from Chrome or Edge" in line
+    # the page's HTML still names the stock manifest before sign-in
+    index = (Path(__file__).resolve().parents[1] / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert '<link rel="manifest" href="/static/manifest.webmanifest"' in index
 
 
 def test_an_unsigned_request_cannot_choose_a_company_by_header(host):  # noqa: F811

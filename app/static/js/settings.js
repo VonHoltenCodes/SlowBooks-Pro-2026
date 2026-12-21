@@ -612,7 +612,7 @@ const SettingsPage = {
             const limit = list && list.limit ? list.limit : 10;
             h += `<div id="app-icon-upload-help" style="font-size:10px; color:var(--text-muted); margin-top:6px;">PNG, JPG, WebP or a still GIF &middot; at least ${minPx} px &middot; square looks best &middot; up to ${mb} MB &middot; up to ${limit} icons.</div>`;
         }
-        h += '<div id="app-icon-reinstall-note" style="font-size:10px; color:var(--text-muted); margin-top:6px;">Already installed? iPhone, iPad and Mac Safari keep the old icon until you remove the app and add it again; Chrome, Edge and Android update it on their own, usually within a day.</div>';
+        h += '<div id="app-icon-reinstall-note" style="font-size:10px; color:var(--text-muted); margin-top:6px;">Already installed? iPhone and iPad keep the old icon until you remove the app and add it again; Chrome, Edge and Android update it on their own, usually within a day.</div>';
         // the background of the see-through parts, for everyone
         h += `<div class="form-group" style="margin-top:14px;"><label for="app-icon-background">Icon background</label>
             <select id="app-icon-background" name="app_icon_background" data-admin data-write aria-describedby="app-icon-background-help" onchange="SettingsPage.appIconBackgroundChanged(this)">
@@ -1046,7 +1046,7 @@ const SettingsPage = {
 
                 <div class="settings-section" data-group="company" role="group" aria-labelledby="settings-h-app-icon">
                     <div class="settings-h-row"><h3 id="settings-h-app-icon">App icon</h3>${hintList('App icon', [
-                        { name: 'App icon', id: 'app-icon-help', admin: true, text: 'The picture on the home screen, dock, taskbar or app list when SlowBooks Pro is installed as an app (Install app in Chrome or Edge, Add to Home Screen on an iPhone or iPad, Add to Dock on a Mac). A phone or computer shows one icon for each server address, and an app installed before the change may need installing again to show it. Installing as an app needs https:// (or this computer), not plain http://. An SVG logo cannot be used.' },
+                        { name: 'App icon', id: 'app-icon-help', admin: true, text: 'The picture on the home screen, dock, taskbar or app list when SlowBooks Pro is installed as an app with Install app in Chrome or Edge (on a Mac too) or Add to Home Screen on an iPhone or iPad. Safari\'s Add to Dock on a Mac makes the app with the turtle: to have this icon in a Mac\'s Dock, install from Chrome or Edge. A phone or computer shows one icon for each server address, and an app installed before the change may need installing again to show it. Installing as an app needs https:// (or this computer), not plain http://. An SVG logo cannot be used.' },
                     ])}</div>
                     <div id="app-icon-picker">${SettingsPage._appIconPickerHtml(s, logo, appIcons)}</div>
                 </div>
