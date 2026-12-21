@@ -94,6 +94,15 @@ class Estimate(Base):
     void_reason = Column(String(500), nullable=True)
 
     notes = Column(Text, nullable=True)
+    # Attention (#1231): the contact this document is addressed to, printed
+    # "Attn: <name>" at the top of the address block. The name is kept as
+    # text when it is picked, so a document already issued reads the same
+    # whatever later happens to the contact; the reference is cleared if the
+    # contact row goes.
+    attn_contact_id = Column(
+        Integer, ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True
+    )
+    attn_name = Column(String(200), nullable=True)
     converted_invoice_id = Column(
         Integer, ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True
     )

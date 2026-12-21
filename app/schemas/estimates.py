@@ -212,6 +212,10 @@ class EstimateCreate(StrictModel):
     expiration_date: Optional[dt_date] = None
     tax_rate: NewTaxRate = None
     notes: Optional[str] = None
+    # Attention (#1231): one of the customer's active contacts, its name saved
+    # with the document; null for none. Left out of an edit, the document
+    # keeps its own.
+    attn_contact_id: Optional[int] = Field(None, ge=1)
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     tax_exempt: Optional[bool] = Field(
@@ -258,6 +262,10 @@ class EstimateUpdate(StrictModel):
     status: Optional[EstimateStatus] = None
     tax_rate: Optional[TaxRate] = None
     notes: Optional[str] = None
+    # Attention (#1231): one of the customer's active contacts, its name saved
+    # with the document; null for none. Left out of an edit, the document
+    # keeps its own.
+    attn_contact_id: Optional[int] = Field(None, ge=1)
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     tax_exempt: Optional[bool] = None
@@ -393,6 +401,9 @@ class EstimateResponse(BaseModel):
     void_reason: Optional[str] = None
     notes: Optional[str]
     class_id: Optional[int] = None
+    # Attention (#1231): the contact picked, and its name as saved
+    attn_contact_id: Optional[int] = None
+    attn_name: Optional[str] = None
     job_id: Optional[int] = None
     job_name: Optional[str] = None
     job_site_address: Optional[str] = None

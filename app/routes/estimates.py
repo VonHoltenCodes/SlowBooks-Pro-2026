@@ -31,6 +31,9 @@ from app.routes._helpers import (
     reject_null_updates,
 )
 from app.routes.invoice_messages import default_message_body
+from types import SimpleNamespace
+
+from app.services import attention
 from app.services.audit import audited_bulk_delete
 from app.services import pending_attachments
 from app.services.payment_terms import DocumentTerms, term_id_for
@@ -504,6 +507,11 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
     customer = db.query(Customer).filter(Customer.id == data.customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
+    # Attention (#1231): one of the customer's active contacts, or none
+    attn = SimpleNamespace(attn_contact_id=None, attn_name=None)
+    attention.settle(
+        db, attn, customer, data.attn_contact_id is not None, data.attn_contact_id
+    )
     # The job, on the header or a line, is this customer's (NEW-36).
     refuse_other_customers_jobs(db, customer.id, data.job_id, data.lines, "estimate")
 
@@ -567,6 +575,8 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
             tax_amount=tax_amount,
             total=total,
             notes=data.notes,
+            attn_contact_id=attn.attn_contact_id,
+            attn_name=attn.attn_name,
             class_id=data.class_id,
             job_id=data.job_id,
             tax_exempt=exempt,
@@ -668,6 +678,10 @@ def update_estimate(
         Estimate,
         empty_tax_rate_is_zero(data.model_dump(exclude_unset=True, exclude={"lines"})),
     )
+    # Attention (#1231) is settled once the customer is known; it prints and
+    # posts nothing, so a settled estimate may change it too
+    attn_sent, attn_id = attention.take(changes)
+    previous_customer_id = estimate.customer_id
     # Accepting through a PUT takes the one accept code path, after the other
     # changes (a new job on the same request) land (#551).
     accepting = changes.get("status") == EstimateStatus.ACCEPTED
@@ -707,6 +721,14 @@ def update_estimate(
     was_job = estimate.job_id
     for key, val in changes.items():
         setattr(estimate, key, val)
+    attention.settle(
+        db,
+        estimate,
+        db.get(Customer, estimate.customer_id),
+        attn_sent,
+        attn_id,
+        owner_moved=estimate.customer_id != previous_customer_id,
+    )
     # the switch as sent, else as it was; always on for a non-taxable
     # customer (#864)
     estimate.tax_exempt = settle_tax_exempt(
@@ -1244,6 +1266,9 @@ def convert_to_invoice(
         or default_message_body(db)
         or settings.get("invoice_notes")
         or None,
+        # the estimate's Attention, as it was picked (#1231)
+        attn_contact_id=estimate.attn_contact_id,
+        attn_name=estimate.attn_name,
         **address,
     )
     db.add(invoice)

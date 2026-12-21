@@ -423,6 +423,7 @@ const InvoicesPage = {
             ${InvoicesPage.logoOptionHtml(settings)}
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(inv.customer_name || '')}<br>
+                ${typeof ContactsPanel === 'undefined' ? '' : ContactsPanel.attnViewHtml(inv)}
                 <strong>Date:</strong> ${formatDate(inv.date)}<br>
                 <strong>Due:</strong> ${formatDate(inv.due_date)}<br>
                 ${inv.terms ? `<strong>Terms:</strong> ${escapeHtml(inv.terms)}<br>` : ''}
@@ -930,6 +931,7 @@ const InvoicesPage = {
                                 <button type="button" class="btn btn-sm btn-secondary" onclick="InvoicesPage.cancelNewCustomer()">Cancel</button>
                             </div>
                         </div></div>
+                    ${typeof ContactsPanel === 'undefined' ? '' : ContactsPanel.attnGroupHtml('inv', inv, inv.customer_id)}
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${inv.date}"
                             onchange="InvoicesPage._recomputeDueDate()"></div>
@@ -983,6 +985,8 @@ const InvoicesPage = {
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
         if (!id && inv.customer_id) InvoicesPage.customerSelected(inv.customer_id);
+        // Attention (#1231): the customer's contacts, following its pick
+        if (typeof ContactsPanel !== 'undefined') ContactsPanel.watchAttn($('#invoice-form'), 'customer_id', 'customers');
         // the Tax exempt switch follows a change of job (#864)
         TaxExempt.watchJob($('#invoice-form'), () => InvoicesPage.recalc());
         // opened from a job's page: the switch starts at that job's
@@ -1492,6 +1496,7 @@ const InvoicesPage = {
             ...currencyPayloadFromForm(form),
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.attnPayload(form)),
             lines,
         };
 

@@ -6,6 +6,8 @@
 from app.routes._print import print_html
 from decimal import Decimal
 
+from types import SimpleNamespace
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import Numeric, select, type_coerce
@@ -29,6 +31,7 @@ from app.schemas.credit_memos import (
     CreditMemoResponse,
     CreditApplicationCreate,
 )
+from app.services import attention
 from app.services.accounting import (
     create_journal_entry,
     get_ar_account_id,
@@ -140,6 +143,11 @@ def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
     customer = db.query(Customer).filter(Customer.id == data.customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
+    # Attention (#1231): one of the customer's active contacts, or none
+    attn = SimpleNamespace(attn_contact_id=None, attn_name=None)
+    attention.settle(
+        db, attn, customer, data.attn_contact_id is not None, data.attn_contact_id
+    )
     # The job, on the header or a line, is this customer's (NEW-36).
     refuse_other_customers_jobs(db, customer.id, data.job_id, data.lines, "credit memo")
     # a line's cost code and type are on the chart (#1055)
@@ -202,6 +210,8 @@ def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
             total=total,
             balance_remaining=total,
             notes=data.notes,
+            attn_contact_id=attn.attn_contact_id,
+            attn_name=attn.attn_name,
             class_id=data.class_id,
             job_id=data.job_id,
             status=CreditMemoStatus.ISSUED,

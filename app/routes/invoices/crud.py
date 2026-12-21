@@ -6,6 +6,7 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
 
+from app.services import attention
 from app.services.settings_service import default_sales_tax_rate
 from app.database import get_db
 from app.routes._helpers import (
@@ -189,6 +190,11 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     customer = db.query(Customer).filter(Customer.id == data.customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
+    # Attention (#1231): one of the customer's active contacts, or none
+    attn = SimpleNamespace(attn_contact_id=None, attn_name=None)
+    attention.settle(
+        db, attn, customer, data.attn_contact_id is not None, data.attn_contact_id
+    )
     noun = document_label(SimpleNamespace(is_pledge=data.is_pledge), words).lower()
     # The job, on the header or a line, is this customer's (NEW-36).
     refuse_other_customers_jobs(db, customer.id, data.job_id, data.lines, noun, words)
@@ -280,6 +286,8 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
             total=total,
             balance_due=total,
             notes=data.notes,
+            attn_contact_id=attn.attn_contact_id,
+            attn_name=attn.attn_name,
             class_id=data.class_id,
             job_id=data.job_id,
             tax_exempt=exempt,
@@ -738,6 +746,8 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
     previous_customer_id = invoice.customer_id
     previous_job_id = invoice.job_id
     terms_before = invoice.terms
+    # Attention (#1231) is settled below, once the customer is known
+    attn_sent, attn_id = attention.take(update_data)
     # An explicit pick of a list entry is set through picked_term_id below,
     # not straight onto the column, so a bad one is refused (#664).
     pick = update_data.pop("payment_term_id", None)
@@ -781,6 +791,16 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         moved_to = db.get(Customer, invoice.customer_id)
         for key, val in invoice_addresses(db, moved_to, sent).items():
             setattr(invoice, key, val)
+    # Attention (#1231): kept unless sent; a move to another customer
+    # clears it, the contact being the old customer's
+    attention.settle(
+        db,
+        invoice,
+        db.get(Customer, invoice.customer_id),
+        attn_sent,
+        attn_id,
+        owner_moved=invoice.customer_id != previous_customer_id,
+    )
 
     # The SPA always sends due_date now (a field added in the UX pass). An
     # explicitly-cleared field arrives as null, which exclude_unset lets

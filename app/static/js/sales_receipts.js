@@ -66,6 +66,7 @@ const SalesReceiptsPage = {
         openModal(`${SalesReceiptsPage.docName()} #${sr.invoice_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(sr.customer_name || '')}<br>
+                ${typeof ContactsPanel === 'undefined' ? '' : ContactsPanel.attnViewHtml(sr)}
                 <strong>Date:</strong> ${formatDate(sr.date)}<br>
                 <strong>Status:</strong> ${statusBadge(sr.status)}<br>
                 ${payment && payment.method ? `<strong>Payment Method:</strong> ${escapeHtml(payment.method)}<br>` : ''}
@@ -194,6 +195,7 @@ const SalesReceiptsPage = {
                                 <button type="button" class="btn btn-sm btn-secondary" onclick="SalesReceiptsPage.cancelNewCustomer()">Cancel</button>
                             </div>
                         </div></div>
+                    ${typeof ContactsPanel === 'undefined' ? '' : ContactsPanel.attnGroupHtml('sr', sr)}
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${sr.date}"></div>
                     <div class="form-group"><label>Payment Method</label>
@@ -252,6 +254,9 @@ const SalesReceiptsPage = {
         $('#sales-receipt-form [name="currency"]')?.addEventListener('change', () => SalesReceiptsPage.recalc());
         // the Tax exempt switch follows a change of job (#864)
         TaxExempt.watchJob($('#sales-receipt-form'), () => SalesReceiptsPage.recalc());
+        // Attention (#1231): the customer's contacts (the walk-in customer's
+        // when none is picked), following its pick
+        if (typeof ContactsPanel !== 'undefined') ContactsPanel.watchAttn($('#sales-receipt-form'), 'customer_id', 'customers');
         SalesReceiptsPage.recalc();
         ScanHelper.wire(SalesReceiptsPage._applyScan, SalesReceiptsPage._applyScanField,
             SalesReceiptsPage._scanFieldTarget);
@@ -465,6 +470,7 @@ const SalesReceiptsPage = {
             ...currencyPayloadFromForm(form),
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.attnPayload(form)),
             fair_value_amount: form.fair_value_amount && form.fair_value_amount.value ? parseFloat(form.fair_value_amount.value) : null,
             fair_value_description: form.fair_value_description ? (form.fair_value_description.value || null) : null,
             lines,

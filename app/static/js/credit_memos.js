@@ -48,6 +48,7 @@ const CreditMemosPage = {
         openModal(`Credit Memo ${cm.memo_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(cm.customer_name || '')}<br>
+                ${typeof ContactsPanel === 'undefined' ? '' : ContactsPanel.attnViewHtml(cm)}
                 <strong>Date:</strong> ${formatDate(cm.date)}<br>
                 ${forInvoice}
                 <strong>Status:</strong> ${statusBadge(cm.status)}${cm.is_write_off ? ' (write-off)' : ''}${cm.discount_payment_id ? ` (early-payment discount${cm.discount_override ? ', taken against the terms' : ''}; void its payment to undo it)` : ''}
@@ -118,6 +119,7 @@ const CreditMemosPage = {
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" id="cm-customer-select" required onchange="CreditMemosPage.customerSelected(this.value)"><option value="">Select...</option>${custOpts}</select></div>
+                    ${typeof ContactsPanel === 'undefined' ? '' : ContactsPanel.attnGroupHtml('cm', {})}
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>${escapeHtml(CreditMemosPage.forLabel())}</label>
@@ -145,6 +147,8 @@ const CreditMemosPage = {
                 </div>
             </form>`);
         typeof LineOrder !== 'undefined' && LineOrder.attach('#cm-lines', { add: () => CreditMemosPage.addLine(), changed: () => CreditMemosPage.recalc() });
+        // Attention (#1231): the customer's contacts, following its pick
+        if (typeof ContactsPanel !== 'undefined') ContactsPanel.watchAttn($('#cm-form'), 'customer_id', 'customers');
         CreditMemosPage.recalc();
     },
 
@@ -265,6 +269,8 @@ const CreditMemosPage = {
         if (!form) return;
         Replace.set(form, 'customer_id', cm.customer_id);
         await CreditMemosPage.customerSelected(cm.customer_id);
+        // the memo's Attention comes with it (#1231)
+        if (typeof ContactsPanel !== 'undefined') await ContactsPanel.setAttn(form, cm.customer_id, cm);
         const inv = $('#cm-invoice-select');
         if (inv && cm.original_invoice_id) {
             if (![...inv.options].some(o => o.value === String(cm.original_invoice_id))) {
@@ -338,6 +344,7 @@ const CreditMemosPage = {
             date: form.date.value,
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.attnPayload(form)),
             class_id: classIdFromForm(form),
             lines,
         };

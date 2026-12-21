@@ -131,7 +131,7 @@
     <div class="addresses">
         <div class="address-block">
             <div class="address-label">{% if nonprofit %}Donor{% elif inv.is_sales_receipt %}Sold To{% else %}Bill To{% endif %}</div>
-            <div class="address-text">
+            <div class="address-text">{% if inv.attn_name %}Attn: {{ inv.attn_name }}<br>{% endif %}
                 {# bill_to_name (invoice_pdf_context) is the name frozen on the
                    invoice when it was made: the customer's, or the parent's when
                    the customer was a sub-customer billed with its parent (#638),

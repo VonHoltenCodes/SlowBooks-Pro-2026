@@ -92,7 +92,7 @@
     <div class="addresses">
         <div class="address-block">
             <div class="address-label">Vendor</div>
-            <div class="address-text">
+            <div class="address-text">{% if po.attn_name %}Attn: {{ po.attn_name }}<br>{% endif %}
                 <strong>{{ v.name if v else '' }}</strong><br>
                 {% if v and v.address1 %}{{ v.address1 }}<br>{% endif %}
                 {% if v and v.address2 %}{{ v.address2 }}<br>{% endif %}

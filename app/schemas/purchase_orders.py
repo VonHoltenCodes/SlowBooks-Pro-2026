@@ -1,7 +1,13 @@
 from datetime import date as dt_date
 from decimal import Decimal
 from typing import Optional
-from pydantic import BaseModel, field_validator, model_validator, field_serializer
+from pydantic import (
+    BaseModel,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from app.schemas.common import (
     AmountOut,
@@ -101,6 +107,10 @@ class POCreate(StrictModel):
     ship_to: Optional[str] = None
     tax_rate: TaxRateFloat = 0
     notes: Optional[str] = None
+    # Attention (#1231): one of the vendor's active contacts, its name saved
+    # with the document; null for none. Left out of an edit, the document
+    # keeps its own.
+    attn_contact_id: Optional[int] = Field(None, ge=1)
     job_id: Optional[int] = None
     # Construction commitment fields (#553); every company accepts them, and
     # the defaults keep a plain PO exactly as it was.
@@ -135,6 +145,10 @@ class POUpdate(StrictModel):
     status: Optional[str] = None
     tax_rate: Optional[TaxRateFloat] = None
     notes: Optional[str] = None
+    # Attention (#1231): one of the vendor's active contacts, its name saved
+    # with the document; null for none. Left out of an edit, the document
+    # keeps its own.
+    attn_contact_id: Optional[int] = Field(None, ge=1)
     job_id: Optional[int] = None
     commitment_type: Optional[str] = None
     trade_package_id: Optional[int] = None
@@ -198,6 +212,9 @@ class POResponse(BaseModel):
     tax_amount: AmountOut = Decimal("0")
     total: AmountOut = Decimal("0")
     notes: Optional[str] = None
+    # Attention (#1231): the contact picked, and its name as saved
+    attn_contact_id: Optional[int] = None
+    attn_name: Optional[str] = None
     # The customer invoice this order fills (#986), and its number.
     invoice_id: Optional[int] = None
     invoice_number: Optional[str] = None

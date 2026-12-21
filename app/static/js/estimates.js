@@ -82,6 +82,7 @@ const EstimatesPage = {
         openModal(`Estimate #${est.estimate_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(est.customer_name || '')}<br>
+                ${typeof ContactsPanel === 'undefined' ? '' : ContactsPanel.attnViewHtml(est)}
                 ${construction && est.job_name ? `<strong>Project:</strong> ${escapeHtml(est.job_name)}${est.job_site_address ? ', ' + escapeHtml(est.job_site_address) : ''}<br>` : ''}
                 <strong>Date:</strong> ${formatDate(est.date)}<br>
                 ${est.expiration_date ? `<strong>Expires:</strong> ${formatDate(est.expiration_date)}<br>` : ''}
@@ -339,6 +340,7 @@ const EstimatesPage = {
                                 <button type="button" class="btn btn-sm btn-secondary" onclick="EstimatesPage.cancelNewCustomer()">Cancel</button>
                             </div>
                         </div></div>
+                    ${typeof ContactsPanel === 'undefined' ? '' : ContactsPanel.attnGroupHtml('est', est, est.customer_id)}
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${est.date}"></div>
                     <div class="form-group"><label>Expiration Date</label>
@@ -378,6 +380,8 @@ const EstimatesPage = {
         typeof LineOrder !== 'undefined' && LineOrder.attach('#est-lines', { add: () => EstimatesPage.addLine(), changed: () => EstimatesPage.recalc() });
         // the Tax exempt switch follows a change of job (#864)
         TaxExempt.watchJob($('#est-form'), () => EstimatesPage.recalc());
+        // Attention (#1231): the customer's contacts, following its pick
+        if (typeof ContactsPanel !== 'undefined') ContactsPanel.watchAttn($('#est-form'), 'customer_id', 'customers');
         EstimatesPage.recalc();
     },
 
@@ -951,6 +955,7 @@ const EstimatesPage = {
             expiration_date: form.expiration_date.value || null,
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.attnPayload(form)),
             class_id: classIdFromForm(form),
             job_id: jobIdFromForm(form),
             tax_exempt: TaxExempt.value(form),

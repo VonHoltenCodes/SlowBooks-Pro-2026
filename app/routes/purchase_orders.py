@@ -5,6 +5,7 @@
 
 from app.routes._print import print_html
 from datetime import date
+from types import SimpleNamespace
 from decimal import Decimal
 from typing import Optional
 
@@ -31,6 +32,7 @@ from app.schemas.purchase_orders import (
 )
 from app.schemas.common import StrictModel
 from app.schemas.pay_applications import ReleaseRetainageRequest
+from app.services import attention
 from app.services.accounting import _q, compute_line_totals, refuse_total_past_column
 from app.services.field_tickets import (
     delivery_tickets_on,
@@ -159,6 +161,11 @@ def create_po(data: POCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Vendor not found")
 
     vendor_id = vendor.id
+    # Attention (#1231): one of the vendor's active contacts, or none
+    attn = SimpleNamespace(attn_contact_id=None, attn_name=None)
+    attention.settle(
+        db, attn, vendor, data.attn_contact_id is not None, data.attn_contact_id
+    )
     # the invoice it fills (#986), checked before anything is written
     invoice_id = invoice_to_fill(db, data.invoice_id).id if data.invoice_id else None
     subtotal, tax_amount, total = compute_line_totals(data.lines, data.tax_rate)
@@ -183,6 +190,8 @@ def create_po(data: POCreate, db: Session = Depends(get_db)):
             tax_amount=tax_amount,
             total=total,
             notes=data.notes,
+            attn_contact_id=attn.attn_contact_id,
+            attn_name=attn.attn_name,
             job_id=data.job_id,
             commitment_type=data.commitment_type,
             trade_package_id=data.trade_package_id,
@@ -264,11 +273,25 @@ def update_po(po_id: int, data: POUpdate, db: Session = Depends(get_db)):
                         "delivery tickets first.",
                     },
                 )
+    # Attention (#1231), settled once the vendor is known
+    attn_sent, attn_id = attention.take(update_data)
+    previous_vendor_id = po.vendor_id
     for key, val in update_data.items():
         if key == "status":
             setattr(po, key, POStatus(val))
         else:
             setattr(po, key, val)
+    vendor = db.get(Vendor, po.vendor_id)
+    if vendor is None:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    attention.settle(
+        db,
+        po,
+        vendor,
+        attn_sent,
+        attn_id,
+        owner_moved=po.vendor_id != previous_vendor_id,
+    )
 
     if data.lines is not None:
         # Carry each line's billed-to-date (and its bill links) across the

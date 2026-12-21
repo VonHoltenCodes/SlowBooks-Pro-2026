@@ -97,6 +97,10 @@ class CreditMemoCreate(StrictModel):
         ),
     )
     notes: Optional[str] = None
+    # Attention (#1231): one of the customer's active contacts, its name saved
+    # with the document; null for none. Left out of an edit, the document
+    # keeps its own.
+    attn_contact_id: Optional[int] = Field(None, ge=1)
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     lines: list[CreditMemoLineCreate] = []
@@ -134,6 +138,9 @@ class CreditMemoResponse(BaseModel):
     amount_applied: AmountOut = Decimal("0")
     balance_remaining: AmountOut = Decimal("0")
     notes: Optional[str] = None
+    # Attention (#1231): the contact picked, and its name as saved
+    attn_contact_id: Optional[int] = None
+    attn_name: Optional[str] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     is_write_off: bool = False

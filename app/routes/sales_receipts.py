@@ -180,6 +180,7 @@ def create_sales_receipt(data: SalesReceiptCreate, db: Session = Depends(get_db)
             terms="Due on Receipt",
             tax_rate=data.tax_rate,
             notes=data.notes,
+            attn_contact_id=data.attn_contact_id,
             class_id=data.class_id,
             job_id=data.job_id,
             tax_exempt=data.tax_exempt,

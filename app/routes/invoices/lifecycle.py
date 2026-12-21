@@ -778,6 +778,9 @@ def duplicate_invoice(
         fair_value_amount=original.fair_value_amount,
         fair_value_description=original.fair_value_description,
         notes=original.notes,
+        # the original's Attention, as it was picked (#1231)
+        attn_contact_id=original.attn_contact_id,
+        attn_name=original.attn_name,
         class_id=original.class_id,
         tax_exempt=exempt,
         # The copy carries the customer's jobs only; another customer's job

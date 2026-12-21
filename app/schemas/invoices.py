@@ -241,6 +241,10 @@ class InvoiceCreate(StrictModel):
     ship_to_country: Optional[str] = Field(None, max_length=100)
     tax_rate: NewTaxRate = None
     notes: Optional[str] = None
+    # Attention (#1231): one of the customer's active contacts, its name saved
+    # with the document; null for none. Left out of an edit, the document
+    # keeps its own.
+    attn_contact_id: Optional[int] = Field(None, ge=1)
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     tax_exempt: Optional[bool] = Field(
@@ -308,6 +312,10 @@ class InvoiceUpdate(StrictModel):
     status: Optional[InvoiceStatus] = None
     tax_rate: Optional[TaxRate] = None
     notes: Optional[str] = None
+    # Attention (#1231): one of the customer's active contacts, its name saved
+    # with the document; null for none. Left out of an edit, the document
+    # keeps its own.
+    attn_contact_id: Optional[int] = Field(None, ge=1)
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     tax_exempt: Optional[bool] = None
@@ -431,6 +439,9 @@ class InvoiceResponse(BaseModel):
     last_emailed_to: Optional[str] = None
     notes: Optional[str]
     class_id: Optional[int] = None
+    # Attention (#1231): the contact picked, and its name as saved
+    attn_contact_id: Optional[int] = None
+    attn_name: Optional[str] = None
     job_id: Optional[int] = None
     # Set by convert and duplicate only: the jobs of another customer the
     # copy left off, as "Customer: Job" (a stored job from before the rule

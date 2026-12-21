@@ -72,6 +72,7 @@ const PurchaseOrdersPage = {
         openModal(`Purchase Order ${po.po_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>Vendor:</strong> ${escapeHtml(po.vendor_name || '')}<br>
+                ${typeof ContactsPanel === 'undefined' ? '' : ContactsPanel.attnViewHtml(po)}
                 <strong>Date:</strong> ${formatDate(po.date)}<br>
                 ${po.expected_date ? `<strong>Expected:</strong> ${formatDate(po.expected_date)}<br>` : ''}
                 <strong>Status:</strong> ${PurchaseOrdersPage.statusBadge(po.status)}${conMeta}
@@ -248,6 +249,7 @@ const PurchaseOrdersPage = {
                 <div class="form-grid">
                     <div class="form-group"><label>Vendor *</label>
                         <select name="vendor_id" required onchange="PurchaseOrdersPage.refreshVendorNote()"><option value="">Select...</option>${vendorOpts}</select></div>
+                    ${typeof ContactsPanel === 'undefined' ? '' : ContactsPanel.attnGroupHtml('po', po, po.vendor_id)}
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${po.date}"></div>
                     <div class="form-group"><label>Expected Date</label>
@@ -284,6 +286,8 @@ const PurchaseOrdersPage = {
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
         typeof LineOrder !== 'undefined' && LineOrder.attach('#po-lines', { add: () => PurchaseOrdersPage.addLine(), changed: () => PurchaseOrdersPage.recalc(), remove: true });
+        // Attention (#1231): the vendor's contacts, following its pick
+        if (typeof ContactsPanel !== 'undefined') ContactsPanel.watchAttn($('#po-form'), 'vendor_id', 'vendors');
         PurchaseOrdersPage.recalc();
     },
 
@@ -415,6 +419,7 @@ const PurchaseOrdersPage = {
             expected_date: form.expected_date.value || null,
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.attnPayload(form)),
             invoice_id: form.invoice_id && form.invoice_id.value ? parseInt(form.invoice_id.value) : null,
             lines,
         };

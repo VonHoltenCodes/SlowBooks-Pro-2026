@@ -26,6 +26,10 @@ class SalesReceiptCreate(StrictModel):
     reference: Optional[str] = None
     deposit_to_account_id: Optional[int] = None
     notes: Optional[str] = None
+    # Attention (#1231): one of the customer's active contacts, its name saved
+    # with the document; null for none. Left out of an edit, the document
+    # keeps its own.
+    attn_contact_id: Optional[int] = Field(None, ge=1)
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     tax_exempt: Optional[bool] = Field(

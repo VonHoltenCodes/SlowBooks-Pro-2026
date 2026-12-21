@@ -179,6 +179,91 @@ const ContactsPanel = {
             return { to: out.to || '', cc: (out.cc || []).join(', ') };
         } catch (e) { return { to: '', cc: '' }; }
     },
+    // ---- Attention (#1231) ------------------------------------------------
+    // The one contact a document is addressed to: an invoice's, sales
+    // receipt's, estimate's or credit memo's customer contact, a purchase
+    // order's vendor contact. Saved with its name as it was, printed as
+    // "Attn: <name>" at the top of the address block. It chooses no
+    // recipient: the Receives boxes do.
+
+    // The form's Attention box, filled by watchAttn once the form is up.
+    // `ownerId` is the customer (or vendor) the saved pick belongs to.
+    attnGroupHtml(idPrefix, doc, ownerId = '') {
+        return `<div class="form-group"><label for="${idPrefix}-attn">Attention ${hint('Optional. The contact this is addressed to. It prints as an Attn: line at the top of the address.', 'Attention')}</label>
+                        <select id="${idPrefix}-attn" name="attn_contact_id" data-attn-owner="${Number(ownerId) || ''}" data-attn-id="${Number(doc.attn_contact_id) || ''}" data-attn-name="${escapeHtml(doc.attn_name || '')}"><option value="">None</option></select></div>`;
+    },
+
+    // Whose contacts the box lists: the owner picked in the form, or the
+    // one a blank pick stands for (a sales receipt's walk-in customer).
+    _attnOwner(ownerSelect) {
+        const v = ownerSelect.value || ownerSelect.dataset.blankCustomer || '';
+        return v && v !== '__new__' ? v : '';
+    },
+
+    // Fill the box with the owner's active contacts, and again whenever the
+    // owner changes (also when it was changed by the form itself, as a
+    // quick-added customer is: checked again as the box is opened). The
+    // contact saved on the document stays listed under the name saved,
+    // inactive or gone, while the document keeps its owner.
+    async watchAttn(form, ownerName, kind) {
+        const select = form && form.querySelector('[name="attn_contact_id"]');
+        const owner = form && form.querySelector(`[name="${ownerName}"]`);
+        if (!select || !owner) return;
+        const fill = async () => {
+            const ownerId = ContactsPanel._attnOwner(owner);
+            if (select.dataset.filledFor === ownerId) return;
+            select.dataset.filledFor = ownerId;
+            const keep = ownerId !== '' && ownerId === select.dataset.attnOwner;
+            const savedId = keep ? select.dataset.attnId : '';
+            const savedName = keep ? select.dataset.attnName : '';
+            let list = [];
+            if (ownerId) {
+                try { list = await API.get(`/${kind}/${ownerId}/contacts`); } catch (e) { list = []; }
+            }
+            if (ContactsPanel._attnOwner(owner) !== ownerId) return;  // changed while reading
+            const opts = ['<option value="">None</option>'];
+            let found = false;
+            for (const p of list) {
+                const saved = savedId !== '' && String(p.id) === String(savedId);
+                if (p.is_active === false && !saved) continue;
+                found = found || saved;
+                const name = saved && savedName ? savedName : (p.display_name || p.email || '');
+                opts.push(`<option value="${Number(p.id)}"${saved ? ' selected' : ''}>${escapeHtml(name)}</option>`);
+            }
+            // a name saved on the document whose contact row is gone
+            if (savedName && !found) opts.push(`<option value="kept" selected>${escapeHtml(savedName)}</option>`);
+            select.innerHTML = opts.join('');
+        };
+        select._attnFill = fill;
+        owner.addEventListener('change', fill);
+        select.addEventListener('focus', fill);
+        await fill();
+    },
+
+    // A form filled in from a saved document after it was drawn (a credit
+    // memo's Edit): its pick, for that owner.
+    async setAttn(form, ownerId, doc) {
+        const select = form && form.querySelector('[name="attn_contact_id"]');
+        if (!select) return;
+        select.dataset.attnOwner = String(Number(ownerId) || '');
+        select.dataset.attnId = String(Number(doc.attn_contact_id) || '');
+        select.dataset.attnName = doc.attn_name || '';
+        delete select.dataset.filledFor;
+        if (select._attnFill) await select._attnFill();
+    },
+
+    // What a save sends: the contact picked, null for None, and nothing for
+    // a saved name whose contact is gone (the document keeps it).
+    attnPayload(form) {
+        const select = form && form.querySelector('[name="attn_contact_id"]');
+        if (!select || select.value === 'kept') return {};
+        return { attn_contact_id: select.value ? Number(select.value) : null };
+    },
+
+    // The line a document's View shows when a contact was picked.
+    attnViewHtml(doc) {
+        return doc && doc.attn_name ? `<strong>Attention:</strong> ${escapeHtml(doc.attn_name)}<br>` : '';
+    },
 };
 
 window.ContactsPanel = ContactsPanel;
