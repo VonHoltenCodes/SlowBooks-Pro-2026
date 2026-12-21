@@ -820,11 +820,9 @@ const ReportsPage = {
         // report's accounts, in its order, so Previous/Next walk the report)
         // and the way back. Filled from the server on each render.
         const toolbar = `
-            <div class="form-group"><label for="drill-class">${T('Class')}</label>
-                <select id="drill-class" data-no-search onchange="ReportsPage.setParam('class_id', this.value)">
-                    <option value="">All ${T('classes')}</option>
-                    ${classId ? `<option value="${classId}" selected>${escapeHtml(className || T('Class'))}</option>` : ''}
-                </select></div>
+            ${ClassPick.filter({ id: 'drill-class', group: true, attrs: ` data-no-search onchange="ReportsPage.setParam('class_id', this.value)"`,
+                list: classId ? [{ id: classId, name: className || T('Class') }] : [], selected: classId,
+                lead: `<option value="">All ${T('classes')}</option>` })}
             <div class="form-group"><label for="drill-account">Account</label>
                 <select id="drill-account" data-no-search onchange="ReportsPage.setParam('account_id', this.value)">
                     <option value="${accountId}" selected>${escapeHtml(accountName || `account ${accountId}`)}</option>
@@ -1142,8 +1140,7 @@ const ReportsPage = {
         }
         const classes = ReportsPage._classList.slice();
         if (data.class_id && !classes.some(c => c.id === data.class_id)) classes.push({ id: data.class_id, name: data.class_name });
-        cls.innerHTML = `<option value="">All ${T('classes')}</option>`
-            + classes.map(c => `<option value="${c.id}" ${c.id === data.class_id ? 'selected' : ''}>${escapeHtml(c.name)}${c.is_archived ? ' (archived)' : ''}</option>`).join('');
+        cls.innerHTML = ClassPick.options(classes, { selected: data.class_id, mark: true, lead: `<option value="">All ${T('classes')}</option>` });
     },
 
     // Previous / Next account: the select's neighbour, applied in place.
@@ -1974,7 +1971,8 @@ const ReportsPage = {
         try { classes = await API.get('/classes?include_archived=true'); } catch (e) { classes = []; }
         try { jobs = await API.get('/jobs?include_inactive=true'); } catch (e) { jobs = []; }
         const jobItems = [{ id: 0, name: Terms.text('No job') }].concat(jobs.map(j => ({ id: j.id, name: j.name })));
-        const toolbar = ReportsPage._itemPicker('pld-class', T('Class'), classes.map(c => ({ id: c.id, name: c.is_archived ? `${c.name} (archived)` : c.name })), params.class_id, 'class_id')
+        const toolbar = ClassPick.filter({ id: 'pld-class', group: true, attrs: ` onchange="ReportsPage.setParam('class_id', this.value)"`,
+            list: classes, selected: params.class_id, mark: true, lead: '<option value="">All</option>' })
             + ReportsPage._itemPicker('pld-job', T('Job'), jobItems, params.job_id, 'job_id')
             + opts.toolbar;
         const title = `${T('Profit & Loss')} Detail`;
@@ -2426,14 +2424,13 @@ const ReportsPage = {
             const data = await API.get(`/reports/general-ledger?${qs}`);
             const { accounts, classes } = ReportsPage._glLists;
             const acctOpts = accounts.map(a => `<option value="${a.id}"${String(a.id) === f.account_id ? ' selected' : ''}>${accountLabel(a, null, ' ')}${a.is_active === false ? ' (inactive)' : ''}</option>`).join('');
-            const classOpts = classes.map(c => `<option value="${c.id}"${String(c.id) === f.class_id ? ' selected' : ''}>${escapeHtml(c.name)}${c.is_archived ? ' (archived)' : ''}</option>`).join('');
             const cls = data.class_name;
             let html = `
                 <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
                     <label for="gl-account" style="font-size:11px;">Account</label>
                     <select id="gl-account" data-no-search style="max-width:220px;" onchange="ReportsPage.glFilter('account_id', this.value)"><option value="">All accounts</option>${acctOpts}</select>
-                    <label for="gl-class" style="font-size:11px;">${T('Class')}</label>
-                    <select id="gl-class" data-no-search style="max-width:200px;" onchange="ReportsPage.glFilter('class_id', this.value)"><option value="">All ${T('classes').toLowerCase()}</option>${classOpts}</select>
+                    ${ClassPick.filter({ id: 'gl-class', labelAttrs: ' style="font-size:11px;"', attrs: ` data-no-search style="max-width:200px;" onchange="ReportsPage.glFilter('class_id', this.value)"`,
+                        list: classes, selected: f.class_id, mark: true, lead: `<option value="">All ${T('classes').toLowerCase()}</option>` })}
                     ${ReportsPage._basisSelect('gl-basis', f.basis, "ReportsPage.glBasis(this.value)")}
                     ${ReportsPage._exportButtons('general-ledger', qs)}
                 </div>
@@ -2460,7 +2457,7 @@ const ReportsPage = {
                     const number = accountWords(acct, '', '');
                     html += `<h3 style="margin:12px 0 4px; font-size:12px; color:var(--qb-navy);">${number ? `${escapeHtml(number)} &mdash; ` : ''}${name}</h3>`;
                     html += `<div class="table-container"><table>
-                        <thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Reference</th><th scope="col">Source</th><th scope="col">${T('Class')}</th><th scope="col" class="amount">Debit</th><th scope="col" class="amount">Credit</th><th scope="col" class="amount">Balance</th></tr></thead><tbody>`;
+                        <thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Reference</th><th scope="col">Source</th>${ClassPick.head()}<th scope="col" class="amount">Debit</th><th scope="col" class="amount">Credit</th><th scope="col" class="amount">Balance</th></tr></thead><tbody>`;
                     html += `<tr style="color:var(--gray-500);"><td></td><td colspan="6">Balance brought forward</td><td class="amount">${formatCurrency(acct.opening_balance)}</td></tr>`;
                     for (const e of acct.entries) {
                         // the line opens its transaction and edits it (#689)
@@ -2474,7 +2471,7 @@ const ReportsPage = {
                             <td>${escapeHtml(e.description)}</td>
                             <td>${escapeHtml(e.reference)}</td>
                             <td style="font-size:10px; color:var(--gray-500);">${src}${e.voided ? ' <span class="badge badge-void">void</span>' : ''}${TxnEdit.button(e)}</td>
-                            <td style="font-size:10px;">${escapeHtml(e.class_name || '')}</td>
+                            ${ClassPick.text(e.class_name, { attrs: ' style="font-size:10px;"' })}
                             <td class="amount">${e.debit > 0 ? formatCurrency(e.debit) : ""}</td>
                             <td class="amount">${e.credit > 0 ? formatCurrency(e.credit) : ""}</td>
                             <td class="amount">${formatCurrency(e.running_balance)}</td>
@@ -2731,7 +2728,8 @@ const ReportsPage = {
         try { jobs = await API.get('/jobs?include_inactive=true'); } catch (e) { jobs = []; }
         const toolbar =
             ReportsPage._itemPicker('sbi-customer', T('Customer'), customers, params.customer_id, 'customer_id')
-            + ReportsPage._itemPicker('sbi-class', T('Class'), classes, params.class_id, 'class_id')
+            + ClassPick.filter({ id: 'sbi-class', group: true, attrs: ` onchange="ReportsPage.setParam('class_id', this.value)"`,
+                list: classes, selected: params.class_id, lead: '<option value="">All</option>' })
             + ReportsPage._itemPicker('sbi-job', T('Job'), jobs, params.job_id, 'job_id')
             + basisOpts.toolbar;
         await ReportsPage.openPeriodModal('Sales by Item', ReportsPage.defaultPeriod(), async (_period, range, p) => {
@@ -2794,7 +2792,8 @@ const ReportsPage = {
         try { jobs = await API.get('/jobs?include_inactive=true'); } catch (e) { jobs = []; }
         const toolbar =
             ReportsPage._itemPicker('pbi-vendor', 'Vendor', vendors, params.vendor_id, 'vendor_id')
-            + ReportsPage._itemPicker('pbi-class', T('Class'), classes, params.class_id, 'class_id')
+            + ClassPick.filter({ id: 'pbi-class', group: true, attrs: ` onchange="ReportsPage.setParam('class_id', this.value)"`,
+                list: classes, selected: params.class_id, lead: '<option value="">All</option>' })
             + ReportsPage._itemPicker('pbi-job', T('Job'), jobs, params.job_id, 'job_id');
         await ReportsPage.openPeriodModal('Purchases by Item', ReportsPage.defaultPeriod(), async (_period, range, p) => {
             const qs = ReportsPage._itemQs(range, p, 'vendor_id');
@@ -3146,13 +3145,12 @@ const ReportsPage = {
                         <td>${what}</td>
                         <td>${escapeHtml(l.payee || '')}</td>
                         <td>${escapeHtml(l.description || '')}${l.movable ? '' : ` <span style="font-size:11px;">(stays: ${escapeHtml(l.reason)})</span>`}</td>
-                        <td>${escapeHtml(l.class_name || '')}</td>
+                        ${ClassPick.text(l.class_name)}
                         ${hasJobs ? `<td>${escapeHtml(l.job_name || '')}</td>` : ''}
                         <td class="amount">${formatCurrency(l.amount)}</td>
                     </tr>`;
             }).join('');
             const targets = rc.lists.accounts.filter(a => a.is_active !== false && !a.bank_kind && !a.is_control && String(a.id) !== accountId);
-            const classOpts = rc.lists.classes.filter(c => !c.is_archived).map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
             const jobOpts = rc.lists.jobs.map(j => `<option value="${j.id}">${escapeHtml(j.full_name || j.name)}</option>`).join('');
             const empty = `<tr><td colspan="${hasJobs ? 8 : 7}" style="text-align:center; color:var(--gray-400);">No lines${data.vendor ? ` for ${escapeHtml(data.vendor.name)}` : ''} on ${escapeHtml(data.account.label)} in this period</td></tr>`;
             return `${picker}
@@ -3160,7 +3158,7 @@ const ReportsPage = {
                 <div class="table-container"><table id="rc-table">
                     <thead><tr>
                         <th scope="col" style="width:28px;">${data.movable ? `<input type="checkbox" id="rc-all" data-write aria-label="Tick every line that can move" onchange="ReportsPage.rcTickAll(this.checked)">` : ''}</th>
-                        <th scope="col">Date</th><th scope="col">Type</th><th scope="col">Payee</th><th scope="col">Memo</th><th scope="col">${T('Class')}</th>${hasJobs ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col" class="amount">Amount</th>
+                        <th scope="col">Date</th><th scope="col">Type</th><th scope="col">Payee</th><th scope="col">Memo</th>${ClassPick.head()}${hasJobs ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col" class="amount">Amount</th>
                     </tr></thead>
                     <tbody>${rows || empty}</tbody>
                 </table></div>
@@ -3170,10 +3168,9 @@ const ReportsPage = {
                             <label for="rc-to-account" style="font-size:11px;">Move the ticked lines to</label>
                             <select id="rc-to-account" data-no-search data-write style="max-width:300px;"><option value="">Leave the account as it is</option>${targets.map(a => acctOpt(a, '')).join('')}</select>
                         </div>
-                        <div class="form-group" style="margin:0;">
-                            <label for="rc-to-class" style="font-size:11px;">${T('Class')}</label>
-                            <select id="rc-to-class" data-no-search data-write style="max-width:220px;"><option value="">Leave as it is</option><option value="none">No ${T('class').toLowerCase()}</option>${classOpts}</select>
-                        </div>
+                        ${ClassPick.group({ id: 'rc-to-class', groupAttrs: ' style="margin:0;"', labelAttrs: ' style="font-size:11px;"',
+                            attrs: ' data-no-search data-write style="max-width:220px;"', list: rc.lists.classes, archived: 'none', kept: '',
+                            lead: `<option value="">Leave as it is</option><option value="none">No ${T('class').toLowerCase()}</option>` })}
                         ${hasJobs ? `<div class="form-group" style="margin:0;">
                             <label for="rc-to-job" style="font-size:11px;">${T('Job')}</label>
                             <select id="rc-to-job" data-no-search data-write style="max-width:260px;"><option value="">Leave as it is</option><option value="none">No ${T('job').toLowerCase()}</option>${jobOpts}</select>
@@ -3229,7 +3226,7 @@ const ReportsPage = {
                 <td>${m.document ? escapeHtml(m.document) : `${escapeHtml(m.source_label)}${m.reference ? ` <span style="color:var(--gray-500);">${escapeHtml(m.reference)}</span>` : ''}`}</td>
                 <td>${escapeHtml(m.description || '')}</td>
                 <td>${escapeHtml(m.from_account ? m.from_account.label : '')} → ${escapeHtml(m.to_account ? m.to_account.label : '')}</td>
-                <td>${escapeHtml(m.from_class ? m.from_class.name : '')} → ${escapeHtml(m.to_class ? m.to_class.name : '')}</td>
+                ${ClassPick.text(`${m.from_class ? m.from_class.name : ''} → ${m.to_class ? m.to_class.name : ''}`)}
                 ${showJob ? `<td>${escapeHtml(m.from_job ? m.from_job.name : '')} → ${escapeHtml(m.to_job ? m.to_job.name : '')}</td>` : ''}
                 <td class="amount">${formatCurrency(m.amount)}</td>
             </tr>`).join('');
@@ -3237,7 +3234,7 @@ const ReportsPage = {
         const verb = done ? 'Moved' : 'This moves';
         return `<p style="margin:0 0 6px;"><strong>${verb} ${r.count} ${r.count === 1 ? 'line' : 'lines'}</strong> ${where}.${done ? ' Each is in the audit log.' : ''}</p>
             ${skipped}
-            ${r.count ? `<div class="table-container"><table><thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Memo</th><th scope="col">Account</th><th scope="col">${T('Class')}</th>${showJob ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col" class="amount">Amount</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+            ${r.count ? `<div class="table-container"><table><thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Memo</th><th scope="col">Account</th>${ClassPick.head()}${showJob ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col" class="amount">Amount</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
             ${(!done && r.count) ? `<div style="margin-top:8px;"><button type="button" class="btn btn-primary" data-write onclick="ReportsPage.rcMove()">Move ${r.count} ${r.count === 1 ? 'line' : 'lines'}</button></div>` : ''}`;
     },
 
@@ -3985,15 +3982,10 @@ ReportsPage.profitLossOfClass = async function (classId, className, prefill, fro
     try { classes = await API.get('/classes?include_archived=true'); } catch (e) { classes = []; }
     const listed = classes.filter(c => !c.is_archived || c.id === classId);
     if (!listed.some(c => c.id === classId)) listed.unshift({ id: classId, name: className || `${T('Class')} ${classId}` });
-    const pickOpts = listed.map(c =>
-        `<option value="${c.id}" ${c.id === classId ? 'selected' : ''}>${escapeHtml(c.name)}${c.is_archived ? ' (archived)' : ''}</option>`
-    ).join('');
     const noun = T('class');
     const toolbar = `
-        <div class="form-group">
-            <label for="class-pl-pick">${T('Class')}</label>
-            <select id="class-pl-pick" name="class_id" onchange="ReportsPage.setParam('class_id', parseInt(this.value, 10))">${pickOpts}</select>
-        </div>
+        ${ClassPick.filter({ id: 'class-pl-pick', name: 'class_id', group: true, attrs: ` onchange="ReportsPage.setParam('class_id', parseInt(this.value, 10))"`,
+            list: listed, selected: classId, mark: true })}
         <div class="form-group grid-step full-width">
             <span class="grid-step__buttons">
                 <button type="button" class="btn btn-sm btn-secondary" aria-label="Previous ${escapeHtml(noun)}" onclick="ReportsPage.stepClass(-1)">&lsaquo; Prev ${escapeHtml(noun)}</button>
@@ -5454,7 +5446,7 @@ ReportsPage.fundBalances = async function (prefill) {
         return `${ReportsPage._exportButtons('fund-balances', qs)}
             <p style="margin-bottom:12px; color:var(--gray-500);">${formatDate(d.start_date)} &mdash; ${formatDate(d.end_date)} · restricted ${T('classes')} only</p>
             <div class="table-container"><table>
-                <thead><tr><th scope="col">${T('Class')}</th><th scope="col" class="amount">Beginning</th><th scope="col" class="amount">Contributions</th><th scope="col" class="amount">Spent</th><th scope="col" class="amount">Released</th><th scope="col" class="amount">Ending</th><th scope="col" class="amount" title="Spent but not yet released">Unreleased</th></tr></thead>
+                <thead><tr>${ClassPick.head()}<th scope="col" class="amount">Beginning</th><th scope="col" class="amount">Contributions</th><th scope="col" class="amount">Spent</th><th scope="col" class="amount">Released</th><th scope="col" class="amount">Ending</th><th scope="col" class="amount" title="Spent but not yet released">Unreleased</th></tr></thead>
                 <tbody>${rows || `<tr><td colspan="7" style="color:var(--gray-400);">No restricted ${T('classes')} yet</td></tr>`}</tbody>
                 <tfoot>${row({ class_name: 'Total', ...d.totals }, 'font-weight:700; background:var(--gray-50);')}</tfoot>
             </table></div>`;

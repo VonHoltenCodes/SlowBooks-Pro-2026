@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
+const classPickSource = require('./class_pick_source.cjs');
 
 const JS = path.join(__dirname, '../../app/static/js');
 const read = (name) => fs.readFileSync(path.join(JS, name), 'utf8');
@@ -36,6 +37,8 @@ function pageContext(extra = {}) {
         $$: () => [],
     };
     vm.createContext(context);
+    // the class pickers the pages draw through (#1648)
+    vm.runInContext(classPickSource(), context);
     return { context, dialogs };
 }
 

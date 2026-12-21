@@ -169,7 +169,7 @@ const BillsPage = {
                 <strong>Date:</strong> ${formatDate(p.date)}<br>
                 <strong>Paid by:</strong> ${escapeHtml(how)}<br>
                 <strong>Amount:</strong> ${formatCurrency(p.amount)}<br>
-                ${p.class_name ? `<strong>${T('Class')}:</strong> ${escapeHtml(p.class_name)}<br>` : ''}
+                ${ClassPick.said(p.class_name)}
                 <strong>Status:</strong> ${p.is_voided ? statusBadge('void') : 'Paid'}
                 ${p.coi_override ? `<br><strong>COI override:</strong> ${escapeHtml(p.coi_override_note || 'Paid with an expired certificate of insurance')}` : ''}
                 ${typeof Replace === 'undefined' ? '' : Replace.links(p, 'bill_payment', n => `#/bill-payments/${n}`)}

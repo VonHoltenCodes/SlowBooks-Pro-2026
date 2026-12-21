@@ -88,6 +88,8 @@ const ctx = {
   },
 };
 vm.createContext(ctx);
+// the shared class pickers (#1648), as utils.js has them
+vm.runInContext(require('./class_pick_source.cjs')(), ctx);
 for (const f of ['account_quick_add.js', 'deposits.js', 'bills.js', 'banking.js']) {
   vm.runInContext(fs.readFileSync(`app/static/js/${f}`, 'utf8'), ctx, { filename: f });
 }

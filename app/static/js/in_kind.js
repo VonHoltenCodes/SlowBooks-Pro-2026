@@ -20,14 +20,14 @@ const InKindPage = {
             ${gifts.length === 0 ? `<div class="empty-state"><p>No in-kind gifts yet.</p></div>` : `
             ${listViewHtml({
                 id: 'inkind-list',
-                columns: ['#', 'Date', T('Customer'), 'Property', T('Class'), { label: 'Book value', cls: 'amount' }, 'Status'],
+                columns: ['#', 'Date', T('Customer'), 'Property', ...ClassPick.column(), { label: 'Book value', cls: 'amount' }, 'Status'],
                 items: gifts,
                 row: g => `<tr data-id="${Number(g.id)}" class="clickable${g.status === 'void' ? ' row--dim' : ''}" onclick="InKindPage.view(${g.id})">
             <td>${escapeHtml(g.number)}</td>
             <td>${escapeHtml(g.date)}</td>
             <td>${escapeHtml(g.customer_name || '')}</td>
             <td>${escapeHtml(g.lines.map(l => l.description).join('; '))}</td>
-            <td>${escapeHtml(g.class_name || '')}</td>
+            ${ClassPick.text(g.class_name)}
             <td class="amount">${formatCurrency(g.total)}</td>
             <td>${g.status === 'void' ? '<span style="color:var(--text-danger)">void</span>' : 'posted'}</td>
         </tr>`,

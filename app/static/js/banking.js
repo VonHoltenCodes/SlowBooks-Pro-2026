@@ -1742,7 +1742,6 @@ const BankingPage = {
         if (review.length) html += BankingPage._reviewPanel(review, feed.bank_account_id, id, kind);
         if (excluded && excluded.count > 0) html += BankingPage._excludedPanel(excluded, id);
 
-        const classOpts = classes.map(c => `<option value="${c.id}"${String(c.id) === f.class_id ? ' selected' : ''}>${escapeHtml(c.name)}${c.is_archived ? ' (archived)' : ''}</option>`).join('');
         const filtered = !!(f.start_date || f.end_date || f.class_id);
         // voided entries and their reversals left out of the rows drawn
         // (#694). The running balance is the service's, from every line,
@@ -1777,8 +1776,8 @@ const BankingPage = {
                 <input type="date" id="reg-start" value="${escapeHtml(f.start_date)}" ${dateBox}>
                 <label for="reg-end" style="font-size:11px;">To</label>
                 <input type="date" id="reg-end" value="${escapeHtml(f.end_date)}" ${dateBox}>
-                <label for="reg-class" style="font-size:11px;">${T('Class')}</label>
-                <select id="reg-class" data-no-search onchange="BankingPage.regFilterChanged(${id})"><option value="">All ${T('classes').toLowerCase()}</option>${classOpts}</select>
+                ${ClassPick.filter({ id: 'reg-class', labelAttrs: ' style="font-size:11px;"', attrs: ` data-no-search onchange="BankingPage.regFilterChanged(${id})"`,
+                    list: classes, selected: f.class_id, mark: true, lead: `<option value="">All ${T('classes').toLowerCase()}</option>` })}
                 <label for="reg-hide-voided" style="font-size:11px; display:inline-flex; align-items:center; gap:4px;"><input type="checkbox" id="reg-hide-voided"${hideVoided ? ' checked' : ''} onchange="BankingPage.regHideVoided(this, ${id})">Hide voided</label>
                 <label for="reg-sort" style="font-size:11px;">Sort</label>
                 <select id="reg-sort" data-no-search onchange="BankingPage.regSortChanged(this, ${id})"><option value="oldest"${newestFirst ? '' : ' selected'}>Oldest first</option><option value="newest"${newestFirst ? ' selected' : ''}>Newest first</option></select>
@@ -2147,9 +2146,9 @@ const BankingPage = {
         const or = (pick, rule) => (pick !== null && pick !== undefined ? pick : rule);
         let html = '';
         if (BankingPage._lineClassShown()) {
-            const opts = BankingPage._classes_().filter(c => !c.is_archived)
-                .map(c => `<option value="${c.id}"${sel(c.id, or(t.pick_class_id, t.rule_class_id))}>${escapeHtml(c.name)}</option>`).join('');
-            html += `<select id="rv-class-${t.id}" class="review-class" data-write data-no-search aria-label="${T('Class')}, line ${t.id}" style="${small}" ${save}><option value="">—</option>${opts}</select>`;
+            html += ClassPick.picker({ id: `rv-class-${t.id}`, cls: 'review-class', aria: `${T('Class')}, line ${t.id}`,
+                attrs: ` data-write data-no-search style="${small}" ${save}`, list: BankingPage._classes_(), archived: 'none',
+                selected: or(t.pick_class_id, t.rule_class_id), lead: '<option value="">—</option>' });
         }
         const moneyIn = parseFloat(t.amount) > 0;
         const jobs = BankingPage._jobs || [];
@@ -2278,9 +2277,8 @@ const BankingPage = {
         const small = 'font-size:11px; padding:2px 4px; width:150px;';
         let html = `<select id="bulk-cat" class="review-bulk-cat" data-write aria-label="Category for the ticked lines" style="${small}"><option value="">Pick a category…</option></select>`;
         if (BankingPage._lineClassShown()) {
-            const opts = BankingPage._classes_().filter(c => !c.is_archived)
-                .map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
-            html += `<select id="bulk-class" data-write data-no-search aria-label="${T('Class')} for the ticked lines" style="${small}"><option value="">${T('Class')}…</option>${opts}</select>`;
+            html += ClassPick.picker({ id: 'bulk-class', aria: `${T('Class')} for the ticked lines`, attrs: ` data-write data-no-search style="${small}"`,
+                list: BankingPage._classes_(), archived: 'none', lead: `<option value="">${T('Class')}…</option>` });
         }
         const jobs = BankingPage._jobs || [];
         if (jobs.length) {
@@ -3143,11 +3141,11 @@ const BankingPage = {
     // Settings asks for a class to be picked every time.
     _quickClassHtml(key) {
         if (!BankingPage._lineClassShown()) return '';
-        const classes = BankingPage._classes_().filter(c => !c.is_archived);
         const blank = ClassWarn.enabled();
-        const opts = (blank ? `<option value="" selected>— choose a ${T('class').toLowerCase()} —</option>` : '<option value="">—</option>')
-            + classes.map(c => `<option value="${c.id}"${!blank && c.is_system_default ? ' selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
-        return `<select id="qe-class" aria-label="New entry ${T('class').toLowerCase()}" data-no-search ${key} style="display:block; margin-top:2px; font-size:11px; padding:2px 4px; max-width:150px;">${opts}</select>`;
+        return ClassPick.picker({ id: 'qe-class', aria: `New entry ${T('class').toLowerCase()}`,
+            attrs: ` data-no-search ${key} style="display:block; margin-top:2px; font-size:11px; padding:2px 4px; max-width:150px;"`,
+            list: BankingPage._classes_(), archived: 'none', pickDefault: !blank, kept: '',
+            lead: blank ? ClassPick.chooseOption() : '<option value="">—</option>' });
     },
 
     // In the entry row's place while a class is chosen (#663). The
@@ -3541,15 +3539,8 @@ const BankingPage = {
         BankingPage._setName(form.customer_id, entry.customer_id, entry.customer_name);
         form.category_account_id.value = entry.category_account_id || '';
         if (form.class_id) {
-            const sel = form.class_id;
             const want = entry.class_id ? String(entry.class_id) : '';
-            if (![...sel.options].some(o => o.value === want)) {
-                const opt = document.createElement('option');
-                opt.value = want;
-                opt.textContent = want ? `${entry.class_name || T('Class') + ' ' + want} (archived)` : '—';
-                sel.appendChild(opt);
-            }
-            sel.value = want;
+            ClassPick.keep(form.class_id, want, want ? `${entry.class_name || T('Class') + ' ' + want} (archived)` : '—');
         }
         // a job made inactive since keeps its place, or saving would clear it
         if (form.job_id && entry.job_id && ![...form.job_id.options].some(o => o.value === String(entry.job_id))) {
@@ -3703,16 +3694,8 @@ const BankingPage = {
     },
     // a class archived since stays a choice on its line, as in the journal form
     _setSplitClass(row, id) {
-        const sel = row.querySelector('.split-fund');
-        if (!sel) return;
         const want = id ? String(id) : '';
-        if (want && ![...sel.options].some(o => o.value === want)) {
-            const opt = document.createElement('option');
-            opt.value = want;
-            opt.textContent = `${T('Class')} ${want} (archived)`;
-            sel.appendChild(opt);
-        }
-        sel.value = want;
+        ClassPick.keep(row.querySelector('.split-fund'), want, want ? `${T('Class')} ${want} (archived)` : '');
     },
     // "+ New Customer" opens one small box under the form; Save adds the
     // customer, offers it in every name picker and picks it where it was asked.
@@ -4207,10 +4190,10 @@ const BankingPage = {
     async showTransfers() {
         const rows = await API.get('/transfers');
         const body = rows.length ? `<div class="table-container"><table>
-            <thead><tr><th scope="col">Date</th><th scope="col">From</th><th scope="col">To</th><th scope="col" class="amount">Amount</th><th scope="col">Memo</th>${rows.some(t => t.class_name) ? `<th scope="col">${T('Class')}</th>` : ''}<th scope="col"></th></tr></thead>
+            <thead><tr><th scope="col">Date</th><th scope="col">From</th><th scope="col">To</th><th scope="col" class="amount">Amount</th><th scope="col">Memo</th>${rows.some(t => t.class_name) ? ClassPick.head() : ''}<th scope="col"></th></tr></thead>
             <tbody>${rows.map(t => `<tr style="${t.status === 'void' ? 'color:var(--gray-400); text-decoration:line-through;' : ''}">
                 <td>${formatDate(t.date)}</td><td>${escapeHtml(t.from_account_name)}</td><td>${escapeHtml(t.to_account_name)}</td>
-                <td class="amount">${formatCurrency(t.amount)}</td><td>${escapeHtml(t.memo || '')}</td>${rows.some(x => x.class_name) ? `<td>${escapeHtml(t.class_name || '')}</td>` : ''}
+                <td class="amount">${formatCurrency(t.amount)}</td><td>${escapeHtml(t.memo || '')}</td>${rows.some(x => x.class_name) ? ClassPick.text(t.class_name) : ''}
                 <td>${t.status === 'void' ? '' : `<button data-destructive class="btn btn-sm btn-secondary" onclick="BankingPage.voidTransfer(${t.id})">Void</button>`}</td>
             </tr>`).join('')}</tbody></table></div>` : '<p>No transfers yet.</p>';
         openModal('Transfer History', body);
