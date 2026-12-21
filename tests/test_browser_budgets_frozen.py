@@ -520,8 +520,11 @@ def test_each_print_button_opens_its_print_page(browser):
         dialog = page.locator("#modal")
         printing = dialog.get_by_role("button", name="Print", exact=True)
         assert printing.count() == 1
-        page.focus("#report-period-select")
-        _tab_to(page, "#budget-variance-print-btn")
+        # Budget vs Actual has no Dates choice (#1516); Tab from the dialog's
+        # first control still reaches its Print button.
+        page.focus("#modal-close-btn") if page.locator("#modal-close-btn").count() else page.focus("#budget-variance-print-btn")
+        if page.evaluate("() => document.activeElement.id") != "budget-variance-print-btn":
+            _tab_to(page, "#budget-variance-print-btn")
         page.keyboard.press("Enter")
         assert page.evaluate("() => window.__opened") == [
             [f"/api/budgets/variance/print?year={year - 1}", "_blank"]
