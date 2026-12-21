@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**Chart of accounts CSV import refuses a file in another layout (#1500).** A QuickBooks Online Account List shares several headings with the chart import, so it used to bring in one account and report row-level errors instead of saying the layout was not read. A file whose headings are not the chart import's layout is now refused whole, naming the columns expected; a QuickBooks Online Account List points to Migrate Data → QuickBooks Online export.
+
 **Windows: the build ships a fixed GLib.** The Windows app takes its PDF libraries from MSYS2, which moves on its own schedule. After GLib there went from 2.90.2 to 2.90.3, some builds of the app passed their self-test and then ended with an access violation as the process closed. The build now installs GLib 2.90.2 from its exact package file, checked against its checksum, and stops if any other version is in place.
 
 **Receive Payment: changing the date keeps the amounts typed in Apply (#1639).** Any change to the payment date filled the Apply column again oldest invoice first, so amounts moved by hand between invoices were lost, and a discount typed by hand with them. Only early-payment discounts depend on the date. A date that moves no discount now leaves the form as it is. When the date does move a discount, amounts and discounts typed by hand stay, and only the discounts nobody typed follow the terms; with nothing typed, Apply is filled again as before.
