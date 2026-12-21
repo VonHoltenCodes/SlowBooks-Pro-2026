@@ -1553,8 +1553,10 @@ const ReportsPage = {
         // one, or From after To (NEW-35), is said so and ignored — the view
         // starts on its usual period — and the address is then rewritten
         // to the dates in use (datesFromQuery). An as-of view has one date,
-        // checked below once its box has refused or taken it.
-        const prefill = useAsOfOnly ? { ...(opts.prefill || {}) } : { ...(opts.prefill || {}), ...datesFromQuery(opts.prefill) };
+        // checked below once its box has refused or taken it. A report with
+        // hideDates has no date to check: an older address's dates are
+        // ignored without a word about boxes it does not draw (#1516).
+        const prefill = (useAsOfOnly || opts.hideDates) ? { ...(opts.prefill || {}) } : { ...(opts.prefill || {}), ...datesFromQuery(opts.prefill) };
         const view = opts.view || null;
         const paramsObj = typeof opts.params === 'function' ? null : (opts.params || {});
         const params = () => (paramsObj ? paramsObj : opts.params());

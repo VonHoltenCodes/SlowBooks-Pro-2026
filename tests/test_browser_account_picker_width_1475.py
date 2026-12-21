@@ -40,6 +40,8 @@ MEASURE = """(sel) => {
     const right = cr.left + cell.clientLeft + cell.clientWidth - parseFloat(cs.paddingRight);
     const wr = wrap.getBoundingClientRect();
     const br = cbx ? cbx.getBoundingClientRect() : null;
+    const add = wrap.querySelector('.aqa-add');
+    const ar = add ? add.getBoundingClientRect() : null;
     const table = wrap.closest('table');
     const scroller = table && table.closest('.table-container');
     const body = wrap.closest('#modal-body');
@@ -48,6 +50,8 @@ MEASURE = """(sel) => {
     return {
         cbx: !!cbx,
         boxWidth: br && br.width,
+        boxRight: br && br.right,
+        addLeft: ar && ar.left, addRight: ar && ar.right,
         wrapLeft: wr.left, wrapRight: wr.right,
         cellLeft: left, cellRight: right, cellWidth: cr.width,
         tableRight: table && table.getBoundingClientRect().right,
@@ -98,6 +102,8 @@ def _measure_forms(browser, company, books):
         if name == "review":
             route = f"#/banking/{books['checking']}"
         page, handled = _open_at(browser, company, route, width=1280, height=900)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
         try:
             if opener:
                 page.evaluate(
@@ -122,6 +128,7 @@ def _measure_forms(browser, company, books):
                 )
             settle(page, handled)
             out[name] = page.evaluate(MEASURE, sel)
+            out[name]["errors"] = errors
         finally:
             page.close()
     return out
@@ -142,6 +149,11 @@ def test_the_account_picker_takes_its_cells_width_on_every_form(
         # and the picker stays inside its cell
         assert after["wrapLeft"] >= after["cellLeft"] - 0.5, (where, after)
         assert after["wrapRight"] <= after["cellRight"] + 0.5, (where, after)
+        # the box ends short of its Add button, which stays in the cell too
+        if after["addLeft"] is not None:
+            assert after["boxRight"] <= after["addLeft"] + 0.5, (where, after)
+            assert after["addRight"] <= after["cellRight"] + 0.5, (where, after)
+        assert after["errors"] == [], (where, after)
         # the table fits at 1280px
         assert not after["docScrolls"], (where, after)
         if after["scrollerWidth"] is not None:

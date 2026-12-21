@@ -250,6 +250,17 @@ def test_a_default_made_inactive_since_falls_back_to_checking_for_the_api(
     assert _balance(client, checking) == pytest.approx(before_checking - 100.0)
 
 
+def test_a_payment_naming_an_account_pays_from_that_one(client, seed_accounts, vendor):
+    checking = seed_accounts["1000"].id
+    savings = seed_accounts["1010"].id
+    assert _put(client, default_pay_from_account_id=str(savings)).status_code == 200
+    bill = _bill(client, seed_accounts, vendor, "HS-4")
+    before_savings = _balance(client, savings)
+    paid = _pay(client, vendor, bill, pay_from_account_id=checking)
+    assert paid["pay_from_account_id"] == checking
+    assert _balance(client, savings) == pytest.approx(before_savings)
+
+
 def test_a_payment_that_used_the_default_keeps_it_when_the_default_changes(
     client, seed_accounts, vendor
 ):
@@ -407,3 +418,30 @@ def test_the_assistant_suggests_the_default_pay_from_account_for_an_expense():
     # an inactive or gone default pay-from falls back to the default deposit
     accounts[1]["is_active"] = False
     assert default_paid_from(client)["id"] == 1
+
+
+def test_the_ai_assistants_note_says_the_default_was_used():
+    """The AI assistant's answer to a bill payment says where the money came
+    from (#1457): the default pay-from account when none was named."""
+    from app.switchboard.tools import money_went
+
+    class Chart:
+        def get(self, path):
+            assert path == "/api/accounts"
+            return [
+                {"id": 1, "name": "Checking", "account_number": "1000"},
+                {"id": 2, "name": "Savings", "account_number": "1010"},
+            ]
+
+    route = "/api/bill-payments"
+    used = money_went(Chart(), route, {"id": 9, "pay_from_account_id": 2}, {})
+    assert used["money_to"] == {"account_id": 2, "account": used["money_to"]["account"]}
+    assert "default pay-from account" in used["money_note"]
+    assert "Savings" in used["money_note"]
+    named = money_went(
+        Chart(), route, {"id": 9, "pay_from_account_id": 2}, {"pay_from_account_id": 2}
+    )
+    assert named["money_note"].startswith("The payment was paid from")
+    none = money_went(Chart(), route, {"id": 9, "pay_from_account_id": None}, {})
+    assert "Checking" in none["money_note"]
+    assert "default pay-from" not in none["money_note"]

@@ -1,9 +1,10 @@
 // #1458: a line moves up or down from the keyboard, beside the insert
-// keys (#1411). Alt+ArrowUp moves the line the keyboard is on up one
-// place and Alt+ArrowDown down one, on any field or button of a line of
-// an attached grid; the move buttons carry the keys too. At the ends,
-// on a locked/read-only line, or where the key is another's, nothing
-// happens.
+// keys (#1411). Alt+Shift+ArrowUp moves the line the keyboard is on up one
+// place and Alt+Shift+ArrowDown down one, on any field or button of a line
+// of an attached grid; the move buttons carry the keys too. At the ends,
+// on a locked/read-only line, or where the key is another's (Alt+ArrowDown
+// and Alt+ArrowUp without Shift open and close a type-ahead picker's list),
+// nothing happens.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -65,7 +66,7 @@ const names = tbody => tbody.children.map(r => r.name);
 
 function key(row, opts = {}) {
     const e = {
-        key: 'ArrowUp', code: 'ArrowUp', altKey: true, shiftKey: false, ctrlKey: false,
+        key: 'ArrowUp', code: 'ArrowUp', altKey: true, shiftKey: true, ctrlKey: false,
         metaKey: false, isComposing: false, defaultPrevented: false, repeat: false,
         prevented: false, stopped: false,
         preventDefault() { this.prevented = true; },
@@ -92,21 +93,21 @@ function ready(names_, extra = {}) {
 // `LineOrder` is reassigned for each ready() tree by the caller.
 let LineOrder;
 
-test('the move buttons carry Alt+ArrowUp and Alt+ArrowDown, named in title and aria', () => {
+test('the move buttons carry Alt+Shift+ArrowUp and Alt+Shift+ArrowDown, named in title and aria', () => {
     const { LineOrder } = module_();
     const html = LineOrder.cellHtml();
-    assert.match(html, /data-line-order="up" aria-label="Move line up" aria-keyshortcuts="Alt\+ArrowUp" title="Move line up \(Alt\+↑\)"/);
-    assert.match(html, /data-line-order="down" aria-label="Move line down" aria-keyshortcuts="Alt\+ArrowDown" title="Move line down \(Alt\+↓\)"/);
+    assert.match(html, /data-line-order="up" aria-label="Move line up" aria-keyshortcuts="Alt\+Shift\+ArrowUp" title="Move line up \(Alt\+Shift\+↑\)"/);
+    assert.match(html, /data-line-order="down" aria-label="Move line down" aria-keyshortcuts="Alt\+Shift\+ArrowDown" title="Move line down \(Alt\+Shift\+↓\)"/);
 });
 
-test('on a Mac the move keys read as Option arrows; the ARIA token stays Alt', () => {
+test('on a Mac the move keys read as Option+Shift arrows; the ARIA token stays Alt', () => {
     const { LineOrder } = module_({ App: { isMac: () => true } });
     const html = LineOrder.cellHtml();
-    assert.match(html, /aria-keyshortcuts="Alt\+ArrowUp" title="Move line up \(⌥↑\)"/);
-    assert.match(html, /aria-keyshortcuts="Alt\+ArrowDown" title="Move line down \(⌥↓\)"/);
+    assert.match(html, /aria-keyshortcuts="Alt\+Shift\+ArrowUp" title="Move line up \(⌥⇧↑\)"/);
+    assert.match(html, /aria-keyshortcuts="Alt\+Shift\+ArrowDown" title="Move line down \(⌥⇧↓\)"/);
 });
 
-test('Alt+ArrowUp moves the line up and Alt+ArrowDown moves it down, keeping the keyboard on its row', () => {
+test('Alt+Shift+ArrowUp moves the line up and Alt+Shift+ArrowDown moves it down, keeping the keyboard on its row', () => {
     const { LineOrder, t, changed } = ready(['a', 'b', 'c']);
     const e = key(t.children[1], { key: 'ArrowUp' });
     assert.equal(LineOrder.onKey(e), true);
@@ -140,7 +141,11 @@ test('the move keys do nothing at the ends, where the button cannot be pressed, 
     untouched(key(t.children[1], { key: 'ArrowUp' }), 'hidden');
     t.children[1].buttons.up.offsetParent = {};
     // the save key, Ctrl/⌘+Alt, and arrows without Alt are not these keys
-    untouched(key(t.children[1], { altKey: false }), 'plain ArrowUp');
+    untouched(key(t.children[1], { altKey: false }), 'Shift+ArrowUp');
+    // Alt+ArrowUp / Alt+ArrowDown without Shift are a type-ahead picker's
+    // (open its list; take the highlighted name and close it)
+    untouched(key(t.children[1], { shiftKey: false }), 'Alt+ArrowUp');
+    untouched(key(t.children[0], { key: 'ArrowDown', code: 'ArrowDown', shiftKey: false }), 'Alt+ArrowDown');
     untouched(key(t.children[1], { ctrlKey: true }), 'Ctrl+Alt+ArrowUp');
     untouched(key(t.children[1], { metaKey: true }), 'Alt+⌘ArrowUp');
     untouched(key(t.children[1], { altKey: false, key: 'Enter', code: 'Enter' }), 'plain Enter');
