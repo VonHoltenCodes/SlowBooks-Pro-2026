@@ -56,7 +56,7 @@ const ReportsPage = {
         'retainage':            { label: 'Retainage',          open: (p) => ReportsPage.retainage(p), asOf: true, construction: true },
         'compliance':           { label: 'Sub Compliance',     open: (p) => ReportsPage.subCompliance(p), asOf: true, construction: true },
         'estimate-closing-rate': { label: 'Estimate Closing Rate', open: (p) => ReportsPage.estimateClosingRate(p), keep: ['customer_id', 'job_type', 'before_tax'] },
-        'budget-vs-actual':     { label: 'Budget vs Actual',   open: (p) => { if (/^\d{4}$/.test(p.year || '')) { BudgetsPage._year = parseInt(p.year, 10); BudgetsPage._fyChosen = true; } return BudgetsPage.showVariance(p); } },
+        'budget-vs-actual':     { label: 'Budget vs Actual',   open: (p) => { if (/^\d{4}$/.test(p.year || '')) { BudgetsPage._year = parseInt(p.year, 10); BudgetsPage._fyChosen = true; } else if (/^\d{4}$/.test(p.fiscal_year || '')) { BudgetsPage._year = parseInt(p.fiscal_year, 10); BudgetsPage._fyChosen = true; } return BudgetsPage.showVariance(p); } },
         'financial-statements': { label: 'Financial Statements Pack', open: (p) => ReportsPage.financialStatementsPdf(p) },
         'fixed-asset-reconciliation': { label: 'Fixed Asset Reconciliation', open: () => ReportsPage.fixedAssetReconciliation() },
         'reconciliation-reports': { label: 'Reconciliation Reports', open: () => ReportsPage.reconciliationReports() },
