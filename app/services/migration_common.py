@@ -34,6 +34,7 @@ from app.models.accounts import (
 )
 from app.models.transactions import Transaction
 from app.services.account_label import account_label
+from app.services.account_names import AmbiguousAccount, bare_name_account
 from app.services.account_tree import inherited_detail_type, parent_link_problem
 from app.services.accounting import _q, create_journal_entry
 from app.services.column_fit import (
@@ -155,16 +156,36 @@ def numbered_aliases(pairs) -> list[tuple[Account, str, str]]:
     ]
 
 
+def leaf_names(pairs, key=str.lower) -> tuple[dict, dict]:
+    """The accounts a bare name stands for, read as every importer reads
+    one (account_names, #1435): ({key(name) → Account}, {key(name) → the
+    accounts it could be}) — the second for a name several sub-accounts
+    share and no top-level account has, which no line may post to by that
+    name alone. Not the first such account the query returned, as before."""
+    groups: dict = {}
+    for acct, _ in pairs:
+        groups.setdefault(key(acct.name), []).append(acct)
+    found: dict = {}
+    ambiguous: dict = {}
+    for name, accounts in groups.items():
+        try:
+            found[name] = bare_name_account(name, accounts)
+        except AmbiguousAccount:
+            ambiguous[name] = sorted(accounts, key=lambda a: a.id)
+    return found, ambiguous
+
+
 def books_by_name(db: Session) -> dict:
     """{lowercased path or name → Account}: paths first, so a leaf name
-    never stands in for a top-level account the path names; a numbered
+    never stands in for a top-level account the path names; a leaf name
+    several sub-accounts share stands for none of them (#1435); a numbered
     account's QuickBooks Online spelling last (#767)."""
     pairs = account_paths(db)
     found: dict = {}
     for acct, path in pairs:
         found.setdefault(path.lower(), acct)
-    for acct, _ in pairs:
-        found.setdefault(acct.name.lower(), acct)
+    for name, acct in leaf_names(pairs)[0].items():
+        found.setdefault(name, acct)
     for acct, _, alias in numbered_aliases(pairs):
         found.setdefault(alias.lower(), acct)
     return found
@@ -550,9 +571,13 @@ def dry_run_bundle(
 
     known = {spec_path(a).lower() for a in accounts}
     known |= {strip_code_suffix(spec_path(a)) for a in accounts}
-    for acct, path in account_paths(db):
-        known |= {acct.name.lower(), strip_code_suffix(acct.name)}
+    pairs = account_paths(db)
+    for acct, path in pairs:
         known |= {path.lower(), strip_code_suffix(path)}
+    # a leaf name stands for an account only when it names one (#1435)
+    leaves, shared = leaf_names(pairs, strip_code_suffix)
+    known |= set(leaves)
+    known |= {acct.name.lower() for acct in leaves.values()}
     for _, _, alias in numbered_aliases(account_paths(db)):
         known |= {alias.lower(), strip_code_suffix(alias)}
 
@@ -607,11 +632,16 @@ def dry_run_bundle(
             errors.append(f"Journal {ref}: unbalanced by {_q(total)}")
         for row in group:
             name = strip_code_suffix(row["account"])
-            if name not in known:
-                errors.append(
-                    f"GL references account {row['account']!r} not present in "
-                    f"the chart of accounts"
-                )
+            if name not in known and row["account"].lower() not in known:
+                if name in shared:
+                    errors.append(
+                        AmbiguousAccount(row["account"], shared[name]).user_text
+                    )
+                else:
+                    errors.append(
+                        f"GL references account {row['account']!r} not present in "
+                        f"the chart of accounts"
+                    )
                 known.add(name)  # report once
             simulated[name] = (
                 simulated.get(name, Decimal("0")) + row["debit"] - row["credit"]
@@ -794,7 +824,6 @@ def _run_import_bundle(
     onto = onto_accounts(db, accounts)
     for path, acct in onto.items():
         by_name.setdefault(path, acct)
-    new_paths: list[tuple[str, Account]] = []
     # The dry run's plan, parents first. Its parent warnings are already in
     # `warnings` (carried from the verdict), so they are not added twice.
     made: dict[int, Account] = {}
@@ -829,21 +858,31 @@ def _run_import_bundle(
             )
         made[decision["index"]] = acct
         by_name[spec_path(spec).lower()] = acct
-        new_paths.append((spec_path(spec), acct))
         created += 1
-    for _, acct in new_paths:
-        by_name.setdefault(acct.name.lower(), acct)
+    # the leaf names of the books' accounts and the new ones together: one
+    # several sub-accounts share and no top-level account has stands for
+    # none of them (#1435)
+    pairs = account_paths(db)
+    named, shared_names = leaf_names(pairs)
+    for name, acct in named.items():
+        by_name.setdefault(name, acct)
+    stated = {spec_path(spec).lower() for spec in accounts} | set(onto)
+    for name in shared_names:
+        if name not in stated:
+            # a leaf the books held alone that a new account now shares
+            by_name.pop(name, None)
     # the matching key of every account, books' and new (#690): what the
     # trial balance and the journal's "Name (Code)" forms resolve through,
     # paths before leaf names (NEW-203)
     by_key: dict[str, Account] = {}
-    for acct, path in account_paths(db):
+    for acct, path in pairs:
         by_key.setdefault(strip_code_suffix(path), acct)
     for path, acct in onto.items():
         by_key.setdefault(strip_code_suffix(path), acct)
-    for acct in by_name.values():
-        by_key.setdefault(strip_code_suffix(acct.name), acct)
-    for acct, _, alias in numbered_aliases(account_paths(db)):
+    leaves, shared = leaf_names(pairs, strip_code_suffix)
+    for name, acct in leaves.items():
+        by_key.setdefault(name, acct)
+    for acct, _, alias in numbered_aliases(pairs):
         by_key.setdefault(strip_code_suffix(alias), acct)
 
     journals, _ = parsers["gl"](bundle["gl"])
@@ -914,10 +953,13 @@ def _run_import_bundle(
         for row in group:
             # Exact name first (disambiguated duplicates keep their code
             # suffix); the stripped form covers "Name (Code)" GL exports.
-            acct = (
-                by_name.get(row["account"].lower())
-                or by_key[strip_code_suffix(row["account"])]
-            )
+            key = strip_code_suffix(row["account"])
+            acct = by_name.get(row["account"].lower()) or by_key.get(key)
+            if acct is None and key in shared:
+                # the dry run names it; a chart this import made can too
+                raise AmbiguousAccount(row["account"], shared[key])
+            if acct is None:
+                acct = by_key[key]
             debit = _q(row["debit"])
             credit = _q(row["credit"])
             # MYOB (and hand-edited files) express contra lines as a

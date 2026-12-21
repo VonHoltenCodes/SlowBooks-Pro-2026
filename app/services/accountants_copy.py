@@ -554,12 +554,21 @@ def _read_changes(content: bytes) -> dict:
 
 
 def _chart(db: Session) -> dict:
-    """Accounts by number, then by name, for the lines coming back."""
-    by_number, by_name = {}, {}
-    for a in db.query(Account).all():
+    """Accounts by number, then by name, for the lines coming back. The
+    copy writes an account's own short name, which a top-level account and
+    a sub-account may share, so a name stands for an account only when one
+    account has it: a shared one is "no account here", never whichever row
+    the database returned first (#1435)."""
+    by_number, by_name, shared = {}, {}, set()
+    for a in db.query(Account).order_by(Account.id).all():
         if a.account_number:
             by_number.setdefault(a.account_number, a)
-        by_name.setdefault((a.name or "").strip().lower(), a)
+        key = (a.name or "").strip().lower()
+        if key in by_name:
+            shared.add(key)
+        by_name.setdefault(key, a)
+    for key in shared:
+        del by_name[key]
     return {"number": by_number, "name": by_name}
 
 

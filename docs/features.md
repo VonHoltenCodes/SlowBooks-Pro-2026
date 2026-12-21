@@ -681,7 +681,7 @@ SlowBooks exchanges data with QuickBooks Desktop (2003 through the current relea
 
 The importer handles:
 - Account types: QuickBooks' fifteen posting account types map one-to-one onto SlowBooks' detail types (each under one of the six base types); NONPOSTING accounts (estimates, purchase orders) are skipped with a note
-- Parent:Child colon-separated account names
+- Parent:Child colon-separated account names. A bare name (no `Parent:`) is the top-level account of that name, else the only account of that name; when several sub-accounts share it and no top-level account has it, the line is refused with a sentence naming the account and each path it could be, never posted to whichever the database returned first (2.33.1, #1435). Every import that finds an account by name reads it this way: IIF, Import from Report CSV (receipts, invoices, deposits, checks, the Transaction Detail by Account ledger and the categorized bank sheet), the migration imports (QuickBooks Online, Xero, MYOB, Sage 50, Wave, Zoho Books, GnuCash) and the item list's Income Account column; an accountant's changes file posts by a name only when one account has it
 - Fields QuickBooks quotes because they hold a comma (`"Jones, Bob"`, `"99,250.02"`) — the quotes are not part of the name (v2.18.1, #195)
 - Duplicate detection (skips records that already exist by name, in any case, or by document number)
 - Per-row error collection (a bad row won't abort the entire import)

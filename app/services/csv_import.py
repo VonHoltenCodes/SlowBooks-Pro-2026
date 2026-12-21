@@ -377,6 +377,16 @@ class _IncomeAccounts:
         )
         if len(income) == 1:
             return income[0], None
+        if len(income) > 1 and ":" not in key:
+            # a bare name is the top-level account of that name, as in every
+            # import (#1435); several sub-accounts and no top-level one
+            # are named, not picked
+            from app.services.account_names import AmbiguousAccount, bare_name_account
+
+            try:
+                return bare_name_account(raw.strip(), income), None
+            except AmbiguousAccount as problem:
+                return None, f"{heading}: {problem.user_text}"
         if len(income) > 1:
             return None, (
                 f'{heading} "{raw[:80]}" names more than one income '
