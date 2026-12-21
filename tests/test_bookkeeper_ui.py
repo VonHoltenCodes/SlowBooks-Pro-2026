@@ -282,6 +282,11 @@ SETTINGS_TAKEN = {
         "/api/backups/download/harbor-light_2026-09-25_2210.db",
         None,
     ),
+    "Backup / Restore › Delete": (
+        "DELETE",
+        "/api/backups/harbor-light_2026-09-25_2210.db",
+        None,
+    ),
     "AI Insights › Save AI settings": (
         "PUT",
         "/api/analytics/ai-config",

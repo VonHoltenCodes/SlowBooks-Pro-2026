@@ -852,6 +852,47 @@ def list_company_backups(db: Session) -> list[dict]:
     return listed
 
 
+def delete_backup(db: Session, filename: str) -> dict:
+    """Delete one of this company's backups: the file, then its record.
+
+    The listing is the system of record for what may be deleted, the way it
+    is for download. A file that cannot be removed keeps its record (as the
+    automatic pruning leaves it) so the attempt can be made again. Returns
+    {"success": True, "filename"} or {"success": False, "error", "status"}.
+    """
+    path = backup_path(filename)
+    if path is None:
+        return {"success": False, "error": "Invalid filename", "status": 400}
+    listed = {b["filename"] for b in list_company_backups(db)}
+    if path.name not in listed or not path.is_file():
+        return {"success": False, "error": "Backup file not found", "status": 404}
+    try:
+        path.unlink()
+    except OSError:
+        logger.warning("Could not delete backup %s", path.name)
+        return {
+            "success": False,
+            "error": "The backup file could not be deleted.",
+            "status": 500,
+        }
+    row = db.query(Backup).filter(Backup.filename == path.name).first()
+    if row is not None:
+        db.delete(row)  # the audit hook writes its DELETE event
+    else:
+        # an older backup the books have no record of: still say who removed it
+        from app.services.audit import log_event
+
+        log_event(
+            db,
+            table_name="backups",
+            record_id=0,
+            action="DELETE",
+            old_values={"filename": path.name},
+        )
+    db.commit()
+    return {"success": True, "filename": path.name}
+
+
 def other_company(
     db: Session, filename: str, recovery_key: str | None = None
 ) -> dict | None:
