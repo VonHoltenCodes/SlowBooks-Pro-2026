@@ -500,8 +500,8 @@ def _classes_note(db: Session) -> Optional[str]:
     return (
         f"{_n(archived, 'archived class', 'archived classes')} {stays} as "
         f"entered{held}; the reports by class show them again when Classes is "
-        "turned back on. Exports keep their Class column, and imports read a "
-        "file's classes as before."
+        "turned back on. Exports keep their Class column, and imports go on "
+        "reading a file's classes, archived ones included."
     )
 
 

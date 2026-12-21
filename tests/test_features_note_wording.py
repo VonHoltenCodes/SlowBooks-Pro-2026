@@ -127,7 +127,7 @@ def test_classes_note_agrees_with_its_count(monkeypatch, archived, lines, openin
     monkeypatch.setattr(features, "_own_classes", lambda db, archived: count)
     note = features._classes_note(_Rows(held=lines))
     assert note.startswith(opening), note
-    assert note.endswith("imports read a file's classes as before.")
+    assert note.endswith("imports go on reading a file's classes, archived ones included.")
 
 
 def test_no_archived_class_no_classes_note(monkeypatch):

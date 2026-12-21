@@ -654,7 +654,7 @@ def test_classes_turn_off_once_archived_and_cleared(client, db_session, seed_acc
         "1 archived class stays as entered, and every transaction keeps the "
         "class it was entered with; the reports by class show them again "
         "when Classes is turned back on. Exports keep their Class column, and "
-        "imports read a file's classes as before."
+        "imports go on reading a file's classes, archived ones included."
     )
     r = client.put("/api/settings", json={"feature_classes": "false"})
     assert r.status_code == 200, r.text
@@ -710,7 +710,7 @@ def test_classes_turn_off_once_archived_and_cleared(client, db_session, seed_acc
     assert client.get("/api/settings").json()["class_warn_blank"] == "true"
 
 
-def test_imports_read_a_files_classes_as_before_while_classes_is_off(
+def test_imports_go_on_reading_a_files_classes_while_classes_is_off(
     client, db_session, seed_accounts
 ):
     from app.models.invoices import Invoice
@@ -736,17 +736,31 @@ def test_imports_read_a_files_classes_as_before_while_classes_is_off(
         assert r.status_code == 200, r.text
         return r.json()
 
+    # with Classes on, an archived class is refused: no form offers it
     on = upload(text_)
+    assert any("Signs" in e for e in on["errors"]), on["errors"]
     assert (
         client.put("/api/settings", json={"feature_classes": "false"}).status_code
         == 200
     )
-    # the same answer, row for row: an archived class is refused as it was
-    assert upload(text_) == on
-    assert any("Signs" in e for e in on["errors"]), on["errors"]
-    out = upload(head + text_.splitlines()[1] + "\n", dry_run=False)
+    # with Classes off every class but Uncategorized is archived and no
+    # screen can bring one back: the file's class is read, archived or not,
+    # and each invoice keeps the class its row names
+    off = upload(text_)
+    assert off["errors"] == [], off["errors"]
+    out = upload(text_, dry_run=False)
     assert out["posted"] is True, out.get("errors")
-    assert db_session.query(Invoice).one().class_id == default
+    by_number = {i.invoice_number: i.class_id for i in db_session.query(Invoice)}
+    assert by_number == {"R-1": default, "R-2": signs}
+    # a class that is on no list is still refused
+    bad = upload(head + "R-3,2026-10-01,,Corner Bakery,,Paint,1,10,,,Nowhere,\n")
+    assert any("Nowhere" in e for e in bad["errors"]), bad["errors"]
+    # and turned back on, the archived class is refused again
+    assert (
+        client.put("/api/settings", json={"feature_classes": "true"}).status_code == 200
+    )
+    again = upload(head + "R-4,2026-10-01,,Corner Bakery,,Paint,1,10,,,Signs,\n")
+    assert any("Signs" in e for e in again["errors"]), again["errors"]
 
 
 def test_a_nonprofit_keeps_classes_its_funds(client, seed_accounts):

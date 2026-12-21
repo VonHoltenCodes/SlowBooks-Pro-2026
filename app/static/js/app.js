@@ -2983,7 +2983,7 @@ const App = {
         // record's own class through an edit.
         // (its label in the company's words: a nonprofit's are Funds)
         classes: { setting: 'feature_classes', get label() { return T('Classes'); }, nonprofit: true,
-            hides: "The Classes page and its Fast Rack button, classes in Search, the Classes section of Settings, the P&L by Class, P&L Unclassified and Reclassify Transactions reports, and the Class fields, line and list columns and filters on every form, register and report. Each record keeps its class, and a new one gets none. Exports keep their Class column, and imports read a file's classes as before.",
+            hides: "The Classes page and its Fast Rack button, classes in Search, the Classes section of Settings, the P&L by Class, P&L Unclassified and Reclassify Transactions reports, and the Class fields, line and list columns and filters on every form, register and report. Each record keeps its class, and a new one gets none. Exports keep their Class column, and imports go on reading a file's classes, archived ones included.",
             pages: ['classes'], rack: ['classes'], reports: ['profit-loss-by-class', 'profit-loss-unclassified', 'reclassify'], search: ['classes'] },
     },
 

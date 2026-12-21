@@ -165,10 +165,17 @@ class _Lookups:
         self.item_codes = {item_code_key(i.code): i for i in items if i.code}
         self.item_names = {item_name_key(i.name): i for i in items}
         self._code_key, self._name_key = item_code_key, item_name_key
-        self.classes = {
-            _key(c.name): c
-            for c in db.query(TxnClass).filter(TxnClass.is_archived.is_(False))
-        }
+        # A file's class is one in use: an archived class is refused, as the
+        # forms do not offer it. With Classes turned off (#1648) every class
+        # but Uncategorized is archived and no screen can bring one back, so
+        # a file's class is then any class on the list: the row keeps the
+        # class the file gives it, as rows entered before the switch do.
+        from app.services.features import area_on
+
+        classes = db.query(TxnClass)
+        if area_on(db, "classes"):
+            classes = classes.filter(TxnClass.is_archived.is_(False))
+        self.classes = {_key(c.name): c for c in classes}
         self.jobs: dict[tuple[int, str], list] = {}
         for j in db.query(Job).filter(Job.is_active.is_(True)):
             self.jobs.setdefault((j.customer_id, _key(j.name)), []).append(j)
