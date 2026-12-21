@@ -24,6 +24,8 @@ function jobsContext(construction) {
         T: (s) => s,
         formatCurrency: (v) => '$' + Number(v || 0).toFixed(2),
         reversedRangeRefused: () => false,
+        // the form's hints (#1570): the words only, as hint.js draws them
+        hint: (text) => `<span class="hint">${text}</span>`,
     };
     vm.createContext(context);
     vm.runInContext(
@@ -150,4 +152,44 @@ test('the change-order write actions are registered', () => {
     for (const fn of ['coNew', 'coSave', 'coApprove', 'coVoid', 'coPromote', 'coMakeSub', 'coSubmitSubOrder']) {
         assert.match(block, new RegExp(`'JobsPage\\.${fn}'`));
     }
+});
+
+// #1570: the pending change order log on the job's screens.
+test('a draft or pending change order offers Withdraw, and the log shows where it was sent', () => {
+    const page = jobsContext(true).JobsPage;
+    const log = page.coLogHtml([
+        { id: 6, number: '1-PCO-002', kind: 'pco', status: 'pending', funding: 'contract', sent_to: 'Owner rep', sent_on: '2026-10-02', cost_total: 500, markup_total: 75, sell_total: 575 },
+        { id: 7, number: '1-SCO-001', kind: 'sub', status: 'draft', funding: 'contract', cost_total: 1, markup_total: 0, sell_total: 1 },
+        { id: 8, number: '1-PCO-003', kind: 'pco', status: 'withdrawn', funding: 'contract', cost_total: 1, markup_total: 0, sell_total: 1 },
+    ]);
+    assert.match(log, /JobsPage\.coWithdraw\(6\)/);
+    assert.doesNotMatch(log, /JobsPage\.coWithdraw\(7\)/); // a sub CO is rejected
+    assert.doesNotMatch(log, /JobsPage\.coWithdraw\(8\)/);
+    assert.match(log, /Owner rep<div[^>]*>2026-10-02<\/div>/);
+    assert.match(log, /Withdrawn/);
+    assert.match(log, /<th scope="col">Sent<\/th>/);
+});
+
+test('the pending line says the count, price, cost and contract if all approved', () => {
+    const page = jobsContext(true).JobsPage;
+    page._job = { id: 3 };
+    const line = page.pendingCoLineHtml({ count: 2, cost: 2500, price: 2775, contract_price: 2775, contract: 100000, contract_if_all_approved: 102775 });
+    assert.match(line, /Pending change orders: <strong>2, \$2,775\.00<\/strong>/);
+    assert.match(line, /cost estimate \$2,500\.00/);
+    assert.match(line, /Contract if all approved <strong>\$102,775\.00<\/strong>/);
+    assert.match(line, /#\/reports\/pending-change-order-log\?job_id=3/);
+    // a job with no contract sum has no "if all approved" figure
+    const none = page.pendingCoLineHtml({ count: 1, cost: 1, price: 1, contract_price: 1, contract: null, contract_if_all_approved: null });
+    assert.doesNotMatch(none, /if all approved <strong>/);
+    assert.equal(page.pendingCoLineHtml(null), '');
+});
+
+test('the form keeps Sent to, Sent on and Notes, each with a label', () => {
+    const page = jobsContext(true).JobsPage;
+    page._coCodes = []; page._coAllowances = []; page._coCommitments = [];
+    const form = page.coFormHtml({ id: 2, number: '1-PCO-001', kind: 'pco', status: 'draft', funding: 'contract', sent_to: 'Architect', sent_on: '2026-10-01', notes: 'Walk-through', lines: [] });
+    assert.match(form, /<label for="co-sent-to">/);
+    assert.match(form, /id="co-sent-to"[^>]*value="Architect"/);
+    assert.match(form, /<label for="co-sent-on">Sent on<\/label><input id="co-sent-on"[^>]*value="2026-10-01"/);
+    assert.match(form, /<label for="co-notes">Notes<\/label><textarea id="co-notes"[^>]*>Walk-through<\/textarea>/);
 });

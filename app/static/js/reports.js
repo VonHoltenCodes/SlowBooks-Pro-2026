@@ -46,8 +46,10 @@ const ReportsPage = {
         'wip-schedule':         { label: 'WIP Schedule',       open: (p) => ReportsPage.wipSchedule(p), asOf: true, construction: true },
         'cost-to-complete':     { label: 'Cost to Complete',   open: (p) => ReportsPage.costToComplete(p), asOf: true, construction: true },
         'change-order-log':     { label: 'Change Order Log',   open: (p) => ReportsPage.changeOrderLog(p), asOf: true, construction: true },
+        'pending-change-order-log': { label: 'Pending Change Order Log', open: (p) => ReportsPage.pendingChangeOrderLog(p), asOf: true, construction: true, keep: ['job_id', 'log_status'] },
         'buyout':               { label: 'Buyout Report',      open: (p) => ReportsPage.buyoutReport(p), asOf: true, construction: true },
         'job-cost-by-vendor':   { label: () => `${T('Job')} Cost by Vendor`, open: (p) => ReportsPage.jobCostByVendor(p) },
+        'equipment-earnings':   { label: 'Equipment Earnings and Cost', open: (p) => ReportsPage.equipmentEarnings(p), construction: true, keep: ['equipment_id', 'include_inactive'] },
         'cost-to-complete-forecast': { label: 'Cost-to-Complete Forecast', open: (p) => ReportsPage.costToCompleteForecast(p), asOf: true, construction: true },
         'commitment-status':    { label: 'Commitment Status',  open: (p) => ReportsPage.commitmentStatus(p), asOf: true, construction: true },
         'field-ticket-log':     { label: 'Field Ticket Log',   open: (p) => ReportsPage.fieldTicketLog(p), asOf: true, construction: true },
@@ -458,8 +460,10 @@ const ReportsPage = {
                 card('wip-schedule', 'WIP Schedule', Terms.text('Work in progress: revised contract, cost to date, percent complete, earned vs billed and over/under billing per job')),
                 card('cost-to-complete', 'Cost to Complete', Terms.text('Per job and cost code: budget, committed, actual, cost to complete, projected final and variance')),
                 card('change-order-log', 'Change Order Log', Terms.text('Every change order per job — kind, status, funding, cost, markup, sell — with the running approved total')),
+                card('pending-change-order-log', 'Pending Change Order Log', Terms.text('Change orders priced but not yet approved, per job: sent to and when, status, cost estimate and proposed price, and the contract if all are approved')),
                 card('buyout', 'Buyout Report', Terms.text('Each job\'s trade packages: bid vs bought, variance, committed-remaining and billed to date')),
                 card('job-cost-by-vendor', `${T('Job')} Cost by Vendor`, Terms.text('Posted job cost grouped by vendor, with bills, paid to date, retainage held and open A/P')),
+                card('equipment-earnings', 'Equipment Earnings and Cost', Terms.text('What each piece of equipment earned from jobs against what it cost (bills coded to the unit and its depreciation): hours, cost per hour and net')),
                 card('cost-to-complete-forecast', 'Cost-to-Complete Forecast', Terms.text('Enter the cost still to come per section and cost type; the WIP schedule uses it for estimated cost')),
                 card('commitment-status', 'Commitment Status', Terms.text('Each PO and subcontract: committed, billed to date, retainage held and remaining')),
                 card('field-ticket-log', 'Field Ticket Log', Terms.text('T&M tickets not yet billed, per job: unsigned and signed, at their bill rates')),
@@ -506,7 +510,8 @@ const ReportsPage = {
         'ap-aging': 'vendors', 'purchases-by-item': 'vendors', '1099-summary': 'payroll',
         'job-budget-vs-actual': 'jobs', 'job-profitability': 'jobs', 'unbilled-job-costs': 'jobs',
         'wip-schedule': 'jobs', 'cost-to-complete': 'jobs', 'change-order-log': 'jobs',
-        'buyout': 'jobs', 'job-cost-by-vendor': 'jobs', 'cost-to-complete-forecast': 'jobs',
+        'pending-change-order-log': 'jobs',
+        'buyout': 'jobs', 'job-cost-by-vendor': 'jobs', 'equipment-earnings': 'jobs', 'cost-to-complete-forecast': 'jobs',
         'commitment-status': 'jobs', 'field-ticket-log': 'jobs', 'retainage': 'jobs',
         'compliance': 'jobs',
     },
@@ -4741,6 +4746,63 @@ ReportsPage.changeOrderLog = async function (prefill) {
     }, "As Of", true, { view: 'change-order-log', prefill, spotlight: false });
 };
 
+// Pending Change Order Log (#1570): the potential and owner change orders
+// priced but not yet approved (or, by the Status picker, rejected, withdrawn,
+// promoted, any), per job, with each job's pending total and the contract if
+// all were approved. Pending items post nothing.
+ReportsPage._PCO_LOG_STATUSES = [
+    ['open', 'Open (draft or pending)'], ['pending', 'Pending'], ['draft', 'Draft'],
+    ['promoted', 'Promoted'], ['approved', 'Approved'], ['rejected', 'Rejected'],
+    ['withdrawn', 'Withdrawn'], ['void', 'Void'], ['all', 'All'],
+];
+ReportsPage.pendingChangeOrderLog = async function (prefill) {
+    let jobs = [];
+    try { jobs = await API.get('/jobs?include_inactive=true'); } catch (e) { jobs = []; }
+    const params = {};
+    if (prefill && prefill.job_id) params.job_id = prefill.job_id;
+    if (prefill && prefill.log_status) params.log_status = prefill.log_status;
+    const opt = (v, label, cur) => `<option value="${escapeHtml(String(v))}" ${String(cur || '') === String(v) ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    const toolbar = `<div class="form-group">
+            <label for="pco-log-job">${T('Job')}</label>
+            <select id="pco-log-job" onchange="ReportsPage.setParam('job_id', this.value)">
+                ${opt('', 'All', params.job_id)}${jobs.map(j => opt(j.id, j.full_name || j.name, params.job_id)).join('')}
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="pco-log-status">Status</label>
+            <select id="pco-log-status" data-no-search onchange="ReportsPage.setParam('log_status', this.value === 'open' ? '' : this.value)">
+                ${ReportsPage._PCO_LOG_STATUSES.map(([k, label]) => opt(k, label, params.log_status || 'open')).join('')}
+            </select>
+        </div>`;
+    await ReportsPage.openPeriodModal('Pending Change Order Log', ReportsPage.defaultPeriod(), async (_period, params2, p) => {
+        const qs = new URLSearchParams({ as_of: params2.as_of_date });
+        if (p.job_id) { qs.set('job_id', p.job_id); qs.set('include_closed', 'true'); }
+        if (p.log_status) qs.set('log_status', p.log_status);
+        const data = await API.get(`/reports/pending-change-order-log?${qs}`);
+        const m = ReportsPage._money;
+        const cols = data.columns;
+        const cell = (r, c) => c.kind === 'money' ? `<td class="amount">${m(r[c.key])}</td>`
+            : `<td>${escapeHtml(r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))}</td>`;
+        const body = data.jobs.map(job => {
+            const pd = job.pending;
+            const ifAll = pd.contract_if_all_approved === null ? '' : ` · contract ${m(pd.contract)}, if all approved ${m(pd.contract_if_all_approved)}`;
+            const head = `<tr ${ReportsPage._jobRowOpen(job.job_id)} style="font-weight:600; background:var(--gray-50); cursor:pointer;">
+                <td colspan="${cols.length}">${escapeHtml(job.job_name)} — pending ${pd.count}, ${m(pd.price)} (cost estimate ${m(pd.cost)})${ifAll}</td></tr>`;
+            return head + job.rows.map(r => `<tr>${cols.map(c => cell(r, c)).join('')}</tr>`).join('');
+        }).join('');
+        const t = data.totals;
+        return `${ReportsPage._exportButtons('pending-change-order-log', qs.toString())}
+            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">As of ${escapeHtml(data.as_of)} · pending ${t.pending_count}: cost estimate ${m(t.pending_cost)}, proposed ${m(t.pending_price)}
+                ${hint('Potential and owner change orders priced but not yet approved are pending (draft or pending). They post nothing and change no contract or budget figure until an owner change order is approved. A promoted one shows the change order it became; rows dated after the date are left out, and each status is as it stands today.', 'Pending Change Order Log')}</div>
+            <div class="table-container table-container--frozen"><table class="table--frozen">
+                <thead><tr>${cols.map(c => `<th scope="col"${c.kind === 'money' ? ' class="amount"' : ''}>${escapeHtml(c.label)}</th>`).join('')}</tr></thead>
+                <tbody>${body || `<tr><td colspan="${cols.length}">No change orders</td></tr>`}
+                    <tr style="font-weight:700; background:var(--gray-50);"><td colspan="${cols.length - 2}">Pending total</td>
+                    <td class="amount">${m(t.pending_cost)}</td><td class="amount">${m(t.pending_price)}</td></tr></tbody>
+            </table></div>`;
+    }, "As Of", true, { view: 'pending-change-order-log', prefill, params, toolbar, wide: true, spotlight: false });
+};
+
 ReportsPage.buyoutReport = async function (prefill) {
     await ReportsPage.openPeriodModal('Buyout Report', ReportsPage.defaultPeriod(), async (_period, params) => {
         const data = await API.get(`/reports/buyout?as_of=${params.as_of_date}`);
@@ -4793,6 +4855,67 @@ ReportsPage.jobCostByVendor = async function (prefill) {
                 <td class="amount">${m(t.paid_to_date)}</td><td class="amount">${m(t.retainage_outstanding)}</td><td class="amount">${m(t.open_ap)}</td></tr></tfoot>
             </table></div>`;
     }, "Dates", false, { view: 'job-cost-by-vendor', prefill, spotlight: false });
+};
+
+// Equipment Earnings and Cost (#1568): per piece of equipment over the
+// dates, the hours charged to jobs and what they earned, what the unit cost
+// (bill lines coded to it, its fixed asset's depreciation), cost per hour
+// and net. A unit's row opens the lines behind it, each to its document.
+ReportsPage.equipmentEarnings = async function (prefill) {
+    const params = {};
+    if (prefill && prefill.equipment_id) params.equipment_id = prefill.equipment_id;
+    if (prefill && prefill.include_inactive) params.include_inactive = prefill.include_inactive;
+    const toolbar = `<div class="form-group">
+            <label><input type="checkbox" id="eq-report-inactive"${params.include_inactive ? ' checked' : ''}
+                onchange="ReportsPage.setParam('include_inactive', this.checked ? 'true' : null)"> Include inactive equipment</label>
+        </div>`;
+    await ReportsPage.openPeriodModal('Equipment Earnings and Cost', ReportsPage.defaultPeriod(), async (_period, range, p) => {
+        const qs = new URLSearchParams({ start_date: range.start, end_date: range.end });
+        if (p.equipment_id) qs.set('equipment_id', p.equipment_id);
+        if (p.include_inactive) qs.set('include_inactive', 'true');
+        const one = p.equipment_id ? parseInt(p.equipment_id, 10) : null;
+        const [data, detail] = await Promise.all([
+            API.get(`/reports/equipment-earnings?${qs}`),
+            one ? API.get(`/reports/equipment-earnings/detail?equipment_id=${one}&start_date=${range.start}&end_date=${range.end}`) : null,
+        ]);
+        const m = ReportsPage._money;
+        const num = v => v === null || v === undefined ? '' : String(Number(v));
+        const cell = (r, c) => c.kind === 'money' ? `<td class="amount">${r[c.key] === null ? '—' : m(r[c.key])}</td>`
+            : c.kind === 'num' ? `<td class="amount">${num(r[c.key])}</td>`
+            : `<td>${escapeHtml(r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))}</td>`;
+        const cols = data.columns;
+        const rows = data.rows.map(r => `<tr class="clickable" tabindex="0" title="The lines behind ${escapeHtml(r.name)}"
+                onclick="ReportsPage.setParam('equipment_id', ${Number(r.equipment_id)})" onkeydown="if (event.key === 'Enter') this.click()">
+                ${cols.map(c => cell(r, c)).join('')}</tr>`).join('');
+        const t = data.totals;
+        const foot = `<tr style="font-weight:700; background:var(--gray-50);"><td colspan="3">Total</td>
+            ${cols.slice(3).map(c => cell(t, c)).join('')}</tr>`;
+        let lines = '';
+        if (detail) {
+            const dcols = detail.columns;
+            const dcell = (ln, c) => {
+                if (c.key === 'reference' && ln.link) return `<td><a href="${escapeHtml(ln.link)}">${escapeHtml(ln.reference || ln.kind)}</a></td>`;
+                if (c.kind === 'money') return `<td class="amount">${ln[c.key] === null ? '' : m(ln[c.key])}</td>`;
+                return cell(ln, c);
+            };
+            const u = detail.equipment;
+            lines = `<h3 style="margin:16px 0 6px; font-size:13px;">${escapeHtml(u.name)}: the lines behind its row
+                    <a href="javascript:void(0)" style="font-weight:400; margin-left:8px;" onclick="ReportsPage.setParam('equipment_id', null)">All equipment</a></h3>
+                <div class="table-container table-container--frozen"><table class="table--frozen">
+                    <thead><tr>${dcols.map(c => `<th scope="col"${c.kind === 'text' ? '' : ' class="amount"'}>${escapeHtml(c.label)}</th>`).join('')}</tr></thead>
+                    <tbody>${detail.lines.map(ln => `<tr>${dcols.map(c => dcell(ln, c)).join('')}</tr>`).join('') || `<tr><td colspan="${dcols.length}">Nothing in these dates</td></tr>`}
+                    <tr style="font-weight:700; background:var(--gray-50);"><td colspan="${dcols.length - 3}">Total ${escapeHtml(u.name)}</td>
+                        <td class="amount">${num(u.hours)}</td><td class="amount">${m(u.earned)}</td><td class="amount">${m(u.total_cost)}</td></tr></tbody>
+                </table></div>`;
+        }
+        return `${ReportsPage._exportButtons('equipment-earnings', qs.toString())}
+            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">${escapeHtml(data.start_date)} to ${escapeHtml(data.end_date)} · earned ${m(t.earned)}, total cost ${m(t.total_cost)}, net ${m(t.net)}
+                ${hint(Terms.text('Hours and Earned are the posted Job Cost Entry lines that charged the unit to a job, at its rate. Costs are the bill lines coded to the unit (the Equipment column on a bill), and Depreciation is the depreciation of the fixed asset linked to it in Settings, Equipment. Cost per hour is the total cost over the hours. Click a unit for the lines behind it.'), 'Equipment Earnings and Cost')}</div>
+            <div class="table-container table-container--frozen"><table class="table--frozen">
+                <thead><tr>${cols.map(c => `<th scope="col"${c.kind === 'text' ? '' : ' class="amount"'}>${escapeHtml(c.label)}</th>`).join('')}</tr></thead>
+                <tbody>${rows || `<tr><td colspan="${cols.length}">No equipment yet: add a unit in Settings, Equipment.</td></tr>`}${foot}</tbody>
+            </table></div>${lines}`;
+    }, "Dates", false, { view: 'equipment-earnings', prefill, params, toolbar, wide: true, spotlight: false });
 };
 
 ReportsPage.costToCompleteForecast = async function (prefill) {

@@ -27,6 +27,7 @@ from app.schemas.change_orders import (
     ChangeOrderOut,
     ChangeOrderUpdate,
     PromoteIn,
+    SubmitIn,
     SubOrderIn,
 )
 from app.services.change_orders import (
@@ -38,6 +39,7 @@ from app.services.change_orders import (
     co_effective_date,
     co_totals,
     create_allowance_return,
+    pending_exposure,
     recompute,
     refuse_with_approved_sub,
     back_dating_warnings,
@@ -239,6 +241,18 @@ def list_change_orders(
     return [_co_out(db, co) for co in cos]
 
 
+@router.get("/pending-summary", dependencies=[Depends(refuse_unknown_filters)])
+def pending_summary(job_id: int = Query(...), db: Session = Depends(get_db)):
+    """The job's pending change orders (#1570): potential and owner change
+    orders priced but not yet approved (draft or pending), their count, cost
+    and proposed price, and the contract if every one were approved. They
+    post nothing and move no contract or budget figure."""
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return pending_exposure(db, job)
+
+
 @router.get("/{co_id}", response_model=ChangeOrderOut)
 def get_change_order(co_id: int, db: Session = Depends(get_db)):
     return _co_out(db, _get(db, co_id))
@@ -277,6 +291,9 @@ def create_change_order(data: ChangeOrderCreate, db: Session = Depends(get_db)):
         ),
         commitment_id=data.commitment_id,
         owner_change_order_id=data.owner_change_order_id,
+        sent_to=data.sent_to,
+        sent_on=data.sent_on,
+        notes=data.notes,
     )
     _set_lines(db, co, data.lines)
     check_line_figures(co)
@@ -352,7 +369,12 @@ def delete_change_order(co_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{co_id}/submit", response_model=ChangeOrderOut)
-def submit_change_order(co_id: int, db: Session = Depends(get_db)):
+def submit_change_order(
+    co_id: int, data: SubmitIn | None = None, db: Session = Depends(get_db)
+):
+    """Submit a draft: it is pending the owner's answer. `sent_to` and
+    `sent_on` (#1570) say who it went to and the day; left out, what the
+    change order already holds stands."""
     co = _get(db, co_id)
     if co.status != "draft":
         raise HTTPException(
@@ -362,6 +384,11 @@ def submit_change_order(co_id: int, db: Session = Depends(get_db)):
                 "message": "Only a draft can be submitted.",
             },
         )
+    if data is not None:
+        if "sent_to" in data.model_fields_set:
+            co.sent_to = data.sent_to
+        if "sent_on" in data.model_fields_set:
+            co.sent_on = data.sent_on
     co.status = "pending"
     db.commit()
     db.refresh(co)
@@ -453,6 +480,35 @@ def reject_change_order(co_id: int, db: Session = Depends(get_db)):
         )
     refuse_with_approved_sub(db, co, "reject")
     co.status = "rejected"
+    db.commit()
+    db.refresh(co)
+    return _co_out(db, co)
+
+
+@router.post("/{co_id}/withdraw", response_model=ChangeOrderOut)
+def withdraw_change_order(co_id: int, db: Session = Depends(get_db)):
+    """Withdraw a potential or owner change order the owner has not answered
+    (#1570): the contractor takes the price back. Like a rejected one it
+    stays on the pending change order log and posts nothing."""
+    co = _get(db, co_id)
+    if co.kind not in ("pco", "owner"):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "co_not_withdrawable",
+                "message": "A sub change order is rejected, not withdrawn.",
+            },
+        )
+    if co.status not in ("draft", "pending"):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "co_not_pending",
+                "message": f"A {co.status} change order cannot be withdrawn.",
+            },
+        )
+    refuse_with_approved_sub(db, co, "withdraw")
+    co.status = "withdrawn"
     db.commit()
     db.refresh(co)
     return _co_out(db, co)
@@ -555,9 +611,32 @@ def promote_change_order(
         )
         order += len(pco.lines)
     # Set after the numbering retry loop: a collision's rollback would undo it.
+    # Exactly once (#1570): each PCO moves to promoted only from draft or
+    # pending, in one conditional UPDATE, so of two promotes of one PCO that
+    # both read it open, the second changes no row, makes no change order and
+    # is refused.
     for pco in pcos:
-        pco.status = "promoted"
-        pco.promoted_to_id = owner.id
+        moved = (
+            db.query(ChangeOrder)
+            .filter(
+                ChangeOrder.id == pco.id,
+                ChangeOrder.status.in_(("draft", "pending")),
+            )
+            .update(
+                {"status": "promoted", "promoted_to_id": owner.id},
+                synchronize_session=False,
+            )
+        )
+        if moved != 1:
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "co_not_promotable",
+                    "message": f"{pco.number} has already been promoted or closed.",
+                },
+            )
+        db.refresh(pco)
     db.refresh(owner)
     recompute(owner, owner.job)
     check_line_figures(owner)  # several PCOs can sum past what one CO holds

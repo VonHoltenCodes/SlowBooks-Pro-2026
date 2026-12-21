@@ -83,6 +83,8 @@ class EquipmentCreate(StrictModel):
     hourly_rate: Decimal = Decimal("0")
     cost_code_id: Optional[int] = None
     recovery_account_id: Optional[int] = None
+    # the fixed asset the unit is on the books as (#1568)
+    fixed_asset_id: Optional[int] = None
     notes: Optional[str] = None
 
     _name = field_validator("name")(_strip_required("Equipment name"))
@@ -94,6 +96,7 @@ class EquipmentUpdate(StrictModel):
     hourly_rate: Optional[Decimal] = None
     cost_code_id: Optional[int] = None
     recovery_account_id: Optional[int] = None
+    fixed_asset_id: Optional[int] = None
     notes: Optional[str] = None
     is_active: Optional[bool] = None
 
@@ -106,6 +109,8 @@ class EquipmentResponse(BaseModel):
     cost_code_id: Optional[int] = None
     cost_code_label: Optional[str] = None
     recovery_account_id: Optional[int] = None
+    fixed_asset_id: Optional[int] = None
+    fixed_asset_label: Optional[str] = None
     notes: Optional[str] = None
     is_active: bool
 
