@@ -716,17 +716,28 @@ def build(
         for c in classes
     ]
     notes = _group_monthly([n for b in blocks for n in b.pop("monthly")])
-    default_local = " ".join(
-        p
-        for p in (
-            local.union_name,
-            f"Local {local.local_number}" if local.local_number else None,
+    determination = local.kind == "prevailing_wage"
+    if determination:
+        # a wage determination prints as its name and number: it is no
+        # union's local, and its number is the determination's
+        default_local = " ".join(
+            p
+            for p in (local.name, local.local_number and f"({local.local_number})")
+            if p
         )
-        if p
-    )
+    else:
+        default_local = " ".join(
+            p
+            for p in (
+                local.union_name,
+                f"Local {local.local_number}" if local.local_number else None,
+            )
+            if p
+        )
     return {
         "local_id": local.id,
         "local_name": local.name,
+        "determination": determination,
         "local_words": (local_words or "").strip() or default_local or local.name,
         "trade_words": (trade_words or "").strip() or (local.trade or ""),
         "sheet_id": sheet.id,

@@ -423,3 +423,27 @@ def test_a_premium_line_listed_first_is_never_taken_for_the_wage(
     )
     f = frozen(db_session, stub["id"])[tue["id"]]
     assert f.rate == D("40") and f.premium_rate is None
+
+
+def test_a_labor_rate_sheet_from_a_determination_says_so(
+    client, seed_accounts, monkeypatch
+):
+    from app.services import pdf_service
+
+    b = pw.book(client, union=False)
+    _ok(client.put(f"/api/union/locals/{b['det']}", json={"local_number": "TD-1"}))
+    sheet = _ok(client.get(f"/api/union/locals/{b['det']}"))["sheets"][0]["id"]
+    q = f"sheet_id={sheet}&class_ids={b['lab']}"
+    rep = _ok(client.get(f"/api/union/labor-rate?{q}"))
+    assert rep["determination"] is True
+    # its name and number, never "Local TD-1"
+    assert rep["local_words"] == "Test Determination 1 (TD-1)"
+    (block,) = rep["blocks"]
+    labels = [ln["label"] for ln in block["lines"]]
+    assert labels[:2] == ["Base wage", "Fringe benefits"]
+    monkeypatch.setattr(pdf_service, "render_pdf", lambda html: html.encode())
+    r = client.get(f"/api/union/labor-rate/pdf?{q}")
+    assert r.status_code == 200, r.text
+    html = r.content.decode()
+    assert "Wage determination and trade" in html and "Local and trade" not in html
+    assert "of the wage determination Test Determination 1" in html

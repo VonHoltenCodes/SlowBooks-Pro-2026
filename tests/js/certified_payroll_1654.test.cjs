@@ -152,3 +152,38 @@ test('a time entry for an employee with no home local offers only the determinat
     assert.match(union, /Journeyman/);
     assert.doesNotMatch(union, /Test Determination 1/);
 });
+
+test('with Union Payroll off nothing of it shows on the job, employee or time entry form', async () => {
+    const off = load(['union_payroll.js', 'certified_payroll.js']);
+    const asked = [];
+    off.App = { featureOn: () => false, isAdmin: () => true };
+    off.API = { get: async (p) => { asked.push(p); throw new Error('not asked'); } };
+    vm.runInContext('App = this.App; API = this.API;', off);
+    assert.equal(off.CertifiedPayrollPage.jobButtonHtml({ id: 4 }), '');
+    assert.equal(await off.UnionPage.employeeFieldsHtml({ id: 5, union_local_id: null }), '');
+    assert.equal(await off.UnionPage.timeEntryFieldsHtml([{ id: 5 }]), '');
+    assert.deepEqual(asked, []);
+    // a stub paid with no union lines has no union breakdown
+    assert.equal(off.UnionPage.payBreakdownHtml({ union_wages: [], union_funds: [] }, 'Pat Example'), '');
+    // and with it on, the job's button is there
+    off.App.featureOn = k => k === 'union_payroll';
+    assert.match(off.CertifiedPayrollPage.jobButtonHtml({ id: 4 }), /href="#\/hr\/union\/certified\/4"/);
+});
+
+test('the Union Payroll page puts its sections in order and leaves out what does not apply', () => {
+    const ctx = load(['union_payroll.js', 'certified_payroll.js']);
+    Object.assign(ctx, { setTimeout: () => 0, todayISO: () => '2026-07-20', hintList: (about) => `<span class="hint" data-about="${about}"></span>` });
+    const { UnionPage } = ctx;
+    const order = html => ['union-reports-h', 'cp-h', 'union-labor-h', 'union-stub-h'].filter(id => html.includes(`id="${id}"`))
+        .sort((a, b) => html.indexOf(`id="${a}"`) - html.indexOf(`id="${b}"`));
+    const cp = '<section aria-labelledby="cp-h"><h3 id="cp-h">Certified Payroll</h3></section>';
+    const union = { id: 1, name: 'Test Local 30', kind: 'union', is_active: true, member_count: 1, sheet_count: 1 };
+    const det = { id: 2, name: 'Test Determination 1', kind: 'prevailing_wage', is_active: true, member_count: 0, sheet_count: 1 };
+    const none = UnionPage.pageHtml([], cp, true);
+    assert.deepEqual(order(none), ['cp-h']);
+    assert.match(none, /adds the prevailing wage determination for a covered project here/);
+    // only a determination: no fund reports and no union pay stub setting
+    assert.deepEqual(order(UnionPage.pageHtml([det], cp, true)), ['cp-h', 'union-labor-h']);
+    assert.deepEqual(order(UnionPage.pageHtml([union], cp, true)), ['union-reports-h', 'cp-h', 'union-labor-h', 'union-stub-h']);
+    assert.deepEqual(order(UnionPage.pageHtml([union, det], cp, false)), ['union-reports-h', 'cp-h', 'union-labor-h', 'union-stub-h']);
+});

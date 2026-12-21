@@ -65,7 +65,7 @@
 
     <div class="addresses">
         <div class="address-block">
-            <div class="address-label">Local and trade</div>
+            <div class="address-label">{{ 'Wage determination and trade' if report.determination else 'Local and trade' }}</div>
             <div class="address-text">
                 {{ report.local_words }}
                 {% if report.trade_words %}<br>{{ report.trade_words }}{% endif %}
@@ -116,7 +116,7 @@
     <div class="close">
     <div class="notes">
         {% for n in report.monthly_notes %}<p>{{ n.text }}</p>{% endfor %}
-        <p>Rates are per hour worked. Each line is rounded to the cent, and each column adds up as printed. Figured from the rate sheet "{{ report.sheet_label }}" of {{ report.local_name }}{% if report.setup_name %} with the setup "{{ report.setup_name }}"{% endif %}.</p>
+        <p>Rates are per hour worked. Each line is rounded to the cent, and each column adds up as printed. Figured from the rate sheet "{{ report.sheet_label }}" of {% if report.determination %}the wage determination {% endif %}{{ report.local_name }}{% if report.setup_name %} with the setup "{{ report.setup_name }}"{% endif %}.</p>
     </div>
 
     <div class="sign">

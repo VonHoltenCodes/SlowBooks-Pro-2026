@@ -982,7 +982,11 @@ const UnionPage = {
     // journeyman working as foreman for a day) or one of another local's
     // (work in that local's area). The blank choice is the employee's own.
     // Pure, so tests read it.
-    timeEntryClassOptions(locals, emp, selected) {
+    //
+    // An employee with no home local picks a wage determination's
+    // classification, and only for a job a determination governs: `detId`
+    // narrows the choices to that determination's.
+    timeEntryClassOptions(locals, emp, selected, detId = null) {
         const home = emp && emp.union_local_id;
         const own = home && (locals.find(l => l.id === home) || { classifications: [] })
             .classifications.find(c => c.id === emp.union_classification_id);
@@ -997,6 +1001,7 @@ const UnionPage = {
             // piece 5: an employee with no home local picks a determination's
             // classification; a union employee never does
             if ((l.kind === 'prevailing_wage') !== detsOnly) return '';
+            if (detsOnly && detId != null && l.id !== detId) return '';
             const label = l.kind === 'prevailing_wage' ? `${l.name} (wage determination: for the job it governs)`
                 : l.id === home ? `${l.name} (home local)` : `${l.name} (work in its area: wage from its sheet, funds to the home local)`;
             return `<optgroup label="${escapeHtml(label)}">${opts}</optgroup>`;
@@ -1015,6 +1020,25 @@ const UnionPage = {
         } catch (e) { return ''; }
         UnionPage._teLocals = locals;
         UnionPage._teEmps = Object.fromEntries((emps || []).map(e => [String(e.id), e]));
+        // the jobs a wage determination governs (marked required, with a
+        // determination named), for an employee with no home local
+        UnionPage._teDetByJob = {};
+        if (locals.some(l => l.kind === 'prevailing_wage')) {
+            try {
+                const r = await API.get('/union/certified/jobs');
+                for (const j of (r && r.jobs) || []) {
+                    if (j.required && j.determination_local_id) UnionPage._teDetByJob[String(j.job_id)] = j.determination_local_id;
+                }
+            } catch (e) { /* no job is taken as governed */ }
+        }
+        // the job chosen changes what an employee with no home local sees
+        if (typeof setTimeout === 'function') setTimeout(() => {
+            const box = document.getElementById('te-union');
+            const form = box && box.closest ? box.closest('form') : null;
+            if (form && form.job_id && form.job_id.addEventListener) {
+                form.job_id.addEventListener('change', () => UnionPage.timeEntryEmployeeChanged(form.employee_id.value));
+            }
+        }, 0);
         return `<fieldset id="te-union" class="form-group" hidden style="grid-column:1/-1;border:0;padding:0;margin:0">
                 <legend style="font-weight:600;font-size:12px">Union</legend>
                 <div class="form-grid">
@@ -1026,19 +1050,29 @@ const UnionPage = {
             </fieldset>`;
     },
 
-    // The employee chosen: show the union fields for one with a home local
-    // and default the classification to theirs.
+    // The employee chosen (or the job): show the union fields for one with a
+    // home local and default the classification to theirs. An employee with
+    // no home local sees them only on a job a wage determination governs,
+    // with that determination's classifications and no option fields (a
+    // determination has no premiums or allowances for a worker who is not
+    // union: those are the agreement's); on any other job, none at all.
     timeEntryEmployeeChanged(empId) {
         const box = document.getElementById('te-union');
         if (!box) return;
         const emp = (UnionPage._teEmps || {})[String(empId)];
         const union = !!(emp && emp.union_local_id);
-        // piece 5: an employee with no home local picks a wage
-        // determination's classification for a prevailing-wage job
-        const dets = (UnionPage._teLocals || []).some(l => l.kind === 'prevailing_wage');
-        box.hidden = !(union || (emp && dets));
+        const form = box.closest ? box.closest('form') : null;
+        const jobId = form && form.job_id ? String(form.job_id.value || '') : '';
+        const detId = (!union && jobId && (UnionPage._teDetByJob || {})[jobId]) || null;
+        box.hidden = !(union || (emp && detId));
         const sel = document.getElementById('te-union-class');
-        if (sel) sel.innerHTML = UnionPage.timeEntryClassOptions(UnionPage._teLocals || [], emp || null, null);
+        const keep = sel && sel.value ? Number(sel.value) : null;
+        // hidden: nothing to send (an employee with no home local off a
+        // determination's job names no classification)
+        if (sel) {
+            sel.innerHTML = !union && emp && !detId ? '<option value="">None</option>'
+                : UnionPage.timeEntryClassOptions(UnionPage._teLocals || [], emp || null, keep, detId);
+        }
         const second = document.getElementById('te-union-second');
         if (second && !union) second.checked = false;
         UnionPage.timeEntryContextChanged();
@@ -1574,11 +1608,11 @@ const UnionPage = {
                 { text: 'The loaded hourly rate a general contractor asks for, to price change orders and extra work: by classification, at straight time, time and a half and double time.' },
                 { name: 'From', text: 'The wages and union fringes come from the rate sheet you choose (the one in force today by default). Only funds the employer pays are a cost; vacation and other funds taxed as wages are shown under the base wage. A flat monthly fund is listed under the table, not in the hourly rate.' },
                 { name: 'Setups', text: 'Payroll taxes, workers\' compensation, liability insurance, your own added lines, overhead and profit are your figures, saved as a setup: one per general contractor or per year. Every percent is yours to type; the taxes start from what pay runs use.' },
-                { name: 'Without a union', text: 'A local with wages and no funds still gives a sheet: wage, taxes, insurance, overhead and profit.' },
+                { name: 'Without a union', text: 'A shop that is not union quotes from a prevailing wage determination the same way: its wages, and its fringes as the employer\'s cost. A local or determination with wages and no funds still gives a sheet: wage, taxes, insurance, overhead and profit.' },
             ])}</div>
             <form id="lr-form" onsubmit="UnionPage.showLaborRate(event)" style="margin:6px 0 8px;">
                 <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;">
-                    <div class="form-group" style="margin:0;"><label for="lr-local">Local</label>
+                    <div class="form-group" style="margin:0;"><label for="lr-local">${locals.some(l => l.kind === 'prevailing_wage') ? 'Local or wage determination' : 'Local'}</label>
                         <select id="lr-local" name="local_id" onchange="UnionPage.laborLocalChanged(this.value)">${localOpts}</select></div>
                     <div class="form-group" style="margin:0;"><label for="lr-sheet">Rate sheet</label>
                         <select id="lr-sheet" name="sheet_id" onchange="UnionPage.laborSheetChanged(this.value)"><option value="">Loading…</option></select></div>
@@ -1702,7 +1736,7 @@ const UnionPage = {
                     ${ln.amounts.map(a => `<td class="amount">${formatCurrency(a)}</td>`).join('')}</tr>`).join('')}</tbody>
             </table></div>`).join('');
         const notes = rep.monthly_notes.map(n => `<p style="font-size:12px;margin:4px 0;">${escapeHtml(n.text)}</p>`).join('');
-        const facts = [rep.local_words, rep.trade_words].filter(Boolean).map(escapeHtml).join(' · ');
+        const facts = [rep.determination ? `Wage determination: ${rep.local_words}` : rep.local_words, rep.trade_words].filter(Boolean).map(escapeHtml).join(' · ');
         const forWho = [rep.prepared_for ? `Prepared for ${escapeHtml(rep.prepared_for)}` : '', rep.project ? `Project: ${escapeHtml(rep.project)}` : ''].filter(Boolean).join(' · ');
         const q = query || UnionPage.laborRateQuery({ sheet_id: rep.sheet_id, setup_id: rep.setup_id, class_ids: rep.blocks.map(b => b.classification_id), prepared_for: rep.prepared_for, project: rep.project, local_words: rep.local_words, trade_words: rep.trade_words });
         return `<div class="lr-sheet">
