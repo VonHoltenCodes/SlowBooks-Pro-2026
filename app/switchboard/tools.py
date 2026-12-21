@@ -1023,8 +1023,10 @@ def _first_cogs(chart: list):
 
 def default_paid_from(client: ApiClient):
     """The account the app's Enter Expense form starts at: Settings' default
-    deposit account when it is an active bank account, else the first
-    active one named Checking, else the first bank account; None if none."""
+    pay-from account when it is an active bank or credit card account, else
+    the default deposit account when it is an active bank account, else the
+    first active one named Checking, else the first bank account; None if
+    none."""
     chart = _chart(client)
     banks = [r for r in chart if r.get("bank_kind") and r.get("is_active") is not False]
     if not banks:  # an older app, or a chart without bank kinds
@@ -1034,10 +1036,13 @@ def default_paid_from(client: ApiClient):
     except ApiError:
         settings = {}
     chosen = ""
+    deposit = ""
     if isinstance(settings, dict):
-        chosen = str(settings.get("default_deposit_account_id") or "").strip()
+        chosen = str(settings.get("default_pay_from_account_id") or "").strip()
+        deposit = str(settings.get("default_deposit_account_id") or "").strip()
     return (
         next((r for r in banks if str(r.get("id")) == chosen), None)
+        or next((r for r in banks if str(r.get("id")) == deposit), None)
         or next(
             (r for r in banks if "checking" in str(r.get("name", "")).lower()), None
         )

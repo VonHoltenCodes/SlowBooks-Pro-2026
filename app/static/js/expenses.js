@@ -63,12 +63,15 @@ const ExpensesPage = {
         return accounts.filter(a => a.bank_kind && (a.is_active !== false || String(a.id) === String(keepId)));
     },
 
-    // Where a new expense opens (#1005): the default deposit account from
-    // Settings when it is set and active, else the first active checking
-    // account, else the first account on the list.
+    // Where a new expense opens (#1005, #1457): the default pay-from account
+    // from Settings when it is set and active, else the default deposit
+    // account, else the first active checking account, else the first
+    // account on the list.
     startPaidFrom(paidFrom, settings) {
+        const p = (typeof PayFromAccounts !== 'undefined') ? PayFromAccounts.startId(paidFrom, settings) : '';
         const d = (typeof DepositAccounts !== 'undefined') ? DepositAccounts.startId(paidFrom, settings) : '';
-        return paidFrom.find(a => String(a.id) === d)
+        return paidFrom.find(a => String(a.id) === p)
+            || paidFrom.find(a => String(a.id) === d)
             || paidFrom.find(a => /checking/i.test(a.name || ''))
             || paidFrom[0];
     },
