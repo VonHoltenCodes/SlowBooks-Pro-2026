@@ -821,8 +821,12 @@ jobs:
           # (test_account_name_lookup.py, test_equipment_earnings_1568.py,
           # test_pending_change_orders_1570.py and
           # test_migration_employee_number.py) and the two construction reports
-          # rendered to PDF (#1568, #1570).
-          MAX_SKIPS: "568"
+          # rendered to PDF (#1568, #1570). 571 with the three fixes after
+          # them: the More menu's browser module
+          # (test_browser_row_more_menu_1647.py), the PostgreSQL check in
+          # test_migration_audit_save_id.py and the laid-out page compared in
+          # test_document_attention_1231.py, which needs the PDF engine.
+          MAX_SKIPS: "571"
         run: |
           total=0
           for f in shards/*/skips.txt; do

@@ -252,3 +252,27 @@ def test_two_saves_in_one_second_are_told_apart_by_their_ids(db_session):
         ("p", "openai", "s2", 0),
     )
     assert _owner_from_audit(db_session) == "custom"
+
+
+def test_the_id_stands_in_for_the_clock_only():
+    """Rows of one save under another source are a group of their own, as
+    they were when the clock grouped them: an entry is worded from its first
+    row, and a change made past the closing date must still say so."""
+    from types import SimpleNamespace
+
+    from app.services.activity import _group
+
+    def row(i, source, username="pat", save_id="a" * 32):
+        return SimpleNamespace(
+            id=i, save_id=save_id, username=username, source=source, timestamp=None
+        )
+
+    rows = [
+        row(1, "api"),
+        row(2, "api"),
+        row(3, "closing_date_override"),
+        row(4, "closing_date_override"),
+        row(5, "api", save_id="b" * 32),
+        row(6, "api", username="lee"),
+    ]
+    assert [[r.id for r in g] for g in _group(rows)] == [[1, 2], [3, 4], [5], [6]]
