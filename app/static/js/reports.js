@@ -1539,14 +1539,18 @@ const ReportsPage = {
         // is choices for a file made by a button (the statements pack),
         // with no figures of its own: it is drawn again when asked, never
         // by Refresh reports automatically, which would redraw the choices
-        // under the user's hands.
+        // under the user's hands. opts.dates false — a report that does not
+        // go by dates (Budget vs Actual goes by the budget's year, #1516):
+        // no Dates choice and no range boxes; loadContent(null, null,
+        // params) and the address carries only opts.params.
+        const noDates = opts.dates === false;
         const reportType = opts.reportType || null;
         // The dates of the address or the saved report: a date that is not
         // one, or From after To (NEW-35), is said so and ignored — the view
         // starts on its usual period — and the address is then rewritten
         // to the dates in use (datesFromQuery). An as-of view has one date,
         // checked below once its box has refused or taken it.
-        const prefill = useAsOfOnly ? { ...(opts.prefill || {}) } : { ...(opts.prefill || {}), ...datesFromQuery(opts.prefill) };
+        const prefill = (useAsOfOnly || noDates) ? { ...(opts.prefill || {}) } : { ...(opts.prefill || {}), ...datesFromQuery(opts.prefill) };
         const view = opts.view || null;
         const paramsObj = typeof opts.params === 'function' ? null : (opts.params || {});
         const params = () => (paramsObj ? paramsObj : opts.params());
@@ -1565,17 +1569,17 @@ const ReportsPage = {
 
         openModal(title, `
             <div class="form-grid report-toolbar" style="margin-bottom:4px;">
-                <div class="form-group">
+                ${noDates ? '' : `<div class="form-group">
                     <label for="report-period-select">${label}</label>
                     <span style="display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap;">
                         <select id="report-period-select">${ReportsPage.periodOptions(startingPeriod, periodChoices)}</select>
                         ${opts.step === false ? '' : `<button type="button" class="btn btn-sm btn-secondary" id="report-period-prev" aria-label="Previous period" onclick="ReportsPage.stepPeriod(-1)">&lsaquo; Prev</button>
                         <button type="button" class="btn btn-sm btn-secondary" id="report-period-next" aria-label="Next period" onclick="ReportsPage.stepPeriod(1)">Next &rsaquo;</button>`}
                     </span>
-                </div>
+                </div>`}
                 ${opts.toolbar || ''}
             </div>
-            ${ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd)}
+            ${noDates ? '' : ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd)}
             <div id="report-content">
                 <div style="font-size:11px; color:var(--gray-500);">Loading report...</div>
             </div>
@@ -1601,7 +1605,7 @@ const ReportsPage = {
             const asOfKey = prefill.end_date ? 'end_date' : 'as_of_date';
             if (prefill[asOfKey] && endInput.value !== prefill[asOfKey]) toast(`${asOfKey} in the address is not a date (${prefill[asOfKey]}) — ignored`, 'error');
         }
-        if (prefill.period && !known) toast(`period in the address is not one of the choices (${prefill.period}) — ignored`, 'error');
+        if (prefill.period && !known && !noDates) toast(`period in the address is not one of the choices (${prefill.period}) — ignored`, 'error');
 
         // Track current params so the Save button captures fresh values.
         let currentParams = {};
@@ -1627,12 +1631,12 @@ const ReportsPage = {
             const stops = () => [...content.querySelectorAll('a[href], button, input, select, [tabindex]')];
             const focusAt = again && content.contains(document.activeElement) ? stops().indexOf(document.activeElement) : -1;
             ReportsPage.toggleCustomRange();
-            const steps = ReportsPage.periodSteps(select.value);
+            const steps = !noDates && ReportsPage.periodSteps(select.value);
             for (const id of ['report-period-prev', 'report-period-next']) {
                 const b = document.getElementById(id);
                 if (b) b.disabled = !steps;
             }
-            const custom = select.value === 'custom';
+            const custom = !noDates && select.value === 'custom';
             if (!useAsOfOnly && custom) {
                 const keep = lastRange || ReportsPage.getDateRange(initialPeriod);
                 if (reversedRangeRefused(startInput.value, endInput.value, keep)) {
@@ -1644,7 +1648,12 @@ const ReportsPage = {
             if (again) content.setAttribute('aria-busy', 'true');
             else content.innerHTML = `<div style="font-size:11px; color:var(--gray-500);">Loading report...</div>`;
             try {
-                if (useAsOfOnly) {
+                if (noDates) {
+                    currentParams = {};
+                    if (view) ReportsPage.setAddress(view, { ...params() });
+                    content.innerHTML = await loadContent(null, null, params());
+                    stickyScrollbars(content);
+                } else if (useAsOfOnly) {
                     const asOfDate = ReportsPage.getAsOfDate(select.value, endInput.value || todayISO());
                     // the box shows the date the report runs on (NEW-24)
                     if (custom && endInput.value !== asOfDate) endInput.value = asOfDate;
@@ -1721,9 +1730,11 @@ const ReportsPage = {
         // ReportsPage.refresh): one period dialog is open at a time.
         ReportsPage._live = { view, params: paramsObj, render, select, step, content, fileOnly: !!opts.fileOnly };
 
-        select.addEventListener("change", () => { stepUnit = null; render(); });
-        startInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom" && !useAsOfOnly) render(); });
-        endInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom") render(); });
+        if (!noDates) {
+            select.addEventListener("change", () => { stepUnit = null; render(); });
+            startInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom" && !useAsOfOnly) render(); });
+            endInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom") render(); });
+        }
 
         if (reportType) {
             const sb = $("#report-save-btn");

@@ -520,7 +520,10 @@ def test_each_print_button_opens_its_print_page(browser):
         dialog = page.locator("#modal")
         printing = dialog.get_by_role("button", name="Print", exact=True)
         assert printing.count() == 1
-        page.focus("#report-period-select")
+        # the report goes by the year, with no Dates choice (#1516)
+        assert page.locator("#modal #report-period-select").count() == 0
+        assert page.locator("#modal #report-custom-range").count() == 0
+        page.focus("#modal-close-btn")
         _tab_to(page, "#budget-variance-print-btn")
         page.keyboard.press("Enter")
         assert page.evaluate("() => window.__opened") == [

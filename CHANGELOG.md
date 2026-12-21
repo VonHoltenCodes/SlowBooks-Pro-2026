@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**Budget vs Actual no longer shows a Dates choice it did not use (#1516).** The report opened with the report window's Dates box reading "This Year", but it always showed the whole budget year chosen on the Budgets page, so changing Dates changed nothing. The Dates box and its From and To boxes are gone from Budget vs Actual: the year in its title is the year it shows, chosen with the year arrows on the Budgets page. The same on a period fiscal calendar, where the Columns choice stays.
+
 **Budgets: a month's amount can be cleared (#1515).** On the Budgets page of a company on a calendar of months, Save All left out every box that was empty or 0, so a month that already had a budget kept it: emptying the box, or typing 0, and saving changed nothing, and the old amount was back the next time the page opened. A box that held an amount and is cleared or set to 0 now saves as 0, and the month has no budget, as the grid by fiscal period already did. A box that was empty and stays empty sends nothing.
 
 **Windows: the build ships a fixed GLib.** The Windows app takes its PDF libraries from MSYS2, which moves on its own schedule. After GLib there went from 2.90.2 to 2.90.3, some builds of the app passed their self-test and then ended with an access violation as the process closed. The build now installs GLib 2.90.2 from its exact package file, checked against its checksum, and stops if any other version is in place.

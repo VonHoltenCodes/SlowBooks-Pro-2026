@@ -373,7 +373,7 @@ const BudgetsPage = {
             }
             html += '</div></div>';
             return html;
-        }, "Dates", false, { view: 'budget-vs-actual', params: { year }, prefill, step: false, wide: true });
+        }, "Dates", false, { view: 'budget-vs-actual', params: { year }, prefill, dates: false, wide: true });
     },
 
     // The columns Budget vs Actual shows on a period calendar: period or
@@ -430,6 +430,6 @@ const BudgetsPage = {
             }
             html += '</div></div>';
             return html;
-        }, "Dates", false, { view: 'budget-vs-actual', params, prefill, step: false, wide: true, toolbar });
+        }, "Dates", false, { view: 'budget-vs-actual', params, prefill, dates: false, wide: true, toolbar });
     },
 };
