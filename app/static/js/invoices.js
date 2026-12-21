@@ -398,7 +398,7 @@ const InvoicesPage = {
         const [inv, settings, items] = await Promise.all([
             API.get(`/invoices/${id}`),
             API.get('/settings'),
-            API.get('/items').catch(() => []),
+            API.get('/items?active_only=true').catch(() => []),
         ]);
         const money = (v) => SalesLines.money(v, inv.currency);
         const itemById = Object.fromEntries(

@@ -49,7 +49,7 @@ function fixture(inv = invoice) {
             get: async (url) => {
                 if (url === '/invoices/5') return inv;
                 if (url === '/settings') return {};
-                if (url === '/items') return items;
+                if (url === '/items?active_only=true') return items;
                 throw new Error(`unexpected GET ${url}`);
             },
         },
