@@ -111,3 +111,77 @@ def test_no_provider_no_online_payments_note(monkeypatch):
 
     monkeypatch.setattr(payments, "enabled_providers", lambda db: [])
     assert features._online_payments_note(_Rows()) is None
+
+
+@pytest.mark.parametrize(
+    "archived, lines, opening",
+    [
+        (1, 0, "1 archived class stays as entered; the reports by class"),
+        (1, 4, "1 archived class stays as entered, and every transaction keeps"),
+        (2, 4, "2 archived classes stay as entered, and every transaction keeps"),
+    ],
+)
+def test_classes_note_agrees_with_its_count(monkeypatch, archived, lines, opening):
+    # #1648: the archived classes, and whether any transaction has a class
+    count = archived
+    monkeypatch.setattr(features, "_own_classes", lambda db, archived: count)
+    note = features._classes_note(_Rows(held=lines))
+    assert note.startswith(opening), note
+    assert note.endswith("imports read a file's classes as before.")
+
+
+def test_no_archived_class_no_classes_note(monkeypatch):
+    monkeypatch.setattr(features, "_own_classes", lambda db, archived: 0)
+    assert features._classes_note(_Rows(held=4)) is None
+
+
+@pytest.mark.parametrize(
+    "held, opening, todo",
+    [
+        (
+            [(1, "class besides Uncategorized is active", "", "archive {them} here")],
+            "Classes stays on while 1 class besides Uncategorized is active:",
+            "Archive it here first.",
+        ),
+        (
+            [
+                (
+                    3,
+                    "class besides Uncategorized is active",
+                    "classes besides Uncategorized are active",
+                    "archive {them} here",
+                )
+            ],
+            "Classes stays on while 3 classes besides Uncategorized are active:",
+            "Archive them here first.",
+        ),
+        (
+            [(1, "bank rule", "bank rules", "the bank rules")],
+            "Classes stays on while 1 bank rule names a class:",
+            "Clear the class on the bank rules first.",
+        ),
+        (
+            [(2, "bank rule", "bank rules", "the bank rules")],
+            "Classes stays on while 2 bank rules name a class:",
+            "Clear the class on the bank rules first.",
+        ),
+        (
+            [
+                (1, "bank rule", "bank rules", "the bank rules"),
+                (
+                    2,
+                    "recurring invoice",
+                    "recurring invoices",
+                    "the recurring invoices",
+                ),
+            ],
+            "Classes stays on while 1 bank rule and 2 recurring invoices name a class:",
+            "Clear the class on the bank rules and the recurring invoices first.",
+        ),
+    ],
+)
+def test_classes_refusal_agrees_with_its_counts(monkeypatch, held, opening, todo):
+    monkeypatch.setattr(features, "classes_in_use", lambda db: held)
+    said = features._classes_refusal(_Rows(), {})
+    assert said.startswith(opening), said
+    assert said.endswith(todo), said

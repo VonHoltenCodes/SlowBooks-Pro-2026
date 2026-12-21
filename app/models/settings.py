@@ -409,6 +409,9 @@ DEFAULT_SETTINGS = {
     # had them before.
     "feature_online_payments": "true",
     "feature_email_reminders": "true",
+    # Classes (#1648): on, as every company had them before; a nonprofit
+    # keeps them on whatever this says (its funds are its classes).
+    "feature_classes": "true",
     # A union pay stub lists each employer fund contribution in its own
     # section, labeled as paid by the employer and not part of net pay
     # (#1654). On by default; non-union stubs never show it.

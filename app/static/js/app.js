@@ -2941,7 +2941,8 @@ const App = {
     // featureOn(key). Nothing is deleted and the API answers as before. An
     // area marked `offByDefault` is off until the setting is "true". A
     // construction company keeps the areas marked `construction`: its
-    // contractor features are built on them.
+    // contractor features are built on them; a nonprofit keeps the ones
+    // marked `nonprofit` (Classes: its funds are its classes).
     FEATURES: {
         estimates: { setting: 'feature_estimates', label: 'Estimates', construction: true,
             hides: "The Estimates page and its Fast Rack buttons, estimates in Search, the Estimate Closing Rate report and a job budget's Seed from an estimate.",
@@ -2977,6 +2978,13 @@ const App = {
         email_reminders: { setting: 'feature_email_reminders', label: 'Email Reminders',
             hides: "The Collections page and its Fast Rack button, the Collections section of Settings with the reminder rules, and a customer's Send invoice reminders box (each customer keeps its choice). No reminder is sent from the window while it is off. Statements and collection letters still go out from Reports.",
             pages: ['collections'], rack: ['collections'] },
+        // #1648: every class field, column and filter is drawn by ClassPick
+        // (utils.js), which asks this switch; a hidden field keeps a
+        // record's own class through an edit.
+        // (its label in the company's words: a nonprofit's are Funds)
+        classes: { setting: 'feature_classes', get label() { return T('Classes'); }, nonprofit: true,
+            hides: "The Classes page and its Fast Rack button, classes in Search, the Classes section of Settings, the P&L by Class, P&L Unclassified and Reclassify Transactions reports, and the Class fields, line and list columns and filters on every form, register and report. Each record keeps its class, and a new one gets none. Exports keep their Class column, and imports read a file's classes as before.",
+            pages: ['classes'], rack: ['classes'], reports: ['profit-loss-by-class', 'profit-loss-unclassified', 'reclassify'], search: ['classes'] },
     },
 
     // Is the area shown? An unknown key is: nothing hides by mistake.
@@ -2984,6 +2992,7 @@ const App = {
         const f = App.FEATURES[key];
         if (!f) return true;
         if (f.construction && typeof Terms !== 'undefined' && Terms.isConstruction && Terms.isConstruction()) return true;
+        if (f.nonprofit && typeof Terms !== 'undefined' && Terms.isNonprofit && Terms.isNonprofit()) return true;
         return String((App.settings || {})[f.setting] ?? (f.offByDefault ? 'false' : 'true')) !== 'false';
     },
 

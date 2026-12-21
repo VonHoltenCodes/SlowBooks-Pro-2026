@@ -133,8 +133,11 @@ def test_the_line_cell_is_for_every_company_and_the_function_cell_for_nonprofits
     assert "if (!Nonprofit.enabled()) return;" not in load
     assert "API.get('/classes?include_archived=true')" in load
     # shown once a class of the company's own exists; a nonprofit's always
+    # (#1648: and while Classes is on; off, the cell is drawn hidden,
+    # holding the line's class)
+    assert "return ClassPick.shown()" in np
     assert (
-        "return Nonprofit.enabled() || (Nonprofit._funds || []).some(f => !f.is_system_default && !f.is_archived);"
+        "&& (Nonprofit.enabled() || (Nonprofit._funds || []).some(f => !f.is_system_default && !f.is_archived));"
         in np
     )
     # the cell through the shared class pickers (#1648)
@@ -142,7 +145,7 @@ def test_the_line_cell_is_for_every_company_and_the_function_cell_for_nonprofits
         np.index("classCellHtml(cls, fundSelected, empty = 'Same as header') {") :
     ]
     cell = cell[: cell.index("headHtml() {")]
-    assert "if (!Nonprofit.lineClassShown()) return '';" in cell
+    assert "if (!Nonprofit._lineClassDrawn()) return '';" in cell
     assert "cls: `${cls}-fund`, attrs: ' data-no-search'" in cell  # nameFields
     assert 'lead: `<option value="">${empty}</option>`' in cell
     # an archived class a line carries stays a choice

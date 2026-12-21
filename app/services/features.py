@@ -14,12 +14,14 @@ An area that already holds records says so before it is hidden (the note
 below, shown under its switch and returned by the save); one whose records
 would go on affecting the books unseen cannot be turned off while they are
 there (Foreign currencies; Email Reminders while the app sends them
-itself). A construction company keeps the areas its contractor features
-are built on.
+itself; Classes while a class is in use or a rule or template would go on
+filing new entries under one). A construction company keeps the areas its
+contractor features are built on, and a nonprofit keeps Classes: its funds
+are its classes.
 
 Areas the issues asked for that are not here, and why, are in
-docs/features.md: Classes and Job Costing are fields on nearly every form,
-and Sales Tax posts from a rate that a hidden field would still apply.
+docs/features.md: Job Costing is a field on nearly every form, and Sales
+Tax posts from a rate that a hidden field would still apply.
 """
 
 from __future__ import annotations
@@ -34,9 +36,9 @@ from sqlalchemy.orm import Session
 class Feature:
     key: str
     label: str
-    # a construction company keeps it on, and why (None: every company may
-    # turn it off)
-    construction_why: Optional[str] = None
+    # the company types that keep it on, each with why (_kept below; none:
+    # every company may turn it off)
+    kept: tuple[tuple[str, str], ...] = ()
     # off until a company turns it on (an area few companies use)
     on_by_default: bool = True
 
@@ -44,22 +46,41 @@ class Feature:
     def setting(self) -> str:
         return f"feature_{self.key}"
 
+    def kept_why(self, company_type: str) -> Optional[str]:
+        """Why a company of this type keeps the area on (None: it may turn
+        it off)."""
+        return dict(self.kept).get(company_type)
+
+    @property
+    def construction_why(self) -> Optional[str]:
+        return self.kept_why("construction")
+
+
+def _kept(company_type: str, why: str) -> tuple[tuple[str, str], ...]:
+    return ((company_type, why),)
+
 
 FEATURES: tuple[Feature, ...] = (
     Feature(
         "estimates",
         "Estimates",
-        "contracts and schedules of values are built from accepted estimates",
+        _kept(
+            "construction",
+            "contracts and schedules of values are built from accepted estimates",
+        ),
     ),
     Feature(
         "purchase_orders",
         "Purchase Orders",
-        "subcontracts and the commitment reports are purchase orders",
+        _kept(
+            "construction",
+            "subcontracts and the commitment reports are purchase orders",
+        ),
     ),
     Feature(
         "payroll",
         "Payroll & HR",
-        "field tickets and job cost labor draw on its employees",
+        _kept("construction", "field tickets and job cost labor draw on its employees"),
     ),
     Feature("budgets", "Budgets"),
     Feature("fixed_assets", "Fixed Assets"),
@@ -68,6 +89,16 @@ FEATURES: tuple[Feature, ...] = (
     Feature("union_payroll", "Union Payroll", on_by_default=False),
     Feature("online_payments", "Online Payments"),
     Feature("email_reminders", "Email Reminders"),
+    # #1648: a nonprofit's funds are its classes
+    Feature(
+        "classes",
+        "Classes",
+        _kept(
+            "nonprofit",
+            "every gift, grant and expense is kept by class, and a class's "
+            "restriction decides the net assets it counts in",
+        ),
+    ),
 )
 
 BY_KEY = {f.key: f for f in FEATURES}
@@ -336,6 +367,144 @@ def _email_reminders_refusal(db: Session, settings: dict) -> Optional[str]:
     )
 
 
+def _own_classes(db: Session, archived: bool) -> int:
+    """The company's classes other than the system default (Uncategorized),
+    archived or not."""
+    from app.models.classes import TxnClass
+
+    return (
+        db.query(TxnClass)
+        .filter(
+            TxnClass.is_system_default.is_(False),
+            TxnClass.is_archived.is_(archived),
+        )
+        .count()
+    )
+
+
+def classes_in_use(db: Session) -> list[tuple[int, str, str, str]]:
+    """What would go on filing new entries under a class with the Class
+    fields hidden (#1648): each as (count, one, many, what clears it). A
+    class other than Uncategorized that is not archived (it is offered on
+    every form); and a bank rule, a statement line waiting in To Review, a
+    memorized transaction (on its header or a line) or a recurring invoice
+    that names one. Naming Uncategorized is not counted: an entry filed
+    there is reported as one with no class. Past transactions are not
+    counted either: their classes stay in the books."""
+    from sqlalchemy import or_
+
+    from app.models.bank_rules import BankRule
+    from app.models.banking import BankTransaction
+    from app.models.classes import TxnClass
+    from app.models.memorized import MemorizedTransaction, MemorizedTransactionLine
+    from app.models.recurring import RecurringInvoice
+
+    default = [
+        cid
+        for (cid,) in db.query(TxnClass.id).filter(TxnClass.is_system_default.is_(True))
+    ]
+
+    def names_one(column):
+        named = column.isnot(None)
+        return named & column.notin_(default) if default else named
+
+    rows = [
+        (
+            _own_classes(db, archived=False),
+            "class besides Uncategorized is active",
+            "classes besides Uncategorized are active",
+            "archive {them} under Settings → Classes",
+        ),
+        (
+            db.query(BankRule).filter(names_one(BankRule.class_id)).count(),
+            "bank rule",
+            "bank rules",
+            "the bank rules",
+        ),
+        (
+            db.query(BankTransaction)
+            .filter(
+                BankTransaction.match_status == "unmatched",
+                names_one(BankTransaction.pick_class_id),
+            )
+            .count(),
+            "statement line waiting in To Review",
+            "statement lines waiting in To Review",
+            "the lines in To Review",
+        ),
+        (
+            db.query(MemorizedTransaction)
+            .filter(
+                or_(
+                    names_one(MemorizedTransaction.class_id),
+                    MemorizedTransaction.lines.any(
+                        names_one(MemorizedTransactionLine.class_id)
+                    ),
+                )
+            )
+            .count(),
+            "memorized transaction",
+            "memorized transactions",
+            "the memorized transactions",
+        ),
+        (
+            db.query(RecurringInvoice)
+            .filter(names_one(RecurringInvoice.class_id))
+            .count(),
+            "recurring invoice",
+            "recurring invoices",
+            "the recurring invoices",
+        ),
+    ]
+    return [r for r in rows if r[0]]
+
+
+def _classes_refusal(db: Session, settings: dict) -> Optional[str]:
+    held = classes_in_use(db)
+    if not held:
+        return None
+    said, todo = [], []
+    own = held[0] if held[0][1].startswith("class ") else None
+    if own:
+        said.append(_n(own[0], own[1], own[2]))
+        todo.append(own[3].format(them="it" if own[0] == 1 else "them"))
+    named = [r for r in held if r is not own]
+    if named:
+        one = len(named) == 1 and named[0][0] == 1
+        said.append(
+            _listed([_n(c, o, m) for c, o, m, _ in named])
+            + (" names a class" if one else " name a class")
+        )
+        todo.append("clear the class on " + _listed([w for *_, w in named]))
+    first = f"{todo[0]}, and {todo[1]}," if len(todo) == 2 else todo[0]
+    return (
+        f"Classes stays on while {' and '.join(said)}: hidden, new entries "
+        "would go on being filed under a class with nothing on the form to "
+        f"say so. {first[0].upper()}{first[1:]} first."
+    )
+
+
+def _classes_note(db: Session) -> Optional[str]:
+    from app.models.transactions import TransactionLine
+
+    archived = _own_classes(db, archived=True)
+    if not archived:
+        return None
+    lines = (
+        db.query(TransactionLine).filter(TransactionLine.class_id.isnot(None)).count()
+    )
+    stays = "stays" if archived == 1 else "stay"
+    held = (
+        ", and every transaction keeps the class it was entered with" if lines else ""
+    )
+    return (
+        f"{_n(archived, 'archived class', 'archived classes')} {stays} as "
+        f"entered{held}; the reports by class show them again when Classes is "
+        "turned back on. Exports keep their Class column, and imports read a "
+        "file's classes as before."
+    )
+
+
 NOTES: dict[str, Callable[[Session], Optional[str]]] = {
     "estimates": _estimates_note,
     "purchase_orders": _purchase_orders_note,
@@ -346,6 +515,7 @@ NOTES: dict[str, Callable[[Session], Optional[str]]] = {
     "union_payroll": _union_payroll_note,
     "online_payments": _online_payments_note,
     "email_reminders": _email_reminders_note,
+    "classes": _classes_note,
 }
 
 # An area whose records would go on affecting the books, or the customers,
@@ -355,22 +525,24 @@ NOTES: dict[str, Callable[[Session], Optional[str]]] = {
 REFUSALS: dict[str, Callable[[Session, dict], Optional[str]]] = {
     "foreign_currency": _foreign_currency_refusal,
     "email_reminders": _email_reminders_refusal,
+    "classes": _classes_refusal,
 }
 
 
-def construction_refusal(feature: Feature) -> Optional[str]:
-    if not feature.construction_why:
+def kept_refusal(feature: Feature, company_type: str) -> Optional[str]:
+    """Why a company of this type cannot turn the area off (None: it may):
+    a construction company's contractor areas, a nonprofit's Classes."""
+    why = feature.kept_why(company_type)
+    if not why:
         return None
-    return (
-        f"{feature.label} stays on for a construction company: "
-        f"{feature.construction_why}."
-    )
+    return f"{feature.label} stays on for a {company_type} company: {why}."
 
 
 def is_on(settings: dict, feature: Feature, company_type: str) -> bool:
     """On as the window shows it: the stored switch, except that a
-    construction company keeps its contractor areas."""
-    if company_type == "construction" and feature.construction_why:
+    construction company keeps its contractor areas, and a nonprofit its
+    Classes."""
+    if feature.kept_why(company_type):
         return True
     stored = settings.get(feature.setting) or DEFAULTS[feature.setting]
     return stored != "false"
@@ -391,17 +563,21 @@ def status(db: Session) -> list[dict]:
     or why it cannot be turned off now (`why_not`)."""
     from app.services.settings_service import get_all_settings
 
+    from app.services.terminology import terms_for
+
     settings = get_all_settings(db)
     company_type = settings.get("company_type") or "business"
+    terms = terms_for(settings)
     out = []
     for f in FEATURES:
         on = is_on(settings, f, company_type)
-        why_not = None
-        if company_type == "construction":
-            why_not = construction_refusal(f)
+        why_not = kept_refusal(f, company_type)
         if why_not is None and f.key in REFUSALS and on:
             why_not = REFUSALS[f.key](db, settings)
         note = NOTES[f.key](db) if f.key in NOTES else None
+        # said in the company's words (a nonprofit's classes are its funds),
+        # as the save's refusal is (app.main words every error it sends)
+        why_not, note = (terms.text(x) if x else x for x in (why_not, note))
         out.append(
             {
                 "key": f.key,
@@ -428,8 +604,8 @@ def check_turning_off(db: Session, cleaned: dict, stored: dict) -> list[str]:
             continue
         if not is_on(stored, f, stored.get("company_type") or "business"):
             continue
-        if company_type == "construction" and f.construction_why:
-            raise ValueError(construction_refusal(f))
+        if f.kept_why(company_type):
+            raise ValueError(kept_refusal(f, company_type))
         refusal = REFUSALS.get(f.key)
         sentence = refusal(db, after) if refusal else None
         if sentence:

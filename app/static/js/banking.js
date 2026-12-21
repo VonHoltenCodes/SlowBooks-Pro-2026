@@ -1405,7 +1405,8 @@ const BankingPage = {
         }
         return {
             ...dates,
-            class_id: /^\d+$/.test(q.class_id || '') ? q.class_id : '',
+            // no class filter while Classes is turned off (#1648)
+            class_id: ClassPick.shown() && /^\d+$/.test(q.class_id || '') ? q.class_id : '',
         };
     },
 

@@ -1120,8 +1120,8 @@ const ReportsPage = {
     _classList: null,
     async _fillDrillToolbar(data, accounts) {
         const acct = $('#drill-account');
-        const cls = $('#drill-class');
-        if (!acct || !cls) return;
+        const cls = $('#drill-class');   // none while Classes is turned off (#1648)
+        if (!acct) return;
         const list = accounts.some(a => a.id === data.account.id) ? accounts
             : [{ id: data.account.id, label: accountWords({ account_number: data.account.number, name: data.account.name }) }, ...accounts];
         acct.innerHTML = list.map(a => `<option value="${a.id}" ${a.id === data.account.id ? 'selected' : ''}>${escapeHtml(a.label)}</option>`).join('');
@@ -1140,7 +1140,7 @@ const ReportsPage = {
         }
         const classes = ReportsPage._classList.slice();
         if (data.class_id && !classes.some(c => c.id === data.class_id)) classes.push({ id: data.class_id, name: data.class_name });
-        cls.innerHTML = ClassPick.options(classes, { selected: data.class_id, mark: true, lead: `<option value="">All ${T('classes')}</option>` });
+        if (cls) cls.innerHTML = ClassPick.options(classes, { selected: data.class_id, mark: true, lead: `<option value="">All ${T('classes')}</option>` });
     },
 
     // Previous / Next account: the select's neighbour, applied in place.
@@ -2406,7 +2406,8 @@ const ReportsPage = {
         const p = prefill || {};
         ReportsPage._gl = {
             account_id: /^\d+$/.test(p.account_id || '') ? p.account_id : '',
-            class_id: /^\d+$/.test(p.class_id || '') ? p.class_id : '',
+            // no class filter while Classes is turned off (#1648)
+            class_id: ClassPick.shown() && /^\d+$/.test(p.class_id || '') ? p.class_id : '',
             basis: ['cash', 'accrual'].includes(p.basis) ? p.basis : '',
         };
         ReportsPage._glLists = null;
@@ -2458,7 +2459,7 @@ const ReportsPage = {
                     html += `<h3 style="margin:12px 0 4px; font-size:12px; color:var(--qb-navy);">${number ? `${escapeHtml(number)} &mdash; ` : ''}${name}</h3>`;
                     html += `<div class="table-container"><table>
                         <thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Reference</th><th scope="col">Source</th>${ClassPick.head()}<th scope="col" class="amount">Debit</th><th scope="col" class="amount">Credit</th><th scope="col" class="amount">Balance</th></tr></thead><tbody>`;
-                    html += `<tr style="color:var(--gray-500);"><td></td><td colspan="6">Balance brought forward</td><td class="amount">${formatCurrency(acct.opening_balance)}</td></tr>`;
+                    html += `<tr style="color:var(--gray-500);"><td></td><td colspan="${ClassPick.shown() ? 6 : 5}">Balance brought forward</td><td class="amount">${formatCurrency(acct.opening_balance)}</td></tr>`;
                     for (const e of acct.entries) {
                         // the line opens its transaction and edits it (#689)
                         const word = sourceWord(e.source_type, e.source_kind, e.doc_label);
@@ -2478,7 +2479,7 @@ const ReportsPage = {
                         </tr>`;
                     }
                     html += `<tr style="font-weight:600; background:var(--gray-50);">
-                        <td colspan="5">Period total</td>
+                        <td colspan="${ClassPick.shown() ? 5 : 4}">Period total</td>
                         <td class="amount">${formatCurrency(acct.total_debit)}</td>
                         <td class="amount">${formatCurrency(acct.total_credit)}</td>
                         <td class="amount">${formatCurrency(acct.closing_balance)}</td>
@@ -3152,7 +3153,7 @@ const ReportsPage = {
             }).join('');
             const targets = rc.lists.accounts.filter(a => a.is_active !== false && !a.bank_kind && !a.is_control && String(a.id) !== accountId);
             const jobOpts = rc.lists.jobs.map(j => `<option value="${j.id}">${escapeHtml(j.full_name || j.name)}</option>`).join('');
-            const empty = `<tr><td colspan="${hasJobs ? 8 : 7}" style="text-align:center; color:var(--gray-400);">No lines${data.vendor ? ` for ${escapeHtml(data.vendor.name)}` : ''} on ${escapeHtml(data.account.label)} in this period</td></tr>`;
+            const empty = `<tr><td colspan="${(hasJobs ? 8 : 7) - (ClassPick.shown() ? 0 : 1)}" style="text-align:center; color:var(--gray-400);">No lines${data.vendor ? ` for ${escapeHtml(data.vendor.name)}` : ''} on ${escapeHtml(data.account.label)} in this period</td></tr>`;
             return `${picker}
                 <p style="margin-bottom:8px; color:var(--gray-500);">${formatDate(data.start_date)} &mdash; ${formatDate(data.end_date)} · ${data.count} ${data.count === 1 ? 'line' : 'lines'}, ${data.movable} can move${data.count ? ` · lines that can move total ${formatCurrency(data.movable_total)}` : ''}</p>
                 <div class="table-container"><table id="rc-table">

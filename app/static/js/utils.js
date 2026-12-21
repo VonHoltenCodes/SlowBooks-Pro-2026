@@ -2535,6 +2535,14 @@ async function classFormGroupHtml(selectedId) {
 // with options() for their <option>s and keep() to choose, after the
 // draw, a class a picker does not list (one archived since).
 //
+// Classes turned off under Settings → Company → Features (#1648; a
+// nonprofit keeps them on, its funds are its classes): a form's field and
+// a line's picker become a hidden field holding the record's own class
+// (`kept`), so an edit never strips it and a new record sends none, as a
+// blank picker does; a grid's Class column stays as a hidden cell, so the
+// columns after it keep their headings; filters, read-only columns and
+// view lines are not drawn.
+//
 // A picker's parts: `id`, `name`, `cls` (its class attribute), `aria` (its
 // aria-label) and `attrs` (the rest, as written: ' data-no-search
 // onchange="…"'); its options are `options` (drawn already) or `list` with
@@ -2542,8 +2550,8 @@ async function classFormGroupHtml(selectedId) {
 // field holds for the record (the selected one unless given).
 // ---------------------------------------------------------------------------
 const ClassPick = {
-    // Does the window show classes?
-    shown() { return true; },
+    // Does the window show classes? (featureOn: utils.js, below)
+    shown() { return typeof featureOn !== 'function' || featureOn('classes'); },
 
     // "— choose a class —", chosen: the first option where Settings asks
     // for a class to be picked every time (#243)
@@ -2579,6 +2587,9 @@ const ClassPick = {
         return v === undefined || v === null ? '' : String(v);
     },
     _select(o) {
+        if (!ClassPick.shown()) {
+            return `<input type="hidden"${ClassPick._attrs(o)} value="${escapeHtml(ClassPick._kept(o))}">`;
+        }
         return `<select${ClassPick._attrs(o)}${o.aria ? ` aria-label="${escapeHtml(o.aria)}"` : ''}${o.attrs || ''}>${ClassPick._options(o)}</select>`;
     },
 
@@ -2591,6 +2602,7 @@ const ClassPick = {
     // `groupAttrs` are written into the label's and the group's tags. With
     // `bare`, the label and the picker side by side, no group (a toolbar).
     group(o = {}) {
+        if (!ClassPick.shown()) return ClassPick._select(o);
         const label = o.label !== undefined ? o.label : T('Class');
         const pair = `<label${o.id ? ` for="${escapeHtml(o.id)}"` : ''}${o.labelAttrs || ''}>${label}</label>
             ${ClassPick._select(o)}`;
@@ -2598,12 +2610,15 @@ const ClassPick = {
     },
 
     // A grid's Class column: the heading, and the picker in a line's cell.
-    lineHead(attrs = '') { return `<th scope="col"${attrs}>${T('Class')}</th>`; },
-    lineCell(o = {}) { return `<td${o.tdAttrs || ''}>${ClassPick._select(o)}</td>`; },
+    lineHead(attrs = '') {
+        return ClassPick.shown() ? `<th scope="col"${attrs}>${T('Class')}</th>` : '<th scope="col" hidden></th>';
+    },
+    lineCell(o = {}) { return `<td${o.tdAttrs || ''}${ClassPick.shown() ? '' : ' hidden'}>${ClassPick._select(o)}</td>`; },
 
     // A report's or a list's filter: its label and picker, side by side,
     // or in a form-group with `group: true`.
     filter(o = {}) {
+        if (!ClassPick.shown()) return '';
         const label = o.label !== undefined ? o.label : T('Class');
         const pair = `<label for="${escapeHtml(o.id)}"${o.labelAttrs || ''}>${label}</label>
             ${ClassPick._select(o)}`;
@@ -2612,12 +2627,14 @@ const ClassPick = {
 
     // A read-only Class column: its heading, a cell (`empty` where the
     // row has none) and a listViewHtml column (sorted by `key`, if given).
-    head(attrs = '') { return `<th scope="col"${attrs}>${T('Class')}</th>`; },
-    text(name, o = {}) { return `<td${o.attrs || ''}>${name ? escapeHtml(name) : (o.empty || '')}</td>`; },
-    column(key) { return [key ? { label: T('Class'), key } : T('Class')]; },
+    head(attrs = '') { return ClassPick.shown() ? `<th scope="col"${attrs}>${T('Class')}</th>` : ''; },
+    text(name, o = {}) {
+        return ClassPick.shown() ? `<td${o.attrs || ''}>${name ? escapeHtml(name) : (o.empty || '')}</td>` : '';
+    },
+    column(key) { return ClassPick.shown() ? [key ? { label: T('Class'), key } : T('Class')] : []; },
     // a record's view: "Class: Retail", a line of its details (none
     // without a class)
-    said(name) { return name ? `<strong>${T('Class')}:</strong> ${escapeHtml(name)}<br>` : ''; },
+    said(name) { return name && ClassPick.shown() ? `<strong>${T('Class')}:</strong> ${escapeHtml(name)}<br>` : ''; },
 
     // Choose `id` in a drawn picker, adding it as a choice named `text`
     // when the picker does not list it (a class archived since); no
@@ -2644,8 +2661,10 @@ const ClassPick = {
 // Uncategorized, which is what the by-class reports always promised. The
 // setting arrives with the company settings the shell loads (App.settings).
 const ClassWarn = {
+    // never while Classes is turned off (#1648): there is no field to fill
     enabled() {
-        return typeof App !== 'undefined' && !!App.settings && App.settings.class_warn_blank === 'true';
+        return typeof App !== 'undefined' && !!App.settings && App.settings.class_warn_blank === 'true'
+            && ClassPick.shown();
     },
     message() {
         return Terms.text('No class is chosen, so this will be reported under Uncategorized on the P&L by Class. Save it anyway?');
@@ -3221,11 +3240,15 @@ const Nonprofit = {
         } catch (e) { Nonprofit._funds = Nonprofit._funds || []; Nonprofit._rules = Nonprofit._rules || []; }
     },
     lineClassShown() {
-        return Nonprofit.enabled() || (Nonprofit._funds || []).some(f => !f.is_system_default && !f.is_archived);
+        return ClassPick.shown()
+            && (Nonprofit.enabled() || (Nonprofit._funds || []).some(f => !f.is_system_default && !f.is_archived));
     },
-    classHeadHtml() { return Nonprofit.lineClassShown() ? ClassPick.lineHead() : ''; },
+    // the line's Class cell is drawn: shown, or hidden holding the line's
+    // class while Classes is turned off (#1648)
+    _lineClassDrawn() { return Nonprofit.lineClassShown() || !ClassPick.shown(); },
+    classHeadHtml() { return Nonprofit._lineClassDrawn() ? ClassPick.lineHead() : ''; },
     classCellHtml(cls, fundSelected, empty = 'Same as header') {
-        if (!Nonprofit.lineClassShown()) return '';
+        if (!Nonprofit._lineClassDrawn()) return '';
         return ClassPick.lineCell({
             cls: `${cls}-fund`, attrs: ' data-no-search', list: Nonprofit._funds || [],
             lead: `<option value="">${empty}</option>`, archived: 'own', mark: true,
@@ -3334,7 +3357,8 @@ const PaymentClass = {
     },
     // `classIds`: the class of each document applied (null for none)
     follow(select, classIds) {
-        if (!select || select.dataset.edited) return;
+        // a hidden field (Classes turned off, #1648) is left as it is
+        if (!select || select.tagName !== 'SELECT' || select.dataset.edited) return;
         const ids = [...new Set((classIds || []).map(v => (v ? String(v) : '')))];
         const has = v => [...select.options].some(o => o.value === v);
         let want = ids.length === 1 && ids[0] && has(ids[0]) ? ids[0] : null;

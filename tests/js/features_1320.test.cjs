@@ -52,14 +52,16 @@ test('the table names the switches the server has, each with its words', () => {
     const { App } = load({});
     const server = fs.readFileSync(path.join(ROOT, 'app/services/features.py'), 'utf8').replace(/\s+/g, ' ');
     const found = {};
-    for (const m of server.matchAll(/Feature\( ?"([a-z_]+)", "([^"]+)",?( "[^"]+",?)?( on_by_default=False,?)? ?\)/g)) {
-        found[m[1]] = { label: m[2], construction: !!m[3], offByDefault: !!m[4] };
+    // Feature("key", "Label"[, _kept("company type", "why" ...)][, on_by_default=False])
+    for (const m of server.matchAll(/Feature\( ?"([a-z_]+)", "([^"]+)",?( _kept\( ?"([a-z]+)",(?: "[^"]*")+,? ?\),?)?( on_by_default=False,?)? ?\)/g)) {
+        found[m[1]] = { label: m[2], kept: m[4] || '', offByDefault: !!m[5] };
     }
     assert.deepEqual(Object.keys(found).sort(), Object.keys(App.FEATURES).sort());
     for (const [key, f] of Object.entries(App.FEATURES)) {
         assert.equal(f.setting, `feature_${key}`);
         assert.equal(f.label, found[key].label, key);
-        assert.equal(!!f.construction, found[key].construction, key);
+        assert.equal(!!f.construction, found[key].kept === 'construction', key);
+        assert.equal(!!f.nonprofit, found[key].kept === 'nonprofit', key);
         assert.equal(!!f.offByDefault, found[key].offByDefault, key);
         assert.ok(f.hides && f.hides.endsWith('.'), key);
     }
@@ -298,4 +300,65 @@ test('the Online Payments and Collections sections of Settings go with their swi
     const settings = read('settings.js');
     assert.match(settings, /data-feature="online_payments"\$\{SettingsPage\._featureHidden\(s, 'online_payments'\)\} role="group" aria-labelledby="settings-h-online-payments"/);
     assert.match(settings, /id="settings-collections" data-feature="email_reminders"\$\{SettingsPage\._featureHidden\(s, 'email_reminders'\)\}/);
+});
+
+// ---- Classes (#1648) --------------------------------------------------------
+// Every class field, column and filter goes through ClassPick (utils.js),
+// tests/js/class_pickers_shared_1648.test.cjs; here, the area's own parts.
+
+test('Classes off: the Classes page, its Fast Rack button, search section, reports and sidebar entry', () => {
+    const { App, FastRack } = load(OFF(['classes']));
+    assert.equal(App.featureOn('classes'), false);
+    assert.equal(App.featureOfPage('classes', true), 'classes');
+    assert.equal(FastRack.allowed(FastRack.byId('classes')), false);
+    for (const view of ['profit-loss-by-class', 'profit-loss-unclassified', 'reclassify']) {
+        assert.equal(App.featureOff('reports', view), true, view);
+    }
+    assert.equal(App.featureOff('reports', 'profit-loss'), false);
+    assert.equal(App.featureOff('search', 'classes'), true);
+    assert.equal(App.featureOff('search', 'customers'), false);
+    const shown = sidebarWith(load({}), OFF(['classes']));
+    assert.equal(shown.classes, true);
+    assert.equal(shown.accounts, false);
+    assert.equal(load({}).App.featureOfPage('classes', true), null);
+});
+
+test('a nonprofit keeps Classes, its funds, whatever is stored; a construction company does not', () => {
+    const settings = OFF(['classes', 'budgets']);
+    const { App, FastRack } = load(settings, 'nonprofit');
+    assert.equal(App.featureOn('classes'), true);
+    assert.equal(App.featureOn('budgets'), false);
+    assert.equal(FastRack.allowed(FastRack.byId('classes')), true);
+    // the contractor areas are a construction company's, not a nonprofit's
+    assert.equal(load(OFF(['estimates']), 'nonprofit').App.featureOn('estimates'), false);
+    assert.equal(load(settings, 'construction').App.featureOn('classes'), false);
+    assert.equal(load(settings, 'business').App.featureOn('classes'), false);
+});
+
+test('Settings: a nonprofit\'s Classes box is ticked and locked with its reason; the Classes section goes with the switch', () => {
+    const settings = read('settings.js');
+    const body = settings.slice(settings.indexOf('    _featureTable() {'), settings.indexOf('    // what the server said of each area'));
+    for (const kind of ['nonprofit', 'construction', 'business']) {
+        const ctx = load({}, kind);
+        vm.runInContext(`const SettingsPage = {\n${body}\n};\nthis.SettingsPage = SettingsPage;`, ctx);
+        const html = ctx.SettingsPage._featureSwitches({ company_type: kind, feature_classes: 'false' });
+        const box = html.match(/<input type="checkbox" id="feature-classes"[^>]*>/)[0];
+        const note = html.match(/<div class="hint" id="feature-classes-note"[^>]*>([^<]*)<\/div>/);
+        if (kind === 'nonprofit') {
+            assert.match(box, / checked /);
+            assert.match(box, /disabled/);
+            assert.equal(note[1], 'Classes stays on for a nonprofit company.');
+            assert.doesNotMatch(note[0], / hidden/);
+            assert.equal(ctx.SettingsPage._featureHidden({ company_type: kind, feature_classes: 'false' }, 'classes'), '');
+        } else {
+            assert.doesNotMatch(box, / checked /, kind);
+            assert.doesNotMatch(box, /disabled/, kind);
+            assert.equal(note[1], '', kind);
+            assert.equal(ctx.SettingsPage._featureHidden({ company_type: kind, feature_classes: 'false' }, 'classes'), ' hidden');
+        }
+        // the construction lock is as it was
+        const est = html.match(/<div class="hint" id="feature-estimates-note"[^>]*>([^<]*)<\/div>/)[1];
+        assert.equal(est, kind === 'construction' ? 'Estimates stays on for a construction company.' : '', kind);
+    }
+    assert.match(settings, /data-group="lists" data-feature="classes"\$\{SettingsPage\._featureHidden\(s, 'classes'\)\} role="group" aria-labelledby="settings-h-classes"/);
 });

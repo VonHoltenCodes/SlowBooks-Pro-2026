@@ -26,6 +26,8 @@ const ACCOUNTS = [
     { id: 13, account_number: '4000', name: 'Sales', account_type: 'income', is_active: true, balance: 0 },
 ];
 
+let featuresOff = [];
+
 function context(dir, { settings = {}, kind = 'business', routes = {} } = {}) {
     const noop = () => {};
     const store = {};
@@ -72,6 +74,8 @@ function context(dir, { settings = {}, kind = 'business', routes = {} } = {}) {
         requestAnimationFrame: (f) => f(),
         confirm: () => true, alert: noop, prompt: () => null,
         CAPTURED: captured,
+        // the areas turned off under Settings → Features (renderAll's off)
+        FEATURES_OFF: featuresOff.slice(),
     };
     vm.createContext(ctx);
     const load = (f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
@@ -84,7 +88,7 @@ function context(dir, { settings = {}, kind = 'business', routes = {} } = {}) {
     vm.runInContext(`
         var API = { get: null, post: null, put: null };
         var App = { settings: {}, role: 'admin', isAdmin: () => true, isLocked: () => false, navigate() {},
-            parseHash: () => ({ path: '/', query: {} }), shortcutAttrs: () => '', featureOn: () => true, setStatus() {},
+            parseHash: () => ({ path: '/', query: {} }), shortcutAttrs: () => '', featureOn: (k) => !FEATURES_OFF.includes(k), setStatus() {},
             isReadOnly: () => false, can: () => true, qeLineClasses: () => true, _accountTree: (a) => a || [] };
         var Terms = { init() {}, text: s => s, isNonprofit: () => false, isConstruction: () => false };
         var T = s => s;
@@ -305,7 +309,9 @@ const SCENARIOS = {
         try {
             await run(`ReportsPage._fillDrillToolbar({ account: { id: 12, name: 'Supplies' }, class_id: 3, class_name: 'Old Shop' }, [{ id: 12, label: 'Supplies' }])`);
         } catch (e) { captured.push(`fill: ${e.message}`); }
-        captured.push(`<select id="drill-class">${drill._html}</select>`);
+        // (the toolbar draws no #drill-class while Classes is off; the probe's
+        // document answers every id)
+        if (run('ClassPick.shown()')) captured.push(`<select id="drill-class">${drill._html}</select>`);
         captured.push(run(`ReportsPage._rcPlanHtml({ moved: [{ date: '2026-02-01', description: 'Paper', from_account: { label: 'A' }, to_account: { label: 'B' }, from_class: { name: 'Retail' }, to_class: { name: 'Old Shop' }, amount: 5 }], skipped: [], count: 1, to_class: { name: 'Old Shop' } }, false)`));
         return captured.join('\n');
     },
@@ -342,15 +348,25 @@ const SCENARIOS = {
     },
 };
 
-async function renderAll(dir) {
+// Each page's HTML, drawn with the areas in `off` turned off.
+async function renderPages(dir, off = []) {
     const out = {};
-    for (const [name, fn] of Object.entries(SCENARIOS)) {
-        out[name] = classFragments(await fn(dir));
+    featuresOff = off;
+    try {
+        for (const [name, fn] of Object.entries(SCENARIOS)) out[name] = await fn(dir);
+    } finally {
+        featuresOff = [];
     }
     return out;
 }
 
-module.exports = { renderAll, classFragments, normalize, SCENARIOS, CLASSES };
+async function renderAll(dir, off = []) {
+    const out = {};
+    for (const [name, html] of Object.entries(await renderPages(dir, off))) out[name] = classFragments(html);
+    return out;
+}
+
+module.exports = { context, renderAll, renderPages, classFragments, normalize, SCENARIOS, CLASSES };
 
 if (require.main === module) {
     renderAll(path.resolve(process.argv[2] || path.join(__dirname, '../../app/static/js')))
