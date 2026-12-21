@@ -395,13 +395,21 @@ const InvoicesPage = {
     },
 
     async view(id) {
-        const [inv, settings] = await Promise.all([
+        const [inv, settings, items] = await Promise.all([
             API.get(`/invoices/${id}`),
             API.get('/settings'),
+            API.get('/items').catch(() => []),
         ]);
         const money = (v) => SalesLines.money(v, inv.currency);
+        const itemById = Object.fromEntries(
+            (Array.isArray(items) ? items : []).map(i => [String(i.id), i]));
+        const itemLabel = (itemId) => {
+            const item = itemById[String(itemId)];
+            if (!item) return '';
+            return item.code ? `${item.code} — ${item.name}` : item.name;
+        };
         let linesHtml = inv.lines.map(l =>
-            `<tr><td>${escapeHtml(l.description || '')}</td><td class="amount">${l.quantity}</td>
+            `<tr><td>${escapeHtml(itemLabel(l.item_id))}</td><td>${escapeHtml(l.description || '')}</td><td class="amount">${l.quantity}</td>
              <td class="amount">${SalesLines.rate(l.rate, inv.currency)}</td><td class="amount">${money(l.amount)}</td></tr>`
         ).join('');
         // A pay application's invoice with no lines (#751, #815): name what it
@@ -412,7 +420,7 @@ const InvoicesPage = {
         const lineless = retainageLines.length > 0;
         if (lineless) {
             linesHtml = retainageLines.map(r =>
-                `<tr><td>${escapeHtml(r.description)}</td><td class="amount">1</td>
+                `<tr><td></td><td>${escapeHtml(r.description)}</td><td class="amount">1</td>
              <td class="amount">${money(r.amount)}</td><td class="amount">${money(r.amount)}</td></tr>`
             ).join('');
         }
@@ -431,7 +439,7 @@ const InvoicesPage = {
                 ${inv.po_number ? `<strong>${Terms.isNonprofit() ? 'PO / Award #' : 'PO#'}:</strong> ${escapeHtml(inv.po_number)}<br>` : ''}
             </div>
             <div class="table-container"><table>
-                <thead><tr><th scope="col">Description</th><th scope="col" class="amount">Qty</th><th scope="col" class="amount">Rate</th><th scope="col" class="amount">Amount</th></tr></thead>
+                <thead><tr><th scope="col">Item</th><th scope="col">Description</th><th scope="col" class="amount">Qty</th><th scope="col" class="amount">Rate</th><th scope="col" class="amount">Amount</th></tr></thead>
                 <tbody>${linesHtml}</tbody>
             </table></div>
             <div class="invoice-totals">
