@@ -4103,8 +4103,12 @@ def run_import(db: Session, bundle: dict) -> dict:
             # a statement refused for its shape: the dry run's one sentence,
             # and nothing written (W-142)
             return _refused_counts(dry_run(db, bundle), plan, ap_plan)
+    # one unit (#1462): the chart and the Journal are committed with the
+    # lists and the carried documents below, not before them, so a failure
+    # in that second stage leaves the books as they were. Nothing there
+    # needs the first stage committed; it reads what this session wrote.
     result = run_import_bundle(
-        db, prepared, parsers, SOURCE_TYPE, LABEL, _missing_files
+        db, prepared, parsers, SOURCE_TYPE, LABEL, _missing_files, commit=False
     )
     result["warnings"] = (
         notes

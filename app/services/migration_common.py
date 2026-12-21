@@ -778,14 +778,19 @@ def run_import_bundle(
     source_type: str,
     source_label: str,
     missing: Callable[[dict], list[str]] = missing_files,
+    commit: bool = True,
 ) -> dict:
     """Execute the import. Refuses when the dry-run fails. A value longer
     than its column is cut to the column's length and the answer says so
-    (column_fit): PostgreSQL refuses it otherwise, and nothing is saved."""
+    (column_fit): PostgreSQL refuses it otherwise, and nothing is saved.
+
+    ``commit=False`` leaves the chart and the journals written but not
+    committed, for a source that brings more in after them and commits the
+    whole import once (the QuickBooks Online export, #1462)."""
     cut: list[str] = []
     with fit_to_columns(db, cut):
         result = _run_import_bundle(
-            db, bundle, parsers, source_type, source_label, missing
+            db, bundle, parsers, source_type, source_label, missing, commit
         )
     return add_notes(result, cut)
 
@@ -797,6 +802,7 @@ def _run_import_bundle(
     source_type: str,
     source_label: str,
     missing: Callable[[dict], list[str]] = missing_files,
+    commit: bool = True,
 ) -> dict:
     verdict = dry_run_bundle(db, bundle, parsers, source_label, source_type, missing)
     if not verdict["ok"]:
@@ -1007,7 +1013,10 @@ def _run_import_bundle(
                 {"kind": kind, "transaction_id": txn.id, "name": name}
             )
 
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return {
         **verdict,
         "warnings": warnings,
