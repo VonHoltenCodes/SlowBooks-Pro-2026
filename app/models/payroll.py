@@ -142,6 +142,15 @@ class Employee(Base):
     employee_group_id = Column(
         Integer, ForeignKey("employee_groups.id"), nullable=True, index=True
     )
+    # Union payroll (#1654): the home local and the classification the
+    # employee works in by default. Pay runs take the wage and the funds
+    # from the local's sheet in force (app/models/union_payroll.py).
+    union_local_id = Column(
+        Integer, ForeignKey("union_locals.id"), nullable=True, index=True
+    )
+    union_classification_id = Column(
+        Integer, ForeignKey("union_classifications.id"), nullable=True, index=True
+    )
 
     hire_date = Column(Date, nullable=True)
     is_active = Column(Boolean, default=True)

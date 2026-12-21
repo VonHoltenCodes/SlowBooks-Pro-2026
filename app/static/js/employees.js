@@ -60,6 +60,8 @@ const EmployeesPage = {
         EmployeesPage._states = states;
         const stateHint = (code) => { const st = states.find(x => x.code === (code || '').toUpperCase()); return st ? `${st.name}: ${st.summary}${st.uses_local_rate ? ' · needs a local rate' : ''}${st.uses_rate_election ? ' · elected rate' : ''}` : 'Type a 2-letter code; every state + DC is supported'; };
         const stateList = '<datalist id="state-codes">' + states.map(x => `<option value="${x.code}">${escapeHtml(x.name)} — ${escapeHtml(x.summary)}</option>`).join('') + '</datalist>';
+        // Union Payroll (#1654): the home local and classification, with the area on
+        const unionFields = typeof UnionPage !== 'undefined' ? await UnionPage.employeeFieldsHtml(emp) : '';
         const groupOpts = '<option value="">— none —</option>' + groups.map(g => `<option value="${g.id}" ${String(g.id) === String(emp.employee_group_id || '') ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('');
         openModal(id ? 'Edit Employee' : 'Add Employee', `
             <form onsubmit="EmployeesPage.save(event, ${id})" data-amount-form>
@@ -85,6 +87,7 @@ const EmployeesPage = {
                         <input name="burden_pct" type="number" step="0.01" value="${emp.burden_pct ?? ''}" placeholder="blank = Labor cost type's" title="Overrides the labor cost type's burden % for this employee"></div>
                     <div class="form-group"><label>Benefit group</label>
                         <select name="employee_group_id" title="The group's benefit codes apply unless an enrollment overrides them">${groupOpts}</select></div>
+                    ${unionFields}
                     <div class="form-group"><label>Pay Frequency</label>
                         <select name="pay_frequency">
                             <option value="biweekly" ${(emp.pay_frequency||'biweekly')==='biweekly'?'selected':''}>Bi-Weekly</option>
@@ -174,6 +177,9 @@ const EmployeesPage = {
         data.cost_rate = data.cost_rate === '' || data.cost_rate === undefined ? null : parseFloat(data.cost_rate);
         data.burden_pct = data.burden_pct === '' || data.burden_pct === undefined ? null : parseFloat(data.burden_pct);
         data.employee_group_id = data.employee_group_id ? parseInt(data.employee_group_id) : null;
+        for (const k of ['union_local_id', 'union_classification_id']) {
+            if (k in data) data[k] = data[k] ? parseInt(data[k], 10) : null;
+        }
         data.state_allowances = parseInt(data.state_allowances) || 0;
         data.state_extra_withholding = parseFloat(data.state_extra_withholding) || 0;
         data.state_rate_override = data.state_rate_override === '' || data.state_rate_override === undefined ? null : parseFloat(data.state_rate_override);

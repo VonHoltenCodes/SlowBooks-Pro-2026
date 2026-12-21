@@ -2802,7 +2802,7 @@ const SettingsPage = {
         const f = SettingsPage._featureTable()[key];
         if (!f) return true;
         if (f.construction && (s || {}).company_type === 'construction') return true;
-        return String((s || {})[f.setting] ?? 'true') !== 'false';
+        return String((s || {})[f.setting] ?? (f.offByDefault ? 'false' : 'true')) !== 'false';
     },
 
     // ' hidden' for a section of an area turned off, drawn into its tag

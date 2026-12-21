@@ -250,3 +250,15 @@ from app.models.collections import (  # noqa: F401 — registers the tables
 )
 from app.models.bank_check_details import BankCheckDetails  # noqa: E402,F401
 from app.models.deposit_lines import DepositOtherLine  # noqa: E402,F401
+
+# Union payroll (#1654): the locals, their classifications and funds, and
+# the dated rate sheets; employees.union_local_id names union_locals.
+from app.models.union_payroll import (  # noqa: E402,F401
+    UnionClassification,
+    UnionFund,
+    UnionFundRate,
+    UnionLocal,
+    UnionRateSheet,
+    UnionSheetExtra,
+    UnionWageRow,
+)

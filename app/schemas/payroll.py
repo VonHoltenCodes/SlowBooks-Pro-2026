@@ -21,6 +21,8 @@ class EmployeeCreate(StrictModel):
     cost_rate: Optional[WholeCents("A cost rate", float)] = None
     burden_pct: Optional[float] = None
     employee_group_id: Optional[int] = None
+    union_local_id: Optional[int] = None
+    union_classification_id: Optional[int] = None
     # Typed against the model enums so a bad value is a 422 at the edge
     # instead of a LookupError at flush (an opaque 500).
     pay_frequency: PayFrequency = PayFrequency.BIWEEKLY
@@ -59,6 +61,8 @@ class EmployeeUpdate(StrictModel):
     cost_rate: Optional[WholeCents("A cost rate", float)] = None
     burden_pct: Optional[float] = None
     employee_group_id: Optional[int] = None
+    union_local_id: Optional[int] = None
+    union_classification_id: Optional[int] = None
     pay_frequency: Optional[PayFrequency] = None
     filing_status: Optional[FilingStatus] = None
     multiple_jobs: Optional[bool] = None
@@ -98,6 +102,8 @@ class EmployeeResponse(BaseModel):
     cost_rate: Optional[float] = None
     burden_pct: Optional[float] = None
     employee_group_id: Optional[int] = None
+    union_local_id: Optional[int] = None
+    union_classification_id: Optional[int] = None
     pay_frequency: str = "biweekly"
     filing_status: str
     multiple_jobs: bool = False

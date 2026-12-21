@@ -47,6 +47,14 @@ HR_TABLES = frozenset(
         "payroll_opening_quarters",
         "payroll_opening_state_balances",
         "payroll_opening_benefits",
+        # union payroll (#1654): the locals' wage sheets and fund rates
+        "union_locals",
+        "union_classifications",
+        "union_funds",
+        "union_rate_sheets",
+        "union_wage_rows",
+        "union_fund_rates",
+        "union_sheet_extras",
     }
 )
 

@@ -781,7 +781,11 @@ jobs:
           # 533 with the two-choice Basis box and the Reports section of Settings (#1630):
           # test_browser_report_basis_1630.py is a browser module, and skips on the
           # Windows runner as one.
-          MAX_SKIPS: "533"
+          # 535 with union rate sheets (#1654): test_browser_union_sheet_1654.py is a
+          # browser module, and skips on the Windows runner as one, and
+          # test_union_rate_sheets_1654.py walks its migration on PostgreSQL too, and
+          # that one check skips where no PostgreSQL is set up.
+          MAX_SKIPS: "535"
         run: |
           total=0
           for f in shards/*/skips.txt; do

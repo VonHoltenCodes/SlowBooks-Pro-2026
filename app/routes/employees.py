@@ -113,6 +113,9 @@ _EMPLOYEE_PRIVATE_DEFAULTS = {
     "state_extra_withholding": 0,
     "state_rate_override": None,
     "local_tax_rate": None,
+    # the union classification says the wage (#1654)
+    "union_local_id": None,
+    "union_classification_id": None,
 }
 
 
@@ -197,9 +200,50 @@ def _clean_employee_fields(fields: dict) -> dict:
     return fields
 
 
+def _check_union_home(db: Session, fields: dict, emp: Employee = None) -> None:
+    """The home local and classification (#1654) are on file and agree: a
+    classification belongs to one local. A classification sent without a
+    local takes its own local."""
+    from app.models.union_payroll import UnionClassification, UnionLocal
+
+    if "union_local_id" not in fields and "union_classification_id" not in fields:
+        return
+    local_id = fields.get(
+        "union_local_id", emp.union_local_id if emp is not None else None
+    )
+    class_id = fields.get(
+        "union_classification_id",
+        emp.union_classification_id if emp is not None else None,
+    )
+    if local_id is not None and not db.get(UnionLocal, local_id):
+        raise HTTPException(
+            status_code=422, detail="The home local chosen is not on file."
+        )
+    if class_id is None:
+        return
+    c = db.get(UnionClassification, class_id)
+    if c is None:
+        raise HTTPException(
+            status_code=422, detail="The union classification chosen is not on file."
+        )
+    if local_id is None:
+        fields["union_local_id"] = c.local_id
+    elif c.local_id != local_id:
+        raise HTTPException(
+            status_code=422,
+            detail=said(
+                "{} is a classification of another local. Choose one of the "
+                "home local's classifications, or change the home local.",
+                c.name,
+            ),
+        )
+
+
 @router.post("", response_model=EmployeeResponse, status_code=201)
 def create_employee(data: EmployeeCreate, db: Session = Depends(get_db)):
-    emp = Employee(**_clean_employee_fields(data.model_dump()))
+    fields = _clean_employee_fields(data.model_dump())
+    _check_union_home(db, fields)
+    emp = Employee(**fields)
     # Every new hire gets a self-service portal token and an onboarding checklist.
     _mint_portal_token(emp)
     db.add(emp)
@@ -216,6 +260,7 @@ def update_employee(emp_id: int, data: EmployeeUpdate, db: Session = Depends(get
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
     update_data = reject_null_updates(Employee, data.model_dump(exclude_unset=True))
+    _check_union_home(db, update_data, emp)
     for key, val in _clean_employee_fields(update_data).items():
         setattr(emp, key, val)
     db.commit()

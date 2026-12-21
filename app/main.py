@@ -139,6 +139,7 @@ from app.routes import time_entries, pto, tax_forms
 
 # Tier 2: garnishments + the benefits engine
 from app.routes import deductions, benefits
+from app.routes import union_payroll as union_payroll_routes
 
 # Tier 3: HR admin + employee self-service portal
 from app.routes import onboarding, portal
@@ -1372,6 +1373,8 @@ _ADMIN_ONLY_PREFIXES = (
     "/api/benefits",
     "/api/deductions",
     "/api/onboarding",
+    # union locals, rate sheets and fund rates (#1654): payroll's
+    "/api/union",
 )
 # The parts of an employee record that are a credential or a bank account:
 # the self-service portal token (a full login as that employee —
@@ -1474,6 +1477,7 @@ _TOKEN_PAYROLL_PREFIXES = (
     "/api/document-audits",
     "/api/benefits",
     "/api/deductions",
+    "/api/union",
 )
 _TOKEN_PAYROLL_EMPLOYEE_RE = _re.compile(
     r"^/api/employees(/\d+(/(ytd|opening-ytd))?)?/?$"
@@ -2145,6 +2149,7 @@ app.include_router(pto.router)
 # Tier 2: Advanced deductions, garnishments, and tax forms UI
 app.include_router(deductions.router)
 app.include_router(benefits.router)
+app.include_router(union_payroll_routes.router)
 app.include_router(tax_forms.router)
 
 # Tier 3: Employee onboarding workflows + self-service portal
