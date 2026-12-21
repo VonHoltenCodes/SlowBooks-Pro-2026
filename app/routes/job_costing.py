@@ -196,7 +196,35 @@ equipment_router = APIRouter(prefix="/api/equipment", tags=["equipment"])
 def _eq_response(row: Equipment) -> EquipmentResponse:
     data = EquipmentResponse.model_validate(row)
     data.cost_code_label = row.cost_code.label if row.cost_code else None
+    fa = row.fixed_asset
+    data.fixed_asset_label = f"{fa.asset_number} {fa.name}" if fa else None
     return data
+
+
+def _fixed_asset_or_404(db: Session, asset_id) -> None:
+    """A unit's fixed asset (#1568) must be one on the books; at most one
+    unit stands for it, so its depreciation is counted once."""
+    if asset_id is None:
+        return
+    from app.models.fixed_assets import FixedAsset
+
+    if db.get(FixedAsset, asset_id) is None:
+        raise HTTPException(status_code=404, detail="Fixed asset not found")
+
+
+def _refuse_a_second_unit_on(db: Session, asset_id, eq_id=None) -> None:
+    if asset_id is None:
+        return
+    q = db.query(Equipment).filter(Equipment.fixed_asset_id == asset_id)
+    if eq_id is not None:
+        q = q.filter(Equipment.id != eq_id)
+    other = q.first()
+    if other:
+        raise HTTPException(
+            status_code=409,
+            detail=f"That fixed asset is already {other.name}'s; a fixed asset "
+            "stands for one unit, so its depreciation is counted once.",
+        )
 
 
 @equipment_router.get("", response_model=list[EquipmentResponse])
@@ -210,6 +238,8 @@ def list_equipment(include_inactive: bool = False, db: Session = Depends(get_db)
 @equipment_router.post("", response_model=EquipmentResponse, status_code=201)
 def create_equipment(data: EquipmentCreate, db: Session = Depends(get_db)):
     _account_or_404(db, data.recovery_account_id)
+    _fixed_asset_or_404(db, data.fixed_asset_id)
+    _refuse_a_second_unit_on(db, data.fixed_asset_id)
     row = Equipment(**data.model_dump())
     db.add(row)
     db.commit()
@@ -225,6 +255,9 @@ def update_equipment(eq_id: int, data: EquipmentUpdate, db: Session = Depends(ge
     changes = reject_null_updates(Equipment, data.model_dump(exclude_unset=True))
     if "recovery_account_id" in changes:
         _account_or_404(db, changes["recovery_account_id"])
+    if "fixed_asset_id" in changes:
+        _fixed_asset_or_404(db, changes["fixed_asset_id"])
+        _refuse_a_second_unit_on(db, changes["fixed_asset_id"], eq_id)
     for k, v in changes.items():
         setattr(row, k, v)
     db.commit()
@@ -241,6 +274,21 @@ def delete_equipment(eq_id: int, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=400,
             detail="Equipment has posted job costs — mark it inactive instead",
+        )
+    # a bill line or journal line coded to the unit (#1568) keeps it too
+    from app.models.bills import BillLine
+    from app.models.transactions import TransactionLine
+
+    coded = (
+        db.query(BillLine.id).filter(BillLine.equipment_id == eq_id).first()
+        or db.query(TransactionLine.id)
+        .filter(TransactionLine.equipment_id == eq_id)
+        .first()
+    )
+    if coded:
+        raise HTTPException(
+            status_code=400,
+            detail="Equipment has bill lines coded to it — mark it inactive instead",
         )
     db.delete(row)
     db.commit()

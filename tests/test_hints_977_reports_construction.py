@@ -341,8 +341,8 @@ FACTS = [
 # unapplied row, Income by Customer's header line and its Not income column;
 # 26 with Unbilled Job Costs' note on what counts as billed (#1206)
 # 27 and 10: the Pending Change Order Log and the job's pending line and
-# Sent to field (#1570)
-TORTOISES = {"reports.js": 27, "jobs.js": 10, "job_costs.js": 5}
+# Sent to field (#1570); 28: Equipment Earnings and Cost (#1568)
+TORTOISES = {"reports.js": 28, "jobs.js": 10, "job_costs.js": 5}
 
 
 def _src(name):

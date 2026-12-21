@@ -20,6 +20,7 @@ from app.routes.invoices.helpers import _due_date_from_terms, refuse_due_before_
 from app.models.bills import Bill, BillLine, BillStatus
 from app.models.contacts import Vendor
 from app.models.items import Item
+from app.models.job_costing import Equipment
 from app.models.purchase_orders import PurchaseOrder, PurchaseOrderLine
 from app.schemas.bills import (
     BillCreate,
@@ -201,6 +202,22 @@ def _default_bill_number(db: Session, vendor: Vendor, date) -> str:
     return f"{base}-{n}"
 
 
+def _line_equipment(db: Session, n: int, line_data, booked: dict):
+    """The unit a bill line is coded to (#1568): the one it sends, else the
+    one its stored line had. A unit that is not on the list is refused."""
+    fields = getattr(line_data, "model_fields_set", set())
+    if "equipment_id" in fields:
+        eq_id = line_data.equipment_id
+    else:
+        eq_id = booked.get(getattr(line_data, "id", None))
+    if eq_id is not None and db.get(Equipment, eq_id) is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Line {n}: equipment #{eq_id} is not on the equipment list.",
+        )
+    return eq_id
+
+
 def _post_bill_lines(
     db: Session,
     bill: Bill,
@@ -214,6 +231,7 @@ def _post_bill_lines(
     retainage_held: Decimal = Decimal("0"),
     booked_use_tax_rates=None,
     booked_accounts=None,
+    booked_equipment=None,
 ):
     """Write the bill's lines, post its journal (DR each line's account or
     Inventory, CR Accounts Payable) and record its inventory receipts. Used
@@ -227,11 +245,17 @@ def _post_bill_lines(
 
     `booked_accounts` (an edit's): the account each of the bill's lines was
     saved on, by line id. A line sent with its id and that account keeps it
-    even when it is a control a new line is refused (#785)."""
+    even when it is a control a new line is refused (#785).
+
+    `booked_equipment` (an edit's): the unit each of the bill's lines was
+    coded to, by line id (#1568). A line sent with its id and no
+    equipment_id keeps its unit, so a form that does not draw the column
+    leaves it alone; one that sends equipment_id sets it (null clears it)."""
     from app.services.currency import convert_lines
 
     booked_use_tax_rates = booked_use_tax_rates or {}
     booked_accounts = booked_accounts or {}
+    booked_equipment = booked_equipment or {}
 
     # A missing Accounts Payable account is the first thing to say (#119),
     # ahead of anything about one line.
@@ -313,6 +337,7 @@ def _post_bill_lines(
                 vendor.default_expense_account_id
             )
 
+        equipment_id = _line_equipment(db, i + 1, line_data, booked_equipment)
         bill_line = BillLine(
             bill_id=bill.id,
             item_id=line_data.item_id,
@@ -326,6 +351,7 @@ def _post_bill_lines(
             cost_code_id=line_data.cost_code_id,
             cost_type=eff_cost_type,
             purchase_order_line_id=getattr(line_data, "purchase_order_line_id", None),
+            equipment_id=equipment_id,
             function=line_data.function,
             is_billable=line_data.is_billable,
             use_tax=getattr(line_data, "use_tax", None),
@@ -344,6 +370,8 @@ def _post_bill_lines(
                     "class_id": line_data.class_id,
                     "cost_code_id": line_data.cost_code_id,
                     "cost_type": eff_cost_type,
+                    # the unit rides to the journal line, and to its use tax
+                    "equipment_id": equipment_id,
                     "is_billable": line_data.is_billable,
                     # absent = default from the fund; explicit null = unassigned
                     **(
@@ -853,6 +881,7 @@ def update_bill(
                 # Keep the commitment back-link across a repost (#553), so a
                 # later void still restores the PO line's billed_amount.
                 purchase_order_line_id=ln.purchase_order_line_id,
+                equipment_id=ln.equipment_id,
                 is_billable=bool(ln.is_billable),
                 use_tax=ln.use_tax,
                 id=ln.id,
@@ -1040,6 +1069,7 @@ def update_bill(
         # lines are deleted: the re-post keeps it for a line sent with its id
         booked_use_tax_rates = {ln.id: ln.use_tax_rate for ln in bill.lines}
         booked_accounts = {ln.id: ln.account_id for ln in bill.lines}
+        booked_equipment = {ln.id: ln.equipment_id for ln in bill.lines}
         if data.lines is not None:
             sent_ids = set()
             for sent in data.lines:
@@ -1103,6 +1133,7 @@ def update_bill(
             retainage_held=retainage_held,
             booked_use_tax_rates=booked_use_tax_rates,
             booked_accounts=booked_accounts,
+            booked_equipment=booked_equipment,
         )
         db.flush()
         db.refresh(bill)

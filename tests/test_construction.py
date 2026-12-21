@@ -153,6 +153,7 @@ def test_report_center_holds_the_contractor_cards_in_the_jobs_section_and_keeps_
         "pending-change-order-log",  # #1570
         "buyout",
         "job-cost-by-vendor",
+        "equipment-earnings",  # #1568
         "cost-to-complete-forecast",
         "commitment-status",
         "field-ticket-log",

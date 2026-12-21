@@ -58,6 +58,7 @@ TITLES = {
     "/api/reports/pending-change-order-log/print": "Pending Change Order Log",
     "/api/reports/buyout/print": "Buyout Report",
     "/api/reports/job-cost-by-vendor/print": "Job Cost by Vendor",
+    "/api/reports/equipment-earnings/print": "Equipment Earnings and Cost",
     "/api/reports/job-profitability/print": "Job Profitability",
     "/api/reports/job-budget-vs-actual/print": "Job Budget vs Actual",
     "/api/reports/unbilled-job-costs/print": "Unbilled Job Costs",
@@ -85,6 +86,10 @@ AS_OF_ONLY = {
     "/api/reports/retainage/print",
     "/api/reports/compliance/print",
 }
+
+# Construction reports over a date range (#1568): construction mode, with
+# the start and end dates.
+CONSTRUCTION_DATED = {"/api/reports/equipment-earnings/print"}
 
 
 @pytest.fixture
@@ -141,7 +146,8 @@ def test_every_report_pdf_route_has_a_print_route_beside_it():
 def test_each_print_page_is_the_pdfs_html_with_the_print_script(client, urls, rendered):
     for path, (print_url, pdf_url) in urls.items():
         rendered.clear()
-        mode = "construction" if path in AS_OF_ONLY else "business"
+        construction = path in AS_OF_ONLY or path in CONSTRUCTION_DATED
+        mode = "construction" if construction else "business"
         assert (
             client.put("/api/settings", json={"company_type": mode}).status_code == 200
         )

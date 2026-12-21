@@ -540,6 +540,7 @@ const BillsPage = {
         await CostCodes.load();
         await CostTypes.load();
         await Nonprofit.loadFunds();
+        await BillsPage.loadEquipment(bill);
 
         BillsPage._vendors = vendors;
         // the bill being edited, whose own terms answer by its own rule
@@ -571,7 +572,7 @@ const BillsPage = {
                 </div>
                 <h3 style="margin:12px 0 8px;font-size:14px;">Line Items</h3>
                 <div class="table-container table-container--scroll"><table class="line-items-table bill-lines-table">
-                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-billable" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
+                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.equipmentHeadHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-billable" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
                     <tbody id="bill-lines">${bill ? '' : BillsPage.lineHtml(0)}</tbody>
                 </table></div>
                 <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="BillsPage.addLine()">+ Add Line</button>
@@ -644,12 +645,47 @@ const BillsPage = {
                 <td><select class="line-item" onchange="BillsPage.itemSelected(this)">${ItemQuickAdd.options(BillsPage._items, l.item_id)}</select></td>
                 <td>${AccountQuickAdd.picker(`<select class="line-account" style="width:100%;"${stock ? ' disabled title="Stock items are recorded in Inventory"' : ''}><option value="">Choose...</option>${acctOpts}</select>`, 'bill', { disabled: stock })}</td>
                 <td><input class="line-desc" value="${escapeHtml(l.description || '')}"></td>
-                ${CostCodes.cellHtml('line-cost-code', l.cost_code_id)}${CostTypes.cellHtml('line-cost-type', l.cost_type)}${BillsPage.useTaxCellHtml(l)}${Nonprofit.cellHtml('line-function', l.function, l.class_id)}
+                ${CostCodes.cellHtml('line-cost-code', l.cost_code_id)}${CostTypes.cellHtml('line-cost-type', l.cost_type)}${BillsPage.equipmentCellHtml(l)}${BillsPage.useTaxCellHtml(l)}${Nonprofit.cellHtml('line-function', l.function, l.class_id)}
                 <td style="text-align:center;"><input type="checkbox" class="line-billable" title="Billable"${l.is_billable ? ' checked' : ''}></td>
                 <td><input class="line-qty" type="number" step="0.0001" value="${qty}" oninput="BillsPage.qtyChanged(this)"></td>
                 <td><input class="line-rate money" type="number" step="0.0001" value="${rate}" oninput="BillsPage.recalc()"></td>
                 <td class="col-amount line-amount"><input class="line-amt money" type="number" step="any" value="${amount}" title="The line's amount; type a quantity and rate instead to price it" oninput="BillsPage.recalc()" onchange="BillsPage.amtChanged(this)"></td>
             </tr>`;
+    },
+
+    // The Equipment column (construction, #1568): the piece of equipment a
+    // line's cost is for (a repair, fuel, a rental), which the Equipment
+    // Earnings and Cost report adds up as the unit's cost. Drawn while the
+    // company is in construction mode and has a unit, or a line of the bill
+    // already names one; an inactive unit is offered only to the line that
+    // has it. With no column the lines send no equipment_id, and the server
+    // keeps each stored line's unit.
+    _equipment: [],
+    _equipmentShown: false,
+    async loadEquipment(bill) {
+        BillsPage._equipment = [];
+        const coded = !!(bill && (bill.lines || []).some(l => l.equipment_id));
+        if (Terms.isConstruction() || coded) {
+            try { BillsPage._equipment = await API.get('/equipment?include_inactive=true'); } catch (e) { BillsPage._equipment = []; }
+        }
+        BillsPage._equipmentShown = coded || (Terms.isConstruction() && BillsPage._equipment.some(q => q.is_active));
+    },
+    equipmentHeadHtml() {
+        return BillsPage._equipmentShown ? `<th scope="col" class="col-equipment" title="The piece of equipment this cost is for: it counts as the unit's cost on the Equipment Earnings and Cost report">Equipment</th>` : '';
+    },
+    equipmentCellHtml(l) {
+        if (!BillsPage._equipmentShown) return '';
+        const cur = l.equipment_id ? String(l.equipment_id) : '';
+        const opts = BillsPage._equipment
+            .filter(q => q.is_active || String(q.id) === cur)
+            .map(q => `<option value="${q.id}"${String(q.id) === cur ? ' selected' : ''}>${escapeHtml([q.code, q.name].filter(Boolean).join(' '))}</option>`).join('');
+        return `<td><select class="line-equipment" aria-label="Equipment" style="min-width:120px;"><option value="">—</option>${opts}</select></td>`;
+    },
+    // undefined with no column: the key is left out and the line keeps its unit
+    equipmentFromRow(row) {
+        const sel = row.querySelector('.line-equipment');
+        if (!sel) return undefined;
+        return sel.value ? parseInt(sel.value, 10) : null;
     },
 
     // The Use tax box (construction, beside Cost Type). Unticked, the line
@@ -964,6 +1000,7 @@ const BillsPage = {
                 ...Nonprofit.linePayload(row, 'line-function'),
                 is_billable: !!row.querySelector('.line-billable')?.checked,
                 use_tax: BillsPage.useTaxFromRow(row),
+                equipment_id: BillsPage.equipmentFromRow(row),
                 line_order: i,
             });
         });

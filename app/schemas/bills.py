@@ -52,6 +52,9 @@ class BillLineCreate(StrictModel):
     cost_code_id: Optional[int] = None
     cost_type: Optional[str] = None
     purchase_order_line_id: Optional[int] = None
+    # Construction (#1568): the piece of equipment the line's cost is for.
+    # Unsent on an edit of a stored line = the line keeps its unit.
+    equipment_id: Optional[int] = None
     function: Optional[str] = None
     is_billable: bool = False
     # Use tax (construction): null follows the job's sales tax rule, true
@@ -145,6 +148,7 @@ class BillLineResponse(BaseModel):
     cost_code_id: Optional[int] = None
     cost_type: Optional[str] = None
     purchase_order_line_id: Optional[int] = None
+    equipment_id: Optional[int] = None
     function: Optional[str] = None
     is_billable: bool = False
     use_tax: Optional[bool] = None

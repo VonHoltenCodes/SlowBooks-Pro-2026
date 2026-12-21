@@ -6854,15 +6854,17 @@ SettingsPage.loadEquipment = async function () {
         const list = await API.get('/equipment?include_inactive=true');
         if (!list.length) { el.innerHTML = '<div style="font-size:11px; color:var(--text-muted);">No equipment yet.</div>'; return; }
         el.innerHTML = `<div class="table-container"><table>
-            <thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col" class="amount">$/hr</th><th scope="col">Cost code</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col" class="amount">$/hr</th><th scope="col">Cost code</th><th scope="col">Fixed asset</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
             <tbody>` + list.map(q => `<tr>
                 <td><code>${escapeHtml(q.code || '')}</code></td>
                 <td>${escapeHtml(q.name)}</td>
                 <td class="amount">${formatCurrency(q.hourly_rate)}</td>
                 <td>${escapeHtml(q.cost_code_label || '')}</td>
+                <td>${escapeHtml(q.fixed_asset_label || '')}</td>
                 <td>${q.is_active ? 'Active' : 'Inactive'}</td>
                 <td class="actions">
                     <button type="button" class="btn btn-sm btn-secondary" data-write onclick="SettingsPage.rateEquipment(${q.id})">Set rate</button>
+                    <button type="button" class="btn btn-sm btn-secondary" data-write onclick="SettingsPage.linkEquipmentAsset(${q.id})">Fixed asset</button>
                     <button type="button" class="btn btn-sm btn-secondary" data-write onclick="SettingsPage.toggleEquipment(${q.id}, ${!q.is_active})">${q.is_active ? 'Deactivate' : 'Activate'}</button>
                 </td>
             </tr>`).join('') + `</tbody></table></div>`;
@@ -6889,6 +6891,43 @@ SettingsPage.rateEquipment = async function (id) {
     if (v === null) return;
     try {
         await API.put(`/equipment/${id}`, { hourly_rate: parseFloat(v) || 0 });
+        SettingsPage.loadEquipment();
+    } catch (err) { toast(err.message, 'error'); }
+};
+
+// A unit's fixed asset (#1568): the asset's depreciation counts as the
+// unit's cost on the Equipment Earnings and Cost report. One asset stands
+// for one unit.
+SettingsPage.linkEquipmentAsset = async function (id) {
+    let units = [], assets = [];
+    try {
+        [units, assets] = await Promise.all([API.get('/equipment?include_inactive=true'), API.get('/fixed-assets?include_disposed=false')]);
+    } catch (err) { toast(err.message, 'error'); return; }
+    const unit = units.find(q => q.id === id);
+    if (!unit) return;
+    const takenBy = {};
+    units.forEach(q => { if (q.fixed_asset_id && q.id !== id) takenBy[q.fixed_asset_id] = q.name; });
+    const opts = assets.map(a => `<option value="${a.id}"${a.id === unit.fixed_asset_id ? ' selected' : ''}${takenBy[a.id] ? ' disabled' : ''}>${escapeHtml(`${a.asset_number} ${a.name}`)}${takenBy[a.id] ? ` (${escapeHtml(takenBy[a.id])})` : ''}</option>`).join('');
+    openModal(`Fixed asset for ${unit.name}`, `
+        <form onsubmit="event.preventDefault(); SettingsPage.saveEquipmentAsset(${Number(id)})">
+            <div class="form-group">
+                <label for="eq-fixed-asset">Fixed asset ${hint('The fixed asset this unit is on the books as. Its depreciation counts as the unit\'s cost on the Equipment Earnings and Cost report. A fixed asset stands for one unit.', 'Fixed asset')}</label>
+                <select id="eq-fixed-asset"><option value="">None</option>${opts}</select>
+            </div>
+            ${assets.length ? '' : '<p style="font-size:11px; color:var(--text-muted);">No fixed assets on the books yet: add the unit under Fixed Assets first.</p>'}
+            <div class="form-actions">
+                <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Fixed Asset</button>
+            </div>
+        </form>`);
+};
+
+SettingsPage.saveEquipmentAsset = async function (id) {
+    const v = document.getElementById('eq-fixed-asset')?.value || '';
+    try {
+        await API.put(`/equipment/${id}`, { fixed_asset_id: v ? parseInt(v, 10) : null });
+        closeModal();
+        toast('Fixed asset saved');
         SettingsPage.loadEquipment();
     } catch (err) { toast(err.message, 'error'); }
 };
