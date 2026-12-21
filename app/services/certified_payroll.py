@@ -286,6 +286,13 @@ class _Row:
     cash_rate: Decimal
     plan_fringe: Optional[Decimal]
     needs_classification: bool = False
+    # a union row: the per-hour premium paid on its hours (named), the
+    # hours paid to reach the daily minimum, the day's allowances
+    premium: Decimal = ZERO
+    premium_names: str = ""
+    minimum_hours: Decimal = ZERO
+    allowance_taxable: Decimal = ZERO
+    allowance_other: Decimal = ZERO
     st: list = field(default_factory=lambda: [ZERO] * 7)
     ot: list = field(default_factory=lambda: [ZERO] * 7)
     dt_hours: Decimal = ZERO
@@ -294,6 +301,11 @@ class _Row:
     @property
     def total_st(self) -> Decimal:
         return sum(self.st, ZERO)
+
+    @property
+    def rate_paid(self) -> Decimal:
+        """The straight-time rate actually paid: the wage and any premium."""
+        return self.rate + self.premium
 
     @property
     def total_ot(self) -> Decimal:
@@ -470,7 +482,10 @@ def build(db: Session, job_id: int, week_ending) -> dict:
         stubs_by_emp.setdefault(emp.id, {})[stub.id] = stub
         label, needs = _classification(db, f, emp, job.id, class_cache)
         cash = _d(f.cash_fringe_rate)
-        if f.kind == "union":
+        if f.kind == "union" and getattr(te, "union_no_contribution", False):
+            # hours marked "no employer contributions": no fund got anything
+            plan = ZERO
+        elif f.kind == "union":
             cid = f.fund_classification_id or f.classification_id
             key = (stub.id, cid)
             if key not in fringe_cache:
@@ -483,16 +498,33 @@ def build(db: Session, job_id: int, week_ending) -> dict:
         else:
             plan = None
         rate = _d(f.rate)
-        rkey = (emp.id, label.lower(), f.kind, rate, cash, plan)
+        premium = _d(f.premium_rate)
+        pnames = f.premium_names or ""
+        rkey = (emp.id, label.lower(), f.kind, rate, premium, pnames, cash, plan)
         r = rows.get(rkey)
         if r is None:
             r = rows[rkey] = _Row(emp, label, f.kind, rate, cash, plan, needs)
+            r.premium, r.premium_names = premium, pnames
         i = (f.work_date - start).days
         reg, ot, dt = _d(f.hours_regular), _d(f.hours_overtime), _d(f.hours_doubletime)
+        paid = rate + premium
+        minimum = _d(f.minimum_hours)
         r.st[i] += reg
         r.ot[i] += ot + dt
         r.dt_hours += dt
-        r.money += reg * rate + ot * rate * OT + dt * rate * DT + cash * (reg + ot + dt)
+        r.minimum_hours += minimum
+        r.allowance_taxable += _d(f.allowance_taxable)
+        r.allowance_other += _d(f.allowance_other)
+        # the hours at the rate paid (a premium weighted as the wage), the
+        # minimum's hours at the wage at straight time (no premium: the
+        # pay run pays them so), cash in lieu at straight time per hour
+        r.money += (
+            reg * paid
+            + ot * paid * OT
+            + dt * paid * DT
+            + minimum * rate
+            + cash * (reg + ot + dt)
+        )
 
     ordered = sorted(
         rows.values(),
@@ -582,6 +614,10 @@ def build(db: Session, job_id: int, week_ending) -> dict:
         "prepared": date.today(),
         "total_st": _q(sum((r.total_st for r in ordered), ZERO)),
         "total_ot": _q(sum((r.total_ot for r in ordered), ZERO)),
+        "total_minimum": _q(sum((r.minimum_hours for r in ordered), ZERO)),
+        "total_allowances": _q(
+            sum((r.allowance_taxable + r.allowance_other for r in ordered), ZERO)
+        ),
         "total_gross_project": _q(sum((_q(r.money) for r in ordered), ZERO)),
         "needs_classification": [
             {"employee_id": r.employee.id, "employee_name": _name(r.employee)}
@@ -622,7 +658,8 @@ def lines(
             shown_ssn[emp.id] = full or masked(emp.ssn_last_four)
         first = emp.id not in first_seen
         first_seen.add(emp.id)
-        dt_rate = _q(r.rate * DT) if r.dt_hours else None
+        paid = r.rate_paid
+        dt_rate = _q(paid * DT) if r.dt_hours else None
         out.append(
             {
                 "employee_id": emp.id,
@@ -637,9 +674,19 @@ def lines(
                 "ot": [_q(h) for h in r.ot],
                 "total_st": _q(r.total_st),
                 "total_ot": _q(r.total_ot),
-                "total_hours": _q(r.total_st + r.total_ot),
-                "rate_st": _q(r.rate) if r.rate == _q(r.rate) else r.rate,
-                "rate_ot": _q(r.rate * OT),
+                "minimum_hours": _q(r.minimum_hours),
+                "total_hours": _q(r.total_st + r.total_ot + r.minimum_hours),
+                "rate_st": _q(paid) if paid == _q(paid) else paid,
+                "rate_ot": _q(paid * OT),
+                "rate_base": _q(r.rate) if r.rate == _q(r.rate) else r.rate,
+                "premium": (
+                    None
+                    if not r.premium
+                    else (_q(r.premium) if r.premium == _q(r.premium) else r.premium)
+                ),
+                "premium_names": r.premium_names,
+                "allowance_taxable": _q(r.allowance_taxable),
+                "allowance_other": _q(r.allowance_other),
                 "rate_dt": dt_rate,
                 "cash_fringe": _q(r.cash_rate) if r.cash_rate else None,
                 "plan_fringe": None if r.plan_fringe is None else _q(r.plan_fringe),
@@ -710,8 +757,14 @@ def as_json(report: dict) -> dict:
                 "total_st": float(ln["total_st"]),
                 "total_ot": float(ln["total_ot"]),
                 "total_hours": float(ln["total_hours"]),
+                "minimum_hours": float(ln["minimum_hours"]),
                 "rate_st": float(ln["rate_st"]),
                 "rate_ot": float(ln["rate_ot"]),
+                "rate_base": float(ln["rate_base"]),
+                "premium": num(ln["premium"]),
+                "premium_names": ln["premium_names"],
+                "allowance_taxable": float(ln["allowance_taxable"]),
+                "allowance_other": float(ln["allowance_other"]),
                 "rate_dt": num(ln["rate_dt"]),
                 "cash_fringe": num(ln["cash_fringe"]),
                 "plan_fringe": num(ln["plan_fringe"]),
@@ -748,6 +801,8 @@ def as_json(report: dict) -> dict:
         "prepared": report["prepared"].isoformat(),
         "total_st": float(report["total_st"]),
         "total_ot": float(report["total_ot"]),
+        "total_minimum": float(report["total_minimum"]),
+        "total_allowances": float(report["total_allowances"]),
         "total_gross_project": float(report["total_gross_project"]),
         "needs_classification": report["needs_classification"],
         "role_words": ROLE_WORDS.get(report["settings"]["role"], ""),
@@ -764,6 +819,8 @@ CSV_HEAD = (
     ]
     + ["total_st", "total_ot", "total_hours", "rate_st", "rate_ot", "rate_dt"]
     + ["cash_in_lieu_per_hour", "plan_fringe_per_hour", "gross_this_project"]
+    + ["minimum_pay_hours", "base_rate", "premium_per_hour", "premium"]
+    + ["allowances_taxable", "allowances_not_taxable"]
     + [
         "gross_all_work",
         "pay_period",
@@ -772,6 +829,11 @@ CSV_HEAD = (
     ]
     + ["state_withholding", "other_deductions", "total_deductions", "net_pay"]
 )
+
+
+def _rate(v) -> str:
+    v = _d(v)
+    return f"{v:.2f}" if v == _q(v) else str(v)
 
 
 def csv_text(
@@ -827,16 +889,18 @@ def csv_text(
                 _n(ln["total_st"]),
                 _n(ln["total_ot"]),
                 _n(ln["total_hours"]),
-                (
-                    f"{_d(ln['rate_st']):.2f}"
-                    if _d(ln["rate_st"]) == _q(_d(ln["rate_st"]))
-                    else str(ln["rate_st"])
-                ),
+                _rate(ln["rate_st"]),
                 _n(ln["rate_ot"]),
                 opt(ln["rate_dt"]),
                 opt(ln["cash_fringe"]),
                 opt(ln["plan_fringe"]),
                 _n(ln["gross_project"]),
+                _n(ln["minimum_hours"]),
+                _rate(ln["rate_base"]),
+                "" if ln["premium"] is None else _rate(ln["premium"]),
+                ln["premium_names"],
+                _n(ln["allowance_taxable"]),
+                _n(ln["allowance_other"]),
                 *money,
             ]
         )

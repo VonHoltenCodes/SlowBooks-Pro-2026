@@ -132,8 +132,8 @@
                 <td class="ssn">{% if r.first %}{{ r.ssn }}{% endif %}</td>
                 <td>{% if r.needs_classification %}<span class="need">{{ r.classification }}</span>{% else %}{{ r.classification }}{% endif %}</td>
                 {% for i in range(7) %}<td class="r">{{ '%.2f' | format(r.st[i]) if r.st[i] else '' }}{% if r.ot[i] %}<div class="ot">OT {{ '%.2f' | format(r.ot[i]) }}</div>{% endif %}</td>{% endfor %}
-                <td class="r">{{ '%.2f' | format(r.total_st) }}<div class="ot">OT {{ '%.2f' | format(r.total_ot) }}</div></td>
-                <td class="r">{{ r.rate_st | currency }}<div class="ot">OT {{ r.rate_ot | currency }}{% if r.rate_dt %}; DT {{ r.rate_dt | currency }}{% endif %}</div></td>
+                <td class="r">{{ '%.2f' | format(r.total_st) }}<div class="ot">OT {{ '%.2f' | format(r.total_ot) }}</div>{% if r.minimum_hours %}<div class="ot">Min. pay {{ '%.2f' | format(r.minimum_hours) }}</div>{% endif %}</td>
+                <td class="r">{{ r.rate_st | currency }}<div class="ot">OT {{ r.rate_ot | currency }}{% if r.rate_dt %}; DT {{ r.rate_dt | currency }}{% endif %}</div>{% if r.premium %}<div class="ot">Wage {{ r.rate_base | currency }} + {{ r.premium_names or 'premium' }} {{ r.premium | currency }}</div>{% endif %}</td>
                 <td class="r small">{% if r.plan_fringe is not none %}{{ r.plan_fringe | currency }} plans{% endif %}{% if r.cash_fringe %}<div class="ot">{{ r.cash_fringe | currency }}<br>cash in lieu</div>{% endif %}</td>
                 <td class="r">{{ r.gross_project | currency }}</td>
                 {% if m %}
@@ -158,7 +158,7 @@
             <tr>
                 <td colspan="3">Totals</td>
                 {% for i in range(7) %}<td class="r"></td>{% endfor %}
-                <td class="r">{{ '%.2f' | format(report.total_st) }}<div class="ot">OT {{ '%.2f' | format(report.total_ot) }}</div></td>
+                <td class="r">{{ '%.2f' | format(report.total_st) }}<div class="ot">OT {{ '%.2f' | format(report.total_ot) }}</div>{% if report.total_minimum %}<div class="ot">Min. pay {{ '%.2f' | format(report.total_minimum) }}</div>{% endif %}</td>
                 <td></td><td></td>
                 <td class="r">{{ report.total_gross_project | currency }}</td>
                 <td colspan="7"></td>
@@ -168,7 +168,12 @@
     {% endif %}
 
     <div class="notes">
-        <p>Straight time (ST) is regular hours; overtime (OT) includes double time, whose rate is shown when worked. Gross this project is the week's hours on this project at the rates paid{% if rows | selectattr('cash_fringe') | list %}, plus cash in lieu of fringes at straight time for every hour{% endif %}. Gross all work, deductions and net pay are those of the pay period the week's hours were paid in; when a pay period is longer than the week, the line under the employee names it.</p>
+        <p>Straight time (ST) is regular hours; overtime (OT) includes double time, whose rate is shown when worked. Gross this project is the week's hours on this project at the rates paid{% if rows | selectattr('cash_fringe') | list %}, plus cash in lieu of fringes at straight time for every hour{% endif %}{% if report.total_minimum %}, plus the hours paid to reach a daily minimum (Min. pay: paid at the straight-time wage, not hours worked on a day){% endif %}.{% if rows | selectattr('premium') | list %} A rate with a premium is the wage and the premium per hour paid on those hours; overtime is figured on both.{% endif %} Gross all work, deductions and net pay are those of the pay period the week's hours were paid in; when a pay period is longer than the week, the line under the employee names it.</p>
+        {% if report.total_allowances %}
+        <div class="section-label">Allowances paid for days on this project</div>
+        <p>Daily allowances are not wages for the prevailing wage rate and are not in Gross this project; a taxable one is in Gross all work.</p>
+        {% for r in rows if r.allowance_taxable or r.allowance_other %}<p>{{ r.name }}, {{ r.classification }}:{% if r.allowance_taxable %} {{ r.allowance_taxable | currency }} taxable{% endif %}{% if r.allowance_taxable and r.allowance_other %},{% endif %}{% if r.allowance_other %} {{ r.allowance_other | currency }} not taxable{% endif %}.</p>{% endfor %}
+        {% endif %}
         {% if report.unpaid %}
         <div class="section-label">Time on this project not yet on a processed pay run (left off)</div>
         {% for u in report.unpaid %}<p>{{ u.employee_name }}, {{ u.date | fdate }}, {{ '%.2f' | format(u.hours) }} hours: {{ u.reason }}.</p>{% endfor %}

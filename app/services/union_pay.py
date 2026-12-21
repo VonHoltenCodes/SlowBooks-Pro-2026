@@ -237,6 +237,8 @@ class Work:
     # extras chosen (union_sheet_extras ids)
     no_contribution: bool = False
     extra_ids: list = field(default_factory=list)
+    # the time entry these hours are (None for hours typed on the stub)
+    entry_id: Optional[int] = None
 
     @property
     def worked(self) -> Decimal:
@@ -264,6 +266,29 @@ class UnionPay:
     funds: list = field(default_factory=list)
     # one benefits_engine.Resolved per fund with an amount
     resolved: list = field(default_factory=list)
+    # time entry id -> what the sheet's options added for that entry (the
+    # weekly certified payroll report reads it; never a figure of the pay):
+    # premium_rate (the per-hour premiums on its hours), premium_names,
+    # minimum_hours (paid to reach the daily minimum, when the day's main
+    # work was this entry), allowance_taxable and allowance_other (its
+    # day's allowances, when this entry was the first that day to choose
+    # them)
+    by_entry: dict = field(default_factory=dict)
+
+
+def _entry_part(pay: "UnionPay", entry_id) -> Optional[dict]:
+    if entry_id is None:
+        return None
+    return pay.by_entry.setdefault(
+        entry_id,
+        {
+            "premium_rate": ZERO,
+            "premium_names": [],
+            "minimum_hours": ZERO,
+            "allowance_taxable": ZERO,
+            "allowance_other": ZERO,
+        },
+    )
 
 
 @dataclass
@@ -526,6 +551,10 @@ class _Figuring:
                     pl["hours_overtime"] += w.overtime
                     pl["hours_doubletime"] += w.doubletime
                     premium_lines.append(pl)
+                    part = _entry_part(pay, w.entry_id)
+                    if part is not None:
+                        part["premium_rate"] += amount
+                        part["premium_names"].append(x.name)
                 else:
                     akey = ("allowance", local.id, sheet.id, x.name, amount)
                     got = allowances.setdefault(
@@ -536,9 +565,12 @@ class _Figuring:
                             "sheet": sheet,
                             "cls": cls,
                             "days": set(),
+                            "first": {},
                         },
                     )
                     got["days"].add(w.day)
+                    # the first entry of the day to choose it carries it
+                    got["first"].setdefault(w.day, w.entry_id)
 
             # the funds: always the home local's, from its sheet that day
             # (the wage line's key holds the local and classification, so
@@ -594,8 +626,8 @@ class _Figuring:
                 (w, cls, local, sheet, wage, group, cell_class)
             )
 
-        self._minimum(days, wage_lines)
-        self._allowances(allowances, wage_lines)
+        self._minimum(days, wage_lines, pay)
+        self._allowances(allowances, wage_lines, pay)
 
         for i, line in enumerate(wage_lines.values()):
             w = line["wage"]
@@ -636,7 +668,7 @@ class _Figuring:
         pay.gross = _q(pay.wage_total + pay.taxable_allowances + pay.taxed_funds)
         return pay
 
-    def _minimum(self, days: dict, wage_lines: dict) -> None:
+    def _minimum(self, days: dict, wage_lines: dict, pay: UnionPay) -> None:
         """The daily minimum: a day worked with fewer hours than the sheet's
         minimum is paid up to it at straight time, in the classification
         with the most hours that day (the first on a tie), on that work's
@@ -669,6 +701,10 @@ class _Figuring:
             )
             line["hours_regular"] += add
             line["fund_classification_id"] = cell_class.id
+            # the minimum belongs to the main work's first entry that day
+            part = _entry_part(pay, w.entry_id)
+            if part is not None:
+                part["minimum_hours"] += add
             group.pieces.append(
                 _Piece(
                     day,
@@ -682,10 +718,15 @@ class _Figuring:
                 )
             )
 
-    def _allowances(self, allowances: dict, wage_lines: dict) -> None:
+    def _allowances(self, allowances: dict, wage_lines: dict, pay: UnionPay) -> None:
         for akey, got in allowances.items():
             x = got["x"]
             amount = _d(x.amount)
+            for eid in got["first"].values():
+                part = _entry_part(pay, eid)
+                if part is not None:
+                    which = "allowance_taxable" if x.taxable else "allowance_other"
+                    part[which] += amount
             line = self._line_for(
                 wage_lines,
                 akey,
@@ -963,6 +1004,7 @@ def works_from_entries(entries) -> list[Work]:
             doubletime=_d(te.hours_doubletime),
             no_contribution=bool(getattr(te, "union_no_contribution", False)),
             extra_ids=_entry_extras(te),
+            entry_id=getattr(te, "id", None),
         )
         for te in entries
     ]

@@ -292,8 +292,8 @@ const CertifiedPayrollPage = {
                 <td>${l.first ? escapeHtml(l.ssn_masked) : ''}</td>
                 <td>${l.needs_classification ? `<span class="badge badge-draft">${escapeHtml(l.classification)}</span>` : escapeHtml(l.classification)}</td>
                 ${l.st.map((st, i) => `<td class="amount">${cell(st, l.ot[i])}</td>`).join('')}
-                <td class="amount">${cell(l.total_st, l.total_ot) || '0.00'}</td>
-                <td class="amount">${formatCurrency(l.rate_st)}<span style="display:block;font-size:11px;">OT ${formatCurrency(l.rate_ot)}${l.rate_dt != null ? `; DT ${formatCurrency(l.rate_dt)}` : ''}</span></td>
+                <td class="amount">${cell(l.total_st, l.total_ot) || '0.00'}${l.minimum_hours ? `<span style="display:block;font-size:11px;">Min. pay ${Number(l.minimum_hours).toFixed(2)}</span>` : ''}</td>
+                <td class="amount">${formatCurrency(l.rate_st)}<span style="display:block;font-size:11px;">OT ${formatCurrency(l.rate_ot)}${l.rate_dt != null ? `; DT ${formatCurrency(l.rate_dt)}` : ''}</span>${l.premium ? `<span style="display:block;font-size:11px;">Wage ${formatCurrency(l.rate_base)} + ${escapeHtml(l.premium_names || 'premium')} ${formatCurrency(l.premium)}</span>` : ''}</td>
                 <td class="amount" style="font-size:12px;">${fringe}</td>
                 <td class="amount">${formatCurrency(l.gross_project)}</td>
                 <td class="amount">${m ? money(m.gross_all_work) : ''}</td>
@@ -306,7 +306,7 @@ const CertifiedPayrollPage = {
             </tr>`;
         }).join('');
         const foot = `<tr style="font-weight:600"><th scope="row" style="text-align:left;">Totals</th><td></td><td></td>${'<td></td>'.repeat(7)}
-            <td class="amount">${cell(rep.total_st, rep.total_ot) || '0.00'}</td><td></td><td></td><td class="amount">${formatCurrency(rep.total_gross_project)}</td>${'<td></td>'.repeat(7)}</tr>`;
+            <td class="amount">${cell(rep.total_st, rep.total_ot) || '0.00'}${rep.total_minimum ? `<span style="display:block;font-size:11px;">Min. pay ${Number(rep.total_minimum).toFixed(2)}</span>` : ''}</td><td></td><td></td><td class="amount">${formatCurrency(rep.total_gross_project)}</td>${'<td></td>'.repeat(7)}</tr>`;
         const grid = rep.lines.length ? `<div class="table-container table-container--frozen" data-page-wide>
             <table class="table--frozen" aria-label="Certified payroll: ${escapeHtml(s.project_name)}, week ending ${escapeHtml(formatDate(rep.week_ending))}">
                 <thead><tr><th scope="col">Employee</th><th scope="col">ID no.</th><th scope="col">Work classification</th>${dayHeads}
@@ -318,9 +318,14 @@ const CertifiedPayrollPage = {
             .map(l => `<li>${escapeHtml(l.name)}: ${l.money.periods.map(p => `${escapeHtml(formatDate(p.period_start))} to ${escapeHtml(formatDate(p.period_end))}, paid ${escapeHtml(formatDate(p.pay_date))}`).join('; ')}</li>`).join('');
         const unpaid = rep.unpaid.length ? `<div class="card note--caution" role="note" style="padding:8px 12px;margin:8px 0;font-size:12px;"><strong>Left off: time on this job not yet on a processed pay run.</strong> Pay it, then show the week again.
             <ul style="margin:4px 0 0 18px;padding:0;">${rep.unpaid.map(u => `<li>${escapeHtml(u.employee_name)}, ${escapeHtml(formatDate(u.date))}, ${Number(u.hours).toFixed(2)} hours: ${escapeHtml(u.reason)}</li>`).join('')}</ul></div>` : '';
+        const allowances = rep.lines.filter(l => l.allowance_taxable || l.allowance_other)
+            .map(l => `<li>${escapeHtml(l.name)}, ${escapeHtml(l.classification)}: ${[l.allowance_taxable ? `${formatCurrency(l.allowance_taxable)} taxable` : '', l.allowance_other ? `${formatCurrency(l.allowance_other)} not taxable` : ''].filter(Boolean).join(', ')}</li>`).join('');
+        const allowanceNote = allowances ? `<div style="font-size:12px;margin:6px 0;"><strong>Allowances paid for days on this project.</strong> Daily allowances are not wages for the prevailing wage rate and are not in Gross this project; a taxable one is in Gross all work.
+            <ul style="margin:4px 0 0 18px;padding:0;">${allowances}</ul></div>` : '';
         return `<div class="cp-report">${changed}${head}${grid}
-            <p style="font-size:12px;margin:6px 0;">Straight time is regular hours; OT includes double time. Gross this project is the week's hours here at the rates paid, plus any cash in lieu of fringes at straight time for every hour.${periods ? ' Gross all work, deductions and net are the pay period\'s when it is longer than the week:' : ''}</p>
+            <p style="font-size:12px;margin:6px 0;">Straight time is regular hours; OT includes double time. Gross this project is the week's hours here at the rates paid, plus any cash in lieu of fringes at straight time for every hour${rep.total_minimum ? ', plus the hours paid to reach a daily minimum (Min. pay: at the straight-time wage, not hours worked on a day)' : ''}.${rep.lines.some(l => l.premium) ? ' A rate with a premium is the wage and the premium per hour paid on those hours; overtime is figured on both.' : ''}${periods ? ' Gross all work, deductions and net are the pay period\'s when it is longer than the week:' : ''}</p>
             ${periods ? `<ul style="font-size:12px;margin:0 0 6px 18px;padding:0;">${periods}</ul>` : ''}
+            ${allowanceNote}
             ${unpaid}
             ${CertifiedPayrollPage.classFormsHtml(rep)}
             ${CertifiedPayrollPage.buttonsHtml(rep)}

@@ -417,7 +417,9 @@ def _notes(groups: list) -> list[str]:
 def _union_wage_for(union, emp, te, sheets: _Sheets):
     """The union wage line an entry was paid on: its classification (the
     employee's own when it names none) on that classification's local's
-    sheet in force on its date, the shift wage when marked."""
+    sheet in force on its date, the shift wage when marked. Always the
+    ordinary wage line: never a premium, daily minimum or allowance line of
+    the sheet's options, which share the classification and the sheet."""
     cid = te.union_classification_id or emp.union_classification_id
     if cid is None:
         return None, None
@@ -427,7 +429,8 @@ def _union_wage_for(union, emp, te, sheets: _Sheets):
     sheet = sheets.sheet(cls.local_id, te.date)
     for ln in union.wages:
         if (
-            ln["classification_id"] == cid
+            ln.get("line_kind") is None
+            and ln["classification_id"] == cid
             and (sheet is None or ln["sheet_id"] == sheet.id)
             and bool(ln["second_wage"]) == bool(te.union_second_wage)
         ):
@@ -520,11 +523,20 @@ def _gaps(db, emp, entries, union, sheets: _Sheets) -> list[str]:
             out.append(f"{emp.full_name}: {exc}")
             continue
         u_wage = _d(line["wage"])
-        u_fringe = union_fringe_per_hour(
-            union.funds, line.get("fund_classification_id") or line["classification_id"]
+        # what the employer funds got per hour for these hours: nothing on
+        # hours marked "no employer contributions"; else the stub's
+        # employer amounts per hour charged (a member-chosen fund only when
+        # the employee turned it on; member and taxed funds never count)
+        u_fringe = (
+            ZERO
+            if getattr(te, "union_no_contribution", False)
+            else union_fringe_per_hour(
+                union.funds,
+                line.get("fund_classification_id") or line["classification_id"],
+            )
         )
         gap = _q((det_wage + det_fringe) - (u_wage + u_fringe))
-        key = (te.job_id, dcls.id, line["classification_id"], u_wage, gap)
+        key = (te.job_id, dcls.id, line["classification_id"], u_wage, u_fringe, gap)
         if gap <= 0 or key in seen:
             continue
         seen.add(key)
@@ -618,6 +630,8 @@ def after_stub(db: Session, stub, emp, entries, union, pay, own_rate) -> list[st
             line, _cls = _union_wage_for(union, emp, te, sheets)
             if line is None:
                 continue
+            part = union.by_entry.get(te.id) or {}
+            names = ", ".join(dict.fromkeys(part.get("premium_names") or ()))
             _freeze(
                 db,
                 stub,
@@ -633,6 +647,11 @@ def after_stub(db: Session, stub, emp, entries, union, pay, own_rate) -> list[st
                     "classification_id": line["classification_id"],
                     "classification_name": line["classification_name"],
                     "fund_classification_id": line.get("fund_classification_id"),
+                    "premium_rate": part.get("premium_rate") or None,
+                    "premium_names": names[:200] or None,
+                    "minimum_hours": part.get("minimum_hours") or None,
+                    "allowance_taxable": part.get("allowance_taxable") or None,
+                    "allowance_other": part.get("allowance_other") or None,
                 },
             )
         else:

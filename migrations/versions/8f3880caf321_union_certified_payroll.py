@@ -211,6 +211,11 @@ def upgrade() -> None:
             sa.Column("fringe_rate", sa.Numeric(12, 4), nullable=True),
             sa.Column("plan_credit", sa.Numeric(12, 4), nullable=True),
             sa.Column("cash_fringe_rate", sa.Numeric(12, 4), nullable=True),
+            sa.Column("premium_rate", sa.Numeric(12, 4), nullable=True),
+            sa.Column("premium_names", sa.String(length=200), nullable=True),
+            sa.Column("minimum_hours", sa.Numeric(10, 2), nullable=True),
+            sa.Column("allowance_taxable", sa.Numeric(12, 2), nullable=True),
+            sa.Column("allowance_other", sa.Numeric(12, 2), nullable=True),
             sa.ForeignKeyConstraint(
                 ["pay_stub_id"], ["pay_stubs.id"], ondelete="CASCADE"
             ),

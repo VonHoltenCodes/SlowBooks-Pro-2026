@@ -199,3 +199,13 @@ class PayStubCertifiedEntry(Base):
     fringe_rate = Column(Numeric(12, 4), nullable=True)
     plan_credit = Column(Numeric(12, 4), nullable=True)
     cash_fringe_rate = Column(Numeric(12, 4), nullable=True)
+    # a union entry: what the sheet's options added to it. The premiums per
+    # hour on its hours (named), the straight-time hours paid to reach the
+    # daily minimum when the day's main work was this entry (paid, not
+    # worked), and its day's allowances (taxable, and not taxable) when it
+    # was the first entry that day to choose them
+    premium_rate = Column(Numeric(12, 4), nullable=True)
+    premium_names = Column(String(200), nullable=True)
+    minimum_hours = Column(Numeric(10, 2), nullable=True)
+    allowance_taxable = Column(Numeric(12, 2), nullable=True)
+    allowance_other = Column(Numeric(12, 2), nullable=True)

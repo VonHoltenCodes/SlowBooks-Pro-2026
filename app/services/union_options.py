@@ -492,6 +492,20 @@ def entry_context(
 # ---------------------------------------------------------------------------
 
 
+def home_union(db: Session, emp: Employee) -> Optional[UnionLocal]:
+    """The employee's home local when it is a union local. A wage
+    determination (kind prevailing_wage) is never a home local (the
+    employee and local screens refuse it); should one be on file all the
+    same, it is treated as no home local here: it has no members, no
+    apprentice steps and no funds a member chooses."""
+    if emp.union_local_id is None:
+        return None
+    local = db.get(UnionLocal, emp.union_local_id)
+    if local is None or local.kind == "prevailing_wage":
+        return None
+    return local
+
+
 def opted_in(db: Session, employee_id: int) -> set:
     return {
         c.fund_id
@@ -507,9 +521,10 @@ def set_choices(db: Session, emp: Employee, fund_ids: list[int]) -> None:
     member's choice is refused; one of another local (the form was drawn
     for the local the employee just left) is passed over."""
     want = set()
+    home = home_union(db, emp)
     for fid in set(fund_ids or []):
         f = db.get(UnionFund, fid)
-        if f is not None and f.local_id != emp.union_local_id:
+        if f is not None and (home is None or f.local_id != home.id):
             # a fund of the local the employee just left: nothing to choose
             continue
         if f is None or not f.member_chooses:
@@ -540,7 +555,7 @@ def employee_union(db: Session, emp: Employee) -> dict:
 
     on = opted_in(db, emp.id)
     funds = []
-    local = db.get(UnionLocal, emp.union_local_id) if emp.union_local_id else None
+    local = home_union(db, emp)
     if local is not None:
         funds = [
             {"id": f.id, "name": f.name, "on": f.id in on}
@@ -602,7 +617,7 @@ def advance_steps(db: Session, run: PayRun) -> list[str]:
     notes = []
     for stub in run.stubs:
         emp = stub.employee
-        if emp is None or emp.union_local_id is None or not stub.union_wages:
+        if emp is None or not stub.union_wages or home_union(db, emp) is None:
             continue
         home_class = emp.union_classification_id
         if home_class is None:
