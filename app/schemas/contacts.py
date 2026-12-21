@@ -56,9 +56,10 @@ _ContactName = _blankable(100)
 _ContactPhone = _blankable(50)
 
 
-class VendorContactCreate(StrictModel):
-    """A person at a vendor. One of first name, last name and title is
-    needed: a contact may be a desk ("Accounts Payable") and not a person."""
+class _ContactCreate(StrictModel):
+    """A person at a customer or a vendor. One of first name, last name and
+    title is needed: a contact may be a desk ("Accounts Payable") and not a
+    person."""
 
     first_name: _ContactName = None
     last_name: _ContactName = None
@@ -72,7 +73,15 @@ class VendorContactCreate(StrictModel):
     is_primary: bool = False
 
 
-class CustomerContactCreate(VendorContactCreate):
+class VendorContactCreate(_ContactCreate):
+    """A person at a vendor, and whether the person is copied when a
+    purchase order is emailed to the vendor. A contact needs an email to
+    receive it."""
+
+    receives_purchase_orders: bool = False
+
+
+class CustomerContactCreate(_ContactCreate):
     """A person at a customer, with which emailed documents the person is
     copied on: invoices and estimates, statements, and payment reminders
     and collection letters. A contact needs an email to receive any."""
@@ -82,7 +91,7 @@ class CustomerContactCreate(VendorContactCreate):
     receives_reminders: bool = False
 
 
-class VendorContactUpdate(StrictModel):
+class _ContactUpdate(StrictModel):
     first_name: _ContactName = None
     last_name: _ContactName = None
     title: _ContactName = None
@@ -95,7 +104,11 @@ class VendorContactUpdate(StrictModel):
     is_active: Optional[bool] = None
 
 
-class CustomerContactUpdate(VendorContactUpdate):
+class VendorContactUpdate(_ContactUpdate):
+    receives_purchase_orders: Optional[bool] = None
+
+
+class CustomerContactUpdate(_ContactUpdate):
     receives_invoices: Optional[bool] = None
     receives_statements: Optional[bool] = None
     receives_reminders: Optional[bool] = None
@@ -104,8 +117,9 @@ class CustomerContactUpdate(VendorContactUpdate):
 class ContactResponse(BaseModel):
     """A contact as the contact routes and the customer and vendor
     responses answer it. ``display_name`` is the person's name, or the
-    title of a contact with no name. The ``receives_`` flags are always
-    false on a vendor's contact."""
+    title of a contact with no name. The three customer ``receives_`` flags
+    are always false on a vendor's contact, and ``receives_purchase_orders``
+    on a customer's."""
 
     id: int
     customer_id: Optional[int] = None
@@ -122,6 +136,7 @@ class ContactResponse(BaseModel):
     receives_invoices: bool = False
     receives_statements: bool = False
     receives_reminders: bool = False
+    receives_purchase_orders: bool = False
     is_active: bool = True
 
     model_config = {"from_attributes": True}
@@ -129,8 +144,8 @@ class ContactResponse(BaseModel):
 
 class SendToResponse(BaseModel):
     """Who an emailed document goes to by default: ``to`` is the
-    customer's own email, or the first contact that receives the document
-    when the customer has none (null when nobody does); ``cc`` is the
+    customer's (or vendor's) own email, or the first contact that receives
+    the document when it has none (null when nobody does); ``cc`` is the
     other contacts that receive it."""
 
     to: Optional[str] = None

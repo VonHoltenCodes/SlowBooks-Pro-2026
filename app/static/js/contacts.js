@@ -4,12 +4,18 @@
  * or vendor's own email and phone, which stay as they are.
  *
  * One panel for both pages. `kind` is 'customers' or 'vendors', the API's
- * own word for each. A customer's contact also says which emailed documents
- * it is copied on; nothing is emailed to a vendor, so a vendor's contact
- * has no such boxes.
+ * own word for each. A contact also says which emailed documents it is
+ * copied on: a customer's, invoices, statements and reminders; a vendor's,
+ * purchase orders.
  */
 const ContactsPanel = {
     RECEIVES: ['receives_invoices', 'receives_statements', 'receives_reminders'],
+    VENDOR_RECEIVES: ['receives_purchase_orders'],
+
+    // the Receives boxes of a customer's contact, or of a vendor's
+    _flags(kind) {
+        return kind === 'vendors' ? ContactsPanel.VENDOR_RECEIVES : ContactsPanel.RECEIVES;
+    },
 
     // What each box is called, in the company's own words (a nonprofit's
     // invoices are not called invoices).
@@ -18,6 +24,7 @@ const ContactsPanel = {
             receives_invoices: Terms.text('Invoices and estimates'),
             receives_statements: Terms.text('Statements'),
             receives_reminders: Terms.text('Reminders and collection letters'),
+            receives_purchase_orders: Terms.text('Purchase orders'),
         }[flag];
     },
 
@@ -34,7 +41,8 @@ const ContactsPanel = {
     },
 
     _receives(p) {
-        return ContactsPanel.RECEIVES.filter(flag => p[flag]).map(flag => ContactsPanel.receivesLabel(flag));
+        return ContactsPanel.RECEIVES.concat(ContactsPanel.VENDOR_RECEIVES)
+            .filter(flag => p[flag]).map(flag => ContactsPanel.receivesLabel(flag));
     },
 
     // The section on the customer's or vendor's page.
@@ -47,7 +55,7 @@ const ContactsPanel = {
             </h4>`;
         if (list.length === 0) {
             return `<div style="margin-bottom:14px" id="contacts-${ownerId}">${heading}
-                <p style="color:var(--text-muted);font-size:13px;margin:0">No contacts yet. Add the people you deal with here${customer ? ', and choose who is copied on invoices, statements and reminders' : ''}.</p>
+                <p style="color:var(--text-muted);font-size:13px;margin:0">No contacts yet. Add the people you deal with here${customer ? ', and choose who is copied on invoices, statements and reminders' : ', and choose who is copied on purchase orders'}.</p>
             </div>`;
         }
         const rows = list.map(p => {
@@ -59,7 +67,7 @@ const ContactsPanel = {
                 <td>${p.display_name === p.title ? '' : escapeHtml(p.title || '')}</td>
                 <td>${escapeHtml(p.email || '')}</td>
                 <td>${escapeHtml([p.phone, p.mobile].filter(Boolean).join(' · '))}</td>
-                ${customer ? `<td>${inactive ? '' : escapeHtml(receives.join(', '))}</td>` : ''}
+                <td>${inactive ? '' : escapeHtml(receives.join(', '))}</td>
                 <td class="actions">
                     <button type="button" class="btn btn-sm btn-secondary" aria-label="Edit contact ${name}" onclick="ContactsPanel.showForm('${kind}', ${ownerId}, ${p.id})">Edit</button>
                     <button type="button" class="btn btn-sm btn-secondary" data-write aria-label="${inactive ? 'Make active' : 'Make inactive'}: contact ${name}" onclick="ContactsPanel.setActive('${kind}', ${ownerId}, ${p.id}, ${inactive})">${inactive ? 'Make active' : 'Make inactive'}</button>
@@ -68,7 +76,7 @@ const ContactsPanel = {
         }).join('');
         return `<div style="margin-bottom:14px" id="contacts-${ownerId}">${heading}
             <table class="data-table" style="font-size:12px" aria-labelledby="contacts-heading-${ownerId}">
-                <thead><tr><th scope="col">Name</th><th scope="col">Title</th><th scope="col">Email</th><th scope="col">Phone</th>${customer ? '<th scope="col">Receives</th>' : ''}<th scope="col">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Name</th><th scope="col">Title</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Receives</th><th scope="col">Actions</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>
         </div>`;
@@ -93,11 +101,14 @@ const ContactsPanel = {
         const text = (name, label, value, extra = '') => `<div class="form-group"><label for="contact-${name}">${label}</label>
                         <input id="contact-${name}" name="${name}" ${extra} value="${escapeHtml(value || '')}"></div>`;
         const box = (name, label, on) => `<label style="font-weight:normal;display:block"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}> ${label}</label>`;
-        const receivesHtml = !customer ? '' : `
+        // the same boxes and the same rule for a vendor's contact, whose
+        // vendor is sent purchase orders
+        const owner = customer ? 'customer' : 'vendor';
+        const receivesHtml = `
                 <fieldset style="margin-top:12px;border:1px solid var(--border);border-radius:4px;padding:8px 12px">
                     <legend style="font-size:13px;font-weight:600">Receives</legend>
-                    ${ContactsPanel.RECEIVES.map(flag => box(flag, escapeHtml(ContactsPanel.receivesLabel(flag)), p[flag])).join('')}
-                    <div class="form-hint" id="contact-receives-note">A copy (CC) goes to this contact each time one is emailed. The customer's own email stays the address it is sent to; when the customer has none, the first contact that receives the document is.</div>
+                    ${ContactsPanel._flags(kind).map(flag => box(flag, escapeHtml(ContactsPanel.receivesLabel(flag)), p[flag])).join('')}
+                    <div class="form-hint" id="contact-receives-note">A copy (CC) goes to this contact each time one is emailed. The ${owner}'s own email stays the address it is sent to; when the ${owner} has none, the first contact that receives the document is.</div>
                 </fieldset>`;
         openModal(contactId ? 'Edit Contact' : 'New Contact', `
             <form id="contact-form" onsubmit="ContactsPanel.save(event, '${kind}', ${ownerId}, ${contactId})">
@@ -134,9 +145,7 @@ const ContactsPanel = {
         // always every box: an unchecked one is left out of a form's data
         data.is_primary = form.is_primary.checked;
         if (form.is_active) data.is_active = form.is_active.checked;
-        if (kind === 'customers') {
-            for (const flag of ContactsPanel.RECEIVES) data[flag] = form[flag].checked;
-        }
+        for (const flag of ContactsPanel._flags(kind)) data[flag] = form[flag].checked;
         try {
             if (contactId) {
                 await API.put(`/${kind}/${ownerId}/contacts/${contactId}`, data);
@@ -160,13 +169,13 @@ const ContactsPanel = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    // The To and CC a send window starts with (the customer's own email,
-    // the contacts that receive this kind of document copied); the person
-    // sending can change either. Nothing on file, or the read failing,
-    // leaves both for the person to type.
-    async sendTo(customerId, documentKind) {
+    // The To and CC a send window starts with (the customer's or vendor's
+    // own email, the contacts that receive this kind of document copied);
+    // the person sending can change either. Nothing on file, or the read
+    // failing, leaves both for the person to type.
+    async sendTo(ownerId, documentKind, kind = 'customers') {
         try {
-            const out = await API.get(`/customers/${customerId}/send-to?document=${documentKind}`);
+            const out = await API.get(`/${kind}/${ownerId}/send-to?document=${documentKind}`);
             return { to: out.to || '', cc: (out.cc || []).join(', ') };
         } catch (e) { return { to: '', cc: '' }; }
     },

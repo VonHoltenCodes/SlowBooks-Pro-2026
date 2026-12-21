@@ -995,8 +995,8 @@ def test_the_panel_names_its_controls_and_marks_its_writes():
         assert f"text('{field}'," in src
     assert '<label for="contact-${name}">' in src
     assert "<legend" in src and "<fieldset" in src
-    # nothing is emailed to a vendor: its form has no Receives boxes
-    assert "const receivesHtml = !customer ? ''" in src
+    # a vendor's contact has its own Receives box: purchase orders (2.33.1)
+    assert "ContactsPanel._flags(kind).map(flag => box(" in src
 
 
 def test_the_contact_routes_are_in_the_api():
@@ -1041,7 +1041,10 @@ def test_the_contacts_migration_makes_the_table_and_takes_it_away(tmp_path):
     command.upgrade(cfg, "c1231a7b9d2e")  # its own step (#770)
     with sqlite3.connect(db) as conn:
         columns = {r[1] for r in conn.execute("PRAGMA table_info(contacts)")}
-        assert columns == {c.name for c in Contact.__table__.columns}
+        # every column but the one a later step adds (c2331a1e5f01)
+        assert columns == {c.name for c in Contact.__table__.columns} - {
+            "receives_purchase_orders"
+        }
         # no contact is made for a customer already in the books
         assert conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == 0
         assert conn.execute("SELECT email FROM customers").fetchone()[0] == (

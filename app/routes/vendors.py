@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import or_
@@ -9,6 +10,7 @@ from app.models.bills import Bill, BillPayment, BillStatus
 from app.models.contacts import Contact, Vendor
 from app.schemas.contacts import (
     ContactResponse,
+    SendToResponse,
     VendorContactCreate,
     VendorContactUpdate,
     VendorCreate,
@@ -22,6 +24,7 @@ from app.services.contacts import (
     contact_matches,
     contact_or_404,
     contacts_of,
+    send_addresses,
 )
 from app.services.duplicate_detection import find_duplicates
 from app.services.form_1099 import clear_type_unless_1099
@@ -205,7 +208,9 @@ def list_vendor_contacts(vendor_id: int, db: Session = Depends(get_db)):
 def create_vendor_contact(
     vendor_id: int, data: VendorContactCreate, db: Session = Depends(get_db)
 ):
-    """Add a person to the vendor."""
+    """Add a person to the vendor. ``receives_purchase_orders`` says the
+    person is copied when a purchase order is emailed; the vendor's own
+    email stays the address it is sent to."""
     vendor = get_or_404(db, Vendor, vendor_id)
     contact = apply_contact(db, Contact(vendor_id=vendor.id), data.model_dump())
     db.add(contact)
@@ -237,12 +242,29 @@ def deactivate_vendor_contact(
     vendor_id: int, contact_id: int, db: Session = Depends(get_db)
 ):
     """Make a contact inactive. It is kept, for the record of who the
-    person was; nothing is deleted."""
+    person was, and no email goes to it; nothing is deleted."""
     get_or_404(db, Vendor, vendor_id)
     contact = contact_or_404(db, Contact.vendor_id, vendor_id, contact_id)
     apply_contact(db, contact, {"is_active": False})
     db.commit()
     return {"message": "Contact made inactive"}
+
+
+@router.get("/{vendor_id}/send-to", response_model=SendToResponse)
+def vendor_send_to(
+    vendor_id: int,
+    document: Literal["purchase_order"],
+    db: Session = Depends(get_db),
+):
+    """Who an emailed purchase order goes to by default (#1231), as a
+    customer's send-to answers for its documents: ``to`` is the vendor's
+    own email, or, when it has none, its first active contact that
+    receives purchase orders; ``cc`` is the other active contacts that
+    receive them. The send window starts from this, and whoever sends can
+    change it."""
+    vendor = get_or_404(db, Vendor, vendor_id)
+    to, cc = send_addresses(db, vendor, document)
+    return {"to": to or None, "cc": cc}
 
 
 @router.get("/{vendor_id}/bank-entries")

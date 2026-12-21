@@ -2,9 +2,9 @@
 emailed document goes to.
 
 A customer or vendor keeps its own email and phone; contacts sit beside
-them, any number each. On a send the customer's own email is the To
-address and every active contact flagged to receive that kind of document
-is copied (CC). A customer with no email of its own is written to at its
+them, any number each. On a send the customer's (or vendor's) own email is
+the To address and every active contact flagged to receive that kind of
+document is copied (CC). One with no email of its own is written to at its
 first such contact, and the others are copied.
 
 "First" is the order the lists show: the primary contact, then the order
@@ -15,19 +15,29 @@ import re
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.models.contacts import Contact
+from app.models.contacts import Contact, Vendor
 
 # The flag that decides each kind of emailed document. An estimate goes
 # where invoices go, and a collection letter where reminders go: both are
-# the same conversation with the same desk.
+# the same conversation with the same desk. A purchase order is the one
+# document emailed to a vendor (2.33.1).
 DOCUMENT_FLAGS = {
     "invoice": "receives_invoices",
     "estimate": "receives_invoices",
     "statement": "receives_statements",
     "reminder": "receives_reminders",
     "collection": "receives_reminders",
+    "purchase_order": "receives_purchase_orders",
 }
-RECEIVES = ("receives_invoices", "receives_statements", "receives_reminders")
+# the flags of a customer's contact, and of a vendor's
+CUSTOMER_RECEIVES = ("receives_invoices", "receives_statements", "receives_reminders")
+VENDOR_RECEIVES = ("receives_purchase_orders",)
+RECEIVES = CUSTOMER_RECEIVES + VENDOR_RECEIVES
+
+
+def owner_column(owner):
+    """Contact.vendor_id for a vendor, Contact.customer_id for a customer."""
+    return Contact.vendor_id if isinstance(owner, Vendor) else Contact.customer_id
 
 
 def _listed(query):
@@ -156,7 +166,7 @@ def _refuse(sentence: str):
 
 
 def _check_sendable(address: str):
-    """A customer's contact is copied on emails, so its address is one the
+    """A contact is copied on emails, so its address is one the
     sender keeps whole: a single plain address. The sender splits a list
     at each comma or semicolon and drops what is not an address, so
     "pat,buyer@harbor.test" would be copied as "buyer@harbor.test", an
@@ -184,7 +194,7 @@ def apply_contact(db: Session, contact: Contact, values: dict) -> Contact:
         setattr(contact, key, value)
     if not (contact.first_name or contact.last_name or contact.title):
         _refuse("A contact needs a first name, a last name or a title.")
-    if contact.customer_id is not None and values.get("email"):
+    if values.get("email"):
         _check_sendable(contact.email)
     if contact.is_active is False:
         contact.is_primary = False
@@ -211,12 +221,12 @@ def _own_email(customer) -> str:
 
 
 def receiving(db: Session, customer, document: str) -> list[str]:
-    """The addresses of the customer's active contacts that receive this
-    kind of document, in list order, each address once."""
+    """The addresses of the customer's (or the vendor's) active contacts
+    that receive this kind of document, in list order, each address once."""
     flag = getattr(Contact, DOCUMENT_FLAGS[document])
     rows = _listed(
         db.query(Contact).filter(
-            Contact.customer_id == customer.id,
+            owner_column(customer) == customer.id,
             Contact.is_active.is_(True),
             flag.is_(True),
         )
@@ -231,8 +241,9 @@ def receiving(db: Session, customer, document: str) -> list[str]:
 
 
 def send_to(db: Session, customer, document: str) -> str:
-    """The To address of a document emailed to this customer: its own
-    email, else its first contact that receives the document, else ""."""
+    """The To address of a document emailed to this customer (or vendor):
+    its own email, else its first contact that receives the document, else
+    ""."""
     if customer is None:
         return ""
     own = _own_email(customer)
@@ -243,7 +254,7 @@ def send_to(db: Session, customer, document: str) -> str:
 
 
 def send_addresses(db: Session, customer, document: str) -> tuple[str, list[str]]:
-    """(To, CC) of a document emailed to this customer. The customer's own
+    """(To, CC) of a document emailed to this customer (or vendor). Its own
     email stays the To address and the contacts that receive the document
     are copied; with no email of its own the first of them is the To
     address. The To address is never also a copy."""

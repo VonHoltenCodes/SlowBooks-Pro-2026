@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**Contacts: a vendor's contacts receive purchase orders, and a purchase order can be emailed (#1231).** A purchase order's View has an **Email** button that sends its PDF to the vendor, the way an estimate is emailed. A vendor's contact now has a **Receives** box, **Purchase orders**, that works as a customer contact's boxes do: the vendor's own email is the address the purchase order is sent to, every active contact with the box checked is copied, and a vendor with no email of its own is written to at its first such contact. The send window opens with those addresses filled in, and either box can be changed before sending. Before, nothing was emailed to a vendor, so a vendor's contacts had no Receives boxes.
+
 **Windows: the build ships a fixed GLib.** The Windows app takes its PDF libraries from MSYS2, which moves on its own schedule. After GLib there went from 2.90.2 to 2.90.3, some builds of the app passed their self-test and then ended with an access violation as the process closed. The build now installs GLib 2.90.2 from its exact package file, checked against its checksum, and stops if any other version is in place.
 
 **Receive Payment: changing the date keeps the amounts typed in Apply (#1639).** Any change to the payment date filled the Apply column again oldest invoice first, so amounts moved by hand between invoices were lost, and a discount typed by hand with them. Only early-payment discounts depend on the date. A date that moves no discount now leaves the form as it is. When the date does move a discount, amounts and discounts typed by hand stay, and only the discounts nobody typed follow the terms; with nothing typed, Apply is filled again as before.

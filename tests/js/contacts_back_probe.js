@@ -32,6 +32,7 @@ const form = () => ({
   phone: field(''), mobile: field(''), notes: field(''),
   is_primary: { checked: false },
   receives_invoices: { checked: false }, receives_statements: { checked: false }, receives_reminders: { checked: false },
+  receives_purchase_orders: { checked: false },
 });
 (async () => {
   const P = ctx.ContactsPanel;

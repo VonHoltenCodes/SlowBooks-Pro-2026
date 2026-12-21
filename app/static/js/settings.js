@@ -2019,6 +2019,7 @@ const SettingsPage = {
         const map = {
             invoice: T('Invoice'),
             estimate: 'Estimate',
+            purchase_order: 'Purchase order',
             reminder: 'Payment reminder',
             statement: 'Statement',
             giving_statement: 'Giving statement',
