@@ -6,8 +6,10 @@ One switch per area a company may not use, a company setting that is
 only: nothing is deleted, nothing posted changes and the REST API answers
 as before. An area that holds records says what stays when it is turned
 off; Foreign currencies cannot be turned off while a document is in
-another currency, nor Email Reminders while the app sends reminders itself
-(#1648); a construction company keeps its contractor areas. Online
+another currency, nor Email Reminders while the app sends reminders itself,
+nor Classes while a class is active or a rule or template names one
+(#1648); a construction company keeps its contractor areas, a nonprofit its
+Classes. Online
 Payments off takes the pay link out of invoice emails, and a provider's
 webhook still records a payment. Only
 an administrator changes it, and the change is audited as every setting is.
@@ -18,6 +20,8 @@ tests/test_browser_features_1320.py.
 
 import secrets
 from datetime import date
+
+from sqlalchemy import text
 
 from app.models.audit import AuditLog
 from app.models.settings import DEFAULT_SETTINGS, Settings
@@ -47,6 +51,7 @@ OFF_BY_DEFAULT = ["feature_union_payroll"]
 def test_every_switch_is_a_setting_that_defaults_on():
     assert SETTINGS == [
         "feature_budgets",
+        "feature_classes",
         "feature_email_reminders",
         "feature_estimates",
         "feature_fixed_assets",
@@ -462,3 +467,340 @@ def test_email_reminders_turn_off_with_every_rule_off(client, db_session):
     assert st["note"].endswith("off: no reminder rule is on.")
     r = client.put("/api/settings", json={"feature_email_reminders": "false"})
     assert r.status_code == 200, r.text
+
+
+# ---- Classes (#1648) ----------------------------------------------------------
+
+
+def _class(client, name, archived=False):
+    r = client.post("/api/classes", json={"name": name})
+    assert r.status_code in (200, 201), r.text
+    cid = r.json()["id"]
+    if archived:
+        _archive(client, cid)
+    return cid
+
+
+def _archive(client, cid):
+    r = client.put(f"/api/classes/{cid}", json={"is_archived": True})
+    assert r.status_code == 200, r.text
+
+
+def _uncategorized(db_session):
+    from app.services.classes_service import uncategorized_class_id
+
+    cid = uncategorized_class_id(db_session)
+    db_session.commit()
+    return cid
+
+
+def _what_names_a_class(db_session, seed_accounts, cid, which):
+    """One record of each kind that would go on filing new entries under
+    class `cid`, as `which` (a set of kinds) asks."""
+    from app.models.bank_rules import BankRule
+    from app.models.banking import BankAccount, BankTransaction
+    from app.models.memorized import MemorizedTransaction
+    from app.models.recurring import RecurringInvoice
+    from app.models.contacts import Customer
+
+    if "rule" in which:
+        db_session.add(BankRule(name="Fuel", pattern="FUEL STOP", class_id=cid))
+    if "review" in which:
+        bank = BankAccount(name="Checking", account_id=seed_accounts["1000"].id)
+        db_session.add(bank)
+        db_session.flush()
+        for status, pick in (("unmatched", cid), ("added", cid), ("unmatched", None)):
+            db_session.add(
+                BankTransaction(
+                    bank_account_id=bank.id,
+                    date=date(2026, 9, 1),
+                    amount=-12,
+                    payee="Fuel Stop",
+                    match_status=status,
+                    pick_class_id=pick,
+                )
+            )
+    if "memorized" in which:
+        db_session.add(
+            MemorizedTransaction(
+                kind="journal",
+                name="Monthly rent",
+                frequency="monthly",
+                start_date=date(2026, 1, 1),
+                next_date=date(2026, 10, 1),
+                anchor_day=1,
+                class_id=cid,
+            )
+        )
+    if "recurring" in which:
+        cust = Customer(name="Corner Bakery")
+        db_session.add(cust)
+        db_session.flush()
+        db_session.add(
+            RecurringInvoice(
+                customer_id=cust.id,
+                frequency="monthly",
+                start_date=date(2026, 1, 1),
+                next_due=date(2026, 10, 1),
+                class_id=cid,
+            )
+        )
+    db_session.commit()
+
+
+CLASSES_HELD = [
+    # (active classes, kinds naming the class, the refusal's sentence)
+    (
+        2,
+        set(),
+        "Classes stays on while 2 classes besides Uncategorized are active: "
+        "hidden, new entries would go on being filed under a class with "
+        "nothing on the form to say so. Archive them under Settings → "
+        "Classes first.",
+    ),
+    (
+        1,
+        set(),
+        "Classes stays on while 1 class besides Uncategorized is active: "
+        "hidden, new entries would go on being filed under a class with "
+        "nothing on the form to say so. Archive it under Settings → "
+        "Classes first.",
+    ),
+    (
+        0,
+        {"rule"},
+        "Classes stays on while 1 bank rule names a class: hidden, new "
+        "entries would go on being filed under a class with nothing on the "
+        "form to say so. Clear the class on the bank rules first.",
+    ),
+    (
+        1,
+        {"rule", "review", "memorized", "recurring"},
+        "Classes stays on while 1 class besides Uncategorized is active and "
+        "1 bank rule, 1 statement line waiting in To Review, 1 memorized "
+        "transaction and 1 recurring invoice name a class: hidden, new "
+        "entries would go on being filed under a class with nothing on the "
+        "form to say so. Archive it under Settings → Classes, and clear the "
+        "class on the bank rules, the lines in To Review, the memorized "
+        "transactions and the recurring invoices, first.",
+    ),
+]
+
+
+def test_classes_stay_on_while_something_would_file_under_one(
+    client, db_session, seed_accounts
+):
+    for active, which, said in CLASSES_HELD:
+        db_session.rollback()
+        for table in (
+            "bank_rules",
+            "bank_transactions",
+            "bank_accounts",
+            "memorized_transaction_lines",
+            "memorized_transactions",
+            "recurring_invoices",
+            "customers",
+            "classes",
+        ):
+            db_session.execute(text(f"DELETE FROM {table}"))
+        db_session.commit()
+        archived = _class(client, "Old Shop", archived=True)
+        for n in range(active):
+            _class(client, f"Store {n + 1}")
+        _what_names_a_class(db_session, seed_accounts, archived, which)
+        st = _status(client)["classes"]
+        assert st["why_not"] == said, (active, which)
+        # nothing half-saved: neither the switch nor the field beside it
+        r = client.put(
+            "/api/settings",
+            json={"feature_classes": "false", "company_phone": "555-0101"},
+        )
+        assert r.status_code == 422
+        assert r.json()["detail"] == said + " Nothing was saved."
+        body = client.get("/api/settings").json()
+        assert body["feature_classes"] == "true"
+        assert body["company_phone"] != "555-0101"
+        assert _status(client)["classes"]["on"] is True
+
+
+def test_classes_turn_off_once_archived_and_cleared(client, db_session, seed_accounts):
+    from app.models.bank_rules import BankRule
+    from app.models.transactions import TransactionLine
+
+    default = _uncategorized(db_session)
+    retail = _class(client, "Retail")
+    # an invoice filed under Retail: past transactions never stand in the way
+    cust = _customer(client)
+    r = client.post(
+        "/api/invoices",
+        json={
+            "customer_id": cust,
+            "date": "2026-09-01",
+            "class_id": retail,
+            "lines": [{"description": "Cake", "quantity": 1, "rate": 40}],
+        },
+    )
+    assert r.status_code in (200, 201), r.text
+    invoice = r.json()
+    # naming Uncategorized is no class at all
+    _what_names_a_class(db_session, seed_accounts, default, {"rule", "review"})
+    assert _status(client)["classes"]["why_not"].startswith(
+        "Classes stays on while 1 class besides Uncategorized is active:"
+    )
+    _archive(client, retail)
+    st = _status(client)["classes"]
+    assert st["why_not"] is None
+    assert st["note"] == (
+        "1 archived class stays as entered, and every transaction keeps the "
+        "class it was entered with; the reports by class show them again "
+        "when Classes is turned back on. Exports keep their Class column, and "
+        "imports read a file's classes as before."
+    )
+    r = client.put("/api/settings", json={"feature_classes": "false"})
+    assert r.status_code == 200, r.text
+    assert r.json()["feature_notes"] == [st["note"]]
+    assert _status(client)["classes"]["on"] is False
+    # nothing deleted, nothing posted changed
+    assert db_session.query(BankRule).count() == 1
+    lines = db_session.query(TransactionLine).filter(TransactionLine.class_id == retail)
+    assert lines.count() > 0
+    # an edit sending the invoice's own class (the form's hidden field)
+    # keeps it; a new one with no class is filed under none, as a blank
+    # picker always sent
+    r = client.put(
+        f"/api/invoices/{invoice['id']}",
+        json={
+            "customer_id": cust,
+            "date": "2026-09-01",
+            "class_id": retail,
+            "lines": [{"description": "Cake", "quantity": 1, "rate": 45}],
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["class_id"] == retail
+    r = client.post(
+        "/api/invoices",
+        json={
+            "customer_id": cust,
+            "date": "2026-09-02",
+            "class_id": None,
+            "lines": [{"description": "Pie", "quantity": 1, "rate": 20}],
+        },
+    )
+    assert r.status_code in (200, 201), r.text
+    assert r.json()["class_id"] is None
+    # the API answers as before: the classes, the report by class
+    names = {c["name"] for c in client.get("/api/classes?include_archived=true").json()}
+    assert "Retail" in names
+    r = client.get(
+        "/api/reports/profit-loss-by-class",
+        params={"start_date": "2026-01-01", "end_date": "2026-12-31"},
+    )
+    assert r.status_code == 200, r.text
+    # the exports keep their classes: the class list, and the bills' Class
+    # column
+    assert "Retail" in client.get("/api/csv/export/classes").text
+    head = client.get("/api/csv/export/bills").text.splitlines()[0]
+    assert "Class" in head.lstrip("\ufeff").split(","), head
+    # the warning about a blank class keeps its stored answer
+    assert (
+        client.put("/api/settings", json={"class_warn_blank": "true"}).status_code
+        == 200
+    )
+    assert client.get("/api/settings").json()["class_warn_blank"] == "true"
+
+
+def test_imports_read_a_files_classes_as_before_while_classes_is_off(
+    client, db_session, seed_accounts
+):
+    from app.models.invoices import Invoice
+
+    default = _uncategorized(db_session)
+    signs = _class(client, "Signs")
+    _archive(client, signs)
+    _customer(client)
+    head = (
+        "invoice_number,date,due_date,customer,item,description,"
+        "quantity,rate,taxable,memo,class,job\n"
+    )
+    text_ = head + (
+        "R-1,2026-10-01,,Corner Bakery,,Paint,1,10,,,Uncategorized,\n"
+        "R-2,2026-10-01,,Corner Bakery,,Paint,1,10,,,Signs,\n"
+    )
+
+    def upload(body, dry_run=True):
+        r = client.post(
+            f"/api/csv/import/invoices?dry_run={'true' if dry_run else 'false'}",
+            files={"file": ("invoices.csv", body.encode(), "text/csv")},
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    on = upload(text_)
+    assert (
+        client.put("/api/settings", json={"feature_classes": "false"}).status_code
+        == 200
+    )
+    # the same answer, row for row: an archived class is refused as it was
+    assert upload(text_) == on
+    assert any("Signs" in e for e in on["errors"]), on["errors"]
+    out = upload(head + text_.splitlines()[1] + "\n", dry_run=False)
+    assert out["posted"] is True, out.get("errors")
+    assert db_session.query(Invoice).one().class_id == default
+
+
+def test_a_nonprofit_keeps_classes_its_funds(client, seed_accounts):
+    assert (
+        client.put("/api/settings", json={"company_type": "nonprofit"}).status_code
+        == 200
+    )
+    st = _status(client)
+    assert st["classes"]["on"] is True
+    # said in a nonprofit's words, as the refusal is
+    assert st["classes"]["why_not"] == (
+        "Funds stays on for a nonprofit company: every gift, grant and "
+        "expense is kept by fund, and a fund's restriction decides the net "
+        "assets it counts in."
+    )
+    r = client.put("/api/settings", json={"feature_classes": "false"})
+    assert r.status_code == 422
+    assert r.json()["detail"] == st["classes"]["why_not"] + " Nothing was saved."
+    # the contractor areas are not a nonprofit's to keep
+    for key in ("estimates", "purchase_orders", "payroll"):
+        assert st[key]["why_not"] is None, key
+    # a construction company may turn Classes off
+    assert (
+        client.put("/api/settings", json={"company_type": "construction"}).status_code
+        == 200
+    )
+    assert _status(client)["classes"]["why_not"] is None
+    assert (
+        client.put("/api/settings", json={"feature_classes": "false"}).status_code
+        == 200
+    )
+    # back to a nonprofit, the stored choice is kept and Classes is on
+    assert (
+        client.put("/api/settings", json={"company_type": "nonprofit"}).status_code
+        == 200
+    )
+    assert _status(client)["classes"]["on"] is True
+    assert client.get("/api/settings").json()["feature_classes"] == "false"
+
+
+def test_kept_areas_are_one_table():
+    # the construction areas keep their words, through the one table
+    kept = {f.key: f.kept for f in features.FEATURES if f.kept}
+    assert {k: [t for t, _ in v] for k, v in kept.items()} == {
+        "estimates": ["construction"],
+        "purchase_orders": ["construction"],
+        "payroll": ["construction"],
+        "classes": ["nonprofit"],
+    }
+    po = (
+        features.BY_KEY["purchase_orders"]
+        if hasattr(features, "BY_KEY")
+        else next(f for f in features.FEATURES if f.key == "purchase_orders")
+    )
+    assert po.construction_why == (
+        "subcontracts and the commitment reports are purchase orders"
+    )

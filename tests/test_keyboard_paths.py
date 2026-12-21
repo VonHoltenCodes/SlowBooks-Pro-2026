@@ -276,10 +276,12 @@ def test_the_customer_pages_invoice_and_payment_rows_carry_links():
 def test_the_line_class_and_function_cells_leave_their_names_to_the_grid_rule():
     utils = _src("utils.js")
     assert "for this line" not in utils
-    assert (
-        '<select class="${cls}-fund" data-no-search><option value="">Same as header</option>'
-        in utils
-    )
+    # the line's Class cell, drawn by the shared class pickers (#1648), is
+    # given no aria-label: the grid rule names it
+    cell = utils[utils.index("    classCellHtml(cls, fundSelected, empty") :]
+    cell = cell[: cell.index("\n    },")]
+    assert "cls: `${cls}-fund`, attrs: ' data-no-search'" in cell
+    assert "aria" not in cell
     # the Function picker shares its cell with Split (side by side, so the
     # mouse can reach Split); it still carries no name of its own
     assert (

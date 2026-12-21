@@ -91,6 +91,8 @@ vm.createContext(ctx);
 // a list's row buttons are drawn by utils.js's rowAction (#1647)
 const utils = fs.readFileSync('app/static/js/utils.js', 'utf8');
 vm.runInContext(utils.slice(utils.indexOf('let _rowActionSeq = 0;'), utils.indexOf('// An unavailable row action (rowAction) does nothing')), ctx);
+// the shared class pickers (#1648), as utils.js has them
+vm.runInContext(require('./class_pick_source.cjs')(), ctx);
 for (const f of ['account_quick_add.js', 'deposits.js', 'bills.js', 'banking.js']) {
   vm.runInContext(fs.readFileSync(`app/static/js/${f}`, 'utf8'), ctx, { filename: f });
 }

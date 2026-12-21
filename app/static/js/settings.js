@@ -1690,7 +1690,7 @@ const SettingsPage = {
                     </div>
                 </div>
 
-                <div class="settings-section" data-group="lists" role="group" aria-labelledby="settings-h-classes">
+                <div class="settings-section" data-group="lists" data-feature="classes"${SettingsPage._featureHidden(s, 'classes')} role="group" aria-labelledby="settings-h-classes">
                     <div class="settings-h-row"><h3 id="settings-h-classes">${T('Classes')}</h3>${hintList(T('Classes'), [
                         { id: 'settings-classes-help', text: `Track income and expenses by department, location, or line of
                         business. ${T('Classes')} appear on entry forms and the ${T('P&L by Class')} report.` },
@@ -2825,18 +2825,27 @@ const SettingsPage = {
     // the boxes cannot know when drawn: a sentence under an area that holds
     // records, shown as soon as its box is unticked (before the save), and
     // the reason a box cannot be unticked now (a construction company's
-    // contractor areas; foreign-currency documents on the books).
+    // contractor areas, a nonprofit's Classes; foreign-currency documents
+    // on the books).
     _featureTable() {
         return (typeof App !== 'undefined' && App && App.FEATURES) || {};
     },
 
     // On in this answer of the settings: the stored switch, except that a
-    // construction company keeps its contractor areas (app/services/features.py).
+    // construction company keeps its contractor areas and a nonprofit its
+    // Classes (app/services/features.py).
     _featureOnIn(s, key) {
         const f = SettingsPage._featureTable()[key];
         if (!f) return true;
-        if (f.construction && (s || {}).company_type === 'construction') return true;
+        if (SettingsPage._featureKeptBy(f, s)) return true;
         return String((s || {})[f.setting] ?? (f.offByDefault ? 'false' : 'true')) !== 'false';
+    },
+
+    // The company type that keeps this area on ('construction',
+    // 'nonprofit'), or '' when the company may turn it off.
+    _featureKeptBy(f, s) {
+        const type = (s || {}).company_type;
+        return (type === 'construction' || type === 'nonprofit') && f && f[type] ? type : '';
     },
 
     // ' hidden' for a section of an area turned off, drawn into its tag
@@ -2856,7 +2865,7 @@ const SettingsPage = {
         SettingsPage._featureSig = Object.keys(SettingsPage._featureTable()).filter(k => !SettingsPage._featureOnIn(s, k)).join(',');
         const rows = Object.entries(SettingsPage._featureTable()).map(([key, f]) => {
             const on = SettingsPage._featureOnIn(s, key);
-            const kept = f.construction && (s || {}).company_type === 'construction';
+            const kept = SettingsPage._featureKeptBy(f, s);
             return `<div class="feature-switch" data-feature-switch="${escapeHtml(key)}" style="margin-bottom:6px;">
                 <label for="feature-${escapeHtml(key)}" style="font-weight:normal;">
                     <input type="checkbox" id="feature-${escapeHtml(key)}" name="${escapeHtml(f.setting)}" value="true" data-bool
@@ -2865,7 +2874,7 @@ const SettingsPage = {
                         onchange="SettingsPage._featureToggled(this)">
                     ${escapeHtml(T(f.label))}
                 </label>
-                <div class="hint" id="feature-${escapeHtml(key)}-note" data-on="${on ? '1' : ''}" style="margin:2px 0 0 22px; font-size:11px;" ${kept ? '' : 'hidden'}>${kept ? escapeHtml(`${f.label} stays on for a construction company.`) : ''}</div>
+                <div class="hint" id="feature-${escapeHtml(key)}-note" style="margin:2px 0 0 22px; font-size:11px;" ${kept ? '' : 'hidden'}>${kept ? escapeHtml(`${T(f.label)} stays on for a ${kept} company.`) : ''}</div>
             </div>`;
         }).join('');
         return rows || '<span style="color:var(--text-muted);">No features to choose.</span>';
@@ -2874,14 +2883,15 @@ const SettingsPage = {
     // what the server said of each area (loadFeatures), by key
     _featureStatus: {},
 
-    // An unticked box of an area that was on says what stays, before Save
-    // Settings; ticked again, the sentence goes.
+    // An unticked box says what stays, before Save Settings and while the
+    // area is off (#1648: an import that names a class still files it);
+    // ticked again, the sentence goes.
     _featureToggled(box) {
         const key = box && box.id ? box.id.replace(/^feature-/, '') : '';
         const note = document.getElementById(`feature-${key}-note`);
         const st = SettingsPage._featureStatus[key];
         if (!note || !st || st.why_not) return;
-        const say = !box.checked && note.dataset.on && st.note;
+        const say = !box.checked && st.note;
         note.textContent = say ? st.note : '';
         note.hidden = !say;
     },
@@ -2923,10 +2933,6 @@ const SettingsPage = {
                 if (on === section.hidden) SettingsPage._showSection(section, on);
             });
         }
-        Object.keys(table).forEach(key => {
-            const note = document.getElementById(`feature-${key}-note`);
-            if (note) note.dataset.on = SettingsPage._featureOnIn(saved, key) ? '1' : '';
-        });
         const sig = Object.keys(table).filter(k => !SettingsPage._featureOnIn(saved, k)).join(',');
         const menu = document.getElementById('hidden-menu-choices');
         if (menu && saved.hidden_menu !== undefined && sig !== SettingsPage._featureSig) {

@@ -19,12 +19,12 @@ const ReleasesPage = {
             ${releases.length === 0 ? `<div class="empty-state"><p>No releases yet.</p></div>` : `
             ${listViewHtml({
                 id: 'releases-list',
-                columns: ['#', 'Date', T('Class'), 'Period', 'Memo', { label: 'Amount', cls: 'amount' }, 'Status'],
+                columns: ['#', 'Date', ...ClassPick.column(), 'Period', 'Memo', { label: 'Amount', cls: 'amount' }, 'Status'],
                 items: releases,
                 row: r => `<tr data-id="${Number(r.id)}" class="clickable${r.status === 'void' ? ' row--dim' : ''}" onclick="ReleasesPage.view(${r.id})">
             <td>${escapeHtml(r.number)}</td>
             <td>${escapeHtml(r.date)}</td>
-            <td>${escapeHtml(r.class_name || '')}</td>
+            ${ClassPick.text(r.class_name)}
             <td>${escapeHtml(r.period_start || '')} — ${escapeHtml(r.period_end || '')}</td>
             <td>${escapeHtml(r.memo || '')}</td>
             <td class="amount">${formatCurrency(r.amount)}</td>
@@ -40,13 +40,12 @@ const ReleasesPage = {
             toast(`No restricted ${T('classes')} yet — mark a ${T('class')} as restricted in Settings`, 'error');
             return;
         }
-        const fundOpts = ReleasesPage._funds.map(f => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join('');
         const year = new Date().getFullYear();
         openModal('Release from Restriction', `
             <form onsubmit="ReleasesPage.save(event)" data-amount-form>
                 <div class="form-grid">
-                    <div class="form-group"><label>${T('Class')} *</label>
-                        <select name="class_id" required onchange="ReleasesPage.suggest()">${fundOpts}</select></div>
+                    ${ClassPick.group({ name: 'class_id', label: `${T('Class')} *`, attrs: ' required onchange="ReleasesPage.suggest()"',
+                        list: ReleasesPage._funds })}
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>Period start</label>
@@ -211,7 +210,6 @@ const AllocationsPage = {
         await AllocationsPage._loadRefs();
         const rule = id ? AllocationsPage._rules.find(r => r.id === id) : null;
         const acctOpts = AllocationsPage._opt(AllocationsPage._accounts, 'id', a => accountWords(a, null, ' '), rule?.source_account_id, 'Any expense account');
-        const classOpts = AllocationsPage._opt(AllocationsPage._classes, 'id', c => c.name, rule?.source_class_id, `Any ${T('class')}`);
         const targets = rule?.targets?.length ? rule.targets : [{ function: 'program', weight: 70 }, { function: 'management', weight: 20 }, { function: 'fundraising', weight: 10 }];
         openModal(rule ? `Rule: ${escapeHtml(rule.name)}` : 'New Allocation Rule', `
             <form onsubmit="AllocationsPage.saveRule(event, ${rule ? rule.id : 'null'})">
@@ -224,13 +222,14 @@ const AllocationsPage = {
                             <option value="hours" ${rule?.basis === 'hours' ? 'selected' : ''}>Hours on ${T('jobs')} in the period</option>
                         </select></div>
                     <div class="form-group"><label>Source account</label><select name="source_account_id">${acctOpts}</select></div>
-                    <div class="form-group"><label>Source ${T('class')}</label><select name="source_class_id">${classOpts}</select></div>
+                    ${ClassPick.group({ name: 'source_class_id', label: `Source ${T('class')}`, list: AllocationsPage._classes,
+                        selected: rule?.source_class_id, lead: `<option value="">Any ${T('class')}</option>` })}
                     <div class="form-group full-width"><label>Notes</label><input name="notes" value="${escapeHtml(rule?.notes || '')}"></div>
                     ${rule ? `<div class="form-group full-width"><label style="font-weight:normal"><input type="checkbox" name="is_active" ${rule.is_active ? 'checked' : ''}> Active</label></div>` : ''}
                 </div>
                 <div style="display:flex; gap:4px; align-items:center; margin:12px 0 8px;"><h3 style="margin:0;font-size:14px;">Targets</h3>${hint(`Each share lands in a ${T('class')}, a function, or both. Weights are relative (70/20/10, or square feet).`, 'Targets')}</div>
                 <div class="table-container"><table class="line-items-table">
-                    <thead><tr><th scope="col">${T('Class')}</th><th scope="col">Function</th><th scope="col" class="alloc-job-col">${T('Job')} (hours)</th><th scope="col" class="col-qty">Weight</th><th scope="col"></th></tr></thead>
+                    <thead><tr>${ClassPick.lineHead()}<th scope="col">Function</th><th scope="col" class="alloc-job-col">${T('Job')} (hours)</th><th scope="col" class="col-qty">Weight</th><th scope="col"></th></tr></thead>
                     <tbody id="rule-targets">${targets.map(t => AllocationsPage.targetHtml(t)).join('')}</tbody>
                 </table></div>
                 <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="AllocationsPage.addTarget()">+ Add Target</button>
@@ -244,10 +243,9 @@ const AllocationsPage = {
     },
 
     targetHtml(t = {}) {
-        const classOpts = AllocationsPage._opt(AllocationsPage._classes, 'id', c => c.name, t.class_id, '—');
         const jobOpts = AllocationsPage._opt(AllocationsPage._jobs, 'id', j => j.full_name, t.job_id, '—');
         return `<tr>
-            <td><select class="tg-class">${classOpts}</select></td>
+            ${ClassPick.lineCell({ cls: 'tg-class', list: AllocationsPage._classes, selected: t.class_id, lead: '<option value="">—</option>' })}
             <td><select class="tg-function">${Nonprofit.optionsHtml(t.function || null, '—')}</select></td>
             <td class="alloc-job-col"><select class="tg-job">${jobOpts}</select></td>
             <td><input class="tg-weight" type="number" step="0.01" min="0" value="${t.weight != null ? Number(t.weight) : 1}"></td>
@@ -367,7 +365,7 @@ const AllocationsPage = {
         try { a = await API.get(`/nonprofit/allocations/${id}`); } catch (err) { toast(err.message, 'error'); return; }
         const rows = a.lines.map(l => `<tr>
             <td>${escapeHtml(l.account_name || '')}</td>
-            <td>${escapeHtml(l.class_name || '')}</td>
+            ${ClassPick.text(l.class_name)}
             <td>${escapeHtml(Nonprofit.label(l.function) || '')}</td>
             <td class="amount">${l.weight != null ? Number(l.weight) : ''}</td>
             <td class="amount">${formatCurrency(l.amount)}</td>
@@ -384,7 +382,7 @@ const AllocationsPage = {
                 </div>
             </div>
             <div class="table-container"><table class="data-table" style="font-size:12px">
-                <thead><tr><th scope="col">Account</th><th scope="col">${T('Class')}</th><th scope="col">Function</th><th scope="col" class="amount">Weight</th><th scope="col" class="amount">Amount</th></tr></thead>
+                <thead><tr><th scope="col">Account</th>${ClassPick.head()}<th scope="col">Function</th><th scope="col" class="amount">Weight</th><th scope="col" class="amount">Amount</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table></div>
             <div class="form-actions"><button class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);

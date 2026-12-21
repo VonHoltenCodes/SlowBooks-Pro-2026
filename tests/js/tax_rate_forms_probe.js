@@ -70,6 +70,8 @@ const ctx = {
   },
 };
 vm.createContext(ctx);
+// the shared class pickers (#1648), as utils.js has them
+vm.runInContext(require('./class_pick_source.cjs')(), ctx);
 // the tortoise helper the forms' teaching text sits behind (#977)
 vm.runInContext(fs.readFileSync('app/static/js/hint.js', 'utf8'), ctx);
 const pages = {

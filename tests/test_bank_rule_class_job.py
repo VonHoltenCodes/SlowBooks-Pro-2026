@@ -225,10 +225,11 @@ def test_the_rule_form_offers_class_and_job():
     src = (ROOT / "app/static/js/bank_rules.js").read_text(encoding="utf-8")
     assert "API.get('/classes?include_archived=true')" in src
     assert "API.get('/jobs?include_inactive=true')" in src
-    assert 'id="bank-rule-class" name="class_id"' in src
+    # the class through the shared class pickers (#1648)
+    assert "ClassPick.group({ id: 'bank-rule-class', name: 'class_id'" in src
     assert 'id="bank-rule-job" name="job_id"' in src
     # shown only once the company has classes, or jobs, under the vendor
-    assert "const classGroup = classOpts ?" in src
+    assert "const classGroup = classes.some(" in src
     assert "const jobGroup = jobOpts ?" in src
     assert src.index("${classGroup}") > src.index('id="bank-rule-vendor"')
     assert src.index("${jobGroup}") > src.index("${classGroup}")

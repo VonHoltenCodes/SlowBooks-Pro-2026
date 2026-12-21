@@ -29,7 +29,7 @@ const BankRulesPage = {
                     { label: 'Category Account', key: 'account_name' },
                     { label: 'Vendor', key: 'vendor_name' },
                     ...(withCustomer ? [{ label: T('Customer'), key: 'customer_name' }] : []),
-                    ...(withClass ? [{ label: T('Class'), key: 'class_name' }] : []),
+                    ...(withClass ? ClassPick.column('class_name') : []),
                     ...(withJob ? [{ label: T('Job'), key: 'job_name' }] : []),
                     { label: 'Priority', key: 'priority' }, 'Active', 'Actions'],
                 sort: { id: 'rules-list' },
@@ -40,7 +40,7 @@ const BankRulesPage = {
                     <td>${r.account_name ? escapeHtml(r.account_name) : '—'}</td>
                     <td>${r.vendor_name ? escapeHtml(r.vendor_name) : '—'}</td>
                     ${withCustomer ? `<td>${r.customer_name ? escapeHtml(r.customer_name) : '—'}</td>` : ''}
-                    ${withClass ? `<td>${r.class_name ? escapeHtml(r.class_name) : '—'}</td>` : ''}
+                    ${withClass ? ClassPick.text(r.class_name, { empty: '—' }) : ''}
                     ${withJob ? `<td>${r.job_name ? escapeHtml(r.job_name) : '—'}</td>` : ''}
                     <td>${r.priority}</td>
                     <td>${r.is_active ? 'Yes' : 'No'}</td>
@@ -107,14 +107,12 @@ const BankRulesPage = {
         // the class and job a matched line comes in with (#675): live ones,
         // and the rule's own even when archived or made inactive. Each
         // picker shows once the company has classes, or jobs.
-        const classOpts = classes
-            .filter(c => !c.is_archived || c.id == rule.class_id)
-            .map(c => `<option value="${c.id}" ${rule.class_id==c.id?'selected':''}>${escapeHtml(c.name)}</option>`).join('');
         const jobOpts = jobs
             .filter(j => j.is_active !== false || j.id == rule.job_id)
             .map(j => `<option value="${j.id}" ${rule.job_id==j.id?'selected':''}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
-        const classGroup = classOpts ? `<div class="form-group"><label for="bank-rule-class">${T('Class')}</label>
-                        <select id="bank-rule-class" name="class_id"><option value="">-- None --</option>${classOpts}</select></div>` : '';
+        const classGroup = classes.some(c => !c.is_archived || c.id == rule.class_id)
+            ? ClassPick.group({ id: 'bank-rule-class', name: 'class_id', list: classes, selected: rule.class_id || null,
+                archived: 'own', lead: '<option value="">-- None --</option>' }) : '';
         const jobGroup = jobOpts ? `<div class="form-group"><label for="bank-rule-job">${T('Job')}</label>
                         <select id="bank-rule-job" name="job_id" onchange="BankRulesPage.syncCosts()"><option value="">-- None --</option>${jobOpts}</select></div>` : '';
         const costGroups = jobOpts ? BankRulesPage.costGroupsHtml(rule) : '';
