@@ -1046,7 +1046,7 @@ const SettingsPage = {
 
                 <div class="settings-section" data-group="company" role="group" aria-labelledby="settings-h-app-icon">
                     <div class="settings-h-row"><h3 id="settings-h-app-icon">App icon</h3>${hintList('App icon', [
-                        { name: 'App icon', id: 'app-icon-help', admin: true, text: 'The picture on the home screen, dock, taskbar or app list when SlowBooks Pro is installed as an app (Install app in Chrome or Edge, Add to Home Screen on an iPhone or iPad, Add to Dock on a Mac). A phone or computer shows one icon for each server address, and an app installed before the change may need installing again to show it. Installing as an app needs https:// (or this computer), not plain http://. An SVG logo cannot be used.' },
+                        { name: 'App icon', id: 'app-icon-help', admin: true, text: 'The picture on the home screen, dock, taskbar or app list when SlowBooks Pro is installed as an app (Install app in Chrome or Edge, Add to Home Screen on an iPhone or iPad). A phone or computer shows one icon for each server address, and an app installed before the change may need installing again to show it. Installing as an app needs https:// (or this computer), not plain http://. An SVG logo cannot be used.' },
                     ])}</div>
                     <div id="app-icon-picker">${SettingsPage._appIconPickerHtml(s, logo, appIcons)}</div>
                 </div>
