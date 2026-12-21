@@ -1442,6 +1442,27 @@ td.actions {
     text-align: right;
     white-space: nowrap;
 }
+/* A wide list scrolls sideways inside its box; keep the row's actions in
+   view at the right edge instead of leaving them clipped off-screen (#1682).
+   The sticky cell needs an opaque background matching its row. */
+.table-container td.actions,
+.table-container thead th.actions,
+.table-container thead th.col-actions {
+    position: sticky;
+    right: 0;
+    box-shadow: -6px 0 6px -6px rgba(0, 0, 0, 0.3);
+}
+.table-container td.actions {
+    z-index: 1;
+    background: var(--panel-bg);
+}
+.table-container thead th.actions,
+.table-container thead th.col-actions {
+    z-index: 2;
+}
+tbody tr:nth-child(even) td.actions { background: #f7f9fb; }
+tbody tr:hover td.actions { background: #e8f0f8; }
+#reg-quick-entry td.actions { background: var(--primary-light); }
 
 td.amount, th.amount {
     text-align: right;
