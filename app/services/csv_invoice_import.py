@@ -32,6 +32,7 @@ from app.services.csv_import import (
     _header_key,
     _match_headers,
     _read_rows,
+    layout_problem,
 )
 
 logger = logging.getLogger(__name__)
@@ -312,6 +313,12 @@ def import_invoices(db: Session, csv_text: str, dry_run: bool = True) -> dict:
         "errors": [],
     }
     reader = UnguardedDictReader(io.StringIO(csv_text))
+    # another import's layout, or QuickBooks Online's Account List, is
+    # named as such (#1500), as on the list imports beside this one
+    problem = layout_problem(db, reader.fieldnames, "invoices")
+    if problem:
+        report["errors"].append(problem)
+        return report
     headers = _match_headers(reader.fieldnames, {c: () for c in COLUMN_NAMES})
     missing = [c for c in REQUIRED if c not in headers]
     if missing:

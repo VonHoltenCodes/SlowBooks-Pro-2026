@@ -618,7 +618,40 @@ def _settle_colon_rows(
     return missing
 
 
+# QuickBooks Online writes its company name and the report's title above the
+# Account List's heading row (tests/fixtures/qbo_export_numbered), so the
+# rows above the first account are looked at, not the first line alone
+_TITLE_ROWS = 10
+
+
+def _heading_row(text: str) -> list[str] | None:
+    """The heading row the file is read by: the CSV heading row parse_chart
+    takes, else QuickBooks Online's Account List heading under its title
+    rows; None for an hledger account list."""
+    from app.services.csv_import import is_account_list
+
+    lines = [
+        ln
+        for ln in text.lstrip("\ufeff").splitlines()
+        if ln.strip() and not ln.lstrip().startswith((";", "#"))
+    ]
+    if lines and _looks_like_csv_header(lines[0]):
+        return next(csv.reader(io.StringIO(lines[0])), [])
+    for cells in csv.reader(io.StringIO("\n".join(lines[:_TITLE_ROWS]))):
+        if is_account_list(cells):
+            return cells
+    return None
+
+
 def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
+    # a heading row in another layout is refused whole, before any row is
+    # read: QuickBooks Online's Account List brought in its one card
+    # account and nothing said why (#1500)
+    from app.services.csv_import import layout_problem
+
+    problem = layout_problem(db, _heading_row(text), "accounts")
+    if problem:
+        return Plan(format="csv", errors=[problem], replace=replace)
     rows, errors, fmt = parse_chart(text)
     plan = Plan(format=fmt, errors=list(errors), replace=replace)
     if not rows and not errors:

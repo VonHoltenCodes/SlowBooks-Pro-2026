@@ -132,6 +132,154 @@ def _no_name_column(fieldnames, columns: dict) -> str:
     )
 
 
+# ── whose layout a heading row is (#1500) ──────────────────────────────────
+#
+# A file in another layout was read for whatever of its headings matched:
+# QuickBooks Online's Account List on the chart import brought in its one
+# card account (its Detail type words are QuickBooks'), and renamed 2100 to
+# it; a chart of accounts on the customer import made a customer of every
+# account. Each import on the CSV Import/Export screen now checks the
+# heading row first. A row this import reads (other columns ignored, as
+# before) goes ahead; a row that is QuickBooks Online's Account List, or
+# that is wholly another import's layout here, is refused whole with a
+# sentence that names what it is and the headings this import reads.
+
+# What each import reads, in its own words, and the columns it cannot do
+# without, for the sentence; and the Entity Type that reads the file.
+_READS = {
+    "customers": (
+        "Name, Company, Email, Phone, Address, City, State, ZIP, Terms",
+        "Name",
+    ),
+    "vendors": (
+        "Name, Company, Email, Phone, Address, City, State, ZIP, Terms",
+        "Name",
+    ),
+    "items": (
+        "Name, Code, Type, Description, Rate, Cost, Income Account, Negative Price",
+        "Name",
+    ),
+    "accounts": (
+        "Number, Name, Type, Detail type, Parent, Description, Active",
+        "Name with a Type or a Number",
+    ),
+}
+_ENTITY = {
+    "customers": "Customers",
+    "vendors": "Vendors",
+    "items": "Items",
+    "accounts": "Chart of Accounts",
+    "invoices": "Invoices",
+}
+
+# QuickBooks Online's Account List saved as CSV, as #1500 gives its heading
+# row (Account number, Account name, Account type, Detail type, Description,
+# Currency, QuickBooks balance, Bank balance) and as the report's Export to
+# Excel writes it (tests/fixtures/qbo_export_numbered: Account #, Account
+# Name, Type, Detail type, Description, Total balance): the headings no
+# import on this screen reads, any one of which marks the list.
+_ACCOUNT_LIST_ONLY = frozenset(
+    _header_key(h)
+    for h in (
+        "Currency",
+        "QuickBooks balance",
+        "Bank balance",
+        "Account #",
+        "Total balance",
+    )
+)
+
+
+def _column_keys(columns: dict) -> set[str]:
+    return {
+        _header_key(name)
+        for column, aliases in columns.items()
+        for name in (column, *aliases)
+    }
+
+
+def _layouts() -> dict[str, set[str]]:
+    """Every heading each import here reads, and the ones its own export
+    writes beside them (an ID, a Balance), which it ignores."""
+    from app.services.chart_import import _HEADER_ALIASES
+    from app.services.csv_invoice_import import COLUMN_NAMES
+
+    contacts = _column_keys(CUSTOMER_COLUMNS) | _column_keys(VENDOR_COLUMNS)
+    contacts |= {"id", "balance"}
+    return {
+        "customers": contacts,
+        "vendors": contacts,
+        "items": _column_keys(ITEM_COLUMNS) | {"id", "taxable"},
+        "accounts": {_header_key(h) for h in _HEADER_ALIASES} | {"system"},
+        "invoices": {_header_key(h) for h in COLUMN_NAMES},
+    }
+
+
+def is_account_list(fieldnames) -> bool:
+    """Whether a row is the heading row of QuickBooks Online's Account List."""
+    keys = {_header_key(h) for h in (fieldnames or []) if h}
+    return bool(
+        "accountname" in keys
+        and keys & {"accounttype", "type"}
+        and keys & _ACCOUNT_LIST_ONLY
+    )
+
+
+def layout_problem(db: Session, fieldnames, own: str) -> str | None:
+    """The sentence that refuses a file whose heading row is not the
+    ``own`` import's layout, in the company's words; None when the import
+    reads it."""
+    from app.services.terminology import said, terms_from_db
+
+    headings = [h for h in (fieldnames or []) if h and h.strip()]
+    keys = {_header_key(h) for h in headings}
+    if not keys:
+        return None
+    if own == "invoices":
+        from app.services.csv_invoice_import import COLUMN_NAMES, REQUIRED
+
+        reads, needs = ", ".join(COLUMN_NAMES), ", ".join(REQUIRED)
+    else:
+        reads, needs = _READS[own]
+    headed = said(
+        "{}", ", ".join(f'"{h.strip()}"' for h in headings)
+    )  # the file's words, kept as written
+    tail = (
+        f" The {_ENTITY[own]} import reads {reads}, and needs {needs}. "
+        "Nothing was imported."
+    )
+    if is_account_list(headings):
+        sentence = (
+            "This file is QuickBooks Online's Account List (its headings are "
+            + headed
+            + "), not this import's layout. To bring a QuickBooks Online company "
+            "across, use Migrate Data → QuickBooks Online export, which reads the "
+            "Account List with the rest of the export." + tail
+        )
+        return terms_from_db(db).worded(sentence)
+    layouts = _layouts()
+    if keys <= layouts[own]:
+        return None
+    others = [
+        _ENTITY[name]
+        for name, known in layouts.items()
+        if known is not layouts[own] and keys <= known
+    ]
+    if not others:
+        return None  # a spreadsheet of its own: the columns it has are read
+    sentence = (
+        "This file's headings ("
+        + headed
+        + ") are the ones the "
+        + " or ".join(others)
+        + " import reads, not this import's. Choose "
+        + " or ".join(others)
+        + " as the Entity Type to import it."
+        + tail
+    )
+    return terms_from_db(db).worded(sentence)
+
+
 def _read_rows(reader, headers: dict[str, str]):
     """Each row keyed by our column names, whatever the file headed them."""
     for row in reader:
@@ -217,6 +365,10 @@ def _contact_import(
     db: Session, csv_text: str, model, schema, fields, default_terms, columns
 ):
     reader = UnguardedDictReader(io.StringIO(csv_text))
+    own = "customers" if model is Customer else "vendors"
+    problem = layout_problem(db, reader.fieldnames, own)
+    if problem:
+        return {"created": 0, "skipped": 0, "errors": [problem]}
     headers = _match_headers(reader.fieldnames, columns)
     if "Name" not in headers:
         return {
@@ -419,6 +571,9 @@ def import_items(db: Session, csv_text: str) -> dict:
         for (c, n) in db.query(Item.code, Item.name).filter(Item.code.isnot(None))
     }
     reader = UnguardedDictReader(io.StringIO(csv_text))
+    problem = layout_problem(db, reader.fieldnames, "items")
+    if problem:
+        return {"created": 0, "skipped": 0, "errors": [problem]}
     headers = _match_headers(reader.fieldnames, ITEM_COLUMNS)
     if "Name" not in headers:
         return {
