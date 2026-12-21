@@ -38,13 +38,25 @@ const CreditMemosPage = {
         if (cm.original_invoice_id) {
             try {
                 const inv = await API.get(`/invoices/${cm.original_invoice_id}`);
-                forInvoice = `<strong>For ${invoiceDocName(inv)}:</strong> #${escapeHtml(inv.invoice_number)}<br>`;
+                forInvoice = `<strong>For ${invoiceDocName(inv)}:</strong> <a href="#/invoices/${Number(inv.id)}" style="color:var(--text-link); text-decoration:none;">#${escapeHtml(inv.invoice_number)}</a><br>`;
             } catch (e) { /* shown without it */ }
         }
         const linesHtml = cm.lines.map(l =>
             `<tr><td>${escapeHtml(l.description || '')}</td><td class="amount">${l.quantity}</td>
              <td class="amount">${SalesLines.rate(l.rate)}</td><td class="amount">${formatCurrency(l.amount)}</td></tr>`
         ).join('');
+        // The invoices this memo paid (#1653), each opening the invoice.
+        const appliedRows = (cm.applied_invoices || []).map(a =>
+            `<tr><td><a href="#/invoices/${Number(a.invoice_id)}" data-row-open style="color:var(--text-link); text-decoration:none;">#${escapeHtml(a.invoice_number || String(a.invoice_id))}</a></td>
+             <td class="amount">${formatCurrency(a.amount)}</td></tr>`
+        ).join('');
+        const appliedHtml = appliedRows ? `<div class="credit-memo-applied" style="margin-top:16px;">
+                <h4 style="margin:0 0 8px;">Applied to ${T('Invoices')}</h4>
+                <div class="table-container"><table>
+                    <thead><tr><th scope="col">${T('Invoice')}</th><th scope="col" class="amount">Amount</th></tr></thead>
+                    <tbody>${appliedRows}</tbody>
+                </table></div>
+            </div>` : '';
         openModal(`Credit Memo ${cm.memo_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(cm.customer_name || '')}<br>
@@ -63,6 +75,7 @@ const CreditMemosPage = {
                 <div class="total-row"><span class="label">Applied</span><span class="value">${formatCurrency(cm.amount_applied)}</span></div>
                 <div class="total-row grand-total"><span class="label">Remaining</span><span class="value">${formatCurrency(cm.balance_remaining)}</span></div>
             </div>
+            ${appliedHtml}
             ${cm.notes ? `<p style="margin-top:12px;color:var(--gray-500);">${escapeHtml(cm.notes)}</p>` : ''}
             ${typeof Replace === 'undefined' ? '' : Replace.links(cm, 'credit_memo', n => `#/credit-memos/${n}`)}
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('credit_memo', cm.id)}

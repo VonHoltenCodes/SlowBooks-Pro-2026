@@ -456,6 +456,7 @@ const InvoicesPage = {
             ${inv.notes ? `<p style="margin-top:12px;color:var(--gray-500);">${escapeHtml(inv.notes)}</p>` : ''}
             ${inv.no_online_payment ? `<p class="hint" id="inv-no-online-payment" style="margin-top:12px;">No online payment: this ${T('invoice')} has no pay link, and its emails carry none. Record payments for it under Receive Payments.</p>` : ''}
             <div id="inv-credit-note"></div>
+            ${InvoicesPage.appliedMoneyHtml(inv)}
             ${InvoicesPage.linkedPOsPanelHtml(inv)}
             ${InvoicesPage.attachmentsPanelHtml('invoice', inv.id)}
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('invoice', inv.id)}
@@ -475,6 +476,38 @@ const InvoicesPage = {
         if (App.documentAddress) App.documentAddress(`#/invoices/${Number(id)}`);
         InvoicesPage.loadAttachments('invoice', inv.id);
         InvoicesPage.loadCreditNote(inv);
+    },
+
+    // Payments and credit memos applied to this invoice (#1653), each a
+    // link to its own document. The rows come from GET /invoices/{id}
+    // (applied_money); the link is marked as the row's opener so a
+    // double-click opens it too.
+    appliedMoneyHtml(inv) {
+        const rows = (inv && inv.applied_money) || [];
+        if (!rows.length) return '';
+        const money = (v) => SalesLines.money(v, inv.currency);
+        const link = (r) => {
+            const kind = r.kind || '';
+            const href = kind === 'payment' ? `#/payments/${Number(r.id)}` : `#/credit-memos/${Number(r.id)}`;
+            const word = kind === 'payment' ? 'Payment'
+                : kind === 'write_off' ? 'Write-off'
+                    : kind === 'discount' ? 'Early-payment credit'
+                        : 'Credit memo';
+            const num = r.number ? ` ${escapeHtml(r.number)}` : ` #${Number(r.id)}`;
+            return `<a href="${href}" data-row-open style="color:var(--text-link); text-decoration:none;">${escapeHtml(word)}${num}</a>`;
+        };
+        const body = rows.map(r => `<tr>
+                <td>${formatDate(r.date)}</td>
+                <td>${link(r)}</td>
+                <td class="amount">${money(r.amount)}</td>
+            </tr>`).join('');
+        return `<div class="invoice-applied-money" style="margin-top:16px;">
+                <h3 style="font-size:13px; margin-bottom:8px;">Payments and Credit Memos</h3>
+                <div class="table-container"><table>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Applied by</th><th scope="col" class="amount">Amount</th></tr></thead>
+                    <tbody>${body}</tbody>
+                </table></div>
+            </div>`;
     },
 
     // Credit the customer already holds — the unapplied part of a payment,

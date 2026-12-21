@@ -56,6 +56,7 @@ from app.routes.invoices.helpers import (
     _compute_totals,
     _post_invoice_journal,
     kept_tax,
+    money_applied,
     refuse_moving_money,
     refuse_negative_lines,
     refuse_negative_sale,
@@ -154,6 +155,7 @@ def get_invoice(invoice_id: int, db: Session = Depends(get_db)):
     resp.release_only = invoice_is_release_only(inv)
     resp.retainage_lines = invoice_retainage_lines(inv, resp.pay_application_number)
     resp.linked_purchase_orders = linked_purchase_orders(db, inv.id)
+    resp.applied_money = money_applied(db, inv)
     fill_last_emailed(db, [resp])
     return resp
 

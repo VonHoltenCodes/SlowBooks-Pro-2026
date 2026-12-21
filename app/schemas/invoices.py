@@ -369,6 +369,19 @@ class LinkedPurchaseOrder(BaseModel):
     total: Decimal = Decimal("0")
 
 
+class AppliedMoney(BaseModel):
+    """A payment, credit memo, write-off or early-payment discount applied
+    to an invoice (#1653): enough for the view to link to the document."""
+
+    kind: str
+    id: int
+    number: Optional[str] = None
+    customer_id: Optional[int] = None
+    customer_name: Optional[str] = None
+    date: Optional[dt_date] = None
+    amount: Decimal = Decimal("0")
+
+
 class InvoiceResponse(BaseModel):
     id: int
     invoice_number: str
@@ -422,6 +435,9 @@ class InvoiceResponse(BaseModel):
     # Filled by GET /invoices/{id} only: the purchase orders that fill this
     # invoice (#986), oldest first. Nothing posts on a link.
     linked_purchase_orders: list[LinkedPurchaseOrder] = []
+    # Filled by GET /invoices/{id} only: the payments and credit memos
+    # applied to this invoice (#1653), oldest first.
+    applied_money: list[AppliedMoney] = []
     # The newest send of this invoice that went out (#780), from the email
     # log: when, and to whom. Read-only and null until one has; a failed
     # send leaves them as they were. Filled by the list, the read, an edit,

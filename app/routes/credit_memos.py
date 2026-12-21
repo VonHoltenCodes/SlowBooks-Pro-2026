@@ -28,6 +28,7 @@ from app.schemas.credit_memos import (
     CreditMemoCreate,
     CreditMemoResponse,
     CreditApplicationCreate,
+    CreditApplicationResponse,
 )
 from app.services.accounting import (
     create_journal_entry,
@@ -94,6 +95,20 @@ def get_credit_memo(cm_id: int, db: Session = Depends(get_db)):
     resp = CreditMemoResponse.model_validate(cm)
     if cm.customer:
         resp.customer_name = cm.customer.name
+    resp.applied_invoices = [
+        CreditApplicationResponse(
+            invoice_id=app_row.invoice_id,
+            invoice_number=invoice.invoice_number,
+            amount=app_row.amount,
+        )
+        for app_row, invoice in (
+            db.query(CreditApplication, Invoice)
+            .join(Invoice, Invoice.id == CreditApplication.invoice_id)
+            .filter(CreditApplication.credit_memo_id == cm.id)
+            .order_by(CreditApplication.id)
+            .all()
+        )
+    ]
     return resp
 
 
