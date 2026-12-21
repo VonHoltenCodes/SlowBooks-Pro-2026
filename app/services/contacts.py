@@ -184,7 +184,7 @@ def apply_contact(db: Session, contact: Contact, values: dict) -> Contact:
         setattr(contact, key, value)
     if not (contact.first_name or contact.last_name or contact.title):
         _refuse("A contact needs a first name, a last name or a title.")
-    if contact.customer_id is not None and values.get("email"):
+    if values.get("email"):
         _check_sendable(contact.email)
     if contact.is_active is False:
         contact.is_primary = False

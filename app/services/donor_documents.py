@@ -225,6 +225,12 @@ def invoice_pdf_context(inv, company: dict) -> dict:
         if parent is not None:
             bill_to_name, bill_to_for = parent.name, customer.name
             bill_to_country = getattr(parent, "bill_country", None)
+    contact = getattr(inv, "contact", None)
+    attn = None
+    if contact is not None:
+        attn = contact.display_name or contact.email or None
+    elif getattr(inv, "contact_name", None):
+        attn = inv.contact_name
     return {
         "doc_kind": kind,
         "irs": irs,
@@ -233,6 +239,7 @@ def invoice_pdf_context(inv, company: dict) -> dict:
         "bill_to_for": bill_to_for,
         "bill_to_country": bill_to_country,
         "ship_to_country": ship_to_country,
+        "attn": attn,
     }
 
 

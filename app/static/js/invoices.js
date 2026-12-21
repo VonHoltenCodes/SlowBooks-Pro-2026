@@ -431,6 +431,7 @@ const InvoicesPage = {
             ${InvoicesPage.logoOptionHtml(settings)}
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(inv.customer_name || '')}<br>
+                ${inv.contact_name ? `<strong>Attn:</strong> ${escapeHtml(inv.contact_name)}<br>` : ''}
                 <strong>Date:</strong> ${formatDate(inv.date)}<br>
                 <strong>Due:</strong> ${formatDate(inv.due_date)}<br>
                 ${inv.terms ? `<strong>Terms:</strong> ${escapeHtml(inv.terms)}<br>` : ''}
@@ -909,6 +910,7 @@ const InvoicesPage = {
             date: startDate || todayISO(),
             terms: settings.default_terms || 'Net 30',
             po_number: '',
+            contact_id: null,
             tax_rate: (parseFloat(settings.default_tax_rate || '0') || 0) / 100,
             // a new invoice starts with the default message; with none, the
             // Default Invoice Notes setting as before
@@ -983,6 +985,8 @@ const InvoicesPage = {
                     ${PaymentTerms.dueHtml('invoice-due-date', inv.due_date, 'InvoicesPage._recomputeDueDate()')}
                     <div class="form-group"><label>${Terms.isNonprofit() ? 'PO / Award #' : 'PO #'}</label>
                         <input name="po_number" value="${escapeHtml(inv.po_number || '')}"></div>
+                    <div class="form-group"><label for="inv-contact-select">Attn:</label>
+                        <select name="contact_id" id="inv-contact-select">${InvoicesPage.contactOptions(inv.customer_id, inv.contact_id)}</select></div>
                     ${classGroup}${jobGroup}${TaxExempt.switchHtml(!!inv.tax_exempt, 'InvoicesPage.recalc()')}${pledgeGroup}${onlineGroup}
                     ${currencyFormGroupsHtml(inv.currency, inv.exchange_rate)}
                     <div class="form-group"><label>Sales Tax Rate (%)</label>
@@ -1057,6 +1061,14 @@ const InvoicesPage = {
         }
     },
 
+    // The contacts the invoice's customer has, for its Attn picker (#1231).
+    contactOptions(customerId, selectedId = '') {
+        const customer = (InvoicesPage._customers || []).find(c => String(c.id) === String(customerId));
+        const contacts = (customer && customer.contacts) || [];
+        const opts = contacts.map(p => `<option value="${Number(p.id)}" ${String(selectedId || '') === String(p.id) ? 'selected' : ''}>${escapeHtml(p.display_name || p.title || '')}${p.is_active === false ? ' (inactive)' : ''}</option>`).join('');
+        return `<option value="">None</option>${opts}`;
+    },
+
     customerSelected(customerId) {
         setTimeout(() => InvoicesPage.recalc(), 0);
         if (customerId === '__new__') {
@@ -1066,6 +1078,8 @@ const InvoicesPage = {
         }
         const ncf = $('#inv-new-customer-form');
         if (ncf) ncf.style.display = 'none';
+        const contactSel = $('#inv-contact-select');
+        if (contactSel) contactSel.innerHTML = InvoicesPage.contactOptions(customerId, '');
         const customer = InvoicesPage._customers.find(c => c.id == customerId);
         const termsField = $('#invoice-terms');
         if (customer && termsField && customer.terms) {
@@ -1090,6 +1104,8 @@ const InvoicesPage = {
             const opt = document.createElement('option');
             opt.value = cust.id; opt.textContent = cust.name; opt.selected = true;
             sel.appendChild(opt);
+            const contactSel = $('#inv-contact-select');
+            if (contactSel) contactSel.innerHTML = InvoicesPage.contactOptions(cust.id, '');
             $('#inv-new-customer-form').style.display = 'none';
             InvoicesPage.refreshJobCosts();
             toast(`${T('Customer')} "${cust.name}" created`);
@@ -1525,6 +1541,7 @@ const InvoicesPage = {
             terms: termSel.terms,
             payment_term_id: termSel.payment_term_id,
             po_number: form.po_number.value || null,
+            contact_id: form.contact_id && form.contact_id.value ? parseInt(form.contact_id.value) : null,
             is_pledge: form.is_pledge ? form.is_pledge.checked : false,
             no_online_payment: form.no_online_payment ? form.no_online_payment.checked : false,
             class_id: classIdFromForm(form),

@@ -138,6 +138,7 @@
                    which the For: line then names. The whole block is the
                    invoice's own (W-59): a later move changes nothing here. #}
                 <strong>{{ bill_to_name or inv.customer_name or (inv.customer.name if inv.customer else '') }}</strong><br>
+                {% if attn %}<span class="attn">Attn: {{ attn }}</span><br>{% endif %}
                 {% if inv.bill_address1 %}{{ inv.bill_address1 }}<br>{% endif %}
                 {% if inv.bill_address2 %}{{ inv.bill_address2 }}<br>{% endif %}
                 {% set bill_city = city_line(inv.bill_city, inv.bill_state, inv.bill_zip) %}

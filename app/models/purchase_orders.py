@@ -37,6 +37,13 @@ class PurchaseOrder(Base):
     id = Column(Integer, primary_key=True, index=True)
     po_number = Column(String(50), unique=True, nullable=False)
     vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=False, index=True)
+    # The vendor contact this purchase order is addressed to ("Attn:", #1231).
+    contact_id = Column(
+        Integer,
+        ForeignKey("contacts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     status = Column(Enum(POStatus), default=POStatus.DRAFT)
 
     date = Column(Date, nullable=False)
@@ -83,6 +90,7 @@ class PurchaseOrder(Base):
     )
 
     vendor = relationship("Vendor", backref="purchase_orders")
+    contact = relationship("Contact", foreign_keys=[contact_id], lazy="joined")
     job = relationship("Job")
     invoice = relationship("Invoice", foreign_keys=[invoice_id])
     trade_package = relationship("TradePackage")

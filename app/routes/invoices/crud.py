@@ -15,7 +15,7 @@ from app.routes._helpers import (
 )
 from app.models.invoices import Invoice, InvoiceLine, InvoiceStatus
 from app.models.items import Item
-from app.models.contacts import Customer
+from app.models.contacts import Contact, Customer
 from app.services.sub_customers import INVOICE_ADDRESS_FIELDS, invoice_addresses
 from app.services.tax_exemption import (
     note_certificate,
@@ -44,6 +44,7 @@ from app.services import job_cost_billing, pending_attachments
 
 from app.routes.invoices._router import router
 from app.services.contact_balances import home_amount
+from app.services.contacts import contact_or_404
 from app.routes.invoices.helpers import (
     invoice_customer_name,
     confirm_credit_limit,
@@ -99,6 +100,7 @@ def list_invoices(
     # access during model_validate.
     q = db.query(Invoice).options(
         joinedload(Invoice.customer),
+        joinedload(Invoice.contact),
         selectinload(Invoice.lines),
     )
     if status:
@@ -137,6 +139,7 @@ def list_invoices(
         if inv.customer:
             # "Parent: Sub" for a sub-customer's, as the pickers say it
             resp.customer_name = invoice_customer_name(inv)
+        resp.contact_name = inv.contact.display_name if inv.contact else None
         results.append(resp)
     fill_last_emailed(db, results)
     return results
@@ -151,6 +154,7 @@ def get_invoice(invoice_id: int, db: Session = Depends(get_db)):
     DocumentTerms(db, "invoice").fill(resp, inv)
     if inv.customer:
         resp.customer_name = invoice_customer_name(inv)
+    resp.contact_name = inv.contact.display_name if inv.contact else None
     resp.pay_application_number = pay_application_number(db, inv)
     resp.release_only = invoice_is_release_only(inv)
     resp.retainage_lines = invoice_retainage_lines(inv, resp.pay_application_number)
@@ -191,6 +195,9 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     customer = db.query(Customer).filter(Customer.id == data.customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
+    contact = None
+    if data.contact_id is not None:
+        contact = contact_or_404(db, Contact.customer_id, customer.id, data.contact_id)
     noun = document_label(SimpleNamespace(is_pledge=data.is_pledge), words).lower()
     # The job, on the header or a line, is this customer's (NEW-36).
     refuse_other_customers_jobs(db, customer.id, data.job_id, data.lines, noun, words)
@@ -235,6 +242,8 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     # requests both compute MAX+1 and race for the same invoice number.
     cust_id = customer.id
     cust_name = customer.full_name
+    contact_id = contact.id if contact is not None else None
+    contact_name = contact.display_name if contact is not None else None
     # The Bill To whole is the payer's (#638; the parent of a sub-customer
     # billed with it), its street with its name and country, and the
     # ship-to the customer's, its country with it; an address part the
@@ -276,6 +285,7 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
             terms=data.terms,
             payment_term_id=term_id,
             po_number=data.po_number,
+            contact_id=contact_id,
             subtotal=subtotal,
             tax_rate=data.tax_rate,
             tax_amount=tax_amount,
@@ -376,6 +386,7 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     resp = InvoiceResponse.model_validate(invoice)
     DocumentTerms(db, "invoice").fill(resp, invoice)
     resp.customer_name = cust_name
+    resp.contact_name = contact_name
     resp.warnings = stock_warnings
     note_certificate(
         db, resp, customer, invoice.date, invoice.job_id, bool(invoice.tax_exempt)
@@ -483,6 +494,17 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             )
         ),
     )
+    customer_after = update_data.get("customer_id") or invoice.customer_id
+    if update_data.get("contact_id") is not None:
+        contact_or_404(
+            db, Contact.customer_id, customer_after, update_data["contact_id"]
+        )
+    if (
+        update_data.get("customer_id") not in (None, invoice.customer_id)
+        and "contact_id" not in update_data
+    ):
+        # The old customer's contact does not carry to the new customer.
+        update_data["contact_id"] = None
     # Bill job costs (#1206): lines resent with no word of the costs the
     # invoice bills would let them all go; said, not done.
     job_cost_billing.refuse_silent_release(
@@ -934,6 +956,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
     DocumentTerms(db, "invoice").fill(resp, invoice)
     if invoice.customer:
         resp.customer_name = invoice_customer_name(invoice)
+    resp.contact_name = invoice.contact.display_name if invoice.contact else None
     resp.warnings = stock_warnings
     note_certificate(
         db,
