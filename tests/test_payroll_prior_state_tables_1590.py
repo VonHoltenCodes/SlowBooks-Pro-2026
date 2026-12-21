@@ -44,42 +44,42 @@ BELOW = "e7b3c1d9a5f2"
 # --- the service ------------------------------------------------------------
 def test_idaho_has_no_2027_tables_and_kentucky_does():
     # the tests below lean on these two
-    assert not state_has_tables("IL", 2027)
+    assert not state_has_tables("VA", 2027)
     assert state_has_tables("KY", 2027)
 
 
 def test_the_refusal_names_the_state_and_the_choice():
-    assert state_tables_refusal(2027, ["IL"]) == (
-        "SlowBooks Pro does not yet have 2027 payroll tables for Illinois. To "
-        "run payroll now, choose to figure Illinois with its 2026 tables; the "
+    assert state_tables_refusal(2027, ["VA"]) == (
+        "SlowBooks Pro does not yet have 2027 payroll tables for Virginia. To "
+        "run payroll now, choose to figure Virginia with its 2026 tables; the "
         "choice is recorded on the run."
     )
-    assert state_tables_refusal(2027, ["il", "GA", "KY", "", None]) == (
+    assert state_tables_refusal(2027, ["va", "GA", "KY", "", None]) == (
         "SlowBooks Pro does not yet have 2027 payroll tables for Georgia and "
-        "Illinois. To run payroll now, choose to figure Georgia and Illinois with their "
+        "Virginia. To run payroll now, choose to figure Georgia and Virginia with their "
         "2026 tables; the choice is recorded on the run."
     )
 
 
 def test_a_token_is_told_a_person_must_choose():
-    msg = state_tables_refusal(2027, ["IL"], by_person=False)
+    msg = state_tables_refusal(2027, ["VA"], by_person=False)
     assert msg == (
-        "SlowBooks Pro does not yet have 2027 payroll tables for Illinois. To "
+        "SlowBooks Pro does not yet have 2027 payroll tables for Virginia. To "
         "run payroll now, a person signed in to SlowBooks Pro must choose on "
-        "the pay run form to figure Illinois with its 2026 tables; an AI "
+        "the pay run form to figure Virginia with its 2026 tables; an AI "
         "assistant cannot make that choice."
     )
     assert "MCP" not in msg
 
 
 def test_the_choice_is_recorded_and_read_back():
-    used = prior_state_years(2027, ["IL", "GA", "KY", "il"])
-    assert used == {"GA": 2026, "IL": 2026}
+    used = prior_state_years(2027, ["VA", "GA", "KY", "va"])
+    assert used == {"GA": 2026, "VA": 2026}
     text = prior_state_tables_text(used)
-    assert text == "GA:2026,IL:2026"
+    assert text == "GA:2026,VA:2026"
     assert parse_prior_state_tables(text) == used
     assert prior_state_tables_notes(text) == [
-        "Georgia and Illinois figured with 2026 tables (chosen when the run was made)."
+        "Georgia and Virginia figured with 2026 tables (chosen when the run was made)."
     ]
     assert prior_state_tables_text({}) is None
     assert prior_state_tables_notes(None) == []
@@ -88,11 +88,11 @@ def test_the_choice_is_recorded_and_read_back():
 
 def test_the_choice_figures_the_state_with_its_newest_tables():
     with pytest.raises(PayrollYearError):
-        calculate_withholdings(D("2000"), year=2027, work_state="IL")
+        calculate_withholdings(D("2000"), year=2027, work_state="VA")
     chose = calculate_withholdings(
-        D("2000"), year=2027, work_state="IL", prior_state_tables=True
+        D("2000"), year=2027, work_state="VA", prior_state_tables=True
     )
-    state_2026 = calculate_withholdings(D("2000"), year=2026, work_state="IL")
+    state_2026 = calculate_withholdings(D("2000"), year=2026, work_state="VA")
     federal_2027 = calculate_withholdings(D("2000"), year=2027, work_state="KY")
     for key in ("state_income", "state_other_employee", "suta", "state_other_employer"):
         assert chose[key] == state_2026[key], key
@@ -101,10 +101,10 @@ def test_the_choice_figures_the_state_with_its_newest_tables():
 
 
 def test_the_federal_refusal_is_never_overridden():
-    assert tables_refusal(2028, ["IL"], True) == tables_year_refusal(2028)
+    assert tables_refusal(2028, ["VA"], True) == tables_year_refusal(2028)
     with pytest.raises(PayrollYearError) as e:
         calculate_withholdings(
-            D("2000"), year=2028, work_state="IL", prior_state_tables=True
+            D("2000"), year=2028, work_state="VA", prior_state_tables=True
         )
     assert str(e.value) == tables_year_refusal(2028)
 
@@ -118,7 +118,7 @@ def _employee(api, **kw):
         "pay_rate": 25,
         "pay_frequency": "biweekly",
         "filing_status": "single",
-        "work_state": "IL",
+        "work_state": "VA",
     }
     body.update(kw)
     r = api.post("/api/employees", json=body)
@@ -153,11 +153,11 @@ def test_refused_without_the_tick_and_nothing_is_written(client, db_session):
     r = _post_run(client, emp["id"])
     assert r.status_code == 422, r.text
     body = r.json()
-    assert body["detail"] == state_tables_refusal(2027, ["IL"])
+    assert body["detail"] == state_tables_refusal(2027, ["VA"])
     # what the pay run form needs to offer the tick
     assert body["pay_date_year"] == 2027
     assert body["prior_state_tables"] == [
-        {"state": "IL", "name": "Illinois", "year": 2026}
+        {"state": "VA", "name": "Virginia", "year": 2026}
     ]
     assert client.get("/api/payroll").json() == []
     assert _overrides(db_session) == []
@@ -189,16 +189,16 @@ def test_with_the_tick_state_figures_are_2026s_and_federal_2027s(client, db_sess
     r = _post_run(person, chose["id"], use_prior_state_tables=True)
     assert r.status_code == 201, r.text
     run = r.json()
-    assert run["prior_state_tables"] == "IL:2026"
+    assert run["prior_state_tables"] == "VA:2026"
     assert (
-        "Illinois figured with 2026 tables (chosen when the run was made)."
+        "Virginia figured with 2026 tables (chosen when the run was made)."
         in run["notes"]
     )
     # read back, the run still says so
     got = person.get(f"/api/payroll/{run['id']}").json()
-    assert got["prior_state_tables"] == "IL:2026"
+    assert got["prior_state_tables"] == "VA:2026"
     assert got["notes"][0] == (
-        "Illinois figured with 2026 tables (chosen when the run was made)."
+        "Virginia figured with 2026 tables (chosen when the run was made)."
     )
 
     r = _post_run(person, before["id"], pay_date="2026-01-09")
@@ -227,8 +227,8 @@ def test_with_the_tick_state_figures_are_2026s_and_federal_2027s(client, db_sess
     row = rows[0]
     assert row.record_id == run["id"]
     assert row.username == "payroll-person"
-    assert row.new_values["prior_state_tables"] == "IL:2026"
-    assert row.new_values["states"] == {"Illinois": 2026}
+    assert row.new_values["prior_state_tables"] == "VA:2026"
+    assert row.new_values["states"] == {"Virginia": 2026}
     assert row.new_values["pay_date"] == "2027-01-08"
 
 
@@ -263,7 +263,7 @@ def test_an_api_token_cannot_make_the_choice(client, db_session, seed_accounts):
     emp = _employee(client)
     r = _post_run(api, emp["id"], use_prior_state_tables=True)
     assert r.status_code == 422, r.text
-    assert r.json()["detail"] == state_tables_refusal(2027, ["IL"], by_person=False)
+    assert r.json()["detail"] == state_tables_refusal(2027, ["VA"], by_person=False)
     assert client.get("/api/payroll").json() == []
     assert _overrides(db_session) == []
 

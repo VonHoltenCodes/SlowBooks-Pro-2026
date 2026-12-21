@@ -29,16 +29,16 @@ from app.services.state_tax import state_tables_year
 from app.models.bank_accounts import DepositType
 
 ROOT = Path(__file__).resolve().parent.parent
-CHOICE = "Illinois figured with 2026 tables (chosen when the run was made)."
+CHOICE = "Virginia figured with 2026 tables (chosen when the run was made)."
 BARE_NAME = re.compile(r"SlowBooks(?! Pro)")
 
 
 # --- the older sentence and the choice --------------------------------------
 def test_a_chosen_state_is_not_named_again_by_the_older_sentence():
-    assert state_tables_year("IL", 2027) == 2026
-    assert tables_year_note(2027, ["IL"]) is not None
-    assert tables_year_note(2027, ["IL"], {"IL": 2026}) is None
-    assert tables_year_note(2027, ["il"], ["IL"]) is None
+    assert state_tables_year("VA", 2027) == 2026
+    assert tables_year_note(2027, ["VA"]) is not None
+    assert tables_year_note(2027, ["VA"], {"VA": 2026}) is None
+    assert tables_year_note(2027, ["va"], ["VA"]) is None
 
 
 def test_the_older_sentence_still_names_a_state_nobody_chose():
@@ -52,8 +52,8 @@ def test_the_older_sentence_still_names_a_state_nobody_chose():
         "before relying on them."
     )
     # only the chosen state is left out
-    assert "Georgia" in tables_year_note(2025, ["GA", "IL"], ["IL"])
-    assert "Illinois" not in tables_year_note(2025, ["GA", "IL"], ["IL"])
+    assert "Georgia" in tables_year_note(2025, ["GA", "VA"], ["VA"])
+    assert "Virginia" not in tables_year_note(2025, ["GA", "VA"], ["VA"])
 
 
 def _employee(api, **kw):
@@ -64,8 +64,8 @@ def _employee(api, **kw):
         "pay_rate": 25,
         "pay_frequency": "biweekly",
         "filing_status": "single",
-        "work_state": "IL",
-        "residence_state": "IL",
+        "work_state": "VA",
+        "residence_state": "VA",
     }
     body.update(kw)
     r = api.post("/api/employees", json=body)
