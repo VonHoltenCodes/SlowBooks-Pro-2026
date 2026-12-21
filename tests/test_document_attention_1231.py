@@ -8,7 +8,9 @@ was issued with after the contact is renamed or its row is gone. The pick
 must be an active contact of the document's own customer or vendor; the
 one already on the document is kept as it is. A document with no contact
 prints exactly as it did before the line was added: the page is compared
-byte for byte with the one the template made without it. Who an emailed
+byte for byte with the one the template made without it. One with a
+contact prints it at the end of the address block's heading, out of the
+flow, and every other box on the page is where it is without one. Who an emailed
 document goes to is still the Receives boxes' to choose.
 """
 
@@ -328,7 +330,7 @@ def test_a_contact_row_gone_leaves_the_name_on_the_document(
     # an edit that does not name it keeps the name, and it still prints
     _ok(client.put(f"/api/invoices/{inv['id']}", json={"notes": "Thanks"}))
     html = client.get(f"/api/invoices/{inv['id']}/print-preview").text
-    assert '<span class="attn">Attn: Avery Quill</span><br>' in html
+    assert '<span class="attn">Attn: Avery Quill</span></div>' in html
 
 
 def test_convert_and_duplicate_carry_it(client, seed_accounts):
@@ -379,13 +381,13 @@ def test_attn_chooses_no_recipient(client, seed_accounts, monkeypatch):
 
 LINE_OF = {
     "invoice_pdf.html": "{% if attn %}"
-    '<span class="attn">Attn: {{ attn }}</span><br>{% endif %}',
+    '<span class="attn">Attn: {{ attn }}</span>{% endif %}',
     "purchase_order_pdf.html": "{% if attn %}"
-    '<span class="attn">Attn: {{ attn }}</span><br>{% endif %}',
+    '<span class="attn">Attn: {{ attn }}</span>{% endif %}',
     "estimate_pdf.html": "{% if est.contact_name %}"
-    '<span class="attn">Attn: {{ est.contact_name }}</span><br>{% endif %}',
+    '<span class="attn">Attn: {{ est.contact_name }}</span>{% endif %}',
     "credit_memo_pdf.html": "{% if cm.contact_name %}"
-    '<span class="attn">Attn: {{ cm.contact_name }}</span><br>{% endif %}',
+    '<span class="attn">Attn: {{ cm.contact_name }}</span>{% endif %}',
 }
 
 
@@ -449,7 +451,7 @@ def test_no_contact_prints_byte_for_byte_as_before(
         assert "Attn:" not in after
 
 
-def test_a_contact_picked_prints_one_line_under_the_name(client, seed_accounts):
+def test_a_contact_picked_prints_on_the_blocks_heading_line(client, seed_accounts):
     cust = _customer(client)
     who = _contact(client, cust)
     vend = _vendor(client)
@@ -483,18 +485,163 @@ def test_a_contact_picked_prints_one_line_under_the_name(client, seed_accounts):
         ),
     ):
         html = client.get(f"{url}/print-preview").text
-        line = f'<span class="attn">Attn: {attn}</span><br>'
+        line = f'<span class="attn">Attn: {attn}</span>'
         assert html.count(line) == 1, url
-        # the line under the name in the address block, on the name's line
-        assert f"<strong>{name}</strong><br>{line}" in html, url
+        # at the end of the block's heading (Bill To, Vendor), and the name
+        # under the heading is followed by the address as it always was
+        assert line + "</div>" in html, url
+        assert f"<strong>{name}</strong><br>\n" in html, url
 
 
-def test_the_templates_print_it_on_the_names_line():
+def test_the_templates_print_it_on_the_heading_and_out_of_the_flow():
     for name, line in LINE_OF.items():
         text = (TEMPLATES / name).read_text(encoding="utf-8")
-        # on the line of the name above it, so a page with none picked has
-        # not one character more
-        assert text.count("</strong><br>" + line + "\n") == 1, name
+        # inside the heading's own element, with not one character added to
+        # a page that has none picked
+        assert text.count(line + "</div>\n") == 1, name
+        assert text.count('class="attn"') == 1, name
+        # out of the flow, so it can push nothing, and on one line however
+        # long the name is
+        rule = text.split(".address-label .attn {", 1)[1].split("}", 1)[0]
+        for part in (
+            "position: absolute;",
+            "white-space: nowrap;",
+            "overflow: hidden;",
+            "text-overflow: ellipsis;",
+        ):
+            assert part in rule, (name, part)
+        assert ".address-label { position: relative; }" in text, name
+
+
+def _boxes(box, out):
+    """Every box WeasyPrint laid out on the page, as (tag, class, text, x, y,
+    width, height), the Attn box and the text inside it left out."""
+    el = getattr(box, "element", None)
+    if el is not None and "attn" in (el.get("class") or "").split():
+        return
+    out.append(
+        (
+            getattr(box, "element_tag", None),
+            el.get("class") if el is not None else None,
+            getattr(box, "text", None),
+            round(box.position_x, 3),
+            round(box.position_y, 3),
+            round(box.width, 3) if isinstance(box.width, (int, float)) else box.width,
+            (
+                round(box.height, 3)
+                if isinstance(box.height, (int, float))
+                else box.height
+            ),
+        )
+    )
+    for child in getattr(box, "children", None) or ():
+        _boxes(child, out)
+
+
+def _attn_box(box):
+    el = getattr(box, "element", None)
+    if el is not None and "attn" in (el.get("class") or "").split():
+        return box
+    for child in getattr(box, "children", None) or ():
+        found = _attn_box(child)
+        if found is not None:
+            return found
+    return None
+
+
+def _label_box(box, attn):
+    """The heading's own block, the one the Attn box is placed against."""
+    for child in getattr(box, "children", None) or ():
+        found = _label_box(child, attn)
+        if found is not None:
+            return found
+    el = getattr(box, "element", None)
+    if (
+        el is not None
+        and el.get("class") == "address-label"
+        and type(box).__name__ == "BlockBox"
+        and _attn_box(box) is attn
+    ):
+        return box
+    return None
+
+
+def test_a_contact_moves_nothing_else_on_the_printed_page(
+    client, seed_accounts, db_session, monkeypatch
+):
+    """The owner's rule for #1231: a contact must not disturb print. Each
+    document is laid out twice by the PDF engine, as it is and from the
+    template without the Attn line, and every other box on the page is in
+    the same place at the same size. A long name stays on the heading's
+    line, inside the block."""
+    import pytest
+
+    weasyprint = pytest.importorskip("weasyprint")
+    from app.services.pdf_service import (
+        _render,
+        render_credit_memo_html,
+        render_invoice_html,
+    )
+    from app.services.settings_service import get_all_settings
+
+    cust = _customer(client)
+    vend = _vendor(client)
+    company = get_all_settings(db_session)
+    long = {
+        "first_name": "Maximilian Alexander",
+        "last_name": "Featherstonehaugh-Worthington of the Lakes",
+    }
+    for who_kw in ({}, long):
+        who = _contact(client, cust, **who_kw)
+        rep = _contact(client, vend, "vendors", **who_kw)
+        inv = db_session.get(
+            Invoice, _invoice(client, cust, contact_id=who["id"])["id"]
+        )
+        sr = db_session.get(
+            Invoice, _sales_receipt(client, cust, contact_id=who["id"])["id"]
+        )
+        est = db_session.get(
+            Estimate, _estimate(client, cust, contact_id=who["id"])["id"]
+        )
+        cm = db_session.get(
+            CreditMemo, _credit_memo(client, cust, contact_id=who["id"])["id"]
+        )
+        po = db_session.get(
+            PurchaseOrder, _po(client, vend, contact_id=rep["id"])["id"]
+        )
+        for name, render in (
+            ("invoice_pdf.html", lambda: render_invoice_html(inv, company)),
+            ("invoice_pdf.html", lambda: render_invoice_html(sr, company)),
+            (
+                "estimate_pdf.html",
+                lambda: _render("estimate_pdf.html", company, est=est),
+            ),
+            ("credit_memo_pdf.html", lambda: render_credit_memo_html(cm, company)),
+            (
+                "purchase_order_pdf.html",
+                lambda: _render("purchase_order_pdf.html", company, po=po),
+            ),
+        ):
+            before, after = _render_both(monkeypatch, name, render)
+            assert "Attn:" in after and "Attn:" not in before, name
+            without = weasyprint.HTML(string=before).render()
+            with_it = weasyprint.HTML(string=after).render()
+            assert len(with_it.pages) == len(without.pages) == 1, name
+            was, now = [], []
+            _boxes(without.pages[0]._page_box, was)
+            _boxes(with_it.pages[0]._page_box, now)
+            assert now == was, name
+            # the Attn box itself: on the heading's line, inside the block,
+            # one line high
+            root = with_it.pages[0]._page_box
+            attn = _attn_box(root)
+            label = _label_box(root, attn)
+            assert attn is not None and label is not None, name
+            assert attn.position_y == label.content_box_y(), name
+            right = attn.position_x + attn.margin_width()
+            assert abs(right - (label.content_box_x() + label.width)) < 0.01, name
+            assert attn.width <= label.width * 0.62 + 0.01, name
+            assert attn.height <= label.height + 0.01, name
 
 
 # ── the screens ──────────────────────────────────────────────────────────
