@@ -93,12 +93,59 @@ const PurchaseOrdersPage = {
             <div class="form-actions">
                 <button class="btn btn-secondary" onclick="window.open('/api/purchase-orders/${po.id}/pdf','_blank')">Save PDF</button>
                 <button class="btn btn-secondary" onclick="window.open('/api/purchase-orders/${po.id}/print-preview','_blank')">Print</button>
+                <button class="btn btn-secondary" onclick="PurchaseOrdersPage.emailPO(${po.id})">Email</button>
                 ${con && po.status === 'draft' ? `<button class="btn btn-primary" onclick="PurchaseOrdersPage.issue(${po.id})">Issue</button>` : ''}
                 ${con && po.status !== 'closed' ? `<button class="btn btn-primary" onclick="PurchaseOrdersPage.subPayApp(${po.id})">Sub pay app</button>` : (po.status !== 'closed' ? `<button class="btn btn-primary" onclick="PurchaseOrdersPage.convertToBill(${po.id})">To Bill</button>` : '')}
                 ${con && (po.retainage_pct || Number(po.retainage_released)) ? `<button class="btn btn-secondary" onclick="PurchaseOrdersPage.releaseRetainage(${po.id}, true)">Release retainage</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
         InvoicesPage.loadAttachments('purchase_order', po.id);
+    },
+
+    // Email the purchase order PDF to the vendor by the estimate's path
+    // (same address checks and Recent sends log). The vendor's contacts
+    // that receive invoices and estimates start in the CC box (#1231);
+    // either box can be changed.
+    async emailPO(id) {
+        const po = await API.get(`/purchase-orders/${id}`);
+        const sendTo = await ContactsPanel.sendTo(po.vendor_id, 'purchase_order', 'vendors');
+        openModal('Email Purchase Order', `
+            <form onsubmit="PurchaseOrdersPage.sendEmail(event, ${id})" data-sends-email>
+                <div class="form-grid">
+                    <div class="form-group full-width"><label for="po-email-recipient">Recipient Email *</label>
+                        <input id="po-email-recipient" name="recipient" type="email" required value="${escapeHtml(sendTo.to)}"></div>
+                    <div class="form-group"><label for="po-email-cc">CC ${hint('Optional. Separate addresses with commas.', 'CC')}</label>
+                        <input id="po-email-cc" name="cc" placeholder="office@example.com" value="${escapeHtml(sendTo.cc)}"></div>
+                    <div class="form-group"><label for="po-email-bcc">BCC ${hint('Optional. Hidden from the recipient.', 'BCC')}</label>
+                        <input id="po-email-bcc" name="bcc" placeholder="books@example.com"></div>
+                    <div class="form-group full-width"><label for="po-email-subject">Subject</label>
+                        <input id="po-email-subject" name="subject" placeholder="Purchase Order #${escapeHtml(po.po_number)}"></div>
+                    <div class="form-group full-width"><label for="po-email-message">Message ${hint('Appears at the top of the email, above the attached PDF.', 'Message')}</label>
+                        <textarea id="po-email-message" name="message"></textarea></div>
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Send Email</button>
+                </div>
+            </form>`);
+    },
+
+    async sendEmail(e, id) {
+        e.preventDefault();
+        const form = e.target;
+        try {
+            const res = await API.post(`/purchase-orders/${id}/email`, {
+                recipient: form.recipient.value,
+                cc: form.cc.value.trim() || null,
+                bcc: form.bcc.value.trim() || null,
+                subject: form.subject.value.trim() || null,
+                message: form.message.value,
+            });
+            // a copy the mail server refused is said with it
+            toast(res && res.note ? `Purchase order emailed. ${res.note}` : 'Purchase order emailed',
+                res && res.note ? 'warning' : 'success');
+            closeModal();
+        } catch (err) { toast(err.message, 'error'); }
     },
 
     // "Fills Invoice #1042" (#986): the customer invoice this order was

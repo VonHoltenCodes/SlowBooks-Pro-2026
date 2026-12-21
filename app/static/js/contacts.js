@@ -94,7 +94,7 @@ const ContactsPanel = {
         const box = (name, label, on) => `<label style="font-weight:normal;display:block"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}> ${label}</label>`;
         const receivesNote = kind === 'customers'
             ? 'A copy (CC) goes to this contact each time one is emailed. The customer\'s own email stays the address it is sent to; when the customer has none, the first contact that receives the document is.'
-            : 'Which documents this contact receives.';
+            : 'Which documents this contact receives. One that receives invoices and estimates is copied when a purchase order is emailed to the vendor.';
         const receivesHtml = `
                 <fieldset style="margin-top:12px;border:1px solid var(--border);border-radius:4px;padding:8px 12px">
                     <legend style="font-size:13px;font-weight:600">Receives</legend>
@@ -160,13 +160,13 @@ const ContactsPanel = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    // The To and CC a send window starts with (the customer's own email,
-    // the contacts that receive this kind of document copied); the person
-    // sending can change either. Nothing on file, or the read failing,
-    // leaves both for the person to type.
-    async sendTo(customerId, documentKind) {
+    // The To and CC a send window starts with (the customer's or vendor's
+    // own email, the contacts that receive this kind of document copied);
+    // the person sending can change either. Nothing on file, or the read
+    // failing, leaves both for the person to type.
+    async sendTo(ownerId, documentKind, kind = 'customers') {
         try {
-            const out = await API.get(`/customers/${customerId}/send-to?document=${documentKind}`);
+            const out = await API.get(`/${kind}/${ownerId}/send-to?document=${documentKind}`);
             return { to: out.to || '', cc: (out.cc || []).join(', ') };
         } catch (e) { return { to: '', cc: '' }; }
     },

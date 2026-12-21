@@ -8,7 +8,9 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from pydantic import Field
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
@@ -27,6 +29,7 @@ from app.schemas.purchase_orders import (
     POResponse,
     POUpdate,
 )
+from app.schemas.common import StrictModel
 from app.schemas.pay_applications import ReleaseRetainageRequest
 from app.services.accounting import _q, compute_line_totals, refuse_total_past_column
 from app.services.field_tickets import (
@@ -480,6 +483,92 @@ def po_print_preview(po_id: int, db: Session = Depends(get_db)):
     """The purchase order as a page that opens the print dialog."""
     _, html_str = _po_html(db, po_id)
     return HTMLResponse(content=print_html(html_str))
+
+
+class _EmailPORequest(StrictModel):
+    recipient: Optional[str] = None
+    subject: Optional[str] = None
+    message: Optional[str] = None
+    cc: Optional[str] = Field(default=None, max_length=2000)
+    bcc: Optional[str] = Field(default=None, max_length=2000)
+
+
+@router.post("/{po_id}/email")
+def email_purchase_order(
+    po_id: int,
+    data: _EmailPORequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Email the purchase order PDF to its vendor (#1231), by the path an
+    estimate uses: the vendor's own email, else its first contact that
+    receives invoices and estimates, is the To address; the other contacts
+    that do are copied unless the request names its own CC. The same
+    address checks, the same send_email (EmailLog row, always-copy
+    settings) and the same 502 when SMTP is not set up."""
+    from app.routes._roles import reads_mail_server_words
+    from app.services.contacts import copies_for, send_to
+    from app.services.email_errors import send_failed_detail, sent_answer
+    from app.services.email_service import (
+        _get_smtp_settings,
+        bad_addresses,
+        copy_lists,
+        render_purchase_order_email_parts,
+        send_email,
+    )
+    from app.services.pdf_service import render_pdf
+    from app.services.terminology import AsWritten
+
+    po, html_str = _po_html(db, po_id)
+    recipient = (data.recipient or "").strip() or send_to(
+        db, po.vendor, "purchase_order"
+    )
+    if not recipient:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "This purchase order has no email address to send to. Add one "
+                "to the vendor or type one here."
+            ),
+        )
+    cc = copies_for(db, po.vendor, "purchase_order", data, recipient)
+    rejected = bad_addresses(cc) + bad_addresses(data.bcc)
+    if rejected:
+        raise HTTPException(
+            status_code=400,
+            detail=AsWritten("Not an email address: " + ", ".join(rejected[:5]) + "."),
+        )
+    try:
+        copy_lists(_get_smtp_settings(db), cc, data.bcc)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    from app.services.settings_service import get_all_settings
+
+    subject, body = render_purchase_order_email_parts(
+        po, get_all_settings(db), note=data.message
+    )
+    subject = (data.subject or "").strip() or subject
+    sent = send_email(
+        db=db,
+        to_email=recipient,
+        subject=subject,
+        html_body=body,
+        attachment_bytes=render_pdf(html_str),
+        attachment_name=f"PurchaseOrder_{po.po_number}.pdf",
+        entity_type="purchase_order",
+        entity_id=po.id,
+        cc=cc,
+        bcc=data.bcc,
+    )
+    if not sent:
+        raise HTTPException(
+            status_code=502,
+            detail=send_failed_detail(
+                db, "purchase_order", po.id, reads_mail_server_words(request)
+            ),
+        )
+    return sent_answer(db, "purchase_order", po.id)
 
 
 def _commitment_retainage(db: Session, po: PurchaseOrder):
