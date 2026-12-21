@@ -612,6 +612,48 @@ function modalCloseCount() { return _modalCloses; }
 function modalOpener() { return _modalOpener; }
 function setModalOpener(el) { _modalOpener = el || null; }
 
+// The control a dialog opens from (NEW-320). The focused control, as a
+// rule; but WebKit (Safari, the Mac app) does not focus a button that is
+// clicked, so a dialog opened with the mouse found the page's body
+// focused, and closing it left the keyboard on the page. The control last
+// pressed (a pointer press or a click on a button, a link or another
+// control, caught at the document before its own handler) stands in for
+// it then: while the body (or a box holding the pressed control, not a
+// control itself) has focus, the press is the latest input (no key since)
+// and is under _PRESSED_FRESH_MS old, and the control is still in the
+// document. One press opens one dialog. Where the browser focused the
+// pressed control (Chromium), it is the focused control: nothing changes.
+let _pressed = null;  // { el, at }
+const _PRESSED_FRESH_MS = 10000;
+const _PRESSED_CONTROL = 'button, a[href], input, select, textarea, summary, [role="button"], [role="menuitem"]';
+const _PRESSED_SEL = `${_PRESSED_CONTROL}, [tabindex]:not([tabindex="-1"])`;
+function _notePressed(e) {
+    const el = e && e.target && e.target.closest ? e.target.closest(_PRESSED_SEL) : null;
+    _pressed = el ? { el, at: Date.now() } : null;
+}
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('pointerdown', _notePressed, true);
+    // a click with no press before it: a screen reader's (VoiceOver's
+    // VO-Space clicks without focusing either); one a script makes does
+    // not replace a person's press
+    document.addEventListener('click', (e) => { if (e.isTrusted || !_pressed) _notePressed(e); }, true);
+    // a key pressed since: the keyboard's focus is the answer again
+    document.addEventListener('keydown', (e) => {
+        if (!['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key)) _pressed = null;
+    }, true);
+}
+function dialogOpener() {
+    const active = document.activeElement;
+    const p = _pressed;
+    _pressed = null;
+    if (!p || Date.now() - p.at >= _PRESSED_FRESH_MS || !document.contains(p.el) || p.el === active) return active;
+    const bare = !active || active === document.body || active === document.documentElement;
+    // a box that took focus around the control (a scrolling list), not a
+    // control of its own
+    const box = !bare && active.contains(p.el) && !active.matches(_PRESSED_CONTROL);
+    return bare || box ? p.el : active;
+}
+
 // What Tab can land on, before the browser's own rules thin it out.
 const _TAB_SEL = 'a[href], area[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable]:not([contenteditable="false"])';
 
@@ -1686,6 +1728,7 @@ window.EmailTestMode = EmailTestMode;
 // tables with ten or eleven columns (job cost entry). The default 700px
 // dialog clipped the last columns of that table with no scrollbar (#174).
 let _modalOnClose = null;
+let _modalOpenerPressed = false;
 function openModal(title, html, opts) {
     // A dialog drawn over an open one (a bill's Lien waivers, its hold
     // form, the bill again after a save) keeps the first one's opener:
@@ -1694,7 +1737,13 @@ function openModal(title, html, opts) {
     const active = document.activeElement;
     const replacing = !$('#modal-overlay').classList.contains('hidden')
         && (!active || active === document.body || $('#modal-overlay').contains(active));
-    if (!replacing) _modalOpener = active;
+    // the focused control, or the one just pressed where WebKit focused
+    // none (dialogOpener, NEW-320)
+    const opener = dialogOpener();
+    if (!replacing) {
+        _modalOpener = opener;
+        _modalOpenerPressed = opener !== active;
+    }
     // opts.onClose runs once, however the dialog closes: a button, ×, Escape
     // or a page change. A dialog that asks a question treats every way out
     // but its yes as no (the first-run reminder preview, W-131).
@@ -1781,10 +1830,18 @@ function closeModal(opts) {
     if (window.App && typeof window.App.syncBack === 'function') window.App.syncBack();
     if (wasOpen) _modalCloses++;
     const opener = _modalOpener;
+    const pressed = _modalOpenerPressed;
     _modalOpener = null;
+    _modalOpenerPressed = false;
     const onClose = _modalOnClose;
     _modalOnClose = null;
-    if (opener && document.contains(opener)) focusFor(opener, _byKeyboard());
+    // a pressed control that was never focused (WebKit) takes focus where
+    // it stands: the page is not scrolled to it
+    if (opener && document.contains(opener)) {
+        if (pressed) {
+            try { opener.focus(_byKeyboard() ? { preventScroll: true, focusVisible: true } : { preventScroll: true }); } catch (e) { /* gone */ }
+        } else focusFor(opener, _byKeyboard());
+    }
     if (wasOpen && !(opts && opts.keepAddress) && window.App && typeof App.dialogClosed === 'function') App.dialogClosed();
     if (wasOpen && onClose) onClose(!!(opts && opts.chosen === true));
 }
@@ -2008,7 +2065,11 @@ function _listColumn(c) {
 function _listTableHtml(state) {
     const { columns, row, sort } = state;
     const view = _listPageOf(state);
-    state.page = view.page;
+    // While rows are still being read the page asked for is kept, even past
+    // the rows in so far: a list left on its third page comes back on it as
+    // the rest arrives (NEW-317). Once all are in, a page the list no longer
+    // has settles on its last.
+    if (!state.loading) state.page = view.page;
     const rows = state.printing ? view.rows : view.shown;
     if (!state.printing) state._shownIds = view.shown.map(r => r && r.id).join(',');
     const cols = columns.map(_listColumn);
@@ -2095,13 +2156,16 @@ function listViewHtml(opts) {
         sort.direction = sort.direction || 'asc';
     }
     const source = opts.source || null;
+    // the same list read under other filters (the audit log's) is another
+    // list: it opens on its first page
+    const samePath = !(kept && kept.source && source && kept.source.path !== source.path);
     const state = {
         ...opts, id, sort,
         items: opts.items || [],
-        page: kept ? kept.page : 0,
+        page: kept && samePath ? kept.page : 0,
         filterValue: opts.filter ? (kept ? kept.filterValue : '') || '' : '',
         loading: !!source,
-        likelyMore: !!source && (opts.items || []).length >= source.asked,
+        likelyMore: !!source && !source.ended && (opts.items || []).length >= source.asked,
         seq: typeof App !== 'undefined' ? App._navSeq : 0,
     };
     _listSortState[id] = state;
@@ -2149,7 +2213,31 @@ async function listSource(path, { chunk = LIST_CHUNK, skipParam = 'skip' } = {})
     const asked = Math.min(chunk, per ? Math.max(per, 200) : chunk);
     const sep = path.includes('?') ? '&' : '?';
     const rows = await API.get(path + sep + 'limit=' + asked);
-    return { path, asked, rows, chunk, skipParam };
+    let ended = !rows || rows.length < asked;
+    // Coming back to a list left past the rows read first (its third page
+    // of 100, say): read on until that page is there, so the list opens on
+    // it rather than on its second and moving after (NEW-317). The page
+    // waits meanwhile with its usual "Loading" status.
+    const kept = Object.values(_listSortState)
+        .find(s => s && s.source && s.source.path === path && s.page > 0);
+    if (kept && rows && !ended) {
+        const covers = () => _listPageOf({ ...kept, items: rows, match: null }).pages > kept.page;
+        const seen = new Set(rows.map(r => r && r.id));
+        let skip = rows.length;
+        while (!covers()) {
+            let part;
+            try {
+                part = await API.get(path + sep + skipParam + '=' + skip + '&limit=' + chunk);
+            } catch (err) {
+                break;  // the background read tries again; the page moves then
+            }
+            const fresh = (part || []).filter(r => !(r && r.id !== undefined && seen.has(r.id)));
+            fresh.forEach(r => { seen.add(r && r.id); rows.push(r); });
+            skip += (part || []).length;
+            if (!fresh.length || part.length < chunk) { ended = true; break; }
+        }
+    }
+    return { path, asked, rows, chunk, skipParam, ended };
 }
 
 const ListView = {
@@ -3179,7 +3267,7 @@ function askChoice({ title, message, yes, no }) {
         buttons.append(noBtn, yesBtn);
         box.append(h, p, buttons);
         overlay.appendChild(box);
-        const opener = document.activeElement;
+        const opener = dialogOpener();
         const finish = (value) => {
             document.removeEventListener('keydown', onKey, true);
             overlay.remove();
