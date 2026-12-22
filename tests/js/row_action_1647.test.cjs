@@ -244,24 +244,44 @@ test('Memorized: Enter now and Pause on an ended or paused schedule', () => {
     assert.deepEqual(said({ status: 'ended' }), [['Enter now', 'This schedule has ended'], ['Pause', 'This schedule has ended'], ['Edit', ''], ['Delete', '']]);
 });
 
-test('Change orders: every button on every row, grayed where the change order rules it out', () => {
+test('Change orders: the next step on the row, every step under More, grayed where the change order rules it out', () => {
     const J = page('jobs.js', 'JobsPage');
     // each button's words and, where it is unavailable, why: the row's own,
     // then its More's items (the menu's words are its first span's)
     const said = (co) => [...J.coRowActions({ id: 1, ...co }).matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)]
         .map(m => [/aria-labelledby/.test(m[1]) ? /^<span[^>]*>([^<]*)</.exec(m[2])[1] : m[2],
             /aria-disabled/.test(m[1]) ? /title="([^"]*)"/.exec(m[1])[1] : '']);
-    // on the row: the change order's course and its document; under More,
-    // the rest (#1647: the row on one line)
-    const labels = ['Submit', 'Approve', 'Reject', 'PDF', 'More', 'Withdraw', 'Promote', 'Revise', 'Make sub order', 'Void'];
+    // on the row: Edit or View, the next step the change order can take
+    // (if any), PDF and More, four at most (NEW-319: six ran past the
+    // table at 1280 in the Mac's wider fonts); under More, every step on
+    // every row (#1647)
+    const steps = ['Submit', 'Approve', 'Reject', 'Withdraw', 'Promote', 'Revise', 'Make sub order', 'Void'];
     const menu = (co) => J.coRowActions({ id: 1, ...co }).split('role="menu"')[1];
-    assert.deepEqual([...menu({ kind: 'pco', status: 'draft' }).matchAll(/role="menuitem"/g)].length, 5);
+    assert.deepEqual([...menu({ kind: 'pco', status: 'draft' }).matchAll(/role="menuitem"/g)].length, 8);
     assert.match(menu({ kind: 'owner', status: 'approved' }), /class="row-more-item row-more-item--danger" data-destructive onclick="JobsPage\.coVoid\(1\)">Void</);
-    const off = (co) => Object.fromEntries(said(co).slice(1).filter(([, why]) => why));
-    // the same buttons in the same order on every row
-    for (const co of [{ kind: 'pco', status: 'draft' }, { kind: 'owner', status: 'approved' }, { kind: 'sub', status: 'void' }]) {
-        assert.deepEqual(said(co).map(([l]) => l), [co.status === 'draft' ? 'Edit' : 'View', ...labels]);
+    const onRow = (co) => said(co).slice(0, -steps.length);
+    for (const [co, step] of [
+        [{ kind: 'pco', status: 'draft' }, ['Submit']],
+        [{ kind: 'owner', status: 'draft' }, ['Submit']],
+        [{ kind: 'owner', status: 'pending' }, ['Approve']],
+        [{ kind: 'sub', status: 'pending' }, ['Approve']],
+        [{ kind: 'pco', status: 'pending' }, ['Promote']],
+        [{ kind: 'owner', status: 'approved' }, []],
+        [{ kind: 'pco', status: 'promoted' }, []],
+        [{ kind: 'sub', status: 'void' }, []],
+    ]) {
+        const row = onRow(co);
+        const open = co.status === 'draft' || co.status === 'pending';
+        assert.deepEqual(row.map(([l]) => l), [open ? 'Edit' : 'View', ...step, 'PDF', 'More'], JSON.stringify(co));
+        assert.ok(row.length <= 4);
+        // the step on the row is live, and a write the read-only pass hides
+        if (step.length) {
+            assert.equal(row[1][1], '');
+            assert.match(J.coRowActions({ id: 1, ...co }), new RegExp(`<button class="btn btn-sm btn-secondary" data-write data-co-step onclick="JobsPage\\.co(Submit|Approve|Promote)\\(1\\)">${step[0]}</button>`));
+        }
+        assert.deepEqual(said(co).slice(-steps.length).map(([l]) => l), steps);
     }
+    const off = (co) => Object.fromEntries(said(co).slice(-steps.length).filter(([, why]) => why));
     assert.deepEqual(off({ kind: 'pco', status: 'draft' }), {
         Approve: 'A potential change order is promoted to an owner change order, not approved',
         Void: 'Only an approved change order can be voided',
@@ -302,6 +322,28 @@ test('Change orders: every button on every row, grayed where the change order ru
     vm.runInContext(read('jobs.js') + '\nthis._page = JobsPage;', ro);
     const html = ro._page.coRowActions({ id: 2, kind: 'sub', status: 'void' });
     assert.deepEqual([...html.matchAll(/aria-disabled[^>]*>([^<]+)</g)].map(m => m[1]), ['PDF']);
+    // NEW-322: that sign-in's row opens with View, a call of its own: the
+    // edit's is a write's, which the role pass hides, and hid View with it
+    for (const status of ['draft', 'pending', 'approved', 'void']) {
+        const first = /<button[^>]*onclick="([^"]*)"[^>]*>([^<]*)</.exec(ro._page.coRowActions({ id: 2, kind: 'owner', status }));
+        assert.deepEqual([first[1], first[2]], ['JobsPage.coView(2)', 'View'], status);
+    }
+    const writes = /WRITE_ACTIONS: new Set\(\[([\s\S]*?)\]\)/.exec(read('app.js'))[1];
+    assert.match(writes, /'JobsPage\.coEdit'/);
+    assert.doesNotMatch(writes, /'JobsPage\.coView'/);
+    // the form it opens is not marked a write (that would hide it whole),
+    // has no Save and saves nothing; the form an edit opens is as it was
+    ro.hint = () => '';
+    const viewed = ro._page.coFormHtml({ id: 2, kind: 'owner', funding: 'contract', status: 'draft', lines: [] }, true);
+    assert.match(viewed, /^<form id="co-form" onsubmit="event\.preventDefault\(\)">/);
+    assert.doesNotMatch(viewed, /Save Change Order|coSave/);
+    assert.match(viewed, /<input id="co-title" disabled /);
+    const edited = page('jobs.js', 'JobsPage', { hint: () => '' }).coFormHtml({ id: 2, kind: 'owner', funding: 'contract', status: 'draft', lines: [] });
+    assert.match(edited, /^<form id="co-form" data-write onsubmit="JobsPage\.coSave\(event, 2\)">/);
+    assert.match(edited, /Save Change Order/);
+    // every other sign-in's row is as it was
+    assert.match(J.coRowActions({ id: 2, kind: 'owner', status: 'draft' }), /^<button class="btn btn-sm btn-secondary" onclick="JobsPage\.coEdit\(2\)">Edit</);
+    assert.match(J.coRowActions({ id: 2, kind: 'owner', status: 'approved' }), /^<button class="btn btn-sm btn-secondary" onclick="JobsPage\.coEdit\(2\)">View</);
 });
 
 test('Journal: Edit and Void on every entry, each saying why it is unavailable', () => {

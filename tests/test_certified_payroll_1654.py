@@ -414,7 +414,9 @@ def test_the_docs_say_it():
 
     root = Path(__file__).resolve().parent.parent
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
-    unreleased = changelog[changelog.index("### Unreleased") :]
+    # the entry leads the release it shipped in
+    unreleased = changelog[changelog.index("### v2.33.1 ") :]
+    unreleased = unreleased[: unreleased.index("\n### v2.33.0")]
     assert unreleased.split("\n\n")[1].startswith("**Union Payroll (#1654).**")
     assert "\n\n*Certified payroll and prevailing wage.* " in unreleased
     feats = (root / "docs/features.md").read_text(encoding="utf-8")
@@ -431,3 +433,12 @@ def test_the_docs_say_it():
         "/api/union/certified/determinations",
     ):
         assert f"`{route}" in feats, route
+
+
+def test_the_token_refusal_names_no_one_report():
+    """One sentence refuses a token the full numbers on the fund reports and
+    on this report alike, so it must not call the document a fund report."""
+    from app.routes.union_payroll import _TOKEN_FULL_SSN_REFUSAL
+
+    assert "fund report" not in _TOKEN_FULL_SSN_REFUSAL
+    assert "a report carries them only for an administrator" in _TOKEN_FULL_SSN_REFUSAL

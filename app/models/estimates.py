@@ -132,7 +132,7 @@ class Estimate(Base):
     )
 
     customer = relationship("Customer", backref="estimates")
-    contact = relationship("Contact", foreign_keys=[contact_id], lazy="joined")
+    contact = relationship("Contact", foreign_keys=[contact_id], lazy="selectin")
     lines = relationship(
         "EstimateLine",
         back_populates="estimate",

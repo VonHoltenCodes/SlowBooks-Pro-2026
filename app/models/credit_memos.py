@@ -94,7 +94,7 @@ class CreditMemo(Base):
     )
 
     customer = relationship("Customer", backref="credit_memos")
-    contact = relationship("Contact", foreign_keys=[contact_id], lazy="joined")
+    contact = relationship("Contact", foreign_keys=[contact_id], lazy="selectin")
     original_invoice = relationship("Invoice", foreign_keys=[original_invoice_id])
     lines = relationship(
         "CreditMemoLine",

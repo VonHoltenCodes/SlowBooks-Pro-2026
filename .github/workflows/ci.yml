@@ -825,8 +825,16 @@ jobs:
           # them: the More menu's browser module
           # (test_browser_row_more_menu_1647.py), the PostgreSQL check in
           # test_migration_audit_save_id.py and the laid-out page compared in
-          # test_document_attention_1231.py, which needs the PDF engine.
-          MAX_SKIPS: "571"
+          # test_document_attention_1231.py, which needs the PDF engine. 590
+          # with the fixes of the release's third round: the pages laid out
+          # in test_union_stub_one_page_1654.py (16) and
+          # test_certified_payroll_columns_1654.py (2), which need the PDF
+          # engine, and the browser module
+          # test_browser_inactive_item_kept.py. 591 with the fourth round's
+          # one more laid-out page in test_union_stub_one_page_1654.py. 592
+          # with the fifth round's browser module
+          # test_browser_review_pager_1686.py.
+          MAX_SKIPS: "592"
         run: |
           total=0
           for f in shards/*/skips.txt; do
@@ -856,8 +864,15 @@ jobs:
       # a known-vulnerable dep via PR. Strict mode (no --ignore-vuln) —
       # if a CVE pops up that has no fix yet, add an ignore here with a
       # comment explaining why + tracking ticket.
+      # Ignored, one advisory (2026-12-21): CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9,
+      # Pillow's ImageMath integer divide and modulo. It covers every Pillow
+      # release through 13.0.0 and no fixed release exists yet. Nothing here
+      # calls ImageMath (the app opens, resizes and saves images; WeasyPrint
+      # does not use it either), so the app is not exposed. Take this ignore
+      # out when Pillow ships the fix. The weekly scan in pip-audit.yml stays
+      # strict, so it keeps reporting the advisory until then.
       - name: Audit requirements.txt
-        run: pip-audit --requirement requirements.txt --strict
+        run: pip-audit --requirement requirements.txt --strict --ignore-vuln CVE-2026-137940
 
   docker-build:
     name: Docker build

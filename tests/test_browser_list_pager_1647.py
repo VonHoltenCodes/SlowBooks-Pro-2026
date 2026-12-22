@@ -173,6 +173,29 @@ def test_invoices_page_sort_filter_and_come_back(client, db_session):
             "Records 51–100 of 260"
         )
         assert page.locator("th.sort-active", has_text="Total").count() == 1
+        # page 5, past the 200 rows read first (NEW-317: it came back on
+        # page 2): the list opens on it, with the same rows, no jump
+        for _ in range(3):
+            page.locator('#inv-list-pager [data-pager="next"]').click()
+        assert _until(page, "inv-list", "Records 201–250 of 260") == (
+            "Records 201–250 of 260"
+        )
+        left = page.evaluate(NUMBERS)
+        page.evaluate("location.hash = '#/customers'")
+        page.locator("#page-content h2", has_text="Customers").wait_for()
+        page.evaluate(
+            "window.__counts = [];"
+            " new MutationObserver(() => { const c = document.getElementById("
+            "'inv-list-count'); if (c) window.__counts.push(c.textContent.trim()); })"
+            ".observe(document.getElementById('page-content'),"
+            " { childList: true, subtree: true, characterData: true })"
+        )
+        page.evaluate("location.hash = '#/invoices'")
+        page.locator("tr.inv-row").first.wait_for()
+        assert _count(page, "inv-list") == "Records 201–250 of 260"
+        assert page.evaluate(NUMBERS) == left
+        # no other page was ever shown on the way
+        assert set(page.evaluate("window.__counts")) == {"Records 201–250 of 260"}
         page.evaluate("localStorage.removeItem('slowbooks.list.rows')")
 
     _in_the_app(client, "#/invoices", test)
@@ -615,9 +638,16 @@ def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
     gone = co("pco", title="Second-floor lintels", date="2026-11-05")
     _ok(client.post(f"/api/change-orders/{gone['id']}/withdraw"))
 
-    # on the row; the rest are under its More (#1647, row_more test)
-    labels = ["Submit", "Approve", "Reject", "PDF", "More"]
-    more = ["Withdraw", "Promote", "Revise", "Make sub order", "Void"]
+    # on the row: Edit or View, the next step where there is one, PDF and
+    # More; every step under More (#1647, row_more test; NEW-319)
+    step = {
+        pco["id"]: ["Submit"],
+        pending["id"]: ["Approve"],
+        approved["id"]: [],
+        gone["id"]: [],
+    }
+    more = ["Submit", "Approve", "Reject", "Withdraw", "Promote", "Revise"]
+    more += ["Make sub order", "Void"]
 
     def test(page):
         page.locator("#page-content h2").first.wait_for()
@@ -627,22 +657,14 @@ def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
         rows = page.evaluate(_ROW_BUTTONS, "#co-log tbody tr[data-id]")
         assert len(rows) == 4
         for rid, buttons in rows.items():
-            assert [b["label"] for b in buttons][1:] == labels, rid
-        # (the first is Edit on an open one and View on the rest: the others
-        # sit at the same x on every row)
-        xs = {tuple(b["x"] for b in buttons[1:]) for buttons in rows.values()}
+            labels = [b["label"] for b in buttons][1:]
+            assert labels == step[int(rid)] + ["PDF", "More"], rid
+            # the next step on the row is always one it can take
+            assert not any(b["off"] for b in buttons), rid
+        # (the column is right-aligned: PDF and More sit at the same x on
+        # every row, whether or not a step is before them)
+        xs = {tuple(b["x"] for b in buttons[-2:]) for buttons in rows.values()}
         assert len(xs) == 1, xs
-        off = {
-            rid: {b["label"]: b["why"] for b in buttons if b["off"]}
-            for rid, buttons in rows.items()
-        }
-        assert off[str(pco["id"])]["Approve"] == (
-            "A potential change order is promoted to an owner change order, not approved"
-        )
-        assert "Promote" not in off[str(pco["id"])]
-        assert off[str(approved["id"])]["Approve"] == (
-            "This change order is already approved"
-        )
         for buttons in rows.values():
             for b in buttons:
                 assert b["said"] == (b["why"] if b["off"] else ""), b
@@ -654,6 +676,12 @@ def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
             rid: {i["label"]: i["why"] for i in listed if i["off"]}
             for rid, listed in items.items()
         }
+        assert why[str(pco["id"])]["Approve"] == (
+            "A potential change order is promoted to an owner change order, not approved"
+        )
+        assert why[str(approved["id"])]["Approve"] == (
+            "This change order is already approved"
+        )
         assert "Promote" not in why[str(pco["id"])]
         assert why[str(pending["id"])]["Make sub order"] == (
             "Approve this change order first"
@@ -694,5 +722,24 @@ def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
             assert "More" not in {b["label"] for b in buttons}
         # the PDF a sub change order has none of is a read, still saying why
         assert page.locator("#co-log [aria-disabled]").count() == 0
+        # every row keeps View and PDF (NEW-322: View was the edit's call, a
+        # write's, so the row was left with PDF alone), and View opens the
+        # change order with everything in it locked, a draft's included
+        for rid, buttons in rows.items():
+            assert [b["label"] for b in buttons] == ["View", "PDF"], rid
+        row = page.locator(f'#co-log tr[data-id="{pco["id"]}"]')
+        row.get_by_role("button", name="View").click()
+        form = page.locator("#co-form")
+        sync_api.expect(form).to_be_visible()
+        assert page.locator("#co-title").input_value() == "Lintels"
+        assert form.locator(".co-l-desc").first.input_value() == "Added lintels"
+        fields = form.locator("input, select, textarea")
+        assert fields.count() > 10
+        assert (
+            form.locator("input:enabled, select:enabled, textarea:enabled").count() == 0
+        )
+        assert form.get_by_role("button", name="Save Change Order").count() == 0
+        assert form.get_by_role("button", name="+ Add line").count() == 0
+        sync_api.expect(form.get_by_role("button", name="Remove line")).to_be_hidden()
 
     _in_the_app(client, f"#/jobs/{job['id']}", test)

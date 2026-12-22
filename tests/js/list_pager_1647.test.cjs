@@ -114,6 +114,80 @@ test('coming back to the list keeps its page, sort and filter', () => {
     assert.deepEqual([state.filterValue, state.sort.column, state.page], ['open', 'number', 1]);
 });
 
+// NEW-317 (2.33.1 gate round 2): a list left on its third page or later
+// came back on its second. The list opened on the first rows read (200),
+// the page was cut to the last of those, and the rows read after never
+// moved it back.
+const endpoint = (all) => async (url) => {
+    const limit = Number(/limit=(\d+)/.exec(url)[1]);
+    const skip = Number((/(?:skip|offset)=(\d+)/.exec(url) || [0, 0])[1]);
+    return all.slice(skip, skip + limit);
+};
+
+test('coming back to page 3 reads on until it is there and opens on it', async () => {
+    const { ctx, asked } = context({ get: endpoint(rows(336)) });
+    const first = await ctx.listSource('/bills');
+    ctx.listViewHtml({ id: 'b3', columns: COLUMNS, items: first.rows, row, source: first, sort: { id: 'b3' } });
+    await ctx.ListView.whole('b3');
+    ctx.ListView.go('b3', 'next');
+    ctx.ListView.go('b3', 'next');
+    assert.equal(ctx._listPageOf(ctx._listSortState.b3).start, 200);
+    // away and back
+    asked.length = 0;
+    const again = await ctx.listSource('/bills');
+    assert.deepEqual(asked, ['/bills?limit=200', '/bills?skip=200&limit=1000']);
+    const html = ctx.listViewHtml({ id: 'b3', columns: COLUMNS, items: again.rows, row, source: again, sort: { id: 'b3' } });
+    // the first rows drawn are already page 3, and the whole list was read
+    assert.match(html, /Records 201–300 of 336</);
+    assert.match(html, /<tr data-id="201">/);
+    assert.equal(ctx._listSortState.b3.likelyMore, false);
+});
+
+test('page 5 of the audit log: read 500 at a time until it is there, no further', async () => {
+    const { ctx, asked } = context({ get: endpoint(rows(3000)) });
+    const first = await ctx.listSource('/audit', { chunk: 500, skipParam: 'offset' });
+    ctx.listViewHtml({ id: 'a5', columns: COLUMNS, items: first.rows, row, source: first });
+    ctx._listSortState.a5.page = 4;  // records 401–500, left there
+    ctx.App._navSeq = 2;  // another page opened before the rest was read
+    asked.length = 0;
+    const again = await ctx.listSource('/audit', { chunk: 500, skipParam: 'offset' });
+    assert.deepEqual(asked, ['/audit?limit=200', '/audit?offset=200&limit=500']);
+    const html = ctx.listViewHtml({ id: 'a5', columns: COLUMNS, items: again.rows, row, source: again });
+    assert.match(html, /Records 401–500 of 700 so far, more loading/);
+});
+
+test('the page kept is not lost while the rest is read; a page gone settles on the last', async () => {
+    // the first rows did not reach the page (a read ahead that failed):
+    // the page shows the last it can, and moves to the one asked for when
+    // its rows arrive; the same list under other filters starts at page 1
+    const { ctx } = context({ get: endpoint(rows(700)) });
+    const first = await ctx.listSource('/invoices');
+    ctx.listViewHtml({ id: 'i4', columns: COLUMNS, items: first.rows, row, source: first, sort: { id: 'i4' } });
+    ctx._listSortState.i4.page = 3;
+    const source = { path: '/other', asked: 200, rows: rows(200) };  // read no further
+    ctx.listViewHtml({ id: 'i4', columns: COLUMNS, items: source.rows, row, source, sort: { id: 'i4' } });
+    assert.equal(ctx._listPageOf(ctx._listSortState.i4).start, 0);  // another query: page 1
+    ctx._listSortState.i4.page = 3;
+    const same = { path: '/other', asked: 200, rows: rows(200) };
+    const html1 = ctx.listViewHtml({ id: 'i4', columns: COLUMNS, items: same.rows, row, source: same, sort: { id: 'i4' } });
+    assert.match(html1, /Records 101–200 of 200 so far/);
+    const state = ctx._listSortState.i4;
+    assert.equal(state.page, 3);  // kept while loading, though page 2 is shown
+    assert.equal(ctx._listPageOf(state).start, 100);
+    await ctx.ListView._more(state);
+    assert.equal(ctx._listPageOf(state).start, 300);
+    // the list shrank meanwhile: 336 rows, so page 5 is gone: the last
+    const small = context({ get: endpoint(rows(336)) }).ctx;
+    const s1 = await small.listSource('/bills');
+    small.listViewHtml({ id: 's5', columns: COLUMNS, items: s1.rows, row, source: s1 });
+    small._listSortState.s5.page = 4;
+    const s2 = await small.listSource('/bills');
+    const html = small.listViewHtml({ id: 's5', columns: COLUMNS, items: s2.rows, row, source: s2 });
+    assert.match(html, /Records 301–336 of 336</);
+    await small.ListView.whole('s5');
+    assert.equal(small._listPageOf(small._listSortState.s5).page, 3);
+});
+
 test('a filter that leaves nothing says so in the list', () => {
     const { ctx } = context();
     ctx.listViewHtml({ id: 'n', columns: COLUMNS, items: rows(5), row, filter: { id: 'n-f', options: [] } });

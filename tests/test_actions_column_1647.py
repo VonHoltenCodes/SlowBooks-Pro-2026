@@ -26,11 +26,6 @@ ENTRY_OR_REPORT_GRIDS = [
     ),
     (
         "banking.js",
-        'onchange="BankingPage.tickAll(this)"',
-        "To review: each line is filled in and added",
-    ),
-    (
-        "banking.js",
         '<th scope="col">Memo</th><th scope="col"></th>',
         "a split's lines, entered",
     ),

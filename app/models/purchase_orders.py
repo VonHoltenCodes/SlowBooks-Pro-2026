@@ -94,7 +94,7 @@ class PurchaseOrder(Base):
     )
 
     vendor = relationship("Vendor", backref="purchase_orders")
-    contact = relationship("Contact", foreign_keys=[contact_id], lazy="joined")
+    contact = relationship("Contact", foreign_keys=[contact_id], lazy="selectin")
     job = relationship("Job")
     invoice = relationship("Invoice", foreign_keys=[invoice_id])
     trade_package = relationship("TradePackage")

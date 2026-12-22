@@ -410,7 +410,14 @@ def test_full_ssn_for_document_is_the_audited_door(client, db_session):
         .one()
     )
     assert row.username == "payroll-clerk" and row.record_id == emp.id
-    assert row.new_values == {"field": "Social Security number", "purpose": "print"}
+    # the row says whose number it was by name: the Audit Log otherwise
+    # shows the employee as a record number
+    assert row.new_values == {
+        "field": "Social Security number",
+        "purpose": "print",
+        "employee": f"{emp.first_name} {emp.last_name}",
+    }
+    assert emp.first_name and emp.last_name
     with pytest.raises(ValueError):
         employee_ssn.full_ssn_for_document(db_session, emp, "curious", "x")
     # only the last four on file: nothing read, no row
@@ -673,8 +680,9 @@ def test_the_docs_say_where_the_number_lives():
     features = (ROOT / "docs/features.md").read_text(encoding="utf-8")
     assert "full Social Security number" in features
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    unreleased = changelog[changelog.index("### Unreleased") :]
-    unreleased = unreleased[: unreleased.index("\n### v")]
+    # the release it shipped in
+    unreleased = changelog[changelog.index("### v2.33.1 ") :]
+    unreleased = unreleased[: unreleased.index("\n### v2.33.0")]
     # its own paragraph, and the union entry's last part on the reports
     assert "\n\n**An employee's full Social Security number can be kept" in unreleased
     assert "\n\n*Social Security numbers.* " in unreleased

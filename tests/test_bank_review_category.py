@@ -140,10 +140,9 @@ def test_the_guards(client, db_session, seed_accounts, feed, two_lines):
 
 
 def test_the_review_dropdown_saves_on_change_and_add_all_waits_for_it():
-    panel = re.search(
-        r"\n    _reviewPanel\(review, feedId.*?\n    },\n", JS, re.S
-    ).group(0)
-    assert 'onchange="BankingPage.setCategory(${t.id}, this)"' in panel
+    # a row is its own function since the list is paged (#1686)
+    row = re.search(r"\n    _reviewRow\(t, accountId\).*?\n    },\n", JS, re.S).group(0)
+    assert 'onchange="BankingPage.setCategory(${t.id}, this)"' in row
     setter = re.search(r"\n    setCategory\(lineId, sel\).*?\n    },\n", JS, re.S)
     assert setter, "setCategory not found"
     assert "API.request('PATCH', `/banking/transactions/${lineId}`" in setter.group(0)

@@ -233,7 +233,9 @@ const API = {
             buttons.append(cancel, ok);
             box.append(title, text, label, note, buttons);
             overlay.appendChild(box);
-            const opener = document.activeElement;
+            // the focused control, or the one just pressed (utils.js
+            // dialogOpener: WebKit focuses no clicked button, NEW-320)
+            const opener = typeof dialogOpener === 'function' ? dialogOpener() : document.activeElement;
             const finish = value => {
                 document.removeEventListener('keydown', onKey, true);
                 overlay.remove();

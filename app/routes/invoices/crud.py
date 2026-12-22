@@ -160,6 +160,14 @@ def get_invoice(invoice_id: int, db: Session = Depends(get_db)):
     resp.retainage_lines = invoice_retainage_lines(inv, resp.pay_application_number)
     resp.linked_purchase_orders = linked_purchase_orders(db, inv.id)
     resp.applied_money = money_applied(db, inv)
+    # The View names each line's item as the invoice holds it, an item made
+    # inactive since included (NEW-318)
+    items = {line.id: line.item for line in inv.lines}
+    for line in resp.lines:
+        item = items.get(line.id)
+        if item is not None:
+            line.item_name = item.name
+            line.item_code = item.code
     fill_last_emailed(db, [resp])
     return resp
 

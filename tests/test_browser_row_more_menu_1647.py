@@ -2,8 +2,10 @@
 a construction job's Change orders tab.
 
 Each change order's row drew ten buttons on three lines. The row now keeps
-Edit or View, Submit, Approve, Reject and PDF, on one line, and the rest
-(Withdraw, Promote, Revise, Make sub order, Void) are under a More button,
+Edit or View, the change order's next step where it has one (Submit,
+Approve or Promote) and PDF, on one line, and every step (Submit, Approve,
+Reject, Withdraw, Promote, Revise, Make sub order, Void) is under a More
+button (NEW-319: six on the row ran past the table at 1280 in wider fonts),
 the shared rowMore() in utils.js: a WAI-ARIA menu button. Opened by the
 mouse or the keyboard, walked with the arrows, Home and End, closed by
 Escape back to the button; an unavailable item says why and does nothing,
@@ -134,7 +136,7 @@ def test_the_row_is_one_line_and_more_opens_by_the_mouse(client, db_session):
                 "tr => [...tr.querySelectorAll('td.actions > button, td.actions > .row-more > button')]"
                 ".filter(b => b.offsetParent).map(b => Math.round(b.getBoundingClientRect().top))"
             )
-            assert len(tops) == 6 and len(set(tops)) == 1, tops
+            assert len(tops) in (3, 4) and len(set(tops)) == 1, tops
         row = _row(page, cos["pco"])
         more = row.get_by_role("button", name="More")
         assert more.get_attribute("aria-haspopup") == "menu"
@@ -145,8 +147,8 @@ def test_the_row_is_one_line_and_more_opens_by_the_mouse(client, db_session):
         expect(menu).to_be_visible()
         expect(more).to_have_attribute("aria-expanded", "true")
         items = menu.get_by_role("menuitem")
-        expect(items).to_have_count(5)
-        assert _focused(page) == "Withdraw"
+        expect(items).to_have_count(8)
+        assert _focused(page) == "Submit"
         # beside its button, inside the window
         box = _inside_window(page, menu)
         button = more.bounding_box()
@@ -175,20 +177,19 @@ def test_the_keyboard_opens_walks_and_closes_the_menu(client, db_session):
         more.focus()
         page.keyboard.press("Enter")
         expect(menu).to_be_visible()
-        assert _focused(page) == "Withdraw"
+        assert _focused(page) == "Submit"
         page.keyboard.press("ArrowDown")
-        assert _focused(page) == "Promote"
-        page.keyboard.press("ArrowDown")
-        page.keyboard.press("ArrowDown")
-        page.keyboard.press("ArrowDown")
+        assert _focused(page) == "Approve"
+        for _ in range(6):
+            page.keyboard.press("ArrowDown")
         assert _focused(page) == "Void"
         # round from the last to the first, and back
         page.keyboard.press("ArrowDown")
-        assert _focused(page) == "Withdraw"
+        assert _focused(page) == "Submit"
         page.keyboard.press("ArrowUp")
         assert _focused(page) == "Void"
         page.keyboard.press("Home")
-        assert _focused(page) == "Withdraw"
+        assert _focused(page) == "Submit"
         page.keyboard.press("End")
         assert _focused(page) == "Void"
         # the keyboard's ring shows on the item
@@ -204,7 +205,7 @@ def test_the_keyboard_opens_walks_and_closes_the_menu(client, db_session):
         # Down opens it too, Space as well; Tab closes it and moves on
         page.keyboard.press("ArrowDown")
         expect(menu).to_be_visible()
-        assert _focused(page) == "Withdraw"
+        assert _focused(page) == "Submit"
         page.keyboard.press("Escape")
         page.keyboard.press(" ")
         expect(menu).to_be_visible()
@@ -289,3 +290,149 @@ def test_the_last_rows_menu_stays_in_the_window(client, db_session, width):
         expect(menu).to_be_hidden()
 
     _in_the_app(client, job["id"], test, width=width, height=700)
+
+
+# The Mac's system fonts set the app's text about 12% wider than Windows'
+# Tahoma (2.33.1 gate round 2, NEW-319). Whatever font this machine draws
+# with, the page's text is widened by letter spacing to 12% past it, the
+# Windows width or wider.
+_WIDER = """(ratio) => {
+    const probe = document.createElement('span');
+    probe.className = 'btn btn-sm';
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
+    probe.textContent = 'Edit Submit Approve Reject PDF More Door hardware';
+    document.body.append(probe);
+    const w = probe.getBoundingClientRect().width;
+    const px = ratio * w / probe.textContent.length;
+    probe.remove();
+    const st = document.createElement('style');
+    st.textContent = `#page-content, #page-content button { letter-spacing: ${px}px; }`;
+    document.head.append(st);
+    return px;
+}"""
+
+_FIT = """() => {
+    const box = document.querySelector('#co-log').closest('.table-container');
+    const edge = box.getBoundingClientRect().right;
+    const rows = [...document.querySelectorAll('#co-log tbody tr[data-id]')];
+    const lines = (td) => {
+        const r = document.createRange();
+        r.selectNodeContents(td);
+        return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size;
+    };
+    const titleAt = [...document.querySelectorAll('#co-log thead th')]
+        .findIndex(th => th.textContent.trim() === 'Title');
+    return {
+        edge, scrollWidth: box.scrollWidth, clientWidth: box.clientWidth,
+        rights: rows.map(tr => {
+            const more = tr.querySelector('.row-more-btn');
+            return more ? more.getBoundingClientRect().right : null;
+        }),
+        controls: rows.map(tr => [...tr.querySelectorAll(
+            'td.actions > button, td.actions > .row-more > button')]
+            .filter(b => b.offsetParent).length),
+        titleLines: rows.map(tr => lines(tr.children[titleAt])),
+    };
+}"""
+
+
+def test_at_1280_in_wider_fonts_more_is_inside_the_table(client, db_session):
+    """NEW-319: at 1280 x 860 in fonts about 12% wider than Tahoma, every
+    change order row's buttons, More included, are inside the table's box
+    with no sideways scroll, and a two-word title takes at most two lines.
+    A row shows four controls at most: Edit or View, its next step, PDF,
+    More."""
+    job, cos = _books(client, extra=15)
+
+    def test(page):
+        page.evaluate(_WIDER, 0.12)
+        fit = page.evaluate(_FIT)
+        assert fit["scrollWidth"] <= fit["clientWidth"], fit
+        assert all(r is not None and r <= fit["edge"] for r in fit["rights"]), fit
+        assert max(fit["controls"]) <= 4, fit
+        assert max(fit["titleLines"]) <= 2, fit
+
+    _in_the_app(client, job["id"], test, width=1280, height=860)
+
+
+def test_one_text_size_larger_at_1280_the_row_still_fits(client, db_session):
+    """NEW-321: at 1280 and text size 115%, in the Mac's wider fonts, the
+    table ran 115 px past its box, PDF and More with it. The log's cells
+    stand closer together, and on a page narrower than 1280 a row leaves
+    its next step to More: Edit or View, PDF and More stay, inside the
+    table, with no sideways scroll. At the usual size the step is on the
+    row as before."""
+    job, cos = _books(client, extra=15)
+
+    def test(page):
+        page.evaluate(_WIDER, 0.12)
+        pending = _row(page, cos["pending"])
+        step = pending.locator("td.actions > button[data-co-step]")
+        assert step.text_content() == "Approve"
+        sync_api.expect(step).to_be_visible()
+        usual = page.evaluate(_FIT)
+        assert usual["scrollWidth"] <= usual["clientWidth"], usual
+        assert max(usual["controls"]) == 4, usual
+
+        page.evaluate(
+            "() => document.documentElement.setAttribute('data-text-size', '115')"
+        )
+        fit = page.evaluate(_FIT)
+        assert fit["scrollWidth"] <= fit["clientWidth"], fit
+        assert all(r is not None and r <= fit["edge"] for r in fit["rights"]), fit
+        assert max(fit["controls"]) == 3, fit
+        assert max(fit["titleLines"]) <= 2, fit
+        sync_api.expect(step).to_be_hidden()
+        assert [
+            b.strip()
+            for b in pending.locator("td.actions > button:visible").all_text_contents()
+        ] == ["Edit", "PDF"]
+        # the step it left is under More, live
+        pending.get_by_role("button", name="More").click()
+        approve = pending.get_by_role("menuitem", name="Approve")
+        sync_api.expect(approve).to_be_visible()
+        assert approve.get_attribute("aria-disabled") is None
+        page.keyboard.press("Escape")
+
+    _in_the_app(client, job["id"], test, width=1280, height=860)
+
+
+def test_a_long_word_in_a_title_does_not_scroll_the_table(client, db_session):
+    """NEW-325: at 1280 and text size 115% the table had about a pixel to
+    spare, and a title with one long word ("Countertop replacement") set
+    the Title column wider than the room left: the table scrolled sideways.
+    The title is the one column of free text, so it gives way: a word
+    longer than the room breaks, and every row's buttons stay inside."""
+    job, cos = _books(client, extra=15)
+    line = {"description": "Test line", "cost_type": "material", "quantity": 1}
+    line.update({"unit_cost": 100, "markup_pct": 10})
+    for title in (
+        "Countertop replacement",
+        "Weatherstripping reinstallation",
+        "Telecommunications closet",
+        "Electromechanical recommissioning",
+    ):
+        body = {"job_id": job["id"], "kind": "owner", "lines": [line]}
+        body.update({"title": title, "date": "2026-11-28"})
+        _ok(client.post("/api/change-orders", json=body))
+
+    def test(page):
+        page.evaluate(_WIDER, 0.12)
+        page.evaluate(
+            "() => document.documentElement.setAttribute('data-text-size', '115')"
+        )
+        fit = page.evaluate(_FIT)
+        assert fit["scrollWidth"] <= fit["clientWidth"], fit
+        assert all(r is not None and r <= fit["edge"] for r in fit["rights"]), fit
+        # the short titles are as they were: one line or two, never more
+        short = page.evaluate("""() => {
+            const at = [...document.querySelectorAll('#co-log thead th')]
+                .findIndex(th => th.textContent.trim() === 'Title');
+            return [...document.querySelectorAll('#co-log tbody tr[data-id]')]
+                .filter(tr => /^(Pending|Approved|Potential) /.test(tr.children[at].textContent))
+                .map(tr => { const r = document.createRange(); r.selectNodeContents(tr.children[at]);
+                    return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size; });
+        }""")
+        assert short and max(short) <= 2, short
+
+    _in_the_app(client, job["id"], test, width=1280, height=860)

@@ -194,6 +194,17 @@ def union_employer_fund_lines(stub) -> list[dict]:
     return [{"label": name, "amount": _q(a)} for name, a in totals.items()]
 
 
+def is_union_stub(stub) -> bool:
+    """A stub with union wage lines, a union fund deduction or an employer
+    fund contribution (#1654), whatever the company's setting for showing
+    the employer's funds. Every other stub is not one."""
+    return bool(
+        getattr(stub, "union_wages", None)
+        or getattr(stub, "union_funds", None)
+        or _union_names(stub)
+    )
+
+
 def _prevailing_earnings(stub) -> list[dict]:
     """A prevailing-wage stub's earnings (#1654, piece 5): the hours at the
     determination, the cash in lieu of fringes, the rest at the own rate."""
@@ -420,6 +431,10 @@ def generate_paystub_pdf(
         "doubletime_hours": _q(stub.doubletime_hours),
         "total_hours": _q(stub.hours),
         "notes": _stub_notes(stub),
+        # a union stub sets its tables tighter so one fits a page with the
+        # employer's funds (2.33.1 NEW-315); every other stub prints as it
+        # always has
+        "union_stub": is_union_stub(stub),
     }
     ctx["total_employer_funds"] = _q(
         sum((f["amount"] for f in ctx["employer_funds"]), Decimal("0"))

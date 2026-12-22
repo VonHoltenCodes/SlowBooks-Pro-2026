@@ -424,21 +424,19 @@ const InvoicesPage = {
     },
 
     async view(id) {
-        const [inv, settings, items] = await Promise.all([
+        const [inv, settings] = await Promise.all([
             API.get(`/invoices/${id}`),
             API.get('/settings'),
-            API.get('/items?active_only=true').catch(() => []),
         ]);
         const money = (v) => SalesLines.money(v, inv.currency);
-        const itemById = Object.fromEntries(
-            (Array.isArray(items) ? items : []).map(i => [String(i.id), i]));
-        const itemLabel = (itemId) => {
-            const item = itemById[String(itemId)];
-            if (!item) return '';
-            return item.code ? `${item.code} — ${item.name}` : item.name;
+        // the item the line holds, as the server names it: an item made
+        // inactive since is still named (NEW-318)
+        const itemLabel = (l) => {
+            if (!l.item_name) return '';
+            return l.item_code ? `${l.item_code} — ${l.item_name}` : l.item_name;
         };
         let linesHtml = inv.lines.map(l =>
-            `<tr><td>${escapeHtml(itemLabel(l.item_id))}</td><td>${escapeHtml(l.description || '')}</td><td class="amount">${l.quantity}</td>
+            `<tr><td>${escapeHtml(itemLabel(l))}</td><td>${escapeHtml(l.description || '')}</td><td class="amount">${l.quantity}</td>
              <td class="amount">${SalesLines.rate(l.rate, inv.currency)}</td><td class="amount">${money(l.amount)}</td></tr>`
         ).join('');
         // A pay application's invoice with no lines (#751, #815): name what it
@@ -949,6 +947,7 @@ const InvoicesPage = {
         // opened from a job (Bill job costs, #1206): the job is chosen
         if (!id && opts && opts.jobId) inv.job_id = opts.jobId;
         if (id) inv = await API.get(`/invoices/${id}`);
+        if (id) await ItemQuickAdd.hold(items, inv.lines);  // an item made inactive since stays on its line
         // Bill job costs (#1206): what the Job costs to bill panel starts with
         InvoicesPage._jobCosts = [];
         InvoicesPage._jobCostSettings = {

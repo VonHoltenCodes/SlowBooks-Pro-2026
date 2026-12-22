@@ -1293,7 +1293,7 @@ const JobsPage = {
             <td style="white-space:nowrap">${co.kind === 'pco' && (co.status === 'draft' || co.status === 'pending') ? `<input type="checkbox" class="co-pick" value="${co.id}"${picks.has(co.id) ? ' checked' : ''} aria-label="Select ${escapeHtml(co.number)} to roll up" onchange="JobsPage.coPick(this)"> ` : ''}${escapeHtml(co.number)}${co.revision > 1 ? ` <span style="color:var(--text-muted)">rev ${co.revision}</span>` : ''}</td>
             <td>${escapeHtml(JobsPage.CO_KINDS[co.kind] || co.kind)}</td>
             <td><span class="badge">${escapeHtml(JobsPage.CO_STATUS_LABELS[co.status] || co.status)}</span></td>
-            <td>${escapeHtml(co.title || '')}</td>
+            <td class="co-title">${escapeHtml(co.title || '')}</td>
             <td>${escapeHtml(JobsPage.CO_FUNDING[co.funding] || co.funding)}${co.funding !== 'contract' && co.apply_markup ? ' <span style="color:var(--text-muted)">+ markup</span>' : ''}</td>
             <td class="amount">${m(co.cost_total)}</td>
             <td class="amount">${m(co.markup_total)}</td>
@@ -1377,24 +1377,41 @@ const JobsPage = {
         const id = co.id;
         const draftOrPending = co.status === 'draft' || co.status === 'pending';
         const off = a => JobsPage.coRowOff(co, a);
-        // one line, the same buttons in the same places on every row: the
-        // change order's course and its document, then the rest under More
-        // (#1647; on one line all ten ran past the table's edge)
+        // one short line (#1647): Edit or View, the change order's next
+        // step where it has one (Submit a draft, Approve a pending owner or
+        // sub change order, Promote a pending potential one), its PDF, and
+        // More, which lists every step on every row, the ones the change
+        // order rules out grayed with why. Four at most: six ran past the
+        // table's edge at 1280 in the Mac's wider fonts (NEW-319). The
+        // column is right-aligned, so PDF and More line up on every row.
+        // On a page narrower than 1280 the step (data-co-step) is left to
+        // More: style.css, NEW-321.
+        const step = JobsPage.CO_ROW_STEPS.find(([action]) => !off(action));
+        // a sign-in that cannot edit gets View on every row, which opens the
+        // change order locked (NEW-322: Edit and View were one call, a
+        // write's, so the row was left with PDF alone)
+        const locked = typeof App !== 'undefined' && App.isLocked && App.isLocked();
         return [
-            `<button class="btn btn-sm btn-secondary" onclick="JobsPage.coEdit(${id})">${draftOrPending ? 'Edit' : 'View'}</button>`,
-            rowAction('Submit', `JobsPage.coSubmit(${id})`, { attrs: 'data-write', off: off('submit') }),
-            rowAction('Approve', `JobsPage.coApprove(${id})`, { attrs: 'data-write', off: off('approve') }),
-            rowAction('Reject', `JobsPage.coReject(${id})`, { attrs: 'data-write', off: off('reject') }),
+            locked
+                ? `<button class="btn btn-sm btn-secondary" onclick="JobsPage.coView(${id})">View</button>`
+                : `<button class="btn btn-sm btn-secondary" onclick="JobsPage.coEdit(${id})">${draftOrPending ? 'Edit' : 'View'}</button>`,
+            step ? rowAction(step[1], `JobsPage.${step[2]}(${id})`, { attrs: 'data-write data-co-step' }) : '',
             rowAction('PDF', `window.open('/api/change-orders/${id}/pdf','_blank')`, { off: off('pdf'), read: true }),
             rowMore([
+                rowMenuItem('Submit', `JobsPage.coSubmit(${id})`, { attrs: 'data-write', off: off('submit') }),
+                rowMenuItem('Approve', `JobsPage.coApprove(${id})`, { attrs: 'data-write', off: off('approve') }),
+                rowMenuItem('Reject', `JobsPage.coReject(${id})`, { attrs: 'data-write', off: off('reject') }),
                 rowMenuItem('Withdraw', `JobsPage.coWithdraw(${id})`, { attrs: 'data-write title="Take the price back before the owner answers; it stays on the log"', off: off('withdraw') }),
                 rowMenuItem('Promote', `JobsPage.coPromote(${id})`, { attrs: 'data-write', off: off('promote') }),
                 rowMenuItem('Revise', `JobsPage.coRevise(${id})`, { attrs: 'data-write', off: off('revise') }),
                 rowMenuItem('Make sub order', `JobsPage.coMakeSub(${id})`, { attrs: 'data-write', off: off('sub') }),
                 rowMenuItem('Void', `JobsPage.coVoid(${id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: off('void') }),
             ]),
-        ].join(' ');
+        ].filter(Boolean).join(' ');
     },
+    // the step a row offers on itself, the first of these its change order
+    // can take: [action, label, the page's call]
+    CO_ROW_STEPS: [['submit', 'Submit', 'coSubmit'], ['approve', 'Approve', 'coApprove'], ['promote', 'Promote', 'coPromote']],
 
     coNew() { JobsPage._coEditing = null; JobsPage.coShowForm(null); },
     async coEdit(id) {
@@ -1402,15 +1419,25 @@ const JobsPage = {
         JobsPage._coEditing = co;
         JobsPage.coShowForm(co);
     },
-
-    coShowForm(co) {
-        const area = $('#co-form-area');
-        if (area) { area.innerHTML = JobsPage.coFormHtml(co); JobsPage.coRecalc(); }
+    // The change order shown, nothing in it to change: what a read-only or
+    // an accountant's sign-in opens from a row (NEW-322).
+    async coView(id) {
+        const co = await API.get(`/change-orders/${id}`);
+        JobsPage._coEditing = null;
+        JobsPage.coShowForm(co, true);
     },
 
-    coFormHtml(co) {
+    coShowForm(co, view) {
+        const area = $('#co-form-area');
+        if (area) { area.innerHTML = JobsPage.coFormHtml(co, view); JobsPage.coRecalc(); }
+    },
+
+    // view: every field locked and no Save, whatever the status. The form
+    // then carries no data-write, which would hide it whole from the very
+    // sign-in it is drawn for; the role pass locks its line fields.
+    coFormHtml(co, view) {
         co = co || { kind: 'owner', funding: 'contract', lines: [] };
-        const ro = co.id && !(co.status === 'draft' || co.status === 'pending');
+        const ro = !!view || (co.id && !(co.status === 'draft' || co.status === 'pending'));
         const d = ro ? 'disabled' : '';
         const kindOpts = Object.entries(JobsPage.CO_KINDS).map(([k, v]) => `<option value="${k}" ${co.kind === k ? 'selected' : ''}>${v}</option>`).join('');
         const fundOpts = Object.entries(JobsPage.CO_FUNDING).map(([k, v]) => `<option value="${k}" ${co.funding === k ? 'selected' : ''}>${v}</option>`).join('');
@@ -1419,7 +1446,7 @@ const JobsPage = {
         const commitOpts = ['<option value="">— commitment —</option>'].concat((JobsPage._coCommitments || []).map(c =>
             `<option value="${c.id}" ${String(co.commitment_id) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.number)} · ${escapeHtml(c.vendor_name || '')}</option>`)).join('');
         const lineRows = (co.lines || []).map((l, i) => JobsPage.coLineRowHtml(l, i)).join('');
-        return `<form id="co-form" data-write onsubmit="JobsPage.coSave(event, ${co.id || 'null'})">
+        return `<form id="co-form" ${view ? 'onsubmit="event.preventDefault()"' : `data-write onsubmit="JobsPage.coSave(event, ${co.id || 'null'})"`}>
             <h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 6px 0">${co.id ? `Change order ${escapeHtml(co.number || '')}` : 'New change order'}${co.allowance_return ? ` ${hint('This change order returns an allowance\'s unspent amount to the owner: it takes the amount off the contract with no markup. Change its amount, title or date; funding and markup are fixed.', co.id ? `Change order ${co.number || ''}` : 'New change order')}` : ''}</h4>
             <div class="form-grid">
                 <div class="form-group"><label>Title</label><input id="co-title" ${d} maxlength="200" value="${escapeHtml(co.title || '')}"></div>

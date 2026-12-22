@@ -540,6 +540,7 @@ const BillsPage = {
         if (bill && !vendors.some(v => v.id === bill.vendor_id)) {
             vendors.push({ id: bill.vendor_id, name: bill.vendor_name || `Vendor #${bill.vendor_id}` });
         }
+        if (bill) await ItemQuickAdd.hold(items, bill.lines);  // an item made inactive since stays on its line
         BillsPage._items = items;
         BillsPage._accounts = PurchaseAccounts.withBalanceSheet(accounts, ...(bill ? bill.lines.map(l => l.account_id) : []));  // the balance-sheet accounts too (#766)
         BillsPage._defaultExpenseAccountId = null;

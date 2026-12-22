@@ -32,7 +32,8 @@ from app.services.encryption import decrypt, encrypt
 PURPOSES = ("view", "print", "export")
 
 # The audit row a read writes: table employees, the employee's id, this
-# action, and new_values {"field": FIELD_WORDS, "purpose": ...}.
+# action, and new_values {"field": FIELD_WORDS, "purpose": ..., "employee":
+# the employee's name}.
 AUDIT_ACTION = "REVEAL"
 FIELD_WORDS = "Social Security number"
 
@@ -115,6 +116,16 @@ def _read(employee) -> str | None:
     return digits
 
 
+def _name(employee) -> str:
+    """Whose number it was, as the Audit Log shows it: the row otherwise
+    names the employee by record number only."""
+    parts = (
+        getattr(employee, "first_name", None),
+        getattr(employee, "last_name", None),
+    )
+    return " ".join(p.strip() for p in parts if p and p.strip())
+
+
 def _audit(db: Session, employee, purpose: str, actor: str | None) -> None:
     from app.services.audit import log_event
 
@@ -123,7 +134,11 @@ def _audit(db: Session, employee, purpose: str, actor: str | None) -> None:
         table_name="employees",
         record_id=employee.id,
         action=AUDIT_ACTION,
-        new_values={"field": FIELD_WORDS, "purpose": purpose},
+        new_values={
+            "field": FIELD_WORDS,
+            "purpose": purpose,
+            "employee": _name(employee),
+        },
         changed_fields=None,
         username=actor,
     )

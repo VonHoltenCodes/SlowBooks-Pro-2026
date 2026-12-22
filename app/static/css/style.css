@@ -1470,6 +1470,32 @@ th.actions { text-align: right; }
 /* A void row struck through: its buttons in one box, so the line runs
    through the row's words and not the gaps between its buttons. */
 td.actions > .actions-set { display: inline-block; }
+/* A job's change order log has eleven columns (NEW-321: at 1280 and text
+   size 115% the table ran past its box, PDF and More with it). Its cells
+   stand closer together at every size, and on a page narrower than 1280
+   the row leaves its next step (Submit, Approve, Promote) to More, where
+   every step always is, keeping Edit or View, PDF and More. A width rule
+   reads the window, not the page, so the rule is given again at each text
+   size, at the window width where the page is that narrow (as "TEXT
+   SIZE", above). */
+#co-log th, #co-log td { padding-left: 6px; padding-right: 6px; }
+/* NEW-325: the title is the log's one column of free text, and a long
+   word in it ("Countertop replacement") set the column wider than the
+   room the table had left at 1280 and 115%: the table scrolled sideways.
+   The title gives way instead: a word longer than the room breaks. */
+#co-log td.co-title { overflow-wrap: anywhere; }
+@media screen and (max-width: 1279px) {
+    #co-log [data-co-step] { display: none; }
+}
+@media screen and (max-width: 1471px) {
+    html[data-text-size="115"] #co-log [data-co-step] { display: none; }
+}
+@media screen and (max-width: 1599px) {
+    html[data-text-size="125"] #co-log [data-co-step] { display: none; }
+}
+@media screen and (max-width: 1919px) {
+    html[data-text-size="150"] #co-log [data-co-step] { display: none; }
+}
 /* The list scrolls inside its own box with its headings held at its top,
    and the box takes the window's height that is left (App.pageWidth puts
    page-content--list on a page that has a list), the pager always in view
