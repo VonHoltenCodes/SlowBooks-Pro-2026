@@ -1539,6 +1539,13 @@ td.actions > .actions-set { display: inline-block; }
     /* a row Tab reaches is never left under the held headings */
     scroll-padding-top: 32px;
 }
+/* A list marked as wider than its box (the Payroll Register): WebKit does
+   not count a sideways bar that shows only when needed in the box's height,
+   and drew it over the lower half of the Total row (2.33.2 gate, PM3-9).
+   One that is always there it counts. On the screen only. */
+@media screen {
+    .list-view > .table-container.list-scroll--wide { overflow-x: scroll; }
+}
 .list-scroll thead th {
     position: sticky;
     top: 0;

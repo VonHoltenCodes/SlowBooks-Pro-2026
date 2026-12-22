@@ -85,10 +85,18 @@ const LocalTaxPage = {
         });
     },
 
+    // A jurisdiction's earliest rates, or null. Pure, so tests read it.
+    firstRates(j) {
+        return (j.rates || []).reduce((a, r) => (a && a.effective_date <= r.effective_date ? a : r), null);
+    },
+
     rowHtml(j) {
         const id = Number(j.id);
-        const now = j.current;
-        const rate = v => (now ? LocalTaxPage.rateWords(v) : '—');
+        // the rates in force today; before a jurisdiction's first ones start,
+        // those, each with the date it starts
+        const now = j.current || LocalTaxPage.firstRates(j);
+        const from = now && !j.current ? ` <small style="white-space:nowrap;">from ${escapeHtml(formatDate(now.effective_date))}</small>` : '';
+        const rate = v => (now ? LocalTaxPage.rateWords(v) + from : '—');
         const collectors = [j.collector_name, j.lst_collector_name && `${j.lst_collector_name} (services tax)`].filter(Boolean).join('; ');
         const says = verb => `data-write aria-label="${escapeHtml(`${verb} ${j.name}`)}"`;
         return `<tr data-id="${id}"${j.is_active ? '' : ' class="row--dim"'}>
@@ -97,12 +105,12 @@ const LocalTaxPage = {
             <td>${escapeHtml(j.code || '')}</td>
             <td class="amount">${rate(now && now.resident_rate)}</td>
             <td class="amount">${rate(now && now.nonresident_rate)}</td>
-            <td class="amount">${now && now.lst_annual ? formatCurrency(now.lst_annual) : '—'}</td>
+            <td class="amount">${now && now.lst_annual ? formatCurrency(now.lst_annual) + from : '—'}</td>
             <td>${collectors ? escapeHtml(collectors) : 'not set'}</td>
             <td class="amount">${Number(j.employee_count)}</td>
             <td class="actions">
                 ${rowAction('Edit', `LocalTaxPage.showForm(${id})`, { attrs: says('Edit') })}
-                ${rowAction('Rates', `LocalTaxPage.showRates(${id})`, { attrs: says('Rates of') })}
+                ${rowAction('Rates', `LocalTaxPage.showRates(${id})`, { attrs: `data-rates ${says('Rates of')}` })}
                 ${rowAction('Delete', `LocalTaxPage.remove(${id})`, { cls: 'btn-danger', attrs: `data-destructive ${says('Delete')}`, off: j.can_delete ? '' : j.cannot_delete_reason })}
             </td>
         </tr>`;
@@ -156,7 +164,7 @@ const LocalTaxPage = {
         return `<div class="form-group full-width">
                 <label for="lt-find">Find it in Pennsylvania's register ${hint("Type a municipality, a county, a school district or a six-digit PSD code, then choose a line: its name, code, rates and Local Services Tax are filled in from the state's own register. Check them, and change anything that differs. A municipality in two school districts has a line for each.")}</label>
                 <div style="display:flex;gap:8px;">
-                    <input id="lt-find" type="search" maxlength="80" autocomplete="off" placeholder="Municipality, county or PSD code" onkeydown="if (event.key === 'Enter') { event.preventDefault(); LocalTaxPage.findInRegister(); }">
+                    <input id="lt-find" type="search" maxlength="80" autocomplete="off" style="flex:1 1 auto;min-width:0;" placeholder="Municipality, county or PSD code" onkeydown="if (event.key === 'Enter') { event.preventDefault(); LocalTaxPage.findInRegister(); }">
                     <button type="button" class="btn btn-secondary" onclick="LocalTaxPage.findInRegister()">Find</button>
                 </div>
                 ${edition ? `<p style="font-size:12px;color:var(--text-muted);margin:4px 0 0;">${escapeHtml(edition)}</p>` : ''}
@@ -172,7 +180,9 @@ const LocalTaxPage = {
     // What a search found. Pure, so tests read it.
     registerResultsHtml(found, typed) {
         if (!found.length) return `<p style="font-size:12px;margin:6px 0 0;">Nothing in the register matches “${escapeHtml(typed)}”. Type the jurisdiction in below.</p>`;
-        return `<ul style="list-style:none;margin:6px 0 0;padding:0;max-height:180px;overflow:auto;">${found.map((e, i) =>
+        // the list scrolls: 8px inside it for a line's focus ring and halo,
+        // which its edge cut off, and 8px out so the lines stay where they were
+        return `<ul style="list-style:none;margin:0 -8px;padding:8px;max-height:180px;overflow:auto;">${found.map((e, i) =>
             `<li style="margin:2px 0;"><button type="button" class="btn btn-secondary btn-sm" onclick="LocalTaxPage.useRegister(${i})">${escapeHtml(LocalTaxPage.registerLineWords(e))}</button></li>`).join('')}</ul>`;
     },
 
@@ -201,15 +211,18 @@ const LocalTaxPage = {
     },
 
     // Where the figures came from, and what the form cannot fill. Pure, so
-    // tests read it.
-    registerNoteHtml(e) {
+    // tests read it. `inRates`: for the Rates dialog, which has no collector
+    // box.
+    registerNoteHtml(e, inRates = false) {
         const r = e.register;
         const parts = [`Filled from ${escapeHtml(r.title)} for ${Number(r.year)}, published by ${escapeHtml(r.publisher)}: rates in effect ${escapeHtml(formatDate(r.effective))}, read ${escapeHtml(formatDate(r.retrieved))}. Check them against the collector's notice, and change anything that differs.`];
         if (Number(e.school_district_rate)) parts.push(`The resident rate, ${LocalTaxPage.rateWords(e.resident_rate)}, is the municipality's ${LocalTaxPage.rateWords(e.municipal_resident_rate)} and the school district's ${LocalTaxPage.rateWords(e.school_district_rate)}.`);
         if (Number(e.municipal_lst) && Number(e.school_district_lst)) parts.push(`The Local Services Tax, ${formatCurrency(e.lst_annual)} a year, is the municipality's ${formatCurrency(e.municipal_lst)} and the school district's ${formatCurrency(e.school_district_lst)}.`);
         if (e.lst_exempt_amounts_differ) parts.push(`The register lists a low-income exemption of ${formatCurrency(e.municipal_lst_exempt_under)} for the municipality's part and ${formatCurrency(e.school_district_lst_exempt_under)} for the school district's. SlowBooks Pro uses one amount for the whole tax: the municipality's.`);
         const eit = LocalTaxPage._collectorWords(e.eit_collector);
-        if (eit) parts.push(`Earned income tax collector in the register: ${escapeHtml(eit)}. Choose that vendor below, adding it under Vendors first if it is new.`);
+        if (eit) parts.push(`Earned income tax collector in the register: ${escapeHtml(eit)}. ${inRates
+            ? "The jurisdiction's tax collector is set on its Edit form: choose that vendor there"
+            : 'Choose that vendor below'}, adding it under Vendors first if it is new.`);
         const lst = LocalTaxPage._collectorWords(e.municipal_lst_collector);
         if (lst && lst !== eit) parts.push(`Local Services Tax collector in the register: ${escapeHtml(lst)}.`);
         return `<div style="margin:8px 0 0;font-size:12px;color:var(--text-muted);">${parts.map(p => `<p style="margin:0 0 4px;">${p}</p>`).join('')}</div>`;
@@ -238,7 +251,10 @@ const LocalTaxPage = {
         const out = document.getElementById('lt-find-results');
         if (!e || !out) return;
         LocalTaxPage._fill(LocalTaxPage.registerValues(e, LocalTaxPage._found));
+        // the line chosen goes with the list, and the keyboard with it: on
+        // to the first box it filled
         out.innerHTML = LocalTaxPage.registerNoteHtml(e);
+        focusFor(document.getElementById('lt-name'));
     },
 
     // New rates for a saved Pennsylvania jurisdiction, from the register's
@@ -249,7 +265,7 @@ const LocalTaxPage = {
             const e = await API.get(`/payroll/local-tax/register/${encodeURIComponent(state)}/${encodeURIComponent(code)}`);
             const v = LocalTaxPage.registerValues(e);
             LocalTaxPage._fill({ effective_date: v.effective_date, resident_rate: v.resident_rate, nonresident_rate: v.nonresident_rate, lst_annual: v.lst_annual, lst_exempt_under: v.lst_exempt_under });
-            if (out) out.innerHTML = LocalTaxPage.registerNoteHtml(e);
+            if (out) out.innerHTML = LocalTaxPage.registerNoteHtml(e, true);
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -315,6 +331,14 @@ const LocalTaxPage = {
             </form>`);
     },
 
+    // A refused save, said on its form and in a toast. A name, a code or a
+    // date already taken is a 409, which AmountProblem leaves to its caller:
+    // it goes above the buttons, as the PSD code's refusal does.
+    _refused(form, err) {
+        if (!AmountProblem.show(form, err) && err.status === 409) AmountProblem.say(form, null, err.message);
+        toast(err.message, 'error');
+    },
+
     async save(e, id) {
         e.preventDefault();
         const body = LocalTaxPage.payload(LocalTaxPage._values(e.target), id);
@@ -324,7 +348,7 @@ const LocalTaxPage = {
             toast(id ? 'Jurisdiction saved' : 'Jurisdiction added');
             closeModal();
             App.navigate('#/hr/local-taxes');
-        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
+        } catch (err) { LocalTaxPage._refused(e.target, err); }
     },
 
     async remove(id) {
@@ -371,13 +395,22 @@ const LocalTaxPage = {
                 </div>` : ''}
                 <div class="form-grid">${LocalTaxPage.rateFieldsHtml(start)}</div>
                 <div class="form-actions">
-                    ${old ? `<button type="button" class="btn btn-secondary" onclick="LocalTaxPage.showRates(${jid})">Cancel</button>` : '<button type="button" class="btn btn-secondary" onclick="LocalTaxPage.closeRates()">Close</button>'}
+                    ${old ? `<button type="button" class="btn btn-secondary" onclick="LocalTaxPage.showRates(${jid})">Cancel</button>` : `<button type="button" class="btn btn-secondary" onclick="LocalTaxPage.closeRates(${jid})">Close</button>`}
                     <button type="submit" class="btn btn-primary" data-write>Save Rates</button>
                 </div>
             </form>`;
     },
 
-    closeRates() { closeModal(); App.navigate('#/hr/local-taxes'); },
+    // The list is drawn again, with the rates as they are now, and the
+    // keyboard goes back on the jurisdiction's own Rates button, unless it
+    // went somewhere else meanwhile.
+    async closeRates(id) {
+        closeModal();
+        await App.navigate('#/hr/local-taxes');
+        const at = document.activeElement;
+        if (at && at !== document.body) return;
+        focusFor(document.querySelector(`#page-content tr[data-id="${Number(id)}"] [data-rates]`), _byKeyboard());
+    },
 
     async saveRate(e, id, rateId) {
         e.preventDefault();
@@ -387,7 +420,7 @@ const LocalTaxPage = {
             else await API.post(`/payroll/local-tax/jurisdictions/${Number(id)}/rates`, body);
             toast('Rates saved');
             LocalTaxPage.showRates(id);
-        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
+        } catch (err) { LocalTaxPage._refused(e.target, err); }
     },
 
     async removeRate(id, rateId) {

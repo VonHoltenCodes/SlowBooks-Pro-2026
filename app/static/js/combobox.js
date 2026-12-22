@@ -483,10 +483,12 @@ class ComboBox {
                 explicit: opt.hasAttribute('data-explicit'),
                 blank: opt.value === '',        // "Select...": no choice
                 // ...unless its words are a choice: a report's "All" or
-                // "All classes" is the whole list, and Deposit To's
-                // "Undeposited Funds (deposit later)" (data-choice) is an
-                // account; each is found by typing it (#813)
-                every: opt.value === '' && (/^all\b/i.test(text) || opt.hasAttribute('data-choice')),
+                // "All classes" is the whole list, a fee's "Default
+                // (Merchant Account Fees)" is the account it names, and
+                // Deposit To's "Undeposited Funds (deposit later)"
+                // (data-choice) is an account; each is found by typing it
+                // (#813)
+                every: opt.value === '' && (/^(all|default)\b/i.test(text) || opt.hasAttribute('data-choice')),
             });
         }
         this._items = out;

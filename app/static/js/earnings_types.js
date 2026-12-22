@@ -353,11 +353,32 @@ const PayrollRegisterPage = {
                 ...money.map(([, label]) => right(label))],
             items: data[view],
             row: r => `<tr>${lead(r)}${cells(r)}</tr>`,
+            drawn: () => p._fit(),
             // a foot's cells have no padding of their own: a row's, so the
             // totals stand under their columns
             foot: () => `<tfoot><tr style="font-weight:700"><th scope="row" colspan="${heads.length}" style="padding:3px 10px;text-align:left">Total</th>${
                 cells(data.total).replaceAll('<td class="amount">', '<td class="amount" style="padding:3px 10px">')}</tr></tfoot>`,
         });
+    },
+
+    // A table wider than its box is marked, so the box counts its sideways
+    // bar in its height (style.css, .list-scroll--wide). Again when the box
+    // changes width, and when the pager draws other rows.
+    _fit() {
+        const box = document.getElementById(`payroll-register-${PayrollRegisterPage._view}-table`);
+        if (box) box.classList.toggle('list-scroll--wide', box.scrollWidth > box.clientWidth + 1);
+    },
+
+    // The route's: what it returns runs when the page is left.
+    mount() {
+        const p = PayrollRegisterPage;
+        const box = document.getElementById(`payroll-register-${p._view}-table`);
+        if (!box) return null;
+        p._fit();
+        if (typeof ResizeObserver !== 'function') return null;
+        const watch = new ResizeObserver(() => requestAnimationFrame(p._fit));
+        watch.observe(box);
+        return () => watch.disconnect();
     },
 
     show(view) { PayrollRegisterPage._view = view; App.navigate('#/payroll/register'); },

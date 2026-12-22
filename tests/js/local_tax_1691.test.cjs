@@ -301,3 +301,53 @@ test('choosing a jurisdiction refreshes the notes and the work state line', () =
     assert.equal(ctx.E._stateHint('IL'), 'Otherland: Flat 4%');
     assert.equal(ctx.E._stateHint('zz'), 'Type a 2-letter code; every state + DC is supported');
 });
+
+// ---- 2.33.2 gate, the Mac's round 3 ----------------------------------------
+test('before the first rates start the row shows them with their date (PM3-6)', () => {
+    const P = load();
+    const first = { id: 8, effective_date: '2027-01-01', resident_rate: 3.4, nonresident_rate: 1, lst_annual: 156 };
+    const later = { ...first, id: 9, effective_date: '2028-01-01', resident_rate: 5, lst_annual: 0 };
+    // the server sends them newest first; the earliest is the one to start
+    const text = j => P.rowHtml(j).replace(/<[^<>]*>/g, '');
+    const soon = text({ ...PLACE, current: null, rates: [later, first] });
+    assert.match(soon, /3\.40% from 2027-01-01/);
+    assert.match(soon, /1\.00% from 2027-01-01/);
+    assert.match(soon, /\$156\.00 from 2027-01-01/);
+    assert.doesNotMatch(soon, /5\.00%|2028/);
+    // no services tax then: a dash, with no date
+    assert.equal((text({ ...PLACE, current: null, rates: [later] }).match(/from 2028-01-01/g) || []).length, 2);
+    // rates in force today are shown as before, with no date
+    const now = text({ ...PLACE, rates: [first, RATE] });
+    assert.match(now, /1\.125%/);
+    assert.doesNotMatch(now, /from|3\.40%/);
+    assert.match(text({ ...PLACE, current: null, rates: [] }), /—/);
+});
+
+test('the note in the Rates dialog says where the collector is set (PM3-4)', () => {
+    const P = load();
+    const add = P.registerNoteHtml(LINE);
+    assert.match(add, /Choose that vendor below, adding it under Vendors first if it is new\./);
+    const rates = P.registerNoteHtml(LINE, true);
+    assert.doesNotMatch(rates, /below/);
+    assert.match(rates, /The jurisdiction's tax collector is set on its Edit form: choose that vendor there, adding it under Vendors first if it is new\./);
+});
+
+test('a name or code already taken is said on the form and in the toast (PM3-8)', () => {
+    const run = (err, shown) => {
+        const said = [], toasts = [];
+        const ctx = {
+            console, toast: t => toasts.push(t),
+            AmountProblem: { show: () => shown, say: (form, box, text) => said.push([form, box, text]) },
+        };
+        vm.createContext(ctx);
+        vm.runInContext(`${read('local_tax.js')};this.P = LocalTaxPage;`, ctx);
+        ctx.P._refused('form', err);
+        return { said, toasts };
+    };
+    const taken = run({ status: 409, message: 'There is already a jurisdiction named A.' }, false);
+    assert.deepEqual(taken, { said: [['form', null, 'There is already a jurisdiction named A.']], toasts: ['There is already a jurisdiction named A.'] });
+    // a 422 AmountProblem has shown is not said twice
+    assert.deepEqual(run({ status: 422, message: 'No.' }, true), { said: [], toasts: ['No.'] });
+    // a lost connection is the toast's alone
+    assert.deepEqual(run({ status: 500, message: 'Down.' }, false), { said: [], toasts: ['Down.'] });
+});
