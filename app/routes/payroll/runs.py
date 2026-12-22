@@ -1357,9 +1357,12 @@ def _paid_liability_cautions(db: Session, run: PayRun, txn) -> list[str]:
     payment or journal entry against the account) dated on or after the pay
     date. Voiding the run debits the payable again, so what was paid for
     this run is left as a debit balance the agency owes back. The app has
-    no deposit-to-run link, so any such payment counts."""
+    no deposit-to-run link, so any such payment counts. One that was voided
+    since is not a payment: a local tax bill made from the quarterly report
+    and then voided left its debit to be counted (2.33.2 gate, PM1-6)."""
     from app.models.accounts import AccountType
     from app.models.transactions import Transaction, TransactionLine
+    from app.services.voids import voided_transaction_ids
     from sqlalchemy import or_
 
     accrued: dict[int, Decimal] = {}
@@ -1389,10 +1392,13 @@ def _paid_liability_cautions(db: Session, run: PayRun, txn) -> list[str]:
         )
         .all()
     )
+    voided = voided_transaction_ids(db, {t.id for _, t in rows})
     paid: dict[int, list] = {}
     for ln, t in rows:
         if (t.source_type or "").endswith("_void"):
             continue  # a reversal, not a payment
+        if t.id in voided:
+            continue  # voided since: nothing was paid
         paid.setdefault(ln.account_id, []).append((t.date, Decimal(str(ln.debit))))
 
     out = []

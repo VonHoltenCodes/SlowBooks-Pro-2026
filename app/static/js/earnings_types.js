@@ -192,7 +192,7 @@ const EarningsTypesPage = {
     runFormHtml() {
         if (!(EarningsTypesPage._runTypes || []).length) return '';
         return `
-            <h3 id="pr-earnings-title" style="margin:16px 0 8px;font-size:14px;">Other Earnings</h3>
+            <div style="display:flex; gap:4px; align-items:center; margin:16px 0 8px;"><h3 id="pr-earnings-title" style="margin:0;font-size:14px;">Other Earnings</h3>${hint("Each line is added to the employee's regular pay. Leave an hourly employee's holiday hours out of the hours entered above; a salary already pays a holiday.", 'Other Earnings')}</div>
             <div class="table-container" id="pr-earnings-box" hidden><table aria-labelledby="pr-earnings-title">
                 <thead><tr><th scope="col">Employee</th><th scope="col">Earnings Type</th><th scope="col">Hours or Amount</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody id="pr-earnings"></tbody>
@@ -333,7 +333,9 @@ const PayrollRegisterPage = {
                 + types.map(t => `${t.has_hours ? hours(paid[t.id] ? paid[t.id].hours : null) : ''}${paid[t.id] ? amount(paid[t.id].amount) : '<td class="amount">—</td>'}`).join('')
                 + money.map(([key]) => amount(r[key])).join('');
         };
-        const dates = r => `<td>${formatDate(r.pay_date)}</td><td>${formatDate(r.period_start)} - ${formatDate(r.period_end)}</td>`;
+        // a date and a period keep to one line too: at 1280 px the period
+        // folded onto four (2.33.2 gate, PM1-5)
+        const dates = r => `<td style="white-space:nowrap">${formatDate(r.pay_date)}</td><td style="white-space:nowrap">${formatDate(r.period_start)} - ${formatDate(r.period_end)}</td>`;
         // the table is as wide as its earnings types and scrolls sideways, so
         // a name keeps to one line and does not fold to three (2.33.2 gate, P1-6)
         const name = r => `<td style="white-space:nowrap">${escapeHtml(r.employee_name)}</td>`;

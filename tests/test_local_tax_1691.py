@@ -644,6 +644,18 @@ def test_make_bill_bills_once_and_a_void_bill_frees_it(client, setup, db_session
     assert _report(client)["total"] == 42
 
 
+def test_a_run_whose_only_bill_was_voided_voids_with_no_second_look(client, setup):
+    """2.33.2 gate, PM1-6: the voided bill's debit to Local Income Tax
+    Payable was counted as money paid out of it since the pay date."""
+    run = _run(client, [_worker(client, setup)["id"]])
+    ask = {"vendor_id": setup["collector"], "year": 2026, "quarter": 1}
+    bill = _ok(client.post(f"{BASE}/report/bill", json=ask))
+    _ok(client.post(f"/api/bills/{bill['bill_id']}/void"))
+    got = _ok(client.post(f"/api/payroll/{run['id']}/void"))
+    assert got["status"] == "void"
+    assert got["warnings"] == []
+
+
 def test_nothing_to_bill_and_no_collector(client, setup):
     ask = {"vendor_id": setup["collector"], "year": 2026, "quarter": 1}
     _refused(client.post(f"{BASE}/report/bill", json=ask), 422, "Nothing to bill")
