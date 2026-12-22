@@ -3040,13 +3040,14 @@ const ClassWarn = {
     },
     // `lines`, for a multi-line form: { rows: '#bill-lines tr', cls: 'line-function' }
     // — the line selects are `.${cls}-fund`; a class on every line is as good
-    // as one on the header.
+    // as one on the header. `used(row)`, on a form that keeps a blank line
+    // open, says which rows are lines: a blank one has no class to choose.
     async ok(form, lines = null) {
         if (!ClassWarn.enabled()) return true;
         if (!form || !form.class_id) return true;   // no class picker on this form
         if (form.class_id.value) return true;
         if (lines) {
-            const selects = $$(lines.rows).map(r => r.querySelector(`.${lines.cls}-fund`)).filter(Boolean);
+            const selects = $$(lines.rows).filter(r => !lines.used || lines.used(r)).map(r => r.querySelector(`.${lines.cls}-fund`)).filter(Boolean);
             if (selects.length && selects.every(sel => sel.value)) return true;
         }
         return confirm(ClassWarn.message());
