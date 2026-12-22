@@ -4244,8 +4244,9 @@ const SettingsPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    // A backup when the company closes (#1538): off until an administrator
-    // turns it on; the last so many are kept, and a backup made by hand is
+    // A backup when the company closes (#1538): on in a company made
+    // since 2.33.3 (#1708), off in an older one until an administrator turns
+    // it on; the last so many are kept, and a backup made by hand is
     // never removed by it. Saved by its own button (PUT /api/backups/at-close),
     // not by Save Settings: its fields carry no name, so the form leaves them out.
     _atClose: null,

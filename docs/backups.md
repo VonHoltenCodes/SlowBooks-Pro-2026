@@ -27,10 +27,13 @@ company's.
 
 Under the list's buttons, **Automatic backup when the company closes** has a
 box, **Make a backup each time this company closes**, and **Automatic backups
-to keep**. It is off until an administrator turns it on and presses **Save
-automatic backups**; no other role, and no API token (the AI assistant's
-included), can change it. Each company has its own setting, kept in its
-books.
+to keep**. A new company starts with it on (since 2.33.3), however it is made:
+in the desktop app, under Companies, or by a server's first start. In a
+company made with an earlier version it stays as it was: off, unless an
+administrator has turned it on. An administrator turns it on or off and
+presses **Save automatic backups**; no other role, and no API token (the AI
+assistant's included), can change it. Each company has its own setting, kept
+in its books.
 
 When it is on, SlowBooks Pro makes one backup each time the company closes:
 
@@ -77,7 +80,8 @@ notice says so.
 
 **PostgreSQL.** A company on PostgreSQL gets it wherever Create Backup works
 there: the server must have `pg_dump` (the Docker image does). Without it the
-box cannot be turned on and says why; keep using `scripts/backup.sh`. Docker's
+box cannot be turned on and says why, and a new company starts with it off;
+keep using `scripts/backup.sh`. Docker's
 own default gives a stopping container 10 seconds; the compose files in this
 repository give SlowBooks Pro 2 minutes (`stop_grace_period`) so a large dump
 at close is not cut off. If you run the image another way, give it the same.

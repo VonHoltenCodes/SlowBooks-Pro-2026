@@ -418,6 +418,7 @@ def _init_company_db(url: str, company_name: str | None = None) -> None:
     from app.models.accounts import Account, AccountType
     from app.models.settings import Settings
     from app.seed.chart_of_accounts import CHART_OF_ACCOUNTS
+    from app.services import close_backup
 
     engine = create_engine(url)
     try:
@@ -433,6 +434,7 @@ def _init_company_db(url: str, company_name: str | None = None) -> None:
                 session.add(Settings(key="company_name", value=name))
                 session.commit()
             if session.query(Account).count() == 0:
+                close_backup.start_on(session)  # a backup at each close (#1708)
                 for entry in CHART_OF_ACCOUNTS:
                     session.add(
                         Account(
