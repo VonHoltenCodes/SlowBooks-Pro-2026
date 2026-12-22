@@ -4818,7 +4818,8 @@ const BankingPage = {
     // File import (OFX/QFX/QBO; CSV: Bank of America, Chase checking/credit,
     // PayPal, or any file whose header names a date, a description and an
     // amount — and, for one that doesn't, a step that asks which column is
-    // which) — needs a feed on the account; offers to create one.
+    // which) — needs the account's bank details; asks for them the first
+    // time, in the user's words (#1708).
     // ------------------------------------------------------------------
     _csvMapping: null,   // the mapping step's answer, sent with preview and import
     _csvLayout: null,    // the columns and sample rows the step shows
@@ -4827,7 +4828,10 @@ const BankingPage = {
         const feeds = await API.get('/banking/accounts');
         const feed = feeds.find(f => f.account_id === accountId);
         if (!feed) {
-            if (confirm('Importing needs a bank feed (statement identity) on this account. Create one now?')) BankingPage.showAccountForm(accountId, null, true);
+            const ctx = BankingPage._ctx;
+            const account = (ctx && ctx.accountId === accountId && ctx.accountName) || 'this account';
+            if (confirm(`Before the first file goes into ${account}, SlowBooks Pro asks for the account's bank details. `
+                + 'It keeps them, so you are asked only once. Enter them now?')) BankingPage.showAccountForm(accountId, null, true);
             return;
         }
         const feedId = feed.id;

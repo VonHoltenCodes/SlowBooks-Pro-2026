@@ -15,9 +15,10 @@ Account", the transfer form and the **Bank Accounts** page (its heading and
 the sidebar link both read Bank Accounts; the link sits in the sidebar's
 Banking section). `GET /api/accounts?bank=1`.
 
-A **bank feed** (Bank Accounts → + New Bank Account) is the account's statement
-identity: bank name, last four, and where SimpleFIN or a file import lands.
-It links to exactly one ledger account. An **opening balance** entered there
+An account's **bank details** (Bank Accounts → + New Bank Account) are the name
+on its statement, its bank and the last four digits, and they are where
+SimpleFIN or a file import lands. They belong to exactly one ledger account.
+The first **Import file** on an account with none asks for them, once. An **opening balance** entered there
 (the form calls it **Statement balance**, as of the **As of** date) posts
 against 3900 Opening Balance Equity (created on demand): for a bank,
 the cash in it; for a card, the amount owed. When the ledger already

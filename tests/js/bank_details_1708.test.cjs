@@ -104,3 +104,22 @@ test("the account's row on Bank Accounts shows the name typed, beside the bank a
     assert.equal(row({ name: 'Checking', bank_name: 'Example Bank', last_four: null }), 'Example Bank');
     assert.equal(row({ name: 'Checking', bank_name: null, last_four: null }), 'Checking');
 });
+
+test('importing the first file asks for the bank details in plain words', async () => {
+    const { B, seen } = load({ confirmed: false });
+    B._ctx = { accountId: 7, accountName: 'Checking' };
+    await B.showOFXImport(7);
+    B._ctx = null;
+    await B.showOFXImport(8);
+    assert.deepEqual(seen.asked, [
+        "Before the first file goes into Checking, SlowBooks Pro asks for the account's bank details. It keeps them, so you are asked only once. Enter them now?",
+        "Before the first file goes into this account, SlowBooks Pro asks for the account's bank details. It keeps them, so you are asked only once. Enter them now?",
+    ]);
+    assert.deepEqual(seen.modals, []);  // Cancel leaves everything as it was
+});
+
+test('"statement identity" is nowhere on a page', () => {
+    for (const f of fs.readdirSync(JS).filter(n => n.endsWith('.js'))) {
+        assert.doesNotMatch(fs.readFileSync(path.join(JS, f), 'utf8'), /statement identit/i, f);
+    }
+});
