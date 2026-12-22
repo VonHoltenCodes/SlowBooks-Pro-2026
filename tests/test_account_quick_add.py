@@ -28,6 +28,8 @@ def test_it_loads_before_every_page_that_uses_it():
         "banking.js",
         "bills.js",
         "expenses.js",
+        "item_quick_add.js",
+        "journal.js",
         "purchase_orders.js",
         "vendor_credits.js",
     ):

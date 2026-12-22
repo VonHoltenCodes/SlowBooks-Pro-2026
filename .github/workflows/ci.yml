@@ -838,8 +838,11 @@ jobs:
           # test_browser_earnings_types_1690.py, test_browser_local_tax_1691.py),
           # the PostgreSQL step of test_migration_earnings_types_1690.py and
           # of test_migration_local_tax_1691.py, and the local tax report's
-          # PDF in test_local_tax_1691.py, which needs the PDF engine.
-          MAX_SKIPS: "598"
+          # PDF in test_local_tax_1691.py, which needs the PDF engine. 600
+          # with the journal form's two browser modules
+          # (test_browser_journal_next_line.py for #1687,
+          # test_browser_account_add_journal_and_item.py for #1688).
+          MAX_SKIPS: "600"
         run: |
           total=0
           for f in shards/*/skips.txt; do
