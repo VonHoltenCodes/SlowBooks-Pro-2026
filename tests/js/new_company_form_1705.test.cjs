@@ -47,11 +47,11 @@ test('the file name box says what it is for, wherever the company is kept', asyn
     const files = [{ name: 'Lantern Hill', file: 'lantern-hill.db', is_current: true }];
     const cases = [
         [{ desktop: true, companies: files },
-            'The name of this company&#39;s file on this computer: letters, numbers and underscores, saved in lowercase. Leave it blank to use the company name.'],
+            'The name of this company&#39;s file on this computer: letters, numbers, hyphens and underscores, saved in lowercase. Leave it blank to use the company name.'],
         [{ companies: files },
-            'The name of this company&#39;s file on the server: letters, numbers and underscores, saved in lowercase. Leave it blank to use the company name.'],
+            'The name of this company&#39;s file on the server: letters, numbers, hyphens and underscores, saved in lowercase. Leave it blank to use the company name.'],
         [{ companies: [{ name: 'Lantern Hill', database_name: 'lantern', is_current: true }] },
-            'The name this company&#39;s books are kept under on the server: letters, numbers and underscores, saved in lowercase. It is needed here.'],
+            'The name this company&#39;s books are kept under on the server: letters, numbers, hyphens and underscores, saved in lowercase. It is needed here.'],
     ];
     for (const [where, words] of cases) {
         const c = pages(where);
@@ -60,7 +60,12 @@ test('the file name box says what it is for, wherever the company is kept', asyn
         assert.match(c.shown.html, /<label for="new-company-file">File name<\/label>/);
         // the key the server reads stays; a capital is taken and saved in
         // lowercase, and the system is asked not to add one (NEW-328)
-        assert.match(c.shown.html, /name="database_name" pattern="\[A-Za-z0-9_\]\+" title="Letters, numbers and underscores only"/);
+        // a hyphen too, as the server allows and its own file names have
+        // (PN1-5); the escape is what a pattern needs inside [ ]
+        assert.ok(c.shown.html.includes('name="database_name" pattern="[A-Za-z0-9_\\-]+" title="Letters, numbers, hyphens and underscores only"'));
+        const rule = new RegExp('^(?:' + c.shown.html.match(/pattern="([^"]+)"/)[1] + ')$', 'u');  // a browser reads it with v; this escape is good in both
+        for (const ok of ['gate-shop-2333', 'Gatebuild1', 'a_b', '2333']) assert.ok(rule.test(ok), ok);
+        for (const no of ['gate shop', 'a.db', 'a/b', '']) assert.ok(!rule.test(no), no);
         assert.match(c.shown.html, /autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"/);
         assert.match(c.shown.html, /aria-describedby="new-company-file-hint"/);
         assert.doesNotMatch(c.shown.html, /database name/i);

@@ -124,6 +124,55 @@ def test_a_new_company_is_made_as_the_type_chosen(picker):
     assert _settled(picker) == [["create", "Lantern Hill Arts", "nonprofit"]]
 
 
+def test_a_company_made_is_on_the_list_though_it_cannot_be_opened(
+    browser,  # noqa: F811
+):
+    """A new company whose first open fails (another copy holds the port,
+    say) is on the list with the reason under it. The list used to go on
+    reading "No companies yet" while the name was refused as taken (N1-2,
+    the 2.33.3 gate)."""
+    page = new_page(browser, viewport={"width": 900, "height": 900})
+    try:
+        page.set_content(dl.PICKER_HTML)
+        page.evaluate("""() => {
+            window.calls = [];
+            const listed = [];
+            window.pywebview = { api: {
+                list_companies: () => Promise.resolve({ companies: listed.slice(), last_opened: null, auto_open: false }),
+                create_company: (name, type) => { window.calls.push(['create', name, type]);
+                    listed.push({ name, file: 'cedar-bend.db' });
+                    return Promise.resolve({ success: true, name, file: 'cedar-bend.db' }); },
+                open_company: (file) => { window.calls.push(['open', file]);
+                    return Promise.resolve({ success: false, error: 'SlowBooks Pro is already running.' }); },
+                startup_status: () => Promise.resolve({}),
+                text_size: () => Promise.resolve({ size: 100 }),
+                closing: () => Promise.resolve({}),
+            } };
+            window.dispatchEvent(new Event('pywebviewready'));
+        }""")
+        page.wait_for_selector("#list .empty")
+        page.fill("#newname", "Cedar Bend Bakery")
+        page.click("#createbtn")
+        page.wait_for_function(
+            "() => document.getElementById('status').className === 'error'"
+        )
+        assert page.inner_text("#status") == "SlowBooks Pro is already running."
+        assert page.evaluate("() => window.calls") == [
+            ["create", "Cedar Bend Bakery", "business"],
+            ["open", "cedar-bend.db"],
+        ]
+        # listed, and its Open works again now the attempt is over
+        button = page.get_by_role("button", name="Open Cedar Bend Bakery", exact=True)
+        assert button.count() == 1
+        assert page.locator("#list .empty").count() == 0
+        assert page.is_enabled("#createbtn")
+        button.click()
+        page.wait_for_function("() => window.calls.length === 3")
+        assert page.evaluate("() => window.calls[2]") == ["open", "cedar-bend.db"]
+    finally:
+        page.close()
+
+
 def test_the_unlock_form_names_the_copy_as_it_is_listed(picker):
     picker.evaluate("() => { window.answer = { locked: true, admins: [] }; }")
     picker.click(f'.company[data-file="{COMPANIES[1]["file"]}"]')

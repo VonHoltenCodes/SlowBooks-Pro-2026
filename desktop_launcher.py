@@ -1335,8 +1335,13 @@ async function createCompany() {
     setBusy(false);
     return;
   }
+  // The company is made and on the list from here, whatever the open that
+  // follows does: when the open failed, the list still read "No companies
+  // yet" and the name was refused as taken (N1-2, the 2.33.3 gate).
+  await refresh();
+  setBusy(true);
   setStatus('Created. Opening…');
-  await openCompany(result.file);
+  await openCompany(result.file, name);
 }
 // Text size (#813): the size the company's pages keep, as CSS zoom, and
 // Ctrl + / Ctrl − / Ctrl 0 (Cmd on a Mac) and Ctrl + wheel step it here

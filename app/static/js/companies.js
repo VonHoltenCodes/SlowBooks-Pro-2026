@@ -274,9 +274,9 @@ const CompaniesPage = {
     _onDatabases: false,
     _fileNameHint() {
         if (CompaniesPage._onDatabases) {
-            return "The name this company's books are kept under on the server: letters, numbers and underscores, saved in lowercase. It is needed here.";
+            return "The name this company's books are kept under on the server: letters, numbers, hyphens and underscores, saved in lowercase. It is needed here.";
         }
-        return `The name of this company's file on ${CompaniesPage._isDesktop() ? 'this computer' : 'the server'}: letters, numbers and underscores, saved in lowercase. Leave it blank to use the company name.`;
+        return `The name of this company's file on ${CompaniesPage._isDesktop() ? 'this computer' : 'the server'}: letters, numbers, hyphens and underscores, saved in lowercase. Leave it blank to use the company name.`;
     },
 
     showCreate() {
@@ -290,7 +290,7 @@ const CompaniesPage = {
                             ${SettingsPage.companyTypeOptions('business')}
                         </select></div>
                     <div class="form-group full-width"><label for="new-company-file">File name</label>
-                        <input id="new-company-file" name="database_name" pattern="[A-Za-z0-9_]+" title="Letters, numbers and underscores only"
+                        <input id="new-company-file" name="database_name" pattern="[A-Za-z0-9_\\-]+" title="Letters, numbers, hyphens and underscores only"
                             autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"
                             aria-describedby="new-company-file-hint">
                         <div id="new-company-file-hint" style="font-size:11px; color:var(--text-muted); margin-top:4px;">${escapeHtml(CompaniesPage._fileNameHint())}</div></div>
