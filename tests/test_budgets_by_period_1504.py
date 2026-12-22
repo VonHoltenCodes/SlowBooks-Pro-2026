@@ -611,7 +611,7 @@ def test_the_migration_is_the_head_on_the_review_row_cost_fields():
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     assert script.get_revision(REVISION).down_revision == BELOW
     # payment holds on bills (#1555) sits on this one and is the head
-    assert script.get_heads() == ["a657e16ad0d5"]  # certified payroll (#1654)
+    assert script.get_heads() == ["c41d7e9a1690"]  # earnings types (#1690)
     assert script.get_revision("c2a7e4b9d1f3").down_revision == REVISION
 
 

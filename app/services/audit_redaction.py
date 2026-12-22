@@ -62,6 +62,9 @@ HR_TABLES = frozenset(
         # the sheet's options: a member's fund choices, the steps a run moved
         "employee_union_fund_choices",
         "pay_stub_union_steps",
+        # earnings types (#1690) and a stub's lines of them
+        "earnings_types",
+        "pay_stub_earnings",
     }
 )
 

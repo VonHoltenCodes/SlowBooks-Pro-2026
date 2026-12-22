@@ -279,3 +279,10 @@ from app.models.certified_payroll import (  # noqa: E402,F401
     PayStubCertifiedEntry,
     PrevailingPlanCredit,
 )
+
+# Earnings types (#1690): the pay items a company sets up itself, and a pay
+# stub's lines of them.
+from app.models.earnings_types import (  # noqa: E402,F401
+    EarningsType,
+    PayStubEarning,
+)

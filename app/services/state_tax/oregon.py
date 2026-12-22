@@ -213,7 +213,7 @@ class OregonEngine(StateEngine):
         wc_class_code: str | None,
         **_extra,
     ) -> StateTaxResult:
-        if gross <= 0 or taxable <= 0:
+        if gross <= 0 or (taxable <= 0 and not _extra.get("state_exempt_pay")):
             return StateTaxResult()
 
         allowances = max(0, int(_extra.get("state_allowances") or 0))
@@ -239,7 +239,9 @@ class OregonEngine(StateEngine):
         if wages > _ALLOWANCE_WAGE_LIMIT[phase_out]:
             allowances = 0
         annual_tax -= t["exemption_credit"] * allowances
-        if annual_tax < 0:
+        if annual_tax < 0 or taxable <= 0:
+            # no taxable wages owe nothing; the low-wage step above would
+            # have added the credit back to them (#1690)
             annual_tax = Decimal("0")
         income_tax = _q(max(Decimal("0"), _q(annual_tax / pay_periods) + extra))
 

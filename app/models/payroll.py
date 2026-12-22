@@ -387,3 +387,11 @@ class PayStub(Base):
         cascade="all, delete-orphan",
         order_by="PayStubUnionFund.sort_order",
     )
+    # Earnings types (#1690): the lines of the company's own pay items, in
+    # gross_pay, frozen with the stub (empty for every other stub)
+    earnings = relationship(
+        "PayStubEarning",
+        back_populates="pay_stub",
+        cascade="all, delete-orphan",
+        order_by="PayStubEarning.sort_order",
+    )

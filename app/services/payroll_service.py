@@ -652,7 +652,15 @@ def stub_taxable_wages(stub) -> dict:
     "fica" (Social Security, Medicare, FUTA and SUTA wages) drops only the
     codes that reduce FICA (Section 125, HSA): a 401(k) does not. This is
     the same arithmetic calculate_withholdings did when the stub was
-    figured, so the caps, the paychecks and the forms agree."""
+    figured, so the caps, the paychecks and the forms agree.
+
+    Earnings types (#1690): "federal" and "state" also drop the stub's
+    earnings lines that tax does not apply to. "local" is the state wages
+    before that, less the lines local income tax does not apply to (what
+    the employee's local rate is charged on). "ss", "medicare", "futa" and
+    "suta" are "fica" less the lines each does not apply to: read those for
+    a tax's wages. A stub with no such line has all four equal to "fica"
+    and "local" equal to "state"."""
     gross = Decimal(str(stub.gross_pay or 0))
     pretax = Decimal(str(stub.pretax_deductions or 0))
     codes = [
@@ -663,18 +671,28 @@ def stub_taxable_wages(stub) -> dict:
     coded = sum((Decimal(str(b.employee_amount)) for b in codes), Decimal("0"))
     adhoc = max(Decimal("0"), pretax - coded)
 
-    def less(flag: str, extra: Decimal) -> Decimal:
+    # {tax: the earnings lines it does not apply to}, by exception (#1690)
+    from app.services.earnings_types import not_subject
+
+    def less(flag: str, extra: Decimal, tax: str = "") -> Decimal:
         reduced = sum(
             (Decimal(str(b.employee_amount)) for b in codes if getattr(b, flag)),
             Decimal("0"),
         )
-        return max(Decimal("0"), gross - reduced - extra)
+        exempt = not_subject(stub, tax) if tax else Decimal("0")
+        return max(Decimal("0"), gross - reduced - extra - exempt)
 
+    none = Decimal("0")
     return {
         "gross": gross,
-        "federal": less("reduces_federal", adhoc),
-        "state": less("reduces_state", adhoc),
-        "fica": less("reduces_fica", Decimal("0")),
+        "federal": less("reduces_federal", adhoc, "federal"),
+        "state": less("reduces_state", adhoc, "state"),
+        "local": less("reduces_state", adhoc, "local"),
+        "fica": less("reduces_fica", none),
+        "ss": less("reduces_fica", none, "ss"),
+        "medicare": less("reduces_fica", none, "medicare"),
+        "futa": less("reduces_fica", none, "futa"),
+        "suta": less("reduces_fica", none, "suta"),
     }
 
 
@@ -770,6 +788,7 @@ def calculate_withholdings(
     state_employee_count: int | None = None,
     employer_share_applies: bool | None = None,
     prior_state_tables: bool = False,
+    not_subject: dict | None = None,
 ) -> dict:
     """Compute a full set of payroll taxes for one employee for one pay period.
 
@@ -801,6 +820,11 @@ def calculate_withholdings(
     share as the agency determined it (Settings → Payroll, #825): True or
     False outranks ``employee_count`` / ``state_employee_count``; None (the
     default) follows them.
+
+    ``not_subject`` is the part of the gross each tax does not apply to
+    (#1690, an earnings type's switches): any of "federal", "state",
+    "local", "ss", "medicare", "futa" and "suta". The state's own premiums
+    (disability, paid leave, transit, L&I) stay on the whole gross.
 
     Returns employee-side withholding, employer-side taxes, the per-state
     results, and an itemized ``detail`` map for pay-stub / form rendering.
@@ -837,9 +861,21 @@ def calculate_withholdings(
 
     # Income-tax wages drop the full pre-tax total; FICA wages drop only the
     # cafeteria-plan / HSA subset.
-    fed_taxable = max(Decimal("0"), gross - pretax)
-    state_taxable = max(Decimal("0"), gross - pretax_state_amt)
-    fica_wages = max(Decimal("0"), gross - pretax_fica_amt)
+    # Each tax's wages also drop the earnings it does not apply to (#1690).
+    exempt = {k: Decimal(str(v or 0)) for k, v in (not_subject or {}).items()}
+
+    def wages_of(tax: str, reduced: Decimal) -> Decimal:
+        return max(Decimal("0"), gross - reduced - exempt.get(tax, Decimal("0")))
+
+    fed_taxable = wages_of("federal", pretax)
+    state_taxable = wages_of("state", pretax_state_amt)
+    # what a local income tax is charged on: the state's wages, but for the
+    # earnings local tax does or does not apply to
+    local_taxable = wages_of("local", pretax_state_amt)
+    ss_wages = wages_of("ss", pretax_fica_amt)
+    medicare_wages = wages_of("medicare", pretax_fica_amt)
+    futa_wages = wages_of("futa", pretax_fica_amt)
+    suta_wages = wages_of("suta", pretax_fica_amt)
 
     # --- Federal income tax ---
     if supplemental:
@@ -878,11 +914,11 @@ def calculate_withholdings(
             bases[k] = Decimal(str(v))
 
     # --- FICA (on FICA wages — Section 125 / HSA reduce these) ---
-    ss_emp, ss_empr = social_security(fica_wages, bases["ss"], year)
-    med_emp, med_empr = medicare(fica_wages, bases["medicare"])
+    ss_emp, ss_empr = social_security(ss_wages, bases["ss"], year)
+    med_emp, med_empr = medicare(medicare_wages, bases["medicare"])
 
     # --- Employer unemployment taxes ---
-    futa_tax = futa(fica_wages, bases["futa"])
+    futa_tax = futa(futa_wages, bases["futa"])
 
     # --- State engine ---
     # The work-state engine drives SUTA situs and state disability/leave
@@ -893,6 +929,10 @@ def calculate_withholdings(
         state_extra_withholding=state_extra_withholding,
         state_rate_override=state_rate_override,
         local_tax_rate=local_tax_rate,
+        local_taxable=local_taxable,
+        # earnings the state's income tax does not apply to (#1690) can leave
+        # no taxable wages; the premiums on the gross are still due
+        state_exempt_pay=exempt.get("state", Decimal("0")) > 0,
         # Oregon subtracts the period's federal withholding from wages
         # before its rates (150-206-436); the other engines ignore it.
         federal_withholding=federal,
@@ -945,7 +985,7 @@ def calculate_withholdings(
 
     rate = Decimal(str(suta_rate)) if suta_rate is not None else Decimal(str(SUTA_RATE))
     if (work_state or "").strip():
-        suta_tax = suta(fica_wages, bases["suta"], rate, engine.suta_wage_base)
+        suta_tax = suta(suta_wages, bases["suta"], rate, engine.suta_wage_base)
     else:
         # no work state, no SUTA situs: nothing is charged until it is set
         suta_tax = Decimal("0.00")

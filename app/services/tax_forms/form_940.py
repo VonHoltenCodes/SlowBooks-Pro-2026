@@ -63,6 +63,7 @@ def _year_stubs(db, year: int) -> list[PayStub]:
             joinedload(PayStub.pay_run),
             joinedload(PayStub.employee),
             selectinload(PayStub.benefits),
+            selectinload(PayStub.earnings),
         )
         .filter(PayRun.status == PayRunStatus.PROCESSED)
         .filter(PayRun.pay_date >= start)
@@ -77,7 +78,8 @@ def compute_940(db, year: int, legacy: bool = False) -> dict:
     FUTA taxable wages are computed per employee, capped at the $7,000 wage
     base; payments above the cap are exempt. A stub's FUTA wages are what
     the paycheck taxed: gross less Section 125 and the like (which are
-    exempt payments, line 4), never a 401(k).
+    exempt payments, line 4) and the earnings FUTA does not apply to
+    (#1690), never a 401(k).
 
     `legacy` measures each stub's gross instead, as SlowBooks did before
     2.29.0: Form history's Check uses it (document_check).
@@ -114,7 +116,7 @@ def compute_940(db, year: int, legacy: bool = False) -> dict:
         total_payments += gross
         futa_tax += Decimal(str(s.futa_tax or 0))
 
-        futa_wages = gross if legacy else stub_taxable_wages(s)["fica"]
+        futa_wages = gross if legacy else stub_taxable_wages(s)["futa"]
         prior = paid_by_employee.get(emp_id, Decimal("0"))
         if prior >= FUTA_WAGE_BASE:
             taxable = Decimal("0")

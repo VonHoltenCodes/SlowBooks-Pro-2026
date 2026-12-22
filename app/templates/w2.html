@@ -104,7 +104,14 @@
                 <div class="box-val">{{ data.box6_medicare_tax_withheld | currency }}</div>
             </td>
         </tr>
-        {% else %}
+        {% if data.box14 %}<tr>
+            <td colspan="2">
+                <div class="box-num">Box 14 &mdash; Other</div>
+                {% for line in data.box14 %}<div class="box-val">{{ line.label }}: {{ line.amount | currency }}</div>
+                {% endfor %}
+            </td>
+        </tr>
+        {% endif %}{% else %}
         <tr>
             <td colspan="2" class="federal-note">
                 Boxes 1&ndash;14 are reported on Form 1 of {{ form.of }}: this form carries only the state lines

@@ -86,6 +86,12 @@ def generate_w2_form(
         }
         for line in w2_state_lines(db, year, emp_id)
     ]
+    # earnings types with a box 14 label (#1690)
+    if data.get("box14"):
+        w2_data["box_14"] = [
+            {"label": line["label"], "amount": str(line["amount"])}
+            for line in data["box14"]
+        ]
     # paychecks figured with no work state are in no state's boxes (#818)
     warnings = missing_work_state(db, year, employee_id=emp_id)
     if warnings:

@@ -119,7 +119,8 @@ function shownWith(App, ctx, stored) {
     return out;
 }
 
-const OLD_HR = ['hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-deductions', 'hr-tax-forms', 'reseller-permits'];
+// Earnings Types (#1690) is one of the HR pages a company that hid them has no use for
+const OLD_HR = ['hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-earnings', 'hr-deductions', 'hr-tax-forms', 'reseller-permits'];
 
 test('a section hidden whole before the move hides what it held then, not what moved in', () => {
     const ctx = load();
