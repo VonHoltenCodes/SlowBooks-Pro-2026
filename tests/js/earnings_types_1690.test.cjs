@@ -137,3 +137,17 @@ test("the pages are an administrator's, in Payroll & HR, and leave with the area
     assert.match(app, /pages: \['employees', 'payroll'[^\]]*'hr-earnings'/);
     assert.match(html, /data-page="hr-earnings"/);
 });
+
+// 2.33.2 gate, PM3-9: the box is marked while its table is wider than it,
+// and the bar it then always has is the screen's only
+test('a register wider than its box is marked, one that fits is not', () => {
+    const marks = [];
+    const box = { scrollWidth: 1400, clientWidth: 1000, classList: { toggle: (c, on) => marks.push([c, on]) } };
+    const { Register } = load({ document: { getElementById: id => (id === 'payroll-register-employees-table' ? box : null) } });
+    Register._fit();
+    box.scrollWidth = 1000;
+    Register._fit();
+    assert.deepEqual(marks, [['list-scroll--wide', true], ['list-scroll--wide', false]]);
+    const css = fs.readFileSync(path.join(__dirname, '../../app/static/css/style.css'), 'utf8');
+    assert.match(css, /@media screen \{\s*\.list-view > \.table-container\.list-scroll--wide \{ overflow-x: scroll; \}/);
+});

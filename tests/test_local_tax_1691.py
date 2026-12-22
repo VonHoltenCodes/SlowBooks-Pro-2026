@@ -896,6 +896,20 @@ def test_rates_are_changed_and_deleted_but_never_all(client, setup):
     _refused(client.delete(f"{BASE}/rates/{first['id']}"), 409, "only rates")
 
 
+def test_the_list_carries_rates_that_have_not_started(client, setup):
+    """2.33.2 gate, PM3-6: none are in force, and the ones to come are sent,
+    newest first, for the list to show with their date."""
+    year = date.today().year
+    first = {"effective_date": f"{year + 1}-01-01", "resident_rate": 3.4}
+    more = {"effective_date": f"{year + 2}-01-01", "resident_rate": 5}
+    j = _place(client, "Later Township", "999970", 0, 0, rate=first)
+    _ok(client.post(f"{BASE}/jurisdictions/{j['id']}/rates", json=more))
+    listed = _ok(client.get(f"{BASE}/jurisdictions"))
+    got = next(x for x in listed if x["id"] == j["id"])
+    assert got["current"] is None
+    assert [r["resident_rate"] for r in got["rates"]] == [5, 3.4]
+
+
 def test_a_used_jurisdiction_is_made_inactive_not_deleted(client, setup):
     emp = _worker(client, setup)
     url = f"{BASE}/jurisdictions/{setup['work']}"
