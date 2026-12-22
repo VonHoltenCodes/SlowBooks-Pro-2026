@@ -3,6 +3,10 @@ file, the restore decision against the connected screens, and the tracker
 that follows the window's events. No real window is opened."""
 
 import json
+import sys
+import types
+
+import pytest
 
 import desktop_launcher as dl
 
@@ -117,10 +121,11 @@ def test_larger_than_the_screen_is_shrunk_to_it():
 def test_never_below_the_minimum():
     geometry = dl.restore_window_geometry(_saved(width=300, height=200), ONE_SCREEN)
     assert (geometry["width"], geometry["height"]) == (900, 600)
-    # Even on a screen smaller than the minimum, the minimum wins.
+    # A screen smaller than the minimum wins over it (#1704): a window with
+    # its bottom edge off the screen hides the buttons there.
     tiny = [(0, 0, 800, 500)]
     geometry = dl.restore_window_geometry(_saved(x=0, y=0), tiny)
-    assert (geometry["width"], geometry["height"]) == (900, 600)
+    assert (geometry["width"], geometry["height"]) == (800, 500)
 
 
 def test_unknown_screens_keep_size_but_let_the_os_place_it():
@@ -337,3 +342,137 @@ def test_work_areas_off_windows_keep_the_screen():
     if dl.sys.platform == "win32":
         return
     assert dl._windows_work_areas([(0, 0, 1920, 1080)]) == [(0, 0, 1920, 1080)]
+
+
+# --- #1704: display scaling. Windows gives the screens in physical pixels;
+# pywebview takes the window in logical ones and multiplies by the scale ----
+
+SCALES = [1.0, 1.25, 1.5, 1.75, 2.0]
+
+
+def _physical_screen(width, height, scale):
+    """The primary screen as Windows reports it, its taskbar 48 px at 100%."""
+    bar = int(TASKBAR * scale)
+    return (0, 0, width, height, 0, 0, width, height - bar)
+
+
+def _as_opened(geometry, scale):
+    """What pywebview's winforms window does with it: (left, top, right,
+    bottom) in physical pixels."""
+    x, y = int(geometry["x"] * scale), int(geometry["y"] * scale)
+    return (
+        x,
+        y,
+        x + int(geometry["width"] * scale),
+        y + int(geometry["height"] * scale),
+    )
+
+
+@pytest.mark.parametrize("scale", SCALES)
+@pytest.mark.parametrize("width, height", [(1920, 1080), (1366, 768)])
+@pytest.mark.parametrize(
+    "saved",
+    [
+        None,  # the first run
+        _saved(None, None, 1280, 860),  # closed without ever being moved
+        _saved(26, 26, 1280, 860),  # what 2.33.2 saved
+        _saved(5000, 5000, 1280, 860),  # on a monitor since unplugged
+    ],
+    ids=["first-run", "never-moved", "saved-too-tall", "unplugged"],
+)
+def test_the_window_opens_inside_the_work_area(saved, width, height, scale):
+    screen = _physical_screen(width, height, scale)
+    screens = dl._logical_screens([screen], scale)
+    geometry = dl.restore_window_geometry(saved, screens, platform="win32")
+    left, top, right, bottom = _as_opened(geometry, scale)
+    _x, _y, work_w, work_h = screen[4:]
+    assert 0 <= left < right <= work_w
+    assert 0 <= top < bottom <= work_h
+    # and it uses the room there is, within a rounded pixel or two
+    assert right - left >= min(1280 * scale, work_w) - 2 * scale
+    assert bottom - top >= min(860 * scale, work_h) - 2 * scale
+
+
+def test_the_reported_screen_opened_taller_than_itself():
+    """1920x1080 at 125%: 1280x860 is 1600x1075 physical, over a 1020 px
+    work area. In logical pixels that area is 1536x816."""
+    screens = dl._logical_screens([_physical_screen(1920, 1080, 1.25)], 1.25)
+    assert screens == [(0, 0, 1536, 864, 0, 0, 1536, 816)]
+    geometry = dl.restore_window_geometry(None, screens, platform="win32")
+    assert geometry == _saved(x=128, y=0, width=1280, height=816)
+
+
+def test_first_window_is_centered_on_the_main_screen():
+    geometry = dl.restore_window_geometry(None, THREE_SCREENS, platform="win32")
+    assert geometry == _saved(x=320, y=86, width=1280, height=860)
+
+
+def test_logical_screens_round_inward_and_keep_a_plain_screen_plain():
+    assert dl._logical_screens(TWO_SCREENS, 1.0) == TWO_SCREENS
+    assert dl._logical_screens([(-1921, 1, 1921, 1081)], 1.5) == [(-1280, 1, 1280, 720)]
+
+
+def _user32(calls, dpi):
+    def dpi_for_system():
+        calls.append("dpi")
+        return dpi
+
+    return types.SimpleNamespace(
+        SetProcessDPIAware=lambda: calls.append("aware"),
+        GetDpiForSystem=dpi_for_system,
+    )
+
+
+def test_display_scale_is_read_after_the_process_is_dpi_aware(monkeypatch, capsys):
+    import ctypes
+
+    calls = []
+    windll = types.SimpleNamespace(user32=_user32(calls, 120))
+    monkeypatch.setattr(ctypes, "windll", windll, raising=False)
+    assert dl._windows_display_scale() == 1.25
+    assert calls == ["aware", "dpi"]
+    # a Windows without the call: no scaling, and the log says so
+    windll.user32 = types.SimpleNamespace(SetProcessDPIAware=lambda: None)
+    assert dl._windows_display_scale() == 1.0
+    assert "display scaling" in capsys.readouterr().out
+
+
+def test_run_window_hands_pywebview_a_window_that_fits(monkeypatch, tmp_path):
+    """The whole way through run_window, as on the reported PC."""
+    order, made = [], {}
+
+    class _Stop(Exception):
+        pass
+
+    def create_window(*_args, **kwargs):
+        made.update(kwargs)
+        raise _Stop
+
+    class _Webview(types.ModuleType):
+        settings: dict = {}
+
+        @property
+        def screens(self):
+            order.append("screens")
+            return [types.SimpleNamespace(x=0, y=0, width=1920, height=1080)]
+
+    webview = _Webview("webview")
+    webview.create_window = create_window
+    monkeypatch.setitem(sys.modules, "webview", webview)
+    monkeypatch.setenv("SLOWBOOKS_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(dl.sys, "platform", "win32")
+    monkeypatch.setattr(dl, "unblock_portable_copy", lambda: [])
+    monkeypatch.setattr(dl, "_webview2_status", lambda: ("ok", "140.0"))
+    monkeypatch.setattr(
+        dl, "_windows_display_scale", lambda: order.append("scale") or 2.0
+    )
+    monkeypatch.setattr(
+        dl, "_windows_work_areas", lambda s: [s[0] + (0, 0, 1920, 1080 - 96)]
+    )
+    with pytest.raises(_Stop):
+        dl.run_window(3001)
+    assert order == ["scale", "screens"]
+    assert (made["x"], made["y"]) == (0, 0)
+    assert (made["width"], made["height"]) == (960, 492)
+    # a larger minimum would push the window back past the work area
+    assert made["min_size"] == (900, 492)

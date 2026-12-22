@@ -38,6 +38,7 @@ re-executed with the internal --_serve flag (no separate Python needed).
 
 import argparse
 import json
+import math
 import os
 import re
 import secrets
@@ -3145,11 +3146,6 @@ def save_window_geometry(geometry: dict, path: Path | None = None) -> bool:
         return False
 
 
-def _default_window_geometry() -> dict:
-    width, height = DEFAULT_WINDOW_SIZE
-    return {"x": None, "y": None, "width": width, "height": height, "maximized": False}
-
-
 def _split_screen(screen) -> tuple[tuple, tuple]:
     """A screen entry is (x, y, width, height), or that followed by the work
     area (x, y, width, height) -- the screen less the taskbar -- where the
@@ -3159,16 +3155,66 @@ def _split_screen(screen) -> tuple[tuple, tuple]:
     return full, work
 
 
+def _logical_screens(screens, scale: float) -> list[tuple]:
+    """Screens (and their work areas) measured in physical pixels, in the
+    logical pixels pywebview's create_window takes and its move and resize
+    events give: at 125% a 1920x1080 screen is 1536x864 of them (#1704).
+    Rounded inward, so a window clamped to the result is inside the physical
+    rectangle once pywebview has multiplied it back up."""
+    if not scale or scale <= 0 or scale == 1:
+        return [tuple(s) for s in screens]
+    result = []
+    for screen in screens:
+        logical: tuple = ()
+        for i in range(0, len(screen), 4):
+            x, y, w, h = screen[i : i + 4]
+            left, top = math.ceil(x / scale), math.ceil(y / scale)
+            right, bottom = math.floor((x + w) / scale), math.floor((y + h) / scale)
+            logical += (left, top, right - left, bottom - top)
+        result.append(logical)
+    return result
+
+
+def _place_unpositioned(width: int, height: int, maximized: bool, screens) -> dict:
+    """A window with no usable saved position: shrunk to the main screen's
+    work area. Where the platform reports that area (Windows) the window is
+    centered in it, because Windows opens an unplaced window a little down
+    from the corner, where one as tall as the work area runs past its bottom
+    edge (#1704). Elsewhere the OS places it."""
+    geometry = {
+        "x": None,
+        "y": None,
+        "width": width,
+        "height": height,
+        "maximized": maximized,
+    }
+    if not screens:
+        return geometry
+    # the main screen holds the origin; failing that, the largest
+    main = [
+        s for s in screens if s[0] <= 0 < s[0] + s[2] and s[1] <= 0 < s[1] + s[3]
+    ] or [max(screens, key=lambda s: s[2] * s[3])]
+    _full, (sx, sy, sw, sh) = _split_screen(main[0])
+    width, height = min(width, sw), min(height, sh)
+    geometry.update(width=width, height=height)
+    if len(main[0]) >= 8:
+        geometry.update(x=sx + (sw - width) // 2, y=sy + (sh - height) // 2)
+    return geometry
+
+
 def restore_window_geometry(
     saved: dict | None, screens, platform: str | None = None
 ) -> dict:
     """Decide where the window opens. ``screens`` is a list of (x, y, width,
     height) for every connected screen, each optionally followed by its work
-    area (see _split_screen); ``platform`` defaults to sys.platform.
+    area (see _split_screen); ``platform`` defaults to sys.platform. Screens
+    and window are in one unit, pywebview's logical pixels (_logical_screens).
 
-    - Nothing saved (missing or malformed file): today's default, 1280x860,
-      placed by the OS.
-    - Never smaller than the 900x600 minimum.
+    - Nothing saved (missing or malformed file): the default, 1280x860, or
+      the main screen's work area where that is smaller
+      (_place_unpositioned).
+    - Never smaller than the 900x600 minimum, unless the work area is (a
+      1920x1080 screen at 200%, #1704): the window always fits the screen.
     - Saved title-bar strip at least 100x40 px on a connected screen: restore
       it there, clamped to that screen's work area (shrunk to fit, then
       shifted so the whole window is on it and clear of the taskbar). When
@@ -3180,32 +3226,17 @@ def restore_window_geometry(
       screen-sized resize, not full screen, so the saved normal rectangle
       opens instead; the green button brings full screen back.
     """
+    screens = list(screens or ())
     if not saved:
-        return _default_window_geometry()
+        return _place_unpositioned(*DEFAULT_WINDOW_SIZE, False, screens)
     platform = platform or sys.platform
     width = max(int(saved["width"]), MIN_WINDOW_SIZE[0])
     height = max(int(saved["height"]), MIN_WINDOW_SIZE[1])
     maximized = bool(saved.get("maximized")) and platform != "darwin"
     x, y = saved.get("x"), saved.get("y")
-    if not screens:
-        return {
-            "x": None,
-            "y": None,
-            "width": width,
-            "height": height,
-            "maximized": maximized,
-        }
-    screens = [_split_screen(s) for s in screens]
-    if x is None or y is None:
-        # No position saved: size only, clamped to the largest screen.
-        _full, (sx, sy, sw, sh) = max(screens, key=lambda s: s[0][2] * s[0][3])
-        return {
-            "x": None,
-            "y": None,
-            "width": max(min(width, sw), MIN_WINDOW_SIZE[0]),
-            "height": max(min(height, sh), MIN_WINDOW_SIZE[1]),
-            "maximized": maximized,
-        }
+    if not screens or x is None or y is None:
+        return _place_unpositioned(width, height, maximized, screens)
+    split = [_split_screen(s) for s in screens]
 
     def _grab_overlap(screen) -> int:
         sx, sy, sw, sh = screen[0]
@@ -3219,16 +3250,14 @@ def restore_window_geometry(
         sx, sy, sw, sh = screen[0]
         return sx <= x < sx + sw and sy <= y < sy + sh
 
-    grabbable = [s for s in screens if _grab_overlap(s)]
+    grabbable = [s for s in split if _grab_overlap(s)]
     if not grabbable:
-        return _default_window_geometry()
+        return _place_unpositioned(*DEFAULT_WINDOW_SIZE, False, screens)
     # An oversized window overlaps its neighbour more than its own screen.
     holding = [s for s in grabbable if _holds_corner(s)]
     best = holding[0] if holding else max(grabbable, key=_grab_overlap)
     sx, sy, sw, sh = best[1]
-    # The minimum wins over a screen smaller than 900x600.
-    width = max(min(width, sw), MIN_WINDOW_SIZE[0])
-    height = max(min(height, sh), MIN_WINDOW_SIZE[1])
+    width, height = min(width, sw), min(height, sh)
     x = max(sx, min(x, sx + sw - width))
     y = max(sy, min(y, sy + sh - height))
     return {"x": x, "y": y, "width": width, "height": height, "maximized": maximized}
@@ -3426,6 +3455,29 @@ def _watch_window_opened(window, session: dict) -> None:
     window.events.loaded += opened
 
 
+def _windows_display_scale() -> float:
+    """The factor pywebview multiplies the window's size and position by on
+    Windows: 1.25 at 125% display scaling. It asks GetDpiForWindow, which in
+    a process that is system DPI aware, as pywebview makes this one, answers
+    the system DPI read here.
+
+    Makes the process DPI aware first, the call pywebview itself makes when
+    the window opens. Without it Windows reports the screens, listed before
+    then, already divided by the scale, or not, depending on what ran before.
+    Call it before anything asks about the screens. 1.0 when it cannot be
+    read. Windows only; never raises."""
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.SetProcessDPIAware()
+        dpi = int(user32.GetDpiForSystem())
+        return dpi / 96 if dpi > 0 else 1.0
+    except Exception as exc:
+        print(f"Could not read the display scaling: {exc}")
+        return 1.0
+
+
 def _windows_work_areas(screens) -> list[tuple]:
     """Each (x, y, width, height) screen followed by its work area -- the
     monitor less the taskbar -- from MonitorFromPoint/GetMonitorInfoW. A
@@ -3536,12 +3588,16 @@ def run_window(port: int, log_fh=None) -> int:
 
     # Open where it was closed last time (#681), clamped to today's screens.
     geometry_path = window_geometry_path()
+    scale = _windows_display_scale() if sys.platform == "win32" else 1.0
     screens = _connected_screens(webview)
     if sys.platform == "darwin":
         screens = _mac_top_left_screens(screens)
         install_mac_window_move_guard()
     # Clamp to the work area, clear of the taskbar, where Windows reports one.
-    placement = _windows_work_areas(screens) if sys.platform == "win32" else screens
+    # Both are in physical pixels there and the window's size is not (#1704).
+    placement = screens
+    if sys.platform == "win32":
+        placement = _logical_screens(_windows_work_areas(screens), scale)
     geometry = restore_window_geometry(load_window_geometry(geometry_path), placement)
     api = PickerApi(port, log_fh)
     api._window = webview.create_window(
@@ -3553,7 +3609,11 @@ def run_window(port: int, log_fh=None) -> int:
         x=geometry["x"],
         y=geometry["y"],
         maximized=geometry["maximized"],
-        min_size=MIN_WINDOW_SIZE,
+        # below 900x600 only where the screen's work area is
+        min_size=(
+            min(MIN_WINDOW_SIZE[0], geometry["width"]),
+            min(MIN_WINDOW_SIZE[1], geometry["height"]),
+        ),
         zoomable=True,
         # pywebview's default (False) puts body { user-select: none } on every
         # page, so no figure, name or sentence could be selected or copied
@@ -3994,11 +4054,19 @@ def _serve() -> int:
         traceback.print_exc(file=sys.stderr)
         raise
 
+    from app.services import server_log
+
     port = int(os.environ.get("APP_PORT", "3001"))
     host = os.environ.get("APP_HOST", "127.0.0.1")
+    server_log.explain_a_port_in_use(port, _server_already_running)
     restore_timer = raise_timer_resolution()
     try:
-        uvicorn.run(app.main.app, host=host, port=port, use_colors=False)
+        uvicorn.run(
+            server_log.QuietDisconnects(app.main.app),
+            host=host,
+            port=port,
+            use_colors=False,
+        )
     finally:
         restore_timer()
     return 0
