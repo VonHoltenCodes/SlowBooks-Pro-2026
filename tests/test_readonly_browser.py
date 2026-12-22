@@ -250,7 +250,17 @@ SWEEP = r"""(root) => {
     // section it explains, so where a sign-in may not see a section it may
     // not see its help either. Neither a write offered nor a read lost.
     if (el.matches('[data-hint]')) continue;
-    if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
+    // A list too wide for its box folds each row's buttons under one More
+    // (table_fit.js, #1682). They are the same controls reached another
+    // way, and whether a list folds depends on the window, the fonts and
+    // how many of the row's buttons this sign-in has: an administrator's
+    // list folded where a bookkeeper's, with fewer buttons, did not, and
+    // the More read as a control the bookkeeper had lost. So a folded row
+    // is read as an unfolded one is: by its own buttons, and not by the
+    // More that stands in for them or the copies of them in its menu.
+    if (el.closest('[data-tf-more]')) continue;
+    const folded = typeof TableFit !== 'undefined' && TableFit.folded(el);
+    if (!folded && (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden')) continue;
     if (el.disabled || el.closest('fieldset:disabled')) continue;
     if (el.matches('input, textarea') && el.readOnly) continue;
     const handler = HANDLERS.map(a => el.getAttribute(a)).find(Boolean) || '';
@@ -811,6 +821,41 @@ def test_no_page_offers_a_bookkeeper_an_administrators_control(
         "settings",
         "companies",
     } <= set(keeper_run["sidebar"])
+
+
+FOLDS = """() => [...document.querySelectorAll('#page-content .tf-fold')].length"""
+
+
+def test_the_sweep_reads_a_folded_list_as_it_reads_an_unfolded_one(
+    browser, company, books
+):
+    """A list whose rows fold their buttons under More (#1682) offers the
+    sign-in what it offered before it folded, so the sweep's answer may not
+    turn on the window's width: the administrator's Settings folded on one
+    run in several, and its More was counted against the bookkeeper."""
+    page, handled = _signed_in(browser, company, "admin")
+    try:
+        # the books' items: each row has more than one button
+        _visit(page, handled, "#/items")
+        assert page.evaluate(FOLDS) == 0
+        assert page.evaluate(
+            "() => document.querySelectorAll("
+            "'#page-content tbody td:last-child button').length"
+        )
+        wide = {c["key"] for c in _sweep(page, "#page-content")}
+
+        # the smallest window the desktop app opens: the list folds
+        page.set_viewport_size({"width": 900, "height": 600})
+        page.wait_for_function(f"{FOLDS} > 0")
+        settle(page, handled)
+        assert page.evaluate(
+            "() => [...document.querySelectorAll('#page-content .row-more-btn')]"
+            ".some(b => b.getClientRects().length > 0)"
+        )
+        narrow = {c["key"] for c in _sweep(page, "#page-content")}
+        assert narrow == wide, sorted(narrow ^ wide)
+    finally:
+        page.close()
 
 
 def test_a_bookkeeper_on_a_first_page_of_settings(browser, company, books, db_session):
