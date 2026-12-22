@@ -21,6 +21,8 @@ on what the software does, not on what sprint shipped what.
 
 **The unlock screen names the company as the company list does.** For #1705. A restored copy listed as "Lantern Hill Pottery (2)" opened on "Unlock Lantern Hill Pottery", the original's name. It now says "Unlock Lantern Hill Pottery (2)".
 
+**Each company's Open on the company picker is a button.** For #1705. A company could be opened there only with the mouse: "Open ›" was plain text to a screen reader and the Tab key passed it by. It is now a button named for its company, such as "Open Lantern Hill Pottery", that Enter and Space press. The rows look and click as before.
+
 ### v2.33.2 — A card processor's fee on a payment or a deposit, earnings types you set up yourself, and Pennsylvania local taxes from the state's own register
 
 **A card processor's fee can come out of a payment or a deposit (#1689).** A processor used outside SlowBooks Pro deposits an invoice's money less its fee, so a $100 invoice reached the bank as $97 and could only be paid $97. In a bank account's To review, **Match** → **Receive payment…** now takes the **Processing fee taken out**: the payment is the bank line plus the fee, the invoice reads paid in full, the bank keeps the figure on its statement, and the fee is an expense, in Merchant Account Fees unless you choose another account. For a day's card payments that arrived as one deposit, Make Deposits has **Less a fee**, which comes off the deposit's total. The payment's and the deposit's views show the fee, the deposit slip prints it above the net total, and voiding either one takes it back. The IIF import also reads a deposit with a line taken off, which it used to refuse. With no fee entered, everything posts and prints as before. For #1689.

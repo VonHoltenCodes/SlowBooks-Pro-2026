@@ -963,6 +963,11 @@ PICKER_HTML = """<!DOCTYPE html>
                      background: #e8ecf1; color: #1a2b3c; font-size: 12px; font-weight: 600; cursor: pointer; }
   .company .remove:focus-visible { outline: 2px solid #a37a29; outline-offset: 1px; }
   .open { color: #2f6fed; font-size: 12px; font-weight: 600; }
+  /* the row's own control for the keyboard and a screen reader (#1705),
+     drawn as the plain words it was */
+  button.open { margin: 0; padding: 0; border: 0; background: none; font-family: inherit;
+                line-height: inherit; cursor: pointer; }
+  button.open:focus-visible { outline: 2px solid #a37a29; outline-offset: 3px; border-radius: 2px; }
   .newco { margin-top: 20px; background: #fff; border: 1px dashed #b9c2cc;
            border-radius: 8px; padding: 16px; }
   .newco label { display: block; font-size: 12px; color: #334; margin: 10px 0 3px; }
@@ -1179,13 +1184,16 @@ async function refresh() {
       '<div><div class="name">' + esc(c.name) + sample + last + '</div>' +
       '<div class="file">' + esc(c.file) + '</div>' +
       (c.note ? '<div class="note">' + esc(c.note) + '</div>' : '') + '</div>' +
-      '<div class="open">Open &rsaquo;</div></div>';
+      '<button type="button" class="open" aria-label="Open ' + esc(c.name) + '">Open &rsaquo;</button></div>';
   }).join('');
   list.querySelectorAll('.company .logo').forEach(function (img) {
     img.addEventListener('error', function () { img.remove(); });
   });
   list.querySelectorAll('.company:not(.missing)').forEach(function (el) {
-    el.onclick = function () { openCompany(el.getAttribute('data-file'), el.querySelector('.name').firstChild.textContent); };
+    // one handler for the row: its Open button's click, from the mouse or
+    // from Enter or Space, reaches it too. While a company opens the mouse
+    // is already kept off the rows; the keyboard is kept off here.
+    el.onclick = function () { if (el.style.pointerEvents === 'none') return; openCompany(el.getAttribute('data-file'), el.querySelector('.name').firstChild.textContent); };
   });
   list.querySelectorAll('.company.missing .remove').forEach(function (btn) {
     btn.onclick = function () { removeFromList(btn.getAttribute('data-remove'), btn.closest('.company').querySelector('.name').textContent); };
