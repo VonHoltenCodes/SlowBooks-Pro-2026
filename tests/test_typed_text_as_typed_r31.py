@@ -349,7 +349,7 @@ def test_a_server_database_name_taken_is_said_as_typed(client, db_session, monke
         "/api/companies", json={"name": "Lakeside", "database_name": "customer-books"}
     )
     assert r.status_code == 400, r.text
-    assert r.json()["detail"] == "Database 'customer-books' already exists"
+    assert r.json()["detail"] == ("The file name 'customer-books' is already in use")
 
 
 def test_a_forecast_cell_of_an_unknown_cost_type_is_said_as_typed(client):

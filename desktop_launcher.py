@@ -965,7 +965,9 @@ PICKER_HTML = """<!DOCTYPE html>
   .open { color: #2f6fed; font-size: 12px; font-weight: 600; }
   .newco { margin-top: 20px; background: #fff; border: 1px dashed #b9c2cc;
            border-radius: 8px; padding: 16px; }
-  .newco input { width: 100%; box-sizing: border-box; padding: 8px 10px;
+  .newco label { display: block; font-size: 12px; color: #334; margin: 10px 0 3px; }
+  .newco select { background: #fff; color: #1a2b3c; }
+  .newco input, .newco select { width: 100%; box-sizing: border-box; padding: 8px 10px;
                  border: 1px solid #c6ccd4; border-radius: 6px; font-size: 14px; }
   .newco button { margin-top: 10px; width: 100%; padding: 9px; border: 0;
                   border-radius: 6px; background: #2f6fed; color: #fff;
@@ -1012,6 +1014,12 @@ PICKER_HTML = """<!DOCTYPE html>
   <div id="list"></div>
   <div class="newco">
     <input id="newname" placeholder="New company name (e.g. Acme Consulting)">
+    <label for="newtype">Company Type</label>
+    <select id="newtype">
+      <option value="business" selected>Business</option>
+      <option value="nonprofit">Nonprofit</option>
+      <option value="construction">Construction</option>
+    </select>
     <button id="createbtn" onclick="createCompany()">+ Create New Company</button>
     <button id="backupbtn" class="alt" onclick="openBackup('')">Open a backup…</button>
     <p class="hint">A backup made on another computer, or sent to you: it is added to the list as a company of its own.</p>
@@ -1277,7 +1285,7 @@ async function createCompany() {
   if (!name) { setStatus('Enter a company name first.', true); return; }
   setBusy(true);
   setStatus('Creating "' + name + '"… this takes a moment.');
-  const result = await window.pywebview.api.create_company(name);
+  const result = await window.pywebview.api.create_company(name, document.getElementById('newtype').value);
   if (!result.success) {
     setStatus(result.error || 'Could not create company.', true);
     setBusy(false);
@@ -2210,11 +2218,13 @@ class PickerApi:
         except Exception as exc:  # surfaced in the picker, not a traceback
             return {"success": False, "error": str(exc)}
 
-    def create_company(self, name: str) -> dict:
+    def create_company(self, name: str, company_type: str = "business") -> dict:
         from app.services import company_service
 
         try:
-            return company_service.manifest_create_company(name)
+            return company_service.manifest_create_company(
+                name, company_type=company_type
+            )
         except Exception as exc:  # surfaced in the picker, not a traceback
             return {"success": False, "error": str(exc)}
 

@@ -965,9 +965,7 @@ const SettingsPage = {
                             <input id="estimate-default-markup" name="estimate_default_markup_pct" aria-describedby="estimate-default-markup-help" type="number" step="0.0001" min="0" max="1000" value="${escapeHtml(s.estimate_default_markup_pct || '')}"></div>` : ''}
                         <div class="form-group full-width"><label for="company-type">Company Type</label>
                             <select id="company-type" name="company_type" aria-describedby="company-type-help" data-prev="${s.company_type === 'nonprofit' ? 'nonprofit' : (s.company_type === 'construction' ? 'construction' : 'business')}" onchange="SettingsPage.changeCompanyType(this)">
-                                <option value="business" ${(s.company_type !== 'nonprofit' && s.company_type !== 'construction') ? 'selected' : ''}>Business</option>
-                                <option value="nonprofit" ${s.company_type === 'nonprofit' ? 'selected' : ''}>Nonprofit</option>
-                                <option value="construction" ${s.company_type === 'construction' ? 'selected' : ''}>Construction</option>
+                                ${SettingsPage.companyTypeOptions(s.company_type)}
                             </select>
                         </div>
                         <div class="form-group"><label for="entity-type">Entity type</label>
@@ -3319,6 +3317,15 @@ const SettingsPage = {
         } finally {
             SettingsPage.loadEmailLog(true);
         }
+    },
+
+    // The company types, here and on + New Company (companies.js, #1705).
+    // app/services/company_type.py holds the same list for the server, and
+    // the desktop's company picker draws it too.
+    companyTypeOptions(current) {
+        return `<option value="business" ${(current !== 'nonprofit' && current !== 'construction') ? 'selected' : ''}>Business</option>
+                                <option value="nonprofit" ${current === 'nonprofit' ? 'selected' : ''}>Nonprofit</option>
+                                <option value="construction" ${current === 'construction' ? 'selected' : ''}>Construction</option>`;
     },
 
     // Legal entity type (#488) — a plain form field saved with Save Settings,
