@@ -654,6 +654,39 @@ function dialogOpener() {
     return bare || box ? p.el : active;
 }
 
+// The browser's own question (confirm) keeps the keyboard on the control
+// that asked it (NEW-324). It gives focus back to whatever had it, and in
+// WebKit a clicked button never had it: "Void this bill?" asked with the
+// mouse and answered Cancel left the keyboard on the page. Every such
+// question in the app goes through here: the control it opened from
+// (dialogOpener, as for the app's own dialogs) takes the keyboard once the
+// question is answered, when nothing else has it and the control is still
+// on the page. Where the browser focused the clicked button (Chromium),
+// nothing changes.
+function _confirmKeepsOpener(ask, later) {
+    return function (message) {
+        const opener = dialogOpener();
+        const answer = ask(message);
+        const back = () => {
+            const active = document.activeElement;
+            const bare = !active || active === document.body || active === document.documentElement;
+            if (!bare || !opener || opener === document.body || opener === document.documentElement) return;
+            if (!document.contains(opener) || typeof opener.focus !== 'function') return;
+            try { opener.focus({ preventScroll: true }); } catch (_) { /* gone meanwhile */ }
+        };
+        back();
+        // the Mac app's window takes the keyboard back from its own panel
+        // a moment after the answer
+        if (later) later(back);
+        return answer;
+    };
+}
+if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm._keepsOpener) {
+    const kept = _confirmKeepsOpener(window.confirm.bind(window), (fn) => setTimeout(fn, 0));
+    kept._keepsOpener = true;
+    window.confirm = kept;
+}
+
 // What Tab can land on, before the browser's own rules thin it out.
 const _TAB_SEL = 'a[href], area[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable]:not([contenteditable="false"])';
 

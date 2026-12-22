@@ -277,7 +277,7 @@ test('Change orders: the next step on the row, every step under More, grayed whe
         // the step on the row is live, and a write the read-only pass hides
         if (step.length) {
             assert.equal(row[1][1], '');
-            assert.match(J.coRowActions({ id: 1, ...co }), new RegExp(`<button class="btn btn-sm btn-secondary" data-write onclick="JobsPage\\.co(Submit|Approve|Promote)\\(1\\)">${step[0]}</button>`));
+            assert.match(J.coRowActions({ id: 1, ...co }), new RegExp(`<button class="btn btn-sm btn-secondary" data-write data-co-step onclick="JobsPage\\.co(Submit|Approve|Promote)\\(1\\)">${step[0]}</button>`));
         }
         assert.deepEqual(said(co).slice(-steps.length).map(([l]) => l), steps);
     }
@@ -322,6 +322,28 @@ test('Change orders: the next step on the row, every step under More, grayed whe
     vm.runInContext(read('jobs.js') + '\nthis._page = JobsPage;', ro);
     const html = ro._page.coRowActions({ id: 2, kind: 'sub', status: 'void' });
     assert.deepEqual([...html.matchAll(/aria-disabled[^>]*>([^<]+)</g)].map(m => m[1]), ['PDF']);
+    // NEW-322: that sign-in's row opens with View, a call of its own: the
+    // edit's is a write's, which the role pass hides, and hid View with it
+    for (const status of ['draft', 'pending', 'approved', 'void']) {
+        const first = /<button[^>]*onclick="([^"]*)"[^>]*>([^<]*)</.exec(ro._page.coRowActions({ id: 2, kind: 'owner', status }));
+        assert.deepEqual([first[1], first[2]], ['JobsPage.coView(2)', 'View'], status);
+    }
+    const writes = /WRITE_ACTIONS: new Set\(\[([\s\S]*?)\]\)/.exec(read('app.js'))[1];
+    assert.match(writes, /'JobsPage\.coEdit'/);
+    assert.doesNotMatch(writes, /'JobsPage\.coView'/);
+    // the form it opens is not marked a write (that would hide it whole),
+    // has no Save and saves nothing; the form an edit opens is as it was
+    ro.hint = () => '';
+    const viewed = ro._page.coFormHtml({ id: 2, kind: 'owner', funding: 'contract', status: 'draft', lines: [] }, true);
+    assert.match(viewed, /^<form id="co-form" onsubmit="event\.preventDefault\(\)">/);
+    assert.doesNotMatch(viewed, /Save Change Order|coSave/);
+    assert.match(viewed, /<input id="co-title" disabled /);
+    const edited = page('jobs.js', 'JobsPage', { hint: () => '' }).coFormHtml({ id: 2, kind: 'owner', funding: 'contract', status: 'draft', lines: [] });
+    assert.match(edited, /^<form id="co-form" data-write onsubmit="JobsPage\.coSave\(event, 2\)">/);
+    assert.match(edited, /Save Change Order/);
+    // every other sign-in's row is as it was
+    assert.match(J.coRowActions({ id: 2, kind: 'owner', status: 'draft' }), /^<button class="btn btn-sm btn-secondary" onclick="JobsPage\.coEdit\(2\)">Edit</);
+    assert.match(J.coRowActions({ id: 2, kind: 'owner', status: 'approved' }), /^<button class="btn btn-sm btn-secondary" onclick="JobsPage\.coEdit\(2\)">View</);
 });
 
 test('Journal: Edit and Void on every entry, each saying why it is unavailable', () => {

@@ -295,6 +295,32 @@ def test_three_employer_funds_or_more_are_two_to_a_row(stand_ins):
     assert 'class="grid funds-pairs"' not in _html(windows_stub())
 
 
+def _columns(html):
+    """Where Earnings and Deductions start and end on page 1, and where the
+    page's own blocks do: (the two tables' (left, right), (left, right) of
+    the stub's first full-width table)."""
+    page = _layout(html).pages[0]._page_box
+    tables = [
+        (b.position_x + b.margin_left, b.position_x + b.margin_left + b.border_width())
+        for b in _walk(page)
+        if type(b).__name__ == "TableBox" and "grid" in _classes(b)
+    ]
+    full = tables[0]
+    half = [t for t in tables if t[1] - t[0] < (full[1] - full[0]) * 0.6][:2]
+    return [tuple(round(x, 2) for x in t) for t in half], full
+
+
+def test_earnings_and_deductions_end_on_the_stubs_margins(stand_ins):
+    """2.33.1 NEW-323: Deductions ran 18 pt past the right margin on a union
+    stub. The two columns stand where any other stub has them."""
+    plain, plain_full = _columns(_html(plain_stub()))
+    assert plain[0][0] == plain_full[0] and plain[1][1] == plain_full[1]
+    for build in (windows_stub, mac_stub, eight_and_eight_stub):
+        columns, full = _columns(_html(build()))
+        assert full == plain_full, build.__name__
+        assert columns == plain, build.__name__
+
+
 # ── a stub that cannot fit breaks cleanly ────────────────────────────────
 
 

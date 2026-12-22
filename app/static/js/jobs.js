@@ -1384,10 +1384,18 @@ const JobsPage = {
         // order rules out grayed with why. Four at most: six ran past the
         // table's edge at 1280 in the Mac's wider fonts (NEW-319). The
         // column is right-aligned, so PDF and More line up on every row.
+        // On a page narrower than 1280 the step (data-co-step) is left to
+        // More: style.css, NEW-321.
         const step = JobsPage.CO_ROW_STEPS.find(([action]) => !off(action));
+        // a sign-in that cannot edit gets View on every row, which opens the
+        // change order locked (NEW-322: Edit and View were one call, a
+        // write's, so the row was left with PDF alone)
+        const locked = typeof App !== 'undefined' && App.isLocked && App.isLocked();
         return [
-            `<button class="btn btn-sm btn-secondary" onclick="JobsPage.coEdit(${id})">${draftOrPending ? 'Edit' : 'View'}</button>`,
-            step ? rowAction(step[1], `JobsPage.${step[2]}(${id})`, { attrs: 'data-write' }) : '',
+            locked
+                ? `<button class="btn btn-sm btn-secondary" onclick="JobsPage.coView(${id})">View</button>`
+                : `<button class="btn btn-sm btn-secondary" onclick="JobsPage.coEdit(${id})">${draftOrPending ? 'Edit' : 'View'}</button>`,
+            step ? rowAction(step[1], `JobsPage.${step[2]}(${id})`, { attrs: 'data-write data-co-step' }) : '',
             rowAction('PDF', `window.open('/api/change-orders/${id}/pdf','_blank')`, { off: off('pdf'), read: true }),
             rowMore([
                 rowMenuItem('Submit', `JobsPage.coSubmit(${id})`, { attrs: 'data-write', off: off('submit') }),
@@ -1411,15 +1419,25 @@ const JobsPage = {
         JobsPage._coEditing = co;
         JobsPage.coShowForm(co);
     },
-
-    coShowForm(co) {
-        const area = $('#co-form-area');
-        if (area) { area.innerHTML = JobsPage.coFormHtml(co); JobsPage.coRecalc(); }
+    // The change order shown, nothing in it to change: what a read-only or
+    // an accountant's sign-in opens from a row (NEW-322).
+    async coView(id) {
+        const co = await API.get(`/change-orders/${id}`);
+        JobsPage._coEditing = null;
+        JobsPage.coShowForm(co, true);
     },
 
-    coFormHtml(co) {
+    coShowForm(co, view) {
+        const area = $('#co-form-area');
+        if (area) { area.innerHTML = JobsPage.coFormHtml(co, view); JobsPage.coRecalc(); }
+    },
+
+    // view: every field locked and no Save, whatever the status. The form
+    // then carries no data-write, which would hide it whole from the very
+    // sign-in it is drawn for; the role pass locks its line fields.
+    coFormHtml(co, view) {
         co = co || { kind: 'owner', funding: 'contract', lines: [] };
-        const ro = co.id && !(co.status === 'draft' || co.status === 'pending');
+        const ro = !!view || (co.id && !(co.status === 'draft' || co.status === 'pending'));
         const d = ro ? 'disabled' : '';
         const kindOpts = Object.entries(JobsPage.CO_KINDS).map(([k, v]) => `<option value="${k}" ${co.kind === k ? 'selected' : ''}>${v}</option>`).join('');
         const fundOpts = Object.entries(JobsPage.CO_FUNDING).map(([k, v]) => `<option value="${k}" ${co.funding === k ? 'selected' : ''}>${v}</option>`).join('');
@@ -1428,7 +1446,7 @@ const JobsPage = {
         const commitOpts = ['<option value="">— commitment —</option>'].concat((JobsPage._coCommitments || []).map(c =>
             `<option value="${c.id}" ${String(co.commitment_id) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.number)} · ${escapeHtml(c.vendor_name || '')}</option>`)).join('');
         const lineRows = (co.lines || []).map((l, i) => JobsPage.coLineRowHtml(l, i)).join('');
-        return `<form id="co-form" data-write onsubmit="JobsPage.coSave(event, ${co.id || 'null'})">
+        return `<form id="co-form" ${view ? 'onsubmit="event.preventDefault()"' : `data-write onsubmit="JobsPage.coSave(event, ${co.id || 'null'})"`}>
             <h4 style="font-size:12px;text-transform:uppercase;color:var(--text-muted);margin:4px 0 6px 0">${co.id ? `Change order ${escapeHtml(co.number || '')}` : 'New change order'}${co.allowance_return ? ` ${hint('This change order returns an allowance\'s unspent amount to the owner: it takes the amount off the contract with no markup. Change its amount, title or date; funding and markup are fixed.', co.id ? `Change order ${co.number || ''}` : 'New change order')}` : ''}</h4>
             <div class="form-grid">
                 <div class="form-group"><label>Title</label><input id="co-title" ${d} maxlength="200" value="${escapeHtml(co.title || '')}"></div>

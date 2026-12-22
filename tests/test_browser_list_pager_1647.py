@@ -722,5 +722,24 @@ def test_a_jobs_change_orders_line_up_and_say_why(client, db_session):
             assert "More" not in {b["label"] for b in buttons}
         # the PDF a sub change order has none of is a read, still saying why
         assert page.locator("#co-log [aria-disabled]").count() == 0
+        # every row keeps View and PDF (NEW-322: View was the edit's call, a
+        # write's, so the row was left with PDF alone), and View opens the
+        # change order with everything in it locked, a draft's included
+        for rid, buttons in rows.items():
+            assert [b["label"] for b in buttons] == ["View", "PDF"], rid
+        row = page.locator(f'#co-log tr[data-id="{pco["id"]}"]')
+        row.get_by_role("button", name="View").click()
+        form = page.locator("#co-form")
+        sync_api.expect(form).to_be_visible()
+        assert page.locator("#co-title").input_value() == "Lintels"
+        assert form.locator(".co-l-desc").first.input_value() == "Added lintels"
+        fields = form.locator("input, select, textarea")
+        assert fields.count() > 10
+        assert (
+            form.locator("input:enabled, select:enabled, textarea:enabled").count() == 0
+        )
+        assert form.get_by_role("button", name="Save Change Order").count() == 0
+        assert form.get_by_role("button", name="+ Add line").count() == 0
+        sync_api.expect(form.get_by_role("button", name="Remove line")).to_be_hidden()
 
     _in_the_app(client, f"#/jobs/{job['id']}", test)

@@ -830,8 +830,9 @@ jobs:
           # in test_union_stub_one_page_1654.py (16) and
           # test_certified_payroll_columns_1654.py (2), which need the PDF
           # engine, and the browser module
-          # test_browser_inactive_item_kept.py.
-          MAX_SKIPS: "590"
+          # test_browser_inactive_item_kept.py. 591 with the fourth round's
+          # one more laid-out page in test_union_stub_one_page_1654.py.
+          MAX_SKIPS: "591"
         run: |
           total=0
           for f in shards/*/skips.txt; do
