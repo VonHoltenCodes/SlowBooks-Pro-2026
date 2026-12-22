@@ -1770,6 +1770,7 @@ if (typeof AccountQuickAdd !== 'undefined') {
     AccountQuickAdd.register('bill', {
         types: AccountQuickAdd.PURCHASE_TYPES,
         compact: true,
+        lines: '#bill-lines',
         chart: () => BillsPage._accounts,
         added: () => AccountQuickAdd.refillPurchase($$('#bill-lines select.line-account'), BillsPage._accounts),
     });

@@ -480,7 +480,7 @@ const JournalPage = {
                     <thead><tr><th scope="col">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${JournalPage.jobHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-rate">Debit</th><th scope="col" class="col-rate">Credit</th><th scope="col" class="col-actions"></th></tr></thead>
                     <tbody id="je-lines" oninput="JournalPage.keepBlankLine(event.target)" onchange="JournalPage.keepBlankLine(event.target)">
                         <tr data-jeline="0">
-                            <td><select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select></td>
+                            <td>${AccountQuickAdd.picker(`<select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select>`, 'journal')}</td>
                             <td><input class="je-desc"></td>
                             ${CostCodes.cellHtml('je-cost-code')}${CostTypes.cellHtml('je-cost-type')}${JournalPage.jobCellHtml()}${Nonprofit.cellHtml('je-function')}
                             <td><input class="je-debit money" type="number" step="any" value="0" oninput="JournalPage.recalc()"></td>
@@ -488,7 +488,7 @@ const JournalPage = {
                             <td><button type="button" class="btn btn-sm btn-danger" aria-label="Remove line" onclick="JournalPage.removeLine(this)">X</button></td>
                         </tr>
                         <tr data-jeline="1">
-                            <td><select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select></td>
+                            <td>${AccountQuickAdd.picker(`<select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select>`, 'journal')}</td>
                             <td><input class="je-desc"></td>
                             ${CostCodes.cellHtml('je-cost-code')}${CostTypes.cellHtml('je-cost-type')}${JournalPage.jobCellHtml()}${Nonprofit.cellHtml('je-function')}
                             <td><input class="je-debit money" type="number" step="any" value="0" oninput="JournalPage.recalc()"></td>
@@ -657,12 +657,29 @@ const JournalPage = {
             .join('');
     },
 
+    // An account just added to the chart, put on every line's picker at its
+    // place in the tree. Each line keeps its choice, an inactive account's
+    // own option included: nothing is redrawn.
+    _offerAccount(made) {
+        const all = JournalPage._accounts || [];
+        const order = App._accountTreeOrder(all, false).map(({ a }) => a).filter(a => a.is_active !== false);
+        const after = order.slice(order.findIndex(a => a.id === made.id) + 1).map(a => String(a.id));
+        const html = `<option value="${made.id}">${accountLabel(made, App._accountTree(all).path(made))}</option>`;
+        $$('#je-lines select.je-account').forEach(sel => {
+            const options = Array.from(sel.options);
+            if (options.some(o => o.value === String(made.id))) return;
+            const next = after.map(id => options.find(o => o.value === id)).find(Boolean);
+            if (next) next.insertAdjacentHTML('beforebegin', html);
+            else sel.insertAdjacentHTML('beforeend', html);
+        });
+    },
+
     addLine() {
         const idx = JournalPage._lineCount++;
         const acctOpts = JournalPage._accountOptions();
         $('#je-lines').insertAdjacentHTML('beforeend', `
             <tr data-jeline="${idx}">
-                <td><select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select></td>
+                <td>${AccountQuickAdd.picker(`<select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select>`, 'journal')}</td>
                 <td><input class="je-desc"></td>
                             ${CostCodes.cellHtml('je-cost-code')}${CostTypes.cellHtml('je-cost-type')}${JournalPage.jobCellHtml()}${Nonprofit.cellHtml('je-function')}
                 <td><input class="je-debit money" type="number" step="any" value="0" oninput="JournalPage.recalc()"></td>
@@ -827,3 +844,14 @@ const JournalPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 };
+
+// A line's Account cell adds an account of any type, here and on the
+// memorized journal entry, which draws its lines from this page.
+if (typeof AccountQuickAdd !== 'undefined') {
+    AccountQuickAdd.register('journal', {
+        compact: true,
+        change: true,  // the box's tooltip follows the pick (titleAccount)
+        chart: () => JournalPage._accounts,
+        added: (made) => JournalPage._offerAccount(made),
+    });
+}
