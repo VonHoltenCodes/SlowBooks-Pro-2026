@@ -781,6 +781,53 @@ def test_the_exemption_amount_is_saved_cleared_and_refused_below_zero(client, se
     assert r.status_code == 422, r.text
 
 
+# --- with earnings types (#1690) --------------------------------------------
+
+
+def test_an_earnings_type_not_subject_to_local_tax_is_left_out(client, setup):
+    """A line of a type local income tax does not apply to is not in the
+    wages the earned income tax is figured on, nor in W-2 Box 18; a line of
+    a type it does apply to is."""
+    spared = _ok(
+        client.post(
+            "/api/payroll/earnings-types",
+            json={
+                "name": "Safety award",
+                "calc_method": "typed",
+                "subject_local": False,
+                "w2_box14_label": "AWARD",
+            },
+        )
+    )
+    taxed = _ok(
+        client.post(
+            "/api/payroll/earnings-types",
+            json={"name": "Holiday", "calc_method": "hours_rate"},
+        )
+    )
+    emp = _worker(client, setup)
+    run = _ok(
+        _draft(
+            client,
+            [emp["id"]],
+            earnings=[
+                {"earnings_type_id": spared["id"], "amount": 300},
+                {"earnings_type_id": taxed["id"], "hours": 8},
+            ],
+        )
+    )
+    stub = run["stubs"][0]
+    # 80 hours and 8 holiday hours at $25, and the $300 award
+    assert stub["gross_pay"] == 2500
+    eit = _taxes(run)["eit"]
+    assert (eit["wages"], eit["amount"]) == (2200, 44)  # 2% of 2,200
+    _ok(client.post(f"/api/payroll/{run['id']}/process"))
+    w2 = _ok(client.post(f"/api/payroll/forms/w2/{emp['id']}?year=2026"))
+    assert [ln["box_18"] for ln in w2["localities"]] == ["2200.00"]
+    # Box 14: the labeled earnings, then the Local Services Tax
+    assert [b["label"] for b in w2["box_14"]] == ["AWARD", "LST"]
+
+
 # --- the state's register ---------------------------------------------------
 # These read Pennsylvania's own published register as the app carries it
 # (tests/test_pa_local_register.py covers the data itself).
