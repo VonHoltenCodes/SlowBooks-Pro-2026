@@ -104,14 +104,23 @@
                 <div class="box-val">{{ data.box6_medicare_tax_withheld | currency }}</div>
             </td>
         </tr>
+        {%- if data.box14_local_services_tax %}
+        <tr>
+            <td colspan="2">
+                <div class="box-num">Box 14{{ 'a' if data.year >= 2026 }} &mdash; Other</div>
+                <div class="box-val">LST {{ data.box14_local_services_tax | currency }}</div>
+            </td>
+        </tr>
+        {%- endif %}
         {% else %}
         <tr>
             <td colspan="2" class="federal-note">
-                Boxes 1&ndash;14 are reported on Form 1 of {{ form.of }}: this form carries only the state lines
-                that did not fit there (more than two states).
+                Boxes 1&ndash;14 are reported on Form 1 of {{ form.of }}: this form carries only the state {{ 'and local ' if data.localities }}lines
+                that did not fit there (more than two states{{ ' or localities' if data.localities }}).
             </td>
         </tr>
         {% endif %}
+        {%- if form.states or not data.localities %}
         <tr class="state-head">
             <td colspan="2">
                 <div class="box-num">Boxes 15&ndash;17 &mdash; State, state wages, state income tax</div>
@@ -133,6 +142,30 @@
                 </table>
             </td>
         </tr>
+        {%- endif %}
+        {%- if form.localities %}
+        <tr class="state-head">
+            <td colspan="2">
+                <div class="box-num">Boxes 18&ndash;20 &mdash; Local wages, local income tax, locality</div>
+            </td>
+        </tr>
+        <tr>
+            <td colspan="2" class="state-lines">
+                <table class="states" style="table-layout:fixed">
+                    <thead><tr><th scope="col">Box 18 &mdash; Local wages, tips, etc.</th><th scope="col">Box 19 &mdash; Local income tax</th><th scope="col">Box 20 &mdash; Locality name</th></tr></thead>
+                    <tbody>
+                    {% for line in form.localities %}
+                    <tr>
+                        <td class="box-val">{{ line.box18_local_wages | currency }}</td>
+                        <td class="box-val">{{ line.box19_local_income_tax | currency }}</td>
+                        <td class="box-val">{{ line.box20_locality }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </td>
+        </tr>
+        {%- endif %}
     </table>
 </div>
 {% endfor %}

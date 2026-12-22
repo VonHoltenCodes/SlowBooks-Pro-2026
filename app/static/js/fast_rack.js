@@ -74,6 +74,7 @@ const FastRack = {
         { id: 'hr_pto', label: 'Time Off', kind: 'nav', target: '#/hr/pto', page: 'hr-pto' },
         { id: 'hr_benefits', label: 'Benefits', kind: 'nav', target: '#/hr/benefits', page: 'hr-benefits' },
         { id: 'hr_union', label: 'Union Payroll', kind: 'nav', target: '#/hr/union', page: 'hr-union' },
+        { id: 'hr_local_tax', label: 'Local Taxes', kind: 'nav', target: '#/hr/local-taxes', page: 'hr-local-tax' },
         { id: 'hr_deductions', label: 'Garnishments', kind: 'nav', target: '#/hr/deductions', page: 'hr-deductions' },
         { id: 'hr_tax_forms', label: 'Tax Forms', kind: 'nav', target: '#/hr/tax-forms', page: 'hr-tax-forms' },
         { id: 'reseller_permits', label: 'Reseller Permits', kind: 'nav', target: '#/reseller-permits', page: 'reseller-permits' },

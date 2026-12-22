@@ -58,6 +58,8 @@ from app.services.nacha_export import (
     validate_deposit_split,
     validate_routing_number,
 )
+from app.services.local_tax import LocalTaxProblem
+from app.services.local_tax import check_employee as check_local_tax_fields
 from app.services.onboarding import seed_onboarding_tasks
 from app.services.state_tax import is_supported as state_is_supported
 from app.services.upload_limits import read_limited
@@ -118,6 +120,10 @@ _EMPLOYEE_PRIVATE_DEFAULTS = {
     "state_extra_withholding": 0,
     "state_rate_override": None,
     "local_tax_rate": None,
+    "resident_tax_jurisdiction_id": None,
+    "work_tax_jurisdiction_id": None,
+    "lst_exempt": False,
+    "lst_exempt_reason": None,
     # the union classification says the wage (#1654)
     "union_local_id": None,
     "union_classification_id": None,
@@ -318,6 +324,14 @@ def _commit_employee(db: Session, fields: dict) -> None:
         raise
 
 
+def _check_local_tax(db: Session, fields: dict, emp: Employee = None) -> None:
+    """The local tax jurisdictions and exemption (#1691)."""
+    try:
+        check_local_tax_fields(db, fields, emp)
+    except LocalTaxProblem as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
 def _check_union_home(db: Session, fields: dict, emp: Employee = None) -> None:
     """The home local and classification (#1654) are on file and agree: a
     classification belongs to one local. A classification sent without a
@@ -388,6 +402,7 @@ def create_employee(
     fields = _clean_employee_fields(fields)
     _check_number_free(db, fields)
     _check_union_home(db, fields)
+    _check_local_tax(db, fields)
     emp = Employee(**fields)
     if full is not _ABSENT:
         employee_ssn.store(emp, full)
@@ -416,6 +431,7 @@ def update_employee(
     full = _take_full_ssn(request, update_data)
     _guard_last_four(update_data, emp, full)
     _check_union_home(db, update_data, emp)
+    _check_local_tax(db, update_data, emp)
     update_data = _clean_employee_fields(update_data)
     _check_number_free(db, update_data, emp)
     for key, val in update_data.items():
@@ -673,6 +689,8 @@ def get_employee_ytd(
         federal=float(totals["federal"]),
         state=float(totals["state"]),
         state_other=float(totals["state_other"]),
+        local_income_tax=float(totals["local_income_tax"]),
+        local_services_tax=float(totals["local_services_tax"]),
         ss=float(totals["ss"]),
         medicare=float(totals["medicare"]),
         pretax_deductions=float(totals["pretax_deductions"]),

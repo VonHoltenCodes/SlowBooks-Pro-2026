@@ -99,6 +99,8 @@ const App = {
         '/hr/union/:id':    { page: 'hr-union',        label: 'Union Local',       render: (id) => UnionPage.renderLocal(id) },
         '/hr/union/sheets/:id': { page: 'hr-union',    label: 'Rate Sheet',        render: (id) => UnionPage.renderSheet(id) },
         '/hr/union/certified/:id': { page: 'hr-union', label: 'Certified Payroll', render: (id) => CertifiedPayrollPage.render(id) },
+        // Local Taxes (#1691): the jurisdictions and the quarterly report
+        '/hr/local-taxes':  { page: 'hr-local-tax',    label: 'Local Taxes',       render: () => LocalTaxPage.render() },
         '/hr/deductions':   { page: 'hr-deductions',   label: 'Garnishments',      render: () => DeductionsPage.render() },
         '/hr/tax-forms':    { page: 'hr-tax-forms',    label: 'Tax Forms',         render: () => TaxFormsPage.render() },
         '/reseller-permits':{ page: 'reseller-permits',label: 'Reseller Permits', render: () => ResellerPermitsPage.render() },
@@ -2953,8 +2955,8 @@ const App = {
             hides: "The Purchase Orders page, its Fast Rack buttons, the Open Purchase Orders card on the Home page and an invoice's Linked purchase orders section.",
             pages: ['purchase-orders'], rack: ['new_purchase_order'], widgets: ['open_pos'] },
         payroll: { setting: 'feature_payroll', label: 'Payroll & HR', construction: true,
-            hides: "Employees, Payroll, Onboarding, Time Entries, Time Off, Benefits and Garnishments, their Fast Rack buttons, and the payroll sections of Settings. Tax Forms stays, for vendors' 1099s and the year-end forms of payroll already run.",
-            pages: ['employees', 'payroll', 'hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-deductions'],
+            hides: "Employees, Payroll, Onboarding, Time Entries, Time Off, Benefits, Local Taxes and Garnishments, their Fast Rack buttons, and the payroll sections of Settings. Tax Forms stays, for vendors' 1099s and the year-end forms of payroll already run.",
+            pages: ['employees', 'payroll', 'hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-local-tax', 'hr-deductions'],
             rack: ['new_employee', 'new_time_entry'], search: ['employees'] },
         budgets: { setting: 'feature_budgets', label: 'Budgets',
             hides: "The Budgets page and the Budget vs Actual report. A job's own budget stays with the job.",
@@ -3267,7 +3269,7 @@ const App = {
     // Sidebar entries the server serves to admins only (app.main RBAC).
     // Migrate Data too: its dry run and its import are refused to every
     // other role, so a bookkeeper had a page on which nothing worked.
-    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-union', 'hr-deductions', 'hr-tax-forms', 'users', 'migrate'],
+    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-union', 'hr-local-tax', 'hr-deductions', 'hr-tax-forms', 'users', 'migrate'],
     // Pages the server refuses a read-only sign-in, reads included.
     NOT_FOR_READONLY_PAGES: ['audit'],
 

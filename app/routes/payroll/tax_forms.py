@@ -22,6 +22,7 @@ from app.services.tax_forms.form_940 import compute_940, generate_940_pdf
 from app.services.tax_forms.form_941 import compute_941, generate_941_pdf
 from app.services.tax_forms.w2_w3 import (
     compute_w2,
+    local_opening_notes,
     missing_work_state,
     w2_state_lines,
     compute_w3,
@@ -86,8 +87,24 @@ def generate_w2_form(
         }
         for line in w2_state_lines(db, year, emp_id)
     ]
+    # boxes 18-20 one line per locality, and the Local Services Tax in box
+    # 14 (#1691); neither key is here for an employee with none
+    if data.get("localities"):
+        w2_data["localities"] = [
+            {
+                "box_18": str(line["box18_local_wages"]),
+                "box_19": str(line["box19_local_income_tax"]),
+                "box_20": line["box20_locality"],
+            }
+            for line in data["localities"]
+        ]
+    if data.get("box14_local_services_tax"):
+        w2_data["box_14"] = [
+            {"label": "LST", "amount": str(data["box14_local_services_tax"])}
+        ]
     # paychecks figured with no work state are in no state's boxes (#818)
     warnings = missing_work_state(db, year, employee_id=emp_id)
+    warnings += local_opening_notes(db, year, emp_id)
     if warnings:
         w2_data["warnings"] = warnings
 
@@ -123,6 +140,9 @@ def generate_w3_form(
         "employer_address": company["address"],
         "tax_year": str(year),
     }
+    if "box18_local_wages" in data:  # local tax jurisdictions (#1691)
+        w3_data["box_18"] = str(data["box18_local_wages"])
+        w3_data["box_19"] = str(data["box19_local_income_tax"])
 
     return JSONResponse(content=w3_data, status_code=200)
 

@@ -110,6 +110,8 @@ const EmployeesPage = {
         const stateList = '<datalist id="state-codes">' + states.map(x => `<option value="${x.code}">${escapeHtml(x.name)} — ${escapeHtml(x.summary)}</option>`).join('') + '</datalist>';
         // Union Payroll (#1654): the home local and classification, with the area on
         const unionFields = typeof UnionPage !== 'undefined' ? await UnionPage.employeeFieldsHtml(emp) : '';
+        // Local taxes (#1691): where the employee lives and works, or the one rate
+        const localFields = typeof LocalTaxPage !== 'undefined' ? await LocalTaxPage.employeeFieldsHtml(emp) : '';
         const groupOpts = '<option value="">— none —</option>' + groups.map(g => `<option value="${g.id}" ${String(g.id) === String(emp.employee_group_id || '') ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('');
         openModal(id ? 'Edit Employee' : 'Add Employee', `
             <form onsubmit="EmployeesPage.save(event, ${id})" data-amount-form>
@@ -163,8 +165,7 @@ const EmployeesPage = {
                         <input name="state_extra_withholding" class="money" type="number" step="any" value="${emp.state_extra_withholding ?? 0}"></div>
                     <div class="form-group"><label>Elected state rate (%)</label>
                         <input name="state_rate_override" type="number" step="0.1" value="${emp.state_rate_override ?? ''}" placeholder="Arizona A-4 only" title="Percentage-election states (Arizona): the rate the employee chose"></div>
-                    <div class="form-group"><label>Local tax rate (%)</label>
-                        <input name="local_tax_rate" type="number" step="0.01" value="${emp.local_tax_rate ?? ''}" placeholder="county / city / school" title="Flat local income tax where the state requires one: Indiana and Maryland counties, Ohio cities, PA municipalities, Michigan cities"></div>
+                    ${localFields}
                     ${stateList}
                     <div class="form-group"><label>Role</label>
                         <select name="role">
@@ -325,6 +326,7 @@ const EmployeesPage = {
         data.state_extra_withholding = parseFloat(data.state_extra_withholding) || 0;
         data.state_rate_override = data.state_rate_override === '' || data.state_rate_override === undefined ? null : parseFloat(data.state_rate_override);
         data.local_tax_rate = data.local_tax_rate === '' || data.local_tax_rate === undefined ? null : parseFloat(data.local_tax_rate);
+        if (typeof LocalTaxPage !== 'undefined') LocalTaxPage.takeEmployeeFields(data);
         data.dependents_amount = parseFloat(data.dependents_amount) || 0;
         data.other_income_annual = parseFloat(data.other_income_annual) || 0;
         data.deductions_annual = parseFloat(data.deductions_annual) || 0;
@@ -366,6 +368,7 @@ const EmployeesPage = {
 
     async viewDetails(id) {
         const emp = await API.get(`/employees/${id}`);
+        const localTax = typeof LocalTaxPage !== 'undefined' ? await LocalTaxPage.employeeDetailsHtml(emp) : '';
         const fullName = `${escapeHtml(emp.first_name)} ${escapeHtml(emp.last_name)}`;
 
         const html = `
@@ -384,7 +387,8 @@ const EmployeesPage = {
                     <dt>Hire Date</dt><dd>${formatDate(emp.hire_date)}</dd>
                     <dt>Work State</dt><dd>${escapeHtml(emp.work_state || '—')}</dd>
                     <dt>Residence State</dt><dd>${escapeHtml(emp.residence_state || '—')}</dd>
-                    <dt>State W-4</dt><dd>${emp.state_allowances || 0} allowance(s)${emp.state_extra_withholding ? ` + ${formatCurrency(emp.state_extra_withholding)}/period extra` : ''}${emp.state_rate_override ? ` · elected ${emp.state_rate_override}%` : ''}${emp.local_tax_rate ? ` · local ${emp.local_tax_rate}%` : ''}</dd>
+                    <dt>State W-4</dt><dd>${emp.state_allowances || 0} allowance(s)${emp.state_extra_withholding ? ` + ${formatCurrency(emp.state_extra_withholding)}/period extra` : ''}${emp.state_rate_override ? ` · elected ${emp.state_rate_override}%` : ''}${emp.local_tax_rate && !localTax ? ` · local ${emp.local_tax_rate}%` : ''}</dd>
+                    ${localTax}
                     <dt>Role</dt><dd>${emp.role || '—'}</dd>
                     <dt>Manager ID</dt><dd>${emp.manager_id ?? '—'}</dd>
                     <dt>WC Class Code</dt><dd>${escapeHtml(emp.wc_class_code || '—')}</dd>

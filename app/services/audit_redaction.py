@@ -62,6 +62,10 @@ HR_TABLES = frozenset(
         # the sheet's options: a member's fund choices, the steps a run moved
         "employee_union_fund_choices",
         "pay_stub_union_steps",
+        # local taxes (#1691): the jurisdictions and what each stub paid
+        "local_tax_jurisdictions",
+        "local_tax_rates",
+        "pay_stub_local_taxes",
     }
 )
 

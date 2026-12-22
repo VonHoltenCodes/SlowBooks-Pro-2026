@@ -3,12 +3,14 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session, selectinload
 
+from app.models.local_tax import EIT, LST
 from app.models.payroll import (
     PayRun,
     PayStub,
     PayRunStatus,
     PayRunType,
 )
+from app.services.local_tax import stub_total
 
 
 # ---------------------------------------------------------------------------
@@ -19,7 +21,7 @@ def _ytd_stubs(db: Session, employee_id: int, year: int, before: date = None):
     q = (
         db.query(PayStub)
         .join(PayRun, PayStub.pay_run_id == PayRun.id)
-        .options(selectinload(PayStub.benefits))
+        .options(selectinload(PayStub.benefits), selectinload(PayStub.local_taxes))
         .filter(
             PayStub.employee_id == employee_id,
             PayRun.status != PayRunStatus.VOID,
@@ -40,6 +42,10 @@ def employee_ytd(db: Session, employee_id: int, year: int, before: date = None) 
         "federal": Decimal("0"),
         "state": Decimal("0"),
         "state_other": Decimal("0"),
+        # from local tax jurisdictions (#1691); the flat local rate's stays
+        # in state_other, as it was
+        "local_income_tax": Decimal("0"),
+        "local_services_tax": Decimal("0"),
         "ss": Decimal("0"),
         "medicare": Decimal("0"),
         "pretax_deductions": Decimal("0"),
@@ -49,7 +55,9 @@ def employee_ytd(db: Session, employee_id: int, year: int, before: date = None) 
         totals["gross"] += s.gross_pay or 0
         totals["federal"] += s.federal_tax or 0
         totals["state"] += s.state_tax or 0
-        totals["state_other"] += s.state_other_employee or 0
+        totals["state_other"] += (s.state_other_employee or 0) - stub_total(s)
+        totals["local_income_tax"] += stub_total(s, EIT)
+        totals["local_services_tax"] += stub_total(s, LST)
         totals["ss"] += s.ss_tax or 0
         totals["medicare"] += s.medicare_tax or 0
         totals["pretax_deductions"] += s.pretax_deductions or 0

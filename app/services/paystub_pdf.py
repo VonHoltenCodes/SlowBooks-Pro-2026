@@ -247,7 +247,9 @@ def _deduction_items(stub) -> list[tuple[str, str, Decimal]]:
                 continue  # a note or other text, not an amount
             if value == 0:
                 continue
-            items.append((key, union_names.get(key) or _humanize(key), value))
+            # a local tax line carries its own name (#1691)
+            named = union_names.get(key) or parsed.get(f"meta:{key}")
+            items.append((key, named or _humanize(key), value))
         if items:
             return items
 

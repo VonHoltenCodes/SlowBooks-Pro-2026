@@ -1,6 +1,6 @@
 from datetime import date
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from app.schemas.common import StrictModel, WholeCents
@@ -66,6 +66,13 @@ class EmployeeCreate(StrictModel):
     state_extra_withholding: WholeCents("State extra withholding", float) = 0
     state_rate_override: Optional[float] = None
     local_tax_rate: Optional[float] = None
+    # Local tax jurisdictions (#1691). With either one set, local tax is
+    # figured from them and local_tax_rate is not used.
+    resident_tax_jurisdiction_id: Optional[int] = None
+    work_tax_jurisdiction_id: Optional[int] = None
+    # exempt from the Local Services Tax: low_income, or withheld_elsewhere
+    lst_exempt: bool = False
+    lst_exempt_reason: Optional[Literal["low_income", "withheld_elsewhere"]] = None
     email: Optional[str] = None
     role: EmployeeRole = EmployeeRole.EMPLOYEE
     manager_id: Optional[int] = None
@@ -117,6 +124,13 @@ class EmployeeUpdate(StrictModel):
     )
     state_rate_override: Optional[float] = None
     local_tax_rate: Optional[float] = None
+    # Local tax jurisdictions (#1691). With either one set, local tax is
+    # figured from them and local_tax_rate is not used.
+    resident_tax_jurisdiction_id: Optional[int] = None
+    work_tax_jurisdiction_id: Optional[int] = None
+    # exempt from the Local Services Tax: low_income, or withheld_elsewhere
+    lst_exempt: Optional[bool] = None
+    lst_exempt_reason: Optional[Literal["low_income", "withheld_elsewhere"]] = None
     email: Optional[str] = None
     role: Optional[EmployeeRole] = None
     manager_id: Optional[int] = None
@@ -162,6 +176,13 @@ class EmployeeResponse(BaseModel):
     state_extra_withholding: float = 0
     state_rate_override: Optional[float] = None
     local_tax_rate: Optional[float] = None
+    # Local tax jurisdictions (#1691). With either one set, local tax is
+    # figured from them and local_tax_rate is not used.
+    resident_tax_jurisdiction_id: Optional[int] = None
+    work_tax_jurisdiction_id: Optional[int] = None
+    # exempt from the Local Services Tax: low_income, or withheld_elsewhere
+    lst_exempt: bool = False
+    lst_exempt_reason: Optional[str] = None
     email: Optional[str] = None
     role: EmployeeRole = EmployeeRole.EMPLOYEE
     manager_id: Optional[int] = None
@@ -279,6 +300,35 @@ class PayStubUnionFundResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PayStubLocalTaxResponse(BaseModel):
+    """A local tax on a stub (#1691): `kind` eit (earned income tax) or lst
+    (Local Services Tax), the jurisdiction it is owed to, and how it was
+    figured, frozen with the stub."""
+
+    kind: str
+    jurisdiction_id: int
+    jurisdiction_name: str
+    state: str
+    work_name: Optional[str] = None
+    work_code: Optional[str] = None
+    resident_name: Optional[str] = None
+    resident_code: Optional[str] = None
+    wages: float = 0
+    # percent; whose rate it was: "resident" or "nonresident"
+    rate: float = 0
+    rate_basis: Optional[str] = None
+    resident_rate: Optional[float] = None
+    nonresident_rate: Optional[float] = None
+    amount: float = 0
+    # Local Services Tax: the year's amount, what an exempt stub left out,
+    # and how much of `amount` made up for shares left out before
+    annual_amount: Optional[float] = None
+    waived_amount: float = 0
+    catch_up_amount: float = 0
+    bill_id: Optional[int] = None
+    model_config = {"from_attributes": True}
+
+
 class PayStubResponse(BaseModel):
     id: int
     employee_id: int
@@ -313,6 +363,9 @@ class PayStubResponse(BaseModel):
     # wage used, and each fund line; empty on every other stub
     union_wages: list[PayStubUnionWageResponse] = []
     union_funds: list[PayStubUnionFundResponse] = []
+    # figured from local tax jurisdictions (#1691); part of
+    # state_other_employee. Empty on a stub with the flat local rate.
+    local_taxes: list[PayStubLocalTaxResponse] = []
     # how the stub was figured, when it needs saying: "work state missing",
     # the L&I hours of a salaried stub with none entered (#818, #826)
     notes: list[str] = []
@@ -360,6 +413,9 @@ class YTDResponse(BaseModel):
     federal: float = 0
     state: float = 0
     state_other: float = 0
+    # withheld for local tax jurisdictions (#1691), not part of state_other
+    local_income_tax: float = 0
+    local_services_tax: float = 0
     ss: float = 0
     medicare: float = 0
     pretax_deductions: float = 0

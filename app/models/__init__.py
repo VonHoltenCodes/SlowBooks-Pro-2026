@@ -279,3 +279,11 @@ from app.models.certified_payroll import (  # noqa: E402,F401
     PayStubCertifiedEntry,
     PrevailingPlanCredit,
 )
+
+# Local payroll taxes (#1691): the jurisdictions, their dated rates, and what
+# each pay stub was charged from them. employees.*_tax_jurisdiction_id name them.
+from app.models.local_tax import (  # noqa: E402,F401
+    LocalTaxJurisdiction,
+    LocalTaxRate,
+    PayStubLocalTax,
+)

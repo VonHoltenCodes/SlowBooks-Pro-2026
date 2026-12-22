@@ -58,7 +58,9 @@ Employee inputs the engines read (Employees → form): **State W-4 allowances**,
 **extra state withholding** per period, an **elected rate** (Arizona A-4), and a flat
 **local tax rate** in percent where the state requires one (Indiana and Maryland counties,
 Ohio cities and school districts, Pennsylvania municipalities, Michigan cities). Local
-jurisdictions are not modelled individually. The pay run also passes headcounts: Paid
+jurisdictions are not shipped: a company enters its own, with resident and nonresident
+rates and Pennsylvania's Local Services Tax, under Payroll & HR → **Local Taxes** (#1691),
+and an employee set to them no longer uses the flat rate. The pay run also passes headcounts: Paid
 Leave Oregon's employer share is charged from 25 active employees (in or out of state) and
 Washington PFML's from 50 active employees working in Washington.
 
