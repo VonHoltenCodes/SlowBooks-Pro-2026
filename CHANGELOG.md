@@ -13,7 +13,7 @@ on what the software does, not on what sprint shipped what.
 
 **Editing a payment opens with its own Apply amounts only.** For #1710. The form also filled the Apply boxes of the customer's other open invoices, so saving with nothing changed was refused because the amounts added up to more than the payment. Now only the invoices the payment was applied to are filled in, with any discounts it took, and saving it unchanged works. An edited payment or bill payment also keeps the class it was saved with: the Class box used to follow the invoices or bills applied, as on a new payment, so a class picked by hand could change on a save with nothing else changed.
 
-**The IIF export leaves out voided deposits.** For #1711. A voided deposit was written to the file like a live one, and importing the file brought it in as a live deposit. It is now left out, as voided invoices and payments already were. Voided register entries, card charges and transfers had the same problem and are left out too.
+**The IIF export leaves out voided deposits.** For #1711. A voided deposit was written to the file like a live one, and importing the file brought it in as a live deposit. It is now left out, as voided invoices and payments already were. Voided register entries, card charges and transfers had the same problem and are left out too. The CSV export of deposits leaves them out too.
 
 ### v2.33.2 — A card processor's fee on a payment or a deposit, earnings types you set up yourself, and Pennsylvania local taxes from the state's own register
 

@@ -108,3 +108,20 @@ def test_a_voided_entry_is_left_out(
     db_session.expire_all()
     for text in (export(db_session), iif_export.export_all(db_session)):
         assert "KEPT-1" in text and "VOID-1" not in text
+
+
+def test_the_csv_export_of_deposits_leaves_a_voided_one_out(
+    client, db_session, seed_accounts
+):
+    """The CSV of deposits adds up to what reached the bank, so a voided
+    deposit is no line of it (as on the Deposits page and in the IIF)."""
+    from app.services import csv_export
+
+    for ref in ("KEPT-1", "VOID-1"):
+        _deposit(client, seed_accounts, ref)
+    gone = db_session.query(Transaction).filter_by(reference="VOID-1").one()
+    _ok(client.post(f"/api/deposits/{gone.id}/void"))
+    text = csv_export.export_deposits(db_session)
+    assert "KEPT-1" in text
+    assert "VOID-1" not in text
+    assert len(text.strip().splitlines()) == 2  # the heading and one line
