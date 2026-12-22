@@ -89,7 +89,7 @@ def _files(journal_text: str):
 
 
 def _cut_notes(warnings: list[str]) -> list[str]:
-    return [w for w in warnings if " was cut to " in w or " were cut to " in w]
+    return [w for w in warnings if " cut to " in w]
 
 
 # ── QuickBooks Online export ───────────────────────────────────────────────
@@ -112,7 +112,7 @@ def test_a_journal_line_memo_over_its_column_is_cut_and_said(
     assert sentence.startswith("Journal entry 'Invoice 1001")
     assert "of 2026-01-10" in sentence
     assert sentence.endswith(
-        f"— the line memo was cut to {LINE_MEMO_MAX} characters"
+        f"— the line memo will be cut to {LINE_MEMO_MAX} characters"
     ), sentence
     # nothing written by the dry run
     assert db_session.query(Transaction).count() == 0
@@ -123,8 +123,10 @@ def test_a_journal_line_memo_over_its_column_is_cut_and_said(
     assert data["ok"] is True, data["errors"]
     assert data["imported_journals"] == 19
     assert data["imported_customers"] == 2
-    # the dry run's sentence is the import's, said once
-    assert _cut_notes(data["warnings"]) == [sentence]
+    # the dry run's sentence is the import's, now done (#1707), said once
+    assert _cut_notes(data["warnings"]) == [
+        sentence.replace(" will be cut to ", " was cut to ")
+    ]
 
     stored = (
         db_session.query(TransactionLine)

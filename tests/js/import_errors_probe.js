@@ -61,7 +61,7 @@ function box(html) {
 (async () => {
   const out = {};
   let h = harness({ detected: 'ledger', journals: 0, errors: errors(25), warnings: [] });
-  await h.ctx.IIFPage.importQbReportCsv();
+  await h.ctx.IIFPage.dryRunQbReport();
   out.many = box(h.els['#qbcsv-import-result'].innerHTML);
   // Save the list from that same page
   await h.ctx.IIFPage.saveErrors('qbcsv');
@@ -69,7 +69,7 @@ function box(html) {
   out.saved = { name: a.download || '', lines: (h.ctx.IIFPage._errors.qbcsv || []).length, toast: h.toasts[h.toasts.length - 1] || '' };
 
   h = harness({ detected: 'ledger', journals: 0, errors: errors(1), warnings: [] });
-  await h.ctx.IIFPage.importQbReportCsv();
+  await h.ctx.IIFPage.dryRunQbReport();
   out.one = box(h.els['#qbcsv-import-result'].innerHTML);
 
   h = harness({});
