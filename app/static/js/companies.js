@@ -53,6 +53,7 @@ const CompaniesPage = {
         try { ac = { ...ac, ...((await API.get('/accountants-copy/status')) || {}) }; } catch (e) { /* an older server */ }
         if (!Array.isArray(ac.sent)) ac.sent = [];
         CompaniesPage._ac = ac;
+        CompaniesPage._onDatabases = companies.some(c => c.database_name && !c.file);
         let html = `
             <div class="page-header">
                 <div style="display:flex; gap:4px; align-items:center;"><h2>Company Files</h2>${hint(`Each company is stored in its own separate database.
@@ -87,7 +88,7 @@ const CompaniesPage = {
                     <div style="font-size:10px;color:var(--text-muted);">${escapeHtml(fileLabel)}</div>
                     ${c.description ? `<div style="font-size:11px;margin-top:4px;">${escapeHtml(c.description)}</div>` : ''}
                     ${c.last_accessed ? `<div style="font-size:9px;color:var(--text-light);margin-top:4px;">Last accessed: ${new Date(c.last_accessed).toLocaleDateString()}</div>` : ''}
-                    ${serves && c.file && !c.is_current ? `<div style="margin-top:8px;"><button class="btn btn-sm btn-secondary" data-file="${escapeHtml(c.file)}" onclick="App.switchServedCompany(this.dataset.file)">Open</button></div>` : ''}
+                    ${serves && c.file && !c.is_current ? `<div style="margin-top:8px;"><button class="btn btn-sm btn-secondary" data-file="${escapeHtml(c.file)}" aria-label="Open ${escapeHtml(c.name || c.file)}" onclick="App.switchServedCompany(this.dataset.file)">Open</button></div>` : ''}
                 </div>`;
             }
             html += '</div>';
@@ -267,15 +268,31 @@ const CompaniesPage = {
         }
     },
 
+    // What File name is for. A PostgreSQL server keeps a company as a
+    // database of that name and cannot make one up; everywhere else it is
+    // the company file's own name, made from the company's when left blank.
+    _onDatabases: false,
+    _fileNameHint() {
+        if (CompaniesPage._onDatabases) {
+            return "The name this company's books are kept under on the server: lowercase letters and numbers. It is needed here.";
+        }
+        return `The name of this company's file on ${CompaniesPage._isDesktop() ? 'this computer' : 'the server'}: lowercase letters and numbers. Leave it blank to use the company name.`;
+    },
+
     showCreate() {
         openModal('New Company', `
             <form onsubmit="CompaniesPage.create(event)">
                 <div class="form-grid">
                     <div class="form-group"><label>Company Name *</label>
                         <input name="name" required></div>
-                    <div class="form-group"><label>Database Name</label>
-                        <input name="database_name" pattern="[a-z0-9_]+" title="Lowercase letters, numbers, underscores only"
-                            placeholder="Server installs only — auto-generated on desktop"></div>
+                    <div class="form-group"><label for="new-company-type">Company Type</label>
+                        <select id="new-company-type" name="company_type">
+                            ${SettingsPage.companyTypeOptions('business')}
+                        </select></div>
+                    <div class="form-group full-width"><label for="new-company-file">File name</label>
+                        <input id="new-company-file" name="database_name" pattern="[a-z0-9_]+" title="Lowercase letters, numbers, underscores only"
+                            aria-describedby="new-company-file-hint">
+                        <div id="new-company-file-hint" style="font-size:11px; color:var(--text-muted); margin-top:4px;">${escapeHtml(CompaniesPage._fileNameHint())}</div></div>
                     <div class="form-group full-width"><label>Description</label>
                         <textarea name="description"></textarea></div>
                 </div>

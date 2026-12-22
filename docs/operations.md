@@ -267,8 +267,9 @@ its own PostgreSQL database, migrated and seeded, and lists it under Company
 Files. Nothing serves it until a server points at it. Two ways:
 
 1. **A second server, side by side** (the usual answer). In
-   `docker-compose.yml`, add a service beside `slowbooks` with the database
-   name you typed in the New Company dialog, another port, and its own
+   `docker-compose.yml`, add a service beside `slowbooks` with the **File
+   name** you typed in the New Company dialog (on a PostgreSQL server it is
+   the database's name), another port, and its own
    volumes, then `docker compose up -d`:
 
    ```yaml

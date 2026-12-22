@@ -999,9 +999,16 @@ PICKER_HTML = """<!DOCTYPE html>
                      background: #e8ecf1; color: #1a2b3c; font-size: 12px; font-weight: 600; cursor: pointer; }
   .company .remove:focus-visible { outline: 2px solid #a37a29; outline-offset: 1px; }
   .open { color: #2f6fed; font-size: 12px; font-weight: 600; }
+  /* the row's own control for the keyboard and a screen reader (#1705),
+     drawn as the plain words it was */
+  button.open { margin: 0; padding: 0; border: 0; background: none; font-family: inherit;
+                line-height: inherit; cursor: pointer; }
+  button.open:focus-visible { outline: 2px solid #a37a29; outline-offset: 3px; border-radius: 2px; }
   .newco { margin-top: 20px; background: #fff; border: 1px dashed #b9c2cc;
            border-radius: 8px; padding: 16px; }
-  .newco input { width: 100%; box-sizing: border-box; padding: 8px 10px;
+  .newco label { display: block; font-size: 12px; color: #334; margin: 10px 0 3px; }
+  .newco select { background: #fff; color: #1a2b3c; }
+  .newco input, .newco select { width: 100%; box-sizing: border-box; padding: 8px 10px;
                  border: 1px solid #c6ccd4; border-radius: 6px; font-size: 14px; }
   .newco button { margin-top: 10px; width: 100%; padding: 9px; border: 0;
                   border-radius: 6px; background: #2f6fed; color: #fff;
@@ -1048,6 +1055,12 @@ PICKER_HTML = """<!DOCTYPE html>
   <div id="list"></div>
   <div class="newco">
     <input id="newname" placeholder="New company name (e.g. Acme Consulting)">
+    <label for="newtype">Company Type</label>
+    <select id="newtype">
+      <option value="business" selected>Business</option>
+      <option value="nonprofit">Nonprofit</option>
+      <option value="construction">Construction</option>
+    </select>
     <button id="createbtn" onclick="createCompany()">+ Create New Company</button>
     <button id="backupbtn" class="alt" onclick="openBackup('')">Open a backup…</button>
     <p class="hint">It starts with the backups made on this computer, if there are any. The backup you open, from here or from another computer, is added to the list as a company of its own.</p>
@@ -1207,13 +1220,16 @@ async function refresh() {
       '<div><div class="name">' + esc(c.name) + sample + last + '</div>' +
       '<div class="file">' + esc(c.file) + '</div>' +
       (c.note ? '<div class="note">' + esc(c.note) + '</div>' : '') + '</div>' +
-      '<div class="open">Open &rsaquo;</div></div>';
+      '<button type="button" class="open" aria-label="Open ' + esc(c.name) + '">Open &rsaquo;</button></div>';
   }).join('');
   list.querySelectorAll('.company .logo').forEach(function (img) {
     img.addEventListener('error', function () { img.remove(); });
   });
   list.querySelectorAll('.company:not(.missing)').forEach(function (el) {
-    el.onclick = function () { openCompany(el.getAttribute('data-file'), el.querySelector('.name').firstChild.textContent); };
+    // one handler for the row: its Open button's click, from the mouse or
+    // from Enter or Space, reaches it too. While a company opens the mouse
+    // is already kept off the rows; the keyboard is kept off here.
+    el.onclick = function () { if (el.style.pointerEvents === 'none') return; openCompany(el.getAttribute('data-file'), el.querySelector('.name').firstChild.textContent); };
   });
   list.querySelectorAll('.company.missing .remove').forEach(function (btn) {
     btn.onclick = function () { removeFromList(btn.getAttribute('data-remove'), btn.closest('.company').querySelector('.name').textContent); };
@@ -1313,7 +1329,7 @@ async function createCompany() {
   if (!name) { setStatus('Enter a company name first.', true); return; }
   setBusy(true);
   setStatus('Creating "' + name + '"… this takes a moment.');
-  const result = await window.pywebview.api.create_company(name);
+  const result = await window.pywebview.api.create_company(name, document.getElementById('newtype').value);
   if (!result.success) {
     setStatus(result.error || 'Could not create company.', true);
     setBusy(false);
@@ -2304,11 +2320,13 @@ class PickerApi:
         except Exception as exc:  # surfaced in the picker, not a traceback
             return {"success": False, "error": str(exc)}
 
-    def create_company(self, name: str) -> dict:
+    def create_company(self, name: str, company_type: str = "business") -> dict:
         from app.services import company_service
 
         try:
-            return company_service.manifest_create_company(name)
+            return company_service.manifest_create_company(
+                name, company_type=company_type
+            )
         except Exception as exc:  # surfaced in the picker, not a traceback
             return {"success": False, "error": str(exc)}
 

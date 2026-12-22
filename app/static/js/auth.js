@@ -771,7 +771,8 @@
                     id: "entity_choice-hint",
                     text:
                         "Picks the tax return and the equity accounts (owner's equity and draw; partner capital; " +
-                        "common stock and shareholder distributions). You can change it in Settings.",
+                        "common stock and shareholder distributions). You can change it in Settings. " +
+                        "Nonprofit corporation also makes this a nonprofit company, with the net-asset accounts and donor words.",
                 },
             ]) +
             "</div>" +
@@ -855,6 +856,7 @@
         ["llp", "Limited liability partnership"],
         ["s_corp", "S corporation"],
         ["c_corp", "C corporation"],
+        ["nonprofit_corp", "Nonprofit corporation"],
     ];
 
     // A short fixed list of kinds, not names: it stays the system's own
@@ -1089,7 +1091,9 @@
                 companyLogo = typeof status.company_logo_url === "string" ? status.company_logo_url : "";
                 if (window.SlowBooksAppIcon) window.SlowBooksAppIcon(status.app_manifest_url, status.app_touch_icon_url);
                 existingCompany = {
-                    name: status.company_name || "",
+                    // on sign-in, as the company list names it: a restored
+                    // copy's books still carry the original's name (#1705)
+                    name: (!status.setup_needed && status.company_listed_name) || status.company_name || "",
                     hasData: status.has_data === true,
                 };
                 if (status.authenticated) return false;

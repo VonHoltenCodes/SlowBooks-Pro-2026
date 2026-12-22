@@ -10,15 +10,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.cost_codes import CostCode
-from app.routes.cost_codes import load_standard_cost_codes
 from app.schemas.accounts import AccountResponse
-from app.services.accounting import CONSTRUCTION_ACCOUNTS, ensure_construction_accounts
-from app.services.job_costing import (
-    ensure_default_cost_types,
-    map_construction_cost_types,
-)
-from app.services.cost_code_catalog import seed_trade_packages
+from app.services import company_type
+from app.services.accounting import CONSTRUCTION_ACCOUNTS
 
 router = APIRouter(prefix="/api/construction", tags=["construction"])
 
@@ -40,20 +34,5 @@ def setup(db: Session = Depends(get_db)):
     (Cost types aren't a toggle setting — they are seeded on demand — so
     "enable cost types" means ensure the five exist before the codes that
     reference them land.)"""
-    accounts = ensure_construction_accounts(db)
-    db.commit()
-    ensure_default_cost_types(db)
-    # Each cost type with no default account posts to its job-cost account
-    # (material 5100, labor 5200, subcontract 5300, equipment 5400, other
-    # 5500), so a costed line with no account still lands on the right line.
-    map_construction_cost_types(db)
-    # Only seed the standard catalog into a company with no codes of its
-    # own: the loader skips matching code strings, but a company with a
-    # custom chart should not have standard divisions appear beside it.
-    if db.query(CostCode).count() == 0:
-        load_standard_cost_codes(db)
-    # Default trade packages, mapped to the sections just seeded — once, only
-    # when the company has none yet.
-    seed_trade_packages(db)
-    db.commit()
+    accounts = company_type.set_up_construction(db)
     return [accounts[number] for number, _name, _type, _detail in CONSTRUCTION_ACCOUNTS]

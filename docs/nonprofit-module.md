@@ -23,6 +23,12 @@ net-asset line by name with no account until a release, in-kind gift or
 write-off posts; run Settings → Company → Company Type again, or
 `POST /api/nonprofit/setup-accounts`, if a statement shows one.
 
+A new company can be a nonprofit from the start (v2.33.3, #1705): choose
+**Nonprofit** as its Company Type on **+ New Company** or on the desktop's
+company picker, or **Nonprofit corporation** as the Legal entity on the
+first-run setup screen. Either gives it the same accounts as the switch in
+Settings.
+
 ## What changes on screen
 
 | Business word | Nonprofit word |
