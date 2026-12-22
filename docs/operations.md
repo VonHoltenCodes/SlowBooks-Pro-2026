@@ -49,7 +49,8 @@ test restore quarterly.
 ### Docker backups
 
 **A backup each time the server stops.** Settings → Backups → **Automatic
-backup when the company closes**, an administrator's setting, makes a
+backup when the company closes**, an administrator's setting, on in a new
+company since 2.33.3, makes a
 `pg_dump` into `/app/backups` every time the container stops and keeps the
 last 5 (or 1 to 30); backups made by hand are never removed by it. The
 compose files give the container `stop_grace_period: 2m` so a large dump is

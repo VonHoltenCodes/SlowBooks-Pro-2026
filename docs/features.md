@@ -863,7 +863,7 @@ All endpoints under `/api/`. Swagger docs at `/docs`, the schema at `/openapi.js
 | `/api/banking/transactions/{id}` | PATCH | Keep the category picked for a statement line |
 | `/api/banking/reconciliations/{id}/report · /pdf` | GET | A completed reconciliation's report |
 | `/api/banking/overview` | GET | Bank and card accounts with ledger balances, feed, to-review count |
-| `/api/banking/accounts` | GET, POST, PUT | Bank feeds (statement identity of a ledger account); `opening_balance` posts; `…/post-legacy-balance` |
+| `/api/banking/accounts` | GET, POST, PUT | Bank feeds (the bank details of a ledger account); `opening_balance` posts; `…/post-legacy-balance` |
 | `/api/banking/transactions` | GET, POST | GET: statement lines (review queue). POST: a register entry — posts a journal entry |
 | `/api/banking/transactions/{id}/candidates · match · unmatch · add · exclude · restore` | GET, POST | Review-queue actions |
 | `/api/banking/accounts/{id}/feed/add-all · auto-match` | POST | Bulk review actions |

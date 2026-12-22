@@ -152,6 +152,23 @@
         setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 30000);
     }
 
+    // The notice after a save, with Show in folder: where the file is, or the
+    // launcher's note when Documents refused it, and that the folder is
+    // synced to the cloud when the launcher found that it is (#1708). One
+    // with more to read than the path stays longer.
+    function sayWhereSaved(result) {
+        const synced = result.synced_by
+            ? ' This folder is synced to the cloud by ' + result.synced_by + '.' : '';
+        const message = (result.note || ('Saved to ' + result.path + (synced ? '.' : ''))) + synced;
+        if (typeof toastAction === 'function') {
+            toastAction(message, 'Show in folder', function () {
+                window.pywebview.api.reveal_path(result.path);
+            }, result.note || synced ? 20000 : 10000);
+        } else if (typeof toast === 'function') {
+            toast(message);
+        }
+    }
+
     // Save a file this page already holds through the native bridge: it goes
     // to Documents/SlowBooks Pro/Reports, and a toast says where, with Show
     // in folder. Resolves false when there is no bridge (a browser), so the
@@ -165,14 +182,7 @@
             ? await api.save_document_file(name, arrayBufferToBase64(buffer), folder)
             : await api.save_document_file(name, arrayBufferToBase64(buffer));
         if (result && result.success && result.path) {
-            const message = result.note || ('Saved to ' + result.path);
-            if (typeof toastAction === 'function') {
-                toastAction(message, 'Show in folder', function () {
-                    api.reveal_path(result.path);
-                }, result.note ? 20000 : 10000);
-            } else if (typeof toast === 'function') {
-                toast(message);
-            }
+            sayWhereSaved(result);
         } else if (typeof toast === 'function') {
             toast('Could not save the file: ' + ((result && result.error) || 'unknown error'), 'error');
         }
@@ -426,14 +436,7 @@
                     // the file actually is and offer to open that folder. A
                     // `note` means Documents refused the write and the file
                     // went to the app's data folder instead: say so, at length.
-                    const message = result.note || ('Saved to ' + result.path);
-                    if (typeof toastAction === 'function') {
-                        toastAction(message, 'Show in folder', function () {
-                            window.pywebview.api.reveal_path(result.path);
-                        }, result.note ? 20000 : 10000);
-                    } else if (typeof toast === 'function') {
-                        toast(message);
-                    }
+                    sayWhereSaved(result);
                 } else if (result && result.error && typeof toast === 'function') {
                     toast('Could not save the PDF: ' + result.error, 'error');
                 }

@@ -285,7 +285,9 @@ the PDF and in the CSV (`?compare=prior_year` on the API).
 
 **Where a PDF goes.** In the desktop app, Save PDF writes the file to
 *Documents → SlowBooks Pro → Reports*, opens it in a viewer window, and shows
-a "Saved to …" notice with a *Show in folder* button. Filenames carry the
+a "Saved to …" notice with a *Show in folder* button. On Windows, when
+Documents is a OneDrive folder, the notice also says that the folder is synced
+to the cloud by OneDrive. Filenames carry the
 period, so two runs never overwrite each other. Saved report *definitions*
 (the "Add to Saved Reports…" button) are a different thing: they are listed under
 Saved Reports on the Report Center, below the starred reports, as a collapsible list.
