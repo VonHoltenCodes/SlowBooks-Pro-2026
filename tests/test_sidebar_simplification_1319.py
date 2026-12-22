@@ -172,4 +172,4 @@ def test_the_docs_say_so():
     assert "#1319" in section
     features = (ROOT / "docs" / "features.md").read_text(encoding="utf-8")
     assert "#1319" in features
-    assert "52 sidebar nav links" in features
+    assert "53 sidebar nav links" in features

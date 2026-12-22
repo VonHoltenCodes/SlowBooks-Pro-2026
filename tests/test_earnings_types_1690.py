@@ -415,7 +415,8 @@ def test_w2_box_16_and_box_14(books, db_session):
     assert w2["box1_federal_wages"] == D("700") and w2["box16_state_wages"] == D("500")
     assert w2["box14"] == [{"label": "AWARD", "amount": D("300")}]
     html = render_w2_html(db_session, 2026, emp, {"name": "Test Company"})
-    assert "Box 14 &mdash; Other" in html and "AWARD: $300.00" in html
+    # the 2026 form names the box 14a (#1691 prints the Local Services Tax there too)
+    assert "Box 14a &mdash; Other" in html and "AWARD: $300.00" in html
     got = _ok(books.post(f"/api/payroll/forms/w2/{emp}", params={"year": 2026}))
     assert got["box_14"] == [{"label": "AWARD", "amount": "300.00"}]
     plain = _ok(books.post(f"/api/payroll/forms/w2/{other}", params={"year": 2026}))
