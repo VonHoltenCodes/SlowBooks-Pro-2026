@@ -17,7 +17,8 @@ anywhere Python does). What it does, in order:
   4. When the window closes, the server is shut down.
 
 To switch companies: close the window and relaunch — the picker appears
-again. Flags:
+again. One window at a time per data folder: a second copy says SlowBooks
+Pro is already running and exits. Flags:
   --no-window   start the server and print the URL (no native window)
   --serve-lan   Server Edition mode: serve the LAN, no window (binds
                 0.0.0.0, or --bind IP for one interface). Plain HTTP —
@@ -37,8 +38,11 @@ re-executed with the internal --_serve flag (no separate Python needed).
 """
 
 import argparse
+import hashlib
+import http.client
 import json
 import math
+import ntpath
 import os
 import re
 import secrets
@@ -609,6 +613,12 @@ def migrate(db_url: str, output=None, key: bytes | None = None) -> None:
     )
 
 
+# Each server child is given a random name and says it on /health
+# (app/main.py), so the wait for it never takes another server on the same
+# port for it (#1712). A name, not a secret: it lets nobody do anything.
+SERVER_INSTANCE_ENV = "SLOWBOOKS_SERVER_INSTANCE"
+
+
 def start_server(
     db_url: str,
     port: int,
@@ -630,16 +640,20 @@ def start_server(
         # "already running". Host and port reach it through _server_env().
         cmd = [sys.executable, str(Path(__file__).resolve()), "--_serve"]
         cwd = ROOT
+    env = _server_env(db_url, port, bind_host, key=key)
+    env[SERVER_INSTANCE_ENV] = instance = secrets.token_hex(8)
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
-        env=_server_env(db_url, port, bind_host, key=key),
+        env=env,
         stdout=output,
         stderr=subprocess.STDOUT if output else None,
     )
-    # where stop_server asks it for the backup at close (#1538)
+    # where stop_server asks it for the backup at close (#1538), and what
+    # wait_for_health knows it by
     try:
         proc._slowbooks_port = port
+        proc._slowbooks_instance = instance
     except AttributeError:
         pass  # a stand-in a test made
     return proc
@@ -662,6 +676,18 @@ def startup_progress_path() -> Path:
     return get_data_dir() / startup_progress.FILENAME
 
 
+def _answered_by(resp, instance: str | None) -> bool:
+    """Whether a /health answer is from the server given this name; any
+    server's, when it was given none (a stand-in a test made)."""
+    if instance is None:
+        return True
+    try:
+        body = json.loads(resp.read())
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    return isinstance(body, dict) and body.get("instance") == instance
+
+
 def wait_for_health(
     proc: subprocess.Popen,
     port: int,
@@ -671,7 +697,9 @@ def wait_for_health(
     on_progress=None,
     stall: float = STARTUP_STALL_SECONDS,
 ) -> bool:
-    """Wait for /health to answer 200.
+    """Wait for ``proc``'s own /health to answer 200. Another server that
+    holds the port is not it, however it answers (#1712): ``proc`` then
+    fails to take the port and exits, and this returns False.
 
     Past ``timeout`` it keeps waiting as long as the server is alive and its
     start-up progress note (``progress_path``) changed within the last
@@ -681,6 +709,7 @@ def wait_for_health(
     text each time it changes."""
     from app.services import startup_progress
 
+    instance = getattr(proc, "_slowbooks_instance", None)
     url = f"http://{host}:{port}/health"
     deadline = time.monotonic() + timeout
     seen = None
@@ -709,7 +738,7 @@ def wait_for_health(
                         pass  # the status line is a courtesy
         try:
             with urllib.request.urlopen(url, timeout=HEALTH_PROBE_SECONDS) as resp:
-                if resp.status == 200:
+                if resp.status == 200 and _answered_by(resp, instance):
                     return True
         except OSError:
             pass
@@ -799,6 +828,13 @@ def _server_already_running(port: int) -> bool:
         return False
 
 
+PORT_TAKEN_MESSAGE = (
+    "SlowBooks Pro is already running (another window is open). "
+    "Close it first -- or end the SlowBooksPro process in Task "
+    "Manager if no window is visible -- then try again."
+)
+
+
 class LockedCompany(RuntimeError):
     """An encrypted company file whose key is in its keyring (#290): the
     picker unlocks it with an administrator's sign-in or the recovery key.
@@ -872,11 +908,7 @@ def launch_company(
     # A second launch while the app is already open would lose the fight
     # for the port and fail confusingly -- say what's actually wrong.
     if _server_already_running(port):
-        raise RuntimeError(
-            "SlowBooks Pro is already running (another window is open). "
-            "Close it first -- or end the SlowBooksPro process in Task "
-            "Manager if no window is visible -- then try again."
-        )
+        raise RuntimeError(PORT_TAKEN_MESSAGE)
 
     db_url = "sqlite:///" + db_path.as_posix()
     if persist:
@@ -905,6 +937,10 @@ def launch_company(
         if refused:
             # the server said why it will not open the file (#769)
             raise RuntimeError(refused)
+        # this copy's own server is stopped, so whoever answers now took the
+        # port after the look above
+        if _server_already_running(port):
+            raise RuntimeError(PORT_TAKEN_MESSAGE)
         last = startup_progress.describe(state)
         raise RuntimeError(
             f"Server did not become healthy on port {port}. "
@@ -2869,14 +2905,20 @@ def run_in_browser(port: int, log_fh=None) -> int:
     return 0
 
 
-def _show_error_box(message: str, mailto: str | None = None) -> None:
+def _show_error_box(
+    message: str,
+    mailto: str | None = None,
+    title: str = PRODUCT_NAME,
+    error: bool = True,
+) -> None:
     """Best-effort native popup for fatal errors -- used in --hidden mode,
     where there's no visible console to print to. No-op on unsupported
     platforms, or if it fails for any reason.
 
     When ``mailto`` is given the dialog offers an "Email support" choice that
     opens the user's mail program with the error already written (the same
-    in-app Contact support feature, from the one place the app never started)."""
+    in-app Contact support feature, from the one place the app never started).
+    ``error=False`` is for something to know that is not a fault."""
     try:
         if sys.platform == "darwin":
             buttons = (
@@ -2888,8 +2930,9 @@ def _show_error_box(message: str, mailto: str | None = None) -> None:
                     "-e",
                     "on run argv",
                     "-e",
-                    f'display alert "{PRODUCT_NAME}" message (item 1 of argv) '
-                    "as critical" + buttons,
+                    f'display alert "{title}" message (item 1 of argv) '
+                    + ("as critical" if error else "as informational")
+                    + buttons,
                     "-e",
                     "end run",
                     "--",
@@ -2913,14 +2956,16 @@ def _show_error_box(message: str, mailto: str | None = None) -> None:
                 clicked = ctypes.windll.user32.MessageBoxW(
                     0,
                     message + "\n\nEmail support about this now?",
-                    PRODUCT_NAME,
+                    title,
                     MB_YESNO | MB_ICONERROR,
                 )
                 if clicked == IDYES:
                     os.startfile(mailto)  # noqa: S606 — a mailto we built
                 return
-            MB_ICONERROR = 0x10
-            ctypes.windll.user32.MessageBoxW(0, message, PRODUCT_NAME, MB_ICONERROR)
+            MB_ICONERROR, MB_ICONINFORMATION = 0x10, 0x40
+            ctypes.windll.user32.MessageBoxW(
+                0, message, title, MB_ICONERROR if error else MB_ICONINFORMATION
+            )
     except Exception:
         pass
 
@@ -4495,6 +4540,143 @@ def mac_print_pdf(data: bytes, title: str) -> None:
     AppHelper.callAfter(run)
 
 
+# ---------------------------------------------------------------------------
+# One window at a time (#1712)
+# ---------------------------------------------------------------------------
+# The windowed app holds a lock for its data folder for as long as it runs,
+# the backup at close included. The operating system lets go of it when the
+# process ends, however it ends, so there is never a stale one to clean up.
+# The server child, the windowless modes, --setup-only, --smoke-test and
+# --_repair-schema neither take it nor look at it.
+
+APP_LOCK_FILE = "app.lock"  # macOS and Linux; its existence means nothing
+# How long a start waits for the lock: a copy just closed, or quit to open
+# an updated one, may need a moment to end.
+APP_LOCK_WAIT = 2.0
+APP_LOCK_POLL = 0.1
+ALREADY_RUNNING_TITLE = "SlowBooks Pro"
+ALREADY_RUNNING_MESSAGE = (
+    "SlowBooks Pro is already running. If you just closed it, it may still be "
+    "saving its backup: give it a moment and try again."
+)
+
+
+class AppAlreadyRunning(Exception):
+    """Another window of SlowBooks Pro holds this data folder."""
+
+
+def _app_mutex_name(folder: str) -> str:
+    """The Windows mutex for a data folder: the same for every spelling of
+    its path. Local: the Windows session's own, so two people signed in to
+    one PC do not block each other."""
+    path = ntpath.normcase(ntpath.normpath(folder))
+    digest = hashlib.sha256(path.encode("utf-8", "surrogatepass")).hexdigest()
+    return f"Local\\SlowBooksPro-{digest[:32]}"
+
+
+class _WindowsMutexes:
+    """The three kernel32 calls, each returning Windows' own error number."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+
+        self._ctypes = ctypes
+        k32 = self._k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = wintypes.HANDLE
+        k32.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+        k32.OpenMutexW.restype = wintypes.HANDLE
+        k32.OpenMutexW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+    def create(self, name: str) -> tuple:
+        self._ctypes.set_last_error(0)
+        # no security attributes: no child process inherits the handle
+        handle = self._k32.CreateMutexW(None, False, name)
+        return handle, self._ctypes.get_last_error()
+
+    def open(self, name: str) -> tuple:
+        SYNCHRONIZE = 0x00100000
+        self._ctypes.set_last_error(0)
+        handle = self._k32.OpenMutexW(SYNCHRONIZE, False, name)
+        return handle, self._ctypes.get_last_error()
+
+    def close(self, handle) -> None:
+        self._k32.CloseHandle(handle)
+
+
+def _hold_mutex(name: str, mutexes):
+    """Make the mutex and keep it: what lets go of it. AppAlreadyRunning if
+    it was there already, OSError if Windows would not make it."""
+    ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS = 5, 183
+    handle, error = mutexes.create(name)
+    if handle and error != ERROR_ALREADY_EXISTS:
+        return lambda: mutexes.close(handle)
+    if handle:
+        # Windows hands out a handle to the other copy's mutex too. Kept, it
+        # would hold the name after that copy is gone.
+        mutexes.close(handle)
+        raise AppAlreadyRunning
+    if error == ERROR_ACCESS_DENIED:
+        # The other copy was started "as administrator", so this one may not
+        # open its mutex; or Windows refuses to make one. Asking to open it
+        # tells them apart: a name that is not there is "not found".
+        other, error = mutexes.open(name)
+        if other:
+            mutexes.close(other)
+        if other or error == ERROR_ACCESS_DENIED:
+            raise AppAlreadyRunning
+    raise OSError(f"Windows error {error} making the mutex")
+
+
+def _hold_lock_file(path: Path):
+    """Take the kernel's lock on the file: what lets go of it.
+    AppAlreadyRunning if another process has it. A child process never
+    inherits it (Python opens files close-on-exec)."""
+    import fcntl
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise AppAlreadyRunning from None
+    except BaseException:
+        os.close(fd)
+        raise
+    return lambda: os.close(fd)
+
+
+def _hold_data_folder(folder: Path):
+    """One try at the lock for a data folder, on this system."""
+    if sys.platform == "win32":
+        return _hold_mutex(_app_mutex_name(os.path.realpath(folder)), _WindowsMutexes())
+    return _hold_lock_file(folder / APP_LOCK_FILE)
+
+
+def take_app_lock(folder: Path, hold=_hold_data_folder, wait: float = APP_LOCK_WAIT):
+    """Hold the data folder for this window, waiting up to ``wait`` seconds
+    for a copy that is just ending. Returns what lets go of it; raises
+    AppAlreadyRunning when another copy keeps it. A lock that cannot be taken
+    for any other reason never keeps anyone out of their books: it is logged,
+    and the app starts without one."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            return hold(folder)
+        except AppAlreadyRunning:
+            if time.monotonic() >= deadline:
+                raise
+        except Exception as exc:
+            print(
+                "WARNING: could not check for another copy of SlowBooks Pro "
+                f"({exc!r}); starting anyway."
+            )
+            return lambda: None
+        time.sleep(APP_LOCK_POLL)
+
+
 def main() -> int:
     # Make every stdio write total BEFORE argparse can print anything.
     # A frozen console=False build launched with redirected stdio (any
@@ -4624,6 +4806,22 @@ def main() -> int:
         except OSError:
             log_fh = None  # best effort; proceed without file logging
 
+    # The windowed app only, and before anything is written or started: two
+    # copies opened together must not both prepare .env either.
+    let_go = None
+    if not (args.setup_only or args.smoke_test or args.serve_lan or args.no_window):
+        try:
+            let_go = take_app_lock(get_data_dir())
+        except AppAlreadyRunning:
+            print(
+                "INFO: SlowBooks Pro is already running with this data folder, "
+                "so this second copy closes."
+            )
+            _show_error_box(
+                ALREADY_RUNNING_MESSAGE, title=ALREADY_RUNNING_TITLE, error=False
+            )
+            return 0
+
     try:
         prepare_env(
             server_edition=bool(args.serve_lan)
@@ -4687,6 +4885,9 @@ def main() -> int:
             mailto=_support_mailto(log_path, deployment),
         )
         return 1
+    finally:
+        if let_go is not None:
+            let_go()
 
 
 if __name__ == "__main__":
