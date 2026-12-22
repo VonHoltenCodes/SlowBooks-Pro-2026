@@ -3339,7 +3339,8 @@ function _showQuestion({ title = 'SlowBooks Pro', message, yes, no, danger, star
     p.id = 'choice-text';
     p.textContent = message;
     p.setAttribute('style', 'margin:0 0 12px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere;'
-        + 'max-height:60vh;overflow-y:auto;');
+        // of the window as it is seen: under Text size a viewport unit grows with the page
+        + 'max-height:calc(60vh / var(--ui-scale, 1));overflow-y:auto;');
     const buttons = document.createElement('div');
     buttons.setAttribute('style', 'display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;');
     const button = (label, cls, answer) => {
