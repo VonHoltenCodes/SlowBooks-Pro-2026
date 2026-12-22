@@ -405,6 +405,9 @@ DEFAULT_SETTINGS = {
     # Union Payroll (#1654) is the one area off until turned on: locals,
     # rate sheets and an employee's home local and classification.
     "feature_union_payroll": "false",
+    # A real estate company's brokerage (#1696), off until it is turned on;
+    # no other company type is offered it
+    "feature_brokerage": "false",
     # Online Payments and Email Reminders (#1648): on, as every company
     # had them before.
     "feature_online_payments": "true",

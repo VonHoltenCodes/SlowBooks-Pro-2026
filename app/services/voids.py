@@ -63,6 +63,8 @@ TRANSACTION_KEYED_VOIDS = frozenset(
         "wip_reversal_void",
         # an accrued job cost's reversal, voided with its accrual (#897)
         "job_cost_reversal_void",
+        # a deal's closing, reopened to be corrected (#1696)
+        "commission_closing_void",
     }
 )
 

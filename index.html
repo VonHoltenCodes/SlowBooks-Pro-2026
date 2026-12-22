@@ -202,6 +202,15 @@
                     <li><a href="#/expenses" class="nav-link" data-page="expenses">
                         <span class="nav-icon" aria-hidden="true">&#9873;</span> Expenses</a></li>
 
+                    <!-- Brokerage (#1696): a Real Estate company that turned it on -->
+                    <li class="nav-section">Brokerage</li>
+                    <li data-real-estate data-hidden-kind="1" hidden><a href="#/brokerage/deals" class="nav-link" data-page="brokerage-deals">
+                        <span class="nav-icon" aria-hidden="true">&#127968;</span> Deals</a></li>
+                    <li data-real-estate data-hidden-kind="1" hidden><a href="#/brokerage/agents" class="nav-link" data-page="brokerage-agents">
+                        <span class="nav-icon" aria-hidden="true">&#9786;</span> Agents</a></li>
+                    <li data-real-estate data-hidden-kind="1" hidden><a href="#/brokerage/plans" class="nav-link" data-page="brokerage-plans">
+                        <span class="nav-icon" aria-hidden="true">&#9707;</span> Commission Plans</a></li>
+
                     <li class="nav-section">Payroll &amp; HR</li>
                     <!-- Employees and Payroll sit with the rest of payroll (#1319);
                          the Manage section they shared with Items & Services is gone. -->
@@ -391,6 +400,7 @@
     <script src="/static/js/certified_payroll.js"></script>
     <script src="/static/js/earnings_types.js"></script>
     <script src="/static/js/local_tax.js"></script>
+    <script src="/static/js/brokerage.js"></script>
     <script src="/static/js/tax_forms.js"></script>
     <script src="/static/js/reseller_permits.js"></script>
     <!-- Phase 9: Analytics (Chart.js is self-hosted, no CDN) -->

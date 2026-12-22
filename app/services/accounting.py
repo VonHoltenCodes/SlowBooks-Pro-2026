@@ -725,6 +725,18 @@ CONSTRUCTION_ACCOUNTS = (
 )
 
 
+# The accounts a deal's closing posts to (#1696), made when the first one
+# closes. Commissions, referral and franchise fees are what a deal costs, so
+# they stand above the line, as a contractor's subcontract costs do.
+BROKERAGE_ACCOUNTS = (
+    ("4500", "Commission Income", AccountType.INCOME, "income"),
+    ("4510", "Agent Charges Income", AccountType.INCOME, "income"),
+    ("5700", "Agent Commissions", AccountType.COGS, "cost_of_goods_sold"),
+    ("5710", "Referral Fees Paid", AccountType.COGS, "cost_of_goods_sold"),
+    ("5720", "Franchise and Deal Fees", AccountType.COGS, "cost_of_goods_sold"),
+)
+
+
 # The construction account a job's deposits post to (#555) and a pay
 # application's deposit applied is taken from: 2210 Customer Deposits.
 JOB_DEPOSITS_NUMBER = "2210"

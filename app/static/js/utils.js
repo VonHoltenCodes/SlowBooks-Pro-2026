@@ -77,7 +77,7 @@ function sourceWord(type, kind, doc) {
         expense: 'Expense', deposit: 'Deposit', cc_charge: 'Card charge', transfer: 'Transfer',
         bank_entry: 'Bank entry', opening_balance: 'Opening balance', item_opening: 'Opening inventory', check: 'Check',
         job_cost: () => `${T('Job')} cost`, job_cost_reversal: () => `${T('Job')} cost reversal`,
-        job_deposit: () => `${T('Job')} deposit`, payroll: 'Pay run', pto: 'Time off accrual',
+        job_deposit: () => `${T('Job')} deposit`, commission_closing: 'Commission closing', payroll: 'Pay run', pto: 'Time off accrual',
         in_kind_gift: 'In-kind gift', restriction_release: 'Release from restriction',
         functional_allocation: 'Functional allocation', late_fee: 'Late fee',
         adjustment: 'Inventory adjustment', inventory_adjustment: 'Inventory adjustment', sales_tax_payment: 'Sales tax payment',

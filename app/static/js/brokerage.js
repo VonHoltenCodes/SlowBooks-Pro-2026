@@ -1,0 +1,969 @@
+/**
+ * Brokerage (#1696): a real estate company's deals, agents and commission
+ * plans.
+ *
+ *   #/brokerage/deals       the deals
+ *   #/brokerage/deals/12    one deal: its commission statement in full, Close
+ *                           Deal, Reopen, and the two papers that print
+ *   #/brokerage/agents      the agents, what each owes, and the teams
+ *   #/brokerage/plans       the commission plans
+ *
+ * An administrator's pages, shown to a Real Estate company that turned
+ * Brokerage on (Settings → Company → Features). Every figure comes from the
+ * server (app/services/brokerage.py); nothing here works out a commission.
+ */
+const BrokeragePage = {
+    SIDES: { listing: 'Listing side', buyer: 'Buyer side', both: 'Both sides' },
+    DEAL_TYPES: { sale: 'Sale', lease: 'Lease' },
+    STATUSES: { pending: 'Pending', closed: 'Closed', fell_through: 'Fell through' },
+    _BADGES: { pending: 'badge-sent', closed: 'badge-paid', fell_through: 'badge-void' },
+    FEE_KINDS: { fee: 'Per-deal fee', franchise: 'Franchise fee', team: 'Team split' },
+    TIMINGS: {
+        before_split: 'Before the split',
+        agent_share: "From the agent's share",
+        company_share: "From the company's share",
+    },
+    TIER_METHODS: {
+        split_deal: 'Split that deal at the tier',
+        next_deal: 'Start with the next deal',
+    },
+    MONTHS: ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+        'August', 'September', 'October', 'November', 'December'],
+
+    _teams: [],
+    _choices: { agents: [], plans: [], vendors: [] },
+    _row: 0,
+
+    // ---- small helpers -------------------------------------------------------
+    // a box's value, trimmed; blank is null
+    _blank(v) {
+        const t = v === undefined || v === null ? '' : String(v).trim();
+        return t === '' ? null : t;
+    },
+
+    _id(v) { return v ? parseInt(v, 10) : null; },
+
+    _val(v) { return v === undefined || v === null ? '' : escapeHtml(String(v)); },
+
+    // The form's named boxes; the repeating rows' boxes carry data-field instead.
+    _values(form) {
+        const out = {};
+        for (const el of form.querySelectorAll('input, select, textarea')) {
+            if (el.name) out[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+        }
+        return out;
+    },
+
+    // What the repeating rows of one kind hold, in the order shown.
+    _rows(form, kind) {
+        return [...form.querySelectorAll(`[data-brk-row="${kind}"]`)].map(tr => {
+            const out = {};
+            for (const el of tr.querySelectorAll('[data-field]')) out[el.dataset.field] = el.type === 'checkbox' ? el.checked : el.value;
+            return out;
+        });
+    },
+
+    // A percent as it reads: "70%", "2.75%".
+    pctWords(v) { return `${Number(v || 0)}%`; },
+
+    _opts(map, value) {
+        return Object.entries(map).map(([k, words]) => `<option value="${k}" ${k === value ? 'selected' : ''}>${words}</option>`).join('');
+    },
+
+    // A choice of records; one chosen before that is no longer offered (made
+    // inactive since) stays, by the name the record carries.
+    _pick(list, value, blank, name) {
+        const rows = [...list];
+        if (value && !rows.some(x => x.id === value)) rows.push({ id: value, name: name || 'Inactive' });
+        return `${blank === null ? '' : `<option value="">${blank}</option>`}${rows.map(x =>
+            `<option value="${Number(x.id)}" ${x.id === value ? 'selected' : ''}>${escapeHtml(x.name)}</option>`).join('')}`;
+    },
+
+    _problem(err) { return `<div class="empty-state"><p>${escapeHtml(err.message)}</p></div>`; },
+
+    // ---- deals ---------------------------------------------------------------
+    async renderDeals() {
+        let list;
+        try { list = await API.get('/brokerage/deals'); }
+        catch (err) { return BrokeragePage._problem(err); }
+        return `
+            <div class="page-header"><h2>Deals</h2>${hintList('Deals', [
+                { text: "One record for each side of a sale or a lease. Each deal has a job of its own, so what it brought in, what it cost and its profit show on the job too." },
+                { name: 'Closing a deal', text: 'Open the deal to see its commission statement in full. Nothing posts until Close Deal.' },
+                { name: 'Fell through', text: 'A deal that will not close stays on file, marked fell through, and posts nothing.' },
+            ])}
+                <div class="btn-group"><button class="btn btn-primary" data-write onclick="BrokeragePage.showDealForm()">+ New Deal</button></div>
+            </div>
+            ${BrokeragePage.dealListHtml(list)}`;
+    },
+
+    // Pure, so tests read it.
+    dealListHtml(list) {
+        if (!list.length) return '<div class="empty-state"><p>No deals yet. Set up a commission plan and an agent first, then add each sale or lease side you are working on.</p></div>';
+        return listViewHtml({
+            id: 'brokerage-deal-list',
+            name: 'deals',
+            columns: [
+                { label: 'Property', key: 'property_address' }, { label: 'Client', key: 'customer_name' },
+                { label: 'Side', key: 'side_words' }, 'Agents',
+                { label: 'Price', cls: 'amount', key: 'price' }, { label: 'Commission', cls: 'amount', key: 'gross_commission' },
+                { label: 'Closing', key: 'closing' },
+                { label: 'Status', key: 'status_words' }, 'Actions',
+            ],
+            sort: { id: 'brokerage-deal-list' },
+            filter: {
+                id: 'brokerage-deal-status', label: 'Status',
+                options: Object.entries(BrokeragePage.STATUSES),
+            },
+            items: list.map(d => ({ ...d, closing: d.closed_date || d.expected_closing_date || '' })),
+            row: BrokeragePage.dealRowHtml,
+        });
+    },
+
+    _badge(d) {
+        return `<span class="badge ${BrokeragePage._BADGES[d.status] || 'badge-draft'}">${escapeHtml(d.status_words)}</span>`;
+    },
+
+    dealRowHtml(d) {
+        const id = Number(d.id);
+        const says = verb => `aria-label="${escapeHtml(`${verb} ${d.property_address}`)}"`;
+        const when = d.closed_date ? formatDate(d.closed_date) : d.expected_closing_date ? `${formatDate(d.expected_closing_date)} (expected)` : 'not set';
+        return `<tr data-id="${id}"${d.status === 'fell_through' ? ' class="row--dim"' : ''}>
+            <td><a href="#/brokerage/deals/${id}">${escapeHtml(d.property_address)}</a></td>
+            <td>${escapeHtml(d.customer_name)}</td>
+            <td>${escapeHtml(d.side_words)}</td>
+            <td>${d.agent_names.length ? escapeHtml(d.agent_names.join(', ')) : 'none yet'}</td>
+            <td class="amount">${formatCurrency(d.price)}</td>
+            <td class="amount">${formatCurrency(d.gross_commission)}</td>
+            <td>${when}</td>
+            <td>${BrokeragePage._badge(d)}</td>
+            <td class="actions">
+                ${rowAction('Open', `App.navigate('#/brokerage/deals/${id}')`, { attrs: says('Open'), read: true })}
+                ${rowAction('Edit', `BrokeragePage.showDealForm(${id})`, { attrs: `data-write ${says('Edit')}` })}
+                ${rowAction('Delete', `BrokeragePage.removeDeal(${id})`, { cls: 'btn-danger', attrs: `data-write data-destructive ${says('Delete')}`, off: d.can_delete ? '' : d.cannot_delete_reason })}
+            </td>
+        </tr>`;
+    },
+
+    async removeDeal(id) {
+        if (!confirm('Delete this deal? Its job goes with it when nothing else is on the job.')) return;
+        try {
+            const r = await API.del(`/brokerage/deals/${Number(id)}`);
+            toast((r && r.message) || 'Deal deleted');
+            App.navigate('#/brokerage/deals');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // ---- one deal ------------------------------------------------------------
+    // The statement for a day, or why there is none yet.
+    async _statement(id, on) {
+        const q = on ? `?on=${encodeURIComponent(on)}` : '';
+        try { return { s: await API.get(`/brokerage/deals/${Number(id)}/statement${q}`), why: '' }; }
+        catch (err) { return { s: null, why: err.message }; }
+    },
+
+    async renderDeal(id) {
+        let deal;
+        try { deal = await API.get(`/brokerage/deals/${Number(id)}`); }
+        catch (err) { return BrokeragePage._problem(err); }
+        const st = deal.status === 'fell_through' ? { s: null, why: '' } : await BrokeragePage._statement(id);
+        return BrokeragePage.dealHtml(deal, st);
+    },
+
+    // Pure, so tests read it.
+    dealHtml(d, st) {
+        const id = Number(d.id);
+        const closed = d.status === 'closed';
+        const fact = (label, value) => (value ? `<div><dt style="font-size:12px;color:var(--text-muted);">${label}</dt><dd style="margin:0;">${value}</dd></div>` : '');
+        const place = [d.property_city, [d.property_state, d.property_zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+        const paper = (label, doc) => `<span style="margin-right:18px;">${label}
+                ${rowAction('Print', `BrokeragePage.printDoc(${id}, '${doc}')`, { attrs: `aria-label="Print the ${label.toLowerCase()}"`, read: true })}
+                ${rowAction('Save PDF', `BrokeragePage.savePdf(${id}, '${doc}')`, { attrs: `aria-label="Save PDF of the ${label.toLowerCase()}"`, read: true })}</span>`;
+        const buttons = closed
+            ? rowAction('Reopen', `BrokeragePage.reopen(${id})`, { cls: 'btn-danger', attrs: 'data-write data-destructive', off: d.cannot_reopen_reason || '' })
+            : d.status === 'fell_through'
+                ? rowAction('Back to Pending', `BrokeragePage.setStatus(${id}, 'pending')`, { attrs: 'data-write' })
+                : `${rowAction('Close Deal', `BrokeragePage.showClose(${id})`, { cls: 'btn-primary', attrs: 'data-write', off: st.s ? '' : st.why })}
+                   ${rowAction('Fell Through', `BrokeragePage.setStatus(${id}, 'fell_through')`, { attrs: 'data-write' })}`;
+        const bills = d.bills.length ? `<h3 style="font-size:14px;margin:20px 0 6px;">Bills this deal made</h3>
+            <div class="table-container"><table aria-label="Bills this deal made">
+                <thead><tr><th scope="col">Bill</th><th scope="col">Payee</th><th scope="col" class="amount">Amount</th><th scope="col" class="amount">Still owed</th><th scope="col">Status</th></tr></thead>
+                <tbody>${d.bills.map(b => `<tr><td><a href="#/bills/${Number(b.id)}">${escapeHtml(b.bill_number)}</a></td><td>${escapeHtml(b.vendor_name)}</td>
+                    <td class="amount">${formatCurrency(b.total)}</td><td class="amount">${formatCurrency(b.balance_due)}</td><td>${statusBadge(b.status)}</td></tr>`).join('')}</tbody>
+            </table></div>` : '';
+        const nothing = d.status === 'fell_through'
+            ? '<p>This deal fell through, so nothing was posted.</p>'
+            : `<p role="note">${escapeHtml(st.why)}</p>`;
+        return `
+            <div class="page-header"><h2>${escapeHtml(d.property_address)} ${BrokeragePage._badge(d)}</h2>
+                <div class="btn-group">
+                    ${rowAction('Edit', `BrokeragePage.showDealForm(${id}, true)`, { attrs: 'data-write' })}
+                    ${buttons}
+                </div>
+            </div>
+            <dl style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 18px;margin:0 0 16px;">
+                ${fact('Client', escapeHtml(d.customer_name))}
+                ${fact('City', escapeHtml(place))}
+                ${fact('Side', escapeHtml(d.side_words))}
+                ${fact(d.deal_type === 'lease' ? 'Rent' : 'Price', formatCurrency(d.price))}
+                ${fact('Contract date', formatDate(d.contract_date))}
+                ${fact('Expected closing', formatDate(d.expected_closing_date))}
+                ${fact('Closed', formatDate(d.closed_date))}
+                ${fact('Lead source', escapeHtml(d.lead_source || ''))}
+                ${fact('Closing company', escapeHtml([d.closing_company, d.closing_file_number && `file ${d.closing_file_number}`].filter(Boolean).join(', ')))}
+                ${fact(T('Job'), `<a href="#/jobs/${Number(d.job_id)}">${escapeHtml(d.job_name)}</a>`)}
+                ${fact('Notes', escapeHtml(d.notes || ''))}
+            </dl>
+            <div class="settings-h-row"><h3 style="margin:0;font-size:14px;">Commission Statement</h3>${hintList('Commission Statement', [
+                { text: "The commission, each agent's part line by line under the agent's plan, and the company's share." },
+                { name: 'Before closing', text: 'The figures are for the expected closing date, or today without one. Close Deal shows them again for the date you choose.' },
+                { name: 'Correcting a closed deal', text: 'Reopen reverses what it posted and makes it pending again. Correct it and close it again; the audit log keeps both. Void the payment first if the bill is already paid.' },
+            ])}</div>
+            ${st.s ? `${BrokeragePage.statementHtml(st.s)}
+            <p style="margin:12px 0;">${paper('Commission statement', 'statement')} ${paper('Disbursement instruction', 'disbursement')}
+                ${hint('The disbursement instruction tells the closing company who to pay out of the commission: each agent and brokerage paid at closing, and the rest to you.', 'Disbursement instruction')}</p>` : nothing}
+            ${bills}`;
+    },
+
+    // The statement as the server figured it, every line of it. Pure, so
+    // tests read it.
+    statementHtml(s) {
+        const row = l => `<tr${l.kind === 'line' ? '' : ' style="font-weight:600"'}><td>${escapeHtml(l.label)}</td><td class="amount">${formatCurrency(l.amount)}</td></tr>`;
+        const table = (name, rows) => `<div class="table-container" style="margin-bottom:12px;"><table aria-label="${escapeHtml(name)}">
+                <thead><tr><th scope="col">${escapeHtml(name)}</th><th scope="col" class="amount">Amount</th></tr></thead>
+                <tbody>${rows}</tbody></table></div>`;
+        const total = (label, amount) => ({ label, amount, kind: 'total' });
+        const how = p => (p.paid_at_closing ? 'Paid by the closing company' : s.posted ? 'On a bill' : 'A bill is made');
+        return `<div class="brokerage-statement">
+            <p style="margin:6px 0 10px;"><strong>${s.posted ? 'Closed' : 'If it closes'} ${formatDate(s.date)}.</strong> ${s.posted ? 'This is what was posted.' : 'Nothing is posted yet.'}</p>
+            ${s.warnings.map(w => `<p role="note" style="border-left:3px solid #b45309;padding-left:8px;margin:0 0 8px;">${escapeHtml(w)}</p>`).join('')}
+            ${table('Commission', [total(s.gross_label, s.gross), ...s.referrals.map(r => ({ ...r, kind: 'line' }))].map(row).join(''))}
+            ${s.agents.map(a => table(`${a.name}, ${a.plan_name} plan`, a.lines.map(row).join(''))
+                + a.notes.map(n => `<p style="font-size:12px;color:var(--text-muted);margin:-6px 0 12px;">${escapeHtml(n)}</p>`).join('')).join('')}
+            ${table("Company's share", [...s.company_lines, total("Company's share", s.company_share)].map(row).join(''))}
+            ${s.payables.length ? `<div class="table-container"><table aria-label="Who is paid">
+                <thead><tr><th scope="col">Who is paid</th><th scope="col">For</th><th scope="col">How</th><th scope="col" class="amount">Amount</th></tr></thead>
+                <tbody>${s.payables.map(p => `<tr><td>${escapeHtml(p.name)}</td><td>${escapeHtml(p.label)}</td><td>${how(p)}</td><td class="amount">${formatCurrency(p.amount)}</td></tr>`).join('')}
+                <tr style="font-weight:600"><td colspan="3">The brokerage receives</td><td class="amount">${formatCurrency(s.to_brokerage)}</td></tr></tbody></table></div>` : ''}
+        </div>`;
+    },
+
+    // `doc`: statement or disbursement
+    printDoc(id, doc) { window.open(`/api/brokerage/deals/${Number(id)}/${doc}/print`, '_blank'); },
+    savePdf(id, doc) { window.open(`/api/brokerage/deals/${Number(id)}/${doc}/pdf`, '_blank'); },
+
+    async setStatus(id, status) {
+        try {
+            await API.put(`/brokerage/deals/${Number(id)}`, { status });
+            toast(status === 'pending' ? 'Deal is pending again' : 'Deal marked fell through');
+            App.navigate(`#/brokerage/deals/${Number(id)}`);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async showClose(id) {
+        let deal, accounts;
+        try {
+            [deal, accounts] = await Promise.all([API.get(`/brokerage/deals/${Number(id)}`), API.get('/accounts?active_only=true')]);
+        } catch (err) { toast(err.message, 'error'); return; }
+        const banks = accounts.filter(a => a.bank_kind === 'bank');
+        const on = deal.expected_closing_date && deal.expected_closing_date < todayISO() ? deal.expected_closing_date : todayISO();
+        const st = await BrokeragePage._statement(id, on);
+        openModal(`Close Deal: ${escapeHtml(deal.property_address)}`, BrokeragePage.closeHtml(deal, banks, on, st));
+    },
+
+    // Pure, so tests read it.
+    closeHtml(d, banks, on, st) {
+        return `<form id="brokerage-close-form" onsubmit="BrokeragePage.close(event, ${Number(d.id)})">
+                <div class="form-grid">
+                    <div class="form-group"><label for="brk-close-date">Closing date *</label>
+                        <input id="brk-close-date" name="date" type="date" required value="${escapeHtml(on)}" onchange="BrokeragePage.closeDateChanged(${Number(d.id)}, this.value)"></div>
+                    <div class="form-group"><label for="brk-close-bank">Commission deposited to ${hint('Undeposited Funds holds the check until Make Deposits puts it in the bank with the others. Choose a bank account when the closing company wires it there. Commission the closing company pays an agent directly never passes through either.', 'Commission deposited to')}</label>
+                        <select id="brk-close-bank" name="deposit_account_id">${BrokeragePage._pick(banks, null, 'Undeposited Funds (deposit later)')}</select></div>
+                </div>
+                <div id="brk-close-statement" aria-live="polite">${BrokeragePage._closeStatement(st)}</div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-write>Close Deal</button>
+                </div>
+            </form>`;
+    },
+
+    _closeStatement(st) {
+        return st.s ? BrokeragePage.statementHtml(st.s) : `<p role="alert">${escapeHtml(st.why)}</p>`;
+    },
+
+    // The tiers, the cap and the charges depend on the day, so the statement
+    // is figured again before the deal can be closed on another one.
+    _closeAsk: 0,
+    async closeDateChanged(id, on) {
+        const out = document.getElementById('brk-close-statement');
+        if (!out || !on) return;
+        const ask = ++BrokeragePage._closeAsk;
+        const go = document.querySelector('#brokerage-close-form [type="submit"]');
+        if (go) go.disabled = true;
+        const st = await BrokeragePage._statement(id, on);
+        if (ask !== BrokeragePage._closeAsk) return;
+        out.innerHTML = BrokeragePage._closeStatement(st);
+        if (go) go.disabled = !st.s;
+    },
+
+    async close(e, id) {
+        e.preventDefault();
+        const v = BrokeragePage._values(e.target);
+        try {
+            await API.post(`/brokerage/deals/${Number(id)}/close`, { date: v.date, deposit_account_id: BrokeragePage._id(v.deposit_account_id) });
+            toast('Deal closed');
+            closeModal();
+            App.navigate(`#/brokerage/deals/${Number(id)}`);
+        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
+    },
+
+    async reopen(id) {
+        if (!confirm('Reopen this deal? What it posted is reversed and its bills are voided. Correct it, then close it again.')) return;
+        try {
+            await API.post(`/brokerage/deals/${Number(id)}/reopen`, {});
+            toast('Deal reopened');
+            App.navigate(`#/brokerage/deals/${Number(id)}`);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // ---- the deal form -------------------------------------------------------
+    // `onPage`: opened from the deal's own page, which Save goes back to.
+    async showDealForm(id = null, onPage = false) {
+        let d = { deal_type: 'sale', side: 'listing', agents: [], referrals: [] }, customers;
+        try {
+            if (id) d = await API.get(`/brokerage/deals/${Number(id)}`);
+            const [agents, plans, vendors, clients] = await Promise.all([
+                API.get('/brokerage/agents'), API.get('/brokerage/plans'),
+                API.get('/vendors?active_only=true'), API.get('/customers?active_only=true&tree=1'),
+            ]);
+            BrokeragePage._choices = { agents, plans, vendors };
+            customers = clients.map(c => ({ id: c.id, name: customerLabel(c) }));
+        } catch (err) { toast(err.message, 'error'); return; }
+        if (!id && BrokeragePage._choices.agents.length === 1) d.agents = [{ agent_id: BrokeragePage._choices.agents[0].id, share_percent: 100 }];
+        openModal(id ? 'Edit Deal' : 'New Deal', d.status === 'closed'
+            ? BrokeragePage.closedFormHtml(d, onPage) : BrokeragePage.dealFormHtml(d, customers, onPage),
+        { wide: d.status !== 'closed' });
+    },
+
+    _closingFields(d) {
+        const v = BrokeragePage._val;
+        return `<div class="form-group"><label for="brk-lead">Lead source</label>
+                <input id="brk-lead" name="lead_source" maxlength="120" value="${v(d.lead_source)}"></div>
+            <div class="form-group"><label for="brk-closer">Closing company</label>
+                <input id="brk-closer" name="closing_company" maxlength="200" value="${v(d.closing_company)}"></div>
+            <div class="form-group"><label for="brk-file">Its file number</label>
+                <input id="brk-file" name="closing_file_number" maxlength="60" value="${v(d.closing_file_number)}"></div>
+            <div class="form-group full-width"><label for="brk-closer-address">Its address</label>
+                <textarea id="brk-closer-address" name="closing_company_address" rows="2" maxlength="500">${v(d.closing_company_address)}</textarea></div>
+            <div class="form-group full-width"><label for="brk-notes">Notes</label>
+                <textarea id="brk-notes" name="notes" rows="2" maxlength="2000">${v(d.notes)}</textarea></div>`;
+    },
+
+    _saveButtons(label) {
+        return `<div class="form-actions">
+                <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary" data-write>${label}</button>
+            </div>`;
+    },
+
+    // A closed deal takes only what changes no figure.
+    closedFormHtml(d, onPage = false) {
+        return `<form id="brokerage-deal-form" onsubmit="BrokeragePage.saveDeal(event, ${Number(d.id)}, true, ${!!onPage})">
+                <p style="margin:0 0 10px;">This deal is closed. To change its commission, agents or fees, reopen it first.</p>
+                <div class="form-grid">${BrokeragePage._closingFields(d)}</div>
+                ${BrokeragePage._saveButtons('Save Deal')}
+            </form>`;
+    },
+
+    // Pure, so tests read it.
+    dealFormHtml(d, customers, onPage = false) {
+        const v = BrokeragePage._val;
+        const part = (kind, heading, heads, rows, add) => `<div class="form-group full-width">
+                <h3 style="font-size:14px;margin:8px 0 4px;">${heading}</h3>
+                <div class="table-container"><table aria-label="${kind === 'agent' ? 'Agents on the deal' : 'Referral fees'}">
+                    <thead><tr>${heads.map(h => `<th scope="col">${h}</th>`).join('')}<th scope="col" class="actions">Actions</th></tr></thead>
+                    <tbody id="brk-${kind}-rows">${rows.map(r => BrokeragePage[`${kind}RowHtml`](r)).join('')}</tbody>
+                </table></div>
+                <button type="button" class="btn btn-sm btn-secondary" style="align-self:flex-start;margin-top:4px;" onclick="BrokeragePage.addRow('${kind}')">${add}</button></div>`;
+        return `<form id="brokerage-deal-form" onsubmit="BrokeragePage.saveDeal(event, ${d.id ? Number(d.id) : 'null'}, false, ${!!onPage})" data-amount-form>
+                <div class="form-grid">
+                    <div class="form-group full-width"><label for="brk-address">Property address *</label>
+                        <input id="brk-address" name="property_address" required maxlength="180" autocomplete="off" value="${v(d.property_address)}"></div>
+                    <div class="form-group"><label for="brk-city">City</label>
+                        <input id="brk-city" name="property_city" maxlength="100" value="${v(d.property_city)}"></div>
+                    <div class="form-group"><label for="brk-state">State</label>
+                        <input id="brk-state" name="property_state" maxlength="2" pattern="[A-Za-z]{2}" title="Two-letter state code, like OH" value="${v(d.property_state)}"></div>
+                    <div class="form-group"><label for="brk-zip">ZIP code</label>
+                        <input id="brk-zip" name="property_zip" maxlength="20" value="${v(d.property_zip)}"></div>
+                    <div class="form-group"><label for="brk-client">Client * ${hint('The seller, buyer, landlord or tenant you represent. The deal gets a job of its own under this customer.', 'Client')}</label>
+                        <select id="brk-client" name="customer_id" required>${BrokeragePage._pick(customers, d.customer_id, 'Select...', d.customer_name)}</select></div>
+                    <div class="form-group"><label for="brk-type">Sale or lease</label>
+                        <select id="brk-type" name="deal_type">${BrokeragePage._opts(BrokeragePage.DEAL_TYPES, d.deal_type)}</select></div>
+                    <div class="form-group"><label for="brk-side">Side *</label>
+                        <select id="brk-side" name="side">${BrokeragePage._opts(BrokeragePage.SIDES, d.side)}</select></div>
+                    <div class="form-group"><label for="brk-price">Price ($) ${hint("The sale price, or a lease's total rent.", 'Price')}</label>
+                        <input id="brk-price" name="price" class="money" type="number" step="any" value="${v(d.price)}"></div>
+                    <div class="form-group"><label for="brk-percent">Commission (% of the price) ${hint('The commission on this side: fill in a percent of the price or a dollar amount, not both.', 'Commission')}</label>
+                        <input id="brk-percent" name="commission_percent" type="number" min="0" max="100" step="0.0001" value="${v(d.commission_percent)}"></div>
+                    <div class="form-group"><label for="brk-amount">Or commission ($)</label>
+                        <input id="brk-amount" name="commission_amount" class="money" type="number" step="any" value="${v(d.commission_amount)}"></div>
+                    <div class="form-group"><label for="brk-contract">Contract date</label>
+                        <input id="brk-contract" name="contract_date" type="date" value="${v(d.contract_date)}"></div>
+                    <div class="form-group"><label for="brk-expected">Expected closing</label>
+                        <input id="brk-expected" name="expected_closing_date" type="date" value="${v(d.expected_closing_date)}"></div>
+                    ${part('agent', `Agents ${hintList('Agents on the deal', [
+                        { text: "Each agent's part of the commission, divided under the agent's own plan unless another is chosen here. The parts add up to 100%." },
+                        { name: 'Paid at closing', text: 'The closing company pays this agent directly, so the brokerage never receives that money. It is still recorded as income and expense.' },
+                        { name: 'Most toward charges', text: 'The most of this commission to take toward what the agent owes. Blank takes all that is owed, 0 takes none.' },
+                    ])}`, ['Agent', 'Part (%)', 'Plan', 'Paid at closing', 'Most toward charges ($)'], d.agents, '+ Add Agent')}
+                    ${part('referral', `Referral fees ${hint('Owed to another brokerage: a percent of the commission or a dollar amount, not both. The other brokerage is a vendor.', 'Referral fees')}`,
+                        ['Brokerage', 'Percent (%)', 'Or amount ($)', 'Paid at closing'], d.referrals, '+ Add Referral Fee')}
+                    ${BrokeragePage._closingFields(d)}
+                </div>
+                ${BrokeragePage._saveButtons('Save Deal')}
+            </form>`;
+    },
+
+    _removeCell(what) {
+        return `<td class="actions"><button type="button" class="btn btn-sm btn-secondary" aria-label="Remove ${what}" onclick="this.closest('tr').remove()">Remove</button></td>`;
+    },
+
+    agentRowHtml(a = {}) {
+        const n = ++BrokeragePage._row;
+        const c = BrokeragePage._choices;
+        const v = BrokeragePage._val;
+        return `<tr data-brk-row="agent">
+            <td><select data-field="agent_id" aria-label="Agent, row ${n}" required>${BrokeragePage._pick(c.agents, a.agent_id, 'Select...', a.name)}</select></td>
+            <td><input data-field="share_percent" aria-label="Part of the commission in percent, row ${n}" type="number" min="0" max="100" step="0.0001" required style="width:90px;" value="${v(a.share_percent)}"></td>
+            <td><select data-field="plan_id" aria-label="Commission plan, row ${n}">${BrokeragePage._pick(c.plans, a.plan_id, "The agent's own plan", a.plan_name)}</select></td>
+            <td><input data-field="paid_at_closing" aria-label="Paid at closing, row ${n}" type="checkbox" style="width:auto;" ${a.paid_at_closing ? 'checked' : ''}></td>
+            <td><input data-field="charges_limit" aria-label="Most toward charges, row ${n}" class="money" type="number" step="any" style="width:110px;" value="${v(a.charges_limit)}"></td>
+            ${BrokeragePage._removeCell(`agent, row ${n}`)}</tr>`;
+    },
+
+    referralRowHtml(r = {}) {
+        const n = ++BrokeragePage._row;
+        const v = BrokeragePage._val;
+        return `<tr data-brk-row="referral">
+            <td><select data-field="vendor_id" aria-label="Brokerage paid, row ${n}" required>${BrokeragePage._pick(BrokeragePage._choices.vendors, r.vendor_id, 'Select...', r.name)}</select></td>
+            <td><input data-field="percent" aria-label="Referral percent, row ${n}" type="number" min="0" max="100" step="0.0001" style="width:90px;" value="${v(r.percent)}"></td>
+            <td><input data-field="amount" aria-label="Referral amount, row ${n}" class="money" type="number" step="any" style="width:110px;" value="${v(r.amount)}"></td>
+            <td><input data-field="paid_at_closing" aria-label="Referral paid at closing, row ${n}" type="checkbox" style="width:auto;" ${r.paid_at_closing ? 'checked' : ''}></td>
+            ${BrokeragePage._removeCell(`referral fee, row ${n}`)}</tr>`;
+    },
+
+    // Another row of a kind (agent, referral, tier, fee), focused.
+    addRow(kind) {
+        const body = document.getElementById(`brk-${kind}-rows`);
+        if (!body) return;
+        body.insertAdjacentHTML('beforeend', BrokeragePage[`${kind}RowHtml`]());
+        const first = body.lastElementChild && body.lastElementChild.querySelector('[data-field]');
+        if (first) first.focus();
+    },
+
+    // What a closed deal still takes.
+    closedPayload(v) {
+        const b = BrokeragePage._blank;
+        return {
+            lead_source: b(v.lead_source), notes: b(v.notes),
+            closing_company: b(v.closing_company), closing_company_address: b(v.closing_company_address),
+            closing_file_number: b(v.closing_file_number),
+        };
+    },
+
+    // The form as the API takes it. Pure, so tests read it.
+    dealPayload(v, agents, referrals) {
+        const b = BrokeragePage._blank;
+        const id = BrokeragePage._id;
+        return {
+            customer_id: id(v.customer_id), property_address: v.property_address,
+            property_city: b(v.property_city), property_state: b(v.property_state), property_zip: b(v.property_zip),
+            deal_type: v.deal_type, side: v.side, price: b(v.price) || '0',
+            commission_percent: b(v.commission_percent), commission_amount: b(v.commission_amount),
+            contract_date: b(v.contract_date), expected_closing_date: b(v.expected_closing_date),
+            ...BrokeragePage.closedPayload(v),
+            agents: agents.map(a => ({
+                agent_id: id(a.agent_id), share_percent: b(a.share_percent), plan_id: id(a.plan_id),
+                paid_at_closing: !!a.paid_at_closing, charges_limit: b(a.charges_limit),
+            })),
+            referrals: referrals.map(r => ({
+                vendor_id: id(r.vendor_id), percent: b(r.percent), amount: b(r.amount), paid_at_closing: !!r.paid_at_closing,
+            })),
+        };
+    },
+
+    async saveDeal(e, id, closed, onPage) {
+        e.preventDefault();
+        const v = BrokeragePage._values(e.target);
+        const body = closed ? BrokeragePage.closedPayload(v)
+            : BrokeragePage.dealPayload(v, BrokeragePage._rows(e.target, 'agent'), BrokeragePage._rows(e.target, 'referral'));
+        try {
+            const d = id ? await API.put(`/brokerage/deals/${Number(id)}`, body) : await API.post('/brokerage/deals', body);
+            toast(id ? 'Deal saved' : 'Deal added');
+            closeModal();
+            App.navigate(id && !onPage ? '#/brokerage/deals' : `#/brokerage/deals/${Number(d.id)}`);
+        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
+    },
+
+    // ---- agents --------------------------------------------------------------
+    async renderAgents() {
+        let agents, teams;
+        try { [agents, teams] = await Promise.all([API.get('/brokerage/agents?include_inactive=true'), API.get('/brokerage/teams')]); }
+        catch (err) { return BrokeragePage._problem(err); }
+        BrokeragePage._teams = teams;
+        return `
+            <div class="page-header"><h2>Agents</h2>${hintList('Agents', [
+                { text: 'An agent is a vendor with an agent profile, so commissions are paid through Pay Bills and 1099s work as for any vendor.' },
+                { name: 'Plan year', text: "Tiers and the cap count from the day the agent's plan year starts, from the deals closed in it." },
+                { name: 'Charges', text: "What an agent owes the brokerage, such as a desk fee, insurance or dues. Each closing takes them out of the agent's commission, oldest first; bill what is left with an invoice." },
+            ])}
+                <div class="btn-group"><button class="btn btn-primary" data-write onclick="BrokeragePage.showAgentForm()">+ Add Agent</button></div>
+            </div>
+            ${BrokeragePage.agentListHtml(agents)}
+            ${BrokeragePage.teamsHtml(teams)}`;
+    },
+
+    // Pure, so tests read it.
+    agentListHtml(list) {
+        if (!list.length) return '<div class="empty-state"><p>No agents yet. Add each agent with their license, plan and the day their plan year starts.</p></div>';
+        return listViewHtml({
+            id: 'brokerage-agent-list',
+            name: 'agents',
+            columns: [
+                { label: 'Agent', key: 'name' }, { label: 'License', key: 'license_number' },
+                { label: 'License expires', key: 'license_expires' }, { label: 'Team', key: 'team_name' }, { label: 'Plan', key: 'plan_name' },
+                { label: 'Commission this plan year', cls: 'amount', key: 'year_commission' },
+                { label: "Company's share", cls: 'amount', key: 'year_company_share' },
+                { label: 'Owes', cls: 'amount', key: 'owed' }, 'Actions',
+            ],
+            sort: { id: 'brokerage-agent-list' },
+            items: list,
+            row: BrokeragePage.agentListRowHtml,
+        });
+    },
+
+    agentListRowHtml(a) {
+        const id = Number(a.id);
+        const says = verb => `data-write aria-label="${escapeHtml(`${verb} ${a.name}`)}"`;
+        return `<tr data-id="${id}"${a.is_active ? '' : ' class="row--dim"'}>
+            <td>${escapeHtml(a.name)}${a.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}</td>
+            <td>${escapeHtml(a.license_number || '')}</td>
+            <td>${formatDate(a.license_expires)}${a.license_expired ? ' <span class="badge badge-overdue">expired</span>' : ''}</td>
+            <td>${escapeHtml(a.team_name || '')}${a.leads_team ? ' (lead)' : ''}</td>
+            <td>${a.plan_name ? escapeHtml(a.plan_name) : 'not set'}</td>
+            <td class="amount">${formatCurrency(a.year_commission)}</td>
+            <td class="amount">${formatCurrency(a.year_company_share)}</td>
+            <td class="amount">${formatCurrency(a.owed)}</td>
+            <td class="actions">
+                ${rowAction('Edit', `BrokeragePage.showAgentForm(${id})`, { attrs: says('Edit') })}
+                ${rowAction('Charges', `BrokeragePage.showCharges(${id})`, { attrs: says('Charges of') })}
+                ${rowAction('Delete', `BrokeragePage.removeAgent(${id})`, { cls: 'btn-danger', attrs: `data-destructive ${says('Delete')}`, off: a.can_delete ? '' : a.cannot_delete_reason })}
+            </td>
+        </tr>`;
+    },
+
+    async showAgentForm(id = null) {
+        let a = { plan_year_month: 1, plan_year_day: 1, is_active: true }, data;
+        try {
+            const [plans, teams, vendors, customers, agents] = await Promise.all([
+                API.get('/brokerage/plans'), API.get('/brokerage/teams'), API.get('/vendors?active_only=true'),
+                API.get('/customers?active_only=true&tree=1'), API.get('/brokerage/agents?include_inactive=true'),
+            ]);
+            const taken = new Set(agents.map(x => x.vendor_id));
+            data = {
+                plans, teams: teams.filter(t => t.is_active), vendors: vendors.filter(x => !taken.has(x.id)),
+                customers: customers.map(c => ({ id: c.id, name: customerLabel(c) })),
+            };
+            if (id) a = await API.get(`/brokerage/agents/${Number(id)}`);
+        } catch (err) { toast(err.message, 'error'); return; }
+        openModal(id ? `Edit Agent: ${escapeHtml(a.name)}` : 'Add Agent', BrokeragePage.agentFormHtml(a, data));
+    },
+
+    // Pure, so tests read it.
+    agentFormHtml(a, data) {
+        const v = BrokeragePage._val;
+        const pick = BrokeragePage._pick;
+        const months = BrokeragePage.MONTHS.map((m, i) => `<option value="${i + 1}" ${i + 1 === a.plan_year_month ? 'selected' : ''}>${m}</option>`).join('');
+        return `<form id="brokerage-agent-form" onsubmit="BrokeragePage.saveAgent(event, ${a.id ? Number(a.id) : 'null'})" data-amount-form>
+                <div class="form-grid">
+                    ${a.id ? '' : `<div class="form-group"><label for="brk-agent-vendor">Vendor ${hint('Choose the vendor this agent already is, or leave it on New vendor and type the name: a new vendor is made and marked for a 1099.', 'Vendor')}</label>
+                        <select id="brk-agent-vendor" name="vendor_id" onchange="BrokeragePage.agentVendorChanged(this)">${pick(data.vendors, null, 'New vendor')}</select></div>
+                    <div class="form-group"><label for="brk-agent-name">New agent's name *</label>
+                        <input id="brk-agent-name" name="name" required maxlength="200" autocomplete="off"></div>`}
+                    <div class="form-group"><label for="brk-license">License number</label>
+                        <input id="brk-license" name="license_number" maxlength="100" autocomplete="off" value="${v(a.license_number)}"></div>
+                    <div class="form-group"><label for="brk-license-to">License expires</label>
+                        <input id="brk-license-to" name="license_expires" type="date" value="${v(a.license_expires)}"></div>
+                    <div class="form-group"><label for="brk-start">Start date</label>
+                        <input id="brk-start" name="start_date" type="date" value="${v(a.start_date)}"></div>
+                    <div class="form-group"><label for="brk-plan">Commission plan</label>
+                        <select id="brk-plan" name="plan_id">${pick(data.plans, a.plan_id, 'Not set', a.plan_name)}</select></div>
+                    <div class="form-group"><label for="brk-year-month">Plan year starts in ${hint('Tiers and the cap start over on this day each year.', 'Plan year')}</label>
+                        <select id="brk-year-month" name="plan_year_month">${months}</select></div>
+                    <div class="form-group"><label for="brk-year-day">On day</label>
+                        <input id="brk-year-day" name="plan_year_day" type="number" min="1" max="31" step="1" required value="${v(a.plan_year_day)}"></div>
+                    <div class="form-group"><label for="brk-team">Team</label>
+                        <select id="brk-team" name="team_id">${pick(data.teams, a.team_id, 'No team', a.team_name)}</select></div>
+                    <div class="form-group"><label for="brk-leads" style="font-weight:normal;">
+                        <input type="checkbox" id="brk-leads" name="leads_team" style="width:auto;" ${a.leads_team ? 'checked' : ''}> Leads the team</label>
+                        ${hint("A team split in an agent's plan is paid to the team's lead.", 'Leads the team')}</div>
+                    <div class="form-group"><label for="brk-customer">Bill charges to ${hint('The customer record for this agent. Charges a commission has not covered can be billed there with an invoice.', 'Bill charges to')}</label>
+                        <select id="brk-customer" name="customer_id">${pick(data.customers, a.customer_id, 'Not set', a.customer_name)}</select></div>
+                    <div class="form-group full-width"><h3 style="font-size:14px;margin:8px 0 0;">So far this plan year ${hint('For an agent whose plan year began before the deals were kept here: the commission already brought in and the share the company kept of it, up to a date. Tiers and the cap count on from there.', 'So far this plan year')}</h3></div>
+                    <div class="form-group"><label for="brk-open-date">Up to</label>
+                        <input id="brk-open-date" name="opening_date" type="date" value="${v(a.opening_date)}"></div>
+                    <div class="form-group"><label for="brk-open-commission">Commission brought in ($)</label>
+                        <input id="brk-open-commission" name="opening_commission" class="money" type="number" step="any" value="${Number(a.opening_commission) ? v(a.opening_commission) : ''}"></div>
+                    <div class="form-group"><label for="brk-open-share">Company's share of it ($)</label>
+                        <input id="brk-open-share" name="opening_company_share" class="money" type="number" step="any" value="${Number(a.opening_company_share) ? v(a.opening_company_share) : ''}"></div>
+                    <div class="form-group full-width"><label for="brk-agent-notes">Notes</label>
+                        <textarea id="brk-agent-notes" name="notes" rows="2" maxlength="2000">${v(a.notes)}</textarea></div>
+                    ${a.id ? `<div class="form-group full-width"><label for="brk-agent-active" style="font-weight:normal;">
+                        <input type="checkbox" id="brk-agent-active" name="is_active" style="width:auto;" ${a.is_active ? 'checked' : ''}> Active</label></div>` : ''}
+                </div>
+                ${BrokeragePage._saveButtons('Save Agent')}
+            </form>`;
+    },
+
+    // An agent who is a vendor already has a name.
+    agentVendorChanged(sel) {
+        const name = document.getElementById('brk-agent-name');
+        if (!name) return;
+        name.disabled = !!sel.value;
+        if (sel.value) name.value = '';
+    },
+
+    // The agent form as the API takes it. Pure, so tests read it.
+    agentPayload(v, id) {
+        const b = BrokeragePage._blank;
+        const num = BrokeragePage._id;
+        const out = {
+            license_number: b(v.license_number), license_expires: b(v.license_expires), start_date: b(v.start_date),
+            plan_id: num(v.plan_id), plan_year_month: num(v.plan_year_month), plan_year_day: num(v.plan_year_day),
+            team_id: num(v.team_id), leads_team: !!v.leads_team, customer_id: num(v.customer_id),
+            opening_date: b(v.opening_date), opening_commission: b(v.opening_commission) || '0',
+            opening_company_share: b(v.opening_company_share) || '0', notes: b(v.notes),
+        };
+        if (id) out.is_active = !!v.is_active;
+        else if (num(v.vendor_id)) out.vendor_id = num(v.vendor_id);
+        else out.name = v.name;
+        return out;
+    },
+
+    async saveAgent(e, id) {
+        e.preventDefault();
+        const body = BrokeragePage.agentPayload(BrokeragePage._values(e.target), id);
+        try {
+            if (id) await API.put(`/brokerage/agents/${Number(id)}`, body);
+            else await API.post('/brokerage/agents', body);
+            toast(id ? 'Agent saved' : 'Agent added');
+            closeModal();
+            App.navigate('#/brokerage/agents');
+        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
+    },
+
+    async removeAgent(id) {
+        if (!confirm('Delete this agent profile? The vendor stays on file.')) return;
+        try { await API.del(`/brokerage/agents/${Number(id)}`); toast('Agent deleted'); App.navigate('#/brokerage/agents'); }
+        catch (err) { toast(err.message, 'error'); }
+    },
+
+    // ---- what an agent owes --------------------------------------------------
+    async showCharges(id, editing = null) {
+        let a;
+        try { a = await API.get(`/brokerage/agents/${Number(id)}`); }
+        catch (err) { toast(err.message, 'error'); return; }
+        openModal(`Charges: ${escapeHtml(a.name)}`, BrokeragePage.chargesHtml(a, editing));
+    },
+
+    // Pure, so tests read it.
+    chargesHtml(a, editing = null) {
+        const aid = Number(a.id);
+        const old = a.charges.find(c => c.id === editing);
+        const how = c => [
+            ...c.taken_on.map(t => `${formatCurrency(t.amount)} from <a href="#/brokerage/deals/${Number(t.deal_id)}" onclick="closeModal()">${escapeHtml(t.property_address)}</a>`),
+            c.invoice_id ? `${formatCurrency(c.billed)} on invoice <a href="#/invoices/${Number(c.invoice_id)}" onclick="closeModal()">${escapeHtml(c.invoice_number)}</a>` : '',
+        ].filter(Boolean).join(', ') || 'Nothing yet';
+        const rows = a.charges.map(c => {
+            const off = Number(c.billed) ? 'Billed already: void its invoice first'
+                : Number(c.taken) ? 'Taken out of a commission: reopen that deal first' : '';
+            const says = verb => `aria-label="${escapeHtml(`${verb} ${c.description}, ${formatDate(c.date)}`)}"`;
+            return `<tr><td><input type="checkbox" data-charge="${Number(c.id)}" ${says('Bill')} style="width:auto;" ${Number(c.owed) > 0 && !Number(c.billed) ? '' : 'disabled'}></td>
+                <td>${formatDate(c.date)}</td><td>${escapeHtml(c.description)}</td><td class="amount">${formatCurrency(c.amount)}</td>
+                <td>${how(c)}</td><td class="amount">${formatCurrency(c.owed)}</td>
+                <td class="actions">
+                    ${rowAction('Edit', `BrokeragePage.showCharges(${aid}, ${Number(c.id)})`, { attrs: `data-write ${says('Edit')}`, off })}
+                    ${rowAction('Delete', `BrokeragePage.removeCharge(${aid}, ${Number(c.id)})`, { cls: 'btn-danger', attrs: `data-write data-destructive ${says('Delete')}`, off })}
+                </td></tr>`;
+        }).join('');
+        const v = k => BrokeragePage._val(old && old[k]);
+        return `
+            ${rows ? `<div class="table-container"><table aria-label="Charges">
+                <thead><tr><th scope="col">Bill</th><th scope="col">Date</th><th scope="col">Charge</th><th scope="col" class="amount">Amount</th><th scope="col">Paid by</th><th scope="col" class="amount">Still owed</th><th scope="col" class="actions">Actions</th></tr></thead>
+                <tbody>${rows}</tbody></table></div>
+            <p style="margin:8px 0;"><strong>${formatCurrency(a.owed)} owed.</strong> The next closing takes it out of the commission.
+                ${rowAction('Bill Ticked Charges', `BrokeragePage.billCharges(${aid})`, { attrs: 'data-write', off: a.customer_id ? '' : 'Choose who to bill on the agent first (Edit, Bill charges to)' })}</p>`
+        : '<p>This agent owes nothing.</p>'}
+            <h3 style="margin:16px 0 8px;font-size:14px;">${old ? 'Change the charge' : 'Add a charge'}</h3>
+            <form id="brokerage-charge-form" onsubmit="BrokeragePage.saveCharge(event, ${aid}, ${old ? Number(old.id) : 'null'})" data-amount-form>
+                <div class="form-grid">
+                    <div class="form-group"><label for="brk-charge-date">Date *</label>
+                        <input id="brk-charge-date" name="date" type="date" required value="${old ? v('date') : todayISO()}"></div>
+                    <div class="form-group"><label for="brk-charge-what">What for *</label>
+                        <input id="brk-charge-what" name="description" required maxlength="200" placeholder="Desk fee, insurance, dues" value="${v('description')}"></div>
+                    <div class="form-group"><label for="brk-charge-amount">Amount ($) *</label>
+                        <input id="brk-charge-amount" name="amount" class="money" type="number" step="any" required value="${v('amount')}"></div>
+                </div>
+                <div class="form-actions">
+                    ${old ? `<button type="button" class="btn btn-secondary" onclick="BrokeragePage.showCharges(${aid})">Cancel</button>` : '<button type="button" class="btn btn-secondary" onclick="BrokeragePage.closeCharges()">Close</button>'}
+                    <button type="submit" class="btn btn-primary" data-write>Save Charge</button>
+                </div>
+            </form>`;
+    },
+
+    closeCharges() { closeModal(); App.navigate('#/brokerage/agents'); },
+
+    async saveCharge(e, agentId, id) {
+        e.preventDefault();
+        const v = BrokeragePage._values(e.target);
+        const body = { date: v.date, description: v.description, amount: v.amount };
+        try {
+            if (id) await API.put(`/brokerage/charges/${Number(id)}`, body);
+            else await API.post(`/brokerage/agents/${Number(agentId)}/charges`, body);
+            toast('Charge saved');
+            BrokeragePage.showCharges(agentId);
+        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
+    },
+
+    async removeCharge(agentId, id) {
+        if (!confirm('Delete this charge?')) return;
+        try { await API.del(`/brokerage/charges/${Number(id)}`); toast('Charge deleted'); BrokeragePage.showCharges(agentId); }
+        catch (err) { toast(err.message, 'error'); }
+    },
+
+    async billCharges(agentId) {
+        const ids = [...document.querySelectorAll('#modal-body [data-charge]:checked')].map(el => Number(el.dataset.charge));
+        if (!ids.length) { toast('Tick the charges to bill first', 'error'); return; }
+        if (!confirm('Make an invoice for what is still owed on the ticked charges?')) return;
+        try {
+            await API.post(`/brokerage/agents/${Number(agentId)}/charges/bill`, { charge_ids: ids });
+            toast(Terms.text('Invoice made'));
+            BrokeragePage.showCharges(agentId);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // ---- teams ---------------------------------------------------------------
+    // Pure, so tests read it.
+    teamsHtml(teams) {
+        const rows = teams.map(t => {
+            const id = Number(t.id);
+            const says = verb => `data-write aria-label="${escapeHtml(`${verb} ${t.name}`)}"`;
+            return `<tr><td>${escapeHtml(t.name)}</td><td>${t.lead_name ? escapeHtml(t.lead_name) : 'none'}</td><td class="amount">${Number(t.agent_count)}</td>
+                <td class="actions">
+                    ${rowAction('Rename', `BrokeragePage.renameTeam(${id})`, { attrs: says('Rename') })}
+                    ${rowAction('Delete', `BrokeragePage.removeTeam(${id})`, { cls: 'btn-danger', attrs: `data-destructive ${says('Delete')}`, off: t.agent_count ? 'Take its agents off the team first' : '' })}
+                </td></tr>`;
+        }).join('');
+        return `<section aria-labelledby="brokerage-teams-h" style="margin-top:24px;">
+            <div class="settings-h-row"><h3 id="brokerage-teams-h" style="margin:0;font-size:14px;">Teams</h3>${hint("Agents who work together. Choose each agent's team, and who leads it, on the agent; a team split in a commission plan is paid to the lead.", 'Teams')}</div>
+            ${rows ? `<div class="table-container"><table aria-labelledby="brokerage-teams-h">
+                <thead><tr><th scope="col">Team</th><th scope="col">Lead</th><th scope="col" class="amount">Agents</th><th scope="col" class="actions">Actions</th></tr></thead>
+                <tbody>${rows}</tbody></table></div>` : '<p>No teams.</p>'}
+            <form onsubmit="BrokeragePage.addTeam(event)" style="display:flex;gap:8px;align-items:end;margin-top:8px;">
+                <div class="form-group" style="margin:0;"><label for="brk-new-team">New team</label>
+                    <input id="brk-new-team" name="name" required maxlength="120" autocomplete="off"></div>
+                <button type="submit" class="btn btn-secondary" data-write>Save Team</button>
+            </form>
+        </section>`;
+    },
+
+    async addTeam(e) {
+        e.preventDefault();
+        try {
+            await API.post('/brokerage/teams', { name: BrokeragePage._values(e.target).name });
+            toast('Team added');
+            App.navigate('#/brokerage/agents');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async renameTeam(id) {
+        const team = BrokeragePage._teams.find(t => t.id === id);
+        const name = prompt('Team name:', team ? team.name : '');
+        if (name === null || !name.trim()) return;
+        try { await API.put(`/brokerage/teams/${Number(id)}`, { name: name.trim() }); toast('Team saved'); App.navigate('#/brokerage/agents'); }
+        catch (err) { toast(err.message, 'error'); }
+    },
+
+    async removeTeam(id) {
+        if (!confirm('Delete this team?')) return;
+        try { await API.del(`/brokerage/teams/${Number(id)}`); toast('Team deleted'); App.navigate('#/brokerage/agents'); }
+        catch (err) { toast(err.message, 'error'); }
+    },
+
+    // ---- commission plans ----------------------------------------------------
+    async renderPlans() {
+        let list;
+        try { list = await API.get('/brokerage/plans?include_inactive=true'); }
+        catch (err) { return BrokeragePage._problem(err); }
+        return `
+            <div class="page-header"><h2>Commission Plans</h2>${hintList('Commission Plans', [
+                { text: "How a commission is divided between an agent and the company. SlowBooks Pro ships none: enter your own from your agents' agreements." },
+                { name: 'Changing a plan', text: 'Deals already closed keep what they posted. Open deals use the plan as it is now.' },
+            ])}
+                <div class="btn-group"><button class="btn btn-primary" data-write onclick="BrokeragePage.showPlanForm()">+ Add Plan</button></div>
+            </div>
+            ${BrokeragePage.planListHtml(list)}`;
+    },
+
+    // Pure, so tests read it.
+    planListHtml(list) {
+        if (!list.length) return "<div class=\"empty-state\"><p>No commission plans yet. Add one for each way your agents' agreements divide a commission.</p></div>";
+        return listViewHtml({
+            id: 'brokerage-plan-list',
+            name: 'commission plans',
+            columns: [
+                { label: 'Plan', key: 'name' }, { label: "Agent's percent", cls: 'amount', key: 'agent_percent' }, 'Tiers',
+                { label: "Cap on the company's share", cls: 'amount', key: 'cap_amount' }, 'Fees',
+                { label: 'Agents', cls: 'amount', key: 'agent_count' }, 'Actions',
+            ],
+            sort: { id: 'brokerage-plan-list' },
+            items: list,
+            row: BrokeragePage.planRowHtml,
+        });
+    },
+
+    // "80% from $50,000.00"
+    tierWords(t) { return `${BrokeragePage.pctWords(t.agent_percent)} from ${formatCurrency(t.threshold)}`; },
+
+    // "Transaction fee, $250.00" or "Franchise fee, 6%"
+    feeWords(f) { return `${f.name}, ${f.percent === null || f.percent === undefined ? formatCurrency(f.amount) : BrokeragePage.pctWords(f.percent)}`; },
+
+    planRowHtml(p) {
+        const id = Number(p.id);
+        const says = verb => `data-write aria-label="${escapeHtml(`${verb} ${p.name}`)}"`;
+        const words = (list, fn) => (list.length ? list.map(x => escapeHtml(fn(x))).join('<br>') : 'none');
+        return `<tr data-id="${id}"${p.is_active ? '' : ' class="row--dim"'}>
+            <td>${escapeHtml(p.name)}${p.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}</td>
+            <td class="amount">${BrokeragePage.pctWords(p.agent_percent)}</td>
+            <td>${words(p.tiers, BrokeragePage.tierWords)}</td>
+            <td class="amount">${p.cap_amount === null ? 'none' : formatCurrency(p.cap_amount)}</td>
+            <td>${words(p.fees, BrokeragePage.feeWords)}</td>
+            <td class="amount">${Number(p.agent_count)}</td>
+            <td class="actions">
+                ${rowAction('Edit', `BrokeragePage.showPlanForm(${id})`, { attrs: says('Edit') })}
+                ${rowAction('Delete', `BrokeragePage.removePlan(${id})`, { cls: 'btn-danger', attrs: `data-destructive ${says('Delete')}`, off: p.can_delete ? '' : p.cannot_delete_reason })}
+            </td>
+        </tr>`;
+    },
+
+    async showPlanForm(id = null) {
+        let p = { tier_method: 'split_deal', referral_timing: 'before_split', is_active: true, tiers: [], fees: [] };
+        try {
+            BrokeragePage._choices.vendors = await API.get('/vendors?active_only=true');
+            if (id) p = await API.get(`/brokerage/plans/${Number(id)}`);
+        } catch (err) { toast(err.message, 'error'); return; }
+        openModal(id ? 'Edit Commission Plan' : 'Add Commission Plan', BrokeragePage.planFormHtml(p), { wide: true });
+    },
+
+    // Pure, so tests read it.
+    planFormHtml(p) {
+        const v = BrokeragePage._val;
+        const part = (kind, heading, name, heads, rows, add) => `<div class="form-group full-width">
+                <h3 style="font-size:14px;margin:8px 0 4px;">${heading}</h3>
+                <div class="table-container"><table aria-label="${name}">
+                    <thead><tr>${heads.map(h => `<th scope="col">${h}</th>`).join('')}<th scope="col" class="actions">Actions</th></tr></thead>
+                    <tbody id="brk-${kind}-rows">${rows.map(r => BrokeragePage[`${kind}RowHtml`](r)).join('')}</tbody>
+                </table></div>
+                <button type="button" class="btn btn-sm btn-secondary" style="align-self:flex-start;margin-top:4px;" onclick="BrokeragePage.addRow('${kind}')">${add}</button></div>`;
+        return `<form id="brokerage-plan-form" onsubmit="BrokeragePage.savePlan(event, ${p.id ? Number(p.id) : 'null'})" data-amount-form>
+                <div class="form-grid">
+                    <div class="form-group"><label for="brk-plan-name">Plan name *</label>
+                        <input id="brk-plan-name" name="name" required maxlength="120" autocomplete="off" value="${v(p.name)}"></div>
+                    <div class="form-group"><label for="brk-plan-percent">Agent's percent *</label>
+                        <input id="brk-plan-percent" name="agent_percent" type="number" min="0" max="100" step="0.0001" required value="${v(p.agent_percent)}"></div>
+                    <div class="form-group"><label for="brk-plan-cap">Cap on the company's share ($) ${hint("The most the company's split keeps in one plan year. After that the agent's percent is 100. Fees are still taken. Blank is no cap.", 'Cap')}</label>
+                        <input id="brk-plan-cap" name="cap_amount" class="money" type="number" step="any" value="${v(p.cap_amount)}"></div>
+                    <div class="form-group"><label for="brk-plan-referral">Referral fees come out</label>
+                        <select id="brk-plan-referral" name="referral_timing">${BrokeragePage._opts(BrokeragePage.TIMINGS, p.referral_timing)}</select></div>
+                    ${part('tier', `Tiers ${hint("Once the agent has brought in this much commission in the plan year, the agent's percent becomes this one. Leave out for one percent all year.", 'Tiers')}`,
+                        'Tiers', ['Commission brought in ($)', "Agent's percent"], p.tiers, '+ Add Tier')}
+                    <div class="form-group"><label for="brk-plan-method">A deal that reaches a tier ${hintList('A deal that reaches a tier', [
+                        { name: 'Split that deal at the tier', text: 'The part of its commission past the tier takes the new percent.' },
+                        { name: 'Start with the next deal', text: 'The whole deal keeps the percent it started at; the next deal takes the new one.' },
+                    ])}</label>
+                        <select id="brk-plan-method" name="tier_method">${BrokeragePage._opts(BrokeragePage.TIER_METHODS, p.tier_method)}</select></div>
+                    ${part('fee', `Fees on every deal ${hintList('Fees on every deal', [
+                        { text: "Each is a percent or a dollar amount, not both, taken when the plan says. A percent is of the agent's part of the commission, or of what is left when the fee is taken." },
+                        { name: 'Per-deal fee', text: 'Kept by the company unless it is paid to someone.' },
+                        { name: 'Franchise fee', text: 'Paid to the franchisor, a vendor.' },
+                        { name: 'Team split', text: "Paid to the lead of the agent's team. Nothing is taken from the lead, or from an agent on no team." },
+                    ])}`, 'Fees on every deal', ['Name', 'Kind', 'When', 'Percent (%)', 'Percent of', 'Or amount ($)', 'Paid to'], p.fees, '+ Add Fee')}
+                    <div class="form-group full-width"><label for="brk-plan-notes">Notes</label>
+                        <textarea id="brk-plan-notes" name="notes" rows="2" maxlength="2000">${v(p.notes)}</textarea></div>
+                    ${p.id ? `<div class="form-group full-width"><label for="brk-plan-active" style="font-weight:normal;">
+                        <input type="checkbox" id="brk-plan-active" name="is_active" style="width:auto;" ${p.is_active ? 'checked' : ''}> Active</label></div>` : ''}
+                </div>
+                ${BrokeragePage._saveButtons('Save Plan')}
+            </form>`;
+    },
+
+    tierRowHtml(t = {}) {
+        const n = ++BrokeragePage._row;
+        const v = BrokeragePage._val;
+        return `<tr data-brk-row="tier">
+            <td><input data-field="threshold" aria-label="Commission brought in, row ${n}" class="money" type="number" step="any" required value="${v(t.threshold)}"></td>
+            <td><input data-field="tier_percent" aria-label="Agent's percent, row ${n}" type="number" min="0" max="100" step="0.0001" required value="${v(t.agent_percent)}"></td>
+            ${BrokeragePage._removeCell(`tier, row ${n}`)}</tr>`;
+    },
+
+    feeRowHtml(f = {}) {
+        const n = ++BrokeragePage._row;
+        const v = BrokeragePage._val;
+        const opts = BrokeragePage._opts;
+        return `<tr data-brk-row="fee">
+            <td><input data-field="fee_name" aria-label="Fee name, row ${n}" required maxlength="120" value="${v(f.name)}"></td>
+            <td><select data-field="kind" aria-label="Kind of fee, row ${n}">${opts(BrokeragePage.FEE_KINDS, f.kind)}</select></td>
+            <td><select data-field="timing" aria-label="When the fee is taken, row ${n}">${opts(BrokeragePage.TIMINGS, f.timing)}</select></td>
+            <td><input data-field="percent" aria-label="Fee percent, row ${n}" type="number" min="0" max="100" step="0.0001" style="width:80px;" value="${v(f.percent)}"></td>
+            <td><select data-field="percent_of" aria-label="What the fee percent is of, row ${n}">${opts({ commission: 'The commission', remaining: 'What is left' }, f.percent_of)}</select></td>
+            <td><input data-field="amount" aria-label="Fee amount, row ${n}" class="money" type="number" step="any" style="width:100px;" value="${v(f.amount)}"></td>
+            <td><select data-field="payee_vendor_id" aria-label="Who the fee is paid to, row ${n}">${BrokeragePage._pick(BrokeragePage._choices.vendors, f.payee_vendor_id, 'The company keeps it', f.payee_name)}</select></td>
+            ${BrokeragePage._removeCell(`fee, row ${n}`)}</tr>`;
+    },
+
+    // The plan form as the API takes it. Pure, so tests read it.
+    planPayload(v, tiers, fees, id) {
+        const b = BrokeragePage._blank;
+        const out = {
+            name: v.name, agent_percent: b(v.agent_percent), tier_method: v.tier_method, cap_amount: b(v.cap_amount),
+            referral_timing: v.referral_timing, notes: b(v.notes),
+            tiers: tiers.map(t => ({ threshold: b(t.threshold), agent_percent: b(t.tier_percent) })),
+            fees: fees.map(f => ({
+                name: f.fee_name, kind: f.kind, timing: f.timing, percent: b(f.percent), percent_of: f.percent_of,
+                amount: b(f.amount), payee_vendor_id: BrokeragePage._id(f.payee_vendor_id),
+            })),
+        };
+        if (id) out.is_active = !!v.is_active;
+        return out;
+    },
+
+    async savePlan(e, id) {
+        e.preventDefault();
+        const body = BrokeragePage.planPayload(BrokeragePage._values(e.target),
+            BrokeragePage._rows(e.target, 'tier'), BrokeragePage._rows(e.target, 'fee'), id);
+        try {
+            if (id) await API.put(`/brokerage/plans/${Number(id)}`, body);
+            else await API.post('/brokerage/plans', body);
+            toast(id ? 'Plan saved' : 'Plan added');
+            closeModal();
+            App.navigate('#/brokerage/plans');
+        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
+    },
+
+    async removePlan(id) {
+        if (!confirm('Delete this commission plan?')) return;
+        try { await API.del(`/brokerage/plans/${Number(id)}`); toast('Plan deleted'); App.navigate('#/brokerage/plans'); }
+        catch (err) { toast(err.message, 'error'); }
+    },
+};

@@ -84,6 +84,7 @@ and job-cost tables are described in their own sections below the table.
 | `in_kind_gifts`, `in_kind_gift_lines` | In-kind gifts |
 | `restriction_releases` | Releases from restriction between net-asset classes |
 | `jobs`, `job_budgets`, `job_costs`, `job_cost_lines`, `job_cost_to_complete`, `job_deposits`, `cost_codes`, `cost_types`, `equipment`, `trade_packages`, `trade_package_sections`, `sov_lines`, `change_orders`, `change_order_lines`, `pay_applications`, `pay_application_lines`, `lien_waivers` | Jobs, job costing and construction mode: described section by section below |
+| `brokerage_deals`, `brokerage_deal_agents`, `brokerage_deal_referrals`, `brokerage_deal_bills`, `brokerage_agents`, `brokerage_teams`, `agent_charges`, `agent_charges_taken`, `commission_plans`, `commission_plan_tiers`, `commission_plan_fees` | A real estate brokerage's deals (each on a job of its own), agents (each on a vendor), what agents owe and what closings took toward it, and commission plans (#1696); a closed deal keeps its statement as posted, and an agent's plan-year totals are added up from closed deals |
 
 **Document tax rates (#1366).** `invoices`, `estimates`, `credit_memos`,
 `recurring_invoices`, `bills`, `purchase_orders` and `vendor_credits` each

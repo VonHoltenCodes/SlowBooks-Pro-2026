@@ -920,7 +920,7 @@ const SettingsPage = {
                         s.company_type === 'construction' ? { name: 'Default estimate terms, inclusions and exclusions', id: 'estimate-terms-help', text: "A new estimate starts with this text; edit it on any estimate. It prints above the acceptance block on the owner's PDF." } : null,
                         s.company_type === 'construction' ? { name: 'Estimate style', id: 'estimate-style-help', text: 'How a new estimate is laid out; an estimate that already uses packages, allowances, alternates or markups opens as a commercial bid.' } : null,
                         s.company_type === 'construction' ? { name: 'Default markup (%)', id: 'estimate-default-markup-help', hidden: s.estimate_style !== 'line_markup', text: 'A new estimate line starts with this markup on its cost; change it on any line.' } : null,
-                        { name: 'Company Type', id: 'company-type-help', text: 'Nonprofit shows donors, pledges, donations and funds in place of customers, invoices, sales receipts and classes, and adds the net-asset accounts and statements. Construction adds the contractor accounts (retainage, customer deposits, use tax, Construction in Progress), the standard cost codes (only if you have none of your own yet), and a Sub vendor type. Your data does not change; switch back any time.' },
+                        { name: 'Company Type', id: 'company-type-help', text: 'Nonprofit shows donors, pledges, donations and funds in place of customers, invoices, sales receipts and classes, and adds the net-asset accounts and statements. Construction adds the contractor accounts (retainage, customer deposits, use tax, Construction in Progress), the standard cost codes (only if you have none of your own yet), and a Sub vendor type. Real Estate keeps the business words and offers the Brokerage area under Features: deals, agents and commission plans. Your data does not change; switch back any time.' },
                         { name: 'Entity type', id: 'entity-type-help', text: "Your company's legal form. It decides which tax return applies and, chosen before the first posting, the equity accounts: owner's equity and draw; partner capital and distributions; or common stock, paid-in capital and shareholder distributions. Once the books have postings the chart is yours to rename under Chart of Accounts; nothing is reseeded. It never changes your books." },
                         { name: 'Taxed as', id: 'llc-tax-election-help', hidden: s.entity_type !== 'llc', text: 'How this LLC is taxed. A single-member LLC taxed as a sole proprietor files Schedule C; the others file a partnership or corporate return.' },
                         { name: 'Use account numbers', id: 'use-account-numbers-help', text: 'On, the chart has a Number column, accounts list by number, and every picker and report names an account "6100 - Name". Off, for a business that does not number its accounts: the number is left off the chart, the pickers, the reports and the PDFs, accounts list by name within their type, and an imported account without a number stays without one. A number is optional either way; an account keeps the number it has.' },
@@ -964,10 +964,11 @@ const SettingsPage = {
                         <div class="form-group" id="estimate-default-markup-group" ${s.estimate_style !== 'line_markup' ? 'hidden' : ''}><label for="estimate-default-markup">Default markup (%)</label>
                             <input id="estimate-default-markup" name="estimate_default_markup_pct" aria-describedby="estimate-default-markup-help" type="number" step="0.0001" min="0" max="1000" value="${escapeHtml(s.estimate_default_markup_pct || '')}"></div>` : ''}
                         <div class="form-group full-width"><label for="company-type">Company Type</label>
-                            <select id="company-type" name="company_type" aria-describedby="company-type-help" data-prev="${s.company_type === 'nonprofit' ? 'nonprofit' : (s.company_type === 'construction' ? 'construction' : 'business')}" onchange="SettingsPage.changeCompanyType(this)">
-                                <option value="business" ${(s.company_type !== 'nonprofit' && s.company_type !== 'construction') ? 'selected' : ''}>Business</option>
+                            <select id="company-type" name="company_type" aria-describedby="company-type-help" data-prev="${['nonprofit', 'construction', 'real_estate'].includes(s.company_type) ? s.company_type : 'business'}" onchange="SettingsPage.changeCompanyType(this)">
+                                <option value="business" ${!['nonprofit', 'construction', 'real_estate'].includes(s.company_type) ? 'selected' : ''}>Business</option>
                                 <option value="nonprofit" ${s.company_type === 'nonprofit' ? 'selected' : ''}>Nonprofit</option>
                                 <option value="construction" ${s.company_type === 'construction' ? 'selected' : ''}>Construction</option>
+                                <option value="real_estate" ${s.company_type === 'real_estate' ? 'selected' : ''}>Real Estate</option>
                             </select>
                         </div>
                         <div class="form-group"><label for="entity-type">Entity type</label>
@@ -2837,9 +2838,13 @@ const SettingsPage = {
     _featureOnIn(s, key) {
         const f = SettingsPage._featureTable()[key];
         if (!f) return true;
+        if (!SettingsPage._featureOffered(f, s)) return false;
         if (SettingsPage._featureKeptBy(f, s)) return true;
         return String((s || {})[f.setting] ?? (f.offByDefault ? 'false' : 'true')) !== 'false';
     },
+
+    // An area for one company type (Brokerage) is offered to no other.
+    _featureOffered(f, s) { return !f.only || f.only === (s || {}).company_type; },
 
     // The company type that keeps this area on ('construction',
     // 'nonprofit'), or '' when the company may turn it off.
@@ -2854,7 +2859,7 @@ const SettingsPage = {
     },
 
     _featureHints(s) {
-        return Object.entries(SettingsPage._featureTable()).map(([key, f]) => ({
+        return Object.entries(SettingsPage._featureTable()).filter(([, f]) => SettingsPage._featureOffered(f, s)).map(([key, f]) => ({
             name: T(f.label), id: `feature-${key}-help`, text: escapeHtml(Terms.text(f.hides || '')),
         }));
     },
@@ -2863,7 +2868,7 @@ const SettingsPage = {
 
     _featureSwitches(s) {
         SettingsPage._featureSig = Object.keys(SettingsPage._featureTable()).filter(k => !SettingsPage._featureOnIn(s, k)).join(',');
-        const rows = Object.entries(SettingsPage._featureTable()).map(([key, f]) => {
+        const rows = Object.entries(SettingsPage._featureTable()).filter(([, f]) => SettingsPage._featureOffered(f, s)).map(([key, f]) => {
             const on = SettingsPage._featureOnIn(s, key);
             const kept = SettingsPage._featureKeptBy(f, s);
             return `<div class="feature-switch" data-feature-switch="${escapeHtml(key)}" style="margin-bottom:6px;">
@@ -3398,7 +3403,7 @@ const SettingsPage = {
     // the whole shell has to come up again in the new words.
     async changeCompanyType(sel) {
         const value = sel.value;
-        // Three types now, so the one the select held is remembered on it
+        // Several types, so the one the select held is remembered on it
         // rather than inferred (data-prev, set when the form rendered).
         const previous = sel.dataset.prev || 'business';
         // The switch reloads the page; other changes on it are saved with
@@ -3407,6 +3412,7 @@ const SettingsPage = {
         const prompts = {
             nonprofit: 'Switch this company to nonprofit mode? Screens will say donor, pledge, donation and fund; the net-asset accounts are added. Nothing in your data changes.',
             construction: 'Switch this company to construction mode? A subcontractor says "Sub"; the contractor accounts (retainage receivable and payable, customer deposits, use tax, construction in progress, equipment and other job costs) are added, and the standard division and section cost codes if you have none of your own yet. Nothing in your data changes.',
+            real_estate: 'Switch this company to real estate mode? Screens keep the business words. Turn on Brokerage under Settings → Company → Features for deals, agents and commission plans. Nothing in your data changes.',
             business: 'Switch this company back to business mode? Screens return to customer, invoice, sales receipt and class. Nothing in your data changes.',
         };
         const msg = (prompts[value] || prompts.business)

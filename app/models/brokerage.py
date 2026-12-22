@@ -1,0 +1,404 @@
+# ============================================================================
+# Brokerage (#1696): a real estate company's deals, its agents, their
+# commission plans and what a closing posts.
+#
+#   CommissionPlan      how a commission is divided, as the brokerage enters
+#                       it: the agent's percent, tiers by the commission
+#                       brought in during the agent's plan year, a cap on the
+#                       company's share, and when a referral fee comes out.
+#   CommissionPlanTier  from this much in the plan year, this percent.
+#   CommissionPlanFee   a fee, franchise fee or team split the plan takes on
+#                       every deal, before or after the split.
+#   BrokerageTeam       agents who work together; one of them leads it.
+#   BrokerageAgent      a vendor's agent profile. The vendor is who bills,
+#                       Pay Bills and the 1099 name, as for any vendor.
+#   AgentCharge         what an agent owes the brokerage (a desk fee, dues).
+#   AgentChargeTaken    what a closing took out of a commission toward one.
+#   BrokerageDeal       one side of a sale or a lease, on a job of its own.
+#   DealAgent           an agent on it, their percent of the side's
+#                       commission, and, once closed, what the closing
+#                       figured: the plan year's totals are read from these.
+#   DealReferral        a fee owed to another brokerage on this deal.
+#   DealBill            the bills a closing made, void ones included.
+#
+# See app/services/brokerage.py for the arithmetic and brokerage_closing.py
+# for what is posted.
+# ============================================================================
+
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import relationship
+
+from app.database import Base
+
+SIDES = ("listing", "buyer", "both")
+DEAL_TYPES = ("sale", "lease")
+DEAL_STATUSES = ("pending", "closed", "fell_through")
+# What a tier's threshold does to the deal that reaches it: the part past it
+# takes the new percent, or the whole deal keeps the percent it started at.
+TIER_METHODS = ("split_deal", "next_deal")
+# Where a fee comes out: of the commission before it is split, of the
+# agent's share after, or of the company's share after.
+TIMINGS = ("before_split", "agent_share", "company_share")
+FEE_KINDS = ("fee", "franchise", "team")
+# What a fee's percent is a percent of: the agent's part of the commission,
+# or what is left of the amount it comes out of.
+PERCENT_OF = ("commission", "remaining")
+
+
+class CommissionPlan(Base):
+    __tablename__ = "commission_plans"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(120), nullable=False)
+    # The agent's percent of the commission: 70 is 70%
+    agent_percent = Column(Numeric(7, 4), nullable=False)
+    tier_method = Column(String(12), nullable=False, default="split_deal")
+    # The most the company's split keeps in a plan year. Blank: no cap.
+    cap_amount = Column(Numeric(15, 2), nullable=True)
+    referral_timing = Column(String(14), nullable=False, default="before_split")
+    notes = Column(Text, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (UniqueConstraint("name", name="uq_commission_plan_name"),)
+
+    tiers = relationship(
+        "CommissionPlanTier",
+        back_populates="plan",
+        cascade="all, delete-orphan",
+        order_by="CommissionPlanTier.threshold",
+    )
+    fees = relationship(
+        "CommissionPlanFee",
+        back_populates="plan",
+        cascade="all, delete-orphan",
+        order_by="CommissionPlanFee.sort_order",
+    )
+
+
+class CommissionPlanTier(Base):
+    __tablename__ = "commission_plan_tiers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    plan_id = Column(
+        Integer,
+        ForeignKey("commission_plans.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # Commission brought in during the plan year, at or past which the
+    # percent applies
+    threshold = Column(Numeric(15, 2), nullable=False)
+    agent_percent = Column(Numeric(7, 4), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("plan_id", "threshold", name="uq_commission_plan_tier"),
+    )
+
+    plan = relationship("CommissionPlan", back_populates="tiers")
+
+
+class CommissionPlanFee(Base):
+    __tablename__ = "commission_plan_fees"
+
+    id = Column(Integer, primary_key=True, index=True)
+    plan_id = Column(
+        Integer,
+        ForeignKey("commission_plans.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    sort_order = Column(Integer, nullable=False, default=0)
+    name = Column(String(120), nullable=False)
+    kind = Column(String(12), nullable=False, default="fee")
+    timing = Column(String(14), nullable=False, default="before_split")
+    # A percent or an amount, never both
+    percent = Column(Numeric(7, 4), nullable=True)
+    percent_of = Column(String(12), nullable=False, default="commission")
+    amount = Column(Numeric(15, 2), nullable=True)
+    # Who it is paid to: a franchise fee's franchisor. Blank on a fee: the
+    # company keeps it. A team split is paid to the team's lead.
+    payee_vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=True)
+
+    plan = relationship("CommissionPlan", back_populates="fees")
+    payee = relationship("Vendor", foreign_keys=[payee_vendor_id])
+
+
+class BrokerageTeam(Base):
+    __tablename__ = "brokerage_teams"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(120), nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("name", name="uq_brokerage_team_name"),)
+
+    agents = relationship("BrokerageAgent", back_populates="team")
+
+    @property
+    def lead(self):
+        return next((a for a in self.agents if a.leads_team), None)
+
+
+class BrokerageAgent(Base):
+    __tablename__ = "brokerage_agents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    vendor_id = Column(
+        Integer, ForeignKey("vendors.id"), nullable=False, unique=True, index=True
+    )
+    license_number = Column(String(100), nullable=True)
+    license_expires = Column(Date, nullable=True)
+    start_date = Column(Date, nullable=True)
+    # The day the plan year starts, every year: 1 and 1 is January 1
+    plan_year_month = Column(Integer, nullable=False, default=1)
+    plan_year_day = Column(Integer, nullable=False, default=1)
+    team_id = Column(
+        Integer, ForeignKey("brokerage_teams.id"), nullable=True, index=True
+    )
+    leads_team = Column(Boolean, nullable=False, default=False)
+    plan_id = Column(
+        Integer, ForeignKey("commission_plans.id"), nullable=True, index=True
+    )
+    # What the agent had already brought in, and the company's share of it,
+    # in the plan year this date falls in, before SlowBooks Pro kept deals
+    opening_date = Column(Date, nullable=True)
+    opening_commission = Column(Numeric(15, 2), nullable=False, default=0)
+    opening_company_share = Column(Numeric(15, 2), nullable=False, default=0)
+    # Who a billed charge is invoiced to: a customer for the same person
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
+    notes = Column(Text, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    vendor = relationship("Vendor", foreign_keys=[vendor_id])
+    customer = relationship("Customer", foreign_keys=[customer_id])
+    team = relationship("BrokerageTeam", back_populates="agents")
+    plan = relationship("CommissionPlan")
+    charges = relationship(
+        "AgentCharge", back_populates="agent", order_by="AgentCharge.date"
+    )
+
+    @property
+    def name(self) -> str:
+        return self.vendor.name if self.vendor else ""
+
+
+class AgentCharge(Base):
+    __tablename__ = "agent_charges"
+
+    id = Column(Integer, primary_key=True, index=True)
+    agent_id = Column(
+        Integer, ForeignKey("brokerage_agents.id"), nullable=False, index=True
+    )
+    date = Column(Date, nullable=False)
+    description = Column(String(200), nullable=False)
+    amount = Column(Numeric(15, 2), nullable=False)
+    # What of it was billed, and the invoice that billed it. A void invoice
+    # counts as none.
+    billed_amount = Column(Numeric(15, 2), nullable=False, default=0)
+    invoice_id = Column(
+        Integer,
+        ForeignKey("invoices.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    agent = relationship("BrokerageAgent", back_populates="charges")
+    invoice = relationship("Invoice")
+    taken = relationship(
+        "AgentChargeTaken", back_populates="charge", cascade="all, delete-orphan"
+    )
+
+
+class BrokerageDeal(Base):
+    __tablename__ = "brokerage_deals"
+
+    id = Column(Integer, primary_key=True, index=True)
+    # The deal's own job: its income, cost and profit, and its client
+    job_id = Column(
+        Integer, ForeignKey("jobs.id"), nullable=False, unique=True, index=True
+    )
+    deal_type = Column(String(8), nullable=False, default="sale")
+    side = Column(String(8), nullable=False)
+    property_address = Column(String(200), nullable=False)
+    property_city = Column(String(100), nullable=True)
+    property_state = Column(String(2), nullable=True)
+    property_zip = Column(String(20), nullable=True)
+    # The sale price, or a lease's total rent
+    price = Column(Numeric(15, 2), nullable=False, default=0)
+    # The side's commission: a percent of the price, or an amount
+    commission_percent = Column(Numeric(7, 4), nullable=True)
+    commission_amount = Column(Numeric(15, 2), nullable=True)
+    contract_date = Column(Date, nullable=True)
+    expected_closing_date = Column(Date, nullable=True)
+    closed_date = Column(Date, nullable=True)
+    lead_source = Column(String(120), nullable=True)
+    status = Column(String(12), nullable=False, default="pending", index=True)
+    closing_company = Column(String(200), nullable=True)
+    closing_company_address = Column(Text, nullable=True)
+    closing_file_number = Column(String(60), nullable=True)
+    notes = Column(Text, nullable=True)
+    # The order deals closed on one day were closed in; kept by a reopened
+    # deal, so correcting it does not move it behind the others
+    close_seq = Column(Integer, nullable=True)
+    # The closing's own entry, and the statement as it was posted (JSON)
+    transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True)
+    statement = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    job = relationship("Job")
+    agents = relationship(
+        "DealAgent",
+        back_populates="deal",
+        cascade="all, delete-orphan",
+        order_by="DealAgent.sort_order",
+    )
+    referrals = relationship(
+        "DealReferral",
+        back_populates="deal",
+        cascade="all, delete-orphan",
+        order_by="DealReferral.sort_order",
+    )
+    bills = relationship(
+        "DealBill",
+        back_populates="deal",
+        cascade="all, delete-orphan",
+        order_by="DealBill.id",
+    )
+
+
+class DealAgent(Base):
+    __tablename__ = "brokerage_deal_agents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    deal_id = Column(
+        Integer,
+        ForeignKey("brokerage_deals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    agent_id = Column(
+        Integer, ForeignKey("brokerage_agents.id"), nullable=False, index=True
+    )
+    sort_order = Column(Integer, nullable=False, default=0)
+    # Of the side's commission; a deal's agents add up to 100
+    share_percent = Column(Numeric(7, 4), nullable=False)
+    # Blank: the agent's own plan
+    plan_id = Column(Integer, ForeignKey("commission_plans.id"), nullable=True)
+    # The closing company pays the agent, so the brokerage never holds it
+    paid_at_closing = Column(Boolean, nullable=False, default=False)
+    # The most this deal takes toward what the agent owes. Blank: all of it.
+    charges_limit = Column(Numeric(15, 2), nullable=True)
+    # Set while the deal is closed: the commission that was split and the
+    # company's share of it, which the plan year's totals are added up from
+    split_commission = Column(Numeric(15, 2), nullable=True)
+    split_company_share = Column(Numeric(15, 2), nullable=True)
+    net_amount = Column(Numeric(15, 2), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("deal_id", "agent_id", name="uq_brokerage_deal_agent"),
+    )
+
+    deal = relationship("BrokerageDeal", back_populates="agents")
+    agent = relationship("BrokerageAgent")
+    plan = relationship("CommissionPlan")
+
+
+class DealReferral(Base):
+    __tablename__ = "brokerage_deal_referrals"
+
+    id = Column(Integer, primary_key=True, index=True)
+    deal_id = Column(
+        Integer,
+        ForeignKey("brokerage_deals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    sort_order = Column(Integer, nullable=False, default=0)
+    vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=False, index=True)
+    # Of the side's commission, or an amount
+    percent = Column(Numeric(7, 4), nullable=True)
+    amount = Column(Numeric(15, 2), nullable=True)
+    paid_at_closing = Column(Boolean, nullable=False, default=False)
+
+    deal = relationship("BrokerageDeal", back_populates="referrals")
+    vendor = relationship("Vendor")
+
+
+class DealBill(Base):
+    __tablename__ = "brokerage_deal_bills"
+
+    id = Column(Integer, primary_key=True, index=True)
+    deal_id = Column(
+        Integer,
+        ForeignKey("brokerage_deals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    bill_id = Column(
+        Integer, ForeignKey("bills.id"), nullable=False, unique=True, index=True
+    )
+
+    deal = relationship("BrokerageDeal", back_populates="bills")
+    bill = relationship("Bill")
+
+
+class AgentChargeTaken(Base):
+    __tablename__ = "agent_charges_taken"
+
+    id = Column(Integer, primary_key=True, index=True)
+    charge_id = Column(
+        Integer,
+        ForeignKey("agent_charges.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    deal_id = Column(
+        Integer,
+        ForeignKey("brokerage_deals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    amount = Column(Numeric(15, 2), nullable=False)
+
+    charge = relationship("AgentCharge", back_populates="taken")
+    deal = relationship("BrokerageDeal")
+
+
+TABLES = (
+    CommissionPlan,
+    CommissionPlanTier,
+    CommissionPlanFee,
+    BrokerageTeam,
+    BrokerageAgent,
+    AgentCharge,
+    BrokerageDeal,
+    DealAgent,
+    DealReferral,
+    DealBill,
+    AgentChargeTaken,
+)

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Commission disbursement instruction</title>
+    <meta charset="utf-8">
+<style>
+{% include '_print_text.html' %}
+    {# Commission disbursement instruction (#1696): who the closing company
+       pays out of this side's commission, and how much. The footer is printed once, in the flow at the end, kept with
+       the block before it. #}
+    @page { size: {{ 'A4' if paper_size == 'a4' else 'letter' }}; margin: 0.6in 0.6in; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 9.5pt; color: #1a1a2e; line-height: 1.4; margin: 0; }
+    .header { display: flex; justify-content: space-between; margin-bottom: 12px; }
+    .company-name { font-size: 13pt; font-weight: 700; color: #003366; margin-bottom: 2px; }
+    .company-info { font-size: 8.5pt; color: #4a4a6a; }
+    .doc-title { text-align: right; }
+    .doc-title h1 { font-size: 13pt; font-weight: 700; color: #003366; margin: 0; letter-spacing: 0.04em; }
+    .doc-title .sub { font-size: 9pt; color: #444; margin-top: 3px; }
+    h2 { font-size: 10.5pt; color: #003366; margin: 12px 0 4px; break-after: avoid; page-break-after: avoid; }
+    table.facts, table.grid { table-layout: fixed; width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+    table.facts th { text-align: left; font-size: 8pt; color: #003366; padding: 2px 6px 2px 0; vertical-align: top; }
+    table.facts td { padding: 2px 10px 2px 0; vertical-align: top; }
+    table.grid th { background: #003366; color: white; padding: 4px 6px; font-size: 8pt; font-weight: 700; text-align: left; }
+    table.grid td { padding: 4px 6px; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+    table.grid th.r, table.grid td.r { text-align: right; }
+    table.grid td.r { font-variant-numeric: tabular-nums; }
+    table.grid tr { break-inside: avoid; page-break-inside: avoid; }
+    table.grid tr.subtotal td { font-weight: 700; }
+    table.grid tr.total td { font-weight: 700; color: #003366; border-top: 2px solid #003366; }
+    .small { font-size: 8pt; color: #444; }
+    .sign { margin-top: 26px; break-inside: avoid; page-break-inside: avoid; }
+    .sign td { padding: 0 18px 0 0; vertical-align: bottom; }
+    .sign .rule { border-top: 1px solid #333; padding-top: 3px; font-size: 8pt; color: #444; }
+    .footer { margin-top: 12px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 6px 0; }
+</style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            {% if company_logo_data_uri %}<img class="company-logo" src="{{ company_logo_data_uri }}" alt="" style="display:block;max-height:40px;max-width:160px;margin-bottom:4px">{% endif %}
+            <div class="company-name">{{ employer.get('name') or 'Company' }}</div>
+            <div class="company-info">
+                {% if employer.get('address') %}{{ employer.get('address') }}<br>{% endif %}
+                {% if employer.get('city') %}{{ employer.get('city') }}, {{ employer.get('state', '') }} {{ employer.get('zip', '') }}<br>{% endif %}
+                {% if employer.get('phone') %}{{ employer.get('phone') }}{% endif %}
+            </div>
+        </div>
+        <div class="doc-title">
+            <h1>COMMISSION DISBURSEMENT INSTRUCTION</h1>
+            <div class="sub">Closing {{ on | fdate }}</div>
+        </div>
+    </div>
+    {% if deal.closing_company %}
+    <h2>To</h2>
+    <div>{{ deal.closing_company }}{% for line in (deal.closing_company_address or '').splitlines() %}<br>{{ line }}{% endfor %}</div>
+    {% endif %}
+    <table class="facts">
+        <colgroup><col style="width:16%"><col style="width:40%"><col style="width:16%"><col style="width:28%"></colgroup>
+        <tr><th>Property</th><td>{% for line in property_lines %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td><th>{{ price_label }}</th><td>{{ deal.price | currency }}</td></tr>
+        <tr><th>Client</th><td>{{ client }}</td><th>Side</th><td>{{ side }}</td></tr>
+        <tr><th>Closing company</th><td>{{ deal.closing_company or '' }}</td><th>File number</th><td>{{ deal.closing_file_number or '' }}</td></tr>
+    </table>
+
+    <p>Please pay this side's commission of {{ s.gross | currency }} at the closing as follows.</p>
+    <table class="grid">
+        <colgroup><col style="width:46%"><col style="width:32%"><col style="width:22%"></colgroup>
+        <thead><tr><th>Pay to</th><th>For</th><th class="r">Amount</th></tr></thead>
+        <tbody>
+        {% for p in direct %}
+        <tr><td>{{ p.name }}</td><td>{{ 'Referral fee' if p.account == 'referral' else p.label }}</td><td class="r">{{ p.amount | currency }}</td></tr>
+        {% endfor %}
+        {% if s.to_brokerage != '0.00' %}
+        <tr><td>{{ employer.get('name') or 'Company' }}</td><td>Commission to the brokerage</td><td class="r">{{ s.to_brokerage | currency }}</td></tr>
+        {% endif %}
+        <tr class="total"><td colspan="2">Total commission</td><td class="r">{{ s.gross | currency }}</td></tr>
+        </tbody>
+    </table>
+
+    <table class="sign" style="table-layout:fixed;width:100%;border-collapse:collapse">
+        <colgroup><col style="width:66%"><col style="width:34%"></colgroup>
+        <tr><td><div class="rule">Authorized by, for {{ employer.get('name') or 'the brokerage' }}</div></td><td><div class="rule">Date</div></td></tr>
+    </table>
+    <div class="footer">Prepared with {{ product_name }} on {{ prepared | fdate }}</div>
+</body>
+</html>

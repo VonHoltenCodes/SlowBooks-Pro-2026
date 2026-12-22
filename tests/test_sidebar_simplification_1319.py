@@ -43,6 +43,7 @@ SECTIONS = {
         "job-costs",
         "expenses",
     ],
+    "Brokerage": ["brokerage-deals", "brokerage-agents", "brokerage-plans"],
     "Payroll & HR": [
         "employees",
         "payroll",
@@ -153,6 +154,10 @@ def test_each_moved_entry_keeps_its_address_and_its_marks():
         page for page, (_, attrs) in links.items() if "data-nonprofit" in attrs
     }
     assert nonprofit == {"in-kind-gifts", "releases", "functional-allocations"}
+    real_estate = {
+        page for page, (_, attrs) in links.items() if "data-real-estate" in attrs
+    }
+    assert real_estate == set(SECTIONS["Brokerage"])
 
 
 def test_the_pages_say_where_the_other_is():
@@ -172,4 +177,4 @@ def test_the_docs_say_so():
     assert "#1319" in section
     features = (ROOT / "docs" / "features.md").read_text(encoding="utf-8")
     assert "#1319" in features
-    assert "53 sidebar nav links" in features
+    assert "56 sidebar nav links" in features

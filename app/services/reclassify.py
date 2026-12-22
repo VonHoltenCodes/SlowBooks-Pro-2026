@@ -100,6 +100,7 @@ SOURCE_LABELS = {
     "asset_acquisition": "Fixed asset",
     "sales_tax_payment": "Sales tax payment",
     "late_fee": "Late fee",
+    "commission_closing": "Commission closing",
     "adjustment": "Inventory adjustment",
     "inventory_adjustment": "Inventory adjustment",
 }

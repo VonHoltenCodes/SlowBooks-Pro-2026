@@ -42,7 +42,7 @@ const FastRack = {
     // the bar's data-action has it; alt: its Alt letter; page: the
     // sidebar's data-page; write: only enters things; accountant: an
     // accountant's sign-in may use it; admin: the administrator's;
-    // nonprofit: a nonprofit company's.
+    // nonprofit: a nonprofit company's; realEstate: a real estate company's.
     CATALOG: [
         // Pages, in the sidebar's order (#1319 moved several; ids, targets and pages as they were)
         { id: 'home', label: 'Home', kind: 'nav', target: '#/', page: 'dashboard', alt: 'H' },
@@ -67,6 +67,9 @@ const FastRack = {
         { id: 'vendor_credits', label: 'Vendor Credits', kind: 'nav', target: '#/vendor-credits', page: 'vendor-credits' },
         { id: 'job_costs', label: 'Job Costs', kind: 'nav', target: '#/job-costs', page: 'job-costs' },
         { id: 'expenses', label: 'Expenses', kind: 'nav', target: '#/expenses', page: 'expenses' },
+        { id: 'brokerage_deals', label: 'Deals', kind: 'nav', target: '#/brokerage/deals', page: 'brokerage-deals', realEstate: true },
+        { id: 'brokerage_agents', label: 'Agents', kind: 'nav', target: '#/brokerage/agents', page: 'brokerage-agents', realEstate: true },
+        { id: 'brokerage_plans', label: 'Commission Plans', kind: 'nav', target: '#/brokerage/plans', page: 'brokerage-plans', realEstate: true },
         { id: 'employees', label: 'Employees', kind: 'nav', target: '#/employees', page: 'employees' },
         { id: 'payroll', label: 'Payroll', kind: 'nav', target: '#/payroll', page: 'payroll' },
         { id: 'hr_onboarding', label: 'Onboarding', kind: 'nav', target: '#/hr/onboarding', page: 'hr-onboarding' },
@@ -122,6 +125,7 @@ const FastRack = {
         { id: 'new_journal_entry', label: 'New Journal Entry', kind: 'action', target: 'JournalPage.showForm', open: () => JournalPage.showForm(), write: true, accountant: true },
         { id: 'new_bank_rule', label: 'New Bank Rule', kind: 'action', target: 'BankRulesPage.showForm', open: () => BankRulesPage.showForm(), write: true },
         { id: 'new_release', label: 'New Release', kind: 'action', target: 'ReleasesPage.showForm', open: () => ReleasesPage.showForm(), write: true, nonprofit: true },
+        { id: 'new_deal', label: 'New Deal', kind: 'action', target: 'BrokeragePage.showDealForm', open: () => BrokeragePage.showDealForm(), write: true, admin: true, realEstate: true },
         { id: 'new_time_entry', label: 'New Time Entry', kind: 'action', target: 'TimeEntriesPage.showForm', open: () => TimeEntriesPage.showForm(), write: true },
         { id: 'new_employee', label: 'New Employee', kind: 'action', target: 'EmployeesPage.showForm', open: () => EmployeesPage.showForm(), write: true, admin: true },
         { id: 'new_reseller_permit', label: 'New Reseller Permit', kind: 'action', target: 'ResellerPermitsPage.showForm', open: () => ResellerPermitsPage.showForm(), write: true },
@@ -157,6 +161,7 @@ const FastRack = {
                 && ((item.page && app.featureOff('pages', item.page)) || app.featureOff('rack', item.id))) return false;
         }
         if (item.nonprofit && !(typeof Terms !== 'undefined' && Terms.isNonprofit())) return false;
+        if (item.realEstate && !(typeof Terms !== 'undefined' && Terms.isRealEstate())) return false;
         return true;
     },
 

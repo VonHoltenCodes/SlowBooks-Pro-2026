@@ -127,6 +127,7 @@ _LINKS = {
     # An owner deposit (#555) has no document page of its own (it lives in
     # the job's Pay apps tab), so it and its void open as the journal entry.
     "job_deposit": "/#/journal/{txn}",
+    "commission_closing": "/#/brokerage/deals/{id}",
     "job_deposit_void": "/#/journal/{txn}",
     "payroll": "/#/payroll/{id}",
     "payroll_void": "/#/payroll/{id}",
@@ -204,6 +205,7 @@ _WORDS = {
     "job_cost": "Job cost",
     "job_cost_reversal": "Job cost reversal",
     "job_deposit": "Job deposit",
+    "commission_closing": "Commission closing",
     "payroll": "Pay run",
     "pto": "Time off accrual",
     "in_kind_gift": "In-kind gift",

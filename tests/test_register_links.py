@@ -57,26 +57,32 @@ def test_every_register_link_opens_a_view():
     # a nonprofit's postings (a release, an allocation, an in-kind gift)
     # open in a nonprofit company; elsewhere the page says it is theirs
     nonprofit = {"restriction_release", "functional_allocation", "in_kind_gift"}
+    # and a deal's closing (#1696) in a real estate company, with Brokerage
+    # turned off too: what is on the books stays reachable
+    real_estate = {"commission_closing"}
     business = [
         link
         for kind, link in links.items()
-        if not any(kind.startswith(n) for n in nonprofit)
+        if not any(kind.startswith(n) for n in nonprofit | real_estate)
     ]
+    deals = [links[kind] for kind in real_estate]
     shown = _node("app_routes_probe.js", json.dumps(sorted(set(business))))
     shown.update(
         _node(
             "app_routes_probe.js",
-            json.dumps(sorted(set(links.values()) - set(business))),
+            json.dumps(sorted(set(links.values()) - set(business) - set(deals))),
             "--nonprofit",
         )
     )
+    shown.update(_node("app_routes_probe.js", json.dumps(deals), "--real-estate"))
     for kind, link in links.items():
         page = shown[link]
         assert page["page"] != "<p>Page not found</p>", (kind, link)
         viewers = [
             c
             for c in page["calls"]
-            if c[0].rsplit(".", 1)[-1] in ("view", "showDetail", "viewPayment")
+            if c[0].rsplit(".", 1)[-1]
+            in ("view", "showDetail", "viewPayment", "renderDeal")
         ]
         assert viewers and viewers[-1][1:] == ["7"], (kind, link, page["calls"])
 

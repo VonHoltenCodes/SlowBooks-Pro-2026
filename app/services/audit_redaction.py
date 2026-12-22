@@ -69,6 +69,18 @@ HR_TABLES = frozenset(
         "local_tax_jurisdictions",
         "local_tax_rates",
         "pay_stub_local_taxes",
+        # brokerage (#1696): the agents, their plans, what they owe and earn
+        "commission_plans",
+        "commission_plan_tiers",
+        "commission_plan_fees",
+        "brokerage_teams",
+        "brokerage_agents",
+        "agent_charges",
+        "agent_charges_taken",
+        "brokerage_deals",
+        "brokerage_deal_agents",
+        "brokerage_deal_referrals",
+        "brokerage_deal_bills",
     }
 )
 

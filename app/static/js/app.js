@@ -106,6 +106,11 @@ const App = {
         '/hr/local-taxes':  { page: 'hr-local-tax',    label: 'Local Taxes',       render: () => LocalTaxPage.render() },
         '/hr/deductions':   { page: 'hr-deductions',   label: 'Garnishments',      render: () => DeductionsPage.render() },
         '/hr/tax-forms':    { page: 'hr-tax-forms',    label: 'Tax Forms',         render: () => TaxFormsPage.render() },
+        // Brokerage (#1696): a Real Estate company's deals, agents and plans
+        '/brokerage/deals':     { page: 'brokerage-deals',  label: 'Deals',            realEstate: true, render: () => BrokeragePage.renderDeals() },
+        '/brokerage/deals/:id': { page: 'brokerage-deals',  label: 'Deal',             realEstate: true, posting: true, render: (id) => BrokeragePage.renderDeal(id) },
+        '/brokerage/agents':    { page: 'brokerage-agents', label: 'Agents',           realEstate: true, render: () => BrokeragePage.renderAgents() },
+        '/brokerage/plans':     { page: 'brokerage-plans',  label: 'Commission Plans', realEstate: true, render: () => BrokeragePage.renderPlans() },
         '/reseller-permits':{ page: 'reseller-permits',label: 'Reseller Permits', render: () => ResellerPermitsPage.render() },
         // Phase 9: Analytics (real-time business intelligence)
         '/analytics':     { page: 'analytics',       label: 'Analytics & AI',     render: () => AnalyticsPage.render() },
@@ -899,11 +904,18 @@ const App = {
             App.setStatus(`${route.label} — construction companies only`);
             return;
         }
+        // And for a real estate company's own pages (#1696).
+        if (route.realEstate && !Terms.isRealEstate()) {
+            $('#page-content').innerHTML = App._realEstateOnlyHtml(route.label);
+            App.setStatus(`${route.label} — real estate companies only`);
+            return;
+        }
         // An area the company turned off (#1320): its pages say so, by any
         // address. A posting's own address (a pay run opened from a
         // register line) still opens, so what is on the books stays
         // reachable; the API is not touched.
-        const offArea = route.document ? null : App.featureOfPage(route.page, true);
+        // (`posting`: a full page that is also where a posting opens, a deal)
+        const offArea = route.document || route.posting ? null : App.featureOfPage(route.page, true);
         if (offArea) {
             $('#page-content').innerHTML = App._featureOffHtml(route.label, App.FEATURES[offArea].label);
             App.setStatus(`${route.label} — turned off for this company`);
@@ -1013,6 +1025,18 @@ const App = {
             <h3>${escapeHtml(label)} is for construction companies</h3>
             <p>This company is not set up for construction, so there is nothing to record here.
                If it is a contractor, change its Company Type in Settings first.</p>
+            <p style="margin-top:12px;">
+                <a href="#/" class="btn btn-secondary">Return to Dashboard</a>
+                <a href="#/settings" class="btn btn-secondary">Open Settings</a>
+            </p>
+        </div>`;
+    },
+
+    _realEstateOnlyHtml(label) {
+        return `<div class="empty-state">
+            <h3>${escapeHtml(label)} is for real estate companies</h3>
+            <p>This company is not set up for real estate, so there is nothing to record here.
+               If it is a brokerage, change its Company Type in Settings first.</p>
             <p style="margin-top:12px;">
                 <a href="#/" class="btn btn-secondary">Return to Dashboard</a>
                 <a href="#/settings" class="btn btn-secondary">Open Settings</a>
@@ -2949,7 +2973,9 @@ const App = {
     // area marked `offByDefault` is off until the setting is "true". A
     // construction company keeps the areas marked `construction`: its
     // contractor features are built on them; a nonprofit keeps the ones
-    // marked `nonprofit` (Classes: its funds are its classes).
+    // marked `nonprofit` (Classes: its funds are its classes). An area with
+    // `only` is for that one company type: no other is offered its switch,
+    // and it is off there whatever is stored.
     FEATURES: {
         estimates: { setting: 'feature_estimates', label: 'Estimates', construction: true,
             hides: "The Estimates page and its Fast Rack buttons, estimates in Search, the Estimate Closing Rate report and a job budget's Seed from an estimate.",
@@ -2976,6 +3002,10 @@ const App = {
         union_payroll: { setting: 'feature_union_payroll', label: 'Union Payroll', offByDefault: true,
             hides: "Union and prevailing-wage payroll: the Union Payroll page with its locals, wage determinations, rate sheets and certified payroll reports, and an employee's Home local and Union classification. A shop that is not union turns it on for prevailing-wage jobs. It is off until turned on; what was entered stays.",
             pages: ['hr-union'] },
+        // Off until turned on, and offered to a Real Estate company only (#1696).
+        brokerage: { setting: 'feature_brokerage', label: 'Brokerage', offByDefault: true, only: 'real_estate',
+            hides: "A real estate brokerage's deals, agents and commission plans: the Deals, Agents and Commission Plans pages and their Fast Rack buttons. It is off until turned on; what was entered stays.",
+            pages: ['brokerage-deals', 'brokerage-agents', 'brokerage-plans'], rack: ['new_deal'] },
         // #1648: a pay link the company cannot see it is sending would be
         // sent unseen, so documents and emails stop offering one while off
         // (invoice_pay_url in app/services/payments). The pay page and the
@@ -2998,6 +3028,7 @@ const App = {
     featureOn(key) {
         const f = App.FEATURES[key];
         if (!f) return true;
+        if (f.only && !(typeof Terms !== 'undefined' && Terms.mode === f.only)) return false;
         if (f.construction && typeof Terms !== 'undefined' && Terms.isConstruction && Terms.isConstruction()) return true;
         if (f.nonprofit && typeof Terms !== 'undefined' && Terms.isNonprofit && Terms.isNonprofit()) return true;
         return String((App.settings || {})[f.setting] ?? (f.offByDefault ? 'false' : 'true')) !== 'false';
@@ -3272,7 +3303,7 @@ const App = {
     // Sidebar entries the server serves to admins only (app.main RBAC).
     // Migrate Data too: its dry run and its import are refused to every
     // other role, so a bookkeeper had a page on which nothing worked.
-    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-earnings', 'hr-union', 'hr-local-tax', 'hr-deductions', 'hr-tax-forms', 'users', 'migrate'],
+    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-earnings', 'hr-union', 'hr-local-tax', 'hr-deductions', 'hr-tax-forms', 'brokerage-deals', 'brokerage-agents', 'brokerage-plans', 'users', 'migrate'],
     // Pages the server refuses a read-only sign-in, reads included.
     NOT_FOR_READONLY_PAGES: ['audit'],
 
@@ -3314,6 +3345,7 @@ const App = {
         App.labelSearchKeys();
         const np = Terms.isNonprofit();
         const con = Terms.isConstruction();
+        const re = Terms.isRealEstate();
         // a sidebar item keeps its own mark for this (see syncSidebarHidden)
         const kind = (el, hide) => {
             if (el.matches('#sidebar li')) el.dataset.hiddenKind = hide ? '1' : '';
@@ -3321,6 +3353,7 @@ const App = {
         };
         $$('[data-nonprofit]').forEach(el => kind(el, !np));
         $$('[data-construction]').forEach(el => kind(el, !con));
+        $$('[data-real-estate]').forEach(el => kind(el, !re));
         // [data-business-only] means "not nonprofit": a contractor is a
         // business, so construction keeps these too — hide only for nonprofit.
         $$('[data-business-only]').forEach(el => kind(el, np));

@@ -62,7 +62,11 @@ def roles() -> dict[str, Role]:
     """Every role, keyed by the name its record is stored under. Built on
     first use from the feature modules' own tables, so a role and the
     feature that posts to it cannot drift apart."""
-    from app.services.accounting import CONSTRUCTION_ACCOUNTS, NONPROFIT_ACCOUNTS
+    from app.services.accounting import (
+        BROKERAGE_ACCOUNTS,
+        CONSTRUCTION_ACCOUNTS,
+        NONPROFIT_ACCOUNTS,
+    )
     from app.services.cash_basis import UNAPPLIED_EXPENSE, UNAPPLIED_INCOME
     from app.services.job_costing import JOB_COSTS_FALLBACK, OFFSET_ACCOUNTS
     from app.services.payments.clearing import (
@@ -76,6 +80,8 @@ def roles() -> dict[str, Role]:
         out[nonprofit(number)] = Role(number, name, atype)
     for number, name, atype, detail in CONSTRUCTION_ACCOUNTS:
         out[construction(number)] = Role(number, name, atype, detail)
+    for number, name, atype, detail in BROKERAGE_ACCOUNTS:
+        out[brokerage(number)] = Role(number, name, atype, detail)
     out[UNAPPLIED_INCOME_ROLE] = Role(*UNAPPLIED_INCOME)
     out[UNAPPLIED_EXPENSE_ROLE] = Role(*UNAPPLIED_EXPENSE)
     for provider, (number, name) in CLEARING_ACCOUNTS.items():
@@ -99,6 +105,10 @@ def nonprofit(number: str) -> str:
 
 def construction(number: str) -> str:
     return f"construction_{number}"
+
+
+def brokerage(number: str) -> str:
+    return f"brokerage_{number}"
 
 
 def clearing(provider: str) -> str:
@@ -363,6 +373,15 @@ EVIDENCE: dict[str, Evidence] = {
         ("wip_adjustment",),
         "debit",
     ),
+    # services/brokerage_closing: a deal's closing entry and its bills
+    brokerage("4500"): Evidence(
+        "the commissions deals bring in", ("commission_closing",), "credit"
+    ),
+    brokerage("4510"): Evidence(
+        "the charges taken out of agents' commissions",
+        ("commission_closing",),
+        "credit",
+    ),
     # services/cash_basis: a payment's unapplied remainder, and its apply
     UNAPPLIED_INCOME_ROLE: Evidence(
         "customer payments not yet applied, on the cash basis",
@@ -389,6 +408,12 @@ _CHOSEN = (
     "one account with no split"
 )
 
+_DEAL_BILL = (
+    "a deal's closing posts to it mostly through the agents' and outside "
+    "brokerages' bills, and a bill entered by hand may use any account, so a "
+    "bill there does not show which account the app made"
+)
+
 # Every other role, and why its postings cannot tell a split.
 NOT_DETECTED: dict[str, str] = {
     construction("1350"): "the app makes it at setup but never posts to it",
@@ -399,6 +424,9 @@ NOT_DETECTED: dict[str, str] = {
     "applied_equipment": _COST_TYPE,
     "applied_overhead": _COST_TYPE,
     JOB_COSTS: _COST_TYPE,
+    brokerage("5700"): _DEAL_BILL,
+    brokerage("5710"): _DEAL_BILL,
+    brokerage("5720"): _DEAL_BILL,
     clearing("stripe"): _CHOSEN,
     clearing("paypal"): _CHOSEN,
     clearing("square"): _CHOSEN,

@@ -551,8 +551,10 @@ def _resync_po_status(db: Session, po_ids) -> None:
             po.status = POStatus.CLOSED
 
 
-@router.post("", response_model=BillResponse, status_code=201)
-def create_bill(data: BillCreate, db: Session = Depends(get_db)):
+def enter_bill(data: BillCreate, db: Session) -> Bill:
+    """A new bill, posted and flushed; the caller commits. What the bill
+    form saves (create_bill), and what a deal's closing enters with its own
+    entry, all or nothing (#1696)."""
     check_closing_date(db, data.date)
     _reject_po_line_links(data.lines)
     # files attached on the form before this save (#796): checked before
@@ -687,9 +689,15 @@ def create_bill(data: BillCreate, db: Session = Depends(get_db)):
     # a Sub's new bill a paperwork fact stands for is held at once when the
     # company lets SlowBooks Pro hold bills (#1569)
     program_holds.place(db, [bill])
+    return bill
 
+
+@router.post("", response_model=BillResponse, status_code=201)
+def create_bill(data: BillCreate, db: Session = Depends(get_db)):
+    bill = enter_bill(data, db)
     db.commit()
     db.refresh(bill)
+    vendor = bill.vendor
     resp = BillResponse.model_validate(bill)
     DocumentTerms(db, "bill").fill(resp, bill)
     resp.vendor_name = vendor.name
@@ -717,6 +725,8 @@ def update_bill(
         raise HTTPException(status_code=404, detail="Bill not found")
     if bill.status == BillStatus.VOID:
         raise HTTPException(status_code=400, detail="Cannot edit a voided bill")
+    if _changes_the_posting(bill, data):
+        _refuse_a_closings_bill(db, bill, "changed")
     # A converted bill's lines keep their link to the commitment line they
     # draw on (#553); an edit may carry those links, never invent a new one.
     old_links = _linked_amounts(bill.lines, from_request=False)
@@ -1204,6 +1214,71 @@ def void_bill(bill_id: int, db: Session = Depends(get_db)):
     bill = db.query(Bill).filter(Bill.id == bill_id).first()
     if not bill:
         raise HTTPException(status_code=404, detail="Bill not found")
+    _refuse_a_closings_bill(db, bill, "voided")
+    stock_warnings = reverse_bill(bill, db)
+    db.commit()
+    db.refresh(bill)
+    resp = BillResponse.model_validate(bill)
+    DocumentTerms(db, "bill").fill(resp, bill)
+    if bill.vendor:
+        resp.vendor_name = bill.vendor.name
+        resp.vendor_compliance = VendorCompliance(**vendor_compliance(bill.vendor))
+    resp.warnings = stock_warnings
+    return resp
+
+
+def _refuse_a_closings_bill(db: Session, bill: Bill, done: str) -> None:
+    """A bill a deal's closing made stands with the closing (#1696): voided
+    or changed here alone, the deal's statement would no longer say what
+    was posted."""
+    from app.services.brokerage_closing import closed_deal_of_bill
+
+    deal = closed_deal_of_bill(db, bill.id)
+    if deal is not None and bill.status != BillStatus.VOID:
+        raise HTTPException(
+            status_code=409,
+            detail=said(
+                "This bill came from closing the deal {}, so it can't be "
+                + done
+                + " here. Reopen the deal (Brokerage, Deals), which takes back "
+                "everything the closing posted, then correct it and close it "
+                "again.",
+                deal.property_address,
+            ),
+        )
+
+
+def _changes_the_posting(bill: Bill, data: BillUpdate) -> bool:
+    """Whether an edit would change what the bill posted: who it is from,
+    its date, tax or retainage, or its lines' accounts, jobs and amounts.
+    Its number, terms, due date, notes and hold may change."""
+    sent = data.model_fields_set
+    for key in ("vendor_id", "date", "tax_rate", "retainage_held", "class_id"):
+        value = getattr(data, key, None)
+        if key in sent and value is not None and value != getattr(bill, key):
+            return True
+    if data.lines is None:
+        return False
+
+    def lines_of(lines):
+        return sorted(
+            (
+                ln.account_id or 0,
+                ln.job_id or bill.job_id or 0,
+                ln.class_id or 0,
+                _q(ln.amount or 0),
+            )
+            for ln in lines
+        )
+
+    return lines_of(data.lines) != lines_of(bill.lines)
+
+
+def reverse_bill(bill: Bill, db: Session) -> list:
+    """Void a bill: its posting reversed and everything it moved put back.
+    Returns the stock warnings; the caller commits. What the bill's Void
+    does, and what reopening a closed deal does to the closing's bills
+    (#1696)."""
     if bill.status == BillStatus.VOID:
         raise HTTPException(status_code=400, detail="Bill already voided")
     # Voiding a bill with payments applied would reverse the full A/P
@@ -1322,15 +1397,7 @@ def void_bill(bill_id: int, db: Session = Depends(get_db)):
     bill.hold_reason = None
     bill.hold_placed_by = None
     bill.hold_facts = None
-    db.commit()
-    db.refresh(bill)
-    resp = BillResponse.model_validate(bill)
-    DocumentTerms(db, "bill").fill(resp, bill)
-    if bill.vendor:
-        resp.vendor_name = bill.vendor.name
-        resp.vendor_compliance = VendorCompliance(**vendor_compliance(bill.vendor))
-    resp.warnings = stock_warnings
-    return resp
+    return stock_warnings
 
 
 def _refuse_hold_on(bill: Bill) -> None:

@@ -758,6 +758,14 @@ def assert_voidable_kind(txn: Transaction) -> None:
             detail="This is a pay run's payroll entry. Void the pay run "
             "instead (Payroll, open the run, Void).",
         )
+    if txn.source_type == "commission_closing":
+        # its bills and what it took from the agents go with it (#1696)
+        raise HTTPException(
+            status_code=400,
+            detail="This is a deal's closing. Reopen the deal instead "
+            "(Brokerage, Deals, open the deal, Reopen), which takes back its "
+            "bills with it.",
+        )
     if txn.source_type == "item_opening":
         # Voiding would remove the value but leave the movement, quantity and
         # average cost, so valuation would say stock the GL no longer shows.

@@ -495,6 +495,7 @@ _SOURCE_WORDS = {
     "restriction_release": "a release from restriction",
     "in_kind_gift": "an in-kind gift",
     "job_deposit": "a job deposit",
+    "commission_closing": "a deal's closing",
     "accountants_copy": "the accountant's changes",
 }
 

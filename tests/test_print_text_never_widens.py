@@ -1024,6 +1024,70 @@ def local_tax_report(client, acc, db, w):
     ]
 
 
+def commission_papers(client, acc, db, w):
+    """A deal's commission statement and disbursement instruction (#1696),
+    every name in them as long as the form takes."""
+    send(client, "post", "/api/brokerage/teams", {"name": w("team")})
+    outside, payee = _vendor(client, w, "outside"), _vendor(client, w, "payee")
+    plan = send(
+        client,
+        "post",
+        "/api/brokerage/plans",
+        {
+            "name": w("plan"),
+            "agent_percent": 70,
+            "fees": [
+                {"name": w("feekept"), "amount": 100},
+                {"name": w("feepaid"), "percent": 5, "payee_vendor_id": payee},
+            ],
+        },
+    )["id"]
+    agent = send(
+        client,
+        "post",
+        "/api/brokerage/agents",
+        {
+            "vendor_id": _vendor(client, w, "agent"),
+            "license_number": w("license"),
+            "plan_id": plan,
+        },
+    )["id"]
+    send(
+        client,
+        "post",
+        f"/api/brokerage/agents/{agent}/charges",
+        {"date": "2026-01-05", "description": w("charge"), "amount": 50},
+    )
+    deal = send(
+        client,
+        "post",
+        "/api/brokerage/deals",
+        {
+            "customer_id": _customer(client, w),
+            "property_address": w("property"),
+            "property_city": w("propcity"),
+            "property_zip": w("propzip"),
+            "side": "listing",
+            "price": 400000,
+            "commission_percent": 3,
+            "closing_company": w("closer"),
+            "closing_company_address": w("closeraddr"),
+            "closing_file_number": w("file"),
+            "agents": [
+                {"agent_id": agent, "share_percent": 100, "paid_at_closing": True}
+            ],
+            "referrals": [
+                {"vendor_id": outside, "percent": 10, "paid_at_closing": True}
+            ],
+        },
+    )["id"]
+    on = "?on=2026-06-15"
+    return [
+        f"/api/brokerage/deals/{deal}/statement/pdf{on}",
+        f"/api/brokerage/deals/{deal}/disbursement/pdf{on}",
+    ]
+
+
 _CERTIFIED_BOOKS = {}
 
 
@@ -1178,6 +1242,7 @@ MAKERS = {
     "reports": reports,
     "union fund report": union_fund_report,
     "local tax report": local_tax_report,
+    "commission statement": commission_papers,
     "certified payroll": certified_payroll,
     "union labor rate sheet": union_labor_rate,
 }

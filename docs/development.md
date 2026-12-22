@@ -12,7 +12,7 @@ internal hardening notes see
 
 | Component | Technology |
 |-----------|-----------|
-| Backend | Python 3.13 + FastAPI (105 routers, 1060 API operations on 860 paths) |
+| Backend | Python 3.13 + FastAPI (106 routers, 1090 API operations on 878 paths) |
 | Database | SQLite company files (desktop, Server Edition) or PostgreSQL 17 + SQLAlchemy 2.0 |
 | Migrations | Alembic; every table and column change needs one (see below) |
 | Frontend | Vanilla HTML/CSS/JS (no framework) + self-hosted Chart.js 4.4.6 for analytics |
@@ -38,7 +38,7 @@ SlowBooks-Pro-2026/
 │   ├── main.py               # FastAPI app + the routers, role policy, startup checks
 │   ├── config.py             # Environment-based settings (CORS, origins)
 │   ├── database.py           # SQLAlchemy engine + session + table auto-creation
-│   ├── models/               # 65 model modules (119 tables)
+│   ├── models/               # 71 model modules (159 tables)
 │   │   ├── accounts.py       # Chart of Accounts (self-referencing)
 │   │   ├── contacts.py       # Customers + Vendors
 │   │   ├── items.py          # Products, services, materials, labor
@@ -71,7 +71,7 @@ SlowBooks-Pro-2026/
 │   │   ├── reseller_permit.py # Per-entity reseller permits
 │   │   └── email_templates.py # Customizable email templates
 │   ├── schemas/              # Pydantic request/response models
-│   ├── routes/               # FastAPI routers (94 modules, plus the invoices, payroll and reports packages)
+│   ├── routes/               # FastAPI routers (97 modules, plus the invoices, payroll and reports packages)
 │   ├── services/
 │   │   ├── accounting.py     # Double-entry journal entry engine
 │   │   ├── analytics.py      # Business intelligence aggregates (8 methods)

@@ -149,6 +149,7 @@ from app.routes import union_payroll as union_payroll_routes
 from app.routes import union_labor_rate as union_labor_rate_routes
 from app.routes import local_tax as local_tax_routes
 from app.routes import certified_payroll as certified_payroll_routes
+from app.routes import brokerage as brokerage_routes
 
 # Tier 3: HR admin + employee self-service portal
 from app.routes import onboarding, portal
@@ -1401,6 +1402,8 @@ _ADMIN_ONLY_PREFIXES = (
     "/api/onboarding",
     # union locals, rate sheets and fund rates (#1654): payroll's
     "/api/union",
+    # what each agent earns, owes and is paid (#1696)
+    "/api/brokerage",
 )
 # The parts of an employee record that are a credential or a bank account:
 # the self-service portal token (a full login as that employee —
@@ -2180,6 +2183,7 @@ app.include_router(union_payroll_routes.router)
 app.include_router(union_labor_rate_routes.router)
 app.include_router(local_tax_routes.router)
 app.include_router(certified_payroll_routes.router)  # #1654 piece 5
+app.include_router(brokerage_routes.router)  # #1696
 app.include_router(tax_forms.router)
 
 # Tier 3: Employee onboarding workflows + self-service portal
