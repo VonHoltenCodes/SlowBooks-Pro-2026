@@ -147,6 +147,7 @@ from app.routes import time_entries, pto, tax_forms
 from app.routes import deductions, benefits
 from app.routes import union_payroll as union_payroll_routes
 from app.routes import union_labor_rate as union_labor_rate_routes
+from app.routes import local_tax as local_tax_routes
 from app.routes import certified_payroll as certified_payroll_routes
 
 # Tier 3: HR admin + employee self-service portal
@@ -2177,6 +2178,7 @@ app.include_router(deductions.router)
 app.include_router(benefits.router)
 app.include_router(union_payroll_routes.router)
 app.include_router(union_labor_rate_routes.router)
+app.include_router(local_tax_routes.router)
 app.include_router(certified_payroll_routes.router)  # #1654 piece 5
 app.include_router(tax_forms.router)
 

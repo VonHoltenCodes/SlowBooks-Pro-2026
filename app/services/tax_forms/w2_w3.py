@@ -11,9 +11,11 @@ from decimal import Decimal
 
 from sqlalchemy.orm import joinedload, selectinload
 
+from app.models.local_tax import EIT, LST
 from app.models.payroll import Employee, PayRun, PayStub, PayRunStatus
 from app.services.accounting import _q
 from app.services.earnings_types import box14
+from app.services.local_tax import stub_total
 from app.services.payroll_service import (
     SS_WAGE_BASE,
     ss_wage_base,
@@ -34,6 +36,7 @@ def _year_stubs(db, year: int, employee_id: int | None = None) -> list[PayStub]:
             joinedload(PayStub.employee),
             selectinload(PayStub.benefits),
             selectinload(PayStub.earnings),
+            selectinload(PayStub.local_taxes),
         )
         .filter(PayRun.status == PayRunStatus.PROCESSED)
         .filter(PayRun.pay_date >= start)
@@ -220,6 +223,76 @@ def _employee_dict(employee: Employee | None) -> dict | None:
     }
 
 
+def _local_boxes(stubs: list) -> dict:
+    """Boxes 18-20 and the Local Services Tax, from the jurisdictions the
+    year's stubs were figured from (#1691); {} for an employee with none, so
+    an ordinary W-2 and its hash stay as they were.
+
+    Box 20 in Pennsylvania is the six-digit code of the WORK location, not
+    the resident one (Act 511 Section 512(a)(7)(ii)), one line per code; the
+    jurisdiction's own "W-2 Box 20" text wins, for an employer that files
+    with one collector ("xxxxxx-xx"). Another state's prints its name.
+
+    The Local Services Tax is not an income tax, so it is never in boxes 18
+    and 19: it goes in box 14, "Other", labeled LST."""
+    lines: dict[str, dict] = {}
+    for s in stubs:
+        for row in s.local_taxes:
+            if row.kind != EIT or not (row.rate or row.amount):
+                continue
+            code = row.work_code if row.work_jurisdiction_id else row.resident_code
+            text = row.jurisdiction.w2_locality or (
+                code if row.state == "PA" and code else row.jurisdiction_name
+            )
+            line = lines.setdefault(
+                text,
+                {
+                    "box18_local_wages": Decimal("0"),
+                    "box19_local_income_tax": Decimal("0"),
+                    "box20_locality": text,
+                },
+            )
+            line["box18_local_wages"] += Decimal(str(row.wages or 0))
+            line["box19_local_income_tax"] += Decimal(str(row.amount or 0))
+    out: dict = {}
+    if lines:
+        out["localities"] = [
+            {
+                "box18_local_wages": _q(line["box18_local_wages"]),
+                "box19_local_income_tax": _q(line["box19_local_income_tax"]),
+                "box20_locality": text,
+            }
+            for text, line in sorted(lines.items())
+        ]
+    lst = sum((stub_total(s, LST) for s in stubs), Decimal("0"))
+    if lst:
+        out["box14_local_services_tax"] = _q(lst)
+    return out
+
+
+def local_opening_notes(db, year: int, employee_id: int | None = None) -> list[str]:
+    """One sentence per employee with local taxes from jurisdictions and an
+    opening balance for the year (#433): the opening carries no local
+    figures, so boxes 14 and 18-20 have only what SlowBooks Pro withheld."""
+    from app.services.payroll_opening import openings_for_year
+
+    openings = openings_for_year(db, year)
+    if employee_id is not None:
+        openings = {k: v for k, v in openings.items() if k == employee_id}
+    if not openings:
+        return []
+    with_local = {
+        s.employee_id for s in _year_stubs(db, year, employee_id) if s.local_taxes
+    }
+    return [
+        f"{o.employee.full_name}: the {year} opening balance has no local tax "
+        "figures, so the W-2's local boxes (18 to 20, and LST in box 14) hold "
+        "only what SlowBooks Pro withheld. Add the earlier payroll's by hand."
+        for emp_id, o in sorted(openings.items())
+        if emp_id in with_local and o.employee is not None
+    ]
+
+
 def _build_w2(
     year: int,
     employee_id: int,
@@ -254,6 +327,8 @@ def _build_w2(
     other = [] if legacy else box14(stubs)
     if other:
         result["box14"] = other
+    if not legacy:
+        result.update(_local_boxes(stubs))
     return result
 
 
@@ -352,17 +427,32 @@ def missing_work_state(
 STATES_PER_FORM = 2
 
 
+LOCALITIES_PER_FORM = 2
+
+
 def w2_forms(data: dict, lines: list[dict]) -> list[dict]:
     """The W-2 forms one employee's statement prints on. A W-2 has room
     for two states (boxes 15-17, two lines); a third goes on an additional
     W-2, as the IRS instructions say, with only the identifying boxes and
-    the state lines — the federal boxes are reported once, on the first."""
-    chunks = [
-        lines[i : i + STATES_PER_FORM] for i in range(0, len(lines), STATES_PER_FORM)
-    ] or [[]]
+    the state lines — the federal boxes are reported once, on the first.
+    Boxes 18-20 have two lines a form too: a third locality (#1691) goes on
+    an additional W-2 the same way."""
+
+    def pairs(items: list, size: int) -> list:
+        return [items[i : i + size] for i in range(0, len(items), size)]
+
+    states = pairs(lines, STATES_PER_FORM) or [[]]
+    local = pairs(data.get("localities") or [], LOCALITIES_PER_FORM)
+    count = max(len(states), len(local))
     return [
-        {"number": n + 1, "of": len(chunks), "federal": n == 0, "states": chunk}
-        for n, chunk in enumerate(chunks)
+        {
+            "number": n + 1,
+            "of": count,
+            "federal": n == 0,
+            "states": states[n] if n < len(states) else [],
+            "localities": local[n] if n < len(local) else [],
+        }
+        for n in range(count)
     ]
 
 
@@ -447,11 +537,17 @@ def compute_w3(db, year: int, legacy: bool = False) -> dict:
         for key in totals:
             totals[key] += Decimal(str(w2.get(key, 0)))
 
-    return {
+    out = {
         "year": year,
         "num_w2": len(w2s),
         **{key: _q(value) for key, value in totals.items()},
     }
+    # boxes 18 and 19 over every locality (#1691), only when there are any
+    local = [ln for w2 in w2s for ln in w2.get("localities") or []]
+    if local:
+        for key in ("box18_local_wages", "box19_local_income_tax"):
+            out[key] = _q(sum((ln[key] for ln in local), Decimal("0")))
+    return out
 
 
 def generate_w2_pdf(

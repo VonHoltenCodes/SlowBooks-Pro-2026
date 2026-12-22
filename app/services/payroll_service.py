@@ -789,6 +789,8 @@ def calculate_withholdings(
     employer_share_applies: bool | None = None,
     prior_state_tables: bool = False,
     not_subject: dict | None = None,
+    local_tax=None,
+    local_taxable_wages=None,
 ) -> dict:
     """Compute a full set of payroll taxes for one employee for one pay period.
 
@@ -825,6 +827,14 @@ def calculate_withholdings(
     (#1690, an earnings type's switches): any of "federal", "state",
     "local", "ss", "medicare", "futa" and "suta". The state's own premiums
     (disability, paid leave, transit, L&I) stay on the whole gross.
+
+    ``local_tax`` is a local_tax.LocalTaxPlan (#1691) for an employee with
+    local tax jurisdictions; ``local_tax_rate`` is then not used. What it
+    withholds is part of ``state_other_employee``, as the flat rate's is,
+    and the result carries it apart as ``local_taxes``. The earned income
+    tax is figured on ``local_taxable_wages``; left out, that is the state
+    taxable wages less what ``not_subject`` takes from local tax, as for the
+    flat rate.
 
     Returns employee-side withholding, employer-side taxes, the per-state
     results, and an itemized ``detail`` map for pay-stub / form rendering.
@@ -928,7 +938,8 @@ def calculate_withholdings(
         state_allowances=state_allowances,
         state_extra_withholding=state_extra_withholding,
         state_rate_override=state_rate_override,
-        local_tax_rate=local_tax_rate,
+        # jurisdictions replace the flat rate (#1691)
+        local_tax_rate=None if local_tax is not None else local_tax_rate,
         local_taxable=local_taxable,
         # earnings the state's income tax does not apply to (#1690) can leave
         # no taxable wages; the premiums on the gross are still due
@@ -990,7 +1001,23 @@ def calculate_withholdings(
         # no work state, no SUTA situs: nothing is charged until it is set
         suta_tax = Decimal("0.00")
 
-    total_employee = federal + state_income + state.employee_other + ss_emp + med_emp
+    employee_other = state.employee_other
+    local_taxes = None
+    if local_tax is not None:
+        # --- Local taxes from jurisdictions (#1691) ---
+        if local_taxable_wages is None:
+            # the state's wages, less the earnings a local income tax does
+            # not apply to (#1690)
+            local_taxable_wages = local_taxable
+        local_taxes = local_tax.figure(
+            local_taxable_wages,
+            room=gross
+            - pretax
+            - (federal + state_income + employee_other + ss_emp + med_emp),
+        )
+        employee_other += local_taxes.total
+
+    total_employee = federal + state_income + employee_other + ss_emp + med_emp
     total_employer = ss_empr + med_empr + futa_tax + suta_tax + state.employer_other
     net = gross - total_employee - pretax
 
@@ -1007,14 +1034,16 @@ def calculate_withholdings(
     }
     detail.update(state.detail)
     detail["state_income_tax"] = state_income
+    if local_taxes is not None:
+        detail.update(local_taxes.detail)
 
-    return {
+    result = {
         "gross": gross,
         "federal": federal,
         "ss": ss_emp,
         "medicare": med_emp,
         "state_income": state_income,
-        "state_other_employee": state.employee_other,
+        "state_other_employee": employee_other,
         "employer_ss": ss_empr,
         "employer_medicare": med_empr,
         "futa": futa_tax,
@@ -1025,3 +1054,6 @@ def calculate_withholdings(
         "net": _q(net),
         "detail": detail,
     }
+    if local_taxes is not None:
+        result["local_taxes"] = local_taxes
+    return result

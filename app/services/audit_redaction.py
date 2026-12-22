@@ -65,6 +65,10 @@ HR_TABLES = frozenset(
         # earnings types (#1690) and a stub's lines of them
         "earnings_types",
         "pay_stub_earnings",
+        # local taxes (#1691): the jurisdictions and what each stub paid
+        "local_tax_jurisdictions",
+        "local_tax_rates",
+        "pay_stub_local_taxes",
     }
 )
 

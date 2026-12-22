@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Local tax report</title>
+    <meta charset="utf-8">
+<style>
+{% include '_print_text.html' %}
+    {# Local tax report (#1691): a page or more per collector, the earned
+       income tax by employee and by resident code, then the Local Services
+       Tax by jurisdiction. The footer is printed once, in the flow at the
+       end, kept with the block before it. #}
+    @page { size: {{ 'A4' if paper_size == 'a4' else 'letter' }}; margin: 0.4in 0.4in; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 8.5pt; color: #1a1a2e; line-height: 1.35; margin: 0; }
+    .collector + .collector { break-before: page; page-break-before: always; }
+    .header { display: flex; justify-content: space-between; margin-bottom: 10px; }
+    .company-name { font-size: 13pt; font-weight: 700; color: #003366; margin-bottom: 2px; }
+    .company-info { font-size: 8.5pt; color: #4a4a6a; }
+    .doc-title { text-align: right; }
+    .doc-title h1 { font-size: 15pt; font-weight: 700; color: #003366; margin: 0; letter-spacing: 0.04em; }
+    .doc-title .sub { font-size: 8.5pt; color: #444; margin-top: 3px; }
+    .address-label { font-size: 7.5pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; margin-bottom: 3px; border-bottom: 1px solid #003366; padding-bottom: 2px; }
+    .address-text { font-size: 8.5pt; color: #333; margin-bottom: 10px; }
+    h2 { font-size: 10pt; color: #003366; margin: 10px 0 4px; break-after: avoid; page-break-after: avoid; }
+    table.grid { table-layout: fixed; width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+    table.grid th { background: #003366; color: white; padding: 3px 4px; font-size: 7pt; font-weight: 700; text-align: left; vertical-align: bottom; }
+    table.grid td { padding: 3px 4px; font-size: 8pt; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+    table.grid th.r, table.grid td.r { text-align: right; }
+    table.grid td.r { font-variant-numeric: tabular-nums; }
+    table.grid tr { break-inside: avoid; page-break-inside: avoid; }
+    table.grid tr.total td { font-weight: 700; color: #003366; border-top: 2px solid #003366; }
+    .small { font-size: 7.5pt; color: #444; }
+    .due { display: flex; justify-content: flex-end; margin: 6px 0 10px; break-inside: avoid; page-break-inside: avoid; }
+    .due-box { border: 2px solid #003366; padding: 6px 12px; font-weight: 700; color: #003366; }
+    .due-box .amt { font-size: 12pt; font-variant-numeric: tabular-nums; margin-left: 12px; }
+    .footer { margin-top: 10px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 6px 0; }
+</style>
+</head>
+<body>
+{% macro place(name, code) %}{% if code %}{{ code }}<br><span class="small">{{ name }}</span>{% else %}{{ name }}{% endif %}{% endmacro %}
+{% macro person(emp) %}{{ emp.full_name }}{% for line in address(emp) %}<br><span class="small">{{ line }}</span>{% endfor %}{% endmacro %}
+{% macro heading() %}
+    <div class="header">
+        <div>
+            {% if company_logo_data_uri %}<img class="company-logo" src="{{ company_logo_data_uri }}" alt="" style="display:block;max-height:40px;max-width:160px;margin-bottom:4px">{% endif %}
+            <div class="company-name">{{ employer.get('name') or 'Company' }}</div>
+            <div class="company-info">
+                {% if employer.get('address') %}{{ employer.get('address') }}<br>{% endif %}
+                {% if employer.get('city') %}{{ employer.get('city') }}, {{ employer.get('state', '') }} {{ employer.get('zip', '') }}<br>{% endif %}
+                {% if employer.get('ein') %}EIN: {{ employer.get('ein') }}{% endif %}
+            </div>
+        </div>
+        <div class="doc-title">
+            <h1>LOCAL TAX REPORT</h1>
+            <div class="sub">{{ report.period.words }}</div>
+            <div class="sub">Prepared {{ report.prepared | fdate }}</div>
+        </div>
+    </div>
+{% endmacro %}
+{% for c in report.collectors %}
+<div class="collector">
+    {{ heading() }}
+    <div class="address-label">Tax collector</div>
+    <div class="address-text">{{ c.name }}{% for line in c.address %}<br>{{ line }}{% endfor %}</div>
+
+    {% if c.eit.rows %}
+    <h2>Earned income tax withheld, by employee</h2>
+    <table class="grid">
+        <colgroup><col style="width:27%"><col style="width:12%"><col style="width:16%"><col style="width:16%"><col style="width:8%"><col style="width:11%"><col style="width:10%"></colgroup>
+        <thead><tr><th>Employee</th><th>Social Security no.</th><th>Resident code</th><th>Work code</th><th class="r">Rate</th><th class="r">Wages</th><th class="r">Tax</th></tr></thead>
+        <tbody>
+        {% for r in c.eit.rows %}
+        <tr>
+            <td>{{ person(r.employee) }}</td>
+            <td>{{ ssn(r.employee) }}</td>
+            <td>{{ place(r.resident_name, r.resident_code) }}</td>
+            <td>{{ place(r.work_name, r.work_code) }}</td>
+            <td class="r">{{ rate_words(r.rate) }}</td>
+            <td class="r">{{ r.wages | currency }}</td>
+            <td class="r">{{ r.tax | currency }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="total"><td colspan="5">Total ({{ c.eit.people }} employee{{ '' if c.eit.people == 1 else 's' }})</td><td class="r">{{ c.eit.wages | currency }}</td><td class="r">{{ c.eit.tax | currency }}</td></tr>
+        </tbody>
+    </table>
+
+    <h2>Earned income tax by resident code</h2>
+    <table class="grid">
+        <colgroup><col style="width:16%"><col style="width:39%"><col style="width:15%"><col style="width:15%"><col style="width:15%"></colgroup>
+        <thead><tr><th>Resident code</th><th>Resident jurisdiction</th><th class="r">Employees</th><th class="r">Wages</th><th class="r">Tax</th></tr></thead>
+        <tbody>
+        {% for r in c.eit.residents %}
+        <tr><td>{{ r.resident_code or 'None' }}</td><td>{{ r.resident_name }}</td><td class="r">{{ r.people }}</td><td class="r">{{ r.wages | currency }}</td><td class="r">{{ r.tax | currency }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+
+    {% for p in c.lst %}
+    <h2>Local Services Tax withheld: {{ p.name }}{% if p.code %} ({{ p.code }}){% endif %}</h2>
+    <table class="grid">
+        <colgroup><col style="width:43%"><col style="width:18%"><col style="width:13%"><col style="width:13%"><col style="width:13%"></colgroup>
+        <thead><tr><th>Employee</th><th>Social Security no.</th><th class="r">Pay periods taxed</th><th class="r">Pay periods exempt</th><th class="r">Tax</th></tr></thead>
+        <tbody>
+        {% for r in p.rows %}
+        <tr><td>{{ person(r.employee) }}</td><td>{{ ssn(r.employee) }}</td><td class="r">{{ r.pays }}</td><td class="r">{{ r.exempt or '' }}</td><td class="r">{{ r.tax | currency }}</td></tr>
+        {% endfor %}
+        <tr class="total"><td colspan="4">Total ({{ p.people }} employee{{ '' if p.people == 1 else 's' }} taxed)</td><td class="r">{{ p.tax | currency }}</td></tr>
+        </tbody>
+    </table>
+    {% endfor %}
+
+    <div class="due"><div class="due-box">Total withheld for {{ c.name }}<span class="amt">{{ c.total | currency }}</span></div></div>
+</div>
+{% else %}
+    {{ heading() }}
+    <p>No local tax was withheld for local tax jurisdictions in {{ report.period.words }}.</p>
+{% endfor %}
+    {% if missing_full_ssn %}
+    <p>{{ missing_full_ssn }} employee{{ ' has' if missing_full_ssn == 1 else 's have' }} no full Social Security number on file; enter it on the employee to print it.</p>
+    {% endif %}
+    <div class="footer">Prepared with {{ product_name }} on {{ report.prepared | fdate }}</div>
+</body>
+</html>

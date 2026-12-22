@@ -19,6 +19,7 @@ from sqlalchemy import (
     Boolean,
     ForeignKey,
     Index,
+    false,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -150,6 +151,19 @@ class Employee(Base):
     state_extra_withholding = Column(Numeric(15, 2), nullable=False, default=0)
     state_rate_override = Column(Numeric(6, 3), nullable=True)
     local_tax_rate = Column(Numeric(6, 3), nullable=True)
+    # Local tax jurisdictions (#1691, app/models/local_tax.py): where the
+    # employee lives and where the work is. With either one set, local tax is
+    # figured from the jurisdictions and local_tax_rate is not used; with
+    # neither, local_tax_rate is used as it always was.
+    resident_tax_jurisdiction_id = Column(
+        Integer, ForeignKey("local_tax_jurisdictions.id"), nullable=True, index=True
+    )
+    work_tax_jurisdiction_id = Column(
+        Integer, ForeignKey("local_tax_jurisdictions.id"), nullable=True, index=True
+    )
+    # Exempt from the Local Services Tax, and why (LST_EXEMPT_REASONS)
+    lst_exempt = Column(Boolean, nullable=False, default=False, server_default=false())
+    lst_exempt_reason = Column(String(20), nullable=True)
     # Job costing: loaded hourly cost (blank = pay rate; salary / 2080) and a
     # burden % that overrides the labor cost type's
     cost_rate = Column(Numeric(15, 2), nullable=True)
@@ -394,4 +408,13 @@ class PayStub(Base):
         back_populates="pay_stub",
         cascade="all, delete-orphan",
         order_by="PayStubEarning.sort_order",
+    )
+    # Local taxes figured from jurisdictions (#1691), frozen with the stub:
+    # the earned income tax row, then the Local Services Tax row (empty for
+    # every other stub)
+    local_taxes = relationship(
+        "PayStubLocalTax",
+        back_populates="pay_stub",
+        cascade="all, delete-orphan",
+        order_by="PayStubLocalTax.kind",
     )
