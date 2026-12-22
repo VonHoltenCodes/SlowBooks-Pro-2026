@@ -28,6 +28,18 @@ LstAnnual = Annotated[
 ]
 
 
+def _exempt_under(v: Decimal) -> Decimal:
+    if v is not None and not (0 <= v <= 999999):
+        raise ValueError("The low-income exemption amount must be 0 or more.")
+    return v
+
+
+# the year's pay under which a low-income certificate exempts an employee
+LstExemptUnder = Annotated[
+    WholeCents("The low-income exemption amount"), AfterValidator(_exempt_under)
+]
+
+
 def psd_problem(state: str, code: Optional[str]) -> str:
     """Pennsylvania's codes are six digits: the tax collection district, the
     school district and the municipality, two digits each."""
@@ -44,6 +56,8 @@ class LocalTaxRateIn(StrictModel):
     resident_rate: ResidentRate = Decimal("0")
     nonresident_rate: NonresidentRate = Decimal("0")
     lst_annual: LstAnnual = Decimal("0")
+    # blank: Pennsylvania's $12,000
+    lst_exempt_under: Optional[LstExemptUnder] = None
 
 
 class LocalTaxRateUpdate(StrictModel):
@@ -51,6 +65,7 @@ class LocalTaxRateUpdate(StrictModel):
     resident_rate: Optional[ResidentRate] = None
     nonresident_rate: Optional[NonresidentRate] = None
     lst_annual: Optional[LstAnnual] = None
+    lst_exempt_under: Optional[LstExemptUnder] = None
 
 
 class _Names(StrictModel):
@@ -104,6 +119,7 @@ class LocalTaxRateResponse(BaseModel):
     resident_rate: float
     nonresident_rate: float
     lst_annual: float
+    lst_exempt_under: Optional[float] = None
     model_config = {"from_attributes": True}
 
 

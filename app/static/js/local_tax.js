@@ -1,8 +1,9 @@
 /**
  * Local Taxes (#1691): the local tax jurisdictions a company withholds for,
  * their dated rates, and the quarterly report to each tax collector with
- * Make Bill. SlowBooks Pro ships no jurisdiction's rates: the employer
- * types them from the state's published register.
+ * Make Bill. The employer enters each jurisdiction's rates; a Pennsylvania
+ * one can be found in the state's own register, which fills them in, and
+ * every figure stays the employer's to change.
  *
  *   #/hr/local-taxes   the jurisdictions, and the quarterly report
  *
@@ -55,7 +56,7 @@ const LocalTaxPage = {
         LocalTaxPage._list = list;
         return `
             <div class="page-header"><h2>Local Taxes</h2>${hintList('Local Taxes', [
-                { text: "Earned income tax and the Local Services Tax for the places your employees live and work. SlowBooks Pro ships no rates: enter each jurisdiction's from the state's published register (in Pennsylvania, the Municipal Statistics site's PSD code and tax rate lists)." },
+                { text: "Earned income tax and the Local Services Tax for the places your employees live and work. A Pennsylvania jurisdiction can be found in the state's own register, which fills in its code, rates and Local Services Tax: check them, and change anything that differs. In any other state, enter each jurisdiction's from the state's published figures." },
                 { name: 'Which rate', text: "An employee's own jurisdictions are chosen on Employees. The tax is the higher of the resident rate where they live and the nonresident rate where they work, and it is owed to the work location's tax collector." },
                 { name: 'New rates', text: 'Add them with the date they start. A pay run uses the latest rates dated on or before its pay date; pay stubs already made keep theirs.' },
                 { name: 'Employees with no jurisdiction', text: 'Keep the one Local tax rate (%) on the employee, as before.' },
@@ -118,7 +119,9 @@ const LocalTaxPage = {
             <div class="form-group"><label for="lt-nonresident">Nonresident rate (%)</label>
                 <input id="lt-nonresident" name="nonresident_rate" type="number" min="0" max="20" step="0.0001" value="${v('nonresident_rate')}"></div>
             <div class="form-group"><label for="lt-lst">Local Services Tax ($ a year) ${hint('Blank or 0 if there is none. Over $10 a year it is withheld in equal shares over the pay periods, each rounded down to the cent; $10 or less is withheld once, on the first pay. Never more than the year\'s amount.', 'Local Services Tax')}</label>
-                <input id="lt-lst" name="lst_annual" class="money" type="number" step="any" value="${v('lst_annual')}"></div>`;
+                <input id="lt-lst" name="lst_annual" class="money" type="number" step="any" value="${v('lst_annual')}"></div>
+            <div class="form-group"><label for="lt-lst-exempt">Low-income exemption ($ a year) ${hint("An employee with a low-income certificate pays no Local Services Tax until the year's pay in the jurisdiction reaches this amount. Blank uses Pennsylvania's $12,000. 0 means the jurisdiction has no exemption.")}</label>
+                <input id="lt-lst-exempt" name="lst_exempt_under" class="money" type="number" step="any" value="${v('lst_exempt_under')}"></div>`;
     },
 
     // The figures as the API takes them. Pure, so tests read it.
@@ -128,7 +131,114 @@ const LocalTaxPage = {
             resident_rate: LocalTaxPage._blank(v.resident_rate) || '0',
             nonresident_rate: LocalTaxPage._blank(v.nonresident_rate) || '0',
             lst_annual: LocalTaxPage._blank(v.lst_annual) || '0',
+            lst_exempt_under: LocalTaxPage._blank(v.lst_exempt_under),
         };
+    },
+
+    // ---- the state's register ----------------------------------------------
+    // The states SlowBooks Pro carries a register for.
+    REGISTER_STATES: { PA: 'Pennsylvania' },
+    _found: [],
+
+    // The box that searches the register. Pure, so tests read it.
+    registerFindHtml() {
+        return `<div class="form-group full-width">
+                <label for="lt-find">Find it in Pennsylvania's register ${hint("Type a municipality, a county, a school district or a six-digit PSD code, then choose a line: its name, code, rates and Local Services Tax are filled in from the state's own register. Check them, and change anything that differs. A municipality in two school districts has a line for each.")}</label>
+                <div style="display:flex;gap:8px;">
+                    <input id="lt-find" type="search" maxlength="80" autocomplete="off" placeholder="Municipality, county or PSD code" onkeydown="if (event.key === 'Enter') { event.preventDefault(); LocalTaxPage.findInRegister(); }">
+                    <button type="button" class="btn btn-secondary" onclick="LocalTaxPage.findInRegister()">Find</button>
+                </div>
+                <div id="lt-find-results" role="status" aria-live="polite"></div>
+            </div>`;
+    },
+
+    // One line a search found, as its button reads.
+    registerLineWords(e) {
+        return [e.name, `${e.county} County`, e.school_district, e.code].filter(Boolean).join(' · ');
+    },
+
+    // What a search found. Pure, so tests read it.
+    registerResultsHtml(found, typed) {
+        if (!found.length) return `<p style="font-size:12px;margin:6px 0 0;">Nothing in the register matches “${escapeHtml(typed)}”. Type the jurisdiction in below.</p>`;
+        return `<ul style="list-style:none;margin:6px 0 0;padding:0;max-height:180px;overflow:auto;">${found.map((e, i) =>
+            `<li style="margin:2px 0;"><button type="button" class="btn btn-secondary btn-sm" onclick="LocalTaxPage.useRegister(${i})">${escapeHtml(LocalTaxPage.registerLineWords(e))}</button></li>`).join('')}</ul>`;
+    },
+
+    // The name a line is saved under: the municipality, with its school
+    // district when another line found has the same name.
+    registerName(e, found = []) {
+        const twin = found.some(x => x !== e && x.name === e.name && x.code !== e.code);
+        return twin ? `${e.name} (${e.school_district})` : e.name;
+    },
+
+    // What a line puts in the form's boxes. Pure, so tests read it.
+    registerValues(e, found = []) {
+        return {
+            name: LocalTaxPage.registerName(e, found), state: e.state, code: e.code,
+            effective_date: e.register.effective,
+            resident_rate: e.resident_rate, nonresident_rate: e.nonresident_rate,
+            lst_annual: e.lst_annual,
+            lst_exempt_under: e.lst_exempt_under === null || e.lst_exempt_under === undefined ? '' : e.lst_exempt_under,
+        };
+    },
+
+    _collectorWords(c) {
+        if (!c) return '';
+        const place = [c.city, c.state].filter(Boolean).join(', ');
+        return [c.name, c.address1, c.address2, c.address3, [place, c.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    },
+
+    // Where the figures came from, and what the form cannot fill. Pure, so
+    // tests read it.
+    registerNoteHtml(e) {
+        const r = e.register;
+        const parts = [`Filled from ${escapeHtml(r.title)} for ${Number(r.year)}, published by ${escapeHtml(r.publisher)}: rates in effect ${escapeHtml(formatDate(r.effective))}, read ${escapeHtml(formatDate(r.retrieved))}. Check them against the collector's notice, and change anything that differs.`];
+        if (Number(e.school_district_rate)) parts.push(`The resident rate, ${LocalTaxPage.rateWords(e.resident_rate)}, is the municipality's ${LocalTaxPage.rateWords(e.municipal_resident_rate)} and the school district's ${LocalTaxPage.rateWords(e.school_district_rate)}.`);
+        if (Number(e.municipal_lst) && Number(e.school_district_lst)) parts.push(`The Local Services Tax, ${formatCurrency(e.lst_annual)} a year, is the municipality's ${formatCurrency(e.municipal_lst)} and the school district's ${formatCurrency(e.school_district_lst)}.`);
+        if (e.lst_exempt_amounts_differ) parts.push(`The register lists a low-income exemption of ${formatCurrency(e.municipal_lst_exempt_under)} for the municipality's part and ${formatCurrency(e.school_district_lst_exempt_under)} for the school district's. SlowBooks Pro uses one amount for the whole tax: the municipality's.`);
+        const eit = LocalTaxPage._collectorWords(e.eit_collector);
+        if (eit) parts.push(`Earned income tax collector in the register: ${escapeHtml(eit)}. Choose that vendor below, adding it under Vendors first if it is new.`);
+        const lst = LocalTaxPage._collectorWords(e.municipal_lst_collector);
+        if (lst && lst !== eit) parts.push(`Local Services Tax collector in the register: ${escapeHtml(lst)}.`);
+        return `<div style="margin:8px 0 0;font-size:12px;color:var(--text-muted);">${parts.map(p => `<p style="margin:0 0 4px;">${p}</p>`).join('')}</div>`;
+    },
+
+    _fill(values) {
+        for (const [name, value] of Object.entries(values)) {
+            const el = document.querySelector(`#local-tax-form [name="${name}"], #local-tax-rate-form [name="${name}"]`);
+            if (el) el.value = value;
+        }
+    },
+
+    async findInRegister() {
+        const box = document.getElementById('lt-find');
+        const out = document.getElementById('lt-find-results');
+        const typed = (box && box.value || '').trim();
+        if (!out || !typed) return;
+        try {
+            LocalTaxPage._found = await API.get(`/payroll/local-tax/register/search?state=PA&q=${encodeURIComponent(typed)}`);
+            out.innerHTML = LocalTaxPage.registerResultsHtml(LocalTaxPage._found, typed);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    useRegister(i) {
+        const e = LocalTaxPage._found[i];
+        const out = document.getElementById('lt-find-results');
+        if (!e || !out) return;
+        LocalTaxPage._fill(LocalTaxPage.registerValues(e, LocalTaxPage._found));
+        out.innerHTML = LocalTaxPage.registerNoteHtml(e);
+    },
+
+    // New rates for a saved Pennsylvania jurisdiction, from the register's
+    // line for its code.
+    async fillRatesFromRegister(state, code) {
+        const out = document.getElementById('lt-find-results');
+        try {
+            const e = await API.get(`/payroll/local-tax/register/${encodeURIComponent(state)}/${encodeURIComponent(code)}`);
+            const v = LocalTaxPage.registerValues(e);
+            LocalTaxPage._fill({ effective_date: v.effective_date, resident_rate: v.resident_rate, nonresident_rate: v.nonresident_rate, lst_annual: v.lst_annual, lst_exempt_under: v.lst_exempt_under });
+            if (out) out.innerHTML = LocalTaxPage.registerNoteHtml(e);
+        } catch (err) { toast(err.message, 'error'); }
     },
 
     // The jurisdiction form as the API takes it; a new one with its first
@@ -164,6 +274,7 @@ const LocalTaxPage = {
         openModal(id ? 'Edit Jurisdiction' : 'Add Jurisdiction', `
             <form id="local-tax-form" onsubmit="LocalTaxPage.save(event, ${id ? Number(id) : 'null'})" data-amount-form>
                 <div class="form-grid">
+                    ${id ? '' : LocalTaxPage.registerFindHtml()}
                     <div class="form-group"><label for="lt-name">Name, as it prints *</label>
                         <input id="lt-name" name="name" required maxlength="120" autocomplete="off" value="${text(j.name)}"></div>
                     <div class="form-group"><label for="lt-state">State *</label>
@@ -241,6 +352,10 @@ const LocalTaxPage = {
             <h3 style="margin:16px 0 8px;font-size:14px;">${old ? `Change the rates from ${formatDate(old.effective_date)}` : 'Add new rates'}</h3>
             <p style="font-size:12px;color:var(--text-muted);margin:0 0 8px;">A pay run uses the latest rates dated on or before its pay date. Pay stubs already made do not change.</p>
             <form id="local-tax-rate-form" onsubmit="LocalTaxPage.saveRate(event, ${jid}, ${old ? Number(old.id) : 'null'})" data-amount-form>
+                ${!old && LocalTaxPage.REGISTER_STATES[j.state] && j.code ? `<div style="margin:0 0 8px;">
+                    <button type="button" class="btn btn-secondary btn-sm" data-state="${escapeHtml(j.state)}" data-code="${escapeHtml(j.code)}" onclick="LocalTaxPage.fillRatesFromRegister(this.dataset.state, this.dataset.code)">Fill from ${escapeHtml(LocalTaxPage.REGISTER_STATES[j.state])}'s register</button>
+                    <div id="lt-find-results" role="status" aria-live="polite"></div>
+                </div>` : ''}
                 <div class="form-grid">${LocalTaxPage.rateFieldsHtml(start)}</div>
                 <div class="form-actions">
                     ${old ? `<button type="button" class="btn btn-secondary" onclick="LocalTaxPage.showRates(${jid})">Cancel</button>` : '<button type="button" class="btn btn-secondary" onclick="LocalTaxPage.closeRates()">Close</button>'}

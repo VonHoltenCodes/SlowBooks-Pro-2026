@@ -1,9 +1,11 @@
 # ============================================================================
 # Local payroll taxes (#1691): the municipalities a company withholds for.
 #
-# SlowBooks Pro ships no municipality's rates. A company enters its own from
-# the state's published register (in Pennsylvania, DCED's Municipal
-# Statistics), the way a union local's sheet is entered.
+# A company enters its jurisdictions and their rates, the way a union local's
+# sheet is entered. For Pennsylvania the form can fill them from the state's
+# own register (DCED's Municipal Statistics), which SlowBooks Pro carries
+# (app/services/local_tax_register.py); every figure stays the company's to
+# change.
 #
 #   LocalTaxJurisdiction  a municipality (or a school district, a county): its
 #                         name, state and code, the collectors it is paid
@@ -115,6 +117,10 @@ class LocalTaxRate(Base):
     nonresident_rate = Column(Numeric(7, 4), nullable=False, default=0)
     # The Local Services Tax for a whole year; 0 where there is none
     lst_annual = Column(Numeric(15, 2), nullable=False, default=0)
+    # The year's pay in the jurisdiction under which an employee with a
+    # low-income certificate is exempt from the Local Services Tax, as the
+    # jurisdiction sets it. Blank: Pennsylvania's $12,000.
+    lst_exempt_under = Column(Numeric(15, 2), nullable=True)
 
     __table_args__ = (
         UniqueConstraint(

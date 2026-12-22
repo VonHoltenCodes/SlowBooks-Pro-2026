@@ -106,6 +106,7 @@ def upgrade() -> None:
             sa.Column("resident_rate", sa.Numeric(7, 4), nullable=False),
             sa.Column("nonresident_rate", sa.Numeric(7, 4), nullable=False),
             sa.Column("lst_annual", sa.Numeric(15, 2), nullable=False),
+            sa.Column("lst_exempt_under", sa.Numeric(15, 2), nullable=True),
             sa.ForeignKeyConstraint(
                 ["jurisdiction_id"], [f"{JURISDICTIONS}.id"], ondelete="CASCADE"
             ),

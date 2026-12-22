@@ -71,6 +71,16 @@ def _entry(source: dict, r: dict) -> dict:
     and amounts dollars, as strings, exactly as the state wrote them."""
     resident = Decimal(r["municipal_resident_eit"]) + Decimal(r["school_district_eit"])
     lst = Decimal(r["municipal_lst"]) + Decimal(r["school_district_lst"])
+    # One low-income amount for the whole tax, as a jurisdiction's rates hold
+    # it: the municipality's where it levies the tax, else the school
+    # district's. Where both levy and their amounts differ the form says so.
+    if Decimal(r["municipal_lst"]) > 0:
+        exempt_under = r["municipal_lst_exempt_under"]
+    elif Decimal(r["school_district_lst"]) > 0:
+        exempt_under = r["school_district_lst_exempt_under"]
+    else:
+        exempt_under = None
+    both = Decimal(r["municipal_lst"]) > 0 and Decimal(r["school_district_lst"]) > 0
     return {
         "state": source["state"],
         "code": r["psd"],
@@ -87,6 +97,11 @@ def _entry(source: dict, r: dict) -> dict:
         "school_district_lst": r["school_district_lst"],
         # earning under these amounts in the year exempts a person, where
         # the municipality or the school district sets one (0 = none set)
+        "lst_exempt_under": exempt_under,
+        "lst_exempt_amounts_differ": bool(
+            both
+            and r["municipal_lst_exempt_under"] != r["school_district_lst_exempt_under"]
+        ),
         "municipal_lst_exempt_under": r["municipal_lst_exempt_under"],
         "school_district_lst_exempt_under": r["school_district_lst_exempt_under"],
         "municipal_eit_exempt_under": r["municipal_eit_exempt_under"],

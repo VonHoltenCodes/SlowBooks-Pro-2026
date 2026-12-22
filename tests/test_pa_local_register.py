@@ -85,6 +85,28 @@ def test_lookup_adds_the_school_district_to_the_resident_rate():
     assert e["register"]["year"] == 2027 and e["register"]["effective"] == "2027-01-01"
 
 
+def test_one_low_income_amount_for_the_form_and_a_flag_when_two_are_listed():
+    e = reg.lookup("PA", "350901")
+    # the municipality's, where it levies the tax
+    assert e["lst_exempt_under"] == e["municipal_lst_exempt_under"] == "15600"
+    assert e["lst_exempt_amounts_differ"] is True
+    assert e["school_district_lst_exempt_under"] != "15600"
+    seen = {"none": 0, "school": 0}
+    for line in data.ROWS.splitlines():
+        r = dict(zip(data.COLUMNS, line.split("\t")))
+        got = reg.lookup("PA", r["psd"])
+        if Decimal(r["municipal_lst"]) > 0:
+            assert got["lst_exempt_under"] == r["municipal_lst_exempt_under"]
+        elif Decimal(r["school_district_lst"]) > 0:
+            assert got["lst_exempt_under"] == r["school_district_lst_exempt_under"]
+            assert got["lst_exempt_amounts_differ"] is False
+            seen["school"] += 1
+        else:
+            assert got["lst_exempt_under"] is None and got["lst_annual"] == "0"
+            seen["none"] += 1
+    assert seen["none"] and seen["school"]
+
+
 def test_a_municipality_in_two_school_districts_has_a_code_for_each():
     found = reg.search("PA", "pittsburgh city")
     assert [(e["code"], e["school_district"]) for e in found] == [

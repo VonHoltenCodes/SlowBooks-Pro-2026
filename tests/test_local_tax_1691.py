@@ -129,6 +129,10 @@ def _run(client, emp_ids, n=0, **kw):
     return run
 
 
+def _rate_id(client, jurisdiction_id):
+    return _ok(client.get(f"{BASE}/jurisdictions/{jurisdiction_id}"))["rates"][0]["id"]
+
+
 def _taxes(run, i=0):
     return {t["kind"]: t for t in run["stubs"][i]["local_taxes"]}
 
@@ -704,12 +708,119 @@ def test_names_and_codes_are_not_repeated(client, setup):
     _refused(r, 409, "already on Home Township")
 
 
-def test_pennsylvanias_lst_is_at_most_52(client, setup):
-    r = client.post(
-        f"{BASE}/jurisdictions/{setup['work']}/rates",
-        json={"effective_date": "2027-01-01", "lst_annual": 53},
+def test_a_jurisdictions_own_amount_over_52_is_taken_in_full(client, setup):
+    """The state's register lists a few municipalities above $52 a year;
+    theirs is the year's limit there, not $52."""
+    city = _place(client, "Big City", "999904", 1, 1, 156)
+    emp = _worker(
+        client, setup, work_tax_jurisdiction_id=city["id"], pay_frequency="monthly"
     )
-    _refused(r, 422, "at most $52.00 a year")
+    # 156 over 12 pay periods is 13 a period; five of them pass $52
+    taken = [_taxes(_run(client, [emp["id"]], n))["lst"]["amount"] for n in range(5)]
+    assert taken == [13, 13, 13, 13, 13]
+
+
+def test_52_is_still_the_limit_over_places_that_set_no_more(client, setup):
+    emp = _worker(client, setup, pay_frequency="monthly")
+    other = _place(client, "Next Borough", "999905", 1, 1, 52)
+    # 52 over 12 is 4.33 a period, rounded down
+    for n in range(11):
+        assert _taxes(_run(client, [emp["id"]], n))["lst"]["amount"] == 4.33
+    _ok(
+        client.put(
+            f"/api/employees/{emp['id']}",
+            json={"work_tax_jurisdiction_id": other["id"]},
+        )
+    )
+    # 47.63 is withheld in the state this year: the next place takes 4.33,
+    # and the one after only the 4 cents that reach $52
+    assert _taxes(_run(client, [emp["id"]], 11))["lst"]["amount"] == 4.33
+    assert _taxes(_run(client, [emp["id"]], 12))["lst"]["amount"] == 0.04
+    assert "lst" not in _taxes(_run(client, [emp["id"]], 13))
+
+
+def test_a_low_income_exemption_ends_at_the_jurisdictions_own_amount(client, setup):
+    _ok(
+        client.put(
+            f"{BASE}/rates/{_rate_id(client, setup['work'])}",
+            json={"lst_exempt_under": 8000},
+        )
+    )
+    emp = _worker(client, setup, lst_exempt=True, pay_rate=50)  # $4,000 a run
+    lst = _taxes(_run(client, [emp["id"]], 0))["lst"]
+    assert (lst["amount"], lst["waived_amount"]) == (0, 2)
+    run = _ok(_draft(client, [emp["id"]], 1))  # reaches $8,000
+    lst = _taxes(run)["lst"]
+    assert (lst["amount"], lst["catch_up_amount"]) == (4, 2)
+    assert any("$8,000.00 or more" in w for w in run["warnings"])
+
+
+def test_a_jurisdiction_with_no_exemption_takes_the_tax(client, setup):
+    _ok(
+        client.put(
+            f"{BASE}/rates/{_rate_id(client, setup['work'])}",
+            json={"lst_exempt_under": 0},
+        )
+    )
+    emp = _worker(client, setup, lst_exempt=True)
+    run = _ok(_draft(client, [emp["id"]]))
+    lst = _taxes(run)["lst"]
+    assert (lst["amount"], lst["waived_amount"]) == (2, 0)
+    assert any("has no low-income exemption" in w for w in run["warnings"])
+
+
+def test_the_exemption_amount_is_saved_cleared_and_refused_below_zero(client, setup):
+    rate = _rate_id(client, setup["work"])
+    url = f"{BASE}/jurisdictions/{setup['work']}"
+    assert _ok(client.get(url))["current"]["lst_exempt_under"] is None
+    got = _ok(client.put(f"{BASE}/rates/{rate}", json={"lst_exempt_under": 15600}))
+    assert got["current"]["lst_exempt_under"] == 15600
+    got = _ok(client.put(f"{BASE}/rates/{rate}", json={"lst_exempt_under": None}))
+    assert got["current"]["lst_exempt_under"] is None
+    r = client.put(f"{BASE}/rates/{rate}", json={"lst_exempt_under": -1})
+    assert r.status_code == 422, r.text
+
+
+# --- the state's register ---------------------------------------------------
+# These read Pennsylvania's own published register as the app carries it
+# (tests/test_pa_local_register.py covers the data itself).
+
+
+def test_the_registers_the_app_carries(client, setup):
+    got = _ok(client.get(f"{BASE}/registers"))
+    assert [(r["state"], r["year"], r["effective"]) for r in got] == [
+        ("PA", 2027, "2027-01-01")
+    ]
+    assert got[0]["url"].startswith("https://") and got[0]["retrieved"]
+
+
+def test_a_search_finds_a_municipality_with_what_the_form_fills(client, setup):
+    got = _ok(client.get(f"{BASE}/register/search?state=pa&q=scranton city"))
+    assert [e["code"] for e in got] == ["350901"]
+    e = got[0]
+    # the resident rate is the municipality's and the school district's
+    assert (e["resident_rate"], e["nonresident_rate"]) == ("3.4", "1")
+    assert (e["lst_annual"], e["lst_exempt_under"]) == ("156", "15600")
+    assert e["register"]["year"] == 2027
+    assert e["eit_collector"]["name"]
+    # what the register says saves as a jurisdiction, though it is over $52
+    made = _place(client, e["name"], e["code"], e["resident_rate"], 1, e["lst_annual"])
+    assert made["current"]["lst_annual"] == 156
+
+
+def test_a_search_for_nothing_or_another_state_finds_nothing(client, setup):
+    assert _ok(client.get(f"{BASE}/register/search?state=PA&q=")) == []
+    assert _ok(client.get(f"{BASE}/register/search?state=OH&q=adams")) == []
+    assert len(_ok(client.get(f"{BASE}/register/search?state=PA&q=twp&limit=5"))) == 5
+    r = client.get(f"{BASE}/register/search?state=PA&q=twp&limit=500")
+    assert r.status_code == 422, r.text
+
+
+def test_a_code_is_looked_up_or_not_found(client, setup):
+    e = _ok(client.get(f"{BASE}/register/PA/350901"))
+    assert e["name"] == "Scranton City" and e["lst_exempt_amounts_differ"] is True
+    _refused(client.get(f"{BASE}/register/PA/999902"), 404, "is not in the register")
+    _refused(client.get(f"{BASE}/register/OH/350901"), 404, "is not in the register")
 
 
 def test_rates_are_changed_and_deleted_but_never_all(client, setup):

@@ -70,7 +70,7 @@ test('the form goes to the server as its schema takes it', () => {
     const P = load();
     const v = { name: 'A', state: 'PA', code: ' ', collector_vendor_id: '5', lst_collector_vendor_id: '', liability_account_id: '', w2_locality: '', notes: '', effective_date: '2026-01-01', resident_rate: '1.5', nonresident_rate: '', lst_annual: '' };
     const made = plain(P.payload(v, null));
-    assert.deepEqual(made.rate, { effective_date: '2026-01-01', resident_rate: '1.5', nonresident_rate: '0', lst_annual: '0' });
+    assert.deepEqual(made.rate, { effective_date: '2026-01-01', resident_rate: '1.5', nonresident_rate: '0', lst_annual: '0', lst_exempt_under: null });
     assert.equal(made.code, null);
     assert.equal(made.collector_vendor_id, 5);
     assert.ok(!('is_active' in made));
@@ -160,4 +160,87 @@ test('the page is routed, in the sidebar, and an administrator page', () => {
     const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
     assert.match(html, /data-page="hr-local-tax"/);
     assert.match(html, /local_tax\.js/);
+});
+
+// ---- the state's register --------------------------------------------------
+// A line as /api/payroll/local-tax/register/search answers. Made up: no real
+// municipality's figures.
+const LINE = {
+    state: 'PA', code: '999902', name: 'Work Borough', county: 'Sample', school_district: 'Sample Area S D',
+    tax_collection_district: 'Sample Tcd', resident_rate: '1.5', nonresident_rate: '1',
+    municipal_resident_rate: '1', school_district_rate: '0.5', lst_annual: '52', municipal_lst: '47',
+    school_district_lst: '5', lst_exempt_under: '12000', lst_exempt_amounts_differ: true,
+    municipal_lst_exempt_under: '12000', school_district_lst_exempt_under: '0',
+    eit_collector: { name: 'Test <Tax> Bureau', address1: '1 Main St', address2: '', address3: '', city: 'Sampleton', state: 'PA', zip: '19999', web: '' },
+    municipal_lst_collector: { name: 'Other Office', address1: '2 Side St', address2: '', address3: '', city: 'Sampleton', state: 'PA', zip: '19999', web: '' },
+    school_district_lst_collector: null,
+    register: { title: 'EIT / PIT / LST Tax Register (Official)', publisher: 'A State Department', year: 2027, effective: '2027-01-01', retrieved: '2026-12-22' },
+};
+
+test('the Add form searches the register; an Edit form and its saved boxes do not', () => {
+    const P = load();
+    const box = P.registerFindHtml();
+    assert.match(box, /<label for="lt-find">Find it in Pennsylvania's register/);
+    // not one of the form's values: it has no name
+    assert.doesNotMatch(box, /id="lt-find"[^>]*\sname=/);
+    assert.match(box, /id="lt-find-results" role="status" aria-live="polite"/);
+});
+
+test('a line found fills the name, code, rates, the services tax and its exemption amount', () => {
+    const P = load();
+    assert.deepEqual(plain(P.registerValues(LINE, [LINE])), {
+        name: 'Work Borough', state: 'PA', code: '999902', effective_date: '2027-01-01',
+        resident_rate: '1.5', nonresident_rate: '1', lst_annual: '52', lst_exempt_under: '12000',
+    });
+    // no Local Services Tax there: the exemption box stays blank
+    assert.equal(P.registerValues({ ...LINE, lst_exempt_under: null }).lst_exempt_under, '');
+    // no exemption there is 0, not blank
+    assert.equal(P.registerValues({ ...LINE, lst_exempt_under: '0' }).lst_exempt_under, '0');
+});
+
+test('a municipality in two school districts is saved under a name for each', () => {
+    const P = load();
+    const other = { ...LINE, code: '999903', school_district: 'Other S D' };
+    assert.equal(P.registerName(LINE, [LINE, other]), 'Work Borough (Sample Area S D)');
+    assert.equal(P.registerName(other, [LINE, other]), 'Work Borough (Other S D)');
+    assert.equal(P.registerName(LINE, [LINE]), 'Work Borough');
+});
+
+test('what a search found is a button a line, escaped, or a sentence for nothing', () => {
+    const P = load();
+    const html = P.registerResultsHtml([{ ...LINE, name: 'A <b> Twp' }, LINE], 'work');
+    assert.equal((html.match(/<button type="button"/g) || []).length, 2);
+    assert.match(html, /A &lt;b&gt; Twp · Sample County · Sample Area S D · 999902/);
+    assert.match(html, /onclick="LocalTaxPage\.useRegister\(1\)"/);
+    assert.match(P.registerResultsHtml([], 'x<y'), /Nothing in the register matches “x&lt;y”\. Type the jurisdiction in below\./);
+});
+
+test('the note says where the figures came from, how they add up and who collects', () => {
+    const P = load();
+    const note = P.registerNoteHtml(LINE);
+    assert.match(note, /Filled from EIT \/ PIT \/ LST Tax Register \(Official\) for 2027, published by A State Department: rates in effect 2027-01-01, read 2026-12-22\./);
+    assert.match(note, /The resident rate, 1\.50%, is the municipality's 1\.00% and the school district's 0\.50%\./);
+    assert.match(note, /The Local Services Tax, \$52\.00 a year, is the municipality's \$47\.00 and the school district's \$5\.00\./);
+    assert.match(note, /a low-income exemption of \$12000\.00 for the municipality's part and \$0\.00 for the school district's\. SlowBooks Pro uses one amount for the whole tax: the municipality's\./);
+    assert.match(note, /Earned income tax collector in the register: Test &lt;Tax&gt; Bureau, 1 Main St, Sampleton, PA 19999\./);
+    assert.match(note, /Local Services Tax collector in the register: Other Office, 2 Side St, Sampleton, PA 19999\./);
+    // one collector for both, no school district share, one exemption amount: none of those sentences
+    const plainLine = { ...LINE, school_district_rate: '0', school_district_lst: '0', lst_exempt_amounts_differ: false, municipal_lst_collector: LINE.eit_collector };
+    const short = P.registerNoteHtml(plainLine);
+    assert.doesNotMatch(short, /school district|Local Services Tax collector/);
+});
+
+test('the rates carry the exemption amount, blank when not typed', () => {
+    const P = load();
+    assert.match(P.rateFieldsHtml({ lst_exempt_under: 15600 }), /name="lst_exempt_under" class="money" type="number" step="any" value="15600"/);
+    assert.equal(P.ratePayload({ effective_date: '2027-01-01', lst_exempt_under: '' }).lst_exempt_under, null);
+    assert.equal(P.ratePayload({ effective_date: '2027-01-01', lst_exempt_under: '0' }).lst_exempt_under, '0');
+});
+
+test('saved Pennsylvania rates can be filled from the register; another state has no button', () => {
+    const P = load();
+    assert.match(P.ratesHtml(PLACE), /data-state="PA" data-code="999902" onclick="LocalTaxPage\.fillRatesFromRegister\(this\.dataset\.state, this\.dataset\.code\)">Fill from Pennsylvania's register<\/button>/);
+    assert.doesNotMatch(P.ratesHtml({ ...PLACE, state: 'OH', code: 'X1' }), /Fill from/);
+    // changing saved rates keeps what was typed: no button
+    assert.doesNotMatch(P.ratesHtml(PLACE, 7), /Fill from/);
 });

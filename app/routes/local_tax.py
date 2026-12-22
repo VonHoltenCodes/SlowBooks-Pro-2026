@@ -29,7 +29,7 @@ from app.schemas.local_tax import (
     LocalTaxRateUpdate,
     psd_problem,
 )
-from app.services import local_tax
+from app.services import local_tax, local_tax_register
 from app.services import local_tax_report as ltr
 from app.services.state_tax import is_supported as state_is_supported
 
@@ -126,14 +126,6 @@ def _check(db: Session, fields: dict, j: Optional[LocalTaxJurisdiction] = None):
             )
 
 
-def _check_rate(j_state: str, lst_annual) -> None:
-    if j_state == "PA" and lst_annual > local_tax.PA_LST_YEAR_MAXIMUM:
-        _refuse(
-            "Pennsylvania's Local Services Tax is at most "
-            f"{local_tax.money(local_tax.PA_LST_YEAR_MAXIMUM)} a year."
-        )
-
-
 # --- jurisdictions ---------------------------------------------------------
 @router.get("/jurisdictions", response_model=list[LocalTaxJurisdictionResponse])
 def list_jurisdictions(active_only: bool = False, db: Session = Depends(get_db)):
@@ -170,11 +162,11 @@ def list_accounts(db: Session = Depends(get_db)):
 def create_jurisdiction(
     data: LocalTaxJurisdictionCreate, db: Session = Depends(get_db)
 ):
-    """A jurisdiction with its first rates. SlowBooks Pro ships none: enter
-    them from the state's published register."""
+    """A jurisdiction with its first rates: typed in, or filled from the
+    state's register where SlowBooks Pro carries it (the register routes
+    below) and changed as the company needs."""
     fields = data.model_dump(exclude={"rate"})
     _check(db, fields)
-    _check_rate(data.state, data.rate.lst_annual)
     j = LocalTaxJurisdiction(**fields)
     j.rates.append(LocalTaxRate(**data.rate.model_dump()))
     db.add(j)
@@ -205,9 +197,6 @@ def update_jurisdiction(
         LocalTaxJurisdiction, data.model_dump(exclude_unset=True)
     )
     _check(db, fields, j)
-    if fields.get("state") == "PA":
-        for r in j.rates:
-            _check_rate("PA", r.lst_annual)
     for key, value in fields.items():
         setattr(j, key, value)
     db.commit()
@@ -244,7 +233,6 @@ def add_rate(jurisdiction_id: int, data: LocalTaxRateIn, db: Session = Depends(g
     its pay date; stubs already made keep what they were figured with."""
     j = _get(db, jurisdiction_id)
     _date_free(j, data.effective_date)
-    _check_rate(j.state, data.lst_annual)
     j.rates.append(LocalTaxRate(**data.model_dump()))
     db.commit()
     db.refresh(j)
@@ -265,8 +253,6 @@ def update_rate(rate_id: int, data: LocalTaxRateUpdate, db: Session = Depends(ge
     fields = reject_null_updates(LocalTaxRate, data.model_dump(exclude_unset=True))
     if "effective_date" in fields:
         _date_free(j, fields["effective_date"], rate.id)
-    if "lst_annual" in fields:
-        _check_rate(j.state, fields["lst_annual"])
     for key, value in fields.items():
         setattr(rate, key, value)
     db.commit()
@@ -284,6 +270,36 @@ def delete_rate(rate_id: int, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(j)
     return _response(db, j)
+
+
+# --- the state's register ---------------------------------------------------
+@router.get("/registers")
+def list_registers():
+    """The state registers SlowBooks Pro carries, each with its title, who
+    publishes it, the year, the date its rates take effect and the date it
+    was read."""
+    return local_tax_register.registers()
+
+
+@router.get("/register/search")
+def search_register(
+    state: str = Query(min_length=2, max_length=2),
+    q: str = Query(default="", max_length=80),
+    limit: int = Query(default=25, ge=1, le=50),
+):
+    """Municipalities in a state's register by name, county, school district
+    or code. Nothing for a state with no register here: its jurisdictions are
+    typed in."""
+    return local_tax_register.search(state, q, limit=limit)
+
+
+@router.get("/register/{state}/{code}")
+def lookup_register(state: str, code: str):
+    """One municipality's line in the state's register, by its code."""
+    found = local_tax_register.lookup(state, code)
+    if found is None:
+        _refuse(f"{code} is not in the register SlowBooks Pro has for {state}.", 404)
+    return found
 
 
 # --- the quarterly report --------------------------------------------------

@@ -26,6 +26,12 @@ The rules are Pennsylvania's, read from:
       file an exemption certificate, good for one calendar year. Once the
       employer has paid them $12,000 there in the year, withholding starts:
       what was left out, in one sum, and the regular share from then on.
+- The state's own register (DCED Municipal Statistics, EIT / PIT / LST Tax
+  Register) lists what each municipality set, and not every one is at those
+  two figures: the 2027 register has two municipalities at $156 a year, and
+  low-income amounts from $0 to $24,500. So a jurisdiction's rates carry its
+  own low-income amount (blank: $12,000), and the year's limit is the
+  jurisdiction's own amount where the register lists more than $52.
 
 Another state's jurisdictions are figured the same way (the higher of the
 two rates, the same per-period share) without the two Pennsylvania figures,
@@ -129,6 +135,8 @@ class _Lst:
     left_out: Decimal = ZERO  # by a low-income exemption, not made up yet
     paid_here: Decimal = ZERO  # the year's wages in the jurisdiction
     low_income_exempt: bool = False
+    # the year's pay there at which a low-income exemption ends
+    exempt_under: Decimal = PA_LST_LOW_INCOME
 
 
 @dataclass
@@ -174,10 +182,17 @@ class LocalTaxPlan:
         year_left = max(ZERO, lst.annual - lst.withheld_here - lst.left_out)
         share = min(lst.share, year_left)
         exempt = lst.low_income_exempt
-        if exempt and state == "PA" and lst.paid_here + wages >= PA_LST_LOW_INCOME:
+        if exempt and state == "PA" and lst.exempt_under <= 0:
             exempt = False
             out.warnings.append(
-                f"{self.name} has been paid {money(PA_LST_LOW_INCOME)} or more in "
+                f"{self.work.name} has no low-income exemption from the Local "
+                f"Services Tax, so {self.name} pays it. To change that, set the "
+                "exemption amount in its rates under Local Taxes."
+            )
+        elif exempt and state == "PA" and lst.paid_here + wages >= lst.exempt_under:
+            exempt = False
+            out.warnings.append(
+                f"{self.name} has been paid {money(lst.exempt_under)} or more in "
                 f"{self.work.name} this year, so the low-income exemption from the "
                 "Local Services Tax has ended: this pay takes what was left out "
                 "and the regular share."
@@ -190,7 +205,10 @@ class LocalTaxPlan:
             return
         amount = share + lst.left_out
         if state == "PA":
-            amount = min(amount, PA_LST_YEAR_MAXIMUM - lst.withheld_state)
+            # $52 over every municipality, or this one's own amount where
+            # the state's register lists more
+            limit = max(PA_LST_YEAR_MAXIMUM, lst.annual)
+            amount = min(amount, limit - lst.withheld_state)
         amount = max(ZERO, min(amount, _q(room)))
         if amount:
             self._add(
@@ -260,6 +278,7 @@ def _lst_position(
     pay_date: date,
     period_start: date,
     period_end: date,
+    exempt_under: Optional[Decimal] = None,
 ) -> Optional[_Lst]:
     """The Local Services Tax before this stub; None when this stub takes
     none (its pay period already had its share, or another place already
@@ -297,6 +316,7 @@ def _lst_position(
             ZERO,
         ),
         low_income_exempt=bool(emp.lst_exempt),
+        exempt_under=PA_LST_LOW_INCOME if exempt_under is None else exempt_under,
     )
 
 
@@ -361,6 +381,11 @@ def plan_for(
                 pay_date,
                 period_start,
                 period_end,
+                exempt_under=(
+                    None
+                    if at_work.lst_exempt_under is None
+                    else _d(at_work.lst_exempt_under)
+                ),
             )
     return plan
 
