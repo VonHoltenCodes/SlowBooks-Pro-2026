@@ -44,12 +44,16 @@ def test_the_review_row_draws_class_job_and_name_under_the_forms_rules():
     assert 'data-customer-select="rv-customer-${t.id}"' in cells
     # money out names a vendor from the vendor list, as the register's payee box
     assert 'list="review-vendors"' in cells
+    # the row is its own function since the list is paged (#1686): the
+    # shared list draws the page in view from it
+    row = _body("    _reviewRow(t, accountId) {", "    _reviewPanel(review, feedId")
+    assert "${BankingPage._reviewDimCells(t)}" in row
     panel = _body(
         "    _reviewPanel(review, feedId, accountId, kind) {",
         "    async _fillCategorySelects",
     )
-    assert "${BankingPage._reviewDimCells(t)}" in panel
-    assert "${dimHeads}" in panel
+    assert "row: t => BankingPage._reviewRow(t, accountId)" in panel
+    assert "'Category', dimHead, 'Actions'" in panel
     assert "BankingPage._vendorDatalist('review-vendors')" in panel
 
 

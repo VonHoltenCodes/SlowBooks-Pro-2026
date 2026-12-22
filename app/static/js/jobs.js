@@ -1293,7 +1293,7 @@ const JobsPage = {
             <td style="white-space:nowrap">${co.kind === 'pco' && (co.status === 'draft' || co.status === 'pending') ? `<input type="checkbox" class="co-pick" value="${co.id}"${picks.has(co.id) ? ' checked' : ''} aria-label="Select ${escapeHtml(co.number)} to roll up" onchange="JobsPage.coPick(this)"> ` : ''}${escapeHtml(co.number)}${co.revision > 1 ? ` <span style="color:var(--text-muted)">rev ${co.revision}</span>` : ''}</td>
             <td>${escapeHtml(JobsPage.CO_KINDS[co.kind] || co.kind)}</td>
             <td><span class="badge">${escapeHtml(JobsPage.CO_STATUS_LABELS[co.status] || co.status)}</span></td>
-            <td>${escapeHtml(co.title || '')}</td>
+            <td class="co-title">${escapeHtml(co.title || '')}</td>
             <td>${escapeHtml(JobsPage.CO_FUNDING[co.funding] || co.funding)}${co.funding !== 'contract' && co.apply_markup ? ' <span style="color:var(--text-muted)">+ markup</span>' : ''}</td>
             <td class="amount">${m(co.cost_total)}</td>
             <td class="amount">${m(co.markup_total)}</td>

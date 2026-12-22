@@ -8,7 +8,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 
-function load({ confirmAnswer = true, elements = {} } = {}) {
+function load({ confirmAnswer = true, elements = {}, stored = {} } = {}) {
     const calls = { confirm: [], post: [], toast: [], back: [] };
     const context = {
         window: {},
@@ -20,6 +20,8 @@ function load({ confirmAnswer = true, elements = {} } = {}) {
         formatDate: (d) => String(d),
         T: (s) => s,
         AccountQuickAdd: { picker: (html) => html, register: () => {} },
+        App: { _navSeq: 1 },
+        Store: { get: (k, d) => (k in stored ? stored[k] : d), set: (k, v) => { stored[k] = v; } },
         confirm: (msg) => { calls.confirm.push(msg); return confirmAnswer; },
         toast: (msg, kind) => { calls.toast.push([msg, kind]); },
         API: {
@@ -35,13 +37,17 @@ function load({ confirmAnswer = true, elements = {} } = {}) {
         'utf8'
     );
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/hint.js'), 'utf8'), context);  // hint(), hintList() (#977)
+    // the list the rows are drawn in: the shared list code (#1686)
+    const utils = fs.readFileSync(path.join(__dirname, '../../app/static/js/utils.js'), 'utf8');
+    vm.runInContext(utils.slice(utils.indexOf('const _listSortState = {};'), utils.indexOf('function filterRows('))
+        + '\nthis.ListView = ListView;', context);
     vm.runInContext(js + '\nthis.BankingPage = BankingPage;', context);
     const BP = context.BankingPage;
     BP._backToRegister = (id) => { calls.back.push(id); };
     BP._reviewDimCells = () => '';
     BP._vendorDatalist = () => '';
     BP._lineClassShown = () => false;
-    return { BP, calls };
+    return { BP, calls, context };
 }
 
 const LINES = [
@@ -87,6 +93,59 @@ test('cancelling the confirm excludes nothing', async () => {
     assert.equal(calls.confirm.length, 1);
     assert.equal(calls.post.length, 0);
     assert.deepEqual(calls.back, []);
+});
+
+// #1686: the list is paged, and "shown" is the page in view. A year of
+// statement lines waiting is not excluded by a button that says "shown"
+// over the hundred in view.
+const MANY = Array.from({ length: 432 }, (_, i) => ({ id: 1000 + i, date: '2026-10-01', amount: -(i + 1), payee: `PAYEE ${i}` }));
+
+test('with more lines than a page, the list draws one page under the pager', () => {
+    const { BP } = load();
+    const html = BP._reviewPanel(MANY, 4, 9, 'bank');
+    assert.equal((html.match(/<tr data-review-line=/g) || []).length, 100);
+    assert.match(html, /To review — 432 statement lines not in the books/);
+    assert.match(html, /Records 1–100 of 432/);
+    assert.match(html, /aria-label="Next page, To review"/);
+    assert.match(html, /aria-label="Rows per page, To review"/);
+    // a row carries the shared list's own mark, so the keyboard stays on it
+    assert.match(html, /<tr data-review-line="1000" data-id="1000">/);
+});
+
+test('Exclude all shown names and excludes the page in view, not the whole list', async () => {
+    const { BP, calls } = load();
+    const html = BP._reviewPanel(MANY, 4, 9, 'bank');
+    assert.match(html, /aria-label="Exclude all shown: 100 statement lines"/);
+    await BP.excludeAll(4, 9);
+    assert.match(calls.confirm[0], /Exclude all 100 statement lines shown\?/);
+    assert.deepEqual(calls.post[0][1].line_ids, MANY.slice(0, 100).map(t => t.id));
+});
+
+test('Rows per page set to All shows, and excludes, every line', async () => {
+    const { BP, calls } = load({ stored: { 'slowbooks.list.rows': 'all' } });
+    const html = BP._reviewPanel(MANY, 4, 9, 'bank');
+    assert.equal((html.match(/<tr data-review-line=/g) || []).length, 432);
+    assert.match(html, /aria-label="Exclude all shown: 432 statement lines"/);
+    await BP.excludeAll(4, 9);
+    assert.equal(calls.post[0][1].line_ids.length, 432);
+});
+
+test("the page is kept for this account's list; another account's opens on its first", () => {
+    const { BP, context } = load();
+    BP._reviewPanel(MANY, 4, 9, 'bank');
+    context.ListView.go('review-list', 'next');
+    // drawn again after a line was added: still the second page
+    assert.match(BP._reviewPanel(MANY.slice(1), 4, 9, 'bank'), /Records 101–200 of 431/);
+    // another bank account's register
+    assert.match(BP._reviewPanel(MANY, 5, 12, 'bank'), /Records 1–100 of 432/);
+});
+
+test('a list of a few lines has no page buttons and no Rows per page', () => {
+    const { BP } = load();
+    const html = BP._reviewPanel(LINES, 4, 9, 'bank');
+    assert.doesNotMatch(html, /data-pager="next"/);
+    assert.doesNotMatch(html, /Rows per page/);
+    assert.match(html, /Records 1–3 of 3/);
 });
 
 test('one line says line, not lines', async () => {
