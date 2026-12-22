@@ -914,8 +914,8 @@ def parse_coa(
 
         def numbers_kept(left: str, come: str) -> str:
             return (
-                f"{'A number' if one else 'Numbers'} SlowBooks Pro keeps for its "
-                f"control accounts {left} left off, so "
+                f"{'A number' if one else 'Numbers'} "
+                f"SlowBooks Pro keeps for its control accounts {left} left off, so "
                 f"{'that account' if one else 'those accounts'} {come} across "
                 f"without one: {', '.join(kept_off)}. Number them in Chart of "
                 f"Accounts if you like."
