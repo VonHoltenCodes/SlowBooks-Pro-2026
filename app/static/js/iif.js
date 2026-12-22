@@ -945,20 +945,34 @@ const IIFPage = {
         say(result.items || 0, 'item', 'items');
         say(IIFPage._transactionsImported(result), 'transaction', 'transactions');
         if (!parts.length) {
-            const here = result.duplicates_skipped || 0;
+            // the lists' records already here too (#1707)
+            const here = (result.duplicates_skipped || 0) + ['CLASS', 'ACCNT', 'CUST', 'VEND', 'INVITEM']
+                .reduce((n, key) => n + (result.records?.[key]?.already_here || 0), 0);
             return here > 0 ? `Nothing imported, ${here} already here` : 'Nothing imported';
         }
         const last = parts.pop();
         return `Imported ${parts.length ? `${parts.join(', ')} and ` : ''}${last}`;
     },
 
+    // "8 imported, 2 already here": the counts add up to the records
+    // Validate found in the file (#1707). The reasons for what was skipped
+    // or failed are in the lists below the counts.
+    _recordWords(imported, record) {
+        const parts = [`${imported || 0} imported`];
+        if (record?.already_here > 0) parts.push(`${record.already_here} already here`);
+        if (record?.skipped > 0) parts.push(`${record.skipped} skipped`);
+        if (record?.failed > 0) parts.push(`${record.failed} failed`);
+        return parts.join(', ');
+    },
+
     _showImportResult(result) {
+        // each list's rows, and what became of every one of them (#1707)
         const sections = [
-            ['Classes', result.classes],
-            ['Accounts', result.accounts],
-            ['Customers', result.customers],
-            ['Vendors', result.vendors],
-            ['Items', result.items],
+            ['Classes', result.classes, 'CLASS'],
+            ['Accounts', result.accounts, 'ACCNT'],
+            ['Customers', result.customers, 'CUST'],
+            ['Vendors', result.vendors, 'VEND'],
+            ['Items', result.items, 'INVITEM'],
             ['Invoices', result.invoices],
             ['Payments', result.payments],
             ['Sales Receipts', result.sales_receipts],
@@ -970,11 +984,12 @@ const IIFPage = {
         ];
 
         let html = '<div class="iif-results"><h4>Import Results</h4>';
-        for (const [name, count] of sections) {
-            if (count > 0) {
+        for (const [name, count, section] of sections) {
+            const record = result.records?.[section];
+            if (count > 0 || record?.in_file > 0) {
                 html += `<div class="result-row">
                     <span>${name}</span>
-                    <span class="result-count">${count} imported</span>
+                    <span class="result-count">${IIFPage._recordWords(count, record)}</span>
                 </div>`;
             }
         }
@@ -982,7 +997,7 @@ const IIFPage = {
         // (both QA agents, 2.18.1 gate: "Duplicates skipped: 1 imported")
         if (result.duplicates_skipped > 0) {
             html += `<div class="result-row">
-                <span>Already here, skipped</span>
+                <span>Transactions already here, skipped</span>
                 <span class="result-count">${result.duplicates_skipped}</span>
             </div>`;
         }
@@ -1004,7 +1019,7 @@ const IIFPage = {
         if (result.transaction_blocks > 0) {
             const n = result.transaction_blocks;
             const imported = IIFPage._transactionsImported(result);
-            html += `<div class="result-row result-row--line">${n} transaction block${n === 1 ? '' : 's'} in the file: ${imported} imported, ${result.duplicates_skipped || 0} already here, ${result.unsupported || 0} not imported, ${(result.errors || []).length} failed</div>`;
+            html += `<div class="result-row result-row--line">${n} transaction block${n === 1 ? '' : 's'} in the file: ${imported} imported, ${result.duplicates_skipped || 0} already here, ${result.unsupported || 0} not imported, ${result.records?.TRNS ? result.records.TRNS.failed : (result.errors || []).length} failed</div>`;
         }
         if (result.names_changed > 0) {
             html += `<div class="result-row">

@@ -709,7 +709,7 @@ SlowBooks exchanges data with QuickBooks Desktop (2003 through the current relea
 3. Drag and drop the `.iif` file (or click to browse), one at a time
 4. Click **Validate** — checks structure, account types, and balanced transactions. Two boxes follow it: **This is an accountant's file** posts the file's GENERAL JOURNAL blocks as adjusting entries, and **The Customer:Job names in this file are sub-customers, not jobs** (v2.31.1) brings a colon name in as a sub-customer that can bill with its parent
 5. If the file has names typed in ALL CAPS, Validate shows a few of them as they would import and offers **Change ALL-CAPS names to normal capitalization** (`BOB JONES` → `Bob Jones`, `ACME TOOLING, INC.` → `ACME Tooling, Inc.`). It is off unless you tick it: customer, vendor and account names only, item names kept as typed, and names already in your books are left alone (v2.18.1, #195)
-6. If validation passes, click **Import**
+6. If validation passes, click **Import**. The result accounts for every record Validate counted, list by list: imported, already here (left as it was), skipped (the reason is in the warnings) and failed (the reason is in the list of problems)
 
 The importer handles:
 - Account types: QuickBooks' fifteen posting account types map one-to-one onto SlowBooks' detail types (each under one of the six base types); NONPOSTING accounts (estimates, purchase orders) are skipped with a note
