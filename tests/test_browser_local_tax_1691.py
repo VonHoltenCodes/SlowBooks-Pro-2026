@@ -50,6 +50,17 @@ def test_a_jurisdiction_is_added_chosen_reported_and_billed(browser, client, set
         page.select_option("#emp-work-tax", label="New Township, PA, 999970")
         assert note.inner_text().startswith("Not used:")
         assert page.locator("#emp-lst-reason").is_disabled()
+        # the checkbox's hint stands beside its label, not on a line under it
+        # (2.33.2 round 3)
+        beside = page.evaluate("""() => {
+            const label = document.querySelector('label[for=emp-lst-exempt]');
+            const hint = label.nextElementSibling;
+            const a = label.getBoundingClientRect(), b = hint.getBoundingClientRect();
+            return [hint.tagName, getComputedStyle(label).display,
+                getComputedStyle(label.parentElement).display,
+                Math.round(a.top), Math.round(a.bottom), Math.round(b.top), Math.round(b.bottom),
+                b.top < a.bottom && b.left >= a.right - 1]; }""")
+        assert beside[-1], beside
         page.locator("#emp-lst-exempt").check()
         assert page.locator("#emp-lst-reason").is_enabled()
         page.locator("#modal-overlay form [type=submit]").first.click()

@@ -556,9 +556,9 @@ const LocalTaxPage = {
                         <small id="emp-local-who" role="status" style="color:var(--text-muted);">${LocalTaxPage.whoNote(emp.resident_tax_jurisdiction_id, emp.work_tax_jurisdiction_id)}</small></div>
                     ${flat}
                         <small id="emp-local-note" role="status" style="color:var(--text-muted);">${LocalTaxPage.flatNote(uses)}</small></div>
-                    <div class="form-group"><label for="emp-lst-exempt" style="font-weight:normal;">
+                    <div class="form-group"><div><label for="emp-lst-exempt" style="font-weight:normal;display:inline;">
                         <input type="checkbox" id="emp-lst-exempt" name="lst_exempt" style="width:auto;" ${emp.lst_exempt ? 'checked' : ''} onchange="LocalTaxPage.employeeChanged()"> Exempt from Local Services Tax</label>
-                        ${hint("In Pennsylvania the low-income certificate is for one calendar year: ask for a new one each January, and untick this without it. If the year's pay reaches $12,000 the tax starts again on its own, with the shares not withheld. Choose the other reason when another employer withholds the tax, or when payroll you ran elsewhere this year already took it.", 'Local Services Tax exemption')}
+                        ${hint("In Pennsylvania the low-income certificate is for one calendar year: ask for a new one each January, and untick this without it. If the year's pay reaches $12,000 the tax starts again on its own, with the shares not withheld. Choose the other reason when another employer withholds the tax, or when payroll you ran elsewhere this year already took it.", 'Local Services Tax exemption')}</div>
                         <label for="emp-lst-reason">Exemption reason</label>
                         <select id="emp-lst-reason" name="lst_exempt_reason"${emp.lst_exempt ? '' : ' disabled'}>${reasons}</select></div>`;
     },
