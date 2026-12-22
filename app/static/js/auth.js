@@ -749,7 +749,12 @@
             '<form id="auth-form" ' +
             'style="background:#fff;color:#111;padding:28px 28px 24px;border-radius:8px;' +
             'min-width:380px;max-width:440px;width:100%;' +
+            // Never taller than the window: the fields scroll above the
+            // button, which stays in view (#1704). The recovery key, which
+            // takes this form's place, scrolls in the form itself.
+            'box-sizing:border-box;max-height:100%;overflow-y:auto;display:flex;flex-direction:column;' +
             'box-shadow:0 20px 60px rgba(0,0,0,0.4);">' +
+            '<div id="auth-setup-fields" style="flex:0 1 auto;min-height:120px;overflow-y:auto;margin:0 -28px;padding:0 28px;">' +
             // The setup's teaching lines sit behind one tortoise beside its
             // heading (#977): the lead, the Settings line and Legal entity.
             '<div style="display:flex;align-items:center;gap:4px;margin:0 0 8px;">' +
@@ -823,8 +828,8 @@
                   'and a recovery key shown once opens them if every password is lost. Recommended where the customer list is private ' +
                   '(a clinic, a law office).</span></label>'
                 : '') +
-            '<div style="height:18px"></div>' +
-            '<button type="submit" id="auth-submit" style="' +
+            '</div>' +
+            '<button type="submit" id="auth-submit" style="flex:none;margin-top:18px;' +
             primaryButtonStyle() +
             '">Set up & continue</button>' +
             '<div id="auth-error" style="' +

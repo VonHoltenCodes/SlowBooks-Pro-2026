@@ -38,42 +38,46 @@
          ================================================================ -->
     <div id="splash" class="splash-overlay">
         <div class="splash-box">
-            <div class="splash-title">SlowBooks Pro</div>
-            <div class="splash-subtitle">2027 Edition</div>
-            <div class="splash-divider"></div>
-            <div class="splash-info">
-                <strong>Free &amp; source-available</strong> &mdash; no caps, no subscriptions
-            </div>
-            <div class="splash-info" id="splash-version" hidden></div>
-            <div class="splash-whatsnew" id="splash-whatsnew" hidden>
-                <div class="splash-whatsnew-title" id="splash-whatsnew-title"></div>
-                <ul id="splash-whatsnew-list"></ul>
-            </div>
-            <div class="splash-terms" id="splash-terms" hidden>
-                <div class="splash-terms-title">Before you start</div>
-                <ul class="splash-terms-list">
-                    <li><strong>Free, forever, for what has shipped.</strong> Use it for yourself or your business, including a for-profit one. Modify it, redistribute it. Do not sell it or offer it as a paid service. Tools that connect to it are welcome.</li>
-                    <li><strong>The forms and figures are aids, not advice.</strong> Payroll, W-2, 940, 941, state withholding, sales tax, NACHA files: review everything before you rely on it, file it, or pay from it. Tax tables carry the year they were compiled. Nothing here is filed for you, and it is not a substitute for a licensed professional.</li>
-                    <li><strong>No warranty, no liability, no obligation to maintain.</strong> Provided as is. You are responsible for your books, your filings, your backups, and any machine you serve it from; you agree to hold the author harmless for claims arising from your use.</li>
-                    <li>Governed by Illinois law; disputes in Will County, Illinois. The full terms are the <a href="https://github.com/VonHoltenCodes/SlowBooks-Pro-2026/blob/main/LICENSE" target="_blank" rel="noopener">license</a>, version <span id="splash-license-version"></span>.</li>
-                </ul>
-            </div>
-            <!-- The artists credited (#635): /static/artists.json, read by
-                 app.js App.loadArtists. One entry per artist in that file is
-                 the whole of adding a credit; while it is empty, its note and
-                 a link to the art repo. -->
-            <div class="splash-artists" id="splash-artists" hidden>
-                <div class="splash-artists-title">Artists</div>
-                <ul id="splash-artists-list" hidden></ul>
-                <p id="splash-artists-note" hidden></p>
-            </div>
-            <div class="splash-legal">
-                Not affiliated with, endorsed by or sponsored by Intuit Inc.,<br>
-                Mercury Technologies, Inc., SimpleFIN, or any AI provider.
-            </div>
-            <div class="splash-legal">
-                Need a hand? <a href="#" id="splash-support-link">Contact support</a> from
-                inside the app &mdash; it opens your mail program with the details filled in.
+            <!-- all but the button scrolls inside the box when the window is
+                 short, so the button is always in view (#1704) -->
+            <div class="splash-scroll">
+                <div class="splash-title">SlowBooks Pro</div>
+                <div class="splash-subtitle">2027 Edition</div>
+                <div class="splash-divider"></div>
+                <div class="splash-info">
+                    <strong>Free &amp; source-available</strong> &mdash; no caps, no subscriptions
+                </div>
+                <div class="splash-info" id="splash-version" hidden></div>
+                <div class="splash-whatsnew" id="splash-whatsnew" hidden>
+                    <div class="splash-whatsnew-title" id="splash-whatsnew-title"></div>
+                    <ul id="splash-whatsnew-list"></ul>
+                </div>
+                <div class="splash-terms" id="splash-terms" hidden>
+                    <div class="splash-terms-title">Before you start</div>
+                    <ul class="splash-terms-list">
+                        <li><strong>Free, forever, for what has shipped.</strong> Use it for yourself or your business, including a for-profit one. Modify it, redistribute it. Do not sell it or offer it as a paid service. Tools that connect to it are welcome.</li>
+                        <li><strong>The forms and figures are aids, not advice.</strong> Payroll, W-2, 940, 941, state withholding, sales tax, NACHA files: review everything before you rely on it, file it, or pay from it. Tax tables carry the year they were compiled. Nothing here is filed for you, and it is not a substitute for a licensed professional.</li>
+                        <li><strong>No warranty, no liability, no obligation to maintain.</strong> Provided as is. You are responsible for your books, your filings, your backups, and any machine you serve it from; you agree to hold the author harmless for claims arising from your use.</li>
+                        <li>Governed by Illinois law; disputes in Will County, Illinois. The full terms are the <a href="https://github.com/VonHoltenCodes/SlowBooks-Pro-2026/blob/main/LICENSE" target="_blank" rel="noopener">license</a>, version <span id="splash-license-version"></span>.</li>
+                    </ul>
+                </div>
+                <!-- The artists credited (#635): /static/artists.json, read by
+                     app.js App.loadArtists. One entry per artist in that file is
+                     the whole of adding a credit; while it is empty, its note and
+                     a link to the art repo. -->
+                <div class="splash-artists" id="splash-artists" hidden>
+                    <div class="splash-artists-title">Artists</div>
+                    <ul id="splash-artists-list" hidden></ul>
+                    <p id="splash-artists-note" hidden></p>
+                </div>
+                <div class="splash-legal">
+                    Not affiliated with, endorsed by or sponsored by Intuit Inc.,<br>
+                    Mercury Technologies, Inc., SimpleFIN, or any AI provider.
+                </div>
+                <div class="splash-legal">
+                    Need a hand? <a href="#" id="splash-support-link">Contact support</a> from
+                    inside the app &mdash; it opens your mail program with the details filled in.
+                </div>
             </div>
             <button class="splash-btn" id="splash-dismiss">OK</button>
         </div>
