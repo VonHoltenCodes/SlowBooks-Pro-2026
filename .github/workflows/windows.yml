@@ -209,8 +209,15 @@ jobs:
             Write-Error "version resource missing or wrong (expected $expected)"; exit 1
           }
 
-      # Sign SlowBooksPro.exe BEFORE zipping so the portable archive
-      # contains the signed binary. OIDC login; no client secret stored.
+      # Sign EVERY program file in the bundle BEFORE zipping, so the portable
+      # archive and the installer both carry them signed. Only
+      # SlowBooksPro.exe used to be signed, and more than half of the DLLs
+      # and .pyd files under _internal had no signature at all (libffi-8.dll
+      # among them). Windows Smart App Control checks each one as it loads:
+      # once it is enforcing, the app could not start ("An Application
+      # Control policy has blocked this file", event 3077). A file that
+      # already has its publisher's signature (Python's, Microsoft's) keeps
+      # it. OIDC login; no client secret stored.
       - name: Azure login (OIDC for Trusted Signing)
         uses: azure/login@v2
         with:
@@ -218,17 +225,80 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Sign portable SlowBooksPro.exe (Trusted Signing)
+      - name: List the bundle's unsigned program files
+        id: unsigned
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path "packaging\windows\dist\SlowBooksPro").Path
+          $all = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pyd' })
+          $unsigned = @($all | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned' })
+          Write-Host "Program files: $($all.Count); already signed by their publisher: $($all.Count - $unsigned.Count); to sign: $($unsigned.Count)"
+          $unsigned | ForEach-Object { Write-Host "  $($_.FullName.Substring($root.Length + 1))" }
+          if ($unsigned.FullName -notcontains (Join-Path $root 'SlowBooksPro.exe')) {
+            Write-Error "SlowBooksPro.exe is not on the list to sign"; exit 1
+          }
+          # the action takes absolute paths, comma separated; none may hold
+          # a character that would end the list or the string it is put in
+          $bad = @($unsigned | Where-Object { $_.FullName -match '[,"`$]' })
+          if ($bad.Count) { Write-Error "A path the signing list cannot carry: $($bad[0].FullName)"; exit 1 }
+          "files=$($unsigned.FullName -join ',')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Sign the bundle's program files (Trusted Signing)
         uses: azure/trusted-signing-action@v0.5.1
         with:
           endpoint: https://cus.codesigning.azure.net/
           trusted-signing-account-name: easyamp-signing
           certificate-profile-name: easyamp-public-trust
-          files-folder: ${{ github.workspace }}/packaging/windows/dist/SlowBooksPro
-          files-folder-filter: exe
+          files: ${{ steps.unsigned.outputs.files }}
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com/
           timestamp-digest: SHA256
+
+      - name: Verify every program file in the bundle is signed
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path "packaging\windows\dist\SlowBooksPro").Path
+          $all = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pyd' })
+          $sigs = $all | ForEach-Object {
+            $s = Get-AuthenticodeSignature -LiteralPath $_.FullName
+            [pscustomobject]@{ File = $_.FullName.Substring($root.Length + 1); Status = "$($s.Status)"; Signer = "$($s.SignerCertificate.Subject)"; Stamped = [bool]$s.TimeStamperCertificate }
+          }
+          $sigs | Group-Object Status | ForEach-Object { Write-Host "  $($_.Name): $($_.Count)" }
+          $sigs | Group-Object Signer | Sort-Object Count -Descending | ForEach-Object { Write-Host "  $($_.Count)  $($_.Name)" }
+          # no file without a signature, none whose signature does not match
+          # its bytes, none with no certificate to read
+          $wrong = @($sigs | Where-Object { $_.Status -in 'NotSigned', 'HashMismatch' -or -not $_.Signer })
+          if ($wrong.Count) {
+            $wrong | ForEach-Object { Write-Host "  NOT SIGNED: $($_.File) ($($_.Status))" }
+            Write-Error "$($wrong.Count) program file(s) in the bundle carry no good signature"; exit 1
+          }
+          # ours are timestamped: the signing certificate lasts three days,
+          # the timestamp is what keeps the signature good after that
+          $ours = @($sigs | Where-Object { $_.Signer -match 'von holten' })
+          $unstamped = @($ours | Where-Object { -not $_.Stamped })
+          if (-not $ours.Count -or $unstamped.Count) {
+            Write-Error "Signed here: $($ours.Count); of those with no timestamp: $($unstamped.Count)"; exit 1
+          }
+          if (($sigs | Where-Object { $_.File -eq 'SlowBooksPro.exe' }).Signer -notmatch 'von holten') {
+            Write-Error "SlowBooksPro.exe is not signed by this publisher"; exit 1
+          }
+          Write-Host "All $($sigs.Count) program files are signed ($($ours.Count) here, $($sigs.Count - $ours.Count) by their own publisher)."
+
+      # The bundle that ships is the signed one, so it is the one that has
+      # to start: a signature is written into each file.
+      - name: Smoke test the signed bundle
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $env:SLOWBOOKS_DATA_DIR = "$env:RUNNER_TEMP\slowbooks-smoke-signed\data"
+          $exe = "packaging\windows\dist\SlowBooksPro\SlowBooksPro.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -PassThru -Wait -NoNewWindow
+          $log = "$env:SLOWBOOKS_DATA_DIR\launcher.log"
+          if (Test-Path $log) { Get-Content $log } else { Write-Host "no launcher.log written" }
+          if ($p.ExitCode -ne 0) { Write-Error "The signed bundle's smoke test failed (exit $($p.ExitCode))"; exit 1 }
+          if (-not (Select-String -Path $log -SimpleMatch -Pattern "smoke: PASS" -Quiet)) {
+            Write-Error "The signed bundle's smoke test did not finish"; exit 1
+          }
 
       - name: Package the portable .zip
         shell: pwsh
