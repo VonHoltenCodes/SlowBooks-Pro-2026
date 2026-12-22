@@ -36,7 +36,9 @@ function iif(answers = []) {
 }
 
 const rows = (html) => [...html.matchAll(/<div class="result-row[^"]*">([\s\S]*?)<\/div>/g)]
-    .map((m) => m[1].replaceAll('<', ' <').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim());
+    // each tag becomes a space, as budgets_by_period_1504 reads a heading: what is
+    // left can hold no tag, whatever was nested in what
+    .map((m) => m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
 
 const rec = (in_file, imported, already_here = 0, skipped = 0, failed = 0) => ({ in_file, imported, already_here, skipped, failed });
 
