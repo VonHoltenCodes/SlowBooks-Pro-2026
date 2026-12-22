@@ -336,6 +336,7 @@ if (typeof AccountQuickAdd !== 'undefined') {
     AccountQuickAdd.register('vendor-credit', {
         types: AccountQuickAdd.PURCHASE_TYPES,
         compact: true,
+        lines: '#vc-lines',
         chart: () => VendorCreditsPage._accounts,
         added: () => AccountQuickAdd.refillPurchase($$('#vc-lines select.line-account'), VendorCreditsPage._accounts),
     });
