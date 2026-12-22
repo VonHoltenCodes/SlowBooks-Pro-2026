@@ -28,8 +28,16 @@ hold (`GET /api/banking/ledger-balance?account_id=&as_of=`); the API
 answers 409 `ledger_has_balance` until the request carries
 `post_difference: true`.
 
+The form's **Ledger account** list starts with the bank and credit-card
+accounts already in your chart that have no bank details yet. Choosing one
+adds the details to that account; **+ Create a new chart account…** makes a
+new one. The line under the list says which will happen, and the message after
+saving names the account.
+
 **The overview** (since 2.33.0). The Bank Accounts page lists every bank and
-credit-card account in a row of its own: the account, its **Balance** (the
+credit-card account in a row of its own: the account with its bank details
+(the name typed for its statement, the bank and the last four digits), its
+**Balance** (the
 ledger's; a card's is the amount owed), when it was **Last reconciled** (the
 statement date of its last finished reconciliation, or Never) and how many
 statement lines wait **To review** (0 when none do). A row is a link to the
