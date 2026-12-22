@@ -58,9 +58,13 @@
     /* Earnings beside Deductions as the two cells of one row, each half the
        width less half the gap: a flex row that is taller than the page
        moved whole to the next one and broke its two columns apart there,
-       where a row of cells breaks with both columns side by side. */
+       where a row of cells breaks with both columns side by side. The cells
+       name no width: a fixed table then gives each column half of its own
+       width, the cell's padding inside it, so the row ends on the margin
+       every other block ends on (2.33.1 NEW-323: a 50% width had the
+       padding added to it, and Deductions ran 18 pt past the margin). */
     body.union .two-col { display: table; width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
-    body.union .two-col > div { display: table-cell; vertical-align: top; width: 50%; }
+    body.union .two-col > div { display: table-cell; vertical-align: top; }
     body.union .two-col > div:first-child { padding-right: 12px; }
     body.union .two-col > div:last-child { padding-left: 12px; }
     body.union .employer-funds { margin-top: 10px; }
