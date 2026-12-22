@@ -89,6 +89,7 @@ from app.services.migration_common import (
     strip_code_suffix,
 )
 from app.services.safe_errors import DataProblem
+from app.services.two_tense import TwoTense, as_done
 
 LABEL = "QuickBooks Online export"
 SOURCE_TYPE = "qbo_export_import"
@@ -910,18 +911,36 @@ def parse_coa(
             spec["code"] = None
     if kept_off:
         one = len(kept_off) == 1
+
+        def numbers_kept(left: str, come: str) -> str:
+            return (
+                f"{'A number' if one else 'Numbers'} SlowBooks Pro keeps for its "
+                f"control accounts {left} left off, so "
+                f"{'that account' if one else 'those accounts'} {come} across "
+                f"without one: {', '.join(kept_off)}. Number them in Chart of "
+                f"Accounts if you like."
+            )
+
         notes.append(
-            f"{'A number' if one else 'Numbers'} SlowBooks Pro keeps for its control "
-            f"accounts {'is' if one else 'are'} left off, so {'that account comes' if one else 'those accounts come'} "
-            f"across without one: {', '.join(kept_off)}. Number them in Chart of "
-            f"Accounts if you like."
+            TwoTense(
+                numbers_kept("is" if one else "are", "comes" if one else "come"),
+                numbers_kept("was" if one else "were", "came"),
+            )
         )
     deleted = sum(1 for spec in accounts if _DELETED.search(spec["name"]))
     if deleted:
-        notes.append(
+        head = (
             f"{deleted} account{'s' if deleted != 1 else ''} QuickBooks Online had "
-            f"deleted ('(deleted)' in the name) {'come' if deleted != 1 else 'comes'} "
+            f"deleted ('(deleted)' in the name)"
+        )
+        tail = (
             f"across inactive, with {'their' if deleted != 1 else 'its'} history posted"
+        )
+        notes.append(
+            TwoTense(
+                f"{head} {'come' if deleted != 1 else 'comes'} {tail}",
+                f"{head} came {tail}",
+            )
         )
     return accounts, errors
 
@@ -1537,11 +1556,12 @@ def parse_ar_aging(
                 left_out.append(
                     {"type": ttype, "num": num, "customer": customer, "open": open_}
                 )
-            notes.append(
+            head = (
                 f"{what} ({open_:,.2f} open) is not carried over: the amount stays "
-                "on the export's receivable account, and the customer's aging here "
-                f"will read {'higher' if open_ < 0 else 'lower'} by {abs(open_):,.2f}."
+                "on the export's receivable account, and the customer's aging here"
             )
+            tail = f"{'higher' if open_ < 0 else 'lower'} by {abs(open_):,.2f}."
+            notes.append(TwoTense(f"{head} will read {tail}", f"{head} reads {tail}"))
             continue
         if kind == "invoice":
             # QuickBooks Online lets two invoices share a number; ours are unique
@@ -1838,9 +1858,12 @@ def _carry_plan(db: Session, bundle: dict) -> dict:
             name = item["customer"]
         item["customer"] = name
     for name in sorted(unknown):
+        head = f"{name} is on the A/R Aging Detail report but not on the Customer list:"
+        tail = "created with the carried-over documents"
         plan["notes"].append(
-            f"{name} is on the A/R Aging Detail report but not on the Customer "
-            "list: the customer is created with the carried-over documents"
+            TwoTense(
+                f"{head} the customer will be {tail}", f"{head} the customer was {tail}"
+            )
         )
     if plan["onto_control"]:
         receivable_id = control.id
@@ -1897,11 +1920,7 @@ def _carry_plan(db: Session, bundle: dict) -> dict:
         )
         return plan
     if plan["duplicates"]:
-        plan["notes"].append(
-            f"{plan['duplicates']} of the A/R Aging Detail report's {len(items)} "
-            "rows are in the books already from an earlier import and will be "
-            "skipped, not carried over twice"
-        )
+        plan["notes"].append(_rows_here_already("A/R", plan["duplicates"], len(items)))
     if plan["at_total"]:
         plan["notes"].append(
             f"{plan['at_total']} of the open invoices "
@@ -1911,19 +1930,31 @@ def _carry_plan(db: Session, bundle: dict) -> dict:
             "the customer's history reads as it did in QuickBooks Online."
         )
     if plan["onto_control"]:
-        plan["notes"].append(
+        head = (
             f"The A/R Aging Detail report's open invoices and unapplied payments "
             f"come to {total:,.2f}, what the Journal leaves on {receivable}: "
-            f"{receivable} is {control_name} here, so the Journal posts to it "
-            "and no second receivable account is made; they come across as its "
-            "invoices and customer credits."
+            f"{receivable} is {control_name} here, so the Journal"
+        )
+        tail = "across as its invoices and customer credits."
+        plan["notes"].append(
+            TwoTense(
+                f"{head} posts to it and no second receivable account is made; "
+                f"they come {tail}",
+                f"{head} posted to it and no second receivable account was made; "
+                f"they came {tail}",
+            )
         )
     elif total == left:
-        plan["notes"].append(
+        head = (
             f"The A/R Aging Detail report's open invoices and unapplied payments "
-            f"come to {total:,.2f}, what the Journal leaves on {receivable}: they "
-            f"move to {control_name} as invoices and customer credits, and "
-            f"{receivable} ends at zero."
+            f"come to {total:,.2f}, what the Journal leaves on {receivable}: they"
+        )
+        tail = f"to {control_name} as invoices and customer credits, and {receivable}"
+        plan["notes"].append(
+            TwoTense(
+                f"{head} move {tail} ends at zero.",
+                f"{head} moved {tail} ended at zero.",
+            )
         )
     else:
         if not left_out:
@@ -2914,9 +2945,12 @@ def _payables_plan(db: Session, bundle: dict) -> dict:
     if plan["errors"]:
         return plan
     for name in sorted(unknown):
+        head = f"{name} is on the A/P Aging Detail report but not on the Vendor list:"
+        tail = "created with the carried-over documents"
         plan["notes"].append(
-            f"{name} is on the A/P Aging Detail report but not on the Vendor "
-            "list: the vendor is created with the carried-over documents"
+            TwoTense(
+                f"{head} the vendor will be {tail}", f"{head} the vendor was {tail}"
+            )
         )
     # What an earlier import carried, so a second upload does not carry it
     # twice: known by its shape (no posting, every line on 2000; a bill
@@ -3016,19 +3050,18 @@ def _payables_plan(db: Session, bundle: dict) -> dict:
         )
         return plan
     if plan["duplicates"]:
-        plan["notes"].append(
-            f"{plan['duplicates']} of the A/P Aging Detail report's {len(items)} "
-            "rows are in the books already from an earlier import and will be "
-            "skipped, not carried over twice"
-        )
+        plan["notes"].append(_rows_here_already("A/P", plan["duplicates"], len(items)))
     if total == left:
-        plan["notes"].append(
+        head = (
             f"The A/P Aging Detail report's open bills, vendor credits and "
             f"unapplied bill payments come to {total:,.2f}, what the Journal "
-            f"leaves on {payable}: {payable} is {control_name} here, so they come "
+            f"leaves on {payable}: {payable} is {control_name} here, so they"
+        )
+        tail = (
             "across as its bills, vendor credits and bill payments with no "
             f"posting of their own, and A/P Aging equals {control_name}."
         )
+        plan["notes"].append(TwoTense(f"{head} come {tail}", f"{head} came {tail}"))
     elif total < left:
         plan["notes"].append(
             f"The A/P Aging Detail report's open balances come to {total:,.2f}, "
@@ -3038,13 +3071,21 @@ def _payables_plan(db: Session, bundle: dict) -> dict:
             "than the export, or a row not carried over)."
         )
     else:
-        plan["notes"].append(
+        head = (
             f"The A/P Aging Detail report's open balances come to {total:,.2f}, "
             f"{total - left:,.2f} more than the {left:,.2f} the Journal leaves on "
-            f"{payable}, which is {control_name} here: A/P Aging will show "
-            f"{total - left:,.2f} more than {control_name}, and Books Check will "
-            "show the difference. Check that the report was run on the same day "
+            f"{payable}, which is {control_name} here: A/P Aging"
+        )
+        more = f"{total - left:,.2f} more than {control_name}, and Books Check"
+        tail = (
+            "the difference. Check that the report was run on the same day "
             "as the export and for the same company."
+        )
+        plan["notes"].append(
+            TwoTense(
+                f"{head} will show {more} will show {tail}",
+                f"{head} shows {more} shows {tail}",
+            )
         )
     return plan
 
@@ -3547,9 +3588,12 @@ def _onto_controls(db: Session, accounts: list[dict], plan: dict | None) -> None
         control = landed.get(spec_path(spec).lower())
         if control is not None:
             _COA_PAYABLE.append((spec_path(spec), label_for(control, db)))
+            head = f"{spec_path(spec)} is {label_for(control, db)} here: its balance"
             _COA_NOTES.append(
-                f"{spec_path(spec)} is {label_for(control, db)} here: its balance "
-                "lands there, and no second payable account is made."
+                TwoTense(
+                    f"{head} lands there, and no second payable account is made.",
+                    f"{head} landed there, and no second payable account was made.",
+                )
             )
 
 
@@ -3624,12 +3668,21 @@ def _used_numbers_note(db: Session, accounts: list[dict]) -> None:
             used.discard(code)  # named once
     if taken:
         one = len(taken) == 1
+
+        def numbers_taken(left: str, come: str) -> str:
+            return (
+                f"{'A number' if one else 'Numbers'} the books already use on "
+                f"another account {left} left off, so "
+                f"{'that account' if one else 'those accounts'} {come} across "
+                f"without one: {', '.join(taken)}. Renumber in Chart of Accounts "
+                f"if you like."
+            )
+
         _COA_NOTES.append(
-            f"{'A number' if one else 'Numbers'} the books already use on another "
-            f"account {'is' if one else 'are'} left off, so "
-            f"{'that account comes' if one else 'those accounts come'} across "
-            f"without one: {', '.join(taken)}. Renumber in Chart of Accounts if "
-            f"you like."
+            TwoTense(
+                numbers_taken("is" if one else "are", "comes" if one else "come"),
+                numbers_taken("was" if one else "were", "came"),
+            )
         )
 
 
@@ -3725,6 +3778,15 @@ def _prepare(bundle: dict) -> tuple[dict, list[str]]:
             "Online, export again, and dry-run with that Trial Balance."
         )
     return bundle, notes
+
+
+def _rows_here_already(report: str, here: int, rows: int) -> str:
+    head = f"{here} of the {report} Aging Detail report's {rows} rows"
+    source = "in the books already from an earlier import"
+    return TwoTense(
+        f"{head} are {source} and will be skipped, not carried over twice",
+        f"{head} were {source} and were skipped, not carried over twice",
+    )
 
 
 def _listed(names: list[str]) -> str:
@@ -4121,6 +4183,9 @@ def run_import(db: Session, bundle: dict) -> dict:
         + plan["notes"]
         + ap_plan["notes"]
     )
+    if result["ok"]:
+        # the notes were made for the dry run; by now it is done (#1707)
+        result["warnings"] = as_done(result["warnings"])
     result.update(_counts(db, bundle))
     if ap_plan["given"]:
         _payables_counts(ap_plan, result)
