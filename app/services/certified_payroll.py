@@ -69,6 +69,7 @@ from app.models.payroll import Employee, PayRun, PayRunStatus, PayStub
 from app.models.time_entries import TimeEntry
 from app.models.union_payroll import PayStubUnionFund, UnionLocal
 from app.services.accounting import _q
+from app.services.local_tax import stub_total
 from app.services.prevailing import union_fringe_per_hour
 
 ZERO = Decimal("0")
@@ -345,7 +346,8 @@ def _stub_money(db: Session, stubs: list[PayStub], week_start: date, we: date) -
                 other[b.name] = other.get(b.name, ZERO) + amt
                 named += amt
         for label, amt in (
-            ("Other state withholding", _d(s.state_other_employee)),
+            ("Other state withholding", _d(s.state_other_employee) - stub_total(s)),
+            ("Local taxes", stub_total(s)),  # from jurisdictions (#1691)
             ("Garnishments", _d(s.garnishments)),
             (
                 "Other deductions",

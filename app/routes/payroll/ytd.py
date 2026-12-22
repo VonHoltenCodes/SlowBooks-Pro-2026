@@ -3,12 +3,14 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session, selectinload
 
+from app.models.local_tax import EIT, LST
 from app.models.payroll import (
     PayRun,
     PayStub,
     PayRunStatus,
     PayRunType,
 )
+from app.services.local_tax import stub_total
 
 
 # ---------------------------------------------------------------------------
@@ -19,7 +21,11 @@ def _ytd_stubs(db: Session, employee_id: int, year: int, before: date = None):
     q = (
         db.query(PayStub)
         .join(PayRun, PayStub.pay_run_id == PayRun.id)
-        .options(selectinload(PayStub.benefits))
+        .options(
+            selectinload(PayStub.benefits),
+            selectinload(PayStub.earnings),
+            selectinload(PayStub.local_taxes),
+        )
         .filter(
             PayStub.employee_id == employee_id,
             PayRun.status != PayRunStatus.VOID,
@@ -40,6 +46,10 @@ def employee_ytd(db: Session, employee_id: int, year: int, before: date = None) 
         "federal": Decimal("0"),
         "state": Decimal("0"),
         "state_other": Decimal("0"),
+        # from local tax jurisdictions (#1691); the flat local rate's stays
+        # in state_other, as it was
+        "local_income_tax": Decimal("0"),
+        "local_services_tax": Decimal("0"),
         "ss": Decimal("0"),
         "medicare": Decimal("0"),
         "pretax_deductions": Decimal("0"),
@@ -49,7 +59,9 @@ def employee_ytd(db: Session, employee_id: int, year: int, before: date = None) 
         totals["gross"] += s.gross_pay or 0
         totals["federal"] += s.federal_tax or 0
         totals["state"] += s.state_tax or 0
-        totals["state_other"] += s.state_other_employee or 0
+        totals["state_other"] += (s.state_other_employee or 0) - stub_total(s)
+        totals["local_income_tax"] += stub_total(s, EIT)
+        totals["local_services_tax"] += stub_total(s, LST)
         totals["ss"] += s.ss_tax or 0
         totals["medicare"] += s.medicare_tax or 0
         totals["pretax_deductions"] += s.pretax_deductions or 0
@@ -84,7 +96,8 @@ def wage_base_ytd(
 
     Each SlowBooks Pro stub counts the wages the paycheck taxed: its gross
     less the pre-tax amounts that reduce FICA (Section 125, HSA; a 401(k)
-    does not), toward Social Security, the Additional Medicare threshold,
+    does not) and the earnings lines each tax does not apply to (#1690),
+    toward Social Security, the Additional Medicare threshold,
     FUTA and SUTA (payroll_service.stub_taxable_wages); its gross toward
     the work state's own capped taxes, which the state engines measure on
     gross. The opening balance (#433) counts the old system's own taxable
@@ -103,10 +116,8 @@ def wage_base_ytd(
     bases = {k: Decimal("0") for k in ("ss", "medicare", "futa", "suta", "state")}
     for s in _ytd_stubs(db, employee_id, year, before):
         wages = stub_taxable_wages(s)
-        gross, fica = wages["gross"], wages["fica"]
-        bases["ss"] += fica
-        bases["medicare"] += fica
-        bases["futa"] += fica
+        for tax in ("ss", "medicare", "futa"):
+            bases[tax] += wages[tax]
         stub_state = (s.work_state or "").strip().upper()
         if not stub_state:
             if home is None:
@@ -115,8 +126,8 @@ def wage_base_ytd(
             stub_state = home
         # a blank state is no state (#818): it fills no state's base
         if state and stub_state == state:
-            bases["suta"] += fica
-            bases["state"] += gross
+            bases["suta"] += wages["suta"]
+            bases["state"] += wages["gross"]
     opening = po.opening_for(db, employee_id, year)
     if po.counts_before(opening, before):
         for k, v in po.wage_bases(opening, state).items():
@@ -132,10 +143,13 @@ def _ytd_supplemental(
     Drives the $1M/37% supplemental withholding tier. Approximation: bonuses
     paid as supplemental stubs inside a REGULAR run aren't distinguishable
     after the fact (PayStub has no supplemental flag), so only BONUS runs
-    count — the path bonuses are actually processed through.
+    count — the path bonuses are actually processed through. Earnings that
+    federal income tax does not apply to (#1690) are not wages to it.
     """
+    from app.services.earnings_types import not_subject
+
     total = Decimal("0")
     for s in _ytd_stubs(db, employee_id, year, before):
         if s.pay_run and s.pay_run.run_type == PayRunType.BONUS:
-            total += s.gross_pay or 0
+            total += (s.gross_pay or 0) - not_subject(s, "federal")
     return total

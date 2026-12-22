@@ -54,3 +54,6 @@ packaging/macos/slowbookspro-sbp.icns
 # Build identity file the PyInstaller specs write and bundle (#816).
 packaging/*/build-identity/
 app/BUILD_SHA
+
+# the uninstaller the first Inno Setup pass writes for signing (CI)
+packaging/windows/signed-uninstaller/

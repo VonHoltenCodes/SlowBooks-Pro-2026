@@ -126,6 +126,7 @@ class TableEngine(StateEngine):
         state_extra_withholding=ZERO,
         state_rate_override=None,
         local_tax_rate=None,
+        local_taxable=None,
         **_ignored,
     ) -> StateTaxResult:
         s = self.spec
@@ -150,10 +151,13 @@ class TableEngine(StateEngine):
             income_tax = _q(_d(state_extra_withholding))
             detail[f"{s.code} income tax"] = income_tax
 
-        # Local (county / city / school district) — flat percent of taxable wages
+        # Local (county / city / school district) — flat percent of taxable
+        # wages: the state's, unless an earnings type is subject to only one
+        # of the two (#1690), which the caller says in local_taxable
         local = ZERO
-        if local_tax_rate is not None and _d(local_tax_rate) > 0 and taxable > 0:
-            local = _q(taxable * _d(local_tax_rate) / Decimal("100"))
+        local_wages = taxable if local_taxable is None else _d(local_taxable)
+        if local_tax_rate is not None and _d(local_tax_rate) > 0 and local_wages > 0:
+            local = _q(local_wages * _d(local_tax_rate) / Decimal("100"))
             detail[f"{s.code} local income tax"] = local
 
         employee_other = local

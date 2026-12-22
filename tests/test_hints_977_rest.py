@@ -69,7 +69,7 @@ MOVED = [
     ),
     (
         "payroll.js",
-        "Other: state taxes withheld besides income tax (disability, family leave, transit) and garnishments.",
+        "Other: state and local taxes withheld besides state income tax (disability, family leave, transit, local taxes) and garnishments.",
         "'Other'",
     ),
     (

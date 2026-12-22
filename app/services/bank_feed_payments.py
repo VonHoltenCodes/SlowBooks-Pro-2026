@@ -44,7 +44,9 @@ def _waiting(db: Session, bt: BankTransaction):
     return m._feed_account(db, bt)
 
 
-def _applied(allocations, line_amount: Decimal, whose: str) -> Decimal:
+def _applied(
+    allocations, line_amount: Decimal, whose: str, fee: Decimal = Decimal("0")
+) -> Decimal:
     if not allocations:
         raise HTTPException(
             status_code=400,
@@ -56,7 +58,16 @@ def _applied(allocations, line_amount: Decimal, whose: str) -> Decimal:
             detail="Each amount applied must be more than zero; leave a row blank to skip it.",
         )
     total = _q(sum((Decimal(str(a.amount)) for a in allocations), Decimal("0")))
-    if total > line_amount:
+    if fee and total > line_amount + fee:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"The amounts applied add up to ${total:,.2f}, more than the "
+                f"${line_amount + fee:,.2f} this line's ${line_amount:,.2f} and "
+                f"its ${fee:,.2f} fee come to. Lower one of them."
+            ),
+        )
+    if not fee and total > line_amount:
         raise HTTPException(
             status_code=400,
             detail=(
@@ -94,9 +105,13 @@ def _link(db: Session, bt: BankTransaction, acct_id: int, txn_id: int) -> None:
 
 def receive_payment(db: Session, bt: BankTransaction, data) -> BankTransaction:
     """One customer payment for the whole of a money-in line, deposited to
-    the feed's account on the line's date, applied to the invoices given."""
+    the feed's account on the line's date, applied to the invoices given.
+    With a processing fee (#1689) the payment is the line plus the fee: the
+    bank is debited for the line, so the register agrees with the statement,
+    and the fee is an expense of the same entry."""
     from app.routes.payments import create_payment
     from app.schemas.payments import PaymentAllocationCreate, PaymentCreate
+    from app.services.processing_fees import Fee, fee_account, taking_fee
     from app.services.replace_transaction import _one_commit
 
     acct = _waiting(db, bt)
@@ -106,14 +121,24 @@ def receive_payment(db: Session, bt: BankTransaction, data) -> BankTransaction:
             status_code=400,
             detail="Receive payment is for money in; this line is money out. Use Pay bills.",
         )
-    _applied(data.allocations, amount, "customer's open invoices")
+    kept = _q(data.fee_amount or 0)
+    if kept < 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "The processing fee can't be negative; enter what the processor "
+                "kept, or leave it blank. Nothing was saved."
+            ),
+        )
+    _applied(data.allocations, amount, "customer's open invoices", kept)
     check_closing_date(db, bt.date)
-    with _one_commit(db):
+    fee = Fee(kept, fee_account(db, data.fee_account_id).id) if kept else None
+    with _one_commit(db), taking_fee(fee):
         resp = create_payment(
             PaymentCreate(
                 customer_id=data.customer_id,
                 date=bt.date,
-                amount=amount,
+                amount=amount + kept,
                 reference=bt.check_number or None,
                 deposit_to_account_id=acct.id,
                 notes=(data.memo or "").strip() or None,

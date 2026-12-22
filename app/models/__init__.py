@@ -279,3 +279,18 @@ from app.models.certified_payroll import (  # noqa: E402,F401
     PayStubCertifiedEntry,
     PrevailingPlanCredit,
 )
+
+# Earnings types (#1690): the pay items a company sets up itself, and a pay
+# stub's lines of them.
+from app.models.earnings_types import (  # noqa: E402,F401
+    EarningsType,
+    PayStubEarning,
+)
+
+# Local payroll taxes (#1691): the jurisdictions, their dated rates, and what
+# each pay stub was charged from them. employees.*_tax_jurisdiction_id name them.
+from app.models.local_tax import (  # noqa: E402,F401
+    LocalTaxJurisdiction,
+    LocalTaxRate,
+    PayStubLocalTax,
+)

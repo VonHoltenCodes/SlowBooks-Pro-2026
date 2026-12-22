@@ -190,7 +190,7 @@ A local template that spells the name out keeps the words it was written with.
 | `credit_memo_pdf.html` | `cm` |
 | `bill_pdf.html` | `bill`, `discount_line`, `discount_taken` |
 | `purchase_order_pdf.html` | `po` |
-| `deposit_pdf.html` | `deposit` (the deposit as `GET /api/deposits/{id}` answers it) |
+| `deposit_pdf.html` | `deposit` (the deposit as `GET /api/deposits/{id}` answers it; `deposit.fee`, when there is one, comes off the total) |
 | `collection_letter.html` | `customer`, `invoices`, `letter_type`, `total_due`, `today` |
 | `acknowledgment_letter.html` | `customer`, `gift`, `irs`, `body_html`, `today` |
 | `giving_statement_pdf.html` | `statements`, `year`, `opening_message`, `footer_text` |

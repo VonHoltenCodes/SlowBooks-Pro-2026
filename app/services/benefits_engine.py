@@ -499,17 +499,25 @@ def compute(
     ytd_gross_before: Decimal = ZERO,
     resolved: Optional[list[Resolved]] = None,
     posttax_available: Optional[Decimal] = None,
+    federal_exempt: Decimal = ZERO,
 ) -> CalcResult:
     """Evaluate every code in sequence. `posttax_available` is what is left
     of the check after pre-tax codes, taxes and garnishments; when the run
     passes it (second pass), post-tax codes take at most that much, in
     sequence, and a line that came up short says so in `note`. Voluntary
-    post-tax deductions never drive net pay negative."""
+    post-tax deductions never drive net pay negative.
+
+    `federal_exempt` is the part of the gross federal income tax does not
+    apply to (#1690, an earnings type's switch): a code figured on taxable
+    wages leaves it out. The bases returned are the gross less the pre-tax
+    codes only, as always."""
     gross = _q(_d(gross))
     hours = _d(hours)
     if resolved is None:
         resolved = resolve_for_employee(db, emp, period_start, period_end)
     fed_base = state_base = fica_base = gross
+    federal_exempt = _d(federal_exempt)
+    fed_base -= federal_exempt
     remaining_pay = gross
     posttax_left = (
         max(ZERO, _q(_d(posttax_available))) if posttax_available is not None else None
@@ -587,7 +595,7 @@ def compute(
     return CalcResult(
         lines=lines,
         gross=gross,
-        federal_base=_q(max(ZERO, fed_base)),
+        federal_base=_q(max(ZERO, fed_base + federal_exempt)),
         state_base=_q(max(ZERO, state_base)),
         fica_base=_q(max(ZERO, fica_base)),
     )
