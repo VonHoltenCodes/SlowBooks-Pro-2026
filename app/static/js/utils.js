@@ -2173,7 +2173,8 @@ function _listPagerHtml(state) {
 // the page's own filters: a search box, a Show choice), `name` (said after
 // each pager control where a page has several lists), `noneText`,
 // `tableClass`, `labelledBy` (the id of the heading that names the table),
-// `foot` (view => '<tfoot>…</tfoot>'), `source` (listSource).
+// `foot` (view => '<tfoot>…</tfoot>'), `source` (listSource), `drawn`
+// (state => …, called each time the rows are drawn again after the first).
 function listViewHtml(opts) {
     const id = opts.id || (opts.sort && opts.sort.id);
     const kept = _listSortState[id];
@@ -2278,6 +2279,27 @@ const ListView = {
     rows(id) {
         const state = _listSortState[id];
         return state ? _listPageOf(state).rows : [];
+    },
+
+    // The page in view: its rows (`shown`) and where it stands in the list.
+    // null for a list not drawn.
+    pageOf(id) {
+        const state = _listSortState[id];
+        return state ? _listPageOf(state) : null;
+    },
+
+    // A page that put the page's rows in the document itself (To review
+    // keeps the rows it has and adds or drops the ones that changed, so
+    // what is typed on a row stays) says so: the pager and the count are
+    // drawn to match.
+    shown(id) {
+        const state = _listSortState[id];
+        if (!state) return;
+        const view = _listPageOf(state);
+        state.page = view.page;
+        state._shownIds = view.shown.map(r => r && r.id).join(',');
+        document.getElementById(`${id}-view`)?.classList.toggle('list-view--tall', _listTall(state));
+        ListView._redrawPager(state);
     },
 
     // The same, once every row has been read (Print all waits for it).
@@ -2385,6 +2407,15 @@ const ListView = {
             const ctl = tr ? [...tr.querySelectorAll('button, a, input, select')][keep.index] : null;
             if (ctl) ctl.focus();
         }
+        ListView._drawn(state);
+    },
+
+    // A list whose rows need more than their HTML once they are in the
+    // document (a picker filled from another read) says so with `drawn`:
+    // called after each time the rows are drawn again.
+    _drawn(state) {
+        if (typeof state.drawn !== 'function') return;
+        try { state.drawn(state); } catch (err) { /* the rows stay as drawn */ }
     },
 
     go(id, which) {
@@ -2436,6 +2467,7 @@ const ListView = {
             state.printing = !!on;
             const wrap = document.getElementById(`${state.id}-table`);
             wrap.innerHTML = _listTableHtml(state);
+            ListView._drawn(state);
         });
     },
 };

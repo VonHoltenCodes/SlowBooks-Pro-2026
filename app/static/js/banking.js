@@ -1978,11 +1978,11 @@ const BankingPage = {
         return `<button class="btn btn-sm btn-secondary" onclick="window.open('/api/checks/print?transaction_id=${e.transaction_id}','_blank')">Print Check</button> `;
     },
 
-    _reviewPanel(review, feedId, accountId, kind) {
-        // the lines by id, for "Rule…" (the payee and the category chosen)
-        BankingPage._reviewLines = Object.fromEntries(review.map(t => [t.id, t]));
-        const rows = review.map(t => `
-            <tr data-review-line="${t.id}">
+    // One To review row. data-id is the shared list's own mark for a row
+    // (ListView keeps the keyboard on it through a redraw).
+    _reviewRow(t, accountId) {
+        return `
+            <tr data-review-line="${t.id}" data-id="${t.id}">
                 <td><input type="checkbox" class="review-tick" data-review-tick="${t.id}" data-write aria-label="Tick the line of ${formatDate(t.date)}, ${escapeHtml(t.payee || t.description || 'no payee')}, ${formatCurrency(t.amount)}" onchange="BankingPage.tickChanged()"></td>
                 <td>${formatDate(t.date)}</td>
                 <td>${escapeHtml(t.payee || '')}<div style="font-size:10px; color:var(--gray-400);">${escapeHtml(t.description || '')}</div></td>
@@ -1997,11 +1997,35 @@ const BankingPage = {
                     <button class="btn btn-sm btn-secondary" onclick="BankingPage.ruleFromLine(${t.id}, ${accountId})" title="A bank rule from this payee and the category chosen">Rule…</button>
                 </div>
                 </td>
-            </tr>`).join('');
+            </tr>`;
+    },
+
+    _reviewPanel(review, feedId, accountId, kind) {
+        // the lines by id, for "Rule…" (the payee and the category chosen)
+        BankingPage._reviewLines = Object.fromEntries(review.map(t => [t.id, t]));
         setTimeout(() => BankingPage._fillCategorySelects(kind), 0);
         // one column for the row's picks (NEW-197: three columns pushed
         // Match / Exclude / Rule… past the right edge at 1280)
-        const dimHeads = `<th scope="col">${[BankingPage._lineClassShown() ? T('Class') : '', (BankingPage._jobs || []).length ? T('Job') : '', (BankingPage._jobs || []).length && BankingPage._costsOn() ? (BankingPage._typesOn() ? 'Cost code and type' : 'Cost code') : '', 'Name', 'Memo'].filter(Boolean).join(' / ')}</th>`;
+        const dimHead = [BankingPage._lineClassShown() ? T('Class') : '', (BankingPage._jobs || []).length ? T('Job') : '', (BankingPage._jobs || []).length && BankingPage._costsOn() ? (BankingPage._typesOn() ? 'Cost code and type' : 'Cost code') : '', 'Name', 'Memo'].filter(Boolean).join(' / ');
+        // The list every list is (#1686, as #1647 made the others): only the
+        // page in view is in the document, under the one pager. A year of
+        // statement lines imported at once used to be drawn whole, every
+        // line with its pickers, and the window stopped answering.
+        // another account's list is another list: it opens on its first
+        // page, where this account's comes back on the page it was left on
+        if (BankingPage._reviewListOf !== accountId) delete _listSortState[BankingPage.REVIEW_LIST];
+        BankingPage._reviewListOf = accountId;
+        const list = listViewHtml({
+            id: BankingPage.REVIEW_LIST,
+            name: 'To review',
+            columns: [
+                `<input type="checkbox" id="review-tick-all" data-write aria-label="Tick every line shown" onchange="BankingPage.tickAll(this)">`,
+                'Date', 'Bank says', { label: 'Amount', cls: 'amount' }, 'Category', dimHead, 'Actions',
+            ],
+            items: review,
+            row: t => BankingPage._reviewRow(t, accountId),
+            drawn: () => BankingPage._reviewPageDrawn(),
+        });
         return `<div class="card" id="reg-review" data-review-panel tabindex="-1" role="region" aria-label="To review" style="margin-bottom:16px; border-left:4px solid var(--qb-gold);">
             <div class="card-header">To review — ${review.length} statement line${review.length === 1 ? '' : 's'} not in the books ${hint(`What you pick on a line is kept on it until it is added. <strong>Add</strong> posts the line with its category and the ${BankingPage._lineClassShown() ? `${T('class').toLowerCase()}, ` : ''}${(BankingPage._jobs || []).length ? `${T('job').toLowerCase()}, ` : ''}vendor or ${T('customer').toLowerCase()} and the memo chosen beside it; <strong>Add all categorised</strong> posts every line that has one, each with its own.
                 Tick lines to set a category, ${BankingPage._lineClassShown() ? `${T('class').toLowerCase()}, ` : ''}${(BankingPage._jobs || []).length ? `${T('job').toLowerCase()}, ` : ''}or name on all of them from the bar above the list; <strong>Add selected</strong> sets what the bar holds on them and adds them.
@@ -2011,14 +2035,27 @@ const BankingPage = {
                     <button type="button" class="btn btn-sm btn-secondary" data-write onclick="BankingPage.applyRules(${feedId}, ${accountId})" title="Run the bank rules on this account's lines waiting here; a category you picked stays">Apply rules</button>
                     <button type="button" class="btn btn-sm btn-secondary" data-write onclick="BankingPage.addSelected(${feedId}, ${accountId})" title="Add the ticked lines, with what the bar above the list sets on them">Add selected</button>
                     <button class="btn btn-sm btn-secondary" onclick="BankingPage.addAll(${feedId}, ${accountId})">Add all categorised</button>
-                    <button type="button" class="btn btn-sm btn-secondary" data-write onclick="BankingPage.excludeAll(${feedId}, ${accountId})" aria-label="Exclude all shown: ${review.length} statement line${review.length === 1 ? '' : 's'}" title="Set aside every line in this list; Show excluded, under the list, has each one with Restore">Exclude all shown</button>
+                    <button type="button" class="btn btn-sm btn-secondary" data-write id="review-exclude-all" onclick="BankingPage.excludeAll(${feedId}, ${accountId})" aria-label="${BankingPage._excludeAllSays()}" title="Set aside every line shown on this page of the list; Show excluded, under the list, has each one with Restore">Exclude all shown</button>
                 </span>
             </div>
             ${BankingPage._bulkBar(accountId)}
-            <div class="table-container"><table>
-                <thead><tr><th scope="col"><input type="checkbox" id="review-tick-all" data-write aria-label="Tick every line shown" onchange="BankingPage.tickAll(this)"></th><th scope="col">Date</th><th scope="col">Bank says</th><th scope="col" class="amount">Amount</th><th scope="col">Category</th>${dimHeads}<th scope="col"></th></tr></thead>
-                <tbody>${rows}</tbody></table></div>${BankingPage._vendorDatalist('review-vendors')}
+            ${list}${BankingPage._vendorDatalist('review-vendors')}
         </div>`;
+    },
+
+    // The To review list's id in the shared list code (ListView).
+    REVIEW_LIST: 'review-list',
+
+    // A page of To review drawn by its pager (another page, another Rows per
+    // page): its category pickers get the chart, and the ticks start clear,
+    // since a tick is on a line shown.
+    _reviewPageDrawn() {
+        BankingPage._fillReviewCats();
+        const all = document.getElementById('review-tick-all');
+        if (all) { all.checked = false; all.indeterminate = false; }
+        BankingPage.tickChanged();
+        const out = document.getElementById('review-exclude-all');
+        if (out) out.setAttribute('aria-label', BankingPage._excludeAllSays());
     },
 
     // Show excluded (W-116): the feed's excluded statement lines, under the
@@ -2093,13 +2130,17 @@ const BankingPage = {
     // whose category is another bank or card account posts as a transfer,
     // and the heading says so where the hand goes; the kind label stays.
     _fillReviewCats() {
-        const usable = BankingPage._reviewAccounts || [];
+        // the chart not read yet (a page of the list turned before the
+        // first read came back): that read fills every picker in view
+        if (!BankingPage._reviewAccounts) return;
+        const usable = BankingPage._reviewAccounts;
+        // the chart's names and order are worked out once, not for each row
+        const named = BankingPage._categoryNames(usable);
+        const transfers = named.filter(({ a }) => a.bank_kind);
+        const categories = named.filter(({ a }) => !a.bank_kind);
         document.querySelectorAll('select.review-cat, select.review-bulk-cat').forEach(sel => {
             const current = sel.value || sel.dataset.current;
             const opt = ({ a, name }) => `<option value="${a.id}" ${String(a.id) === current ? 'selected' : ''}>${accountLabel(a, name)}${a.bank_kind ? ' (' + BankingPage._kindLabel(a.bank_kind).toLowerCase() + ')' : ''}</option>`;
-            const named = BankingPage._categoryNames(usable);
-            const transfers = named.filter(({ a }) => a.bank_kind);
-            const categories = named.filter(({ a }) => !a.bank_kind);
             sel.innerHTML = '<option value="">Pick a category…</option>'
                 + `<optgroup label="Categories">${categories.map(opt).join('')}</optgroup>`
                 + (transfers.length ? `<optgroup label="Transfer to another account">${transfers.map(opt).join('')}</optgroup>` : '');
@@ -2519,13 +2560,38 @@ const BankingPage = {
         const fresh = document.createElement('div');
         fresh.innerHTML = html;
         const panel = fresh.querySelector('[data-review-panel]');
-        const want = new Set(Object.keys(BankingPage._reviewLines || {}));
-        const shown = [...live.querySelectorAll('tr[data-review-line]')];
-        if (!panel || [...want].some(id => !shown.some(tr => tr.dataset.reviewLine === id))) {
+        // The list's page as the server has it now (the draw above gave the
+        // shared list the lines and kept its page): the rows this page
+        // holds. One already shown stays as it is; one this page gained (the
+        // next page's first line moves up as a line leaves; a line that
+        // arrived meanwhile) is put in its place; one it lost leaves.
+        const list = ListView.pageOf(BankingPage.REVIEW_LIST);
+        const body = live.querySelector(`#${BankingPage.REVIEW_LIST}-table tbody`);
+        if (!panel || !list || !body) {
             content.innerHTML = html;
         } else {
-            // a line added or matched elsewhere meanwhile leaves too
-            shown.filter(tr => !want.has(tr.dataset.reviewLine)).forEach(tr => tr.remove());
+            const want = list.shown.map(t => String(t.id));
+            const wanted = new Set(want);
+            [...body.querySelectorAll('tr[data-review-line]')]
+                .filter(tr => !wanted.has(tr.dataset.reviewLine)).forEach(tr => tr.remove());
+            const have = new Map([...body.querySelectorAll('tr[data-review-line]')].map(tr => [tr.dataset.reviewLine, tr]));
+            let gained = false;
+            let at = body.firstElementChild;
+            list.shown.forEach(t => {
+                const id = String(t.id);
+                let tr = have.get(id);
+                if (!tr) {
+                    const made = document.createElement('tbody');
+                    made.innerHTML = BankingPage._reviewRow(t, accountId);
+                    tr = made.firstElementChild;
+                    gained = true;
+                }
+                if (tr !== at) body.insertBefore(tr, at);
+                else at = at.nextElementSibling;
+            });
+            if (gained) BankingPage._fillReviewCats();
+            ListView.shown(BankingPage.REVIEW_LIST);
+            BankingPage.tickChanged();
             const head = live.querySelector('.card-header');
             if (head) head.replaceWith(panel.querySelector('.card-header'));
             const kids = [...fresh.childNodes];
@@ -2652,8 +2718,20 @@ const BankingPage = {
     // Exclude all shown (#705): every line the review list shows, after
     // a confirm that says how many. A month imported twice, or a year of
     // lines from before the books began, was one Exclude per line.
+    // The lines To review shows: the page of the list in view (#1686).
+    _shownIds() {
+        const view = ListView.pageOf(BankingPage.REVIEW_LIST);
+        return (view ? view.shown : []).map(t => Number(t.id)).filter(Number.isFinite);
+    },
+
+    // What Exclude all shown says to a screen reader: how many lines that is.
+    _excludeAllSays() {
+        const n = BankingPage._shownIds().length;
+        return `Exclude all shown: ${n} statement line${n === 1 ? '' : 's'}`;
+    },
+
     async excludeAll(feedId, accountId) {
-        const ids = Object.keys(BankingPage._reviewLines || {}).map(Number).filter(Number.isFinite);
+        const ids = BankingPage._shownIds();
         if (!ids.length) return;
         const n = ids.length;
         if (!confirm(`Exclude all ${n} statement line${n === 1 ? '' : 's'} shown? They leave To review and nothing is posted; Show excluded brings any back.`)) return;
