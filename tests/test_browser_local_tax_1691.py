@@ -72,3 +72,58 @@ def test_a_jurisdiction_is_added_chosen_reported_and_billed(browser, client, set
         assert again.get_attribute("aria-disabled") == "true"
     finally:
         page.close()
+
+
+def test_a_pennsylvania_municipality_is_found_in_the_register(browser, client, setup):
+    """Find it in Pennsylvania's register fills the form from the state's own
+    figures (these are the published ones), says where they came from, and
+    the jurisdiction saves; its Rates can be filled the same way."""
+    page, _handled = _open_at(browser, client, "#/hr/local-taxes")
+    try:
+        page.wait_for_selector("#local-tax-list-view")
+        page.get_by_role("button", name="+ Add Jurisdiction").click()
+        form = page.locator("#local-tax-form")
+        find = page.get_by_label("Find it in Pennsylvania's register")
+        find.fill("no such place anywhere")
+        find.press("Enter")  # Enter searches; it does not send the form
+        page.wait_for_selector("#lt-find-results:has-text('Nothing in the register')")
+        assert form.is_visible()
+
+        find.fill("scranton city")
+        page.get_by_role("button", name="Find", exact=True).click()
+        line = page.get_by_role(
+            "button", name="Scranton City · Lackawanna County · Scranton S D · 350901"
+        )
+        line.click()
+        value = lambda name: form.locator(f"[name={name}]").input_value()  # noqa: E731
+        assert (value("name"), value("state"), value("code")) == (
+            "Scranton City",
+            "PA",
+            "350901",
+        )
+        assert (value("resident_rate"), value("nonresident_rate")) == ("3.4", "1")
+        assert (value("lst_annual"), value("lst_exempt_under")) == ("156", "15600")
+        assert value("effective_date") == "2027-01-01"
+        note = page.locator("#lt-find-results").inner_text()
+        assert "Filled from EIT / PIT / LST Tax Registers (Official) for 2027" in note
+        assert "Earned income tax collector in the register:" in note
+
+        form.locator("[type=submit]").click()
+        page.wait_for_selector("#local-tax-list-view tr:has-text('Scranton City')")
+        made = [
+            j
+            for j in _ok(client.get("/api/payroll/local-tax/jurisdictions"))
+            if j["code"] == "350901"
+        ][0]
+        assert made["rates"][0]["lst_annual"] == 156
+        assert made["rates"][0]["lst_exempt_under"] == 15600
+
+        page.get_by_role("button", name="Rates of Scranton City").click()
+        rates = page.locator("#local-tax-rate-form")
+        rates.locator("[name=resident_rate]").fill("9")
+        page.get_by_role("button", name="Fill from Pennsylvania's register").click()
+        page.wait_for_selector("#lt-find-results:has-text('Filled from')")
+        assert rates.locator("[name=resident_rate]").input_value() == "3.4"
+        assert rates.locator("[name=effective_date]").input_value() == "2027-01-01"
+    finally:
+        page.close()

@@ -27,7 +27,7 @@ The rules are Pennsylvania's, read from:
       employer has paid them $12,000 there in the year, withholding starts:
       what was left out, in one sum, and the regular share from then on.
 - The state's own register (DCED Municipal Statistics, EIT / PIT / LST Tax
-  Register) lists what each municipality set, and not every one is at those
+  Registers) lists what each municipality set, and not every one is at those
   two figures: the 2027 register has two municipalities at $156 a year, and
   low-income amounts from $0 to $24,500. So a jurisdiction's rates carry its
   own low-income amount (blank: $12,000), and the year's limit is the
