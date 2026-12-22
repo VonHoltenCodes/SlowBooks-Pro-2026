@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
+const classPickSource = require('./class_pick_source.cjs');
 
 const JS = path.join(__dirname, '../../app/static/js');
 
@@ -57,6 +58,8 @@ function load({ routes = {}, construction = false } = {}) {
         },
     };
     vm.createContext(context);
+    // the class pickers the page draws through (#1648)
+    vm.runInContext(classPickSource(), context);
     // the tortoise helper the forms' teaching text sits behind (#977)
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/hint.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(path.join(JS, 'deposits.js'), 'utf8') + '\nthis.DepositsPage = DepositsPage;', context);

@@ -163,7 +163,7 @@ def test_hold_ui_uses_the_apps_dialog_and_theme_classes():
     hand-written colours, no faded text, no browser prompt()."""
     bills_js = (JS / "bills.js").read_text(encoding="utf-8")
     start = bills_js.index("isHeld(b) {")
-    hold = bills_js[start : bills_js.index("async afterHold(id) {")]
+    hold = bills_js[start : bills_js.index("async afterHold(id, turn) {")]
     assert "prompt(" not in hold
     assert '<label for="bill-hold-reason">Reason (optional)</label>' in hold
     assert '<input id="bill-hold-reason" name="reason" maxlength="500"' in hold
@@ -475,9 +475,7 @@ def test_the_migration_is_the_head_on_budgets_by_period():
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     assert script.get_revision(REVISION).down_revision == BELOW
-    assert script.get_heads() == [
-        "a1569c3e7d2b"
-    ]  # lien waivers received, program holds
+    assert script.get_heads() == ["a657e16ad0d5"]  # union fund reports (#1654)
 
 
 def test_the_migration_on_a_sqlite_file(tmp_path):

@@ -82,6 +82,8 @@ class CreditApplicationCreate(StrictModel):
 
 class CreditMemoCreate(StrictModel):
     customer_id: int
+    # The customer's contact this credit memo is addressed to ("Attn:", #1231).
+    contact_id: Optional[int] = None
     date: dt_date
     original_invoice_id: Optional[int] = None
     # Left out: the original invoice's rate when one is named, else the
@@ -113,6 +115,14 @@ class CreditMemoCreate(StrictModel):
         return v
 
 
+class CreditApplicationResponse(BaseModel):
+    """An invoice a credit memo was applied to (#1653)."""
+
+    invoice_id: int
+    invoice_number: Optional[str] = None
+    amount: Decimal = Decimal("0")
+
+
 class CreditMemoResponse(BaseModel):
     id: int
     memo_number: str
@@ -134,6 +144,9 @@ class CreditMemoResponse(BaseModel):
     amount_applied: AmountOut = Decimal("0")
     balance_remaining: AmountOut = Decimal("0")
     notes: Optional[str] = None
+    # the contact picked ("Attn:", #1231) and its name as saved with it
+    contact_id: Optional[int] = None
+    contact_name: Optional[str] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     is_write_off: bool = False
@@ -142,6 +155,9 @@ class CreditMemoResponse(BaseModel):
     # taken against the invoice's terms, with allow_discount_override (#665)
     discount_override: bool = False
     lines: list[CreditMemoLineResponse] = []
+    # Filled by GET /credit-memos/{id} only: the invoices this memo paid
+    # (#1653), oldest first.
+    applied_invoices: list[CreditApplicationResponse] = []
     created_at: Optional[datetime] = None
     # Void-and-replace (#689): the credit memo this one replaced, and the one that
     # replaced it (this one is then void).

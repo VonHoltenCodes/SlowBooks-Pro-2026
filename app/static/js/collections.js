@@ -10,7 +10,6 @@ const CollectionsPage = {
     _asOf: '',
     _overdueOnly: false,
     _customerId: '',
-    _sort: { key: 'days_overdue', dir: 'desc' },
     _data: null,
     _pending: null,
     _force: false,
@@ -19,7 +18,9 @@ const CollectionsPage = {
         CollectionsPage._asOf = todayISO();
         CollectionsPage._overdueOnly = false;
         CollectionsPage._customerId = '';
-        CollectionsPage._sort = { key: 'days_overdue', dir: 'desc' };
+        // the list opens most overdue first, as it always has (#1647: the
+        // shared list's sort, kept while the page is open)
+        delete _listSortState['coll-list'];
         const customers = await API.get('/customers?active_only=true').catch(() => []);
         const opts = customers.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
         setTimeout(() => CollectionsPage.reload(), 0);
@@ -48,7 +49,7 @@ const CollectionsPage = {
             </div>
             ${typeof EmailTestMode !== 'undefined' ? EmailTestMode.noticeHtml() : ''}
             <div id="coll-totals" role="status" style="margin:8px 0; font-size:13px;"></div>
-            <div id="coll-results"></div>`;
+            <div id="coll-results" class="list-host" data-list-view></div>`;
     },
 
     // Read the controls, fetch, and redraw the results
@@ -85,34 +86,24 @@ const CollectionsPage = {
             box.innerHTML = `<div class="empty-state"><p>${escapeHtml(Terms.text('No open invoices to collect on.'))}</p></div>`;
             return;
         }
-        const { key, dir } = CollectionsPage._sort;
-        const sign = dir === 'desc' ? -1 : 1;
-        const rows = d.items.slice().sort((a, b) => sign * CollectionsPage._compare(a, b, key));
-        const cols = [
-            ['customer_name', T('Customer'), ''], ['invoice_number', T('Invoice'), ''], ['date', 'Date', ''],
-            ['due_date', 'Due', ''], ['days_overdue', 'Days overdue', 'amount'], ['balance_due', 'Balance', 'amount'],
-        ];
-        const ths = cols.map(([k, label, cls]) => {
-            const active = key === k;
-            return `<th scope="col" class="sortable ${cls} ${active ? 'sort-active' : ''}" onclick="CollectionsPage.sortBy('${k}')">${escapeHtml(label)}${active ? ` <span class="sort-arrow">${dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`;
-        }).join('');
-        box.innerHTML = `<div class="table-container"><table>
-            <thead><tr>${ths}<th scope="col">Last reminder</th><th scope="col">Next reminder</th><th scope="col">Actions</th></tr></thead>
-            <tbody>${rows.map(r => CollectionsPage._rowHtml(r)).join('')}</tbody></table></div>`;
+        // the shared list (#1647): its sort (a heading is a button, #650),
+        // its pages, its held headings
+        box.innerHTML = listViewHtml({
+            id: 'coll-list',
+            columns: [
+                { label: escapeHtml(T('Customer')), key: 'customer_name' },
+                { label: escapeHtml(T('Invoice')), key: 'invoice_number' },
+                { label: 'Date', key: 'date' },
+                { label: 'Due', key: 'due_date' },
+                { label: 'Days overdue', cls: 'amount', key: 'days_overdue' },
+                { label: 'Balance', cls: 'amount', key: 'balance_due' },
+                'Last reminder', 'Next reminder', 'Actions'],
+            sort: { id: 'coll-list', column: 'days_overdue', direction: 'desc' },
+            items: d.items.map(r => ({ ...r, id: r.invoice_id })),
+            row: r => CollectionsPage._rowHtml(r),
+        });
     },
 
-    _compare(a, b, key) {
-        const av = a[key], bv = b[key];
-        if (typeof av === 'number' && typeof bv === 'number') return av - bv;
-        return String(av ?? '').toLowerCase().localeCompare(String(bv ?? '').toLowerCase(), undefined, { numeric: true });
-    },
-
-    sortBy(key) {
-        const s = CollectionsPage._sort;
-        if (s.key === key) s.dir = s.dir === 'asc' ? 'desc' : 'asc';
-        else CollectionsPage._sort = { key, dir: key === 'customer_name' || key === 'invoice_number' ? 'asc' : 'desc' };
-        CollectionsPage.draw();
-    },
 
     // Negative days are not due yet: "in N days"; overdue ones in red
     _daysHtml(n) {
@@ -145,7 +136,7 @@ const CollectionsPage = {
 
     _rowHtml(r) {
         const num = r.invoice_number || `#${r.invoice_id}`;
-        return `<tr>
+        return `<tr data-id="${Number(r.invoice_id)}">
             <td><a href="#/customers/${r.customer_id}">${escapeHtml(r.customer_name)}</a>${r.billed_to_name ? `<div style="font-size:11px;color:var(--text-muted)">billed to ${escapeHtml(r.billed_to_name)}</div>` : ''}</td>
             <td><a href="#/invoices/${r.invoice_id}" data-row-open>${escapeHtml(num)}</a></td>
             <td>${escapeHtml(formatDate(r.date))}</td>

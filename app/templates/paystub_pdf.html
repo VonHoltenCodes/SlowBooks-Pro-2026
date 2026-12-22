@@ -34,9 +34,45 @@
     .net-box .label { font-weight: 700; color: #003366; font-size: 11pt; }
     .net-box .amt { font-weight: 700; color: #003366; font-size: 14pt; font-variant-numeric: tabular-nums; }
     .footer { clear: both; margin-top: 12px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 8px 0; }
+{%- if union_stub %}
+    /* A union stub (#1654, 2.33.1 NEW-315) carries a line per classification,
+       a deduction per fund and the employer's funds: its spacing is tighter
+       so one of ordinary size (a classification, eight deductions, eight
+       employer funds) fits one page. The type is the stub's own. Every rule
+       here is under body.union, which only a union stub has; any other stub
+       prints as it always has. */
+    body.union .header { margin-bottom: 10px; }
+    body.union .meta-table { margin-bottom: 6px; }
+    body.union .meta-table td { padding: 2px 8px; }
+    body.union .addresses { margin-bottom: 10px; }
+    body.union .section-label { margin-bottom: 2px; break-after: avoid; page-break-after: avoid; }
+    body.union table.grid { margin-bottom: 10px; }
+    body.union table.grid th { padding: 3px 8px; }
+    body.union table.grid td { padding: 3px 8px; line-height: 1.25; }
+    body.union .net-box { padding: 5px 12px; }
+    body.union .footer { margin-top: 6px; padding: 4px 0; }
+    /* a page break: a total keeps the two rows above it, and a table keeps
+       its first row under its heading */
+    body.union table.grid tbody tr:nth-last-child(-n+2) { break-before: avoid; page-break-before: avoid; }
+    body.union table.grid tbody tr:first-child { break-before: avoid; page-break-before: avoid; }
+    /* Earnings beside Deductions as the two cells of one row, each half the
+       width less half the gap: a flex row that is taller than the page
+       moved whole to the next one and broke its two columns apart there,
+       where a row of cells breaks with both columns side by side. The cells
+       name no width: a fixed table then gives each column half of its own
+       width, the cell's padding inside it, so the row ends on the margin
+       every other block ends on (2.33.1 NEW-323: a 50% width had the
+       padding added to it, and Deductions ran 18 pt past the margin). */
+    body.union .two-col { display: table; width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+    body.union .two-col > div { display: table-cell; vertical-align: top; }
+    body.union .two-col > div:first-child { padding-right: 12px; }
+    body.union .two-col > div:last-child { padding-left: 12px; }
+    body.union .employer-funds { margin-top: 10px; }
+    body.union table.grid.funds-pairs td.pair { border-left: 1px solid #e0e0e0; }
+{%- endif %}
 </style>
 </head>
-<body>
+<body{% if union_stub %} class="union"{% endif %}>
     <div class="header">
         <div>
             <div class="company-name">{{ company.get('name') or company.get('company_name') or 'Company' }}</div>
@@ -102,11 +138,21 @@
                     <th>Description</th><th class="r">Current</th><th class="r">YTD</th>
                 </tr></thead>
                 <tbody>
+                    {% if union_earnings %}
+                    {% for e in union_earnings %}
+                    <tr>
+                        <td>{{ e.label }}</td>
+                        <td class="r">{{ e.amount | currency }}</td>
+                        <td class="r">&mdash;</td>
+                    </tr>
+                    {% endfor %}
+                    {% else %}
                     <tr>
                         <td>Gross Wages</td>
                         <td class="r">{{ gross_pay | currency }}</td>
                         <td class="r">{{ ytd.get('gross', 0) | currency }}</td>
                     </tr>
+                    {% endif %}
                     <tr class="total">
                         <td>Total Gross</td>
                         <td class="r">{{ gross_pay | currency }}</td>
@@ -164,6 +210,7 @@
     </div>
     {% endif %}
 
+    <div style="break-inside: avoid; page-break-inside: avoid;">
     <div class="net-box">
         <div>
             <span class="label">Net Wages (Current)</span>
@@ -174,6 +221,47 @@
         <td class="meta-label">Net Wages YTD:</td>
         <td>{{ ytd.get('net', 0) | currency }}</td>
     </tr></table>
+    </div>
+
+    {% if employer_funds %}
+    <div class="employer-funds">
+        <div class="section-label">Paid by your employer to union funds (not part of net pay)</div>
+        {#- three funds or more are set two to a row, in the order charged
+            and read across, so eight take four rows #}
+        {%- if employer_funds | length > 2 %}
+        <table class="grid funds-pairs">
+            <thead><tr>
+                <th>Fund</th><th class="r">Current</th><th class="pair">Fund</th><th class="r">Current</th>
+            </tr></thead>
+            <tbody>
+            {% for row in employer_funds | batch(2) %}
+                <tr><td>{{ row[0].label }}</td><td class="r">{{ row[0].amount | currency }}</td>
+                    <td class="pair">{% if row | length > 1 %}{{ row[1].label }}{% endif %}</td><td class="r">{% if row | length > 1 %}{{ row[1].amount | currency }}{% endif %}</td></tr>
+            {% endfor %}
+                <tr class="total">
+                    <td colspan="3">Total employer contributions</td>
+                    <td class="r">{{ total_employer_funds | currency }}</td>
+                </tr>
+            </tbody>
+        </table>
+        {%- else %}
+        <table class="grid">
+            <thead><tr>
+                <th>Fund</th><th class="r">Current</th>
+            </tr></thead>
+            <tbody>
+            {% for f in employer_funds %}
+                <tr><td>{{ f.label }}</td><td class="r">{{ f.amount | currency }}</td></tr>
+            {% endfor %}
+                <tr class="total">
+                    <td>Total employer contributions</td>
+                    <td class="r">{{ total_employer_funds | currency }}</td>
+                </tr>
+            </tbody>
+        </table>
+        {%- endif %}
+    </div>
+    {% endif %}
 
     {% if notes %}
     <div style="margin-top:10px">

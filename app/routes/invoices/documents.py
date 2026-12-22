@@ -98,11 +98,9 @@ def email_invoice_preview(
     company = get_settings(db)
 
     from app.services.email_service import render_invoice_email_parts
-    from app.services.payments import enabled_providers
+    from app.services.payments import invoice_pay_url
 
-    pay_url = None
-    if inv.payment_token and enabled_providers(db):
-        pay_url = f"{str(request.base_url).rstrip('/')}/pay/{inv.payment_token}"
+    pay_url = invoice_pay_url(db, request.base_url, inv)
 
     subject, html_body = render_invoice_email_parts(
         inv, company, pay_url=pay_url, note=data.message, db=db, subject=data.subject
@@ -174,14 +172,11 @@ def email_invoice(
 
         pdf_bytes = generate_invoice_pdf(inv, company)
 
-        # Build pay URL if any payment provider is enabled and the invoice
-        # has a payment token
-        from app.services.payments import enabled_providers
+        # The pay link, when the invoice offers one (a provider enabled,
+        # Online Payments shown, not kept off online payment)
+        from app.services.payments import invoice_pay_url
 
-        pay_url = None
-        if inv.payment_token and enabled_providers(db):
-            base_url = str(request.base_url).rstrip("/")
-            pay_url = f"{base_url}/pay/{inv.payment_token}"
+        pay_url = invoice_pay_url(db, request.base_url, inv)
 
         # One renderer for the preview and the send, so what an operator is
         # shown is what a customer receives. `db` is what makes the saved

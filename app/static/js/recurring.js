@@ -34,10 +34,18 @@ const RecurringPage = {
         if (recs.length === 0) {
             html += '<div class="empty-state"><p>No recurring invoices set up</p></div>';
         } else {
-            html += `<div class="table-container"><table>
-                <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">Frequency</th><th scope="col">Next Due</th><th scope="col">Active</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead><tbody>`;
-            for (const r of recs) {
-                html += `<tr>
+            html += listViewHtml({
+                id: 'rec-list',
+                columns: [
+                    { label: T('Customer'), key: 'customer_name' },
+                    { label: 'Frequency', key: 'frequency' },
+                    { label: 'Next Due', key: 'next_due' },
+                    'Active',
+                    { label: 'Created', key: 'invoices_created' },
+                    'Actions'],
+                sort: { id: 'rec-list' },
+                items: recs,
+                row: r => `<tr data-id="${Number(r.id)}">
                     <td><strong>${escapeHtml(r.customer_name || '')}</strong></td>
                     <td>${r.frequency}</td>
                     <td>${formatDate(r.next_due)}</td>
@@ -47,9 +55,8 @@ const RecurringPage = {
                         <button class="btn btn-sm btn-secondary" onclick="RecurringPage.showForm(${r.id})">Edit</button>
                         <button data-destructive class="btn btn-sm btn-danger" onclick="RecurringPage.del(${r.id})">Delete</button>
                     </td>
-                </tr>`;
-            }
-            html += '</tbody></table></div>';
+                </tr>`,
+            });
         }
         return html;
     },
@@ -79,6 +86,7 @@ const RecurringPage = {
             lines: [],
         };
         if (id) rec = await API.get(`/recurring/${id}`);
+        if (id) await ItemQuickAdd.hold(items, rec.lines);  // an item made inactive since stays on its line
         // the terms list (#664); each invoice's due date follows its rule
         await PaymentTerms.load();
         const classGroup = await classFormGroupHtml(rec.class_id);
@@ -108,10 +116,10 @@ const RecurringPage = {
                         <select name="terms" id="recurring-terms">
                             ${PaymentTerms.optionsHtml(rec.terms, null, !id || rec.payment_term_id != null)}
                         </select></div>
-                    <div class="form-group"><label>Tax Rate (%)</label>
+                    <div class="form-group"><label>Sales Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${+((rec.tax_rate || 0) * 100).toFixed(4)}" oninput="RecurringPage.recalc()"></div>
                     ${classGroup}
-                    <div class="form-group"><label>Online payment</label><label style="font-weight:normal;"><input type="checkbox" name="no_online_payment" title="Each ${T('invoice')} it makes is paid some other way: no pay link, and no Pay Online in its emails." ${rec.no_online_payment ? 'checked' : ''}> No online payment (no pay link)</label></div>
+                    ${noOnlinePaymentGroupHtml(rec.no_online_payment, `Each ${T('invoice')} it makes is paid some other way: no pay link, and no Pay Online in its emails.`)}
                     ${id ? `<div class="form-group"><label style="font-weight:normal"><input type="checkbox" name="is_active" ${rec.is_active !== false ? 'checked' : ''}> Active</label></div>` : ''}
                 </div>
                 <h3 style="margin:12px 0 8px;font-size:14px;">Line Items</h3>

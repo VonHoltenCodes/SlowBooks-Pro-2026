@@ -34,9 +34,13 @@ const DeductionsPage = {
         if (items.length === 0) {
             return '<div class="empty-state"><p>No garnishments for this employee</p></div>';
         }
-        let rows = '';
-        for (const g of items) {
-            rows += `<tr>
+        return listViewHtml({
+            id: 'garnishments-list',
+            columns: [{ label: 'Priority', cls: 'amount', key: 'priority' }, 'Case #', 'Order Type', 'Method',
+                { label: 'Amount', cls: 'amount' }, 'CCPA modifiers', 'Status', 'Actions'],
+            sort: { id: 'garnishments-list' },
+            items,
+            row: g => `<tr data-id="${Number(g.id)}">
                 <td class="amount">${g.priority}</td>
                 <td>${escapeHtml(g.case_number || '')}</td>
                 <td>${escapeHtml(g.garnishment_type.replace(/_/g, ' '))}</td>
@@ -45,23 +49,10 @@ const DeductionsPage = {
                 <td style="font-size:12px;">${g.garnishment_type === 'child_support' ? [g.supports_secondary_family ? 'second family' : '', g.in_arrears_12_weeks ? '12+ wks arrears' : ''].filter(Boolean).join(', ') || '—' : '—'}</td>
                 <td>${g.is_active ? '<span class="badge badge-paid">Active</span>' : '<span class="badge badge-draft">Ended</span>'}</td>
                 <td class="actions">
-                    ${g.is_active ? `<button class="btn btn-sm btn-secondary" onclick="DeductionsPage.endGarnishment(${g.id}, ${empId})">End order</button>` : ''}
+                    ${rowAction('End order', `DeductionsPage.endGarnishment(${g.id}, ${empId})`, { off: g.is_active ? '' : 'This order has already ended' })}
                 </td>
-            </tr>`;
-        }
-        return `<div class="table-container"><table>
-            <thead><tr>
-                <th scope="col" class="amount">Priority</th>
-                <th scope="col">Case #</th>
-                <th scope="col">Order Type</th>
-                <th scope="col">Method</th>
-                <th scope="col" class="amount">Amount</th>
-                <th scope="col">CCPA modifiers</th>
-                <th scope="col">Status</th>
-                <th scope="col">Actions</th>
-            </tr></thead>
-            <tbody>${rows}</tbody>
-        </table></div>`;
+            </tr>`,
+        });
     },
 
     async loadGarnishments(empId) {

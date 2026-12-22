@@ -57,7 +57,7 @@ from app.services.garnishment import (
 from app.services.audit import log_event
 from app.services.gross_up import gross_up
 from app.services.state_tax.reciprocity import withholding_state
-from app.services import benefits_engine
+from app.services import benefits_engine, prevailing, union_pay
 
 
 def _stub_detail(stub) -> dict:
@@ -121,6 +121,25 @@ def _run_notes(run: PayRun) -> list[str]:
     return notes
 
 
+def _union_run_notes(run: PayRun) -> list[str]:
+    """A union run's own sentences (#1654, the sheet's options): who moved
+    up an apprentice step when it was processed (or what its void put
+    back), and for a void run the bills that still hold its fund lines."""
+    if not any(s.union_wages for s in run.stubs):
+        return []
+    from sqlalchemy.orm import object_session
+
+    from app.services import union_options
+
+    db = object_session(run)
+    if db is None:
+        return []
+    notes = union_options.step_notes(db, run)
+    if run.status == PayRunStatus.VOID:
+        notes += union_options.billed_notes(db, run)
+    return notes
+
+
 def _with_employee_names(run: PayRun) -> PayRunResponse:
     resp = PayRunResponse.model_validate(run)
     # a run's tables note is on it wherever it is read, not only in the
@@ -131,7 +150,7 @@ def _with_employee_names(run: PayRun) -> PayRunResponse:
     # a person's choice to figure a state with an earlier year's tables
     # (#1590), said wherever the run is read
     resp.tables_choice = prior_state_tables_notes(run.prior_state_tables)
-    resp.notes = resp.tables_choice + _run_notes(run)
+    resp.notes = resp.tables_choice + _run_notes(run) + _union_run_notes(run)
     for stub_resp, stub in zip(resp.stubs, run.stubs):
         stub_resp.notes = stub_notes(stub)
         if stub.employee:
@@ -148,7 +167,10 @@ def list_pay_runs(skip: int = 0, limit: int = 200, db: Session = Depends(get_db)
         .options(
             joinedload(PayRun.stubs)
             .joinedload(PayStub.employee)
-            .selectinload(Employee.bank_accounts)
+            .selectinload(Employee.bank_accounts),
+            # a union stub's wage and fund lines (#1654)
+            joinedload(PayRun.stubs).selectinload(PayStub.union_wages),
+            joinedload(PayRun.stubs).selectinload(PayStub.union_funds),
         )
         .order_by(PayRun.pay_date.desc(), PayRun.id.desc())
         .offset(skip)
@@ -165,7 +187,10 @@ def get_pay_run(run_id: int, db: Session = Depends(get_db)):
         .options(
             joinedload(PayRun.stubs)
             .joinedload(PayStub.employee)
-            .selectinload(Employee.bank_accounts)
+            .selectinload(Employee.bank_accounts),
+            # a union stub's wage and fund lines (#1654)
+            joinedload(PayRun.stubs).selectinload(PayStub.union_wages),
+            joinedload(PayRun.stubs).selectinload(PayStub.union_funds),
         )
         .filter(PayRun.id == run_id)
         .first()
@@ -422,6 +447,10 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         code: employer_share.setting_value(db, code) for code in employer_share.PROGRAMS
     }
     share_warnings: dict[str, str] = {}
+    # Union Payroll (#1654): with the switch on, an hourly employee with a
+    # home local is paid from the rate sheets (app/services/union_pay.py).
+    # With it off, or for anyone else, nothing below changes.
+    union_switch = union_pay.union_on(db)
     total_gross = total_taxes = total_net = total_employer = Decimal("0")
     total_employer_benefits = Decimal("0")
     period = f"{data.period_start} to {data.period_end}"
@@ -444,6 +473,8 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         rate = Decimal(str(emp.pay_rate or 0))
         time_entry_ids: list[int] = []
         waiting = (0, Decimal("0"))
+        union = None
+        entries = prevailing_pay = None  # piece 5 of #1654
 
         if stub_input.gross_override is not None:
             gross = Decimal(str(stub_input.gross_override))
@@ -477,8 +508,37 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
                     db, emp.id, data.period_start, data.period_end
                 )
             else:
+                entries = None
                 reg, ot, dt = _entered_hours(stub_input)
-            gross = reg * rate + ot * rate * Decimal("1.5") + dt * rate * Decimal("2")
+            if union_pay.pays_union(union_switch, emp):
+                # each entry at its classification's wage on the sheet in
+                # force on its date; hours typed on the stub are one piece
+                # of work in the employee's own classification
+                works = (
+                    union_pay.works_from_entries(entries)
+                    if entries is not None
+                    else [union_pay.Work(data.period_end, None, False, reg, ot, dt)]
+                )
+                try:
+                    union = union_pay.figure(db, emp, works, data.pay_date)
+                except union_pay.UnionPayProblem as exc:
+                    refused.append(str(exc))
+                    continue
+                gross = union.gross
+            else:
+                gross = (
+                    reg * rate + ot * rate * Decimal("1.5") + dt * rate * Decimal("2")
+                )
+                # piece 5: no home local, time on a job a wage determination
+                # governs (app/services/prevailing.py); None for anyone else
+                if union_switch and entries:
+                    try:
+                        prevailing_pay = prevailing.figure(db, emp, entries, rate)
+                    except prevailing.PrevailingProblem as exc:
+                        refused.append(str(exc))
+                        continue
+                    if prevailing_pay is not None:
+                        gross = prevailing_pay.gross
 
         gross = _q(gross)
         if gross < 0:
@@ -487,6 +547,9 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         total_hours = reg + ot + dt
 
         reimbursements = _q(Decimal(str(stub_input.reimbursements or 0)))
+        if union is not None and union.reimbursements:
+            # a union sheet's non-taxable daily allowances (#1654)
+            reimbursements = _q(reimbursements + union.reimbursements)
 
         name = emp.full_name
         if gross == 0 and reimbursements == 0:
@@ -596,6 +659,18 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         # then the group), in sequence, at the rate in force on the period
         # end date. Ad-hoc amounts on the request are added on top and
         # treated as reducing income-tax wages (pre-tax) or nothing (post).
+        # A union employee's funds join the codes as lines of their managed
+        # codes, in sequence; for everyone else `resolved` stays None and the
+        # engine resolves the codes itself, as it always has.
+        resolved = None
+        if union is not None and union.resolved:
+            resolved = sorted(
+                benefits_engine.resolve_for_employee(
+                    db, emp, data.period_start, data.period_end
+                )
+                + union.resolved,
+                key=lambda r: r.sort_key,
+            )
         ben = benefits_engine.compute(
             db,
             emp,
@@ -605,6 +680,7 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
             data.period_end,
             year,
             ytd_gross_before=ytd["gross"],
+            resolved=resolved,
         )
         adhoc_pretax = _q(Decimal(str(stub_input.pretax_deductions or 0)))
         adhoc_posttax = _q(Decimal(str(stub_input.posttax_deductions or 0)))
@@ -670,6 +746,7 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
                 data.period_end,
                 year,
                 ytd_gross_before=ytd["gross"],
+                resolved=resolved,
                 posttax_available=available,
             )
             adhoc_posttax = _q(
@@ -757,6 +834,18 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         # Snapshot the resolved rules + amounts on the stub and bump the
         # YTD accumulators / loan balances.
         benefits_engine.record_on_stub(db, stub, ben, year)
+        if union is not None:
+            # the fund lines tie to what was withheld (a member fund the
+            # check could not cover in full keeps what it figured)
+            union_pay.reconcile(union, ben)
+            union_pay.record(db, stub, union)
+        if union_switch:
+            # piece 5: each entry with a job frozen for certified payroll
+            warnings.extend(
+                prevailing.after_stub(
+                    db, stub, emp, entries, union, prevailing_pay, rate
+                )
+            )
         total_employer_benefits += ben.employer_total
 
         # Mark the consumed time entries so they cannot be paid twice.
@@ -1034,14 +1123,24 @@ def process_pay_run(
     if jc is not None:
         run.burden_job_cost_id = jc.id
 
+    # Union apprentice steps that advance by hours (#1654): the hours worked
+    # are credited, and who reached the next step moves up from the next pay
+    # period (this run was figured at the step it was in).
+    from app.services import union_options
+
+    step_notes = union_options.advance_steps(db, run)
+
     run.status = PayRunStatus.PROCESSED
     db.commit()
-    return {
+    out = {
         "status": "processed",
         "pay_run_id": run.id,
         "transaction_id": run.transaction_id,
         "burden_job_cost_id": run.burden_job_cost_id,
     }
+    if step_notes:
+        out["notes"] = step_notes
+    return out
 
 
 def _money(x) -> str:
@@ -1456,6 +1555,10 @@ def void_pay_run(
     # Loan balances: record_on_stub ran them down and no rebuild restores
     # them, so add this run's amounts back to the enrollment it took from.
     notes = _restore_loan_balances(db, run)
+    # Union apprentice steps the run advanced go back with its hours (#1654)
+    from app.services import union_options
+
+    notes += union_options.undo_steps(db, run)
 
     # Flip the status, then rebuild BenefitYTD from the surviving snapshots.
     # Employee YTD backs out on the status change alone — _ytd_stubs excludes
@@ -1467,7 +1570,9 @@ def void_pay_run(
     db.commit()
     db.refresh(run)
     resp = _with_employee_names(run)
-    resp.warnings = cautions + notes
+    # the bills that hold this run's fund lines, said on the void too (#1654)
+    billed = union_options.billed_notes(db, run)
+    resp.warnings = cautions + notes + billed
     return resp
 
 

@@ -298,10 +298,11 @@ def test_the_ledger_screen_draws_the_class_column_and_the_pickers():
     js = (JS / "reports.js").read_text(encoding="utf-8")
     gl = js[js.index("\n    async generalLedger(prefill) {") :]
     gl = gl[: gl.index("\n    },")]
-    assert "<th scope=\"col\">${T('Class')}</th>" in gl
-    assert "${escapeHtml(e.class_name || '')}" in gl
-    assert 'id="gl-account"' in gl and 'id="gl-class"' in gl
-    assert '<label for="gl-account"' in gl and '<label for="gl-class"' in gl
+    # the class column and filter through the shared class pickers (#1648)
+    assert '<th scope="col">Source</th>${ClassPick.head()}' in gl
+    assert "${ClassPick.text(e.class_name," in gl
+    assert 'id="gl-account"' in gl and "ClassPick.filter({ id: 'gl-class'" in gl
+    assert '<label for="gl-account"' in gl
     # the filters ride the address, the exports and a saved report
     assert "params: () => ReportsPage._gl" in gl
     assert "&class_id=${f.class_id}" in gl and "&account_id=${f.account_id}" in gl
@@ -320,8 +321,10 @@ def test_the_register_screen_has_date_and_class_filters():
     js = (JS / "banking.js").read_text(encoding="utf-8")
     reg = js[js.index("    async renderRegister(accountId, query) {") :]
     reg = reg[: reg.index("\n    },")]
-    for ident in ("reg-start", "reg-end", "reg-class"):
+    for ident in ("reg-start", "reg-end"):
         assert f'id="{ident}"' in reg and f'<label for="{ident}"' in reg, ident
+    # the class filter through the shared class pickers (#1648)
+    assert "ClassPick.filter({ id: 'reg-class'" in reg
     assert "/banking/check-register?account_id=${id}${filterQs}" in reg
     assert "Balance brought forward" in reg
     # the filter is replaced in place on the address, never pushed

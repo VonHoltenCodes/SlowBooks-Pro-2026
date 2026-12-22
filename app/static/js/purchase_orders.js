@@ -10,24 +10,31 @@ const PurchaseOrdersPage = {
         return `<span class="badge badge-${status}">${label}</span>`;
     },
 
-    showAll() { PurchaseOrdersPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
         if (Terms.isConstruction()) await TradePackages.load();
-        const { rows: pos, note: capNote } = await listRows(PurchaseOrdersPage, '/purchase-orders', 'PurchaseOrdersPage.showAll()', 'purchase orders');
+        // every purchase order, the first page at once (#1647)
+        const source = await listSource('/purchase-orders');
+        const pos = source.rows;
         // Construction shows a commitment's type and its package; a business
         // company keeps today's columns.
         const con = Terms.isConstruction();
-        const columns = con
-            ? ['#', 'Vendor', 'Type', 'Package', 'Date', 'Status', { label: 'Total', cls: 'amount' }, 'Actions']
-            : ['#', 'Vendor', 'Date', 'Status', { label: 'Total', cls: 'amount' }, 'Actions'];
+        const columns = [
+            { label: '#', key: 'po_number' },
+            { label: 'Vendor', key: 'vendor_name' },
+            ...(con ? [{ label: 'Type', key: 'commitment_type' }, { label: 'Package', key: 'trade_package_name' }] : []),
+            { label: 'Date', key: 'date' },
+            { label: 'Status', key: 'status' },
+            { label: 'Total', cls: 'amount', key: 'total' },
+            'Actions'];
         return renderListPage({
             title: 'Purchase Orders',
-            headerHtml: `<button class="btn btn-primary" onclick="PurchaseOrdersPage.showForm()">+ New PO</button>` + capNote,
+            headerHtml: `<button class="btn btn-primary" onclick="PurchaseOrdersPage.showForm()">+ New PO</button>`,
             empty: '<p>No purchase orders yet</p>',
             columns,
+            sort: { id: 'po-list' },
             items: pos,
-            row: po => `<tr>
+            source,
+            row: po => `<tr data-id="${Number(po.id)}">
                     <td><strong>${escapeHtml(po.po_number)}</strong></td>
                     <td>${escapeHtml(po.vendor_name || '')}</td>
                     ${con ? `<td>${po.commitment_type === 'subcontract' ? 'Subcontract' : 'Purchase order'}</td>` : ''}
@@ -38,12 +45,24 @@ const PurchaseOrdersPage = {
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="PurchaseOrdersPage.view(${po.id})">View</button>
                         <button class="btn btn-sm btn-secondary" onclick="PurchaseOrdersPage.showForm(${po.id})">Edit</button>
-                        ${con && po.status === 'draft' ? `<button class="btn btn-sm btn-primary" onclick="PurchaseOrdersPage.issue(${po.id})" title="Issue it to the vendor; it then counts as bought and committed">Issue</button>` : ''}
-                        ${con && po.status !== 'closed' ? `<button class="btn btn-sm btn-primary" onclick="PurchaseOrdersPage.subPayApp(${po.id})">Sub pay app</button>` : (po.status !== 'closed' ? `<button class="btn btn-sm btn-primary" onclick="PurchaseOrdersPage.convertToBill(${po.id})">To Bill</button>` : '')}
-                        ${con && (po.retainage_pct || Number(po.retainage_released)) ? `<button class="btn btn-sm btn-secondary" onclick="PurchaseOrdersPage.releaseRetainage(${po.id})">Release retainage</button>` : ''}
+                        ${con ? rowAction('Issue', `PurchaseOrdersPage.issue(${po.id})`, { cls: 'btn-primary', attrs: 'title="Issue it to the vendor; it then counts as bought and committed"', off: PurchaseOrdersPage.issueOff(po) }) : ''}
+                        ${con ? rowAction('Sub pay app', `PurchaseOrdersPage.subPayApp(${po.id})`, { cls: 'btn-primary', off: PurchaseOrdersPage.closedOff(po) })
+                            : rowAction('To Bill', `PurchaseOrdersPage.convertToBill(${po.id})`, { cls: 'btn-primary', off: PurchaseOrdersPage.closedOff(po) })}
+                        ${con ? rowAction('Release retainage', `PurchaseOrdersPage.releaseRetainage(${po.id})`, { off: po.retainage_pct || Number(po.retainage_released) ? '' : 'This purchase order holds no retainage' }) : ''}
                     </td>
                 </tr>`,
         });
+    },
+
+    // Why a row's Issue, Sub pay app or To Bill is unavailable ('' when it
+    // is not), said on the grayed button (#1647). The construction-only
+    // buttons are left out of a company that is not construction.
+    issueOff(po) {
+        if (po.status === 'draft') return '';
+        return po.status === 'closed' ? 'This purchase order is closed' : 'This purchase order is already issued';
+    },
+    closedOff(po) {
+        return po.status === 'closed' ? 'This purchase order is closed' : '';
     },
 
     // A purchase order is for sending: View shows it, Save PDF and Print
@@ -72,6 +91,7 @@ const PurchaseOrdersPage = {
         openModal(`Purchase Order ${po.po_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>Vendor:</strong> ${escapeHtml(po.vendor_name || '')}<br>
+                ${po.contact_name ? `<strong>Attn:</strong> ${escapeHtml(po.contact_name)}<br>` : ''}
                 <strong>Date:</strong> ${formatDate(po.date)}<br>
                 ${po.expected_date ? `<strong>Expected:</strong> ${formatDate(po.expected_date)}<br>` : ''}
                 <strong>Status:</strong> ${PurchaseOrdersPage.statusBadge(po.status)}${conMeta}
@@ -92,12 +112,59 @@ const PurchaseOrdersPage = {
             <div class="form-actions">
                 <button class="btn btn-secondary" onclick="window.open('/api/purchase-orders/${po.id}/pdf','_blank')">Save PDF</button>
                 <button class="btn btn-secondary" onclick="window.open('/api/purchase-orders/${po.id}/print-preview','_blank')">Print</button>
+                <button class="btn btn-secondary" onclick="PurchaseOrdersPage.emailPO(${po.id})">Email</button>
                 ${con && po.status === 'draft' ? `<button class="btn btn-primary" onclick="PurchaseOrdersPage.issue(${po.id})">Issue</button>` : ''}
                 ${con && po.status !== 'closed' ? `<button class="btn btn-primary" onclick="PurchaseOrdersPage.subPayApp(${po.id})">Sub pay app</button>` : (po.status !== 'closed' ? `<button class="btn btn-primary" onclick="PurchaseOrdersPage.convertToBill(${po.id})">To Bill</button>` : '')}
                 ${con && (po.retainage_pct || Number(po.retainage_released)) ? `<button class="btn btn-secondary" onclick="PurchaseOrdersPage.releaseRetainage(${po.id}, true)">Release retainage</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
         InvoicesPage.loadAttachments('purchase_order', po.id);
+    },
+
+    // Email the purchase order PDF to the vendor by the estimate's path
+    // (same address checks and Recent sends log). The vendor's contacts
+    // that receive invoices and estimates start in the CC box (#1231);
+    // either box can be changed.
+    async emailPO(id) {
+        const po = await API.get(`/purchase-orders/${id}`);
+        const sendTo = await ContactsPanel.sendTo(po.vendor_id, 'purchase_order', 'vendors');
+        openModal('Email Purchase Order', `
+            <form onsubmit="PurchaseOrdersPage.sendEmail(event, ${id})" data-sends-email>
+                <div class="form-grid">
+                    <div class="form-group full-width"><label for="po-email-recipient">Recipient Email *</label>
+                        <input id="po-email-recipient" name="recipient" type="email" required value="${escapeHtml(sendTo.to)}"></div>
+                    <div class="form-group"><label for="po-email-cc">CC ${hint('Optional. Separate addresses with commas.', 'CC')}</label>
+                        <input id="po-email-cc" name="cc" placeholder="office@example.com" value="${escapeHtml(sendTo.cc)}"></div>
+                    <div class="form-group"><label for="po-email-bcc">BCC ${hint('Optional. Hidden from the recipient.', 'BCC')}</label>
+                        <input id="po-email-bcc" name="bcc" placeholder="books@example.com"></div>
+                    <div class="form-group full-width"><label for="po-email-subject">Subject</label>
+                        <input id="po-email-subject" name="subject" placeholder="Purchase Order #${escapeHtml(po.po_number)}"></div>
+                    <div class="form-group full-width"><label for="po-email-message">Message ${hint('Appears at the top of the email, above the attached PDF.', 'Message')}</label>
+                        <textarea id="po-email-message" name="message"></textarea></div>
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Send Email</button>
+                </div>
+            </form>`);
+    },
+
+    async sendEmail(e, id) {
+        e.preventDefault();
+        const form = e.target;
+        try {
+            const res = await API.post(`/purchase-orders/${id}/email`, {
+                recipient: form.recipient.value,
+                cc: form.cc.value.trim() || null,
+                bcc: form.bcc.value.trim() || null,
+                subject: form.subject.value.trim() || null,
+                message: form.message.value,
+            });
+            // a copy the mail server refused is said with it
+            toast(res && res.note ? `Purchase order emailed. ${res.note}` : 'Purchase order emailed',
+                res && res.note ? 'warning' : 'success');
+            closeModal();
+        } catch (err) { toast(err.message, 'error'); }
     },
 
     // "Fills Invoice #1042" (#986): the customer invoice this order was
@@ -171,6 +238,7 @@ const PurchaseOrdersPage = {
             date: todayISO(),
             expected_date: '',
             ship_to: '',
+            contact_id: null,
             tax_rate: 0,
             notes: '',
             commitment_type: 'po',
@@ -182,6 +250,7 @@ const PurchaseOrdersPage = {
             ...(preset || {}),
         };
         if (id) po = await API.get(`/purchase-orders/${id}`);
+        if (id) await ItemQuickAdd.hold(items, po.lines);  // an item made inactive since stays on its line
         if (po.lines.length === 0) po.lines = [{ item_id: '', description: '', quantity: 1, rate: 0 }];
         PurchaseOrdersPage.lineCount = po.lines.length;
         PurchaseOrdersPage._vendors = vendors;
@@ -200,12 +269,14 @@ const PurchaseOrdersPage = {
             <form id="po-form" onsubmit="PurchaseOrdersPage.save(event, ${id})">
                 <div class="form-grid">
                     <div class="form-group"><label>Vendor *</label>
-                        <select name="vendor_id" required onchange="PurchaseOrdersPage.refreshVendorNote()"><option value="">Select...</option>${vendorOpts}</select></div>
+                        <select name="vendor_id" required onchange="PurchaseOrdersPage.vendorSelected()"><option value="">Select...</option>${vendorOpts}</select></div>
+                    <div class="form-group"><label for="po-contact-select">Attn:</label>
+                        <select name="contact_id" id="po-contact-select">${PurchaseOrdersPage.contactOptions(po.vendor_id, po.contact_id, po.contact_name)}</select></div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${po.date}"></div>
                     <div class="form-group"><label>Expected Date</label>
                         <input name="expected_date" type="date" value="${po.expected_date || ''}"></div>
-                    <div class="form-group"><label>Tax Rate (%)</label>
+                    <div class="form-group"><label>Sales Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" min="0" value="${+((po.tax_rate || 0) * 100).toFixed(4)}"
                             oninput="PurchaseOrdersPage.recalc()"
                             title="Sales tax the vendor charges, if any. It becomes part of what the goods cost."></div>
@@ -298,6 +369,19 @@ const PurchaseOrdersPage = {
         return '';
     },
 
+    // The contacts the order's vendor has, for its Attn picker (#1231).
+    contactOptions(vendorId, selectedId = '', savedName = '') {
+        if (typeof ContactsPanel === 'undefined') return '<option value="">None</option>';
+        return ContactsPanel.contactOptions(PurchaseOrdersPage._vendors, vendorId, selectedId, savedName);
+    },
+
+    vendorSelected() {
+        const form = $('#po-form');
+        const contactSel = $('#po-contact-select');
+        if (form && contactSel) contactSel.innerHTML = PurchaseOrdersPage.contactOptions(form.vendor_id.value, '');
+        PurchaseOrdersPage.refreshVendorNote();
+    },
+
     refreshVendorNote() {
         const el = $('#po-vendor-note');
         const form = $('#po-form');
@@ -363,6 +447,7 @@ const PurchaseOrdersPage = {
         });
         const data = {
             vendor_id: parseInt(form.vendor_id.value),
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.contactPayload(form)),
             job_id: jobIdFromForm(form),
             date: form.date.value,
             expected_date: form.expected_date.value || null,

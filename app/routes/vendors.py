@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import or_
@@ -9,6 +10,7 @@ from app.models.bills import Bill, BillPayment, BillStatus
 from app.models.contacts import Contact, Vendor
 from app.schemas.contacts import (
     ContactResponse,
+    SendToResponse,
     VendorContactCreate,
     VendorContactUpdate,
     VendorCreate,
@@ -22,6 +24,7 @@ from app.services.contacts import (
     contact_matches,
     contact_or_404,
     contacts_of,
+    send_addresses,
 )
 from app.services.duplicate_detection import find_duplicates
 from app.services.form_1099 import clear_type_unless_1099
@@ -245,6 +248,23 @@ def deactivate_vendor_contact(
     return {"message": "Contact made inactive"}
 
 
+@router.get("/{vendor_id}/send-to", response_model=SendToResponse)
+def vendor_send_to(
+    vendor_id: int,
+    document: Literal["purchase_order"],
+    db: Session = Depends(get_db),
+):
+    """Who an emailed purchase order goes to by default (#1231), as a
+    customer's send-to answers for its documents: ``to`` is the vendor's
+    own email, or, when it has none, its first active contact that
+    receives invoices and estimates; ``cc`` is the other active contacts
+    that do. The send window starts from this, and whoever sends can
+    change it."""
+    vendor = get_or_404(db, Vendor, vendor_id)
+    to, cc = send_addresses(db, vendor, document)
+    return {"to": to or None, "cc": cc}
+
+
 @router.get("/{vendor_id}/bank-entries")
 def vendor_bank_entries(
     vendor_id: int,
@@ -267,6 +287,8 @@ def vendor_summary(vendor_id: int, db: Session = Depends(get_db)):
     vendor = get_or_404(db, Vendor, vendor_id)
     bills = (
         db.query(Bill)
+        # a draft is listed, marked as one (Enter Bill shows it to keep the
+        # same bill from being entered twice); the balance leaves it out
         .filter(Bill.vendor_id == vendor_id, Bill.status != BillStatus.VOID)
         .order_by(Bill.date.desc(), Bill.id.desc())
         .limit(5)

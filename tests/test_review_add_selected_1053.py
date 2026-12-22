@@ -185,9 +185,12 @@ def test_a_read_only_sign_in_cannot_add_selected(client, db_session, setup):
 
 
 def test_the_page_has_the_boxes_the_bar_and_add_selected():
+    # a row is its own function since the list is paged (#1686)
+    row = JS[JS.index("    _reviewRow(t, accountId) {") :]
+    row = row[: row.index("\n    },\n")]
+    assert 'class="review-tick"' in row and 'aria-label="Tick the line of' in row
     panel = JS[JS.index("    _reviewPanel(review, feedId, accountId, kind) {") :]
     panel = panel[: panel.index("\n    },\n")]
-    assert 'class="review-tick"' in panel and 'aria-label="Tick the line of' in panel
     assert (
         'id="review-tick-all"' in panel
         and 'aria-label="Tick every line shown"' in panel

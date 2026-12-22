@@ -23,12 +23,22 @@ const ExpensesPage = {
         if (expenses.length === 0) {
             html += `<div class="empty-state"><p>No expenses recorded yet ${hint("Enter a receipt you've already paid — by card, cash, or check. Scan it to fill the form.", 'Expenses')}</p></div>`;
         } else {
-            html += `<div class="table-container"><table>
-                <thead><tr><th scope="col">Date</th><th scope="col">Payee</th><th scope="col">Expense Account</th><th scope="col">Paid From</th><th scope="col">Reference</th>
-                <th scope="col">Status</th><th scope="col" class="amount">Amount</th><th scope="col"></th></tr></thead><tbody>`;
-            for (const x of expenses) {
-                const isVoid = x.status === 'void';
-                html += `<tr data-status="${x.status}"${isVoid ? ' class="row--dim" style="text-decoration:line-through;"' : ''}>
+            html += listViewHtml({
+                id: 'exp-list',
+                columns: [
+                    { label: 'Date', key: 'date' },
+                    { label: 'Payee', key: 'payee' },
+                    'Expense Account',
+                    { label: 'Paid From', key: 'paid_from_account_name' },
+                    { label: 'Reference', key: 'reference' },
+                    { label: 'Status', key: 'status' },
+                    { label: 'Amount', cls: 'amount', key: 'amount' },
+                    'Actions'],
+                sort: { id: 'exp-list' },
+                items: expenses,
+                row: x => {
+                    const isVoid = x.status === 'void';
+                    return `<tr data-status="${x.status}" data-id="${Number(x.id)}"${isVoid ? ' class="row--dim" style="text-decoration:line-through;"' : ''}>
                     <td>${formatDate(x.date)}</td>
                     <td>${escapeHtml(x.payee || '')}</td>
                     <td>${ExpensesPage.accountsText(x)}</td>
@@ -36,15 +46,15 @@ const ExpensesPage = {
                     <td>${escapeHtml(x.reference || '')}</td>
                     <td style="text-decoration:none;">${statusBadge(x.status)}</td>
                     <td class="amount">${formatCurrency(x.amount)}</td>
-                    <td class="actions" style="text-decoration:none;">
+                    <td class="actions"><span class="actions-set">
                         <button class="btn btn-sm btn-secondary" onclick="ExpensesPage.showDetail(${x.id})">View</button>
-                        ${isVoid ? '' : `<button class="btn btn-sm btn-secondary" data-write title="Edit this expense: saving voids it and posts the new one in its place" onclick="ExpensesPage.replace(${x.id})">Edit</button>`}
+                        ${rowAction('Edit', `ExpensesPage.replace(${x.id})`, { attrs: 'data-write title="Edit this expense: saving voids it and posts the new one in its place"', off: isVoid ? 'A void expense cannot be edited' : '' })}
                         <button class="btn btn-sm btn-secondary" data-write title="A new expense with the same details, dated today" onclick="ExpensesPage.duplicate(${x.id})">Duplicate</button>
-                        ${isVoid ? '' : `<button data-destructive class="btn btn-sm btn-danger" onclick="ExpensesPage.void(${x.id})">Void</button>`}
-                    </td>
+                        ${rowAction('Void', `ExpensesPage.void(${x.id})`, { cls: 'btn-danger', attrs: 'data-destructive', off: isVoid ? 'This expense is already void' : '' })}
+                    </span></td>
                 </tr>`;
-            }
-            html += '</tbody></table></div>';
+                },
+            });
         }
         return html;
     },
@@ -63,12 +73,15 @@ const ExpensesPage = {
         return accounts.filter(a => a.bank_kind && (a.is_active !== false || String(a.id) === String(keepId)));
     },
 
-    // Where a new expense opens (#1005): the default deposit account from
-    // Settings when it is set and active, else the first active checking
-    // account, else the first account on the list.
+    // Where a new expense opens (#1005, #1457): the default pay-from account
+    // from Settings when it is set and active, else the default deposit
+    // account, else the first active checking account, else the first
+    // account on the list.
     startPaidFrom(paidFrom, settings) {
+        const p = (typeof PayFromAccounts !== 'undefined') ? PayFromAccounts.startId(paidFrom, settings) : '';
         const d = (typeof DepositAccounts !== 'undefined') ? DepositAccounts.startId(paidFrom, settings) : '';
-        return paidFrom.find(a => String(a.id) === d)
+        return paidFrom.find(a => String(a.id) === p)
+            || paidFrom.find(a => String(a.id) === d)
             || paidFrom.find(a => /checking/i.test(a.name || ''))
             || paidFrom[0];
     },

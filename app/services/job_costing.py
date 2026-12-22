@@ -1731,7 +1731,7 @@ def commitment_lines(
             .join(Bill, BillLine.bill_id == Bill.id)
             .filter(
                 BillLine.purchase_order_line_id.in_(line_ids),
-                Bill.status != BillStatus.VOID,
+                Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
                 Bill.date > as_of,
             )
             .group_by(BillLine.purchase_order_line_id)
@@ -1742,7 +1742,7 @@ def commitment_lines(
             po_id
             for (po_id,) in db.query(Bill.po_id).filter(
                 Bill.po_id.in_(po_ids),
-                Bill.status != BillStatus.VOID,
+                Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
                 Bill.date > as_of,
                 sqlfunc.coalesce(Bill.retainage_released, 0) == 0,
             )

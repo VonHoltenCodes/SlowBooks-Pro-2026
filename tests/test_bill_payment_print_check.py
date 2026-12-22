@@ -6,10 +6,12 @@ a check payable to the customer; putting that right (W-M9) left no Print
 Check anywhere, while GET /api/checks/print?bill_payment_id= still worked.
 The bill's view lists its payments with Void; a payment made by check now
 has Print Check beside it. ACH, cash and card payments have no check, and a
-void payment offers nothing.
+void payment offers nothing. Since #1647 the buttons a row rules out stay in
+their places, unavailable, saying why.
 """
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -29,9 +31,25 @@ def _print(pid):
 
 def _void(pid):
     return (
-        '<button data-destructive class="btn btn-sm btn-danger" '
+        '<button class="btn btn-sm btn-danger" data-destructive '
         f'onclick="BillsPage.voidBillPayment({pid}, 3)">Void</button>'
     )
+
+
+def _live(buttons):
+    return [b for b in buttons if "aria-disabled" not in b]
+
+
+def _off(buttons):
+    """The buttons drawn unavailable (#1647): (label, why)."""
+    return [
+        (
+            re.search(r">([^<]*)</button>", b).group(1),
+            re.search(r'title="([^"]*)"', b).group(1),
+        )
+        for b in buttons
+        if "aria-disabled" in b
+    ]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -50,9 +68,17 @@ def test_a_check_payment_on_the_bills_view_prints_its_check():
     assert rows["check_without_number"] == [_print(22), _void(22)]
     # imported with no method but a check number: a check
     assert rows["imported_without_method"] == [_print(23), _void(23)]
-    assert rows["ach"] == [_void(24)]
-    assert rows["credit_card"] == [_void(25)]
-    assert rows["void_check"] == []
+    # no check to print: Print Check is in its place, unavailable, saying why
+    for name, pid in (("ach", 24), ("credit_card", 25)):
+        assert _live(rows[name]) == [_void(pid)]
+        assert _off(rows[name]) == [
+            ("Print Check", "This payment was not made by check")
+        ]
+    assert _live(rows["void_check"]) == []
+    assert _off(rows["void_check"]) == [
+        ("Print Check", "A void payment has no check to print"),
+        ("Void", "This payment is already void"),
+    ]
 
 
 def test_the_check_route_is_no_longer_listed_as_having_no_caller():

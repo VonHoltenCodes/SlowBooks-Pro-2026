@@ -68,6 +68,33 @@ jobs:
             mingw-w64-x86_64-fontconfig
             mingw-w64-ucrt-x86_64-ntldd
 
+      # MSYS2 is a rolling repo, so `update: true` above takes whatever GLib
+      # is current. After it went from 2.90.2 to 2.90.3 (2026-12-19) the
+      # frozen app's self-test passed and the process then died on exit with
+      # -1073741819 (an access violation) in 2 of 7 builds, against 0 of
+      # about 38 before; the Python packages were the same in both. Until
+      # that is understood, the build ships the last GLib it exits cleanly
+      # on: the exact package file, checked against its SHA-256, installed
+      # over the current one. To move it, change both values together and
+      # watch the self-test's exit code over several builds.
+      - name: Pin GLib (the last version the frozen app exits cleanly on)
+        shell: msys2 {0}
+        env:
+          GLIB_PKG: mingw-w64-x86_64-glib2-2.90.2-2-any.pkg.tar.zst
+          GLIB_SHA256: 6e963e426621a1faae739d22df8c869ac49e5ee8f47e45f4f5c1b33603d1d18e
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o "/tmp/$GLIB_PKG" "https://repo.msys2.org/mingw/mingw64/$GLIB_PKG"
+          echo "$GLIB_SHA256  /tmp/$GLIB_PKG" | sha256sum -c -
+          pacman -U --noconfirm "/tmp/$GLIB_PKG"
+          installed=$(pacman -Q mingw-w64-x86_64-glib2)
+          echo "Installed: $installed"
+          if [ "$installed" != "mingw-w64-x86_64-glib2 2.90.2-2" ]; then
+            echo "ERROR: GLib is not the pinned version"; exit 1
+          fi
+          echo "MSYS2 packages the DLLs are staged from:"
+          pacman -Q | grep '^mingw-w64-'
+
       - name: Stage WeasyPrint native DLLs
         shell: msys2 {0}
         run: |

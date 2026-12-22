@@ -199,7 +199,9 @@ test('an empty list renders the form the code before #1237 rendered', async (t) 
                 'title="Save this payment and start the next one"')
             // and the amount box, #1442's: the app's own sentence, not the browser's
             .replace('onsubmit="PaymentsPage.save(event)">', 'onsubmit="PaymentsPage.save(event)" data-amount-form>')
-            .replace('class="money" type="number" step="0.01" min="0.01" required', 'class="money" type="number" step="any" required');
+            .replace('class="money" type="number" step="0.01" min="0.01" required', 'class="money" type="number" step="any" required')
+            // and the date box, #1639's: a date change keeps what was typed in Apply
+            .replace('onchange="PaymentsPage._suggestDiscounts()"', 'onchange="PaymentsPage._dateChanged()"');
         assert.equal(await html(keep, null), was, String(keep));
     }
 });

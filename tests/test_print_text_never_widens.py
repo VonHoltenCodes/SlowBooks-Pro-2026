@@ -880,8 +880,13 @@ def reports(client, acc, db, w):
             ],
         },
     )
+    # the Financial Statements Pack beside the prior year, with its
+    # statement of changes in equity and the accountant's notes (#1459)
+    send(client, "put", "/api/settings", {"statements_pack_notes": w("notes")})
     span = "start_date=2026-01-01&end_date=2026-12-31"
     return [
+        f"/api/reports/financial-statements/pdf?{span}&compare=prior_year"
+        "&changes_in_equity=true&cash_flows=true",
         "/api/reports/ar-aging/pdf?as_of_date=2026-10-01",
         "/api/reports/ap-aging/pdf?as_of_date=2026-10-01",
         f"/api/reports/profit-loss/pdf?{span}",
@@ -891,6 +896,196 @@ def reports(client, acc, db, w):
         f"/api/reports/sales-by-item/pdf?{span}",
         "/api/analytics/export.pdf",
     ]
+
+
+_UNION_BOOKS = {}
+
+
+def union_fund_report(client, acc, db, w):
+    """The union fund report (union_fund_report.html): one book of union
+    funds (tests/test_union_pay_runs_1654.py), and each time a member with
+    long names, a local and a fund office named anew, and a month of its
+    own, so the report holds this time's member alone."""
+    from tests.test_union_pay_runs_1654 import book, entry, run
+
+    if id(db) not in _UNION_BOOKS:
+        _UNION_BOOKS.clear()
+        _UNION_BOOKS[id(db)] = {"book": book(client), "n": 0}
+    held = _UNION_BOOKS[id(db)]
+    b, month = held["book"], 7 + held["n"]
+    held["n"] += 1
+    send(client, "put", f"/api/union/locals/{b['local']}", {"name": w("localname")})
+    send(
+        client,
+        "put",
+        f"/api/vendors/{b['office']}",
+        {
+            "name": w("officename"),
+            "address1": w("officeaddrone"),
+            "city": w("officecity"),
+        },
+    )
+    send(
+        client,
+        "put",
+        f"/api/union/locals/{b['local']}/fund-offices/{b['office']}",
+        {"account_number": w("acct", 60)},
+    )
+    emp = send(
+        client,
+        "post",
+        "/api/employees",
+        {
+            "first_name": w("first"),
+            "last_name": w("last"),
+            "ssn_last_four": "1234",
+            "pay_type": "hourly",
+            "pay_rate": 20,
+            "pay_frequency": "biweekly",
+            "filing_status": "single",
+            "work_state": "WA",
+            "union_local_id": b["local"],
+            "union_classification_id": b["jm"],
+            "union_member_number": w("member", 40),
+        },
+    )["id"]
+    day = f"2026-{month:02d}"
+    entry(client, emp, f"{day}-06", hours_regular=8)
+    pay = run(client, emp, start=f"{day}-01", end=f"{day}-14", pay=f"{day}-17")
+    assert pay.status_code == 201, pay.text
+    send(client, "post", f"/api/payroll/{pay.json()['id']}/process", {})
+    return [
+        f"/api/union/fund-reports/pdf?local_id={b['local']}&vendor_id={b['office']}"
+        f"&month={day}"
+    ]
+
+
+_CERTIFIED_BOOKS = {}
+
+
+def certified_payroll(client, acc, db, w):
+    """The weekly certified payroll (certified_payroll.html, #1654 piece
+    5): one book (tests/test_prevailing_wage_1654.py), and each time the
+    project's facts, an employee and the statement named anew, in a week
+    of its own, so the report holds this time's employee alone."""
+    import datetime
+
+    from tests.test_prevailing_wage_1654 import book, entry, run
+
+    if id(db) not in _CERTIFIED_BOOKS:
+        _CERTIFIED_BOOKS.clear()
+        _CERTIFIED_BOOKS[id(db)] = {"book": book(client, union=False), "n": 0}
+    held = _CERTIFIED_BOOKS[id(db)]
+    b = held["book"]
+    end = datetime.date(2026, 7, 11) + datetime.timedelta(weeks=held["n"])
+    held["n"] += 1
+    start = end - datetime.timedelta(days=6)
+    send(
+        client,
+        "put",
+        f"/api/union/certified/jobs/{b['school']}",
+        {
+            "first_week_ending": "2026-07-04",
+            "determination_local_id": b["det"],
+            "project_name": w("project"),
+            "project_location": w("location"),
+            "project_number": w("number", 60),
+            "awarding_party": w("agency"),
+        },
+    )
+    emp = send(
+        client,
+        "post",
+        "/api/employees",
+        {
+            "first_name": w("first"),
+            "last_name": w("last"),
+            "ssn_last_four": "1234",
+            "pay_type": "hourly",
+            "pay_rate": 20,
+            "pay_frequency": "weekly",
+            "filing_status": "single",
+            "work_state": "TX",
+        },
+    )["id"]
+    monday = (start + datetime.timedelta(days=1)).isoformat()
+    entry(
+        client,
+        emp,
+        monday,
+        b["school"],
+        union_classification_id=b["lab"],
+        hours_regular=8,
+        hours_overtime=1,
+    )
+    pay = run(
+        client,
+        emp,
+        start=start.isoformat(),
+        end=end.isoformat(),
+        pay=(end + datetime.timedelta(days=6)).isoformat(),
+    )
+    assert pay.status_code == 201, pay.text
+    send(client, "post", f"/api/payroll/{pay.json()['id']}/process", {})
+    send(
+        client,
+        "put",
+        "/api/union/certified/report",
+        {
+            "job_id": b["school"],
+            "week_ending": end.isoformat(),
+            "signer_name": w("signer"),
+            "signer_title": w("title"),
+            "fringe_choice": "exceptions",
+            "exceptions": [
+                {"classification": w("exclass"), "explanation": w("explain")}
+            ],
+            "remarks": w("remarks"),
+        },
+    )
+    return [
+        f"/api/union/certified/report/pdf?job_id={b['school']}"
+        f"&week_ending={end.isoformat()}"
+    ]
+
+
+_LABOR_BOOKS = {}
+
+
+def union_labor_rate(client, acc, db, w):
+    """The labor rate sheet (union_labor_rate.html): one book
+    (tests/test_union_labor_rate_1654.py), and each time the
+    classifications, a setup with an added line, and the heading's words
+    named anew, so the sheet holds this time's words."""
+    from tests.test_union_labor_rate_1654 import book, setup_body
+
+    if id(db) not in _LABOR_BOOKS:
+        _LABOR_BOOKS.clear()
+        _LABOR_BOOKS[id(db)] = {"book": book(client), "n": 0}
+    held = _LABOR_BOOKS[id(db)]
+    b = held["book"]
+    held["n"] += 1
+    for tag, cid in b["classes"].items():
+        send(
+            client,
+            "put",
+            f"/api/union/classifications/{cid}",
+            {"name": w(f"class{tag.lower()}", 60)},
+        )
+    body = setup_body(b, name=w(f"setup{held['n']}", 120), prepared_for=w("gc"))
+    body["extra_lines"][0]["name"] = w("addedline", 120)
+    setup = send(client, "post", "/api/union/labor-rate/setups", body)["id"]
+    q = f"sheet_id={b['sheet']}&setup_id={setup}" + "".join(
+        f"&class_ids={c}" for c in b["classes"].values()
+    )
+    words = {
+        "project": w("project"),
+        "local_words": w("localwords"),
+        "trade_words": w("tradewords"),
+    }
+    from urllib.parse import urlencode
+
+    return [f"/api/union/labor-rate/pdf?{q}&{urlencode(words)}"]
 
 
 MAKERS = {
@@ -917,6 +1112,9 @@ MAKERS = {
     "1099 forms": forms_1099,
     "labels": labels,
     "reports": reports,
+    "union fund report": union_fund_report,
+    "certified payroll": certified_payroll,
+    "union labor rate sheet": union_labor_rate,
 }
 
 

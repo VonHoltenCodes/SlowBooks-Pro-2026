@@ -1235,7 +1235,13 @@ def test_the_customer_center_shows_the_billed_balance_and_names_every_tenant():
     page = js[js.index("async render()") : js.index("filter(query)")]
     assert "CustomersPage._balanceCell(c)" in page
     assert "c.billed_balance" in js and "CustomersPage._owed(customer)" in js
-    assert "if (!sub) parentAbove = c.id;" in page
+    # the last top-level row above it on the page in view (#1647 pages the
+    # list, so the walk is over the rows shown), not the row right above
+    assert (
+        "if (!shown[j].parent_customer_id) { parentAbove = shown[j].id; break; }"
+        in page
+    )
+    assert "parentAbove !== c.parent_customer_id ? customerLabel(c) : c.name" in page
     assert "prevId" not in js
 
 

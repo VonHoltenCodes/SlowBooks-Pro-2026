@@ -200,7 +200,9 @@ def test_the_drill_down_opens_through_the_period_shell_and_can_be_saved():
     # a line with no document opens its journal entry, as the register does
     assert "`/#/journal/${e.transaction_id}`" in drill
     # the selects and the steps
-    assert 'id="drill-class"' in drill and 'id="drill-account"' in drill
+    # (the class select is drawn by the shared class pickers, #1648)
+    assert "ClassPick.filter({ id: 'drill-class'," in drill
+    assert 'id="drill-account"' in drill
     assert (
         'aria-label="Previous account"' in drill
         and 'aria-label="Next account"' in drill

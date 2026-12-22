@@ -60,12 +60,18 @@ SS_WAGE_BASES = {
 SS_WAGE_BASE = SS_WAGE_BASES[2026]
 MEDICARE_RATE = Decimal("0.0145")  # Medicare 1.45% (employee & employer each)
 MEDICARE_ADDITIONAL_RATE = Decimal("0.009")  # extra 0.9% (employee only)
+# Pub 15 (2027) section 9: "a 0.9% Additional Medicare Tax from wages you
+# pay to an employee in excess of $200,000 in a calendar year" (fixed by
+# statute, 26 U.S.C. 3102(f); read 2026-12-21).
 MEDICARE_ADDITIONAL_THRESHOLD = Decimal("200000")  # withhold the extra above this
 
 # --- Federal unemployment (FUTA) -------------------------------------------
 # $7,000 by statute (26 U.S.C. 3306(b)(1)) since 1983: the same every year.
 # Pub 15 (2026) section 14: "For 2026, the FUTA tax rate is 6.0%" and the
 # credit for state unemployment tax "may be as much as 5.4%", so 0.6% net.
+# Pub 15 (2027), Dec 8, 2026, section 14: "For 2027, the FUTA tax rate is
+# 6.0%" and the credit "may be as much as 5.4%"; section 9: "a single FUTA
+# tax wage base limit ($7,000 for 2027)". Read 2026-12-21: unchanged.
 # A credit-reduction state's extra FUTA is figured on the annual Form 940
 # (tax_forms/form_940.py), not on the paycheck.
 FUTA_WAGE_BASE = Decimal("7000")
@@ -406,7 +412,8 @@ def _federal_tables(year: int | None) -> dict:
 # Supplemental wage withholding (Pub 15 (2026) section 7 / Pub 15-T
 # Worksheet 4): "The withholding rate on supplemental wages remains 22% (37%
 # if supplemental wages paid to an employee during the calendar year exceed
-# $1 million)".
+# $1 million)". Pub 15 (2027), Dec 8, 2026, What's New: the same words for
+# 2027 (P.L. 119-21 made the rates permanent). Read 2026-12-21.
 SUPPLEMENTAL_RATE = Decimal("0.22")
 SUPPLEMENTAL_HIGH_RATE = Decimal("0.37")
 SUPPLEMENTAL_HIGH_THRESHOLD = Decimal("1000000")

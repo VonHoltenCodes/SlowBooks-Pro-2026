@@ -978,7 +978,7 @@ def export_bills(db: Session, date_from: date = None, date_to: date = None) -> s
     q = (
         db.query(Bill)
         .options(joinedload(Bill.vendor), joinedload(Bill.lines))
-        .filter(Bill.status != BillStatus.VOID)
+        .filter(Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)))
     )
     if date_from:
         q = q.filter(Bill.date >= date_from)

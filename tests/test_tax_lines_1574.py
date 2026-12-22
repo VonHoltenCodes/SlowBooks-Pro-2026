@@ -850,7 +850,7 @@ def test_the_migration_is_the_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
-    assert script.get_heads() == ["a1569c3e7d2b"]  # lien waivers, the step after
+    assert script.get_heads() == ["a657e16ad0d5"]  # union fund reports, after pay runs
     assert script.get_revision(REVISION).down_revision == BELOW
 
 
@@ -870,6 +870,28 @@ def _tables_and_mappings(url):
         engine.dispose()
 
 
+def _columns_of_later_steps(engine, *models):
+    """The models carry columns that steps after this one add (a journal
+    line's equipment, #1568), and the ORM names every column when it
+    writes a row. The books at the step below are given those columns,
+    empty, so their entries can be written: none is this step's, and the
+    steps that add them leave a column that is already there alone."""
+    from sqlalchemy import inspect, text
+
+    with engine.begin() as conn:
+        for model in models:
+            table = model.__table__
+            have = {c["name"] for c in inspect(conn).get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                assert col.nullable, (table.name, col.name)
+                kind = col.type.compile(engine.dialect)
+                conn.execute(
+                    text(f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {kind}')
+                )
+
+
 def _walk(url):
     """Books with activity and mappings made at the step below; the report
     before (as 2.32 drew it) and after the upgrade, the same on all four
@@ -882,6 +904,7 @@ def _walk(url):
     cfg = _cfg(url)
     command.upgrade(cfg, BELOW)
     engine = create_engine(url)
+    _columns_of_later_steps(engine, Account, Transaction, TransactionLine)
     start, end = date(2026, 1, 1), date(2026, 12, 31)
     with Session(engine) as db:
         accts = {}

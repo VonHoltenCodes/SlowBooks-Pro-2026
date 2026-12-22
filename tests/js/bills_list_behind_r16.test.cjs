@@ -7,6 +7,8 @@
 // bill at the bill's address (#/bills/12), so that never ran. The list is
 // now drawn again in place whenever it is the page under the dialog, with
 // the address, the dialog, the status filter and Show all as they were.
+// Since #1647 the list keeps its own filter, sort and page (the shared
+// list in utils.js), so drawing it again is all listBehind does.
 //
 // Drives the real bills.js and lien_papers.js with a stand-in page;
 // tests/test_browser_bills_list_behind_r16.py does it in a browser.
@@ -38,9 +40,17 @@ function context({ hash = '#/bills/7', under = '#/bills' } = {}) {
         $: (sel) => ({ '#page-content': box, '#bill-status-filter': filter }[sel] || null),
         filterRows: (id, rows) => calls.push(`filter ${id} ${rows} = ${filter.value}`),
         openModal: (title) => calls.push(`dialog: ${title}`),
-        closeModal: () => calls.push('close'),
-        document: { addEventListener() {}, getElementById: () => null, querySelector: () => null },
+        closeModal: () => { ctx.closes++; calls.push('close'); },
+        closes: 0,
+        modalCloseCount: () => ctx.closes,
+        modalOpener: () => null,
+        setModalOpener: () => {},
+        focusFor: () => true,
+        _byKeyboard: () => false,
+        document: { addEventListener() {}, getElementById: () => null, querySelector: () => null, activeElement: null },
         App: {
+            _navSeq: 1,
+            _overtaken: (seq) => seq !== ctx.App._navSeq,
             _dialogUnder: under,
             // the list route of a document's address, as app.js has it
             pageUnder: (h) => (/^#\/bills\/\d+$/.test(h) ? '#/bills' : h),
@@ -62,8 +72,7 @@ function context({ hash = '#/bills/7', under = '#/bills' } = {}) {
     vm.runInContext(read('lien_papers.js') + '\nthis.LienPapers = LienPapers;', ctx);
     ctx.LienPapers._paperAfterSave = async () => {};
     ctx.BillsPage.render = async () => {
-        calls.push(`read the list${ctx.BillsPage._showAll ? ', all of it' : ''}`);
-        ctx.BillsPage._showAll = false;
+        calls.push('read the list');
         return '<new list>';
     };
     return { ...ctx, calls, box, filter };
@@ -136,12 +145,13 @@ test('a bill opened over another page leaves that page alone', async () => {
     assert.equal(box.innerHTML, '<old list>');
 });
 
-test('the list keeps its status filter and Show all', async () => {
-    const { BillsPage, calls, filter } = context();
-    filter.value = 'unpaid';
-    BillsPage._allShown = true;
+test('the list is drawn again whole, its filter left to the shared list', async () => {
+    const { BillsPage, calls, box } = context();
     await BillsPage.listBehind();
-    assert.deepEqual(calls, ['read the list, all of it', 'filter bill-status-filter .bill-row = unpaid']);
+    assert.deepEqual(calls, ['read the list']);
+    assert.equal(box.innerHTML, '<new list>');
+    // no hand-made filter pass over hidden rows: the kept list state does it
+    assert.ok(!read('bills.js').includes('_allShown'));
 });
 
 test('a list that cannot be read stays as it was', async () => {
@@ -153,8 +163,46 @@ test('a list that cannot be read stays as it was', async () => {
 
 test('a hold placed or released from the bill draws the list again, then the bill', async () => {
     const src = read('bills.js');
-    const after = src.slice(src.indexOf('async afterHold(id) {'), src.indexOf('async afterHold(id) {') + 200);
-    assert.match(after, /await BillsPage\.listBehind\(\);\s+await BillsPage\.view\(id\);/);
+    const after = src.slice(src.indexOf('async afterHold(id, turn) {'), src.indexOf('async afterHold(id, turn) {') + 200);
+    assert.match(after, /await BillsPage\.listBehind\(\);\s+if \(turn !== undefined && modalCloseCount\(\) !== turn\) return;\s+await BillsPage\.view\(id\);/);
+});
+
+// 2.33.1 (P16-3): Close while the list behind is read. Close puts the
+// list's own address on the bar; that is not a move to another page.
+test('a dialog closed while the list is read: the list is drawn, the dialog stays closed', async () => {
+    const ctx = context();
+    const { BillsPage, LienPapers, calls, box } = ctx;
+    await BillsPage.lienWaivers(7);
+    calls.length = 0;
+    const render = BillsPage.render;
+    BillsPage.render = async () => {
+        // Close, as App.dialogClosed leaves it
+        ctx.closeModal();
+        ctx.location.hash = '#/bills';
+        return render();
+    };
+    await LienPapers.deleteWaiver(5);
+    assert.deepEqual(calls, ['delete /incoming-lien-waivers/5', 'close', 'read the list']);
+    assert.equal(box.innerHTML, '<new list>');
+});
+
+test('a move to another page while the list is read draws nothing over it', async () => {
+    const ctx = context();
+    const { BillsPage, box } = ctx;
+    const render = BillsPage.render;
+    BillsPage.render = async () => { ctx.App._navSeq++; ctx.location.hash = '#/invoices'; return render(); };
+    await BillsPage.listBehind();
+    assert.equal(box.innerHTML, '<old list>');
+});
+
+test('a hold saved after the dialog was closed does not open the bill again', async () => {
+    const ctx = context();
+    const { BillsPage, calls } = ctx;
+    const turn = ctx.modalCloseCount();
+    ctx.closeModal();
+    calls.length = 0;
+    await BillsPage.afterHold(7, turn);
+    assert.deepEqual(calls, ['read the list']);
 });
 
 test("a vendor's own list of waivers has no page to tell", async () => {

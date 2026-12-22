@@ -18,7 +18,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app.services.state_tax import list_states  # noqa: E402
+from app.services.state_tax import _BY_YEAR  # noqa: E402
+from app.services.state_tax.table_engine import describe  # noqa: E402
 from app.services.state_tax.tables import DEDICATED, STATES  # noqa: E402
+from app.services.state_tax.tables_2027 import (  # noqa: E402
+    STATES_2027,
+    WAITING_2027,
+    WAITING_AS_OF,
+)
 
 OUT = ROOT / "docs" / "state-withholding.md"
 
@@ -58,6 +65,16 @@ Washington PFML's from 50 active employees working in Washington.
 The `GET /api/payroll/states` catalog returns the same information.
 
 """
+
+# The 2027 figures of the dedicated engines live in each module's year table.
+ENGINE_2027 = {
+    "CA": "`CA_YEARS[2027]` in `app/services/state_tax/ca.py` (EDD Method B 2027)",
+    "NY": "`NY_YEARS[2027]` in `app/services/state_tax/ny.py` (NYS-50-T-NYS (1/27))",
+    "WA": (
+        "`WA_YEARS[2027]` in `app/services/state_tax/wa.py` and "
+        "`WA_LNI_RATES_2027` in `app/seed/wa_lni_rates.py`"
+    ),
+}
 
 FOOTER = """
 Married / head-of-household schedules are in `tables.py` (married defaults to doubled thresholds where the state does that).
@@ -161,6 +178,38 @@ def main() -> int:
         )
         brackets.append(f"- **{code}**: {sched}")
 
+    year_rows = []
+    for entry in list_states():
+        code, name = entry["code"], entry["name"]
+        if code in STATES_2027:
+            spec = STATES_2027[code]
+            what = describe(spec)["summary"]
+            if spec.notes:
+                what += " " + spec.notes
+            year_rows.append(
+                "| **{}** {} | In | {} | {} | {} |".format(
+                    code,
+                    name,
+                    cell(what),
+                    money(spec.suta_wage_base),
+                    cell(spec.source),
+                )
+            )
+        elif code in _BY_YEAR[2027]:
+            engine = _BY_YEAR[2027][code]
+            year_rows.append(
+                "| **{}** {} | In | Dedicated engine | {} | {} |".format(
+                    code, name, money(engine.suta_wage_base), ENGINE_2027[code]
+                )
+            )
+        else:
+            year_rows.append(
+                "| **{}** {} | Waits | {} | — | — |".format(
+                    code, name, cell(WAITING_2027[code])
+                )
+            )
+    have = sum(1 for r in year_rows if "| In |" in r)
+
     doc = (
         HEADER
         + "| State | Method | Deductions / exemptions | Other items (employee / employer) | SUTA base | Year | Source |\n"
@@ -170,6 +219,17 @@ def main() -> int:
         + "\n".join(brackets)
         + "\n"
         + FOOTER
+        + f"\n## 2027 tables (as of {WAITING_AS_OF})\n\n"
+        + f"{have} of the {len(year_rows)} jurisdictions have 2027 tables. A pay run dated in 2027 "
+        "is figured with them; a state marked **Waits** refuses a 2027 pay date by default, "
+        "naming the state, until a person ticks to figure it with its 2026 tables (the run "
+        "records the choice). Each state joins when every figure its table needs is "
+        "published; what each one waits for is below (`WAITING_2027` in "
+        "`app/services/state_tax/tables_2027.py`).\n\n"
+        + "| State | 2027 | Method, or what it waits for | SUTA base | Source |\n"
+        + "|---|---|---|---|---|\n"
+        + "\n".join(year_rows)
+        + "\n"
     )
     if "--check" in sys.argv:
         current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""

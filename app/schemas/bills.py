@@ -52,6 +52,9 @@ class BillLineCreate(StrictModel):
     cost_code_id: Optional[int] = None
     cost_type: Optional[str] = None
     purchase_order_line_id: Optional[int] = None
+    # Construction (#1568): the piece of equipment the line's cost is for.
+    # Unsent on an edit of a stored line = the line keeps its unit.
+    equipment_id: Optional[int] = None
     function: Optional[str] = None
     is_billable: bool = False
     # Use tax (construction): null follows the job's sales tax rule, true
@@ -145,6 +148,7 @@ class BillLineResponse(BaseModel):
     cost_code_id: Optional[int] = None
     cost_type: Optional[str] = None
     purchase_order_line_id: Optional[int] = None
+    equipment_id: Optional[int] = None
     function: Optional[str] = None
     is_billable: bool = False
     use_tax: Optional[bool] = None
@@ -287,6 +291,9 @@ class BillResponse(BaseModel):
     # The paperwork facts that stand for an open Sub's bill not on hold
     # (#1569), as suggestions; set by the route.
     hold_suggestions: list[HoldSuggestion] = []
+    # True when the QuickBooks Online A/P carry-over made this bill (#713):
+    # it has no posting of its own, so its lines and amount stay as they came.
+    carried_over: bool = False
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     currency: Optional[str] = None

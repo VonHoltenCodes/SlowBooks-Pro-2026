@@ -128,6 +128,21 @@ MOVED = [
         " Retainage Payable.",
         "Retainage",
     ),
+    # the Email Purchase Order window (#1231) words its boxes as the
+    # estimate's does
+    (
+        "1231-cc",
+        "purchase_orders.js",
+        "Optional. Separate addresses with commas.",
+        "CC",
+    ),
+    ("1231-bcc", "purchase_orders.js", "Optional. Hidden from the recipient.", "BCC"),
+    (
+        "1231-message",
+        "purchase_orders.js",
+        "Appears at the top of the email, above the attached PDF.",
+        "Message",
+    ),
     (
         216,
         "purchase_orders.js",
@@ -160,7 +175,7 @@ TORTOISES = {
     "sales_receipts.js": 1,
     "bills.js": 1,
     "vendor_credits.js": 1,
-    "purchase_orders.js": 3,
+    "purchase_orders.js": 6,
     "expenses.js": 1,
     "bill_quick_entry.js": 1,
 }

@@ -42,6 +42,17 @@ class CreditMemo(Base):
     )
     status = Column(Enum(CreditMemoStatus), default=CreditMemoStatus.DRAFT)
     original_invoice_id = Column(Integer, ForeignKey("invoices.id"), nullable=True)
+    # The customer contact this credit memo is addressed to ("Attn:", #1231).
+    contact_id = Column(
+        Integer,
+        ForeignKey("contacts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # The contact's name as it was when it was picked (#1231): an issued
+    # document prints the name it was issued with after the contact is
+    # renamed, or its row goes and contact_id is cleared.
+    contact_name = Column(String(200), nullable=True)
 
     date = Column(Date, nullable=False)
     subtotal = Column(Numeric(15, 2), default=0)
@@ -83,6 +94,7 @@ class CreditMemo(Base):
     )
 
     customer = relationship("Customer", backref="credit_memos")
+    contact = relationship("Contact", foreign_keys=[contact_id], lazy="selectin")
     original_invoice = relationship("Invoice", foreign_keys=[original_invoice_id])
     lines = relationship(
         "CreditMemoLine",

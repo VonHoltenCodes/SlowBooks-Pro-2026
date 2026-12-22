@@ -14,7 +14,9 @@ unemployment wage bases; from #1590, Alabama, Alaska, Connecticut, the
 District of Columbia, Indiana, Maine, Michigan, New Jersey, Ohio, Utah,
 West Virginia and Wisconsin (Alabama, DC, New Jersey, Ohio, Utah, West
 Virginia and Wisconsin from the withholding tables still in force on
-2027-01-01, whose figures equal 2026's).
+2027-01-01, whose figures equal 2026's); from #1392 again, Illinois's
+2027 IL-700-T (its automated payroll example), North Carolina's 2027 NC-30
+(its annualized example) and Montana's 2027 guide (its annual tables).
 """
 
 from decimal import ROUND_HALF_UP, Decimal
@@ -23,7 +25,11 @@ from app.seed.wa_lni_rates import get_lni_rate
 from app.services import state_tax
 from app.services.state_tax import get_engine, state_tables_year
 from app.services.state_tax.tables import STATES
-from app.services.state_tax.tables_2027 import STATES_2027, VERIFIED_2027
+from app.services.state_tax.tables_2027 import (
+    STATES_2027,
+    VERIFIED_2027,
+    WAITING_2027,
+)
 
 D = Decimal
 CENT = D("0.01")
@@ -61,6 +67,10 @@ READY_2027 = {
     "UT",
     "WI",
     "WV",
+    # #1392, read 2026-12-21
+    "IL",
+    "MT",
+    "NC",
 }
 
 
@@ -221,6 +231,10 @@ def test_unemployment_wage_bases_2027():
         "UT": 52700,
         "WI": 14000,
         "WV": 9500,
+        # #1392, read 2026-12-21
+        "IL": 14592,
+        "MT": 49600,
+        "NC": 35600,
     }
     for code, base in bases.items():
         assert get_engine(code, 2027).suta_wage_base == D(base), code
@@ -553,9 +567,6 @@ def test_colorado_2027_famli():
 def test_published_figures_of_incomplete_states():
     expected = {
         ("DE", "suta_wage_base"): D(16500),
-        ("IL", "suta_wage_base"): D(14592),
-        ("MT", "suta_wage_base"): D(49600),
-        ("NC", "suta_wage_base"): D(35600),
         ("OR", "suta_wage_base"): D(58600),
         ("OR", "paid_leave_rate"): D("0.01"),
         ("OR", "paid_leave_wage_cap"): D(192300),
@@ -879,3 +890,90 @@ def test_arizona_2027_is_the_form_a4_default_and_the_statute_base():
     assert "2027" in az.source and "23-622" in az.source
     assert az.default_rate == STATES["AZ"].default_rate
     assert az.suta_wage_base == STATES["AZ"].suta_wage_base
+
+
+# --- #1392, read 2026-12-21: Illinois, North Carolina and Montana -------------
+def test_1392_illinois_2027_il_700_t():
+    il = STATES_2027["IL"]
+    assert (il.method, il.flat_rate, il.exemption) == ("flat", D("0.0495"), D(3025))
+    assert il.std_deduction == {} and il.base_exemption == {}
+    # IL-700-T (R-12/26) automated payroll example: weekly $800, two line 1
+    # allowances: 800 - (2 x 3,025) / 52 = 800 - 116.346... = 683.653...;
+    # x .0495 = 33.8408... = $33.84. The booklet's example also has two line 2
+    # allowances: 800 - 8,050 / 52 = 645.19, x .0495 = $31.94; line 2 is
+    # entered as extra withholding or reduced allowances (see the notes), and
+    # 2 x 1,000 / 52 x .0495 = 1.90 is the difference: 33.84 - 1.90 = 31.94.
+    assert _run("IL", "800", 52, state_allowances=2).income_tax == D("33.84")
+    assert _c(D("33.84") - D(2000) / 52 * D("0.0495")) == D("31.94")
+    # 2026's $2,925: (41,600 - 5,850) x .0495 / 52 = 34.03
+    assert _lines("IL", 2026, "800", 52, state_allowances=2)[0] == D("34.03")
+
+
+def test_1392_north_carolina_2027_nc_30():
+    nc = STATES_2027["NC"]
+    assert (nc.method, nc.flat_rate, nc.exemption) == ("flat", D("0.0359"), D(2500))
+    assert nc.std_deduction == {
+        "single": D(12750),
+        "married": D(12750),
+        "head_of_household": D(19125),
+    }
+    # NC-30 (Web 12-26) p.19 example: weekly $450, single, two allowances:
+    # 450 x 52 = 23,400; 23,400 - 12,750 - 2 x 2,500 = 5,650; x .0359 =
+    # 202.835; / 52 = 3.9006... NC-30 rounds to $4; the engine keeps cents
+    assert _run("NC", "450", 52, state_allowances=2).income_tax == D("3.90")
+    # head of household, $60,000 a year, no allowances: (60,000 - 19,125) x
+    # .0359 = 40,875 x .0359 = 1,467.4125
+    r = _run("NC", "60000", filing_status="head_of_household")
+    assert r.income_tax == D("1467.41")
+    # married uses the single deduction
+    assert _run("NC", "60000", filing_status="married").income_tax == _c(
+        (D(60000) - D(12750)) * D("0.0359")
+    )
+    # 2026's 4.09%: 5,650 x .0409 / 52 = 4.44
+    assert _lines("NC", 2026, "450", 52, state_allowances=2)[0] == D("4.44")
+
+
+def test_1392_montana_2027_annual_tables():
+    mt = STATES_2027["MT"]
+    assert mt.std_deduction == {
+        "single": D(16600),
+        "married": D(33200),
+        "head_of_household": D(24925),
+    }
+    assert mt.brackets == {
+        "single": _br_pct([(0, 4.7), (65000, 5.4)]),
+        "married": _br_pct([(0, 4.7), (130000, 5.4)]),
+        "head_of_household": _br_pct([(0, 4.7), (97500, 5.4)]),
+    }
+    assert mt.exemption == 0
+    # Annual Payroll Period, single (MW-4 1a / line 2), $100,000: $3,055 plus
+    # 5.40% over $81,600 = 3,055 + 18,400 x .054 = 3,055 + 993.60 = 4,048.60;
+    # the engine: (100,000 - 16,600) = 83,400; 65,000 x 4.7% = 3,055 +
+    # 18,400 x 5.4% = 4,048.60
+    assert _run("MT", "100000").income_tax == D("4048.60")
+    # married filing jointly (1b), $200,000: $6,110 + (200,000 - 163,200) x
+    # .054 = 6,110 + 1,987.20 = 8,097.20
+    assert _run("MT", "200000", filing_status="married").income_tax == D("8097.20")
+    # head of household (1c), $150,000: the table's $4,583 + (150,000 -
+    # 122,425) x .054 = 4,583 + 1,489.05 = 6,072.05; the engine figures 97,500
+    # x 4.7% = 4,582.50 exactly, 50 cents under the table's whole dollar
+    hoh = _run("MT", "150000", filing_status="head_of_household").income_tax
+    assert hoh == D("6071.55")
+    assert D("6072.05") - hoh == D("0.50")
+    # in the 4.7% band: $50,000 single = (50,000 - 16,600) x .047 = 1,569.80
+    assert _run("MT", "50000").income_tax == D("1569.80")
+    # 2026: (100,000 - 16,100) = 83,900; 47,500 x 4.7% + 36,400 x 5.65%
+    assert _lines("MT", 2026, "100000", 1)[0] == _c(
+        D("47500") * D("0.047") + D("36400") * D("0.0565")
+    )
+
+
+def test_every_state_without_2027_tables_says_what_it_waits_for():
+    from app.services.state_tax import _REGISTRY
+
+    waiting = set(_REGISTRY) - set(state_tax._BY_YEAR[2027])
+    assert set(WAITING_2027) == waiting
+    for code, sentence in WAITING_2027.items():
+        assert sentence.endswith(".") and len(sentence) > 40, code
+    # a figure recorded for a waiting state belongs to a waiting state
+    assert set(VERIFIED_2027) <= waiting

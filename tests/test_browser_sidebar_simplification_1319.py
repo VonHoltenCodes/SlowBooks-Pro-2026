@@ -227,7 +227,9 @@ def test_a_section_hidden_before_the_move_hides_what_it_held_then(
     page, handled = _open_at(browser, company, "#/settings")
     try:
         shown = _sidebar(page)
-        assert shown["Payroll & HR"] == ["employees", "payroll"]
+        # Union Payroll (#1654, on in the bakery's books) came after the
+        # move: a newcomer to the section, so it stays shown as they do
+        assert shown["Payroll & HR"] == ["employees", "payroll", "hr-union"]
         assert "Banking" not in shown
         everywhere = {p for pages in shown.values() for p in pages}
         assert not everywhere & set(left_banking)

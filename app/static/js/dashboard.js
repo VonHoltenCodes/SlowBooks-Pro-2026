@@ -127,11 +127,11 @@ const DashboardPage = {
         if (!rest.length) { toast('Every card is already on the page'); return; }
         openModal('Add a card', `
             <div class="table-container"><table class="data-table" style="font-size:12px">
-                <thead><tr><th scope="col">Card</th><th scope="col">What it shows</th><th scope="col"></th></tr></thead>
+                <thead><tr><th scope="col">Card</th><th scope="col">What it shows</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rest.map(w => `<tr>
                     <td><strong>${escapeHtml(w.title)}</strong></td>
                     <td style="color:var(--gray-600)">${escapeHtml(w.description || '')}</td>
-                    <td><button class="btn btn-sm btn-primary" onclick="DashboardPage.add('${w.id}')">Add</button></td>
+                    <td class="actions"><button class="btn btn-sm btn-primary" onclick="DashboardPage.add('${w.id}')">Add</button></td>
                 </tr>`).join('')}</tbody>
             </table></div>`);
     },

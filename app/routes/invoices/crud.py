@@ -44,6 +44,7 @@ from app.services import job_cost_billing, pending_attachments
 
 from app.routes.invoices._router import router
 from app.services.contact_balances import home_amount
+from app.services import attention
 from app.routes.invoices.helpers import (
     invoice_customer_name,
     confirm_credit_limit,
@@ -56,6 +57,7 @@ from app.routes.invoices.helpers import (
     _compute_totals,
     _post_invoice_journal,
     kept_tax,
+    money_applied,
     refuse_moving_money,
     refuse_negative_lines,
     refuse_negative_sale,
@@ -98,6 +100,7 @@ def list_invoices(
     # access during model_validate.
     q = db.query(Invoice).options(
         joinedload(Invoice.customer),
+        joinedload(Invoice.contact),
         selectinload(Invoice.lines),
     )
     if status:
@@ -136,6 +139,7 @@ def list_invoices(
         if inv.customer:
             # "Parent: Sub" for a sub-customer's, as the pickers say it
             resp.customer_name = invoice_customer_name(inv)
+        resp.contact_name = attention.printed_name(inv)
         results.append(resp)
     fill_last_emailed(db, results)
     return results
@@ -150,10 +154,20 @@ def get_invoice(invoice_id: int, db: Session = Depends(get_db)):
     DocumentTerms(db, "invoice").fill(resp, inv)
     if inv.customer:
         resp.customer_name = invoice_customer_name(inv)
+    resp.contact_name = attention.printed_name(inv)
     resp.pay_application_number = pay_application_number(db, inv)
     resp.release_only = invoice_is_release_only(inv)
     resp.retainage_lines = invoice_retainage_lines(inv, resp.pay_application_number)
     resp.linked_purchase_orders = linked_purchase_orders(db, inv.id)
+    resp.applied_money = money_applied(db, inv)
+    # The View names each line's item as the invoice holds it, an item made
+    # inactive since included (NEW-318)
+    items = {line.id: line.item for line in inv.lines}
+    for line in resp.lines:
+        item = items.get(line.id)
+        if item is not None:
+            line.item_name = item.name
+            line.item_code = item.code
     fill_last_emailed(db, [resp])
     return resp
 
@@ -189,6 +203,9 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     customer = db.query(Customer).filter(Customer.id == data.customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
+    # the Attn contact (#1231): one of the customer's active contacts, saved
+    # with its name
+    contact = attention.for_new(db, customer, data.contact_id)
     noun = document_label(SimpleNamespace(is_pledge=data.is_pledge), words).lower()
     # The job, on the header or a line, is this customer's (NEW-36).
     refuse_other_customers_jobs(db, customer.id, data.job_id, data.lines, noun, words)
@@ -274,6 +291,8 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
             terms=data.terms,
             payment_term_id=term_id,
             po_number=data.po_number,
+            contact_id=contact["contact_id"],
+            contact_name=contact["contact_name"],
             subtotal=subtotal,
             tax_rate=data.tax_rate,
             tax_amount=tax_amount,
@@ -374,6 +393,7 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     resp = InvoiceResponse.model_validate(invoice)
     DocumentTerms(db, "invoice").fill(resp, invoice)
     resp.customer_name = cust_name
+    resp.contact_name = contact["contact_name"]
     resp.warnings = stock_warnings
     note_certificate(
         db, resp, customer, invoice.date, invoice.job_id, bool(invoice.tax_exempt)
@@ -481,6 +501,15 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             )
         ),
     )
+    # The Attn contact (#1231), checked before anything changes: one of the
+    # customer's active contacts; the one already picked keeps the name saved
+    # with it, and a move to another customer clears it, the contact being
+    # the old customer's.
+    customer_after = db.get(
+        Customer, update_data.get("customer_id") or invoice.customer_id
+    )
+    if customer_after is not None:
+        attention.check_edit(db, invoice, customer_after, update_data)
     # Bill job costs (#1206): lines resent with no word of the costs the
     # invoice bills would let them all go; said, not done.
     job_cost_billing.refuse_silent_release(
@@ -932,6 +961,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
     DocumentTerms(db, "invoice").fill(resp, invoice)
     if invoice.customer:
         resp.customer_name = invoice_customer_name(invoice)
+    resp.contact_name = attention.printed_name(invoice)
     resp.warnings = stock_warnings
     note_certificate(
         db,

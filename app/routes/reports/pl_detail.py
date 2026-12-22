@@ -305,8 +305,7 @@ def _detail_section(data: dict, t) -> dict:
         }
     )
     period = f"{data['start_date']} — {data['end_date']}"
-    if data.get("basis") == "cash":
-        period += " (cash basis)"
+    period += cash_basis.basis_words(data.get("basis"))
     scope = detail_scope(data, t)
     return {
         "title": detail_title(data, t),
