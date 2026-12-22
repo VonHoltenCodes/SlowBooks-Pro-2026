@@ -39,9 +39,10 @@ MARKS = """() => Object.fromEntries([...document.querySelectorAll('#page-content
     .map(r => [r.querySelector('td strong').textContent.trim(), !!r.querySelector('.badge-hold')]))"""
 
 
-def _in_the_app(client, test, slow=None, hold=None):
+def _in_the_app(client, test, slow=None, hold=None, answer_yes=True):
     """`slow`: (path, seconds), a request the server is slow to answer.
-    `hold`: a Held, whose armed request waits until the test releases it."""
+    `hold`: a Held, whose armed request waits until the test releases it.
+    `answer_yes`: the browser's own questions are answered OK, or Cancel."""
     with sync_api.sync_playwright() as p:
         try:
             browser = p.chromium.launch()
@@ -50,7 +51,10 @@ def _in_the_app(client, test, slow=None, hold=None):
         page = browser.new_page(viewport={"width": 1400, "height": 1000})
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.on("dialog", lambda dialog: dialog.accept())
+        page.on(
+            "dialog",
+            lambda dialog: dialog.accept() if answer_yes else dialog.dismiss(),
+        )
 
         def serve(route):
             url = urlsplit(route.request.url)
@@ -504,3 +508,34 @@ def test_pay_bills_opened_with_the_mouse_gives_the_keyboard_back(
         )
 
     _in_the_app(client, test)
+
+
+def test_voids_question_answered_no_gives_the_keyboard_back_to_void(
+    client, seed_accounts, seed_customer
+):
+    """NEW-324 (round 3, the Mac): the browser's own question. "Void this
+    bill?" asked with the mouse and answered Cancel left the keyboard on
+    the page, since the browser gives focus back to what had it and a
+    clicked button never had it. Asked from the keyboard it is as it was."""
+    client.put("/api/settings", json={"company_type": "construction"})
+    v, job, first, second = _paid_draw(client, seed_accounts, seed_customer.id)
+    asked = []
+
+    def test(page):
+        page.on("dialog", lambda dialog: asked.append(dialog.message))
+        page.evaluate(WEBKIT_CLICKS)
+        void = _row(page, "D-2").get_by_role("button", name="Void")
+        void.click()
+        assert asked == ["Void this bill?"]
+        assert page.evaluate(FOCUS) == ["Void", "D-2", True]
+        # nothing was voided, and Enter asks again
+        page.keyboard.press("Enter")
+        assert asked == ["Void this bill?"] * 2
+        assert page.evaluate(FOCUS) == ["Void", "D-2", True]
+        void.focus()
+        page.keyboard.press("Enter")
+        assert asked == ["Void this bill?"] * 3
+        assert page.evaluate(FOCUS) == ["Void", "D-2", True]
+        assert client.get(f"/api/bills/{second['id']}").json()["status"] != "void"
+
+    _in_the_app(client, test, answer_yes=False)
