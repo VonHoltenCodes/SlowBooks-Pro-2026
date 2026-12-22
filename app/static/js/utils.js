@@ -3282,8 +3282,8 @@ window.ZeroTotal = ZeroTotal;
 //   sayNotice(message)               resolves once it is read
 //   askChoice({ title, message, yes, no })  two answers named for what they do
 // askConfirm starts on OK, as the browser's did, so Enter says yes; with
-// `danger` (a void, a delete) OK is red and it starts on Cancel. They come
-// one at a time: a second waits for the first.
+// `danger` (a void, a delete) OK is red. They come one at a time: a second
+// waits for the first.
 const _questions = [];
 function _askInTurn(settings) {
     return new Promise(resolve => {
@@ -3298,7 +3298,7 @@ function _askInTurn(settings) {
 }
 
 function askConfirm(message, { danger = false } = {}) {
-    return _askInTurn({ message, yes: 'OK', no: 'Cancel', danger, start: danger ? 'no' : 'yes' }).then(a => a.yes);
+    return _askInTurn({ message, yes: 'OK', no: 'Cancel', danger, start: 'yes' }).then(a => a.yes);
 }
 
 function askText(message, value = '') {

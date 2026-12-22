@@ -72,18 +72,30 @@ def test_ok_cancel_and_escape_answer_and_the_keyboard_goes_back(page):
     assert page.locator(BOX).count() == 0
 
 
-def test_a_void_or_delete_starts_on_cancel(page):
+def test_a_void_or_delete_has_a_red_ok_and_enter_is_still_ok(page):
     _asker(page, "askConfirm('Void this bill?', { danger: true })")
     page.click("#asker")
-    assert page.evaluate(FOCUSED) == "no"
+    assert page.evaluate(FOCUSED) == "yes"
     ok = page.locator(BOX).get_by_role("button", name="OK")
     assert "btn-danger" in ok.get_attribute("class")
     page.keyboard.press("Enter")
-    assert _answers(page, 1) == [False]
+    assert _answers(page, 1) == [True]
     page.click("#asker")
     page.keyboard.press("Tab")
+    assert page.evaluate(FOCUSED) == "no"
     page.keyboard.press("Enter")
-    assert _answers(page, 2) == [False, True]
+    assert _answers(page, 2) == [True, False]
+
+
+def test_two_named_answers_start_on_the_safe_one(page):
+    _asker(
+        page,
+        "askChoice({ title: 'Saved?', message: 'Not yet.', yes: 'Go', no: 'Stay' })",
+    )
+    page.click("#asker")
+    assert page.evaluate(FOCUSED) == "no"
+    page.keyboard.press("Enter")
+    assert _answers(page, 1) == [False]
 
 
 def test_the_double_click_that_asks_does_not_answer(page):
