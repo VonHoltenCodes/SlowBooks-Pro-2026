@@ -56,6 +56,8 @@ function page({ jobs = JOBS, entries = [], entry = null, accountant = false, row
         jobFormGroupHtml: async () => '',
         classIdFromForm: () => null,
         jobIdFromForm: () => null,
+        // the account picker's + New (#1688): the select as it is
+        AccountQuickAdd: { picker: html => html, register: () => {} },
         TxnWarn: { ok: async () => true },
         ZeroTotal: { ask: () => ({}) },
         ClassWarn: { ok: async () => true },
