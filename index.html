@@ -39,8 +39,9 @@
     <div id="splash" class="splash-overlay">
         <div class="splash-box">
             <!-- all but the button scrolls inside the box when the window is
-                 short, so the button is always in view (#1704) -->
-            <div class="splash-scroll">
+                 short, so the button is always in view (#1704); a tab stop,
+                 so the arrow and Page keys scroll it too -->
+            <div class="splash-scroll" tabindex="0" role="region" aria-label="About SlowBooks Pro">
                 <div class="splash-title">SlowBooks Pro</div>
                 <div class="splash-subtitle">2027 Edition</div>
                 <div class="splash-divider"></div>

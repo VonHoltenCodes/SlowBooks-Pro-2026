@@ -100,6 +100,26 @@ def test_the_splash_button_is_in_view(browser, width, height):  # noqa: F811
         page.close()
 
 
+def test_the_keyboard_scrolls_the_splash(browser):  # noqa: F811
+    """The text is a tab stop with a name, so the Page and arrow keys move
+    it: with a link inside it, the web view gives it none by itself."""
+    page = _splash(browser, 1280, 600)
+    try:
+        box = page.locator(".splash-scroll")
+        assert box.get_attribute("role") == "region"
+        assert box.get_attribute("aria-label") == "About SlowBooks Pro"
+        box.focus()
+        assert box.evaluate("e => document.activeElement === e && e.scrollTop") == 0
+        page.keyboard.press("End")
+        page.wait_for_function(
+            "() => { const e = document.querySelector('.splash-scroll');"
+            " return e.scrollTop > 0"
+            " && e.scrollTop + e.clientHeight >= e.scrollHeight - 1; }"
+        )
+    finally:
+        page.close()
+
+
 def test_the_keyboard_reaches_the_splash_button(browser):  # noqa: F811
     page = _splash(browser, 1280, 600)
     try:
