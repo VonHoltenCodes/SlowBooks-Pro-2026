@@ -40,10 +40,15 @@ def _columns(db, table):
 
 def _old_books(tmp_path):
     """A company file at the revision before, with one deal in it."""
-    import sqlalchemy as sa
-
     db = tmp_path / "old.db"
     shutil.copyfile(_TEMPLATE["db"], db)
+    _a_deal_in(db)
+    return db
+
+
+def _a_deal_in(db):
+    import sqlalchemy as sa
+
     _query(db, "INSERT INTO customers (id, name) VALUES (1, 'Sample Seller')")
     engine = sa.create_engine(_url(db))
     meta = sa.MetaData()
@@ -65,7 +70,6 @@ def _old_books(tmp_path):
             )
     finally:
         engine.dispose()
-    return db
 
 
 def _needed(table, **given):
@@ -118,23 +122,6 @@ def test_upgrade_adds_what_it_says_and_keeps_the_deal(tmp_path):
     # run again over what is already there: nothing to do
     command.stamp(_cfg(_url(db)), PREV)
     command.upgrade(_cfg(_url(db)), REVISION)
-
-
-def test_the_models_match_the_migrated_tables(tmp_path):
-    from alembic import command
-
-    import app.models.brokerage as brokerage
-
-    assert {t.__tablename__ for t in brokerage.TRUST_TABLES} == TABLES
-    db = _old_books(tmp_path)
-    command.upgrade(_cfg(_url(db)), REVISION)
-    for model in (
-        *brokerage.TRUST_TABLES,
-        brokerage.BrokerageAgent,
-        brokerage.BrokerageDeal,
-    ):
-        have = _columns(db, model.__tablename__)
-        assert have == set(model.__table__.columns.keys()), model
 
 
 def test_downgrade_takes_them_back_and_keeps_the_deal(tmp_path):

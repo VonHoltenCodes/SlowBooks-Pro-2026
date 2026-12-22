@@ -16,6 +16,8 @@
     .doc-title { text-align: right; }
     .doc-title h1 { font-size: 15pt; font-weight: 700; color: #003366; margin: 0; letter-spacing: 0.04em; }
     h2 { font-size: 10.5pt; color: #003366; margin: 12px 0 4px; break-after: avoid; page-break-after: avoid; }
+    h2.group { font-size: 12pt; border-bottom: 1px solid #003366; }
+    p.about { margin: 0 0 4px; break-after: avoid; page-break-after: avoid; }
     table.grid { table-layout: fixed; width: 100%; border-collapse: collapse; margin-bottom: 8px; }
     table.grid th { background: #003366; color: white; padding: 4px 6px; font-size: 8pt; font-weight: 700; text-align: left; }
     table.grid td { padding: 4px 6px; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
@@ -40,7 +42,9 @@
     {% if subject %}<h2>{{ subject }}</h2>{% endif %}
     {% for n in data.get('notes', []) %}<p>{{ n }}</p>{% endfor %}
     {% for s in tables %}
+    {% if s.group %}<h2 class="group">{{ s.group }}</h2>{% endif %}
     {% if tables | length > 1 %}<h2>{{ s.title }}</h2>{% endif %}
+    {% for n in s.notes %}<p class="about">{{ n }}</p>{% endfor %}
     <table class="grid">
         <colgroup>{% for w in s.widths %}<col style="width:{{ w }}%">{% endfor %}</colgroup>
         <thead><tr>{% for c in s.columns %}<th{% if c.right %} class="r"{% endif %}>{{ c.label }}</th>{% endfor %}</tr></thead>

@@ -112,6 +112,7 @@ const App = {
         '/brokerage/agents':    { page: 'brokerage-agents', label: 'Agents',           realEstate: true, render: () => BrokeragePage.renderAgents() },
         '/brokerage/plans':     { page: 'brokerage-plans',  label: 'Commission Plans', realEstate: true, render: () => BrokeragePage.renderPlans() },
         '/brokerage/trust':     { page: 'brokerage-trust',  label: 'Trust Accounts',   realEstate: true, render: () => BrokeragePage.renderTrust() },
+        '/brokerage/trust/:id': { page: 'brokerage-trust',  label: 'Trust Account',    realEstate: true, posting: true, render: (id) => BrokeragePage.renderTrustAccount(id) },
         '/reseller-permits':{ page: 'reseller-permits',label: 'Reseller Permits', render: () => ResellerPermitsPage.render() },
         // Phase 9: Analytics (real-time business intelligence)
         '/analytics':     { page: 'analytics',       label: 'Analytics & AI',     render: () => AnalyticsPage.render() },
@@ -3008,7 +3009,7 @@ const App = {
             hides: "A real estate brokerage's deals, agents, commission plans and earnest money: the Deals, Agents, Commission Plans and Trust Accounts pages, their Fast Rack buttons and the Brokerage reports. It is off until turned on; what was entered stays.",
             pages: ['brokerage-deals', 'brokerage-agents', 'brokerage-plans', 'brokerage-trust'], rack: ['new_deal'],
             reports: ['brokerage-agents', 'brokerage-pending', 'brokerage-sources', 'brokerage-agent-statement', 'brokerage-earnest-money',
-                'brokerage-trust-balances', 'brokerage-trust-ledger', 'brokerage-trust-reconciliation'] },
+                'brokerage-trust-balances', 'brokerage-trust-ledger', 'brokerage-trust-reconciliation', 'brokerage-state-record'] },
         // #1648: a pay link the company cannot see it is sending would be
         // sent unseen, so documents and emails stop offering one while off
         // (invoice_pay_url in app/services/payments). The pay page and the

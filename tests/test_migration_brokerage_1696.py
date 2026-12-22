@@ -28,10 +28,23 @@ TABLES = {
     "agent_charges_taken",
 }
 
-# added to these tables by the next step (b8e41c7d1696)
+# added to these tables by the next steps (b8e41c7d1696, then c2f95a3e1696)
 LATER = {
     "brokerage_agents": {"office"},
-    "brokerage_deals": {"office", "commission_from_trust"},
+    "brokerage_deals": {
+        "office",
+        "commission_from_trust",
+        "seller_names",
+        "buyer_names",
+        "notice_date",
+        "direction_kind",
+        "direction_date",
+        "direction_note",
+        "disputed_date",
+        "dispute_note",
+        "dispute_outcome",
+        "dispute_outcome_date",
+    },
 }
 
 _TEMPLATE = {}

@@ -77,6 +77,7 @@ TITLES = {
     "/api/reports/brokerage-trust-balances/print": "Trust Balances by Deal",
     "/api/reports/brokerage-trust-ledger/print": "Trust Ledger",
     "/api/reports/brokerage-trust-reconciliation/print": "Three-Way Reconciliation",
+    "/api/reports/brokerage-state-record/print": "Escrow Ledgers",
     RECON: "Reconciliation Summary",
 }
 
@@ -122,6 +123,8 @@ def urls(client, seed_accounts, seed_customer, completed):  # noqa: F811
     agent = _agent(client)
     deal = _deal(client, [agent])
     trust = _trust(client)
+    rules = client.put("/api/brokerage/trust-rules", json={"state": "IL"})
+    assert rules.status_code == 200, rules.text
     brokerage = {
         "pending": "",
         "agent-statement": f"?agent_id={agent}",
@@ -129,6 +132,7 @@ def urls(client, seed_accounts, seed_customer, completed):  # noqa: F811
         "trust-balances": f"?account_id={trust}",
         "trust-ledger": f"?deal_id={deal}",
         "trust-reconciliation": f"?account_id={trust}",
+        "state-record": f"?record=ledgers&account_id={trust}",
     }
     for path in TITLES:
         url = path.replace("{customer_id}", str(seed_customer.id)).replace(

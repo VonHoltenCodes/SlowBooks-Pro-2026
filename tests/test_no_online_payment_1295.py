@@ -285,7 +285,7 @@ def test_the_migration_adds_the_column_false_everywhere(tmp_path):
     cfg.set_main_option("script_location", str(root / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["b8e41c7d1696"]  # brokerage (#1696)
+    assert script.get_heads() == ["c2f95a3e1696"]  # brokerage (#1696)
     assert script.get_revision("c1295b4d6e8a").down_revision == "c1128e5a7d0f"
     command.upgrade(cfg, "c1128e5a7d0f")
     with sqlite3.connect(db) as conn:

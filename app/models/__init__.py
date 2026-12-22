@@ -309,4 +309,6 @@ from app.models.brokerage import (  # noqa: E402,F401
     EarnestHeld,
     TrustAccount,
     TrustEntry,
+    TrustOwnEntry,
+    TrustStatement,
 )

@@ -13,6 +13,19 @@ What each one posts, dated the day it happened:
     commission  DR Earnest Money Held in Trust  CR the trust account
                 DR the operating account        CR Commission Due from Trust
 
+The brokerage's own money, kept in the account to cover the bank's service
+charges, is on no deal: it has a ledger of its own, and is the brokerage's
+asset in the trust account, not a liability:
+
+    put in          DR the trust account        CR the operating account, or
+                                                   the owner's equity account
+    service charge  DR an expense account       CR the trust account
+    taken out       DR the operating account    CR the trust account
+
+So the account's balance is the deals' ledgers and the brokerage's own funds
+together. The bank takes its charge whatever is there, so a charge may take
+the brokerage's own funds below zero; taking money out may not.
+
 Money held for others is a liability, never income. The brokerage's own
 commission is income when the deal closes: the closing debits Commission Due
 from Trust for the part it takes out of what it holds, and moving that money
@@ -36,8 +49,14 @@ from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models.accounts import Account
-from app.models.brokerage import BrokerageDeal, TrustAccount, TrustEntry
+from app.models.accounts import Account, AccountType
+from app.models.brokerage import (
+    OWN_KINDS,
+    BrokerageDeal,
+    TrustAccount,
+    TrustEntry,
+    TrustOwnEntry,
+)
 from app.models.transactions import Transaction
 from app.services import system_accounts
 from app.services.accounting import _q, create_journal_entry
@@ -45,7 +64,8 @@ from app.services.bank_register import balance_as_of, date_text
 from app.services.brokerage import ZERO, BrokerageProblem, dec, usd
 
 RECEIPT, PAYMENT, COMMISSION = "trust_receipt", "trust_payment", "trust_commission"
-SOURCES = frozenset({RECEIPT, PAYMENT, COMMISSION})
+OWN_SOURCES = {kind: f"trust_own_{kind}" for kind in OWN_KINDS}
+SOURCES = frozenset({RECEIPT, PAYMENT, COMMISSION, *OWN_SOURCES.values()})
 _POSTING = SOURCES | {f"{s}_void" for s in SOURCES}
 
 LIABILITY = system_accounts.brokerage("2250")
@@ -53,7 +73,8 @@ DUE_FROM_TRUST = system_accounts.brokerage("1250")
 
 HOW_TO = (
     "Money goes in and out of it on a deal's own ledger: Brokerage, Deals, open "
-    "the deal, Earnest Money."
+    "the deal, Earnest Money. The brokerage's own funds and the bank's service "
+    "charges go under Brokerage, Trust Accounts, open the account."
 )
 
 
@@ -115,6 +136,13 @@ def refuse_account_change(db: Session, account: Account, fields: dict) -> None:
                 detail=f"{account.name} holds {usd(held)} for others, so it can't "
                 "be made inactive.",
             )
+        own = own_balance(db, account.id)
+        if own:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{account.name} has {usd(own)} of the brokerage's own funds "
+                "in it, so it can't be made inactive.",
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -134,6 +162,14 @@ def held_in(db: Session, account_id: int, as_of: Optional[date] = None) -> Decim
     return _q(sum((signed(e) for e in q), ZERO))
 
 
+def own_balance(db: Session, account_id: int, as_of: Optional[date] = None) -> Decimal:
+    """The brokerage's own money in a trust account."""
+    q = db.query(TrustOwnEntry).filter_by(account_id=account_id, voided=False)
+    if as_of is not None:
+        q = q.filter(TrustOwnEntry.date <= as_of)
+    return _q(sum((own_signed(e) for e in q), ZERO))
+
+
 def mark(db: Session, account_id: int) -> TrustAccount:
     """Make a bank account a trust account. It has to be empty: money already
     in it belongs to no deal's ledger."""
@@ -151,7 +187,8 @@ def mark(db: Session, account_id: int) -> TrustAccount:
         raise BrokerageProblem(
             f"{account.name} has a balance of {usd(balance)} that is on no deal's "
             "ledger. Move it to another account with a journal entry, mark this "
-            "account, then enter a receipt on each deal for the money held for it."
+            "account, then enter a receipt on each deal for the money held for it, "
+            "and the brokerage's own money on the account's own page."
         )
     row = TrustAccount(
         account_id=account.id,
@@ -163,6 +200,11 @@ def mark(db: Session, account_id: int) -> TrustAccount:
 
 
 def unmark_refusal(db: Session, row: TrustAccount) -> str:
+    if db.query(TrustOwnEntry.id).filter_by(account_id=row.account_id).first():
+        return (
+            f"{row.account.name} has entries of the brokerage's own funds, so it "
+            "stays a trust account."
+        )
     if db.query(TrustEntry.id).filter_by(account_id=row.account_id).first():
         return (
             f"{row.account.name} has receipts and payments on deals' ledgers, so it "
@@ -262,16 +304,18 @@ def kind_words(entry_kind: str, lease: bool) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _operating(db: Session, account_id: Optional[int]) -> Account:
+def _operating(
+    db: Session,
+    account_id: Optional[int],
+    ask: str = "Choose the operating bank account the commission is moved to.",
+) -> Account:
     account = db.get(Account, account_id) if account_id else None
     if (
         account is None
         or account.bank_kind != "bank"
         or account.id in trust_account_ids(db)
     ):
-        raise BrokerageProblem(
-            "Choose the operating bank account the commission is moved to."
-        )
+        raise BrokerageProblem(ask)
     if not account.is_active:
         raise BrokerageProblem(f"{account.name} is inactive. Choose another account.")
     return account
@@ -326,9 +370,11 @@ def enter(
     reference: Optional[str] = None,
     memo: Optional[str] = None,
     to_account_id: Optional[int] = None,
+    **facts,
 ) -> TrustEntry:
-    """Post one receipt or payment on the deal's ledger. Flushes; the caller
-    commits."""
+    """Post one receipt or payment on the deal's ledger. ``facts`` are a
+    receipt's own (when it was deposited, how it was paid) and post nothing.
+    Flushes; the caller commits."""
     # one at a time on a deal, so two payments can't both see the same balance
     db.query(BrokerageDeal.id).filter_by(id=deal.id).with_for_update().one()
     db.expire(deal, ["trust_entries"])
@@ -347,6 +393,7 @@ def enter(
         reference=reference,
         memo=memo,
         voided=False,
+        **(facts if kind == "receipt" else {}),
     )
     where = deal.property_address
     if kind == "receipt":
@@ -423,4 +470,198 @@ def void(db: Session, entry: TrustEntry) -> None:
     reversal = void_document(db, txn, f"{txn.source_type}_void")
     entry.voided = True
     entry.void_transaction_id = reversal.id
+    db.flush()
+
+
+# ---------------------------------------------------------------------------
+# The brokerage's own money in a trust account
+# ---------------------------------------------------------------------------
+
+
+def own_signed(entry: TrustOwnEntry) -> Decimal:
+    amount = dec(entry.amount)
+    return amount if entry.kind == "in" else -amount
+
+
+def own_words(entry: TrustOwnEntry) -> str:
+    return {
+        "in": "Put in by the brokerage",
+        "fee": "Bank service charge",
+        "out": "Taken out by the brokerage",
+    }[entry.kind]
+
+
+def _own_in_order(entries: Iterable[TrustOwnEntry]) -> list[TrustOwnEntry]:
+    return sorted(entries, key=lambda e: (e.date, e.kind != "in", e.id or float("inf")))
+
+
+def own_entries(db: Session, account_id: int) -> list[TrustOwnEntry]:
+    q = db.query(TrustOwnEntry).filter_by(account_id=account_id)
+    return _own_in_order(q)
+
+
+def own_ledger(db: Session, account_id: int) -> list[LedgerRow]:
+    """The brokerage's own entries, oldest first, with the running balance.
+    A void row is listed and moves nothing."""
+    running, rows = ZERO, []
+    for e in own_entries(db, account_id):
+        if not e.voided:
+            running += own_signed(e)
+        rows.append(LedgerRow(e, _q(running)))
+    return rows
+
+
+def _own_lows(entries: Iterable[TrustOwnEntry]) -> dict[date, Decimal]:
+    """Each day's balance at its end."""
+    running, out = ZERO, {}
+    for e in _own_in_order(entries):
+        running += own_signed(e)
+        out[e.date] = running
+    return out
+
+
+def _own_day_made_short(before: list, after: list) -> Optional[date]:
+    """The first day on or after which ``after`` is below zero where
+    ``before`` was not already as low."""
+    was = _own_lows(before)
+    for day, amount in _own_lows(after).items():
+        then = [v for d, v in was.items() if d <= day]
+        if amount < 0 and amount < (then[-1] if then else ZERO):
+            return day
+    return None
+
+
+def enter_own(
+    db: Session,
+    row: TrustAccount,
+    *,
+    kind: str,
+    on: date,
+    amount: Decimal,
+    other_account_id: Optional[int],
+    reference: Optional[str] = None,
+    memo: Optional[str] = None,
+    purpose: str = "",
+) -> TrustOwnEntry:
+    """Post the brokerage's own money into or out of a trust account, or the
+    bank's service charge. ``purpose`` is a state rule's words for what the
+    money is kept there for. Flushes; the caller commits."""
+    db.query(TrustAccount.id).filter_by(id=row.id).with_for_update().one()
+    account = row.account
+    if not account.is_active:
+        raise BrokerageProblem(f"{account.name} is inactive. Make it active first.")
+    amount = _q(amount)
+    if kind == "fee":
+        other = db.get(Account, other_account_id) if other_account_id else None
+        if (
+            other is None
+            or other.account_type != AccountType.EXPENSE
+            or not other.is_active
+        ):
+            raise BrokerageProblem(
+                "Choose the expense account the bank's service charge is posted to."
+            )
+        words = f"Bank service charge, {account.name}"
+    else:
+        other = db.get(Account, other_account_id) if other_account_id else None
+        # the owner's own pocket is an equity account
+        if (
+            other is None
+            or other.account_type != AccountType.EQUITY
+            or not other.is_active
+        ):
+            other = _operating(
+                db,
+                other_account_id,
+                "Choose the operating bank account or the equity account the "
+                "brokerage's money " + ("comes from." if kind == "in" else "goes to."),
+            )
+        words = f"The brokerage's own funds{purpose}, {account.name}"
+    entry = TrustOwnEntry(
+        account_id=account.id,
+        kind=kind,
+        date=on,
+        amount=amount,
+        other_account_id=other.id,
+        reference=reference,
+        memo=memo,
+        voided=False,
+    )
+    if kind == "out":
+        there = own_balance(db, account.id, on)
+        if amount > there:
+            raise BrokerageProblem(
+                f"The brokerage has {usd(max(there, ZERO))} of its own in "
+                f"{account.name} on {date_text(on)}, so {usd(amount)} can't be taken "
+                "out. The rest is other people's money."
+            )
+        now = [e for e in own_entries(db, account.id) if not e.voided]
+        day = _own_day_made_short(now, [*now, entry])
+        if day is not None:
+            raise BrokerageProblem(
+                f"Taking out {usd(amount)} on {date_text(on)} would take the "
+                f"brokerage's own funds below zero on {date_text(day)}, after the "
+                "entries already made."
+            )
+    into, out_of = (account, other) if kind == "in" else (other, account)
+    txn = create_journal_entry(
+        db,
+        on,
+        words,
+        [
+            {
+                "account_id": into.id,
+                "debit": amount,
+                "credit": ZERO,
+                "description": words,
+            },
+            {
+                "account_id": out_of.id,
+                "debit": ZERO,
+                "credit": amount,
+                "description": words,
+            },
+        ],
+        source_type=OWN_SOURCES[kind],
+        source_id=row.id,
+        reference=reference or "",
+    )
+    entry.transaction_id = txn.id
+    db.add(entry)
+    db.flush()
+    return entry
+
+
+def own_void_refusal(db: Session, entry: TrustOwnEntry) -> str:
+    """Why an entry can't be voided now; "" when it can."""
+    if entry.voided:
+        return "This entry is already void."
+    if entry.kind != "in":
+        return ""
+    now = [e for e in own_entries(db, entry.account_id) if not e.voided]
+    day = _own_day_made_short(now, [e for e in now if e.id != entry.id])
+    if day is not None:
+        return (
+            "This money has been used: without it the brokerage's own funds would "
+            f"be below zero on {date_text(day)}. Void what used it first, or put "
+            "the right amount in first."
+        )
+    return ""
+
+
+def void_own(db: Session, entry: TrustOwnEntry) -> None:
+    """Reverse an entry on the day it was posted. Flushes; the caller
+    commits."""
+    from app.services.bank_posting import void_document
+
+    db.query(TrustAccount.id).filter_by(
+        account_id=entry.account_id
+    ).with_for_update().one()
+    db.refresh(entry)
+    why = own_void_refusal(db, entry)
+    if why:
+        raise BrokerageProblem(why)
+    txn = db.get(Transaction, entry.transaction_id)
+    entry.void_transaction_id = void_document(db, txn, f"{txn.source_type}_void").id
+    entry.voided = True
     db.flush()

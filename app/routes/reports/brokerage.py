@@ -27,12 +27,14 @@ from app.routes.reports.financial import (
 )
 from app.schemas.common import BIGINT_MAX
 from app.services import brokerage_reports as reports
+from app.services import trust_rules
 from app.services.bank_register import date_text
 from app.services.csv_export import _SafeWriter
 from app.services.ledger_exports import _preamble
 from app.services.payroll_documents import employer_block
 from app.services.pdf_service import _render, render_pdf
 from app.services.settings_service import get_all_settings
+from app.services.trust_rules.records import Ask
 
 
 def _brokerage_only(db: Session = Depends(get_db)) -> None:
@@ -118,8 +120,13 @@ def _pdf(db: Session, data: dict, name: str) -> Response:
                 "widths": _widths(s["columns"], landscape),
                 "rows": _grid(s),
                 "empty": s["empty"],
+                # a heading over the tables of one kind, where it changes
+                "group": s.get("group") if s.get("group") != before else None,
+                "notes": s.get("notes", []),
             }
-            for s in data["sections"]
+            for before, s in zip(
+                [None, *(s.get("group") for s in data["sections"])], data["sections"]
+            )
         ],
         employer=employer_block(db),
         prepared=date.today(),
@@ -138,11 +145,17 @@ def _csv(db: Session, data: dict) -> str:
     _preamble(w, _company_name(db), data["title"], data["period"])
     for note in data.get("notes", []):
         w.writerow([note])
+    group = None
     for n, s in enumerate(data["sections"]):
         if n:
             w.writerow([])
+        if s.get("group") not in (None, group):
+            group = s["group"]
+            w.writerow([group])
         if len(data["sections"]) > 1:
             w.writerow([s["title"]])
+        for note in s.get("notes", []):
+            w.writerow([note])
         w.writerow([c["label"] for c in s["columns"]])
         for row in s["rows"]:
             w.writerow(_cells(row, s["columns"], _csv_cell))
@@ -156,9 +169,10 @@ def _name(slug: str, data: dict) -> str:
     return "_".join([slug, *(d for d in days if d)])
 
 
-def _report(slug: str):
+def _report(slug: str, printed: Optional[Callable] = None):
     """Register a report at /{slug}, with /pdf and /csv beside it that take
-    the same query and print the same figures."""
+    the same query and print the same figures. ``printed`` makes the PDF's
+    own when it says something the screen does not."""
 
     def add(fn):
         path = f"/{slug}"
@@ -166,7 +180,7 @@ def _report(slug: str):
 
         @functools.wraps(fn)
         def pdf(**query):
-            data = fn(**query)
+            data = (printed or fn)(**query)
             return _pdf(query["db"], data, _name(slug, data))
 
         def csv(request: Request, **query):
@@ -293,3 +307,69 @@ def brokerage_trust_reconciliation(
     the deals' ledgers on that day, with each difference explained row by
     row."""
     return reports.three_way(db, account_id, as_of)
+
+
+def _state_record(query: dict, full_numbers: bool = False) -> dict:
+    db = query["db"]
+    rule = trust_rules.rule_for(db)
+    if rule is None:
+        raise HTTPException(status_code=409, detail=trust_rules.not_added(db))
+    record = next((r for r in rule.records if r.key == query["record"]), None)
+    if record is None:
+        raise HTTPException(
+            status_code=404, detail=f"{rule.name}'s rule has no such record here."
+        )
+    start, end = None, None
+    if "period" in record.takes:
+        start, end = _period(db, query["start_date"], query["end_date"])
+    data = record.build(
+        db,
+        Ask(
+            account_id=query["account_id"],
+            start=start,
+            end=end,
+            as_of=query["as_of"] or date.today(),
+            full_numbers=full_numbers,
+            context=trust_rules.context(db),
+        ),
+    )
+    return {
+        **data,
+        "notes": [f"{rule.heading}: {record.cite}", *data.get("notes", [])],
+    }
+
+
+def _printed_record(**query) -> dict:
+    return _state_record(query, query["full_numbers"])
+
+
+@_report("brokerage-state-record", printed=_printed_record)
+def brokerage_state_record(
+    record: Annotated[
+        Literal["journal", "ledgers", "reconciliation", "log"],
+        Query(description="journal, ledgers, reconciliation or log"),
+    ],
+    account_id: _ACCOUNT_Q = None,
+    start_date: date = Query(default=None),
+    end_date: date = Query(default=None),
+    as_of: date = Query(default=None),
+    full_numbers: Annotated[
+        bool,
+        Query(description="Print whole account numbers; the PDF only"),
+    ] = False,
+    db: Session = Depends(get_db),
+):
+    """A record the state's trust account rule requires, for the states whose
+    rule is here: the journal and the ledgers of an account for a period, the
+    reconciliation of its last statement, or the log of every account. Account
+    numbers read as their last four; the PDF prints them whole when asked."""
+    return _state_record(
+        {
+            "db": db,
+            "record": record,
+            "account_id": account_id,
+            "start_date": start_date,
+            "end_date": end_date,
+            "as_of": as_of,
+        }
+    )

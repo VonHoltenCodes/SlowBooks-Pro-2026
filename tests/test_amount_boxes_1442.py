@@ -953,6 +953,8 @@ AMOUNT_FORMS = {
         "BrokeragePage.savePlan(event,",
         "BrokeragePage.saveTrust(event,",
         "BrokeragePage.saveHeld(event,",
+        "BrokeragePage.saveTrustDetails(event,",
+        "BrokeragePage.saveOwn(event,",
     ],
     "in_kind.js": ["InKindPage.save(event)"],
     "memorized.js": [
@@ -1173,6 +1175,8 @@ FIXED = [
     ("brokerage.js", 'name="commission_from_trust"'),
     ("brokerage.js", 'id="brk-trust-amount"'),
     ("brokerage.js", 'id="brk-held-amount"'),
+    ("brokerage.js", 'id="brk-td-minimum"'),
+    ("brokerage.js", 'id="brk-own-amount"'),
     ("brokerage.js", 'data-field="charges_limit"'),
     ("brokerage.js", 'name="opening_commission"'),
     ("brokerage.js", 'name="opening_company_share"'),

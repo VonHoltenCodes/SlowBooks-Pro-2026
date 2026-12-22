@@ -773,6 +773,12 @@ def assert_voidable_kind(txn: Transaction) -> None:
             detail="This is on a deal's trust ledger. Void it on the deal instead "
             "(Brokerage, Deals, open the deal, Earnest Money).",
         )
+    if txn.source_type in ("trust_own_in", "trust_own_fee", "trust_own_out"):
+        raise HTTPException(
+            status_code=400,
+            detail="This is the brokerage's own money in a trust account. Void it "
+            "on the account instead (Brokerage, Trust Accounts, open the account).",
+        )
     if txn.source_type == "item_opening":
         # Voiding would remove the value but leave the movement, quantity and
         # average cost, so valuation would say stock the GL no longer shows.

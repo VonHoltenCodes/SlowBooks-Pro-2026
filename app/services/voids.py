@@ -69,6 +69,10 @@ TRANSACTION_KEYED_VOIDS = frozenset(
         "trust_receipt_void",
         "trust_payment_void",
         "trust_commission_void",
+        # the brokerage's own money in a trust account
+        "trust_own_in_void",
+        "trust_own_fee_void",
+        "trust_own_out_void",
     }
 )
 

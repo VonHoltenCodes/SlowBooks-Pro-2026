@@ -64,6 +64,9 @@ def test_every_register_link_opens_a_view():
         "trust_receipt",
         "trust_payment",
         "trust_commission",
+        "trust_own_in",
+        "trust_own_fee",
+        "trust_own_out",
     }
     business = [
         link
@@ -87,7 +90,7 @@ def test_every_register_link_opens_a_view():
             c
             for c in page["calls"]
             if c[0].rsplit(".", 1)[-1]
-            in ("view", "showDetail", "viewPayment", "renderDeal")
+            in ("view", "showDetail", "viewPayment", "renderDeal", "renderTrustAccount")
         ]
         assert viewers and viewers[-1][1:] == ["7"], (kind, link, page["calls"])
 

@@ -142,7 +142,7 @@ test('the Brokerage reports are an administrator\'s, in a real estate company', 
     for (const kind of ['business', 'nonprofit', 'construction']) assert.equal(mine(load(kind)).length, 0, kind);
     assert.equal(mine(load('real_estate', false)).length, 0);
     const c = load();
-    assert.equal(mine(c).length, 8);
+    assert.equal(mine(c).length, 9);
     assert.ok(mine(c).every(x => x.section === 'brokerage' && c.R._view(x.view).realEstate));
     const biz = load('business');
     biz.R._addressReportCenter = () => {};

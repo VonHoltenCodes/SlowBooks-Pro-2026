@@ -8,7 +8,10 @@
  *                           earnest money, whoever holds it
  *   #/brokerage/agents      the agents, what each owes, and the teams
  *   #/brokerage/plans       the commission plans
- *   #/brokerage/trust       the bank accounts that hold earnest money
+ *   #/brokerage/trust       the bank accounts that hold earnest money, and what
+ *                           the state's trust account rule asks for
+ *   #/brokerage/trust/2     one of them: its bank, the brokerage's own money in
+ *                           it, and its monthly statements
  *
  * An administrator's pages, shown to a Real Estate company that turned
  * Brokerage on (Settings → Company → Features). Every figure comes from the
@@ -34,6 +37,16 @@ const BrokeragePage = {
         other_brokerage: 'The other brokerage', other: 'Someone else',
     },
     RELEASES: { closing: 'At the closing', fell_through: 'The deal fell through' },
+    PAID_BY: { check: 'Check', cash: 'Cash', electronic: 'Electronic payment', other: 'Another way' },
+    CLOCKS: { contract: 'The day the contract was accepted and signed', receipt: 'The day the money was received' },
+    DIRECTIONS: { written: 'Written direction of all principals', contract: "The signed contract's own terms", court: 'A court order' },
+    OUTCOMES: { release: 'Written release from all parties', court: 'A civil action was filed', state: 'The money was turned over to the State' },
+    OWN_KINDS: { in: 'Put Money In', fee: 'Bank Service Charge', out: 'Take Money Out' },
+    // how an item under a state's rule is marked: [words, badge]
+    _ITEMS: {
+        late: ['Late', 'badge-void'], hold: ['Hold', 'badge-void'], due: ['Due', 'badge-sent'],
+        todo: ['To do', 'badge-sent'], past: ['On file', 'badge-draft'], note: ['Note', 'badge-draft'],
+    },
     MONTHS: ['January', 'February', 'March', 'April', 'May', 'June', 'July',
         'August', 'September', 'October', 'November', 'December'],
 
@@ -274,15 +287,19 @@ const BrokeragePage = {
                     ${rowAction('Delete', `BrokeragePage.removeHeld(${id}, ${Number(h.id)})`, { cls: 'btn-danger', attrs: `data-write data-destructive ${says('Delete earnest money held by', h.holder_name)}` })}
                 </td></tr>`).join('');
         const t = d.trust;
+        const state = t.state || { rule: null, items: [] };
+        // under a state's rule its own items say what is left to do
+        const said = state.items.some(i => ['late', 'hold', 'due', 'todo'].includes(i.kind));
         const held = Number(t.balance) > 0;
         const due = Number(t.commission_due) > 0;
         const why = held ? '' : 'This deal has no money in trust';
-        const over = held && d.status !== 'pending' && !due
+        const over = held && d.status !== 'pending' && !due && !said
             ? `<p role="note">${formatCurrency(t.balance)} is still held in trust for this deal, which ${d.status === 'closed' ? 'has closed' : 'fell through'}. Pay it out to whoever it belongs to.</p>` : '';
         const buttons = t.has_account ? `<p style="margin:8px 0;">
                 ${rowAction('Receive Money', `BrokeragePage.showTrustForm(${id}, 'receipt')`, { attrs: 'data-write' })}
                 ${rowAction('Pay Out', `BrokeragePage.showTrustForm(${id}, 'closing')`, { attrs: 'data-write', off: why })}
                 ${due ? rowAction('Move Commission', `BrokeragePage.showTrustForm(${id}, 'commission')`, { attrs: 'data-write', off: why }) : ''}
+                ${state.rule ? rowAction('Escrow Record', `BrokeragePage.showEscrowForm(${id})`, { attrs: 'data-write' }) : ''}
                 ${t.ledgers.length ? `<a href="#/reports/brokerage-trust-ledger?deal_id=${id}" style="margin-left:8px;">Trust ledger to print</a>` : ''}</p>`
             : '<p>To hold earnest money yourself, mark the bank account it is kept in under <a href="#/brokerage/trust">Trust Accounts</a>.</p>';
         return `<section aria-labelledby="brokerage-earnest-h" style="margin-top:24px;">
@@ -298,13 +315,25 @@ const BrokeragePage = {
             <p style="margin:8px 0;">${outside ? '' : 'None. '}${rowAction('Add Holder', `BrokeragePage.showHeldForm(${id})`, { attrs: 'data-write' })}</p>
             <h4 style="font-size:13px;margin:12px 0 6px;">Held by you, in trust: ${formatCurrency(t.balance)}</h4>
             ${due ? `<p role="note">${formatCurrency(t.commission_due)} of your commission on this deal is still in trust. Move it to your operating account.</p>` : ''}${over}
-            ${t.ledgers.map(l => BrokeragePage.ledgerHtml(id, l)).join('')}
+            ${state.rule ? `${BrokeragePage.itemsHtml(state.items)}<p style="font-size:12px;color:var(--text-muted);">${escapeHtml(state.rule)}</p>` : ''}
+            ${t.ledgers.map(l => BrokeragePage.ledgerHtml(id, l, !!state.rule)).join('')}
             ${buttons}
         </section>`;
     },
 
-    // One deal's ledger in one trust account. Pure, so tests read it.
-    ledgerHtml(dealId, l) {
+    // Due dates and warnings under a state's rule, each with its subsection.
+    // Pure, so tests read it.
+    itemsHtml(items) {
+        if (!items.length) return '';
+        return `<ul aria-label="Due dates and warnings" style="list-style:none;margin:8px 0;padding:0;">${items.map(i => {
+            const [words, badge] = BrokeragePage._ITEMS[i.kind];
+            return `<li style="margin:0 0 6px;"><span class="badge ${badge}">${words}</span> ${escapeHtml(i.text)} <span style="font-size:12px;color:var(--text-muted);">${escapeHtml(i.cite)}</span></li>`;
+        }).join('')}</ul>`;
+    },
+
+    // One deal's ledger in one trust account; `details` where a state's rule
+    // asks when a receipt was deposited. Pure, so tests read it.
+    ledgerHtml(dealId, l, details = false) {
         const rows = l.entries.map(e => {
             const eid = Number(e.id);
             const receipt = e.kind === 'receipt';
@@ -319,6 +348,7 @@ const BrokeragePage = {
                 <td class="actions">
                     ${receipt ? rowAction('Print Receipt', `BrokeragePage.printReceipt(${eid})`, { attrs: says('Print the receipt'), read: true }) : ''}
                     ${receipt ? rowAction('Save PDF', `BrokeragePage.saveReceipt(${eid})`, { attrs: says('Save PDF of the receipt'), read: true }) : ''}
+                    ${receipt && details ? rowAction('Deposit Details', `BrokeragePage.showReceiptForm(${Number(dealId)}, ${eid})`, { attrs: `data-write ${says('Deposit details')}`, off: e.voided ? 'This receipt is void' : '' }) : ''}
                     ${rowAction('Void', `BrokeragePage.voidTrust(${Number(dealId)}, ${eid})`, { cls: 'btn-danger', attrs: `data-write data-destructive ${says('Void')}`, off: e.voided ? 'Already void' : e.cannot_void_reason || '' })}
                 </td></tr>`;
         }).join('');
@@ -370,7 +400,10 @@ const BrokeragePage = {
         const receipt = kind === 'receipt';
         const move = kind === 'commission';
         const amount = move ? Math.min(Number(d.trust.commission_due), Number(d.trust.balance)).toFixed(2) : '';
+        const state = d.trust.state || { rule: null };
+        const notes = receipt || move ? [] : state.pay_notes || [];
         return `<form id="brokerage-trust-form" onsubmit="BrokeragePage.saveTrust(event, ${Number(d.id)}, '${escapeHtml(kind)}')" data-amount-form>
+                ${notes.map(n => `<p role="note" style="margin:0 0 10px;">${escapeHtml(n)}</p>`).join('')}
                 <div class="form-grid">
                     <div class="form-group"><label for="brk-trust-date">Date *</label>
                         <input id="brk-trust-date" name="date" type="date" required value="${todayISO()}"></div>
@@ -388,6 +421,7 @@ const BrokeragePage = {
                         <input id="brk-trust-ref" name="reference" maxlength="60" autocomplete="off"></div>
                     <div class="form-group full-width"><label for="brk-trust-memo">Memo</label>
                         <input id="brk-trust-memo" name="memo" maxlength="500"></div>
+                    ${receipt && state.rule ? BrokeragePage._receiptFields({}) : ''}
                 </div>
                 ${BrokeragePage._saveButtons(receipt ? 'Save Receipt' : move ? 'Move Commission' : 'Save Payment')}
             </form>`;
@@ -411,7 +445,99 @@ const BrokeragePage = {
         };
         if (kind === 'commission') out.to_account_id = BrokeragePage._id(v.to_account_id);
         else out.party = b(v.party);
-        return out;
+        return 'deposited_date' in v ? { ...out, ...BrokeragePage.receiptPayload(v) } : out;
+    },
+
+    // ---- what a state's rule asks to have on file ----------------------------
+    _receiptFields(e) {
+        const v = BrokeragePage._val;
+        return `<div class="form-group"><label for="brk-rc-paid">Paid by</label>
+                        <select id="brk-rc-paid" name="paid_by"><option value="">Select...</option>${BrokeragePage._opts(BrokeragePage.PAID_BY, e.paid_by)}</select></div>
+                    <div class="form-group"><label for="brk-rc-for">On behalf of ${hint('Only when the money is for someone other than the person who handed it over.', 'On behalf of')}</label>
+                        <input id="brk-rc-for" name="on_behalf_of" maxlength="200" autocomplete="off" value="${v(e.on_behalf_of)}"></div>
+                    <div class="form-group"><label for="brk-rc-deposited">Deposited in the bank</label>
+                        <input id="brk-rc-deposited" name="deposited_date" type="date" value="${v(e.deposited_date)}"></div>
+                    <div class="form-group"><label for="brk-rc-clock">Time to deposit runs from ${hint('Left alone, it runs from the contract date on the deal, or from the day the money was received when that is later. Choose one if the contract says otherwise.', 'Time to deposit')}</label>
+                        <select id="brk-rc-clock" name="deposit_clock"><option value="">The dates on the deal</option>${BrokeragePage._opts(BrokeragePage.CLOCKS, e.deposit_clock)}</select></div>
+                    <div class="form-group"><label for="brk-rc-given">Receipt given for cash</label>
+                        <input id="brk-rc-given" name="receipt_given_date" type="date" value="${v(e.receipt_given_date)}"></div>`;
+    },
+
+    // Pure, so tests read it.
+    receiptPayload(v) {
+        const b = BrokeragePage._blank;
+        return {
+            paid_by: b(v.paid_by), on_behalf_of: b(v.on_behalf_of), deposited_date: b(v.deposited_date),
+            deposit_clock: b(v.deposit_clock), receipt_given_date: b(v.receipt_given_date),
+        };
+    },
+
+    async showReceiptForm(dealId, id) {
+        let deal;
+        try { deal = await API.get(`/brokerage/deals/${Number(dealId)}`); }
+        catch (err) { toast(err.message, 'error'); return; }
+        const entry = deal.trust.ledgers.flatMap(l => l.entries).find(x => x.id === id) || {};
+        openModal(`Deposit Details: ${formatCurrency(entry.amount)} from ${escapeHtml(entry.party)}`,
+            `<form id="brokerage-receipt-form" onsubmit="BrokeragePage.saveReceiptForm(event, ${Number(dealId)}, ${Number(id)})">
+                <div class="form-grid">${BrokeragePage._receiptFields(entry)}</div>${BrokeragePage._saveButtons('Save Details')}</form>`);
+    },
+
+    async saveReceiptForm(e, dealId, id) {
+        e.preventDefault();
+        try {
+            await API.put(`/brokerage/trust/${Number(id)}`, BrokeragePage.receiptPayload(BrokeragePage._values(e.target)));
+            toast('Deposit details saved');
+            closeModal();
+            App.navigate(`#/brokerage/deals/${Number(dealId)}`);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async showEscrowForm(id) {
+        let deal;
+        try { deal = await API.get(`/brokerage/deals/${Number(id)}`); }
+        catch (err) { toast(err.message, 'error'); return; }
+        openModal(`Escrow Record: ${escapeHtml(deal.property_address)}`, BrokeragePage.escrowFormHtml(deal));
+    },
+
+    // Pure, so tests read it.
+    escrowFormHtml(d) {
+        const v = BrokeragePage._val;
+        const lease = d.deal_type === 'lease';
+        const box = (id, name, label, more = '') => `<div class="form-group"><label for="${id}">${label}</label>
+                        <input id="${id}" name="${name}" value="${v(d[name])}" ${more}></div>`;
+        const head = words => `<h4 class="full-width" style="font-size:13px;margin:8px 0 0;">${words}</h4>`;
+        return `<form id="brokerage-escrow-form" onsubmit="BrokeragePage.saveEscrow(event, ${Number(d.id)})">
+                <div class="form-grid">
+                    ${head('Parties and dates')}
+                    ${box('brk-es-seller', 'seller_names', lease ? 'Landlord' : 'Seller', 'maxlength="400" autocomplete="off"')}
+                    ${box('brk-es-buyer', 'buyer_names', lease ? 'Tenant' : 'Buyer', 'maxlength="400" autocomplete="off"')}
+                    ${box('brk-es-contract', 'contract_date', lease ? 'Lease agreed to' : 'Contract accepted and signed', 'type="date"')}
+                    ${box('brk-es-notice', 'notice_date', 'Notice received that it closed or ended', 'type="date"')}
+                    ${head('What the money is paid out under')}
+                    <div class="form-group"><label for="brk-es-kind">Paid out under ${hint('Leave blank when the money is paid out because the deal closed or ended.', 'Paid out under')}</label>
+                        <select id="brk-es-kind" name="direction_kind"><option value="">The closing or the end of the deal</option>${BrokeragePage._opts(BrokeragePage.DIRECTIONS, d.direction_kind)}</select></div>
+                    ${box('brk-es-directed', 'direction_date', 'Its date (the last one received)', 'type="date"')}
+                    ${box('brk-es-who', 'direction_note', 'Who gave it', 'maxlength="400" autocomplete="off"')}
+                    ${head('A dispute over the money')}
+                    ${box('brk-es-disputed', 'disputed_date', 'In dispute since', 'type="date"')}
+                    ${box('brk-es-why', 'dispute_note', 'What it is about', 'maxlength="500"')}
+                    <div class="form-group"><label for="brk-es-outcome">How it ended</label>
+                        <select id="brk-es-outcome" name="dispute_outcome"><option value="">Not ended</option>${BrokeragePage._opts(BrokeragePage.OUTCOMES, d.dispute_outcome)}</select></div>
+                    ${box('brk-es-ended', 'dispute_outcome_date', 'Ended on', 'type="date"')}
+                </div>
+                ${BrokeragePage._saveButtons('Save Record')}
+            </form>`;
+    },
+
+    async saveEscrow(e, id) {
+        e.preventDefault();
+        const body = Object.fromEntries(Object.entries(BrokeragePage._values(e.target)).map(([k, v]) => [k, BrokeragePage._blank(v)]));
+        try {
+            await API.put(`/brokerage/deals/${Number(id)}/escrow`, body);
+            toast('Escrow record saved');
+            closeModal();
+            App.navigate(`#/brokerage/deals/${Number(id)}`);
+        } catch (err) { toast(err.message, 'error'); }
     },
 
     async saveTrust(e, id, kind) {
@@ -487,18 +613,22 @@ const BrokeragePage = {
 
     // ---- trust accounts ------------------------------------------------------
     async renderTrust() {
-        let list, accounts;
-        try { [list, accounts] = await Promise.all([API.get('/brokerage/trust-accounts'), API.get('/accounts?active_only=true')]); }
+        let list, accounts, rules;
+        try {
+            [list, accounts, rules] = await Promise.all([API.get('/brokerage/trust-accounts'), API.get('/accounts?active_only=true'), API.get('/brokerage/trust-rules')]);
+        }
         catch (err) { return BrokeragePage._problem(err); }
         const marked = new Set(list.map(t => t.account_id));
-        return BrokeragePage.trustHtml(list, accounts.filter(a => a.bank_kind === 'bank' && !marked.has(a.id)));
+        BrokeragePage._rules = rules;
+        return BrokeragePage.trustHtml(list, accounts.filter(a => a.bank_kind === 'bank' && !marked.has(a.id)), rules);
     },
 
     // Pure, so tests read it.
-    trustHtml(list, banks) {
+    trustHtml(list, banks, rules = null) {
         return `
             <div class="page-header"><h2>Trust Accounts</h2>${hintList('Trust Accounts', [
                 { text: "A bank account that holds other people's money. Every receipt and payment in it is on a deal's own ledger, entered on the deal." },
+                { name: 'Your own money', text: "The brokerage's own funds in the account, and the bank's charges on it, have a ledger of their own. Open the account to enter them." },
                 { name: 'What it refuses', text: 'Bills, checks, payroll, transfers, deposits and journal entries. Use your operating account for those.' },
                 { name: 'Reconciling', text: 'Reconcile it with the bank statement under Banking, then open the three-way reconciliation.' },
             ])}</div>
@@ -507,7 +637,7 @@ const BrokeragePage = {
         name: 'trust accounts',
         columns: [
             { label: 'Account', key: 'name' }, { label: 'In the books', cls: 'amount', key: 'book_balance' },
-            { label: "On deals' ledgers", cls: 'amount', key: 'held' }, { label: 'Deals with money', cls: 'amount', key: 'deal_count' }, 'Actions',
+            { label: "On deals' ledgers", cls: 'amount', key: 'held' }, { label: "Brokerage's own", cls: 'amount', key: 'own_funds' }, { label: 'Deals with money', cls: 'amount', key: 'deal_count' }, 'Actions',
         ],
         sort: { id: 'brokerage-trust-list' },
         items: list,
@@ -517,7 +647,273 @@ const BrokeragePage = {
                 <div class="form-group" style="margin:0;"><label for="brk-mark-account">Mark a bank account as a trust account ${hint('Only an account with a zero balance: what is in it has to be on a deal\'s ledger. Add a new bank account under Chart of Accounts first if you need one.', 'Mark a bank account')}</label>
                     <select id="brk-mark-account" name="account_id" required>${BrokeragePage._pick(banks, null, 'Select...')}</select></div>
                 <button type="submit" class="btn btn-secondary" data-write>Mark Account</button>
+            </form>
+            ${rules ? BrokeragePage.rulesHtml(rules) : ''}`;
+    },
+
+    // The state's trust account rule: what is still to do, the records it
+    // requires and what it asks to keep; or that the state is not here yet.
+    // Pure, so tests read it.
+    rulesHtml(r) {
+        const cite = c => `<span style="font-size:12px;color:var(--text-muted);">${escapeHtml(c)}</span>`;
+        const own = r.states.find(s => s.code === r.state);
+        const pick = `<div class="form-group" style="margin:0;max-width:320px;"><label for="brk-rule-state">State ${hint("The state whose trust account rules apply. It is your company's own state unless you choose another here.", 'State')}</label>
+                <select id="brk-rule-state" onchange="BrokeragePage.saveRules({ state: this.value || null })" data-write>
+                    <option value="">The company's own state${!r.chosen && own ? ` (${escapeHtml(own.name)})` : ''}</option>
+                    ${r.states.map(s => `<option value="${escapeHtml(s.code)}" ${s.code === r.chosen ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select></div>`;
+        const open = r.open.length ? `<div class="table-container"><table aria-label="Still to do">
+                <thead><tr><th scope="col">Deal or account</th><th scope="col">Still to do</th><th scope="col">Due</th></tr></thead>
+                <tbody>${r.open.map(i => `<tr><td><a href="${escapeHtml(i.link)}">${escapeHtml(i.what)}</a></td>
+                    <td><span class="badge ${BrokeragePage._ITEMS[i.kind][1]}">${BrokeragePage._ITEMS[i.kind][0]}</span> ${escapeHtml(i.text)} ${cite(i.cite)}</td><td>${i.due ? formatDate(i.due) : ''}</td></tr>`).join('')}</tbody></table></div>`
+            : '<p>Nothing is due or missing.</p>';
+        const closed = `<h4 style="font-size:13px;margin:16px 0 6px;">Days your bank was closed ${hint('Business days here are weekdays that are not federal holidays. Add any other day your bank was closed, and due dates move past it.', 'Days your bank was closed')}</h4>
+            <p style="margin:0 0 6px;">${r.closed_days.map(d => `${formatDate(d)} ${rowAction('Remove', `BrokeragePage.closedDay('${escapeHtml(d)}', false)`, { attrs: `data-write aria-label="Remove ${escapeHtml(formatDate(d))}"` })}`).join(' ')}</p>
+            <div style="display:flex;gap:8px;align-items:end;"><div class="form-group" style="margin:0;"><label for="brk-rule-closed">Another day</label><input id="brk-rule-closed" type="date"></div>
+                <button type="button" class="btn btn-secondary" data-write onclick="BrokeragePage.closedDay(document.getElementById('brk-rule-closed').value, true)">Add Day</button></div>`;
+        return `<section aria-labelledby="brokerage-rules-h" style="margin-top:28px;">
+            <h3 id="brokerage-rules-h" style="margin:0 0 6px;font-size:14px;">State Trust Account Rules</h3>
+            ${r.rule ? `<p style="margin:0 0 4px;"><strong>${escapeHtml(r.rule)}</strong></p>` : ''}
+            <p style="margin:0 0 10px;">${escapeHtml(r.sentence)}</p>
+            ${pick}
+            ${r.rule ? `<h4 style="font-size:13px;margin:16px 0 6px;">Still to do</h4>${open}
+            <h4 style="font-size:13px;margin:16px 0 6px;">Records to print</h4>
+            <ul style="margin:0;padding-left:18px;">${r.records.map(x => `<li><a href="#/reports/brokerage-state-record?record=${escapeHtml(x.key)}">${escapeHtml(x.title)}</a> ${cite(x.cite)}</li>`).join('')}</ul>
+            ${closed}
+            <h4 style="font-size:13px;margin:16px 0 6px;">What to keep yourself</h4>
+            <ul style="margin:0;padding-left:18px;">${r.checklist.map(x => `<li>${escapeHtml(x.text)} ${cite(x.cite)}</li>`).join('')}</ul>` : ''}
+        </section>`;
+    },
+
+    _rules: null,
+
+    async saveRules(change) {
+        const r = BrokeragePage._rules;
+        try {
+            await API.put('/brokerage/trust-rules', { state: r.chosen, closed_days: r.closed_days, ...change });
+            toast('Saved');
+        } catch (err) { toast(err.message, 'error'); }
+        App.navigate('#/brokerage/trust');
+    },
+
+    async closedDay(day, add) {
+        if (!day) { toast('Choose the day.', 'error'); return; }
+        const rest = BrokeragePage._rules.closed_days.filter(d => d !== day);
+        await BrokeragePage.saveRules({ closed_days: add ? [...rest, day] : rest });
+    },
+
+    // ---- one trust account ---------------------------------------------------
+    async renderTrustAccount(id) {
+        let t;
+        try { t = await API.get(`/brokerage/trust-accounts/${Number(id)}`); }
+        catch (err) { return BrokeragePage._problem(err); }
+        return BrokeragePage.trustAccountHtml(t);
+    },
+
+    // Pure, so tests read it.
+    trustAccountHtml(t) {
+        const id = Number(t.id);
+        const account = Number(t.account_id);
+        const fact = (label, value) => `<div><dt style="font-size:12px;color:var(--text-muted);">${label}</dt><dd style="margin:0;white-space:pre-line;">${value || 'Not entered'}</dd></div>`;
+        const amount = (e, on) => (on && !e.voided ? formatCurrency(e.amount) : '');
+        const own = t.own_entries.map(e => {
+            const what = `${e.kind_words}, ${formatDate(e.date)}, ${formatCurrency(e.amount)}`;
+            return `<tr${e.voided ? ' class="row--dim"' : ''}>
+                <td>${formatDate(e.date)}</td>
+                <td><a href="#/journal/${Number(e.transaction_id)}">${escapeHtml(e.kind_words)}</a>${e.voided ? ` <span class="badge badge-void">void</span> ${formatCurrency(e.amount)}` : ''}</td>
+                <td>${escapeHtml(e.other_account_name)}</td><td>${escapeHtml([e.reference, e.memo].filter(Boolean).join(', '))}</td>
+                <td class="amount">${amount(e, e.kind === 'in')}</td><td class="amount">${amount(e, e.kind !== 'in')}</td><td class="amount">${formatCurrency(e.running)}</td>
+                <td class="actions">${rowAction('Void', `BrokeragePage.voidOwn(${id}, ${Number(e.id)})`, { cls: 'btn-danger', attrs: `data-write data-destructive aria-label="${escapeHtml(`Void: ${what}`)}"`, off: e.cannot_void_reason || '' })}</td></tr>`;
+        }).join('');
+        const months = t.months.map(m => {
+            const name = escapeHtml(new Date(`${m.month}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }));
+            const day = d => (d ? formatDate(d) : '');
+            return `<tr><td>${name}${m.activity ? '' : ' (no activity)'}</td><td>${day(m.statement_date)}</td><td>${day(m.received_date)}</td>
+                <td>${m.activity ? day(m.due) : 'Not required'}</td><td>${day(m.reconciled_date)}</td><td>${day(m.keep_until)}</td>
+                <td class="actions">${rowAction('Enter Dates', `BrokeragePage.showStatementForm(${id}, '${escapeHtml(m.month)}')`, { attrs: `data-write aria-label="Enter dates for ${name}"` })}
+                    ${rowAction('Remove Dates', `BrokeragePage.removeStatement(${id}, ${Number(m.statement_id)})`, { cls: 'btn-danger', attrs: `data-write data-destructive aria-label="Remove dates for ${name}"`, off: m.statement_id ? '' : 'No dates entered' })}
+                    ${rowAction('Work Sheet', `App.navigate('#/reports/brokerage-state-record?record=reconciliation&account_id=${account}&start_date=${escapeHtml(m.month)}&end_date=${escapeHtml(m.month)}')`, { attrs: `aria-label="Reconciliation work sheet for ${name}"`, read: true })}</td></tr>`;
+        }).join('');
+        return `
+            <div class="page-header"><h2>${escapeHtml(t.name)}</h2>
+                <div class="btn-group">${rowAction('Edit', `BrokeragePage.showTrustDetails(${id})`, { attrs: 'data-write' })}
+                    ${rowAction('Three-Way Reconciliation', `App.navigate('#/reports/brokerage-trust-reconciliation?account_id=${account}')`, { read: true })}</div>
+            </div>
+            <dl style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 18px;margin:0 0 16px;">
+                ${fact('In the books', formatCurrency(t.book_balance))}
+                ${fact("On deals' ledgers", formatCurrency(t.held))}
+                ${fact("The brokerage's own funds", formatCurrency(t.own_funds))}
+                ${fact('Bank', escapeHtml(t.bank_name || ''))}
+                ${fact("Bank's address", escapeHtml(t.bank_address || ''))}
+                ${fact('Account number', t.account_number_last_four ? `ends in ${escapeHtml(t.account_number_last_four)}` : '')}
+                ${t.rule ? fact('Least to keep for no service charge', t.own_minimum === null ? '' : formatCurrency(t.own_minimum)) + fact('Proof of that', escapeHtml(t.own_minimum_proof || '')) : ''}
+                ${t.deal_id ? fact('Opened for one deal', `<a href="#/brokerage/deals/${Number(t.deal_id)}">${escapeHtml(t.deal_address)}</a>`) : ''}
+            </dl>
+            ${t.rule ? `${BrokeragePage.itemsHtml(t.items)}<p style="font-size:12px;color:var(--text-muted);">${escapeHtml(t.rule)}</p>` : ''}
+            <section aria-labelledby="brokerage-own-h" style="margin-top:20px;">
+                <h3 id="brokerage-own-h" style="margin:0 0 6px;font-size:14px;">The Brokerage's Own Funds: ${formatCurrency(t.own_funds)}</h3>
+                ${t.own_note ? `<p style="margin:0 0 8px;">${escapeHtml(t.own_note)}</p>` : ''}
+                ${t.own_warning ? `<p role="note">${escapeHtml(t.own_warning)}</p>` : ''}
+                ${own ? `<div class="table-container"><table aria-label="The brokerage's own funds">
+                    <thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col">From, to or for</th><th scope="col">Reference and memo</th><th scope="col" class="amount">In</th><th scope="col" class="amount">Out</th><th scope="col" class="amount">Balance</th><th scope="col" class="actions">Actions</th></tr></thead>
+                    <tbody>${own}</tbody></table></div>` : ''}
+                <p style="margin:8px 0;">${own ? '' : 'None. '}${Object.entries(BrokeragePage.OWN_KINDS).map(([k, words]) => rowAction(words, `BrokeragePage.showOwnForm(${id}, '${k}')`, { attrs: 'data-write', off: k === 'out' && !(Number(t.own_funds) > 0) ? 'The brokerage has no money of its own here' : '' })).join(' ')}</p>
+            </section>
+            ${t.rule ? `<section aria-labelledby="brokerage-months-h" style="margin-top:20px;">
+                <div class="settings-h-row"><h3 id="brokerage-months-h" style="margin:0;font-size:14px;">Monthly Statements</h3>${hintList('Monthly Statements', [
+        { text: "Each month's bank statement: the day you received it, and the day it has to be reconciled by." },
+        { name: 'Reconciled', text: 'The day you finished the bank reconciliation under Banking, unless you enter another here.' },
+        { name: 'No activity', text: 'A month with nothing received, deposited or paid out needs no reconciliation.' },
+    ])}</div>
+                ${months ? `<div class="table-container"><table aria-label="Monthly statements">
+                    <thead><tr><th scope="col">Month</th><th scope="col">Statement ends</th><th scope="col">Received</th><th scope="col">Reconcile by</th><th scope="col">Reconciled</th><th scope="col">Keep until</th><th scope="col" class="actions">Actions</th></tr></thead>
+                    <tbody>${months}</tbody></table></div>` : '<p>No full month has passed since the first entry.</p>'}
+            </section>` : ''}`;
+    },
+
+    async showTrustDetails(id) {
+        let t, deals;
+        try { [t, deals] = await Promise.all([API.get(`/brokerage/trust-accounts/${Number(id)}`), API.get('/brokerage/deals')]); }
+        catch (err) { toast(err.message, 'error'); return; }
+        openModal(`Trust Account: ${escapeHtml(t.name)}`, BrokeragePage.trustDetailsHtml(t, deals.map(d => ({ id: d.id, name: d.property_address }))));
+    },
+
+    // Pure, so tests read it.
+    trustDetailsHtml(t, deals) {
+        const v = BrokeragePage._val;
+        const last = v(t.account_number_last_four);
+        return `<form id="brokerage-trust-details" onsubmit="BrokeragePage.saveTrustDetails(event, ${Number(t.id)})" data-amount-form>
+                <div class="form-grid">
+                    <div class="form-group"><label for="brk-td-bank">Bank</label>
+                        <input id="brk-td-bank" name="bank_name" maxlength="100" value="${v(t.bank_name)}"></div>
+                    <div class="form-group"><label for="brk-td-number">Account number ${hint("Kept encrypted, and shared with this account's check printing details. Only the last four digits are shown again.", 'Account number')}</label>
+                        <input id="brk-td-number" name="account_number" maxlength="17" inputmode="numeric" autocomplete="off" placeholder="${last ? `Ends in ${last}; leave blank to keep it` : ''}"></div>
+                    <div class="form-group full-width"><label for="brk-td-address">Bank's address</label>
+                        <textarea id="brk-td-address" name="bank_address" rows="2" maxlength="500">${v(t.bank_address)}</textarea></div>
+                    ${t.rule ? `<div class="form-group"><label for="brk-td-minimum">Least to keep for no service charge ($)</label>
+                        <input id="brk-td-minimum" name="own_minimum" class="money" type="number" step="any" value="${v(t.own_minimum)}"></div>
+                    <div class="form-group"><label for="brk-td-proof">Proof of that ${hint("What shows the bank's minimum and where it is kept, like its fee schedule and the date on it.", 'Proof of that')}</label>
+                        <input id="brk-td-proof" name="own_minimum_proof" maxlength="300" value="${v(t.own_minimum_proof)}"></div>` : ''}
+                    <div class="form-group full-width"><label for="brk-td-deal">Opened for one deal</label>
+                        <select id="brk-td-deal" name="deal_id">${BrokeragePage._pick(deals, t.deal_id, 'No, it holds money for any deal', t.deal_address)}</select></div>
+                </div>
+                ${BrokeragePage._saveButtons('Save Account')}
             </form>`;
+    },
+
+    // A blank account number keeps the one saved. Pure, so tests read it.
+    trustDetailsPayload(v) {
+        const b = BrokeragePage._blank;
+        const out = { bank_name: b(v.bank_name), bank_address: b(v.bank_address), deal_id: BrokeragePage._id(v.deal_id) };
+        // asked for only under a state's rule
+        if ('own_minimum' in v) Object.assign(out, { own_minimum: b(v.own_minimum), own_minimum_proof: b(v.own_minimum_proof) });
+        if (b(v.account_number)) out.account_number = b(v.account_number);
+        return out;
+    },
+
+    async saveTrustDetails(e, id) {
+        e.preventDefault();
+        try {
+            await API.put(`/brokerage/trust-accounts/${Number(id)}`, BrokeragePage.trustDetailsPayload(BrokeragePage._values(e.target)));
+            toast('Trust account saved');
+            closeModal();
+            App.navigate(`#/brokerage/trust/${Number(id)}`);
+        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
+    },
+
+    async showOwnForm(id, kind) {
+        let t, trusts, accounts;
+        try {
+            [t, trusts, accounts] = await Promise.all([API.get(`/brokerage/trust-accounts/${Number(id)}`),
+                API.get('/brokerage/trust-accounts'), API.get('/accounts?active_only=true')]);
+        } catch (err) { toast(err.message, 'error'); return; }
+        const marked = new Set(trusts.map(x => x.account_id));
+        const choices = accounts.filter(a => (kind === 'fee' ? a.account_type === 'expense'
+            : (a.bank_kind === 'bank' && !marked.has(a.id)) || a.account_type === 'equity'));
+        openModal(`${BrokeragePage.OWN_KINDS[kind]}: ${escapeHtml(t.name)}`, BrokeragePage.ownFormHtml(t, kind, choices));
+    },
+
+    // Pure, so tests read it.
+    ownFormHtml(t, kind, choices) {
+        const from = { in: 'From account', fee: 'Expense account', out: 'To account' }[kind];
+        return `<form id="brokerage-own-form" onsubmit="BrokeragePage.saveOwn(event, ${Number(t.id)}, '${escapeHtml(kind)}')" data-amount-form>
+                ${kind === 'in' && t.own_note ? `<p style="margin:0 0 10px;">${escapeHtml(t.own_note)}</p>` : ''}
+                <div class="form-grid">
+                    <div class="form-group"><label for="brk-own-date">Date *</label>
+                        <input id="brk-own-date" name="date" type="date" required value="${todayISO()}"></div>
+                    <div class="form-group"><label for="brk-own-amount">Amount ($) *</label>
+                        <input id="brk-own-amount" name="amount" class="money" type="number" step="any" required></div>
+                    <div class="form-group"><label for="brk-own-other">${from} *</label>
+                        <select id="brk-own-other" name="other_account_id" required>${BrokeragePage._pick(choices, null, 'Select...')}</select></div>
+                    <div class="form-group"><label for="brk-own-ref">Check or reference</label>
+                        <input id="brk-own-ref" name="reference" maxlength="60" autocomplete="off"></div>
+                    <div class="form-group full-width"><label for="brk-own-memo">Memo</label>
+                        <input id="brk-own-memo" name="memo" maxlength="500"></div>
+                </div>
+                ${BrokeragePage._saveButtons('Save')}
+            </form>`;
+    },
+
+    async saveOwn(e, id, kind) {
+        e.preventDefault();
+        const v = BrokeragePage._values(e.target);
+        const b = BrokeragePage._blank;
+        try {
+            await API.post(`/brokerage/trust-accounts/${Number(id)}/own-funds`, {
+                kind, date: v.date, amount: b(v.amount), other_account_id: BrokeragePage._id(v.other_account_id), reference: b(v.reference), memo: b(v.memo),
+            });
+            toast('Saved');
+            closeModal();
+            App.navigate(`#/brokerage/trust/${Number(id)}`);
+        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
+    },
+
+    async voidOwn(trustId, id) {
+        if (!confirm('Void this entry? It is reversed in the books, and both stay on file.')) return;
+        try { await API.post(`/brokerage/trust-own/${Number(id)}/void`, {}); toast('Entry voided'); App.navigate(`#/brokerage/trust/${Number(trustId)}`); }
+        catch (err) { toast(err.message, 'error'); }
+    },
+
+    async showStatementForm(id, month) {
+        let t;
+        try { t = await API.get(`/brokerage/trust-accounts/${Number(id)}`); }
+        catch (err) { toast(err.message, 'error'); return; }
+        openModal(`Bank Statement: ${escapeHtml(t.name)}`, BrokeragePage.statementFormHtml(t, t.months.find(m => m.month === month) || { month }));
+    },
+
+    // Pure, so tests read it.
+    statementFormHtml(t, m) {
+        const v = BrokeragePage._val;
+        const kept = m.statement_date;
+        return `<form id="brokerage-statement-form" onsubmit="BrokeragePage.saveStatement(event, ${Number(t.id)})">
+                <div class="form-grid">
+                    <div class="form-group"><label for="brk-st-ends">Statement ends *</label>
+                        <input id="brk-st-ends" name="statement_date" type="date" required value="${v(kept || m.month)}"${kept ? ' readonly' : ''}></div>
+                    <div class="form-group"><label for="brk-st-received">Received *</label>
+                        <input id="brk-st-received" name="received_date" type="date" required value="${v(m.received_date)}"></div>
+                    <div class="form-group"><label for="brk-st-done">Reconciled ${hint('Leave blank to use the day you finish the bank reconciliation under Banking.', 'Reconciled')}</label>
+                        <input id="brk-st-done" name="reconciled_date" type="date" value="${v(kept ? m.entered_reconciled_date : '')}"></div>
+                </div>
+                ${BrokeragePage._saveButtons('Save Dates')}
+            </form>`;
+    },
+
+    async saveStatement(e, id) {
+        e.preventDefault();
+        const v = BrokeragePage._values(e.target);
+        try {
+            await API.post(`/brokerage/trust-accounts/${Number(id)}/statements`, {
+                statement_date: v.statement_date, received_date: v.received_date, reconciled_date: BrokeragePage._blank(v.reconciled_date),
+            });
+            toast('Statement dates saved');
+            closeModal();
+            App.navigate(`#/brokerage/trust/${Number(id)}`);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async removeStatement(trustId, id) {
+        if (!confirm('Remove the dates entered for this statement?')) return;
+        try { await API.del(`/brokerage/trust-statements/${Number(id)}`); toast('Dates removed'); App.navigate(`#/brokerage/trust/${Number(trustId)}`); }
+        catch (err) { toast(err.message, 'error'); }
     },
 
     trustRowHtml(t) {
@@ -525,9 +921,10 @@ const BrokeragePage = {
         const account = Number(t.account_id);
         const says = verb => `aria-label="${escapeHtml(`${verb} ${t.name}`)}"`;
         return `<tr data-id="${id}"${t.is_active ? '' : ' class="row--dim"'}>
-            <td><a href="#/reports/brokerage-trust-balances?account_id=${account}">${escapeHtml(t.name)}</a></td>
+            <td><a href="#/brokerage/trust/${id}">${escapeHtml(t.name)}</a></td>
             <td class="amount">${formatCurrency(t.book_balance)}</td>
             <td class="amount">${formatCurrency(t.held)}</td>
+            <td class="amount">${formatCurrency(t.own_funds)}</td>
             <td class="amount">${Number(t.deal_count)}</td>
             <td class="actions">
                 ${rowAction('Balances', `App.navigate('#/reports/brokerage-trust-balances?account_id=${account}')`, { attrs: says("Deals' balances in"), read: true })}

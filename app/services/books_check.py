@@ -499,6 +499,9 @@ _SOURCE_WORDS = {
     "trust_receipt": "a deal's trust ledger",
     "trust_payment": "a deal's trust ledger",
     "trust_commission": "a deal's trust ledger",
+    "trust_own_in": "the brokerage's own funds in trust",
+    "trust_own_fee": "the brokerage's own funds in trust",
+    "trust_own_out": "the brokerage's own funds in trust",
     "accountants_copy": "the accountant's changes",
 }
 

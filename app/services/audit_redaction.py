@@ -83,6 +83,8 @@ HR_TABLES = frozenset(
         "brokerage_deal_bills",
         "trust_accounts",
         "trust_entries",
+        "trust_own_entries",
+        "trust_statements",
         "brokerage_earnest_held",
     }
 )

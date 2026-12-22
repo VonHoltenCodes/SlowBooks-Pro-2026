@@ -1,6 +1,7 @@
 """Brokerage (#1696): agents, commission plans, charges and deals. Every
 refusal is a sentence the person reads."""
 
+import re
 from datetime import date as dt_date
 from decimal import Decimal
 from typing import Annotated, Optional
@@ -9,8 +10,13 @@ from pydantic import AfterValidator, Field, field_validator, model_validator
 
 from app.models.brokerage import (
     DEAL_TYPES,
+    DEPOSIT_CLOCKS,
+    DIRECTION_KINDS,
+    DISPUTE_OUTCOMES,
     FEE_KINDS,
     HOLDER_KINDS,
+    OWN_KINDS,
+    PAID_BY,
     PERCENT_OF,
     RELEASE_REASONS,
     SIDES,
@@ -346,7 +352,36 @@ class TrustAccountIn(StrictModel):
     account_id: StrictId
 
 
-class TrustEntryIn(_Tidy):
+class TrustReceiptIn(_Tidy):
+    """A receipt's own facts, which post nothing."""
+
+    deposited_date: Optional[dt_date] = None
+    deposit_clock: Optional[str] = None
+    paid_by: Optional[str] = None
+    on_behalf_of: Optional[str] = Field(None, max_length=200)
+    receipt_given_date: Optional[dt_date] = None
+
+    @field_validator("deposit_clock")
+    @classmethod
+    def _clock(cls, v):
+        return _choice(
+            v,
+            DEPOSIT_CLOCKS,
+            "The time to deposit the money runs from the contract or from the day it "
+            "was received.",
+        )
+
+    @field_validator("paid_by")
+    @classmethod
+    def _paid_by(cls, v):
+        return _choice(
+            v,
+            PAID_BY,
+            "Money is received by check, in cash, electronically or another way.",
+        )
+
+
+class TrustEntryIn(TrustReceiptIn):
     kind: str
     account_id: StrictId
     date: dt_date
@@ -374,7 +409,110 @@ class TrustEntryIn(_Tidy):
                 if self.kind == "commission"
                 else "Only the commission is moved to another bank account."
             )
+        if self.kind != "receipt" and any(
+            getattr(self, key) is not None for key in TrustReceiptIn.model_fields
+        ):
+            raise ValueError(
+                "When money was deposited and how it was paid belong to a receipt."
+            )
         return self
+
+
+class EscrowRecordIn(_Tidy):
+    """What a state's trust account rule asks a deal to record."""
+
+    seller_names: Optional[str] = Field(None, max_length=400)
+    buyer_names: Optional[str] = Field(None, max_length=400)
+    contract_date: Optional[dt_date] = None
+    notice_date: Optional[dt_date] = None
+    direction_kind: Optional[str] = None
+    direction_date: Optional[dt_date] = None
+    direction_note: Optional[str] = Field(None, max_length=400)
+    disputed_date: Optional[dt_date] = None
+    dispute_note: Optional[str] = Field(None, max_length=500)
+    dispute_outcome: Optional[str] = None
+    dispute_outcome_date: Optional[dt_date] = None
+
+    @field_validator("direction_kind")
+    @classmethod
+    def _direction(cls, v):
+        return _choice(
+            v,
+            DIRECTION_KINDS,
+            "Money is paid out under a written direction, the signed contract or a "
+            "court order.",
+        )
+
+    @field_validator("dispute_outcome")
+    @classmethod
+    def _outcome(cls, v):
+        return _choice(
+            v,
+            DISPUTE_OUTCOMES,
+            "A dispute ends with a written release, a civil action, or the money "
+            "turned over to the State.",
+        )
+
+
+class TrustAccountDetailsIn(_Tidy):
+    """What is kept about a trust account besides its money. The account
+    number left out keeps the one saved, and blank clears it."""
+
+    bank_name: Optional[str] = Field(None, max_length=100)
+    bank_address: Optional[str] = Field(None, max_length=500)
+    account_number: Optional[str] = Field(None, max_length=17)
+    own_minimum: Optional[_amount("The bank's minimum")] = None
+    own_minimum_proof: Optional[str] = Field(None, max_length=300)
+    deal_id: Optional[StrictId] = None
+
+    @field_validator("account_number")
+    @classmethod
+    def _digits(cls, v):
+        if v and not re.fullmatch(r"[0-9][0-9-]*", v):
+            raise ValueError(
+                "The account number is digits, with dashes where the bank prints "
+                "them, up to 17 characters."
+            )
+        return v
+
+
+class OwnFundsIn(_Tidy):
+    kind: str
+    date: dt_date
+    amount: _amount("The amount", above_zero=True)
+    other_account_id: Optional[StrictId] = None
+    reference: Optional[str] = Field(None, max_length=60)
+    memo: Optional[str] = Field(None, max_length=500)
+
+    @field_validator("kind")
+    @classmethod
+    def _kind(cls, v):
+        return _choice(
+            v,
+            OWN_KINDS,
+            "The brokerage's own money is put in, taken by the bank as a service "
+            "charge, or taken out.",
+        )
+
+
+class TrustStatementIn(StrictModel):
+    statement_date: dt_date
+    received_date: dt_date
+    reconciled_date: Optional[dt_date] = None
+
+    @model_validator(mode="after")
+    def _in_order(self):
+        if self.received_date < self.statement_date:
+            raise ValueError("A statement is received on or after the day it ends.")
+        if self.reconciled_date and self.reconciled_date < self.received_date:
+            raise ValueError("A statement is reconciled on or after it is received.")
+        return self
+
+
+class TrustRulesIn(_Tidy):
+    # a two-letter code; none is the company's own state
+    state: Optional[str] = Field(None, max_length=2)
+    closed_days: list[dt_date] = Field(default=[], max_length=200)
 
 
 class _HeldChecks(_Tidy):

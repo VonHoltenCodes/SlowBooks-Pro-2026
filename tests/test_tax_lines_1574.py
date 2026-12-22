@@ -851,7 +851,7 @@ def test_the_migration_is_the_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
-    assert script.get_heads() == ["b8e41c7d1696"]  # brokerage (#1696)
+    assert script.get_heads() == ["c2f95a3e1696"]  # brokerage (#1696)
     assert script.get_revision(REVISION).down_revision == BELOW
 
 

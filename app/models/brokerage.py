@@ -23,6 +23,10 @@
 #   TrustAccount        a bank account marked as holding other people's money.
 #   TrustEntry          one receipt or payment on a deal's trust ledger, void
 #                       ones included.
+#   TrustOwnEntry       the brokerage's own money in a trust account, kept there
+#                       for the bank's service charges, and those charges.
+#   TrustStatement      a trust account's bank statement: the day it was
+#                       received, and the day it was reconciled.
 #   EarnestHeld         earnest money someone else holds: a record, no posting.
 #
 # See app/services/brokerage.py for the arithmetic, brokerage_closing.py for
@@ -71,6 +75,17 @@ HOLDER_KINDS = (
     "other",
 )
 RELEASE_REASONS = ("closing", "fell_through")
+# The brokerage's own money in a trust account: put in, taken by the bank as
+# a service charge, or taken back out
+OWN_KINDS = ("in", "fee", "out")
+# How a receipt was paid, and what the time to deposit it runs from: the
+# accepted contract (a lease agreed to), or receipt of the money
+PAID_BY = ("check", "cash", "electronic", "other")
+DEPOSIT_CLOCKS = ("contract", "receipt")
+# What money is paid out under, besides the closing or the deal's end
+DIRECTION_KINDS = ("written", "contract", "court")
+# How a dispute over the money ended
+DISPUTE_OUTCOMES = ("release", "court", "state")
 
 
 class CommissionPlan(Base):
@@ -282,6 +297,21 @@ class BrokerageDeal(Base):
     closing_company_address = Column(Text, nullable=True)
     closing_file_number = Column(String(60), nullable=True)
     notes = Column(Text, nullable=True)
+    # What a state's trust account rule asks for (services/trust_rules); none
+    # of it posts. The parties: the seller or landlord, the buyer or tenant
+    seller_names = Column(String(400), nullable=True)
+    buyer_names = Column(String(400), nullable=True)
+    # The day the brokerage had notice that the deal closed or ended
+    notice_date = Column(Date, nullable=True)
+    # What the money is paid out under, its date and who gave it
+    direction_kind = Column(String(10), nullable=True)
+    direction_date = Column(Date, nullable=True)
+    direction_note = Column(String(400), nullable=True)
+    # A dispute over the money, and how it ended
+    disputed_date = Column(Date, nullable=True)
+    dispute_note = Column(String(500), nullable=True)
+    dispute_outcome = Column(String(10), nullable=True)
+    dispute_outcome_date = Column(Date, nullable=True)
     # The order deals closed on one day were closed in; kept by a reopened
     # deal, so correcting it does not move it behind the others
     close_seq = Column(Integer, nullable=True)
@@ -434,6 +464,15 @@ class TrustAccount(Base):
     # The newest ledger entry there was when it was marked: anything on the
     # account up to it belongs to the time before. A plain id, no foreign key.
     last_transaction_id = Column(Integer, nullable=False, default=0)
+    # The bank's address; its name and the account number, encrypted, are the
+    # account's check details (models/bank_check_details.py)
+    bank_address = Column(Text, nullable=True)
+    # The least the bank asks to be kept there to charge nothing, and where
+    # the proof of that is
+    own_minimum = Column(Numeric(15, 2), nullable=True)
+    own_minimum_proof = Column(String(300), nullable=True)
+    # The one deal it was opened for. A plain id, no foreign key.
+    deal_id = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     account = relationship("Account")
@@ -462,11 +501,62 @@ class TrustEntry(Base):
     )
     void_transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True)
     voided = Column(Boolean, nullable=False, default=False)
+    # A receipt's own facts, which change no posting: the day it was put in
+    # the bank, what that is timed from, how it was paid, who it was paid
+    # for when not the payer, and the day the payor was given a receipt
+    deposited_date = Column(Date, nullable=True)
+    deposit_clock = Column(String(10), nullable=True)
+    paid_by = Column(String(12), nullable=True)
+    on_behalf_of = Column(String(200), nullable=True)
+    receipt_given_date = Column(Date, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     deal = relationship("BrokerageDeal", back_populates="trust_entries")
     account = relationship("Account", foreign_keys=[account_id])
     to_account = relationship("Account", foreign_keys=[to_account_id])
+
+
+class TrustOwnEntry(Base):
+    """The brokerage's own money in a trust account. It is on no deal."""
+
+    __tablename__ = "trust_own_entries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    account_id = Column(Integer, ForeignKey("accounts.id"), nullable=False, index=True)
+    kind = Column(String(4), nullable=False)
+    date = Column(Date, nullable=False)
+    amount = Column(Numeric(15, 2), nullable=False)
+    # The bank account it came from or went to, or the expense account a
+    # service charge is posted to
+    other_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=False)
+    reference = Column(String(60), nullable=True)
+    memo = Column(String(500), nullable=True)
+    transaction_id = Column(
+        Integer, ForeignKey("transactions.id"), nullable=False, index=True
+    )
+    void_transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True)
+    voided = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    account = relationship("Account", foreign_keys=[account_id])
+    other_account = relationship("Account", foreign_keys=[other_account_id])
+
+
+class TrustStatement(Base):
+    __tablename__ = "trust_statements"
+
+    id = Column(Integer, primary_key=True, index=True)
+    account_id = Column(Integer, ForeignKey("accounts.id"), nullable=False, index=True)
+    # The day the statement ends, and the day it was received
+    statement_date = Column(Date, nullable=False)
+    received_date = Column(Date, nullable=False)
+    # Blank: the day its bank reconciliation was completed here
+    reconciled_date = Column(Date, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("account_id", "statement_date", name="uq_trust_statement"),
+    )
 
 
 class EarnestHeld(Base):
@@ -495,6 +585,8 @@ class EarnestHeld(Base):
 
 # Money held for others: added after the tables below, in its own migration
 TRUST_TABLES = (TrustAccount, TrustEntry, EarnestHeld)
+# A state's rule, and the brokerage's own money: the migration after that
+RULE_TABLES = (TrustOwnEntry, TrustStatement)
 
 TABLES = (
     CommissionPlan,

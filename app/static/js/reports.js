@@ -64,6 +64,7 @@ const ReportsPage = {
         'brokerage-trust-balances': { label: 'Trust Balances by Deal', open: (p) => ReportsPage.brokerageTrustBalances(p), asOf: true, realEstate: true, keep: ['account_id', 'include_zero'] },
         'brokerage-trust-ledger': { label: 'Trust Ledger', open: (p) => ReportsPage.brokerageTrustLedger(p), realEstate: true, keep: ['deal_id'] },
         'brokerage-trust-reconciliation': { label: 'Three-Way Reconciliation', open: (p) => ReportsPage.brokerageTrustReconciliation(p), asOf: true, realEstate: true, keep: ['account_id'] },
+        'brokerage-state-record': { label: 'State Trust Records', open: (p) => ReportsPage.brokerageStateRecord(p), realEstate: true, keep: ['record', 'account_id', 'full_numbers'] },
         'estimate-closing-rate': { label: 'Estimate Closing Rate', open: (p) => ReportsPage.estimateClosingRate(p), keep: ['customer_id', 'job_type', 'before_tax'] },
         'budget-vs-actual':     { label: 'Budget vs Actual',   open: (p) => { if (/^\d{4}$/.test(p.year || '')) { BudgetsPage._year = parseInt(p.year, 10); BudgetsPage._fyChosen = true; } else if (/^\d{4}$/.test(p.fiscal_year || '')) { BudgetsPage._year = parseInt(p.fiscal_year, 10); BudgetsPage._fyChosen = true; } return BudgetsPage.showVariance(p); } },
         'financial-statements': { label: 'Financial Statements Pack', open: (p) => ReportsPage.financialStatementsPdf(p) },
@@ -498,6 +499,7 @@ const ReportsPage = {
                 card('brokerage-trust-balances', 'Trust Balances by Deal', 'What each deal has in a trust account on a day'),
                 card('brokerage-trust-ledger', 'Trust Ledger', 'One deal\'s receipts and payments in trust, with a running balance'),
                 card('brokerage-trust-reconciliation', 'Three-Way Reconciliation', 'A trust account\'s bank statement, its book balance and the deals\' ledgers side by side, with every difference explained'),
+                card('brokerage-state-record', 'State Trust Records', 'The trust account records your state\'s rule requires, to print, for the states that are here'),
             );
         }
         // In their sections (#936), the sections in their fixed order, each
@@ -547,7 +549,7 @@ const ReportsPage = {
         'brokerage-agents': 'brokerage', 'brokerage-pending': 'brokerage', 'brokerage-sources': 'brokerage',
         'brokerage-agent-statement': 'brokerage', 'brokerage-earnest-money': 'brokerage',
         'brokerage-trust-balances': 'brokerage', 'brokerage-trust-ledger': 'brokerage',
-        'brokerage-trust-reconciliation': 'brokerage',
+        'brokerage-trust-reconciliation': 'brokerage', 'brokerage-state-record': 'brokerage',
     },
 
     // A card and its view, for arranging: its section (#936), its title as
@@ -4968,7 +4970,12 @@ ReportsPage._brokerageHtml = function (name, data, qs) {
                 ? `<td><a href="${escapeHtml(r.link.replace(/^\/#/, '#'))}">${plain(r[c.key])}</a></td>` : cell(r, c))).join('')}</tr>`;
         };
         const total = s.total && s.rows.length ? `<tr style="font-weight:700; background:var(--gray-50);">${s.columns.map(c => cell(s.total, c)).join('')}</tr>` : '';
-        return `${data.sections.length > 1 ? `<h3 style="margin:16px 0 6px; font-size:13px;">${plain(s.title)}</h3>` : ''}
+        // a heading over the sections of one kind, and a line about one
+        const at = data.sections.indexOf(s);
+        const group = s.group && (!at || data.sections[at - 1].group !== s.group)
+            ? `<h3 style="margin:20px 0 0; font-size:15px;">${plain(s.group)}</h3>` : '';
+        return `${group}${data.sections.length > 1 ? `<h3 style="margin:16px 0 6px; font-size:13px;">${plain(s.title)}</h3>` : ''}
+            ${(s.notes || []).map(n => `<p style="margin:0 0 6px;">${plain(n)}</p>`).join('')}
             <div class="table-container"><table aria-label="${plain(s.title)}">
                 <thead><tr>${s.columns.map(c => `<th scope="col"${['money', 'int', 'num'].includes(c.kind) ? ' class="amount"' : ''}>${plain(c.label)}</th>`).join('')}</tr></thead>
                 <tbody>${s.rows.map(row).join('') || `<tr><td colspan="${s.columns.length}">${plain(s.empty)}</td></tr>`}${total}</tbody>
@@ -5075,6 +5082,31 @@ ReportsPage.brokerageTrustReconciliation = async function (prefill) {
         const qs = `account_id=${Number(p.account_id)}&as_of=${day.as_of_date}`;
         return ReportsPage._brokerageHtml('brokerage-trust-reconciliation', await API.get(`/reports/brokerage-trust-reconciliation?${qs}`), qs);
     }, 'As Of', true, { view: 'brokerage-trust-reconciliation', prefill, params, toolbar, wide: true, spotlight: false });
+};
+
+// The records a state's trust account rule requires. The rule says which there
+// are; a state that is not here says so. The work sheet is of the last
+// statement reconciled by the end of the dates chosen.
+ReportsPage.brokerageStateRecord = async function (prefill) {
+    const rules = await API.get('/brokerage/trust-rules');
+    const records = rules.records.map(r => ({ id: r.key, name: r.title }));
+    const { params: account, toolbar: accounts } = await ReportsPage._brokerageAccounts(prefill);
+    const params = { record: ReportsPage._brokerageChosen(records, prefill && prefill.record), ...account };
+    if (prefill && prefill.full_numbers) params.full_numbers = 'true';
+    const toolbar = records.length ? ReportsPage._brokeragePick('brk-report-record', 'Record', 'record', records, params.record) + accounts : '';
+    await ReportsPage.openPeriodModal('State Trust Records', ReportsPage.defaultPeriod(), async (_period, range, p) => {
+        if (!p.record) return ReportsPage._brokerageNone(rules.sentence, '#/brokerage/trust', 'Trust Accounts');
+        if (!p.account_id) return ReportsPage._noTrustAccount();
+        const takes = rules.records.find(r => r.key === p.record).takes;
+        const qs = [`record=${encodeURIComponent(p.record)}`,
+            takes.includes('account') && `account_id=${Number(p.account_id)}`,
+            takes.includes('period') && `start_date=${range.start}&end_date=${range.end}`,
+            takes.includes('as_of') && `as_of=${range.end}`,
+            takes.includes('numbers') && p.full_numbers && 'full_numbers=true'].filter(Boolean).join('&');
+        const numbers = takes.includes('numbers') ? `<div class="form-group"><label><input type="checkbox" id="brk-report-numbers" style="width:auto;"${p.full_numbers ? ' checked' : ''}
+            onchange="ReportsPage.setParam('full_numbers', this.checked ? 'true' : null)"> Print whole account numbers</label> ${hint('The printed page and the PDF then show each account number in full. The screen and the CSV file always show the last four digits.', 'Print whole account numbers')}</div>` : '';
+        return numbers + ReportsPage._brokerageHtml('brokerage-state-record', await API.get(`/reports/brokerage-state-record?${qs}`), qs);
+    }, 'Dates', false, { view: 'brokerage-state-record', prefill, params, toolbar, wide: true, spotlight: false });
 };
 
 ReportsPage.costToCompleteForecast = async function (prefill) {

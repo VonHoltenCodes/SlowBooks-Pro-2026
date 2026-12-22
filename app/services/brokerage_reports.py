@@ -828,6 +828,9 @@ def three_way(
     on = recon.statement_date if recon else as_of
     book = trust.book_balance(db, account, on)
     ledgers = trust.held_in(db, account.id, on)
+    # the brokerage's own money there: named only where there has been some
+    own = trust.own_balance(db, account.id, on)
+    has_own = bool(trust.own_entries(db, account.id))
     statement, not_on_statement = None, []
     notes = []
     if recon is not None:
@@ -848,7 +851,7 @@ def three_way(
             f"{date_text(as_of)}. Reconcile it under Banking to compare all three."
         )
     no_deal = _on_no_deal(db, account, on)
-    rest = _q(book - ledgers - _sum(no_deal, "amount")["amount"])
+    rest = _q(book - ledgers - own - _sum(no_deal, "amount")["amount"])
     if rest:
         no_deal.append(
             {
@@ -858,12 +861,18 @@ def three_way(
                 "amount": rest,
             }
         )
-    agree = statement is not None and statement == book == ledgers
+    held = _q(ledgers + own)
+    agree = statement is not None and statement == book == held
     figures = [
         {"label": "Bank statement balance", "amount": statement},
         {"label": "Balance in the books", "amount": book},
         {"label": "Total of the deals' ledgers", "amount": ledgers},
     ]
+    if has_own:
+        figures += [
+            {"label": "The brokerage's own funds", "amount": own},
+            {"label": "Deals' ledgers and own funds together", "amount": held},
+        ]
     explained = [
         col("date", "Date", "date"),
         col("what", "What"),
@@ -892,7 +901,7 @@ def three_way(
             "From the deals' ledgers to the books",
             explained,
             no_deal,
-            {"date": "Difference", "amount": _q(book - ledgers)},
+            {"date": "Difference", "amount": _q(book - held)},
             "No difference.",
         )
     )
@@ -934,6 +943,7 @@ def three_way(
         "statement_balance": statement,
         "book_balance": book,
         "ledger_total": ledgers,
+        "own_funds": own,
         "agree": agree,
         "notes": notes,
         "sections": sections,

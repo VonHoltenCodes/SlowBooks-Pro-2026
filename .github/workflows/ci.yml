@@ -843,8 +843,10 @@ jobs:
           # test_browser_brokerage_1696.py, and the PostgreSQL step of
           # test_migration_brokerage_1696.py. 602 with its earnest money and
           # reports: test_browser_brokerage_trust_1696.py and the PostgreSQL
-          # step of test_migration_brokerage_trust_1696.py.
-          MAX_SKIPS: "602"
+          # step of test_migration_brokerage_trust_1696.py. 604 with the
+          # state rules: test_browser_trust_rules_1696.py and the PostgreSQL
+          # step of test_migration_trust_rules_1696.py.
+          MAX_SKIPS: "604"
         run: |
           total=0
           for f in shards/*/skips.txt; do

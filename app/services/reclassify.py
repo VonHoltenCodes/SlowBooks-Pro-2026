@@ -104,6 +104,9 @@ SOURCE_LABELS = {
     "trust_receipt": "Trust receipt",
     "trust_payment": "Trust payment",
     "trust_commission": "Commission from trust",
+    "trust_own_in": "Own funds put in trust",
+    "trust_own_fee": "Trust service charge",
+    "trust_own_out": "Own funds out of trust",
     "adjustment": "Inventory adjustment",
     "inventory_adjustment": "Inventory adjustment",
 }

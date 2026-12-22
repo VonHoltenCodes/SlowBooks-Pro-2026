@@ -30,6 +30,8 @@ from app.models.brokerage import (
     EarnestHeld,
     TrustAccount,
     TrustEntry,
+    TrustOwnEntry,
+    TrustStatement,
 )
 from app.models.accounts import Account
 from app.models.contacts import Customer, Vendor
@@ -49,14 +51,20 @@ from app.schemas.brokerage import (
     DealUpdate,
     EarnestHeldCreate,
     EarnestHeldUpdate,
+    EscrowRecordIn,
+    OwnFundsIn,
     TeamCreate,
     TeamUpdate,
+    TrustAccountDetailsIn,
     TrustAccountIn,
     TrustEntryIn,
+    TrustReceiptIn,
+    TrustRulesIn,
+    TrustStatementIn,
 )
 from app.services import brokerage as calc
 from app.services import brokerage_closing as closing
-from app.services import trust
+from app.services import bank_check_details, trust, trust_rules
 from app.services.jobs_service import (
     delete_job_setup,
     find_job,
@@ -672,6 +680,7 @@ def _trust_response(db: Session, deal: BrokerageDeal) -> dict:
         "balance": trust.balance(deal),
         "commission_due": trust.commission_due(deal),
         "ledgers": ledgers,
+        "state": trust_rules.deal_view(db, deal),
     }
 
 
@@ -839,6 +848,7 @@ def delete_deal(deal_id: int, db: Session = Depends(get_db)):
     if why:
         _refuse(why, 409)
     job = deal.job
+    db.query(TrustAccount).filter_by(deal_id=deal.id).update({"deal_id": None})
     db.delete(deal)
     db.flush()
     kept = _job_has_postings(db, job.id) or bool(records_on_job(db, job.id))
@@ -1024,6 +1034,7 @@ def _trust_account_response(db: Session, row: TrustAccount) -> dict:
         "is_active": row.account.is_active,
         "book_balance": trust.book_balance(db, row.account),
         "held": trust.held_in(db, row.account_id),
+        "own_funds": trust.own_balance(db, row.account_id),
         "deal_count": sum(1 for v in per_deal.values() if v),
         "can_unmark": not why,
         "cannot_unmark_reason": why,
@@ -1059,9 +1070,242 @@ def unmark_trust_account(trust_id: int, db: Session = Depends(get_db)):
     if why:
         _refuse(why, 409)
     name = row.account.name
+    db.query(TrustStatement).filter_by(account_id=row.account_id).delete()
     db.delete(row)
     db.commit()
     return {"message": f"{name} is an ordinary bank account again"}
+
+
+def _trust_detail(db: Session, row: TrustAccount) -> dict:
+    """One trust account in full. The account number reads as its last four."""
+    rule = trust_rules.rule_for(db)
+    ctx = trust_rules.context(db)
+    bank = bank_check_details.describe(db, row.account_id)
+    own = trust.own_balance(db, row.account_id)
+    deal = db.get(BrokerageDeal, row.deal_id) if row.deal_id else None
+    return {
+        **_trust_account_response(db, row),
+        "bank_name": bank["bank_name"],
+        "account_number_last_four": bank["account_number_last_four"],
+        "bank_address": row.bank_address,
+        "own_minimum": row.own_minimum,
+        "own_minimum_proof": row.own_minimum_proof,
+        "deal_id": row.deal_id,
+        "deal_address": deal.property_address if deal else None,
+        "own_warning": (
+            f"Bank service charges have taken {calc.usd(-own)} more than the "
+            "brokerage has put in, so money held for others is short by that much. "
+            "Put it in."
+            if own < 0
+            else ""
+        ),
+        "own_entries": [
+            {
+                **_columns(r.entry),
+                "kind_words": trust.own_words(r.entry),
+                "other_account_name": r.entry.other_account.name,
+                "running": r.running,
+                "cannot_void_reason": trust.own_void_refusal(db, r.entry),
+            }
+            for r in trust.own_ledger(db, row.account_id)
+        ],
+        "rule": rule.heading if rule else None,
+        "own_note": rule.own_note if rule else "",
+        "items": (
+            [i.as_dict() for i in rule.account_items(db, row, ctx)] if rule else []
+        ),
+        "months": rule.months(db, row, ctx) if rule else [],
+    }
+
+
+@router.get("/trust-rules")
+def get_trust_rules(db: Session = Depends(get_db)):
+    """The state whose trust account rules apply, what SlowBooks Pro has of
+    them, and everything still to do under them on any deal or account."""
+    code, chosen = trust_rules.current_state(db)
+    rule = trust_rules.rule_for(db)
+    return {
+        "state": code,
+        "chosen": chosen,
+        "states": [
+            {"code": c, "name": n, "has_rule": c in trust_rules.RULES}
+            for c, n in sorted(trust_rules.states().items(), key=lambda s: s[1])
+        ],
+        "closed_days": trust_rules.closed_days(db),
+        "rule": rule.heading if rule else None,
+        "sentence": rule.responsible if rule else trust_rules.not_added(db),
+        "records": [
+            {"key": r.key, "title": r.title, "cite": r.cite, "takes": r.takes}
+            for r in (rule.records if rule else ())
+        ],
+        "checklist": [
+            {"text": text, "cite": cite}
+            for text, cite in (rule.checklist if rule else ())
+        ],
+        "open": trust_rules.still_open(db),
+    }
+
+
+@router.put("/trust-rules")
+def set_trust_rules(data: TrustRulesIn, db: Session = Depends(get_db)):
+    """Choose the state whose rules apply (none: the company's own state), and
+    the days, besides weekends and federal holidays, the bank was closed."""
+    state = trust_rules.state_code(data.state)
+    if data.state and state is None:
+        _refuse("Choose a state from the list.")
+    trust_rules.save(db, state, data.closed_days)
+    db.commit()
+    return get_trust_rules(db)
+
+
+@router.get("/trust-accounts/{trust_id}")
+def get_trust_account(trust_id: int, db: Session = Depends(get_db)):
+    """One trust account: its bank, the brokerage's own money in it, and its
+    monthly statements under the state's rule."""
+    return _trust_detail(db, _get(db, TrustAccount, trust_id, "Trust account"))
+
+
+@router.put("/trust-accounts/{trust_id}")
+def update_trust_account(
+    trust_id: int, data: TrustAccountDetailsIn, db: Session = Depends(get_db)
+):
+    """The bank's name and address, the account number (kept encrypted, as a
+    check's is), the bank's minimum, and the one deal it was opened for."""
+    row = _get(db, TrustAccount, trust_id, "Trust account")
+    fields = data.model_dump(exclude_unset=True)
+    if fields.get("deal_id") is not None:
+        _get(db, BrokerageDeal, fields["deal_id"], "Deal")
+    bank = {
+        key: fields.pop(key) or ""
+        for key in ("bank_name", "account_number")
+        if key in fields
+    }
+    for key, value in fields.items():
+        setattr(row, key, value)
+    if bank:
+        bank_check_details.save(db, row.account_id, bank)
+    db.commit()
+    return _trust_detail(db, row)
+
+
+@router.post("/trust-accounts/{trust_id}/own-funds", status_code=201)
+def enter_own_funds(trust_id: int, data: OwnFundsIn, db: Session = Depends(get_db)):
+    """The brokerage's own money put into or taken out of the account, or the
+    bank's service charge on it."""
+    row = _get(db, TrustAccount, trust_id, "Trust account")
+    rule = trust_rules.rule_for(db)
+    fields = data.model_dump()
+    try:
+        trust.enter_own(
+            db,
+            row,
+            on=fields.pop("date"),
+            purpose=rule.own_purpose if rule else "",
+            **fields,
+        )
+    except calc.BrokerageProblem as exc:
+        db.rollback()
+        _refuse(str(exc), 409)
+    db.commit()
+    return _trust_detail(db, row)
+
+
+@router.post("/trust-own/{entry_id}/void")
+def void_own_funds(entry_id: int, db: Session = Depends(get_db)):
+    """Reverse an entry of the brokerage's own money. Both stay on file."""
+    entry = _get(db, TrustOwnEntry, entry_id, "Entry")
+    try:
+        trust.void_own(db, entry)
+    except calc.BrokerageProblem as exc:
+        db.rollback()
+        _refuse(str(exc), 409)
+    db.commit()
+    row = db.query(TrustAccount).filter_by(account_id=entry.account_id).one()
+    return _trust_detail(db, row)
+
+
+@router.post("/trust-accounts/{trust_id}/statements", status_code=201)
+def save_trust_statement(
+    trust_id: int, data: TrustStatementIn, db: Session = Depends(get_db)
+):
+    """The day a bank statement was received, and the day it was reconciled
+    when that was not here. The same statement again replaces the dates."""
+    row = _get(db, TrustAccount, trust_id, "Trust account")
+    kept = (
+        db.query(TrustStatement)
+        .filter_by(account_id=row.account_id, statement_date=data.statement_date)
+        .first()
+    )
+    if kept is None:
+        kept = TrustStatement(account_id=row.account_id)
+        db.add(kept)
+    for key, value in data.model_dump().items():
+        setattr(kept, key, value)
+    db.commit()
+    return _trust_detail(db, row)
+
+
+@router.delete("/trust-statements/{statement_id}")
+def delete_trust_statement(statement_id: int, db: Session = Depends(get_db)):
+    kept = _get(db, TrustStatement, statement_id, "Statement")
+    db.delete(kept)
+    db.commit()
+    return {"message": "Statement dates removed"}
+
+
+def _check_deposited(deposited: Optional[dt_date], received: dt_date) -> None:
+    if deposited is not None and deposited < received:
+        _refuse("The money can't be deposited before it was received.")
+
+
+@router.put("/deals/{deal_id}/escrow")
+def update_escrow_record(
+    deal_id: int, data: EscrowRecordIn, db: Session = Depends(get_db)
+):
+    """Who the parties are, when the brokerage had notice that the deal closed
+    or ended, what the money is paid out under, and a dispute over it. Posts
+    nothing, so a closed deal takes it too."""
+    deal = _get(db, BrokerageDeal, deal_id, "Deal")
+    for key, value in data.model_dump(exclude_unset=True).items():
+        setattr(deal, key, value)
+    direction = (deal.direction_kind, deal.direction_date, deal.direction_note)
+    problem = ""
+    if any(direction) and not all(direction):
+        problem = (
+            "Enter what the money is paid out under, its date and who gave it, or "
+            "none of them."
+        )
+    elif (deal.dispute_outcome is None) != (deal.dispute_outcome_date is None):
+        problem = "Enter how the dispute ended and the day, or neither."
+    elif deal.disputed_date is None and (deal.dispute_outcome or deal.dispute_note):
+        problem = "Enter the day the dispute began."
+    elif deal.dispute_outcome_date and deal.dispute_outcome_date < deal.disputed_date:
+        problem = "A dispute can't end before it began."
+    if problem:
+        db.rollback()
+        _refuse(problem)
+    if "contract_date" in data.model_fields_set:
+        deal.job.start_date = deal.contract_date
+    db.commit()
+    db.refresh(deal)
+    return _deal_response(db, deal, detail=True)
+
+
+@router.put("/trust/{entry_id}")
+def update_trust_receipt(
+    entry_id: int, data: TrustReceiptIn, db: Session = Depends(get_db)
+):
+    """When a receipt was deposited, how it was paid and who for. Its amount
+    and date are on the books: void it to change those."""
+    entry = _get(db, TrustEntry, entry_id, "Trust entry")
+    if entry.kind != "receipt" or entry.voided:
+        _refuse("Only a receipt that is not void has these details.", 409)
+    _check_deposited(data.deposited_date, entry.date)
+    for key, value in data.model_dump(exclude_unset=True).items():
+        setattr(entry, key, value)
+    db.commit()
+    db.refresh(entry.deal)
+    return _deal_response(db, entry.deal, detail=True)
 
 
 @router.post("/deals/{deal_id}/trust", status_code=201)
@@ -1070,6 +1314,7 @@ def enter_trust(deal_id: int, data: TrustEntryIn, db: Session = Depends(get_db))
     below zero, or its commission moved to an operating account."""
     deal = _get(db, BrokerageDeal, deal_id, "Deal")
     fields = data.model_dump()
+    _check_deposited(data.deposited_date, data.date)
     try:
         trust.enter(db, deal, on=fields.pop("date"), **fields)
     except calc.BrokerageProblem as exc:
