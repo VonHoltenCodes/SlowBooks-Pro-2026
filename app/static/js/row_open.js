@@ -76,6 +76,8 @@ const RowOpen = {
 
     _usable(el) {
         if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+        // a button folded into the row's More (#1682) is the row's still
+        if (typeof TableFit !== 'undefined' && TableFit.folded(el)) return true;
         return typeof _drawn === 'function' ? _drawn(el) : true;
     },
 

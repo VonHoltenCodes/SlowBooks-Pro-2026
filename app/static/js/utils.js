@@ -1774,7 +1774,8 @@ function openModal(title, html, opts) {
     // none (dialogOpener, NEW-320)
     const opener = dialogOpener();
     if (!replacing) {
-        _modalOpener = opener;
+        // an item of a row's More hands back to More: the menu closes
+        _modalOpener = RowMore.buttonOf(opener);
         _modalOpenerPressed = opener !== active;
     }
     // opts.onClose runs once, however the dialog closes: a button, ×, Escape
@@ -2605,6 +2606,12 @@ function rowMore(items) {
 const RowMore = {
     _open: null,  // { btn, menu, at: the button's place when it opened }
 
+    // the More button of an item in its menu; any other control is itself
+    buttonOf(el) {
+        const w = el && el.closest && el.closest('.row-more-menu') ? el.closest('[data-row-more]') : null;
+        return (w && w.querySelector('.row-more-btn')) || el;
+    },
+
     // the items a sign-in is offered: not hidden by the role passes
     items(menu) {
         return [...menu.querySelectorAll('[role="menuitem"]')]
@@ -2628,6 +2635,8 @@ const RowMore = {
         menu.hidden = false;
         btn.setAttribute('aria-expanded', 'true');
         RowMore._open = { btn, menu, at: null };
+        // over the cells under it where the column is held (#1682)
+        if (btn.closest('td')) btn.closest('td').classList.add('row-more-open');
         RowMore.place(btn, menu);
         items[last ? items.length - 1 : 0].focus({ preventScroll: true });
     },
@@ -2638,6 +2647,7 @@ const RowMore = {
         RowMore._open = null;
         o.menu.hidden = true;
         o.btn.setAttribute('aria-expanded', 'false');
+        if (o.btn.closest('td')) o.btn.closest('td').classList.remove('row-more-open');
         if (refocus && o.btn.isConnected) o.btn.focus();
     },
 

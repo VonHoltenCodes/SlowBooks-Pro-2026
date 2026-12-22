@@ -368,7 +368,10 @@ const App = {
                 c.style.setProperty('--frozen-head', `${t.tHead.offsetHeight}px`);
             }
         }
-        if (c.scrollWidth > c.clientWidth) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (c.scrollWidth > c.clientWidth) {
+            a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            if (typeof TableFit !== 'undefined') TableFit.clearPinned(c, a);  // (#1682)
+        }
         else if (frozen && c.scrollHeight > c.clientHeight) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     },
 
