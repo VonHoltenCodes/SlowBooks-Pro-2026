@@ -1091,7 +1091,9 @@
                 companyLogo = typeof status.company_logo_url === "string" ? status.company_logo_url : "";
                 if (window.SlowBooksAppIcon) window.SlowBooksAppIcon(status.app_manifest_url, status.app_touch_icon_url);
                 existingCompany = {
-                    name: status.company_name || "",
+                    // on sign-in, as the company list names it: a restored
+                    // copy's books still carry the original's name (#1705)
+                    name: (!status.setup_needed && status.company_listed_name) || status.company_name || "",
                     hasData: status.has_data === true,
                 };
                 if (status.authenticated) return false;

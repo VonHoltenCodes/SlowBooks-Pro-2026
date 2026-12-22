@@ -169,6 +169,17 @@ def _company_name(db: Session) -> str:
     return "" if name == placeholder else name
 
 
+def _listed_name() -> str:
+    """The name the company list (the picker, and Server Edition's sign-in
+    list) gives the company in hand, or "" where there is no such list."""
+    from app.services.company_service import current_manifest_name
+
+    try:
+        return current_manifest_name() or ""
+    except Exception:
+        return ""
+
+
 def _desktop_window(request: Request) -> bool:
     """True when the request comes from the desktop app's own window: the
     launcher's flag, not the windowless Server Edition (--serve-lan), and a
@@ -574,6 +585,14 @@ def _auth_status(request: Request, db: Session) -> dict:
     # New Company dialog (F3) nor silently renames a file that already holds
     # a company's books (2.9.0 gate).
     out["company_name"] = _company_name(db)
+    if not setup_needed:
+        # The company list's name for this file when it is another one: a
+        # restored copy is "Lantern Hill Pottery (2)" on the picker while its
+        # books still say "Lantern Hill Pottery", and the unlock screen
+        # names the company as it was picked (#1705).
+        listed = _listed_name()
+        if listed and listed != out["company_name"]:
+            out["company_listed_name"] = listed
     # Its own logo (2.32.0), when it turned "Show the company logo in
     # SlowBooks Pro" on: the address only, and only then, so a company that
     # has not opted in reads as one with no logo.
