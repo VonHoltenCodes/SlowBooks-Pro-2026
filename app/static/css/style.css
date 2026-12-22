@@ -2962,6 +2962,10 @@ tr.clickable { cursor: pointer; }
     overflow-y: auto;
 }
 .splash-scroll > :last-child { margin-bottom: 4px; }
+/* Its focus ring is drawn inside it: it reaches the frame's sides, so a
+   ring outside it lost its two sides to the frame and showed as two bands
+   (PM1-3, 2.33.3 gate). */
+.splash-scroll:focus-visible { outline-offset: -3px; }
 
 .splash-box::before {
     content: '';

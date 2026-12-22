@@ -274,9 +274,9 @@ const CompaniesPage = {
     _onDatabases: false,
     _fileNameHint() {
         if (CompaniesPage._onDatabases) {
-            return "The name this company's books are kept under on the server: lowercase letters and numbers. It is needed here.";
+            return "The name this company's books are kept under on the server: letters, numbers and underscores, saved in lowercase. It is needed here.";
         }
-        return `The name of this company's file on ${CompaniesPage._isDesktop() ? 'this computer' : 'the server'}: lowercase letters and numbers. Leave it blank to use the company name.`;
+        return `The name of this company's file on ${CompaniesPage._isDesktop() ? 'this computer' : 'the server'}: letters, numbers and underscores, saved in lowercase. Leave it blank to use the company name.`;
     },
 
     showCreate() {
@@ -290,7 +290,8 @@ const CompaniesPage = {
                             ${SettingsPage.companyTypeOptions('business')}
                         </select></div>
                     <div class="form-group full-width"><label for="new-company-file">File name</label>
-                        <input id="new-company-file" name="database_name" pattern="[a-z0-9_]+" title="Lowercase letters, numbers, underscores only"
+                        <input id="new-company-file" name="database_name" pattern="[A-Za-z0-9_]+" title="Letters, numbers and underscores only"
+                            autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"
                             aria-describedby="new-company-file-hint">
                         <div id="new-company-file-hint" style="font-size:11px; color:var(--text-muted); margin-top:4px;">${escapeHtml(CompaniesPage._fileNameHint())}</div></div>
                     <div class="form-group full-width"><label>Description</label>
@@ -298,6 +299,7 @@ const CompaniesPage = {
                 </div>
                 <div id="company-create-status" role="status" aria-live="polite"
                     style="font-size:11px; color:var(--text-muted); min-height:14px; margin-top:6px;"></div>
+                <div id="company-create-error" role="alert" style="color:var(--danger); font-size:12px; margin-top:8px;"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary">Create Company</button>
@@ -309,12 +311,18 @@ const CompaniesPage = {
         e.preventDefault();
         const form = e.target;
         const data = Object.fromEntries(new FormData(form).entries());
+        // A capital is not a reason to refuse a file name: macOS capitalises
+        // the first letter typed into a box as focus leaves it, and the form
+        // then would not send (NEW-328, 2.33.3 gate). The file is lowercase.
+        data.database_name = (data.database_name || '').trim().toLowerCase();
         if (!data.database_name) delete data.database_name;
         // Building a company file (its tables and chart of accounts) takes a
         // few seconds, and the dialog used to sit unchanged until it was done
         // (explore 2.17.3, skytech M18). Say so, and take away a second click.
         const btn = form.querySelector('button[type="submit"]');
         const status = form.querySelector('#company-create-status');
+        const refused = form.querySelector('#company-create-error');
+        if (refused) refused.textContent = '';
         if (btn) { btn.disabled = true; btn.textContent = 'Creating…'; }
         if (status) status.textContent = `Setting up ${data.name || 'the company'} — this takes a few seconds.`;
         try {
@@ -332,6 +340,8 @@ const CompaniesPage = {
             App.navigate('#/companies');
         } catch (err) {
             toast(err.message, 'error');
+            // on the form too, where it stays after the toast has gone
+            if (refused) refused.textContent = err.message;
             if (btn) { btn.disabled = false; btn.textContent = 'Create Company'; }
             if (status) status.textContent = '';
         }

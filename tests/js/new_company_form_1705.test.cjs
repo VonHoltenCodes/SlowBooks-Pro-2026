@@ -47,19 +47,21 @@ test('the file name box says what it is for, wherever the company is kept', asyn
     const files = [{ name: 'Lantern Hill', file: 'lantern-hill.db', is_current: true }];
     const cases = [
         [{ desktop: true, companies: files },
-            'The name of this company&#39;s file on this computer: lowercase letters and numbers. Leave it blank to use the company name.'],
+            'The name of this company&#39;s file on this computer: letters, numbers and underscores, saved in lowercase. Leave it blank to use the company name.'],
         [{ companies: files },
-            'The name of this company&#39;s file on the server: lowercase letters and numbers. Leave it blank to use the company name.'],
+            'The name of this company&#39;s file on the server: letters, numbers and underscores, saved in lowercase. Leave it blank to use the company name.'],
         [{ companies: [{ name: 'Lantern Hill', database_name: 'lantern', is_current: true }] },
-            'The name this company&#39;s books are kept under on the server: lowercase letters and numbers. It is needed here.'],
+            'The name this company&#39;s books are kept under on the server: letters, numbers and underscores, saved in lowercase. It is needed here.'],
     ];
     for (const [where, words] of cases) {
         const c = pages(where);
         await c.CompaniesPage.render();
         c.CompaniesPage.showCreate();
         assert.match(c.shown.html, /<label for="new-company-file">File name<\/label>/);
-        // the key the server reads, and the rule on what may be typed, stay
-        assert.match(c.shown.html, /name="database_name" pattern="\[a-z0-9_\]\+"/);
+        // the key the server reads stays; a capital is taken and saved in
+        // lowercase, and the system is asked not to add one (NEW-328)
+        assert.match(c.shown.html, /name="database_name" pattern="\[A-Za-z0-9_\]\+" title="Letters, numbers and underscores only"/);
+        assert.match(c.shown.html, /autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"/);
         assert.match(c.shown.html, /aria-describedby="new-company-file-hint"/);
         assert.doesNotMatch(c.shown.html, /database name/i);
         assert.equal(hintIn(c.shown.html), words);
@@ -74,3 +76,61 @@ test('an Open button on Company Files is named for its company', async () => {
     const html = await pages({ companies: both, served: both }).CompaniesPage.render();
     assert.match(html, /data-file="b\.db" aria-label="Open Juniper &amp; Row"/);
 });
+
+// NEW-328 and PM1-4 (2.33.3 gate, the Mac): a capital in the file name is
+// lowercased and sent, and a refusal stays on the form.
+function createForm(fields) {
+    const parts = {
+        '#company-create-status': { textContent: '' },
+        '#company-create-error': { textContent: '' },
+        'button[type="submit"]': { disabled: false, textContent: 'Create Company' },
+    };
+    return { parts, fields, querySelector: sel => parts[sel] };
+}
+
+async function create(fields, post) {
+    const c = pages({ desktop: true });
+    const sent = [];
+    const said = [];
+    c.FormData = class { constructor(form) { this.form = form; } entries() { return Object.entries(this.form.fields); } };
+    c.API.post = async (p, data) => { sent.push([p, { ...data }]); return post(); };
+    c.toast = (text, kind) => said.push([text, kind || '']);
+    c.closeModal = () => { said.push(['closed', '']); };
+    c.App = { navigate() {} };
+    const form = createForm(fields);
+    await c.CompaniesPage.create({ preventDefault() {}, target: form });
+    return { sent, said, form };
+}
+
+test('a file name typed with a capital is sent in lowercase', async () => {
+    const { sent } = await create(
+        { name: 'Gate Builders', company_type: 'construction', database_name: ' Gatebuild1 ', description: '' },
+        () => ({ file: 'gatebuild1.db' }));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0][1].database_name, 'gatebuild1');
+});
+
+test('a blank file name is left out, so the company name names the file', async () => {
+    const { sent } = await create(
+        { name: 'Gate Shop', company_type: 'business', database_name: '  ', description: '' },
+        () => ({ file: 'gate-shop.db' }));
+    assert.equal('database_name' in sent[0][1], false);
+});
+
+test('a refusal is said on the form as well as in the toast, and the button comes back', async () => {
+    const words = "Another company file (gate-shop.db) is already named 'Gate Shop'. Choose a name that tells the two apart.";
+    const { said, form } = await create(
+        { name: 'Gate Shop', company_type: 'business', database_name: 'other', description: '' },
+        () => { throw new Error(words); });
+    assert.deepEqual(said, [[words, 'error']]);
+    assert.equal(form.parts['#company-create-error'].textContent, words);
+    assert.equal(form.parts['#company-create-status'].textContent, '');
+    assert.equal(form.parts['button[type="submit"]'].disabled, false);
+    assert.match(pagesHtml(), /<div id="company-create-error" role="alert"/);
+});
+
+function pagesHtml() {
+    const c = pages();
+    c.CompaniesPage.showCreate();
+    return c.shown.html;
+}

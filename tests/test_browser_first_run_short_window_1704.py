@@ -132,6 +132,68 @@ def test_the_keyboard_reaches_the_splash_button(browser):  # noqa: F811
         page.close()
 
 
+def test_tab_stays_on_the_splash_while_it_is_up(browser):  # noqa: F811
+    """The splash covers the page, so Tab goes round the splash's own stops
+    and never on to a control behind it; once it is shut, Tab is the page's
+    again. The scroll box's ring is drawn inside it, where the frame cannot
+    cut its sides off (PM1-3, the 2.33.3 gate)."""
+    page = _splash(browser, 1280, 600)
+    try:
+        inside = (
+            "() => document.getElementById('splash')"
+            ".contains(document.activeElement)"
+        )
+        on_box = (
+            "() => document.activeElement === document.querySelector('.splash-scroll')"
+        )
+        page.focus("#splash-dismiss")  # the last stop
+        page.keyboard.press("Tab")
+        assert page.evaluate(on_box)  # round to the first
+        assert (
+            page.evaluate(
+                "() => getComputedStyle(document.activeElement).outlineOffset"
+            )
+            == "-3px"
+        )
+        page.keyboard.press("Shift+Tab")
+        assert page.evaluate("() => document.activeElement.id") == "splash-dismiss"
+        # from the page itself, Tab lands on the splash, either way round
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("Tab")
+        assert page.evaluate(on_box)
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("Shift+Tab")
+        assert page.evaluate("() => document.activeElement.id") == "splash-dismiss"
+        # every stop on the way round is the splash's own
+        for _ in range(8):
+            page.keyboard.press("Tab")
+            assert page.evaluate(inside)
+        page.click("#splash-dismiss")
+        assert not page.is_visible("#splash")
+        page.keyboard.press("Tab")
+        assert not page.evaluate(inside)
+    finally:
+        page.close()
+
+
+def test_setup_over_the_splash_keeps_its_own_tab(browser):  # noqa: F811
+    """First-run Setup opens over the splash; Tab walks Setup's fields then,
+    and never drops to the splash underneath."""
+    page = _setup(browser, 1280, 600)
+    try:
+        assert page.evaluate(
+            "() => !document.getElementById('splash').classList.contains('hidden')"
+        ), "the splash is up under Setup, which is the case this guards"
+        for _ in range(6):
+            page.keyboard.press("Tab")
+            assert page.evaluate(
+                "() => document.getElementById('auth-overlay')"
+                ".contains(document.activeElement)"
+            )
+    finally:
+        page.close()
+
+
 @pytest.mark.parametrize("width, height", SIZES)
 def test_the_setup_button_is_in_view(browser, width, height):  # noqa: F811
     page = _setup(browser, width, height)
