@@ -28,9 +28,9 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account
-from app.models.bills import Bill, BillLine, BillPayment
+from app.models.bills import Bill, BillLine, BillPayment, BillStatus
 from app.models.contacts import Customer, Vendor
-from app.models.invoices import Invoice
+from app.models.invoices import Invoice, InvoiceStatus
 from app.models.payments import Payment
 from app.models.transactions import Transaction
 
@@ -378,8 +378,10 @@ def get_tax_summary(
     end_date: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Get tax-relevant summary: sales tax collected, expense totals by category."""
-    # Sum of tax amounts on invoices in the period (sales tax collected)
-    q = db.query(Invoice)
+    # Sum of tax amounts on invoices in the period (sales tax collected); a
+    # void invoice collected none
+    q = db.query(Invoice).filter(Invoice.status != InvoiceStatus.VOID)
+    sd = ed = None
     if start_date:
         try:
             sd = datetime.fromisoformat(start_date).date()
@@ -402,7 +404,20 @@ def get_tax_summary(
 
     numbered = use_account_numbers(db)
     expenses_by_account = {}
-    bill_lines = db.query(BillLine).join(BillLine.bill).join(BillLine.account)
+    # posted bills only: a void one was taken back and a draft posts nothing
+    # yet (#1586)
+    bill_lines = (
+        db.query(BillLine)
+        .join(BillLine.bill)
+        .join(BillLine.account)
+        .filter(Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)))
+    )
+    # the bills of the same period as the invoices: the dates asked for were
+    # read for the tax collected and not for the expenses
+    if sd:
+        bill_lines = bill_lines.filter(Bill.date >= sd)
+    if ed:
+        bill_lines = bill_lines.filter(Bill.date <= ed)
     for bl in bill_lines:
         if bl.account:
             key = account_label(

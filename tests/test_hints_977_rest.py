@@ -223,7 +223,8 @@ TORTOISES = {
     "auth.js": (0, 1),
     "companies.js": (4, 0),
     "payroll.js": (2, 0),
-    "employees.js": (0, 1),
+    # the one hint is the employee number's, on the form
+    "employees.js": (1, 1),
     "benefits.js": (2, 0),
     "deductions.js": (1, 0),
     "tax_forms.js": (2, 0),

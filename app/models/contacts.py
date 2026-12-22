@@ -172,10 +172,12 @@ class Contact(Base):
     beside its own email and phone, which stay as they are. A row belongs
     to exactly one of the two.
 
-    The three ``receives_`` flags are a customer's contact's: who is copied
-    when an invoice or estimate, a statement, or a payment reminder or
-    collection letter is emailed (services/contacts.py). A contact made
-    inactive is kept, shown as inactive, and never written to."""
+    The three ``receives_`` flags name which documents the contact receives:
+    on a customer's contact they decide who is copied when an invoice or
+    estimate, a statement, or a payment reminder or collection letter is
+    emailed (services/contacts.py); a vendor's contact keeps the same flags.
+    A contact made inactive is kept, shown as inactive, and never written
+    to."""
 
     __tablename__ = "contacts"
     __table_args__ = (

@@ -130,6 +130,10 @@ class Resolved:
     employer_annual_cap: Optional[Decimal] = None
     employer_match_limit_pct: Optional[Decimal] = None
     tiers: list = field(default_factory=list)
+    # A union fund's line (#1654, source "union"): which fund, local, payer
+    # and basis, frozen into the snapshot's rule as "union". Empty for
+    # every other code, whose snapshot is unchanged.
+    extra: dict = field(default_factory=dict)
 
     @property
     def sort_key(self):
@@ -627,6 +631,8 @@ def record_on_stub(db: Session, stub: PayStub, result: CalcResult, year: int) ->
             # discarding the draft gives it back (unrecord_stub).
             "assignment_id": r.assignment.id if r.assignment is not None else None,
         }
+        if r.extra:
+            rule["union"] = r.extra
         reduces_balance = bool(
             code.tracks_balance
             and r.assignment is not None
@@ -817,20 +823,40 @@ def gl_groups(run: PayRun) -> GLGroups:
 # ---------------------------------------------------------------------------
 # Remittance
 # ---------------------------------------------------------------------------
-def remittance_rows(db: Session, start: date, end: date) -> list[dict]:
-    """Per vendor, per code: what was withheld and what the company owes,
-    from the posted-run snapshots (processed runs, by pay date)."""
-    rows = (
-        db.query(
-            PayStubBenefit.remittance_vendor_id,
-            PayStubBenefit.benefit_code_id,
-            PayStubBenefit.code,
-            PayStubBenefit.name,
-            PayStubBenefit.liability_account_id,
-            sqlfunc.sum(PayStubBenefit.employee_amount),
-            sqlfunc.sum(PayStubBenefit.employer_amount),
-            sqlfunc.count(PayStubBenefit.id),
+def live_bills(db: Session, bill_ids) -> dict:
+    """The bills among `bill_ids` that still stand (on file, not void), by
+    id: a line marked with any other bill is not billed (#1654)."""
+    from app.models.bills import Bill, BillStatus
+
+    ids = {i for i in bill_ids if i}
+    if not ids:
+        return {}
+    return {
+        b.id: b
+        for b in db.query(Bill).filter(Bill.id.in_(ids)).all()
+        if b.status != BillStatus.VOID
+    }
+
+
+def _code_vendors(db: Session) -> dict:
+    return {
+        c.id: c.remittance_vendor_id
+        for c in db.query(BenefitCode).filter(
+            BenefitCode.remittance_vendor_id.isnot(None)
         )
+    }
+
+
+def remittance_lines(
+    db: Session, start: date, end: date, vendor_id: Optional[int] = None
+) -> list[PayStubBenefit]:
+    """The stub benefit lines of processed runs paid from `start` to `end`
+    with an amount, for one vendor when `vendor_id` is given. The vendor is
+    the one snapshotted on the stub; a snapshot with no vendor follows the
+    code's current one (assigning a remittance vendor after the fact
+    changes who gets paid, not what was withheld)."""
+    rows = (
+        db.query(PayStubBenefit)
         .join(PayStub, PayStubBenefit.pay_stub_id == PayStub.id)
         .join(PayRun, PayStub.pay_run_id == PayRun.id)
         .filter(
@@ -838,34 +864,125 @@ def remittance_rows(db: Session, start: date, end: date) -> list[dict]:
             PayRun.pay_date >= start,
             PayRun.pay_date <= end,
         )
-        .group_by(
-            PayStubBenefit.remittance_vendor_id,
-            PayStubBenefit.benefit_code_id,
-            PayStubBenefit.code,
-            PayStubBenefit.name,
-            PayStubBenefit.liability_account_id,
-        )
+        .order_by(PayStubBenefit.id)
         .all()
     )
+    code_vendor = _code_vendors(db)
+    out = []
+    for b in rows:
+        if not (_d(b.employee_amount) or _d(b.employer_amount)):
+            continue
+        vid = b.remittance_vendor_id or code_vendor.get(b.benefit_code_id)
+        if vendor_id is not None and vid != vendor_id:
+            continue
+        out.append(b)
+    return out
+
+
+# Billing tracked from (#1654): the stub benefit lines that existed when a
+# company upgraded to the version that marks each line with its bill. A
+# remittance bill made before then holds its lines with no mark, and the old
+# bills can't be matched to their lines exactly (a bill's lines name a code
+# and a date range, any of it editable, ranges could overlap, and a bill
+# entered by hand names nothing at all), so for that pay the remittance
+# screen shows what it always showed, says billing was not tracked, and
+# never says "not yet billed". Migration d72f2630e918 writes the setting
+# once, only in a file that had pay then: {"since": "YYYY-MM-DD",
+# "through_line": the highest pay_stub_benefits id, "draft_runs": the runs
+# then still drafts, whose lines are billed (and tracked) after it}.
+BILLING_TRACKED_KEY = "benefit_billing_tracked_from"
+
+
+@dataclass
+class BillingTracked:
+    since: Optional[date]
+    through_line: int
+    draft_runs: frozenset
+
+    def untracked(self, line: PayStubBenefit, live: dict) -> bool:
+        """A line of pay processed before tracking began that no standing
+        bill made since holds."""
+        if line.id is None or line.id > self.through_line:
+            return False
+        if line.remittance_bill_id in live:
+            return False
+        if self.draft_runs and line.pay_stub.pay_run_id in self.draft_runs:
+            return False
+        return True
+
+
+def billing_tracked(db: Session) -> Optional[BillingTracked]:
+    """The setting above, or None: every line is tracked (a company made on
+    this version, or one with no pay before it)."""
+    from app.services.settings_service import get_setting_raw
+
+    raw = get_setting_raw(db, BILLING_TRACKED_KEY)
+    if not raw:
+        return None
+    try:
+        v = json.loads(raw)
+        since = date.fromisoformat(v["since"]) if v.get("since") else None
+        return BillingTracked(
+            since,
+            int(v.get("through_line") or 0),
+            frozenset(int(x) for x in v.get("draft_runs") or ()),
+        )
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
+def remittance_rows(db: Session, start: date, end: date) -> list[dict]:
+    """Per vendor, per code: what was withheld and what the company owes,
+    from the posted-run snapshots (processed runs, by pay date), and how
+    much of it a bill already remitted (#1654: `billed_total`,
+    `unbilled_total` and the `bills`, each a standing bill that holds some
+    of these lines; a void bill counts as none). `untracked_total` is the
+    pay processed before billing was tracked (billing_tracked) that no bill
+    made since holds: whether an old bill paid it is not known, so it is
+    in neither billed nor unbilled."""
     from app.models.contacts import Vendor
 
+    lines = remittance_lines(db, start, end)
     vendors = {v.id: v.name for v in db.query(Vendor).all()}
-    # The vendor is snapshotted on the stub with the rule, but assigning a
-    # remittance vendor after the fact changes who gets paid, not what was
-    # withheld — so a snapshot with no vendor follows the code's current one.
-    code_vendor = {
-        c.id: c.remittance_vendor_id
-        for c in db.query(BenefitCode).filter(
-            BenefitCode.remittance_vendor_id.isnot(None)
+    code_vendor = _code_vendors(db)
+    live = live_bills(db, {b.remittance_bill_id for b in lines})
+    tracked = billing_tracked(db)
+    grouped: dict = {}
+    for b in lines:
+        vid = b.remittance_vendor_id or code_vendor.get(b.benefit_code_id)
+        key = (vid, b.benefit_code_id, b.code, b.name, b.liability_account_id)
+        g = grouped.setdefault(
+            key,
+            {
+                "ee": ZERO,
+                "er": ZERO,
+                "n": 0,
+                "billed": ZERO,
+                "untracked": ZERO,
+                "bills": {},
+            },
         )
-    }
+        ea, ra = _d(b.employee_amount), _d(b.employer_amount)
+        g["ee"] += ea
+        g["er"] += ra
+        g["n"] += 1
+        if tracked is not None and tracked.untracked(b, live):
+            g["untracked"] += ea + ra
+            continue
+        bill = live.get(b.remittance_bill_id)
+        if bill is not None:
+            g["billed"] += ea + ra
+            got = g["bills"].setdefault(
+                bill.id,
+                {"bill_id": bill.id, "bill_number": bill.bill_number, "amount": ZERO},
+            )
+            got["amount"] += ea + ra
     out = []
-    for vid, cid, code, name, liab, ea, ra, n in rows:
-        ea = _q(_d(ea))
-        ra = _q(_d(ra))
+    for (vid, cid, code, name, liab), g in grouped.items():
+        ea, ra = _q(g["ee"]), _q(g["er"])
         if ea == 0 and ra == 0:
             continue
-        vid = vid or code_vendor.get(cid)
+        billed, untracked = _q(g["billed"]), _q(g["untracked"])
         out.append(
             {
                 "vendor_id": vid,
@@ -877,11 +994,110 @@ def remittance_rows(db: Session, start: date, end: date) -> list[dict]:
                 "employee_amount": float(ea),
                 "employer_amount": float(ra),
                 "total": float(ea + ra),
-                "stub_count": int(n),
+                "stub_count": int(g["n"]),
+                "billed_total": float(billed),
+                "unbilled_total": float(_q(ea + ra - billed - untracked)),
+                "untracked_total": float(untracked),
+                "bills": [
+                    {**x, "amount": float(_q(x["amount"]))}
+                    for x in sorted(g["bills"].values(), key=lambda x: x["bill_id"])
+                ],
             }
         )
     out.sort(key=lambda r: ((r["vendor_name"] or "~"), r["code"]))
     return out
+
+
+class AlreadyBilled(ValueError):
+    """Every line asked for is already on a standing bill."""
+
+    def __init__(self, message: str, bills: list):
+        super().__init__(message)
+        self.bills = bills
+
+
+def _free_bill_number(db: Session, vendor_id: int, base: str) -> str:
+    from app.models.bills import Bill
+
+    number, n = base, 1
+    while (
+        db.query(Bill.id)
+        .filter(Bill.vendor_id == vendor_id, Bill.bill_number == number)
+        .first()
+    ):
+        n += 1
+        number = f"{base}-{n}"
+    return number
+
+
+def bill_lines(
+    db: Session,
+    vendor_id: int,
+    lines: list[PayStubBenefit],
+    bill_date: date,
+    bill_number: Optional[str],
+    default_number: str,
+    notes: str,
+    period_words: str,
+):
+    """A vendor bill for the stub benefit lines given that no standing bill
+    holds yet: one bill line per code and liability account, debiting the
+    liability (relieving the payroll liability the run credited) and
+    crediting AP; then each line billed is marked with the bill, so no
+    later bill takes it again. AlreadyBilled when every line is on a
+    standing bill; ValueError when there are none."""
+    from app.routes.bills import create_bill
+    from app.schemas.bills import BillCreate, BillLineCreate
+
+    if not lines:
+        raise ValueError("No processed payroll for that vendor in the period")
+    live = live_bills(db, {b.remittance_bill_id for b in lines})
+    todo = [b for b in lines if b.remittance_bill_id not in live]
+    if not todo:
+        held = sorted(live.values(), key=lambda b: b.id)
+        names = ", ".join(f"{b.bill_number} (bill #{b.id})" for b in held)
+        raise AlreadyBilled(
+            f"Already billed: every amount here is on {names}. Void that bill "
+            "to bill the amounts again.",
+            [{"bill_id": b.id, "bill_number": b.bill_number} for b in held],
+        )
+    fallback = account_by_number(db, "2380") or account_by_number(db, "2370")
+    groups: dict = {}
+    for b in todo:
+        acct = b.liability_account_id or (fallback.id if fallback else None)
+        if not acct:
+            raise ValueError(
+                f"Code {b.code} has no liability account and no 2380/2370 exists"
+            )
+        key = (b.benefit_code_id, b.code, b.name, acct)
+        groups[key] = (
+            groups.get(key, ZERO) + _d(b.employee_amount) + _d(b.employer_amount)
+        )
+    bill_lines_ = [
+        BillLineCreate(
+            account_id=acct,
+            description=f"{name} ({code}) {period_words}",
+            quantity=1,
+            rate=float(_q(amount)),
+        )
+        for (_cid, code, name, acct), amount in groups.items()
+        if _q(amount)
+    ]
+    data = BillCreate(
+        vendor_id=vendor_id,
+        bill_number=bill_number or _free_bill_number(db, vendor_id, default_number),
+        date=bill_date,
+        terms="Net 15",
+        notes=notes,
+        lines=bill_lines_,
+    )
+    ids = [b.id for b in todo]
+    bill = create_bill(data, db)
+    db.query(PayStubBenefit).filter(PayStubBenefit.id.in_(ids)).update(
+        {PayStubBenefit.remittance_bill_id: bill.id}, synchronize_session=False
+    )
+    db.commit()
+    return bill
 
 
 def create_remittance_bill(
@@ -892,41 +1108,22 @@ def create_remittance_bill(
     bill_date: Optional[date] = None,
     bill_number: Optional[str] = None,
 ):
-    """A vendor bill for the period's withholdings + employer cost: one line
-    per code, debiting the code's liability account (relieving the payroll
-    liability the run credited) and crediting AP."""
-    from app.routes.bills import create_bill
-    from app.schemas.bills import BillCreate, BillLineCreate
-
-    rows = [r for r in remittance_rows(db, start, end) if r["vendor_id"] == vendor_id]
-    if not rows:
-        raise ValueError("No processed payroll for that vendor in the period")
-    fallback = account_by_number(db, "2380") or account_by_number(db, "2370")
-    lines = []
-    for r in rows:
-        acct = r["liability_account_id"] or (fallback.id if fallback else None)
-        if not acct:
-            raise ValueError(
-                f"Code {r['code']} has no liability account and no 2380/2370 exists"
-            )
-        lines.append(
-            BillLineCreate(
-                account_id=acct,
-                description=f"{r['name']} ({r['code']}) {start} – {end}",
-                quantity=1,
-                rate=r["total"],
-            )
-        )
-    data = BillCreate(
-        vendor_id=vendor_id,
-        bill_number=bill_number
-        or f"REMIT-{start.strftime('%Y%m%d')}-{end.strftime('%Y%m%d')}",
-        date=bill_date or end,
-        terms="Net 15",
-        notes=f"Benefit remittance for pay dates {start} to {end}",
-        lines=lines,
+    """A vendor bill for the period's withholdings + employer cost not yet
+    on a standing bill: one line per code, debiting the code's liability
+    account (relieving the payroll liability the run credited) and
+    crediting AP. The lines billed are marked with the bill (#1654), so a
+    second bill for the same or an overlapping period takes only what is
+    left, and a union fund report sees the lines as billed."""
+    return bill_lines(
+        db,
+        vendor_id,
+        remittance_lines(db, start, end, vendor_id),
+        bill_date or end,
+        bill_number,
+        f"REMIT-{start.strftime('%Y%m%d')}-{end.strftime('%Y%m%d')}",
+        f"Benefit remittance for pay dates {start} to {end}",
+        f"{start} – {end}",
     )
-    return create_bill(data, db)
 
 
 # ---------------------------------------------------------------------------

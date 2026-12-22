@@ -299,7 +299,7 @@ const TaxLinesPage = {
                     <button class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.showLineForm(this.closest('tr').dataset.taxLine)" aria-label="Edit ${escapeHtml(ln.text)}">Edit</button>
                     <button class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.move(this.closest('tr').dataset.taxLine, -1)" aria-label="Move ${escapeHtml(ln.text)} up"${i === 0 ? ' disabled' : ''}>Up</button>
                     <button class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.move(this.closest('tr').dataset.taxLine, 1)" aria-label="Move ${escapeHtml(ln.text)} down"${i === n - 1 ? ' disabled' : ''}>Down</button>
-                    ${ln.accounts ? '' : `<button data-destructive class="btn btn-sm btn-secondary" data-write onclick="TaxLinesPage.removeLine(this.closest('tr').dataset.taxLine)" aria-label="Remove ${escapeHtml(ln.text)}">Remove</button>`}
+                    ${rowAction('Remove', "TaxLinesPage.removeLine(this.closest('tr').dataset.taxLine)", { attrs: `data-destructive data-write aria-label="Remove ${escapeHtml(ln.text)}"`, off: ln.accounts ? 'Accounts are on this line: move them to another line first' : '' })}
                 </td>
             </tr>`).join('');
         const lineOptions = sheet.lines.map(ln => `<option value="${escapeHtml(ln.key)}">${escapeHtml(ln.text)}</option>`).join('');
@@ -334,7 +334,7 @@ const TaxLinesPage = {
             <p style="font-size:11px; color:var(--text-muted); margin:4px 0 12px;">Starting set: ${escapeHtml(sheet.starting_set_name)}. ${escapeHtml(sheet.source)}${notChanged}</p>
             <h3 id="tax-lines-lines-heading">Lines</h3>
             ${n ? `<div class="table-container"><table aria-labelledby="tax-lines-lines-heading">
-                <thead><tr><th scope="col" style="width:70px;">Line</th><th scope="col">Name</th><th scope="col" style="width:170px;">Adds to</th><th scope="col" class="amount" style="width:80px;">Accounts</th><th scope="col" style="width:250px;">Actions</th></tr></thead>
+                <thead><tr><th scope="col" style="width:70px;">Line</th><th scope="col">Name</th><th scope="col" style="width:170px;">Adds to</th><th scope="col" class="amount" style="width:80px;">Accounts</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${lineRows}</tbody>
             </table></div>` : '<p id="tax-lines-none" style="font-size:12px;">This worksheet has no lines yet. Add one with + Add Line below, or start over from a set.</p>'}
             <div class="toolbar" style="margin-top:8px;">

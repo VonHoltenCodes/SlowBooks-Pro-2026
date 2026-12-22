@@ -3,7 +3,11 @@
  * below any line, on every document line grid (invoices, estimates, sales
  * receipts, credit memos, bills, vendor credits, purchase orders, recurring
  * invoices). Alt+Enter inserts a line below the line the keyboard is on,
- * Alt+Shift+Enter one above it (#1411; Option on a Mac).
+ * Alt+Shift+Enter one above it (#1411; Option on a Mac). Alt+Shift+ArrowUp
+ * moves the line up one place and Alt+Shift+ArrowDown down one (#1458;
+ * Option+Shift+arrows on a Mac). Alt+ArrowUp / Alt+ArrowDown without Shift
+ * stay the type-ahead picker's keys (combobox.js: open its list, take the
+ * highlighted name and close it), so a line's Item or Account box keeps them.
  *
  * A grid opts in with one call once its <tbody> is on the page:
  *
@@ -104,14 +108,28 @@ const LineOrder = {
         };
     },
 
+    // The move keys (#1458): Alt+Shift+ArrowUp up one place,
+    // Alt+Shift+ArrowDown down one; Option+Shift+arrows on a Mac. Shift,
+    // because Alt+ArrowDown / Alt+ArrowUp open and close a type-ahead
+    // picker's list (combobox.js), and a line's Item and Account boxes are
+    // pickers. As a person reads them, and as aria-keyshortcuts spells them.
+    moveKeys() {
+        const mac = typeof App !== 'undefined' && App && typeof App.isMac === 'function' && App.isMac();
+        return {
+            up: { text: mac ? '\u2325\u21e7\u2191' : 'Alt+Shift+\u2191', aria: 'Alt+Shift+ArrowUp' },
+            down: { text: mac ? '\u2325\u21e7\u2193' : 'Alt+Shift+\u2193', aria: 'Alt+Shift+ArrowDown' },
+        };
+    },
+
     // The insert buttons carry their keys (#1411) and data-write: a
     // read-only sign-in is offered no way to add a line (App.hideWriteControls).
     cellHtml(remove = false) {
         const keys = LineOrder.insertKeys();
+        const moves = LineOrder.moveKeys();
         return `<td class="line-order-cell"><span class="line-order-controls">
             <span class="line-order-handle" draggable="true" data-line-order="drag" title="Drag to move this line" aria-hidden="true"></span>
-            <button type="button" class="btn btn-sm btn-secondary" data-line-order="up" aria-label="Move line up" title="Move line up">&#9650;</button>
-            <button type="button" class="btn btn-sm btn-secondary" data-line-order="down" aria-label="Move line down" title="Move line down">&#9660;</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-line-order="up" aria-label="Move line up" aria-keyshortcuts="${moves.up.aria}" title="Move line up (${moves.up.text})">&#9650;</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-line-order="down" aria-label="Move line down" aria-keyshortcuts="${moves.down.aria}" title="Move line down (${moves.down.text})">&#9660;</button>
             <button type="button" class="btn btn-sm btn-secondary line-order-insert" data-write data-line-order="insert-above" aria-label="Insert line above" aria-keyshortcuts="${keys.above.aria}" title="Insert line above (${keys.above.text})"><span aria-hidden="true">+&#8593;</span></button>
             <button type="button" class="btn btn-sm btn-secondary line-order-insert" data-write data-line-order="insert" aria-label="Insert line below" aria-keyshortcuts="${keys.below.aria}" title="Insert line below (${keys.below.text})"><span aria-hidden="true">+&#8595;</span></button>${remove ? `
             <button type="button" class="btn btn-sm btn-danger" data-line-order="remove" aria-label="Remove line" title="Remove line">X</button>` : ''}
@@ -202,18 +220,24 @@ const LineOrder = {
         return fresh;
     },
 
-    // The insert keys, from any control on a line of an attached grid. A key
-    // does what the line's button does, and only where that button can be
-    // pressed: never on a read-only sign-in's or a locked document's lines,
-    // whose buttons are hidden or disabled. The amount calculator's tape
-    // keeps its own keys, and so does anything else open on the line (a
-    // Split chooser's button). A line's type-ahead picker is the exception
-    // (#1486): a click in it opens its list, and the keys did nothing from
-    // it after a click; its list has no Alt+Enter of its own, so the list
-    // closes as Tab closes it (the highlighted name taken, else the box goes
-    // back to what was chosen), and the line goes in.
+    // The insert and move keys, from any control on a line of an attached
+    // grid. A key does what the line's button does, and only where that
+    // button can be pressed: never on a read-only sign-in's or a locked
+    // document's lines, whose buttons are hidden or disabled. The amount
+    // calculator's tape keeps its own keys, and so does anything else open
+    // on the line (a Split chooser's button). A line's type-ahead picker is
+    // the exception (#1486): a click in it opens its list, and the keys did
+    // nothing from it after a click; its list has no Alt+Enter of its own,
+    // so the list closes as Tab closes it (the highlighted name taken, else
+    // the box goes back to what was chosen), and the line goes in or moves.
     onKey(e) {
-        if (!e || !LineOrder._isEnter(e) || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return false;
+        if (!e || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return false;
+        const enter = LineOrder._isEnter(e);
+        const dir = enter ? 0 : LineOrder._moveDir(e);
+        const arrow = dir !== 0;
+        if (!enter && !arrow) return false;
+        // Alt+arrow without Shift is the picker's (see moveKeys)
+        if (arrow && !e.shiftKey) return false;
         if (e.defaultPrevented) return false;
         const el = e.target;
         if (!el || !el.closest) return false;
@@ -224,6 +248,21 @@ const LineOrder = {
         const tbody = tr && tr.parentNode;
         if (!tbody || !LineOrder._opts.has(tbody)) return false;
         const row = LineOrder.lineOf(tr);
+        if (arrow) {
+            const btn = row.querySelector(`[data-line-order="${dir < 0 ? 'up' : 'down'}"]`);
+            if (!btn || btn.disabled || btn.offsetParent === null) return false;
+            const rows = LineOrder.rows(tbody);
+            const at = rows.indexOf(row);
+            if (at < 0 || !rows[at + dir]) return false;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.repeat) return true;
+            if (list) LineOrder._closeList(list);
+            LineOrder.moveRow(row, dir);
+            LineOrder._changed(tbody);
+            LineOrder._keepFocus(el);
+            return true;
+        }
         const btn = row.querySelector(`[data-line-order="${e.shiftKey ? 'insert-above' : 'insert'}"]`);
         if (!btn || btn.disabled || btn.offsetParent === null) return false;
         e.preventDefault();
@@ -232,6 +271,25 @@ const LineOrder = {
         if (list) LineOrder._closeList(list);
         LineOrder.insert(tbody, row, e.shiftKey);
         return true;
+    },
+
+    // An arrow of the move keys, by the key it is (e.code) as well as by
+    // what it reports, as Return is read below: -1 up, 1 down, 0 neither.
+    _moveDir(e) {
+        if (e.key === 'ArrowUp' || e.code === 'ArrowUp') return -1;
+        if (e.key === 'ArrowDown' || e.code === 'ArrowDown') return 1;
+        return 0;
+    },
+
+    // After a move key the keyboard stays on the control it was on, which
+    // went with its line: a line moved up is taken out and put back, which
+    // drops its focus, so the control is focused again, and a screen reader
+    // reads its name with the line's new place ("Description, line 2"), as
+    // it reads an inserted line's first field (#1458).
+    _keepFocus(control) {
+        if (!control || control.isConnected === false || control.disabled || typeof control.focus !== 'function') return;
+        if (typeof document !== 'undefined' && document.activeElement === control && typeof control.blur === 'function') control.blur();
+        control.focus();
     },
 
     // The Return key, by the key it is (e.code) as well as by what it types

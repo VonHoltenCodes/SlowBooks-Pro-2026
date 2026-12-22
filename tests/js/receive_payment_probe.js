@@ -179,4 +179,47 @@ out('edited');
     asked: ctx.asked,
     sent: posts.map((p) => !!p[1].allow_discount_override),
   });
+
+  // #1639: a date change keeps what the person typed in Apply. Two open
+  // invoices with no discount terms, $500 received: Apply fills oldest
+  // first, the person moves it all to the second, then corrects the date.
+  const dateBox = byId['#payment-form [name="date"]'];
+  const dated = (name) => out(name, { discounts: discs.map((d) => d.value) });
+  P._invoices = [
+    { id: 11, invoice_number: '1001', balance_due: '312.50' },
+    { id: 12, invoice_number: '1002', balance_due: '500.00' },
+  ];
+  amount.value = '500';
+  dateBox.value = '2026-09-26';
+  P._suggestDiscounts();  // the list as it is drawn
+  dated('date-drawn');
+  allocs[0].value = '';
+  P._applyChanged(allocs[0]);
+  allocs[1].value = '500.00';
+  P._applyChanged(allocs[1]);
+  dateBox.value = '2026-10-15';
+  P._dateChanged();
+  dated('date-kept');
+  // the second invoice's terms offer 2% until Sep 30, and the date moves
+  // into that window: the typed Apply stays, the discount nobody typed
+  // follows the terms on the row that is paid, and the form says the row
+  // is now over its balance
+  P._invoices[1] = { ...P._invoices[1], discount_percent: '2.00', discount_date: '2026-09-30' };
+  dateBox.value = '2026-09-28';
+  P._dateChanged();
+  dated('date-discount-typed');
+  // a discount typed by hand stays through a date that drops the terms' own
+  discs[1].value = '4.00';
+  P._discountChanged(discs[1]);
+  dateBox.value = '2026-10-15';
+  P._dateChanged();
+  dated('date-discount-kept');
+  // with nothing typed (Apply oldest first fills the column again), a date
+  // that moves a discount fills Apply again, as it always did
+  dateBox.value = '2026-09-28';
+  P._suggestDiscounts();
+  dated('date-untyped-in-window');
+  dateBox.value = '2026-10-15';
+  P._dateChanged();
+  dated('date-untyped-refilled');
 })();

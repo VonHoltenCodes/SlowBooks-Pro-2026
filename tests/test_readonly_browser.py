@@ -108,11 +108,18 @@ SWEEP = r"""(root) => {
   const CALL = /\b(this|[A-Z][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)\s*\(/g;
   // A function's own code: not its comments, nor the handlers it writes
   // into the HTML it builds (onsubmit="InvoicesPage.save(event)" is the
-  // form's call, not the call of the method that opens the form).
+  // form's call, not the call of the method that opens the form). A row
+  // button's handler handed to rowAction (#1647) is the same: the second
+  // argument, written as a string, is the button's onclick, and the button
+  // it draws is judged by that onclick where it is drawn. So is one handed
+  // to rowMenuItem, the same action drawn as an item of the row's More
+  // menu (its onclick too, judged where it is drawn). A handler that is
+  // not a plain string there is left in, and so still counts.
   const code = (src) => src
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
-    .replace(/\bon[a-z]+\s*=\s*(\\?["'])[\s\S]*?\1/g, '');
+    .replace(/\bon[a-z]+\s*=\s*(\\?["'])[\s\S]*?\1/g, '')
+    .replace(/(\b(?:rowAction|rowMenuItem)\(\s*(?:[^,()'"`]|'[^']*'|"[^"]*"|`[^`]*`|\([^()]*\))+\s*,\s*)(?:`(?:[^`\\]|\\.)*`|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/g, "$1''");
   // Does Obj.method send such a request itself, or through a method it calls?
   const sender = (re) => {
     const memo = new Map();
@@ -290,7 +297,7 @@ FOUND_ON_PAGES = {
     "#/settings": {
         "Save Settings",
         "Create Backup",
-        "Seed Default Templates",
+        "Send Test",
         "Create default offset accounts",
         "Load standard divisions and common sections",
         "Send Test Email",
@@ -571,8 +578,9 @@ def _reads(controls):
 
 
 # Reads that are the administrator's alone: a backup is the whole company,
-# password hashes and payroll records included (the server refuses the rest).
-ADMIN_ONLY_READS = ("/api/backups/download/",)
+# password hashes and payroll records included, and the list of employees is
+# payroll's, as the Employees page is (the server refuses the rest).
+ADMIN_ONLY_READS = ("/api/backups/download/", "/api/csv/export/employees")
 # The rows of the sign-in's own Fast Rack (#912, Settings -> My
 # Preferences): each sign-in's list holds what it may use, so a read-only
 # one has fewer rows to move or remove than the administrator's. Its own

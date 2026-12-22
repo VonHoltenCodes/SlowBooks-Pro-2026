@@ -3,18 +3,26 @@
  * Feature 5: Credit memo UI with apply-to-invoice workflow
  */
 const CreditMemosPage = {
-    showAll() { CreditMemosPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
-        const { rows: memos, note: capNote } = await listRows(CreditMemosPage, '/credit-memos', 'CreditMemosPage.showAll()', 'credit memos');
+        // every credit memo, the first page at once (#1647)
+        const source = await listSource('/credit-memos');
+        const memos = source.rows;
         return renderListPage({
             title: 'Credit Memos',
-            headerHtml: `<button class="btn btn-primary" onclick="CreditMemosPage.showForm()">+ New Credit Memo</button>` + capNote,
+            headerHtml: `<button class="btn btn-primary" onclick="CreditMemosPage.showForm()">+ New Credit Memo</button>`,
             empty: '<p>No credit memos yet</p>',
-            columns: ['#', T('Customer'), 'Date', 'Status',
-                { label: 'Total', cls: 'amount' }, { label: 'Remaining', cls: 'amount' }, 'Actions'],
+            columns: [
+                { label: '#', key: 'memo_number' },
+                { label: T('Customer'), key: 'customer_name' },
+                { label: 'Date', key: 'date' },
+                { label: 'Status', key: 'status' },
+                { label: 'Total', cls: 'amount', key: 'total' },
+                { label: 'Remaining', cls: 'amount', key: 'balance_remaining' },
+                'Actions'],
+            sort: { id: 'cm-list' },
             items: memos,
-            row: m => `<tr>
+            source,
+            row: m => `<tr data-id="${Number(m.id)}">
                     <td><strong>${escapeHtml(m.memo_number)}</strong></td>
                     <td>${escapeHtml(m.customer_name || '')}</td>
                     <td>${formatDate(m.date)}</td>
@@ -23,11 +31,20 @@ const CreditMemosPage = {
                     <td class="amount">${formatCurrency(m.balance_remaining)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="CreditMemosPage.view(${m.id})">View</button>
-                        ${m.status === 'issued' ? `<button class="btn btn-sm btn-primary" onclick="CreditMemosPage.showApply(${m.id})">Apply</button>` : ''}
-                        ${m.status !== 'void' ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="CreditMemosPage.void(${m.id})">Void</button>` : ''}
+                        ${rowAction('Apply', `CreditMemosPage.showApply(${m.id})`, { cls: 'btn-primary', off: CreditMemosPage.applyOff(m) })}
+                        ${rowAction('Void', `CreditMemosPage.void(${m.id})`, { attrs: 'data-destructive', off: m.status === 'void' ? 'This credit memo is already void' : '' })}
                     </td>
                 </tr>`,
         });
+    },
+
+    // Why a row's Apply is unavailable ('' when it is not), said on the
+    // grayed button (#1647)
+    applyOff(m) {
+        if (m.status === 'issued') return '';
+        if (m.status === 'void') return 'A void credit memo cannot be applied';
+        if (m.status === 'applied') return 'Nothing is left on this credit memo to apply';
+        return 'Only an issued credit memo can be applied';
     },
 
     // A credit memo could be created and applied but never looked at, saved
@@ -38,16 +55,29 @@ const CreditMemosPage = {
         if (cm.original_invoice_id) {
             try {
                 const inv = await API.get(`/invoices/${cm.original_invoice_id}`);
-                forInvoice = `<strong>For ${invoiceDocName(inv)}:</strong> #${escapeHtml(inv.invoice_number)}<br>`;
+                forInvoice = `<strong>For ${invoiceDocName(inv)}:</strong> <a href="#/invoices/${Number(inv.id)}" style="color:var(--text-link); text-decoration:none;">#${escapeHtml(inv.invoice_number)}</a><br>`;
             } catch (e) { /* shown without it */ }
         }
         const linesHtml = cm.lines.map(l =>
             `<tr><td>${escapeHtml(l.description || '')}</td><td class="amount">${l.quantity}</td>
              <td class="amount">${SalesLines.rate(l.rate)}</td><td class="amount">${formatCurrency(l.amount)}</td></tr>`
         ).join('');
+        // The invoices this memo paid (#1653), each opening the invoice.
+        const appliedRows = (cm.applied_invoices || []).map(a =>
+            `<tr><td><a href="#/invoices/${Number(a.invoice_id)}" data-row-open style="color:var(--text-link); text-decoration:none;">#${escapeHtml(a.invoice_number || String(a.invoice_id))}</a></td>
+             <td class="amount">${formatCurrency(a.amount)}</td></tr>`
+        ).join('');
+        const appliedHtml = appliedRows ? `<div class="credit-memo-applied" style="margin-top:16px;">
+                <h4 style="margin:0 0 8px;">Applied to ${T('Invoices')}</h4>
+                <div class="table-container"><table>
+                    <thead><tr><th scope="col">${T('Invoice')}</th><th scope="col" class="amount">Amount</th></tr></thead>
+                    <tbody>${appliedRows}</tbody>
+                </table></div>
+            </div>` : '';
         openModal(`Credit Memo ${cm.memo_number}`, `
             <div style="margin-bottom:12px;">
                 <strong>${T('Customer')}:</strong> ${escapeHtml(cm.customer_name || '')}<br>
+                ${cm.contact_name ? `<strong>Attn:</strong> ${escapeHtml(cm.contact_name)}<br>` : ''}
                 <strong>Date:</strong> ${formatDate(cm.date)}<br>
                 ${forInvoice}
                 <strong>Status:</strong> ${statusBadge(cm.status)}${cm.is_write_off ? ' (write-off)' : ''}${cm.discount_payment_id ? ` (early-payment discount${cm.discount_override ? ', taken against the terms' : ''}; void its payment to undo it)` : ''}
@@ -63,6 +93,7 @@ const CreditMemosPage = {
                 <div class="total-row"><span class="label">Applied</span><span class="value">${formatCurrency(cm.amount_applied)}</span></div>
                 <div class="total-row grand-total"><span class="label">Remaining</span><span class="value">${formatCurrency(cm.balance_remaining)}</span></div>
             </div>
+            ${appliedHtml}
             ${cm.notes ? `<p style="margin-top:12px;color:var(--gray-500);">${escapeHtml(cm.notes)}</p>` : ''}
             ${typeof Replace === 'undefined' ? '' : Replace.links(cm, 'credit_memo', n => `#/credit-memos/${n}`)}
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('credit_memo', cm.id)}
@@ -118,11 +149,13 @@ const CreditMemosPage = {
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" id="cm-customer-select" required onchange="CreditMemosPage.customerSelected(this.value)"><option value="">Select...</option>${custOpts}</select></div>
+                    <div class="form-group"><label for="cm-contact-select">Attn:</label>
+                        <select name="contact_id" id="cm-contact-select">${CreditMemosPage.contactOptions('', '')}</select></div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>${escapeHtml(CreditMemosPage.forLabel())}</label>
                         <select name="original_invoice_id" id="cm-invoice-select" onchange="CreditMemosPage.invoiceSelected(this.value)"><option value="">None</option></select></div>
-                    <div class="form-group"><label>Tax Rate (%)</label>
+                    <div class="form-group"><label>Sales Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${defaultPct}" oninput="CreditMemosPage.recalc()"></div>
                     ${classGroup}
                 </div>
@@ -208,6 +241,8 @@ const CreditMemosPage = {
     // The customer's invoices, for the "For Invoice" picker (optional).
     async customerSelected(customerId) {
         CreditMemosPage._invoices = [];
+        const contactSel = $('#cm-contact-select');
+        if (contactSel) contactSel.innerHTML = CreditMemosPage.contactOptions(customerId, '');
         const sel = $('#cm-invoice-select');
         if (sel) sel.innerHTML = '<option value="">None</option>';
         CreditMemosPage.recalc();
@@ -221,6 +256,12 @@ const CreditMemosPage = {
         if (!sel || $('#cm-customer-select')?.value !== String(customerId)) return;
         sel.innerHTML = '<option value="">None</option>' + CreditMemosPage._invoices.map(i =>
             `<option value="${i.id}">${escapeHtml(CreditMemosPage.optionLead(i))}#${escapeHtml(i.invoice_number)} · ${formatDate(i.date)} · ${SalesLines.money(i.total, i.currency)}</option>`).join('');
+    },
+
+    // The contacts the memo's customer has, for its Attn picker (#1231).
+    contactOptions(customerId, selectedId = '', savedName = '') {
+        if (typeof ContactsPanel === 'undefined') return '<option value="">None</option>';
+        return ContactsPanel.contactOptions(CreditMemosPage._customers, customerId, selectedId, savedName);
     },
 
     // The document picker's label. A nonprofit's list holds pledges and
@@ -265,6 +306,9 @@ const CreditMemosPage = {
         if (!form) return;
         Replace.set(form, 'customer_id', cm.customer_id);
         await CreditMemosPage.customerSelected(cm.customer_id);
+        // the memo's Attn contact comes with it (#1231)
+        const contactSel = $('#cm-contact-select');
+        if (contactSel) contactSel.innerHTML = CreditMemosPage.contactOptions(cm.customer_id, cm.contact_id, cm.contact_name);
         const inv = $('#cm-invoice-select');
         if (inv && cm.original_invoice_id) {
             if (![...inv.options].some(o => o.value === String(cm.original_invoice_id))) {
@@ -338,6 +382,7 @@ const CreditMemosPage = {
             date: form.date.value,
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
+            ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.contactPayload(form)),
             class_id: classIdFromForm(form),
             lines,
         };

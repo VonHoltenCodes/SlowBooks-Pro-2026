@@ -1425,8 +1425,9 @@ def parse_ar_aging(
 ) -> tuple[list[dict], list[str], list[str]]:
     """The A/R Aging Detail report's rows as {kind, type, date, num,
     customer, due_date, amount, open}: kind "invoice" for an invoice with
-    an open balance, "payment" for a payment not (fully) applied, whose
-    open balance is negative. The report's own layout: the title rows, a
+    an open balance, "payment" for a payment or customer deposit not
+    (fully) applied, whose open balance is negative. The report's own
+    layout: the title rows, a
     header row (Date, Transaction type, Num, Customer full name, Due date,
     Amount, Open balance), a section per aging bucket with its "Total for"
     row, a TOTAL row and a footer with the time it was run. Returns the
@@ -1520,7 +1521,13 @@ def parse_ar_aging(
         if not customer:
             errors.append(f"A/R Aging Detail row {n}: {what} names no customer")
             continue
-        kind = {"invoice": "invoice", "payment": "payment"}.get(ttype.lower())
+        # A Deposit row is a customer's deposit with no invoice: money
+        # received and not applied, which is what a Payment row is (#1461).
+        kind = {
+            "invoice": "invoice",
+            "payment": "payment",
+            "deposit": "payment",
+        }.get(ttype.lower())
         if kind is None or (kind == "invoice") != (open_ > 0) or open_ == 0:
             left_alone += open_
             if open_ == 0:
@@ -4121,19 +4128,25 @@ def run_import(db: Session, bundle: dict) -> dict:
     bills = credits = bill_payments = 0
     named = result.pop("named_control_lines", [])
     if result["ok"]:
-        _retire_deleted(db)
-        customers, vendors = _import_contacts(db, bundle)
-        employees = _import_employees(db, bundle)
-        # the carried bills are the payable by vendor, so the Journal's A/P
-        # entries are not named for their vendors as well (#713)
-        _name_control_lines(
-            db, named, {**plan, "ap_given": ap_plan["payable"] is not None}
-        )
-        if ap_plan["payable"] is not None and ap_plan["unname"]:
-            _unname_payable_entries(db, ap_plan["unname"])
-        invoices, payments = _import_carried(db, plan)
-        bills, credits, bill_payments = _import_carried_payables(db, ap_plan)
-        db.commit()
+        try:
+            _retire_deleted(db)
+            customers, vendors = _import_contacts(db, bundle)
+            employees = _import_employees(db, bundle)
+            # the carried bills are the payable by vendor, so the Journal's A/P
+            # entries are not named for their vendors as well (#713)
+            _name_control_lines(
+                db, named, {**plan, "ap_given": ap_plan["payable"] is not None}
+            )
+            if ap_plan["payable"] is not None and ap_plan["unname"]:
+                _unname_payable_entries(db, ap_plan["unname"])
+            invoices, payments = _import_carried(db, plan)
+            bills, credits, bill_payments = _import_carried_payables(db, ap_plan)
+            # the chart, the Journal and everything carried with them are one
+            # unit: a failure here rolls the whole import back (#1462)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
         # the payments it created get their cash-basis lines now (#483)
         from app.services.cash_basis import backfill_after_import
 

@@ -342,3 +342,97 @@ def test_jobs_that_start_alike_read_apart(browser, company, books, with_class):
     assert header[1600]["table"] > header[1280]["table"], header
     assert header[1600]["grid"] <= 1098, header
     assert header[1600]["date"] <= header[1366]["date"] + 2, header
+
+
+MIDDLE_CUSTOMER = "Maple Homes"
+MIDDLE_PAIRS = (
+    ("Maple Court Unit 12 Kitchen", "Maple Court Unit 14 Kitchen", ("12", "14")),
+    (
+        "Riverside Kitchen East Wing Remodel",
+        "Riverside Kitchen West Wing Remodel",
+        ("East", "West"),
+    ),
+)
+
+
+@pytest.mark.parametrize("with_class", [False, True], ids=["no-class", "class"])
+def test_jobs_that_differ_in_the_middle_read_apart(browser, company, books, with_class):
+    """Round 16, P16-1 and P16-2: "Maple Court Unit 12 Kitchen" and "… Unit
+    14 Kitchen" (and "Riverside Kitchen East Wing Remodel" and "… West …")
+    read alike in every Job box of about 155px or less, the middle cut
+    dropping the part that differs, and the cut kept whole words at neither
+    end ("Harbo…se 1"). The Account and Job columns are now closer to even
+    (the Job box 140px at least, the Account box 170), and the cut, read
+    against the list's other jobs, keeps the part that tells each apart,
+    with whole words where they fit. The box's value and tooltip stay the
+    whole name."""
+    if with_class:
+        _ok(company.post("/api/classes", json={"name": "Round Sixteen Points"}))
+    customer = _ok(company.post("/api/customers", json={"name": MIDDLE_CUSTOMER}))
+    for first, second, _ in MIDDLE_PAIRS:
+        for name in (first, second):
+            _ok(
+                company.post(
+                    "/api/jobs", json={"customer_id": customer["id"], "name": name}
+                )
+            )
+    page, handled = _open_at(browser, company, "#/bill-entry", width=1280)
+    page.wait_for_selector("#bqe-form")
+    settle(page, handled)
+    seen, fits = {}, {}
+    try:
+        for _ in range(3):
+            page.evaluate("() => BillQuickEntry.addLine()")
+        settle(page, handled)
+        jobs = [name for first, second, _ in MIDDLE_PAIRS for name in (first, second)]
+        for n, job in enumerate(jobs, start=1):
+            box = page.locator(
+                f"#bqe-lines tr:nth-child({n}) .cbx--line-job .cbx-input"
+            )
+            box.click()
+            page.keyboard.type(job)
+            page.wait_for_function(
+                "(name) => { const l = document.querySelectorAll('#cbx-listbox [role=option]');"
+                " return l.length > 0 && l[0].textContent.trim() === name"
+                " && l[0].getAttribute('aria-selected') === 'true'; }",
+                arg=f"{MIDDLE_CUSTOMER}: {job}",
+            )
+            page.keyboard.press("Enter")
+        page.locator("#bqe-number").click()
+        for width in (1280, 1366, 1600, 1920):
+            page.set_viewport_size({"width": width, "height": 800})
+            settle(page, handled)
+            _frames(page)
+            seen[width] = page.evaluate(JOB_READS)
+            fits[width] = page.evaluate(JOB_BOX)
+    finally:
+        page.close()
+
+    full = [f"{MIDDLE_CUSTOMER}: {job}" for job in jobs]
+    for width, reads in seen.items():
+        got = (width, reads)
+        assert [r["value"] for r in reads] == full, got
+        assert [r["title"] for r in reads] == full, got
+        if width > 1366:
+            continue
+        cuts = [r["cut"] or r["value"] for r in reads]
+        for pair, (first, second, (one, other)) in enumerate(MIDDLE_PAIRS):
+            a, b = cuts[2 * pair], cuts[2 * pair + 1]
+            # the two read apart, each by (a start of) the part that differs
+            assert a != b, got
+            assert one[0] in a.replace(MIDDLE_CUSTOMER, ""), got
+            assert other[0] in b.replace(MIDDLE_CUSTOMER, ""), got
+            # and the job's own words, not the customer alone
+            assert not a.startswith(f"{MIDDLE_CUSTOMER}…"), got
+        # whole words at the end that tells the Maple pair apart
+        assert cuts[0].endswith("12 Kitchen") and cuts[1].endswith("14 Kitchen"), got
+    for width, fit in fits.items():
+        got = (width, fit)
+        assert fit["has_class"] == with_class, got
+        # the Job box gained what the Account box gave, and the Account box
+        # still reads an account's name; the row is whole
+        assert fit["job"] >= 140 and fit["account_w"] >= 170, got
+        assert fit["amt_right"] <= fit["view"] and not fit["scrolls"], got
+    # closer to even at 1280, where the boxes are tightest: the Account box
+    # was 87 to 90px wider than the Job box there
+    assert fits[1280]["account_w"] - fits[1280]["job"] <= 60, fits[1280]

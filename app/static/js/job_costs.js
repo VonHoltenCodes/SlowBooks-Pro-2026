@@ -24,15 +24,6 @@ const JobCostsPage = {
 
     async render() {
         const entries = await API.get('/job-costs');
-        const rows = entries.map(jc => `<tr class="clickable${jc.status === 'void' ? ' row--dim' : ''}" onclick="JobCostsPage.view(${jc.id})">
-            <td>${escapeHtml(jc.number)}</td>
-            <td>${escapeHtml(jc.date)}</td>
-            <td>${escapeHtml(jc.job_name || (jc.source === 'allocation' ? JobCostsPage.allocationJobs(jc.lines.length) : ''))}</td>
-            <td>${escapeHtml({ manual: 'Entry', time_entry: 'Time', allocation: 'Allocation' }[jc.source] || jc.source)}</td>
-            <td>${escapeHtml(jc.memo || '')}</td>
-            <td class="amount">${formatCurrency(jc.total)}</td>
-            <td>${jc.status === 'void' ? '<span style="color:var(--text-danger)">void</span>' : 'posted'}</td>
-        </tr>`).join('');
         return `
             <div class="page-header">
                 <div style="display:flex; gap:4px; align-items:center;"><h2>${T('Job Cost Entries')}</h2>${hint(Terms.text("Labor, equipment hours, mileage, burden, overhead — any job cost that isn't a bill. Offsets come from Settings → Cost Types."), T('Job Cost Entries'))}</div>
@@ -42,10 +33,28 @@ const JobCostsPage = {
                 </div>
             </div>
             ${entries.length === 0 ? `<div class="empty-state"><p>${Terms.text('No job cost entries yet.')}</p></div>` : `
-            <div class="table-container"><table>
-                <thead><tr><th scope="col">#</th><th scope="col">Date</th><th scope="col">${T('Job')}</th><th scope="col">Source</th><th scope="col">Memo</th><th scope="col" class="amount">Total</th><th scope="col">Status</th></tr></thead>
-                <tbody>${rows}</tbody>
-            </table></div>`}`;
+            ${listViewHtml({
+                id: 'jc-list',
+                columns: [
+                    { label: '#', key: 'number' },
+                    { label: 'Date', key: 'date' },
+                    { label: T('Job'), key: 'job_name' },
+                    { label: 'Source', key: 'source' },
+                    { label: 'Memo', key: 'memo' },
+                    { label: 'Total', cls: 'amount', key: 'total' },
+                    { label: 'Status', key: 'status' }],
+                sort: { id: 'jc-list' },
+                items: entries,
+                row: jc => `<tr class="clickable${jc.status === 'void' ? ' row--dim' : ''}" data-id="${Number(jc.id)}" onclick="JobCostsPage.view(${jc.id})">
+            <td>${escapeHtml(jc.number)}</td>
+            <td>${escapeHtml(jc.date)}</td>
+            <td>${escapeHtml(jc.job_name || (jc.source === 'allocation' ? JobCostsPage.allocationJobs(jc.lines.length) : ''))}</td>
+            <td>${escapeHtml({ manual: 'Entry', time_entry: 'Time', allocation: 'Allocation' }[jc.source] || jc.source)}</td>
+            <td>${escapeHtml(jc.memo || '')}</td>
+            <td class="amount">${formatCurrency(jc.total)}</td>
+            <td>${jc.status === 'void' ? '<span style="color:var(--text-danger)">void</span>' : 'posted'}</td>
+        </tr>`,
+            })}`}`;
     },
 
     async _loadRefs() {

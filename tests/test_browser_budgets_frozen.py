@@ -520,7 +520,11 @@ def test_each_print_button_opens_its_print_page(browser):
         dialog = page.locator("#modal")
         printing = dialog.get_by_role("button", name="Print", exact=True)
         assert printing.count() == 1
-        page.focus("#report-period-select")
+        # Budget vs Actual has no Dates choice and no date boxes (#1516); Tab
+        # from the dialog's first control still reaches its Print button.
+        assert page.locator("#modal #report-period-select").count() == 0
+        assert page.locator("#modal #report-custom-range").count() == 0
+        page.focus("#modal-close-btn")
         _tab_to(page, "#budget-variance-print-btn")
         page.keyboard.press("Enter")
         assert page.evaluate("() => window.__opened") == [
@@ -551,5 +555,135 @@ def test_the_print_buttons_stay_for_the_reading_roles(browser, role):
         page.wait_for_selector("#modal-body .budget-variance__table")
         assert page.is_visible("#budget-variance-print-btn")
         assert page.is_enabled("#budget-variance-print-btn")
+    finally:
+        page.close()
+
+
+# ── a fiscal year from July on a Months calendar (#1517) ─────────────────
+# The page reads FY2027 in place: July 2026 to June 2027, each column headed
+# by its month with its calendar year beneath, the same frozen grid, and
+# Budget vs Actual over the same twelve months.
+
+JULY_INFO = {
+    "scheme": "months",
+    "is_weeks": False,
+    "period_count": 12,
+    "has_quarters": True,
+    "this_year": {"label": "FY2027", "start": "2026-07-01", "end": "2027-06-30"},
+}
+_MON = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+FY2027 = [
+    {
+        "key": f"{y}-{m:02d}",
+        "year": y,
+        "month": m,
+        "name": _MON[m - 1],
+        "label": f"{_MON[m - 1]} {y}",
+    }
+    for y, m in [(2026, m) for m in range(7, 13)] + [(2027, m) for m in range(1, 7)]
+]
+FY_CALENDAR = {
+    "basis": "month",
+    "fiscal_year": 2027,
+    "label": "FY2027",
+    "start_month": 7,
+    "start_date": "2026-07-01",
+    "end_date": "2027-06-30",
+    "sentence": "Fiscal year FY2027 runs from Wednesday, July 1, 2026 "
+    "through Wednesday, June 30, 2027.",
+    "months": FY2027,
+    "periods": None,
+    "has_quarters": True,
+    "monthly_years": [2026, 2027],
+}
+FY_BUDGETS = [
+    {
+        "account_id": a["id"],
+        "year": c["year"],
+        "month": c["month"],
+        "amount": 1000 + a["id"] * 10 + c["month"],
+    }
+    for a in ACCOUNTS
+    for c in FY2027
+]
+
+
+def _fy_variance():
+    data = _variance()
+    for acct in data["accounts"]:
+        acct["months"] = [
+            {**m, "year": c["year"], "month": c["month"]}
+            for m, c in zip(acct["months"], FY2027)
+        ]
+    del data["year"]
+    return {
+        **{k: v for k, v in FY_CALENDAR.items() if k != "months"},
+        "columns": FY2027,
+        **data,
+    }
+
+
+def _fiscal_budgets(browser, width, height=800):
+    page = _open(browser, width, height, "#/")
+    page.route("**/api/accounts*", lambda r: r.fulfill(json=ACCOUNTS))
+    page.route("**/api/budgets/variance*", lambda r: r.fulfill(json=_fy_variance()))
+    page.route("**/api/budgets/calendar*", lambda r: r.fulfill(json=FY_CALENDAR))
+    page.route("**/api/budgets?*", lambda r: r.fulfill(json=FY_BUDGETS))
+    page.evaluate(
+        "(info) => { App.settings.fiscal_calendar_info = info;"
+        " App.settings.fiscal_year_start_month = '7';"
+        " BudgetsPage._fyChosen = false; }",
+        JULY_INFO,
+    )
+    page.goto(page.url.split("#")[0] + "#/budgets")
+    page.wait_for_selector(".budget-grid tbody tr:nth-child(15)")
+    return page
+
+
+@pytest.mark.parametrize("width", [1280, 900])
+def test_a_july_company_picks_a_fiscal_year_and_sees_july_to_june(browser, width):
+    page = _fiscal_budgets(browser, width)
+    try:
+        heads = page.evaluate(
+            """() => [...document.querySelectorAll(
+            '.budget-grid thead th')].map(th => [...th.childNodes].map(n => n.textContent.trim()).filter(Boolean).join(' '))"""
+        )
+        assert heads == ["Account", *[c["label"] for c in FY2027], "Total"], heads
+        bar = page.evaluate("""() => [...document.querySelectorAll(
+            '.page-header .btn-group > *')].map(b => b.textContent.trim())""")
+        assert bar[:3] == ["« FY2026", "FY2027", "FY2028 »"], bar
+        # each box names its account and its month, and carries its own year
+        first = page.locator('.budget-cell[data-acct="1"]').first
+        assert first.get_attribute("aria-label").endswith("Jul 2026")
+        assert first.get_attribute("data-year") == "2026"
+        last = page.locator('.budget-cell[data-acct="1"]').last
+        assert last.get_attribute("aria-label").endswith("Jun 2027")
+        assert last.get_attribute("data-year") == "2027"
+        # the hint says where budgets are kept
+        hint = page.inner_text(".budget-hint")
+        assert "fiscal years its months belong to" in hint, hint
+        # the same frozen grid
+        view = page.evaluate(FROZEN, [".table-container--frozen", True])
+        assert view["scrollsX"], width
+        _assert_frozen(view, f"fiscal {width}")
+
+        # Budget vs Actual: June and the Total in the box, the fiscal title
+        page.evaluate("() => BudgetsPage.showVariance()")
+        page.wait_for_selector("#modal-body .budget-variance__table")
+        assert "FY2027" in page.inner_text("#modal-title")
+        cols = page.evaluate(LAST_COLUMNS, [width < 1280])
+        assert [c["text"][:3] for c in cols] == ["Jun", "Tot"], cols
+        assert all(c["inBox"] for c in cols), (width, cols)
+        assert page.locator("#modal #report-period-select").count() == 0
+
+        # both Print buttons ask for the fiscal year
+        page.evaluate(STUB_OPEN)
+        page.click("#budget-variance-print-btn")
+        page.evaluate("() => closeModal()")
+        page.click("#budgets-print-btn")
+        assert page.evaluate("() => window.__opened") == [
+            ["/api/budgets/variance/print?fiscal_year=2027", "_blank"],
+            ["/api/budgets/print?fiscal_year=2027", "_blank"],
+        ]
     finally:
         page.close()

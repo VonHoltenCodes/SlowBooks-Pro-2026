@@ -374,7 +374,8 @@ def test_a_bill_has_edit_on_its_row_and_in_its_view_but_not_when_voided():
     js = _js("bills.js")
     row = _method(js, "async render()")
     assert "BillsPage.showForm(${b.id})" in row and "data-write" in row
-    assert "${b.status !== 'void' ? `<button" in row  # no Edit on a voided bill
+    # a voided bill's Edit is unavailable, saying why (#1647)
+    assert "off: b.status === 'void' ? 'A void bill cannot be edited' : ''" in row
     view = _method(js, "async view(id)")
     assert "BillsPage.showForm(${bill.id})" in view and ">Edit</button>" in view
     assert "${bill.status !== 'void' ? `<button" in view

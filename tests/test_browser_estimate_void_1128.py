@@ -113,13 +113,20 @@ def test_void_asks_first_lands_safely_and_marks_the_estimate(client, seed_custom
         stored = client.get(f"/api/estimates/{est['id']}").json()
         assert (stored["status"], stored["void_reason"]) == ("void", "Entered twice")
 
-        # the list: a void badge, no Edit or Convert on the row
+        # the list: a void badge, and Edit and Convert on the row are drawn
+        # unavailable with the reason (discussion #1647), neither of them live
         page.evaluate("() => App.navigate('#/estimates')")
         row = page.locator(f".est-row:has-text('{est['estimate_number']}')")
         row.wait_for()
         assert row.locator(".badge-void").inner_text().strip().lower() == "void"
-        assert row.locator("button", has_text="Edit").count() == 0
-        assert row.locator("button", has_text="Convert").count() == 0
+        for label in ("Edit", "Convert"):
+            button = row.locator("button", has_text=label)
+            assert button.count() == 1, label
+            assert button.get_attribute("aria-disabled") == "true", label
+            assert "void" in (button.get_attribute("title") or "").lower(), label
+            # (forced: Playwright waits for an aria-disabled button to be enabled)
+            button.click(force=True)
+            assert page.locator("#modal-overlay.hidden").count() == 1, label
 
         # the view: who, when and why in the open; nothing that changes it
         page.evaluate("async (id) => { await EstimatesPage.view(id); }", est["id"])

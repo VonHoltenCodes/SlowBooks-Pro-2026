@@ -54,12 +54,40 @@ const ItemQuickAdd = {
         return item.code ? `${item.code} — ${item.name}` : item.name;
     },
 
+    // The items a document's own lines hold that its picker's list does not
+    // offer: made inactive since the line was entered. By id, with what
+    // GET /items/{id} says of each.
+    _held: {},
+
+    // Read the items the lines hold and the list lacks, so options() can
+    // name them. A form that edits a saved document calls this once it has
+    // the document; a read that fails leaves the item's number as its name.
+    async hold(items, lines) {
+        const listed = new Set((items || []).map(i => String(i.id)));
+        const ids = [...new Set((lines || []).map(l => l && l.item_id)
+            .filter(id => /^\d+$/.test(String(id)) && !listed.has(String(id))).map(String))];
+        await Promise.all(ids.filter(id => !ItemQuickAdd._held[id]).map(async id => {
+            try { ItemQuickAdd._held[id] = await API.get(`/items/${Number(id)}`); } catch (e) { /* named by its number */ }
+        }));
+    },
+
+    // A line keeps the item it was saved with even when the list no longer
+    // offers that item: the option is added for that line alone, selected
+    // and marked inactive, so opening and saving the document changes
+    // nothing on the line. Without it the select fell back to "--" and the
+    // save dropped the item.
     options(items, selectedId = null) {
         const picked = selectedId === null || selectedId === undefined || selectedId === '' ? null : String(selectedId);
         const opts = (items || []).map(i =>
             `<option value="${i.id}"${picked === String(i.id) ? ' selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
         const add = ItemQuickAdd.canAdd() ? `<option value="${ItemQuickAdd.NEW}" data-explicit>+ Add item</option>` : '';
-        return `<option value="">--</option>${add}${opts}`;
+        let own = '';
+        if (picked !== null && /^\d+$/.test(picked) && !(items || []).some(i => String(i.id) === picked)) {
+            const held = ItemQuickAdd._held[picked];
+            const name = held ? ItemQuickAdd.label(held) : `Item #${picked}`;
+            own = `<option value="${picked}" selected>${escapeHtml(name)} (inactive)</option>`;
+        }
+        return `<option value="">--</option>${add}${opts}${own}`;
     },
 
     // Only a whole number is an item: "--", "+ Add item" or anything else

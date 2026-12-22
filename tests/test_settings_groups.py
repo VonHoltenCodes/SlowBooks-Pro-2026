@@ -26,6 +26,8 @@ EXPECTED = {
         "settings-h-company-logo",
         "settings-h-app-icon",
         "settings-h-closing-date",
+        # report basis and PDF paper size, out of Invoice Defaults (#1630)
+        "settings-h-reports",
     ],
     "sales": [
         "settings-h-invoice-defaults",
@@ -75,6 +77,7 @@ EXPECTED = {
     ],
     "security": [
         "settings-h-sign-in",
+        "settings-h-app-updates",  # #765
         "settings-h-users-server-edition",
         "settings-h-api-tokens-agents-integrations",
         "settings-h-company-file",
@@ -112,7 +115,7 @@ def test_the_groups_are_the_nine_in_order_with_their_names():
 def test_every_section_carries_a_known_group():
     known = {key for key, _ in _groups()}
     tags = _section_tags()
-    assert len(tags) == 42  # every section of the page, the conditional ones too
+    assert len(tags) == 44  # every section of the page, the conditional ones too
     missing = [t for t in tags if 'data-group="' not in t]
     assert missing == [], "a section with no data-group: " + "; ".join(missing)
     unknown = [
@@ -177,6 +180,7 @@ def test_the_guide_names_the_group_where_it_names_a_setting():
         "Company Information",
         "Company Logo",
         "Closing Date",
+        "Reports",  # #1630
         "Payment Terms",
         "Late Fees",
         "Giving Statement",
@@ -233,6 +237,7 @@ def test_one_path_shows_and_hides_the_sections():
         "loadCompanyFile",
         "loadUsers",
         "loadSignInPref",
+        "loadAppUpdatePref",
         "loadApiTokens",
         "loadBackups",
         "loadLegacyFiles",

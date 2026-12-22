@@ -7,6 +7,7 @@ The script is run here against a throwaway repository, with a stand-in for
 ``rsync`` that keeps the file it was asked to send.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -28,7 +29,55 @@ if sys.platform == "win32" or not shutil.which("bash") or not shutil.which("git"
 TAGS = ["v2.32.0-beta.3", "v2.32.0", "v2.32.1", "v2.33.0-rc.1", "v2.33.0-rc.2"]
 
 
-def _run(tmp_path, *args, tags=TAGS):
+WIN = "SlowBooksPro-Setup-x64.exe"
+MAC = "SlowBooksPro-macos-arm64.dmg"
+
+# A stand-in for `gh`: `release view` lists the files in $ASSETS_DIR as the
+# release's assets, `release download` copies the named ones.
+FAKE_GH = r"""#!/usr/bin/env bash
+if [ "$1 $2" = "release view" ]; then
+    ls -1 "$ASSETS_DIR"
+    exit 0
+fi
+if [ "$1 $2" = "release download" ]; then
+    dir=""; pats=()
+    shift 3
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --dir) dir="$2"; shift 2 ;;
+            --pattern) pats+=("$2"); shift 2 ;;
+            *) shift ;;
+        esac
+    done
+    for p in "${pats[@]}"; do cp "$ASSETS_DIR/$p" "$dir/" || exit 1; done
+    exit 0
+fi
+exit 2
+"""
+
+
+def _assets(tmp_path, *, mac=True, win=True, bad_sum=False):
+    """A release's assets: the installers (made-up bytes) and their
+    checksum files, as the build workflows write them."""
+    d = tmp_path / "assets"
+    d.mkdir(exist_ok=True)
+    sums = {}
+    for name, data, sums_name, wanted in (
+        (WIN, b"windows installer bytes", "SHA256SUMS.windows", win),
+        (MAC, b"mac disk image bytes", "SHA256SUMS.macos", mac),
+    ):
+        if not wanted:
+            continue
+        (d / name).write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+        if bad_sum:
+            digest = "0" * 64
+        sums[name] = hashlib.sha256(data).hexdigest()
+        (d / sums_name).write_text(f"{digest}  {name}\n")
+    return d, sums
+
+
+def _run(tmp_path, *args, tags=TAGS, assets=None):
     repo = tmp_path / "repo"
     repo.mkdir()
     sent = tmp_path / "sent"
@@ -39,6 +88,11 @@ def _run(tmp_path, *args, tags=TAGS):
     # rsync -avz <file> <host:path>: keep the file, send nothing anywhere
     rsync.write_text('#!/usr/bin/env bash\ncp "$2" "$SENT_DIR/latest.json"\n')
     rsync.chmod(0o755)
+    gh = fake_bin / "gh"
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    if assets is None:
+        assets, _ = _assets(tmp_path)
 
     def git(*cmd):
         subprocess.run(
@@ -54,6 +108,7 @@ def _run(tmp_path, *args, tags=TAGS):
         git("tag", tag)
     env = dict(os.environ, PATH=f"{fake_bin}{os.pathsep}{os.environ['PATH']}")
     env["SENT_DIR"] = str(sent)
+    env["ASSETS_DIR"] = str(assets)
     done = subprocess.run(
         ["bash", str(SCRIPT), *args], cwd=repo, env=env, capture_output=True, text=True
     )
@@ -85,4 +140,55 @@ def test_a_tag_that_is_not_a_release_is_refused_and_nothing_is_sent(tmp_path, ta
 def test_only_pre_release_tags_is_an_error_not_a_publish(tmp_path):
     done, published = _run(tmp_path, tags=["v2.33.0-rc.1"])
     assert done.returncode != 0
+    assert published is None
+
+
+# ---------------------------------------------------------------------------
+# Update now (#765): each platform's installer address and SHA-256
+# ---------------------------------------------------------------------------
+
+
+def test_the_installers_and_their_sha256_are_published(tmp_path):
+    assets, sums = _assets(tmp_path)
+    done, published = _run(tmp_path, "v2.32.1", assets=assets)
+    assert done.returncode == 0, done.stderr
+    base = "https://github.com/VonHoltenCodes/SlowBooks-Pro-2026/releases/download"
+    assert published["windows_installer_url"] == f"{base}/v2.32.1/{WIN}"
+    assert published["windows_installer_sha256"] == sums[WIN]
+    assert published["macos_installer_url"] == f"{base}/v2.32.1/{MAC}"
+    assert published["macos_installer_sha256"] == sums[MAC]
+    # the link the banner has always shown stays as it was
+    assert published["download_url"] == "https://www.slowbookspro.com/#install"
+
+
+def test_a_release_with_no_macos_asset_is_published_without_its_fields(tmp_path):
+    assets, sums = _assets(tmp_path, mac=False)
+    done, published = _run(tmp_path, "v2.32.1", assets=assets)
+    assert done.returncode == 0, done.stderr
+    assert published["windows_installer_sha256"] == sums[WIN]
+    assert "macos_installer_url" not in published
+    assert "macos_installer_sha256" not in published
+
+
+def test_a_release_with_no_windows_installer_is_not_published(tmp_path):
+    assets, _ = _assets(tmp_path, win=False)
+    done, published = _run(tmp_path, "v2.32.1", assets=assets)
+    assert done.returncode != 0
+    assert f"has no {WIN}" in done.stderr
+    assert published is None
+
+
+def test_a_missing_checksum_file_is_not_published(tmp_path):
+    assets, _ = _assets(tmp_path)
+    (assets / "SHA256SUMS.windows").unlink()
+    done, published = _run(tmp_path, "v2.32.1", assets=assets)
+    assert done.returncode != 0
+    assert published is None
+
+
+def test_a_checksum_file_that_disagrees_is_not_published(tmp_path):
+    assets, _ = _assets(tmp_path, bad_sum=True)
+    done, published = _run(tmp_path, "v2.32.1", assets=assets)
+    assert done.returncode != 0
+    assert "is not the one" in done.stderr
     assert published is None

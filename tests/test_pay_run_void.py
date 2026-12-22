@@ -427,10 +427,13 @@ def test_stub_pdf_says_void_only_for_a_void_run(client, seed_accounts, monkeypat
 # ---------------------------------------------------------------------------
 # UI source
 # ---------------------------------------------------------------------------
-def test_void_button_renders_only_for_processed_and_calls_void():
+def test_void_button_is_live_only_for_processed_and_calls_void():
     assert "PayrollPage.void(" in PAYROLL_JS
-    # the list row shows it for a processed run, not a draft.
-    assert "r.status === 'processed' ?" in PAYROLL_JS
+    # the list row's Void is live for a processed run; on a draft or a void
+    # run it is drawn unavailable, saying why (#1647)
+    assert "rowAction('Void', `PayrollPage.void(${r.id})`" in PAYROLL_JS
+    assert "PayrollPage.rowOff(r, 'void')" in PAYROLL_JS
+    assert "const needs = action === 'void' ? 'processed' : 'draft';" in PAYROLL_JS
     assert "async void(id)" in PAYROLL_JS
     assert "Pay run voided" in PAYROLL_JS
 

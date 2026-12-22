@@ -971,9 +971,12 @@ def _compare_figures(cur, before, prior, show_changes: bool) -> list:
 
 
 def _compare_columns(prior, show_changes: bool) -> list:
+    """The columns of a statement's PDF: Amount alone, or Current and the
+    comparison's name: Prior Year, or the Financial Statements Pack's
+    Prior Period (#1459, `label` on the prior figures)."""
     if not prior:
         return ["", "Amount"]
-    return ["", "Current", "Prior Year"] + (
+    return ["", "Current", prior.get("label") or "Prior Year"] + (
         ["$ Change", "% Change"] if show_changes else []
     )
 
@@ -1510,9 +1513,21 @@ def account_transactions(
             if job is None:
                 raise HTTPException(status_code=404, detail="Job not found")
             job_name = job.name
+    # An income or expense account runs from zero (#1635): no balance
+    # brought forward, and the running total ends on the statement's figure,
+    # as a P&L total's drill-down does.
+    from_zero = acct.account_type not in _BALANCE_SHEET_TYPES
     out = account_register(
-        db, acct, start_date, end_date, class_id=class_id, job_id=job_id, basis=basis
+        db,
+        acct,
+        start_date,
+        end_date,
+        class_id=class_id,
+        job_id=job_id,
+        basis=basis,
+        from_zero=from_zero,
     )
+    out["from_zero"] = from_zero
     out["basis"] = basis
     out["basis_note"] = cash_basis.receivable_note(db, end_date, basis)
     out["start_date"] = start_date.isoformat()
@@ -2492,8 +2507,7 @@ def _period_words(data: dict) -> str:
     period = f"{data['start_date']} — {data['end_date']}"
     if data.get("exclude_adjusting"):
         period += " (adjusting entries left out)"
-    if data.get("basis") == "cash":
-        period += " (cash basis)"
+    period += cash_basis.basis_words(data.get("basis"))
     if data.get("hide_zero"):
         period += " (zero balances hidden)"
     return period
@@ -2733,8 +2747,7 @@ def _grid_sections(data: dict, title: str, columns: list, t=None) -> list[dict]:
             )
         )
         period = f"{data['start_date']} — {data['end_date']}"
-        if data.get("basis") == "cash":
-            period += " (cash basis)"
+        period += cash_basis.basis_words(data.get("basis"))
         if len(pages) > 1:
             period += (
                 f" · columns {idx[0] + 1}–{idx[-1] + 1} of {len(columns)}"
@@ -2865,8 +2878,7 @@ def _bs_section(data: dict, t=None, show_changes: bool = True) -> dict:
     period = f"As of {data['as_of_date']}"
     if prior:
         period += f" · compared with {prior['as_of_date']}"
-    if data.get("basis") == "cash":
-        period += " (cash basis)"
+    period += cash_basis.basis_words(data.get("basis"))
     if data.get("hide_zero"):
         period += " (zero balances hidden)"
     return {
@@ -2908,63 +2920,79 @@ def _tb_section(data: dict) -> dict:
     }
 
 
-def _cf_section(data: dict, t=None) -> dict:
+def _cf_section(data: dict, t=None, prior: dict | None = None, label="") -> dict:
     """The Statement of Cash Flows for the PDF (#1446), laid out as the
     screen draws it: operating (net income, in the company's words — Change
     in Net Assets for a nonprofit — the non-cash adjustments and the changes
     in working capital), investing, financing, the net change and the cash
     at the beginning and end of the period. Indirect method, accrual basis
-    (app/services/cash_flow.py)."""
+    (app/services/cash_flow.py). With `prior` (the statement of an earlier
+    period: the Financial Statements Pack's comparison, #1459) a column of
+    its figures beside, headed `label`; a line of only one period prints
+    with 0 in the other."""
     t = t or Terms()
+    p = prior or {}
+    width = 2 if prior else 1
+
+    def money(key):
+        return [_money(data[key])] + ([_money(p.get(key, 0))] if prior else [])
 
     def heading(words, indent=0):
-        return {"cells": [words, ""], "style": "group", "indent": indent}
+        return {"cells": [words] + [""] * width, "style": "group", "indent": indent}
 
-    def lines(items, indent):
-        if not items:
-            return [{"cells": ["None", ""], "indent": indent}]
+    def lines(key, indent):
+        before = {_line_key(i): i for i in p.get(key) or []}
+        pairs = [
+            (i, i["amount"], before.pop(_line_key(i), {}).get("amount", 0))
+            for i in data.get(key) or []
+        ]
+        pairs += [(i, 0, i["amount"]) for i in before.values()]
+        if not pairs:
+            return [{"cells": ["None"] + [""] * width, "indent": indent}]
         return [
-            {"cells": [i["account_name"], _money(i["amount"])], "indent": indent}
-            for i in items
+            {
+                "cells": [i["account_name"], _money(cur)]
+                + ([_money(was)] if prior else []),
+                "indent": indent,
+            }
+            for i, cur, was in pairs
         ]
 
-    def total(words, amount):
-        return {"cells": [f"Total {words}", _money(amount)], "style": "subtotal"}
+    def total(words, key):
+        return {"cells": [f"Total {words}"] + money(key), "style": "subtotal"}
 
     rows = [heading("Operating Activities")]
-    rows.append({"cells": [t("Net Income"), _money(data["net_income"])], "indent": 1})
-    if data.get("adjustments"):
+    rows.append({"cells": [t("Net Income")] + money("net_income"), "indent": 1})
+    if data.get("adjustments") or p.get("adjustments"):
         rows.append(heading("Adjustments for non-cash items", 1))
-        rows.extend(lines(data["adjustments"], 2))
-    if data.get("working_capital"):
+        rows.extend(lines("adjustments", 2))
+    if data.get("working_capital") or p.get("working_capital"):
         rows.append(heading("Changes in working capital", 1))
-        rows.extend(lines(data["working_capital"], 2))
-    rows.append(total("Operating Activities", data["total_operating"]))
+        rows.extend(lines("working_capital", 2))
+    rows.append(total("Operating Activities", "total_operating"))
     rows.append(heading("Investing Activities"))
-    rows.extend(lines(data.get("investing") or [], 1))
-    rows.append(total("Investing Activities", data["total_investing"]))
+    rows.extend(lines("investing", 1))
+    rows.append(total("Investing Activities", "total_investing"))
     rows.append(heading("Financing Activities"))
-    rows.extend(lines(data.get("financing") or [], 1))
-    rows.append(total("Financing Activities", data["total_financing"]))
+    rows.extend(lines("financing", 1))
+    rows.append(total("Financing Activities", "total_financing"))
+    rows.append(
+        {"cells": ["Net Change in Cash"] + money("net_change"), "style": "subtotal"}
+    )
+    rows.append({"cells": ["Cash at beginning of period"] + money("beginning_cash")})
     rows.append(
         {
-            "cells": ["Net Change in Cash", _money(data["net_change"])],
-            "style": "subtotal",
-        }
-    )
-    rows.append(
-        {"cells": ["Cash at beginning of period", _money(data["beginning_cash"])]}
-    )
-    rows.append(
-        {
-            "cells": ["Cash at end of period", _money(data["ending_cash"])],
+            "cells": ["Cash at end of period"] + money("ending_cash"),
             "style": "grand-total",
         }
     )
+    period = f"{data['start_date']} — {data['end_date']}"
+    if prior:
+        period += f" · compared with {prior['start_date']} — {prior['end_date']}"
     return {
         "title": "Statement of Cash Flows",
-        "period": f"{data['start_date']} — {data['end_date']}",
-        "columns": ["", "Amount"],
+        "period": period,
+        "columns": ["", "Current", label] if prior else ["", "Amount"],
         "rows": rows,
     }
 
@@ -3018,7 +3046,7 @@ def _gl_section(data: dict) -> dict:
     return {
         "title": title,
         "period": f"{data['start_date']} — {data['end_date']}"
-        + (" (cash basis)" if data.get("basis") == "cash" else ""),
+        + cash_basis.basis_words(data.get("basis")),
         "columns": ["Date", "Reference", "Description", "Debit", "Credit", "Balance"],
         "rows": rows,
         "note": data.get("basis_note"),
@@ -3284,19 +3312,24 @@ def _account_transactions_section(data: dict, t, numbered: bool = True) -> dict:
         return _account_set_section(data, t)
     acct = data.get("account") or {}
     head = account_label(acct.get("number"), acct.get("name"), numbered, " ")
-    rows = [
-        {
-            "cells": [
-                "",
-                "",
-                "Balance brought forward",
-                "",
-                "",
-                _money(data.get("opening_balance", 0)),
-            ],
-            "style": "subtotal",
-        }
-    ]
+    # an income or expense account brings nothing forward (#1635)
+    rows = (
+        []
+        if data.get("from_zero")
+        else [
+            {
+                "cells": [
+                    "",
+                    "",
+                    "Balance brought forward",
+                    "",
+                    "",
+                    _money(data.get("opening_balance", 0)),
+                ],
+                "style": "subtotal",
+            }
+        ]
+    )
     for e in data.get("entries", []):
         rows.append(
             {
@@ -3335,8 +3368,7 @@ def _account_transactions_section(data: dict, t, numbered: bool = True) -> dict:
         period += f" · {t('Class')}: {data['class_name']} only"
     if data.get("job_name"):
         period += f" · {t('Job')}: {data['job_name']}"
-    if data.get("basis") == "cash":
-        period += " (cash basis)"
+    period += cash_basis.basis_words(data.get("basis"))
     return {
         "title": f"Account detail — {head}",
         "period": period,
@@ -3376,8 +3408,7 @@ def _account_set_section(data: dict, t) -> dict:
         period += f" · {t('Job')}: {data['job_name']}"
     if data.get("exclude_adjusting"):
         period += " · adjusting entries left out"
-    if data.get("basis") == "cash":
-        period += " (cash basis)"
+    period += cash_basis.basis_words(data.get("basis"))
     return {
         "title": f"Account detail — {data['set']['label']}",
         "period": period,
@@ -3645,16 +3676,40 @@ def financial_statements_pdf(
         description="A line under each statement's title, such as Income Tax "
         "Basis; omitted, the saved one (statements_pack_basis_wording)",
     ),
+    compare: Optional[str] = Query(
+        default=None,
+        pattern="^(none|prior_period|prior_year)$",
+        description="none, prior_period (the period of the same length just "
+        "before) or prior_year: a column of that period's figures beside "
+        "each statement, the Balance Sheet's on that period's end date; "
+        "omitted, the saved choice (statements_pack_compare)",
+    ),
+    changes_in_equity: Optional[bool] = Query(
+        default=None,
+        description="Include the statement of changes in equity (net assets "
+        "for a nonprofit); omitted, the saved choice "
+        "(statements_pack_changes_in_equity, off unless chosen)",
+    ),
+    balance_sheet_first: Optional[bool] = Query(
+        default=None,
+        description="Print the Balance Sheet ahead of the Profit & Loss; "
+        "omitted, the saved choice (statements_pack_balance_sheet_first)",
+    ),
 ):
     """The statements pack: P&L, Balance Sheet, and Trial Balance in one
     audit-ready document (each statement on its own page). It takes the
     same `basis` the screens do, so a P&L switched to cash saves a cash pack.
 
-    The pack's choices (#1446) are company settings, each overridable here
-    for one print: the Statement of Cash Flows (accrual only), the Trial
-    Balance, a cover page, the accountant's report (a compilation prints the
-    saved letter; a preparation only the legend), the page legend and the
-    basis wording. With the saved defaults the pack is as it always was."""
+    The pack's choices (#1446, #1459) are company settings, each
+    overridable here for one print: the Statement of Cash Flows (accrual
+    only), the Trial Balance, a cover page, the accountant's report (a
+    compilation prints the saved letter; a preparation only the legend),
+    the page legend, the basis wording, a comparison column, the statement
+    of changes in equity and the Balance Sheet first. The notes to the
+    financial statements print as saved (statements_pack_notes), after the
+    statements and ahead of the Trial Balance. With the saved defaults the
+    pack is as it always was."""
+    from app.routes.reports import pack_pages
     from app.services import statements_pack as sp
     from app.services.settings_service import get_all_settings
 
@@ -3667,37 +3722,69 @@ def financial_statements_pdf(
         report=_given(accountant_report),
         legend=_given(legend),
         basis_wording=_given(basis_wording),
+        compare=_given(compare),
+        changes_in_equity=_given(changes_in_equity),
+        balance_sheet_first=_given(balance_sheet_first),
     )
     pl = profit_loss(start_date, end_date, db, basis=basis)
     start = date.fromisoformat(pl["start_date"])
     end = date.fromisoformat(pl["end_date"])
-    bs = balance_sheet(end, db, basis=basis)
+    basis = pl["basis"]
     t = terms_from_db(db)
+    # the comparison (#1459): its dates, and what its column is called
+    prior = pack_pages.compare_range(db, chosen["compare"], start, end)
+    label = pack_pages.COMPARE_LABELS.get(chosen["compare"], "")
     # (section, "position" | "period" | None): what each statement covers,
     # for the report's {statements}; the Trial Balance is a schedule, not a
     # statement, and is not named there
     if t.is_nonprofit:
         from app.routes.reports.nonprofit import nonprofit_statement_sections
 
-        activities, position = nonprofit_statement_sections(db, start, end, pl["basis"])
-        parts = [(activities, "period"), (position, "position")]
+        activities, position = nonprofit_statement_sections(
+            db, start, end, basis, prior, label
+        )
+        income, balance = (activities, "period"), (position, "position")
     else:
-        parts = [(_pl_section(pl, t), "period"), (_bs_section(bs, t), "position")]
+        if prior:
+            pl = pack_pages.pl_compared(db, start, end, prior, basis, label)
+            bs = pack_pages.bs_compared(db, end, prior[1], basis, t, label)
+        else:
+            bs = balance_sheet(end, db, basis=basis)
+        income = (_pl_section(pl, t, show_changes=False), "period")
+        balance = (_bs_section(bs, t, show_changes=False), "position")
+    # the Balance Sheet first, as a compiled set usually has it (#1459);
+    # the changes in equity follow the statement of income they carry on
+    income_parts = [income]
+    if chosen["changes_in_equity"]:
+        changes = pack_pages.changes_in_equity(db, start, end, basis, t, settings)
+        before = (
+            pack_pages.changes_in_equity(db, *prior, basis, t, settings)
+            if prior
+            else None
+        )
+        income_parts.append(
+            (pack_pages.changes_section(changes, t, before, label), "period")
+        )
+    if chosen["balance_sheet_first"]:
+        parts = [balance] + income_parts
+    else:
+        parts = income_parts + [balance]
     # The statement of cash flows reads the ledger on the accrual basis: a
     # cash-basis pack leaves it out rather than print a mismatched statement.
-    if chosen["cash_flows"] and pl["basis"] != "cash":
+    if chosen["cash_flows"] and basis != "cash":
         from app.services.cash_flow import statement_of_cash_flows
 
-        parts.append(
-            (
-                _cf_section(
-                    statement_of_cash_flows(db, start, end, t("Net Income")), t
-                ),
-                "period",
-            )
+        flows = statement_of_cash_flows(db, start, end, t("Net Income"))
+        flows_before = (
+            statement_of_cash_flows(db, *prior, t("Net Income")) if prior else None
         )
+        parts.append((_cf_section(flows, t, flows_before, label), "period"))
+    # the accountant's notes: the last statement page, when there are some
+    notes = sp.notes(settings)
+    if notes:
+        parts.append((pack_pages.notes_section(notes, start, end), None))
     if chosen["trial_balance"]:
-        tb = trial_balance(start, end, db, basis=pl["basis"])
+        tb = trial_balance(start, end, db, basis=basis)
         parts.append((_tb_section(tb), None))
     sections = [section for section, _ in parts]
 

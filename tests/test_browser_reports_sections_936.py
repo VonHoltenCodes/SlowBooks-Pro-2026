@@ -268,15 +268,17 @@ def test_a_construction_company_has_a_jobs_section_with_its_job_reports(
             "commitment-status",
             "cost-to-complete",
             "cost-to-complete-forecast",
+            "equipment-earnings",
             "field-ticket-log",
             "job-budget-vs-actual",
             "job-cost-by-vendor",
+            "pending-change-order-log",
             "retainage",
             "compliance",
             "unbilled-job-costs",
             "wip-schedule",
         }
-        assert len(got["cards"]) == 42
+        assert len(got["cards"]) == 44
         _tab_walk(page, got)
     finally:
         page.close()

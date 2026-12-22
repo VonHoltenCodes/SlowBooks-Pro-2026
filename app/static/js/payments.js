@@ -7,30 +7,28 @@
  * to open invoices from here, from the payment and from the customer page.
  */
 const PaymentsPage = {
-    showAll() { PaymentsPage._showAll = true; App.navigate(location.hash); },
-
     async render() {
-        const { rows: payments, note: capNote } = await listRows(PaymentsPage, '/payments', 'PaymentsPage.showAll()', 'payments');
-        let html = `
-            <div class="page-header">
-                <h2>Payments</h2>
-                <button class="btn btn-primary" ${App.shortcutAttrs('P', 'Record Payment')} onclick="PaymentsPage.showForm()">+ Record Payment</button>
-            </div>` + capNote;
-
-        if (payments.length === 0) {
-            html += `<div class="empty-state">
-                <p>No payments recorded yet.</p>
-                <button class="btn btn-primary" onclick="PaymentsPage.showForm()" style="margin-top:10px;">+ Record your first payment</button>
-            </div>`;
-        } else {
-            html += `<div class="table-container"><table>
-                <thead><tr>
-                    <th scope="col">Date</th><th scope="col">${T('Customer')}</th><th scope="col">Method</th><th scope="col">Reference</th>
-                    <th scope="col" class="amount">Amount</th><th scope="col" class="amount">Not Applied</th><th scope="col">Actions</th>
-                </tr></thead><tbody>`;
-            for (const p of payments) {
+        // every payment, the first page at once (#1647)
+        const source = await listSource('/payments');
+        return renderListPage({
+            title: 'Payments',
+            headerHtml: `<button class="btn btn-primary" ${App.shortcutAttrs('P', 'Record Payment')} onclick="PaymentsPage.showForm()">+ Record Payment</button>`,
+            empty: `<p>No payments recorded yet.</p>
+                <button class="btn btn-primary" onclick="PaymentsPage.showForm()" style="margin-top:10px;">+ Record your first payment</button>`,
+            columns: [
+                { label: 'Date', key: 'date' },
+                { label: T('Customer'), key: 'customer_name' },
+                { label: 'Method', key: 'method' },
+                { label: 'Reference', key: 'reference' },
+                { label: 'Amount', cls: 'amount', key: 'amount' },
+                { label: 'Not Applied', cls: 'amount', key: 'unapplied' },
+                'Actions'],
+            sort: { id: 'pay-list' },
+            items: source.rows,
+            source,
+            row: p => {
                 const unapplied = parseFloat(p.unapplied) || 0;
-                html += `<tr>
+                return `<tr data-id="${Number(p.id)}">
                     <td>${formatDate(p.date)}</td>
                     <td>${escapeHtml(p.customer_name || '')}</td>
                     <td>${escapeHtml(p.method || '')}${p.is_voided ? ' <span style="color:var(--danger);font-weight:700;">[VOID]</span>' : ''}</td>
@@ -41,10 +39,8 @@ const PaymentsPage = {
                         <button class="btn btn-sm btn-secondary" onclick="PaymentsPage.view(${p.id})">View</button>
                     </td>
                 </tr>`;
-            }
-            html += `</tbody></table></div>`;
-        }
-        return html;
+            },
+        });
     },
 
     async view(id) {
@@ -55,6 +51,10 @@ const PaymentsPage = {
         if (Terms.isNonprofit() && !p.is_voided) {
             try { ack = await API.get(`/donors/gifts/payment/${id}/acknowledgment/preview`); } catch (e) { ack = null; }
         }
+        // Every invoice and credit memo named here opens its own document
+        // (#1653): a click on its link, or a double-click on its row.
+        const invoiceLink = (id, number) => `<a href="#/invoices/${Number(id)}" data-row-open style="color:var(--text-link); text-decoration:none;">#${escapeHtml(number || String(id))}</a>`;
+        const creditMemoLink = (id, number) => `<a href="#/credit-memos/${Number(id)}" style="color:var(--text-link); text-decoration:none;">${escapeHtml(number || `#${Number(id)}`)}</a>`;
         let allocHtml = '';
         if (p.allocations.length) {
             allocHtml = `<h4 style="margin:12px 0 8px;">Applied to ${T('Invoices')}</h4>
@@ -67,7 +67,7 @@ const PaymentsPage = {
                 // response without the field still offers it
                 const take = !p.is_voided && !discounted.has(a.invoice_id) && a.can_take_discount !== false
                     ? ` <button type="button" class="btn btn-sm btn-secondary" data-write onclick="PaymentsPage.showTakeDiscount(${p.id}, ${a.invoice_id})">Take discount</button>` : '';
-                allocHtml += `<tr><td>#${escapeHtml(a.invoice_number || String(a.invoice_id))}</td><td class="amount">${formatCurrency(a.amount)}${take}</td></tr>`;
+                allocHtml += `<tr><td>${invoiceLink(a.invoice_id, a.invoice_number)}</td><td class="amount">${formatCurrency(a.amount)}${take}</td></tr>`;
             }
             allocHtml += `</tbody></table></div>`;
         }
@@ -76,7 +76,7 @@ const PaymentsPage = {
             allocHtml += `<h4 style="margin:12px 0 8px;">Discounts taken</h4>
                 <div class="table-container"><table><thead><tr>
                 <th scope="col">${T('Invoice')}</th><th scope="col">Credit memo</th><th scope="col" class="amount">Discount</th></tr></thead><tbody>
-                ${p.discounts.map(d => `<tr><td>#${escapeHtml(d.invoice_number || String(d.invoice_id))}</td><td>${escapeHtml(d.memo_number)}${d.override ? ' (against the terms)' : ''}</td><td class="amount">${formatCurrency(d.amount)}</td></tr>`).join('')}
+                ${p.discounts.map(d => `<tr><td>${invoiceLink(d.invoice_id, d.invoice_number)}</td><td>${creditMemoLink(d.credit_memo_id, d.memo_number)}${d.override ? ' (against the terms)' : ''}</td><td class="amount">${formatCurrency(d.amount)}</td></tr>`).join('')}
                 </tbody></table></div>`;
         }
         // a discount taken against the terms says who and why (#665)
@@ -97,7 +97,7 @@ const PaymentsPage = {
                 ${p.reference ? `<strong>Reference:</strong> ${escapeHtml(p.reference)}<br>` : ''}
                 ${p.notes ? `<strong>Notes:</strong> ${escapeHtml(p.notes)}<br>` : ''}
                 ${p.deposited_in ? `<strong>Deposited:</strong> in ${escapeHtml(p.deposited_in)}<br>` : ''}
-                ${p.class_name ? `<strong>${T('Class')}:</strong> ${escapeHtml(p.class_name)}<br>` : ''}
+                ${ClassPick.said(p.class_name)}
             </div>
             ${allocHtml}
             ${unapplied > 0 ? `<div style="margin:12px 0; padding:8px 10px; border-radius:4px; background:#fff4d6; color:#7a5500;">
@@ -331,7 +331,7 @@ const PaymentsPage = {
                         <select name="customer_id" required onchange="PaymentsPage.loadInvoices(this.value)">
                             <option value="">Select...</option>${custOpts}</select></div>
                     <div class="form-group"><label>Date *</label>
-                        <input name="date" type="date" required value="${todayISO()}" onchange="PaymentsPage._suggestDiscounts()"></div>
+                        <input name="date" type="date" required value="${todayISO()}" onchange="PaymentsPage._dateChanged()"></div>
                     <div class="form-group"><label>Amount *</label>
                         <input name="amount" class="money" type="number" step="any" required oninput="PaymentsPage._autoApply()"></div>
                     <div class="form-group"><label>Method</label>
@@ -473,7 +473,7 @@ const PaymentsPage = {
                 <td><input class="alloc-amount money" data-invoice="${inv.id}" data-max="${inv.balance_due}"
                     type="number" step="any"
                     aria-label="Apply to ${escapeHtml(inv.invoice_number)}"
-                    oninput="PaymentsPage._updateAllocStatus()"
+                    oninput="PaymentsPage._applyChanged(this)"
                     style="width:100px;"></td>
             </tr>`;
         }
@@ -556,6 +556,8 @@ const PaymentsPage = {
             const owed = PaymentsPage._cents(input.dataset.max) - planned;
             const take = Math.max(0, Math.min(left, owed));
             input.value = take > 0 ? (take / 100).toFixed(2) : '';
+            // filled here, so no longer an amount the person typed (#1639)
+            delete input.dataset.edited;
             // a discount comes with a payment: none on a row this one doesn't reach
             if (disc) disc.value = take > 0 && planned > 0 ? (planned / 100).toFixed(2) : '';
             left -= take;
@@ -579,6 +581,50 @@ const PaymentsPage = {
             delete input.dataset.edited;
         }
         PaymentsPage._autoApply();
+    },
+
+    // An Apply amount typed by hand is marked, so a date change knows the
+    // person has set the amounts (#1639).
+    _applyChanged(input) {
+        if (input && input.dataset) input.dataset.edited = '1';
+        PaymentsPage._updateAllocStatus();
+    },
+
+    // The payment date changed (#1639). Only the early-payment discounts
+    // depend on the date, so a date that moves no discount leaves the form
+    // as the person has it; before, any date change filled Apply again
+    // oldest first and dropped what had been typed. When a suggested
+    // discount does move: with nothing typed in Apply or Discount the
+    // column is filled again, as before; with an amount typed, every
+    // Apply and typed discount stays, and only the discounts the person
+    // did not type follow the terms, on the rows a payment is applied to.
+    _dateChanged() {
+        const host = $('#payment-invoices');
+        if (!host) return;
+        const payDate = $('#payment-form [name="date"]')?.value;
+        const discounts = [...host.querySelectorAll('.alloc-discount')];
+        const applies = [...host.querySelectorAll('.alloc-amount')];
+        let moved = false;
+        for (const input of discounts) {
+            const inv = (PaymentsPage._invoices || []).find(i => String(i.id) === input.dataset.invoice);
+            const cents = inv ? PaymentTerms.suggestedCents(inv, payDate) : 0;
+            const next = cents > 0 ? (cents / 100).toFixed(2) : '';
+            if ((input.dataset.suggested || '') !== next) moved = true;
+            input.dataset.suggested = next;
+        }
+        if (!moved) return;
+        if (![...applies, ...discounts].some(i => i.dataset.edited)) {
+            PaymentsPage._autoApply();
+            return;
+        }
+        for (const input of discounts) {
+            if (input.dataset.edited) continue;
+            const apply = applies.find(a => a.dataset.invoice === input.dataset.invoice);
+            input.value = apply && PaymentsPage._cents(apply.value) > 0 ? input.dataset.suggested : '';
+        }
+        const row = $('#discount-account-row');
+        if (row) row.hidden = !PaymentsPage._anyDiscount();
+        PaymentsPage._updateAllocStatus();
     },
 
     _discountCents(invoiceId) {

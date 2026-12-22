@@ -26,6 +26,10 @@ DOCUMENT_FLAGS = {
     "statement": "receives_statements",
     "reminder": "receives_reminders",
     "collection": "receives_reminders",
+    # A purchase order, the one document emailed to a vendor, goes to the
+    # vendor's contacts that receive invoices and estimates: the desk the
+    # orders and their bills go through (2.33.1).
+    "purchase_order": "receives_invoices",
 }
 RECEIVES = ("receives_invoices", "receives_statements", "receives_reminders")
 
@@ -184,7 +188,7 @@ def apply_contact(db: Session, contact: Contact, values: dict) -> Contact:
         setattr(contact, key, value)
     if not (contact.first_name or contact.last_name or contact.title):
         _refuse("A contact needs a first name, a last name or a title.")
-    if contact.customer_id is not None and values.get("email"):
+    if values.get("email"):
         _check_sendable(contact.email)
     if contact.is_active is False:
         contact.is_primary = False
@@ -214,9 +218,11 @@ def receiving(db: Session, customer, document: str) -> list[str]:
     """The addresses of the customer's active contacts that receive this
     kind of document, in list order, each address once."""
     flag = getattr(Contact, DOCUMENT_FLAGS[document])
+    # a purchase order's are the vendor's contacts
+    owner = Contact.vendor_id if document == "purchase_order" else Contact.customer_id
     rows = _listed(
         db.query(Contact).filter(
-            Contact.customer_id == customer.id,
+            owner == customer.id,
             Contact.is_active.is_(True),
             flag.is_(True),
         )

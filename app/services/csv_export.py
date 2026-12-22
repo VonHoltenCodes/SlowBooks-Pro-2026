@@ -290,6 +290,52 @@ def export_invoices(db: Session, date_from=None, date_to=None) -> str:
     return output.getvalue()
 
 
+def export_employees(db: Session) -> str:
+    """The Employees list (2.33.1): every employee, active or not, by last
+    name, with the company's employee number. The directory's fields only:
+    no pay rate, tax election, address or any part of a Social Security
+    number."""
+    from app.models.payroll import Employee
+
+    def word(v) -> str:
+        v = getattr(v, "value", v)
+        return str(v or "").replace("_", " ")
+
+    rows = db.query(Employee).order_by(Employee.last_name, Employee.first_name).all()
+    output = io.StringIO()
+    writer = _SafeWriter(output)
+    writer.writerow(
+        [
+            "ID",
+            "Employee number",
+            "First name",
+            "Last name",
+            "Email",
+            "Hire date",
+            "Pay type",
+            "Pay frequency",
+            "Work state",
+            "Status",
+        ]
+    )
+    for e in rows:
+        writer.writerow(
+            [
+                e.id,
+                _Identifier(e.employee_number or ""),
+                e.first_name,
+                e.last_name,
+                e.email or "",
+                e.hire_date.isoformat() if e.hire_date else "",
+                word(e.pay_type),
+                word(e.pay_frequency),
+                e.work_state or "",
+                "Active" if e.is_active else "Inactive",
+            ]
+        )
+    return output.getvalue()
+
+
 def export_accounts(db: Session) -> str:
     accounts = db.query(Account).order_by(Account.account_number).all()
     output = io.StringIO()

@@ -61,7 +61,7 @@ const MemorizedPage = {
                 ${due ? `<span class="badge badge-partial" title="Schedules whose next date is today or earlier">${due} due</span>` : ''}
                 <a id="mem-recurring-link" href="#/recurring" style="margin-left:auto;" title="The recurring ${T('invoices')} on a page of their own, with Generate Due Now">${T('Recurring Invoices')}</a>
             </div>
-            <div id="mem-table">${MemorizedPage.tableHtml(rows)}</div>
+            <div id="mem-table" class="list-host" data-list-view>${MemorizedPage.tableHtml(rows)}</div>
             <div class="form-group" style="margin-top:12px;">
                 <label style="font-weight:normal;"><input type="checkbox" id="mem-auto-enter" name="auto_enter_on_open" value="true" data-admin style="width:auto; vertical-align:middle; margin-right:6px;" ${autoEnter ? 'checked' : ''} onchange="MemorizedPage.setAutoEnter(this)">Enter due memorized bills and journal entries when the app opens and once a day ${hint(`An auto-enter memorized bill or journal entry is entered on its date: the app enters every due one when it opens and once a day while it runs, every missed date in order, once someone has signed in. Recurring ${T('invoices')} wait, as before, for Generate or Enter All Due, which enters every due schedule of both kinds at once. A remind schedule waits on the Due now list until you press Enter now. Paused schedules enter nothing; resuming one skips the dates it missed. A server install can run scripts/run_recurring.py from cron instead.`, 'Auto-enter')}</label>
             </div>`;
@@ -106,6 +106,8 @@ const MemorizedPage = {
 
     setFilter(value) {
         MemorizedPage._filter = value;
+        // the whole list under the new choice, from its first page (#1647)
+        if (_listSortState['mem-list']) _listSortState['mem-list'].page = 0;
         const box = $('#mem-table');
         if (box) box.innerHTML = MemorizedPage.tableHtml(MemorizedPage._rows);
     },
@@ -115,13 +117,16 @@ const MemorizedPage = {
         if (shown.length === 0) {
             return `<div class="empty-state"><p>${MemorizedPage._filter === 'due' ? 'Nothing is due.' : 'No memorized transactions yet. Memorize a bill or a journal entry from its page, or start one here.'}</p></div>`;
         }
-        return `<div class="table-container"><table>
-            <thead><tr>
-                <th scope="col">Name</th><th scope="col">Type</th><th scope="col">Next date</th><th scope="col">How often</th>
-                <th scope="col">Mode</th><th scope="col">Last entered</th><th scope="col">Status</th><th scope="col" class="amount">Amount</th><th scope="col">Actions</th>
-            </tr></thead>
-            <tbody>${shown.map(r => MemorizedPage.rowHtml(r)).join('')}</tbody>
-        </table></div>`;
+        return listViewHtml({
+            id: 'mem-list',
+            columns: [
+                { label: 'Name', key: 'name' }, 'Type', { label: 'Next date', key: 'next_date' }, 'How often',
+                'Mode', { label: 'Last entered', key: 'last_entered_on' }, 'Status',
+                { label: 'Amount', cls: 'amount', key: 'amount' }, 'Actions'],
+            sort: { id: 'mem-list' },
+            items: shown,
+            row: r => MemorizedPage.rowHtml(r),
+        });
     },
 
     kindWord(r) {
@@ -170,10 +175,11 @@ const MemorizedPage = {
             <td>${MemorizedPage.statusHtml(r)}</td>
             <td class="amount" style="font-family:var(--font-mono);">${formatCurrency(r.amount)}</td>
             <td class="actions">
-                ${ended || r.status === 'paused' ? '' : `<button class="btn btn-sm btn-primary" onclick="MemorizedPage.enter(${args})">Enter now</button>`}
-                ${ended ? '' : (r.status === 'paused'
-                    ? `<button class="btn btn-sm btn-secondary" onclick="MemorizedPage.resume(${args})">Resume</button>`
-                    : `<button class="btn btn-sm btn-secondary" onclick="MemorizedPage.pause(${args})">Pause</button>`)}
+                ${rowAction('Enter now', `MemorizedPage.enter(${args})`, { cls: 'btn-primary',
+                    off: ended ? 'This schedule has ended' : (r.status === 'paused' ? 'This schedule is paused: resume it first' : '') })}
+                ${r.status === 'paused'
+                    ? rowAction('Resume', `MemorizedPage.resume(${args})`, { off: ended ? 'This schedule has ended' : '' })
+                    : rowAction('Pause', `MemorizedPage.pause(${args})`, { off: ended ? 'This schedule has ended' : '' })}
                 <button class="btn btn-sm btn-secondary" onclick="MemorizedPage.edit(${args})">Edit</button>
                 <button data-destructive class="btn btn-sm btn-danger" onclick="MemorizedPage.del(${args})">Delete</button>
             </td>

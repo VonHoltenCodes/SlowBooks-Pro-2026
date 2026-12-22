@@ -11,6 +11,12 @@
 #                       no job) has been paid, and no unconditional lien
 #                       waiver received covers it (the bill itself counts:
 #                       a part-paid bill waits for its first draw's waiver)
+#   joint_check:<id>    lien notice <id>, from a second-tier party (a
+#                       supplier or sub-subcontractor of this Sub) on the
+#                       bill's job, asks to be paid by joint check
+#                       (2.33.1). It stands while the notice keeps its
+#                       joint-check mark; a person turns the mark off once
+#                       the arrangement is made, or releases the hold.
 #
 # An unconditional waiver received covers a paid bill when it names that
 # bill, or names no bill and is for the bill's job and is a final waiver or
@@ -77,7 +83,7 @@ from app.models.bills import (
     BillStatus,
 )
 from app.models.contacts import Vendor
-from app.models.lien_waivers import IncomingLienWaiver
+from app.models.lien_waivers import IncomingLienWaiver, LienNotice
 from app.services.bill_holds import PROGRAM_PREFIX
 
 SETTING = "program_payment_holds"
@@ -131,8 +137,20 @@ class _Context:
         # paid bills of the Subs, with the day each was first paid
         self.paid: dict[int, list] = {}
         self.waivers: dict[int, list] = {}
+        self.joint_checks: dict[int, list] = {}
         if not sub_ids:
             return
+        # the second-tier parties' notices asking for a joint check
+        for n in (
+            db.query(LienNotice)
+            .filter(
+                LienNotice.subcontractor_id.in_(sub_ids),
+                LienNotice.joint_check.is_(True),
+            )
+            .order_by(LienNotice.received_date, LienNotice.id)
+            .all()
+        ):
+            self.joint_checks.setdefault(n.subcontractor_id, []).append(n)
         rows = (
             db.query(
                 Bill.id,
@@ -225,6 +243,19 @@ class _Context:
                     "kind": "waiver_missing",
                     "text": f"bill {row[3]} was paid on {_iso(row[6])} and no "
                     "unconditional lien waiver for it is on file",
+                }
+            )
+        for notice in self.joint_checks.get(bill.vendor_id, []):
+            if bill.job_id is None or notice.job_id != bill.job_id:
+                continue
+            party = (
+                notice.vendor.name if notice.vendor else notice.sender_name
+            ) or "a second-tier party"
+            out.append(
+                {
+                    "key": f"joint_check:{notice.id}",
+                    "kind": "joint_check",
+                    "text": f"a joint check with {party} was asked for on this job",
                 }
             )
         return out

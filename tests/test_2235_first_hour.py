@@ -58,7 +58,8 @@ def test_the_drill_down_saves_as_csv_with_the_figures_on_the_screen(
     assert r.headers["content-type"].startswith("text/csv")
     assert "AccountDetail_6000-advertising" in r.headers["content-disposition"]
     text = r.text
-    assert "Account detail" in text and "Balance brought forward" in text
+    # an expense account brings no balance forward (#1635)
+    assert "Account detail" in text and "Balance brought forward" not in text
     assert "2026-03-01" in text and "Print shop" in text and "40.00" in text
     assert "Period total" in text
     js = (ROOT / "app/static/js/reports.js").read_text(encoding="utf-8")

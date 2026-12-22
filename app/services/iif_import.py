@@ -29,6 +29,7 @@ from app.models.payments import Payment, PaymentAllocation
 from app.models.estimates import Estimate, EstimateLine, EstimateStatus
 from app.models.bills import Bill, BillLine, BillStatus
 from app.models.transactions import Transaction
+from app.services.account_names import bare_name_account
 from app.services.account_label import label_for
 from app.services.column_fit import add_notes, fit_notes, fit_to_columns
 from app.services.csv_export import strip_formula_guard
@@ -323,50 +324,36 @@ _WELL_KNOWN_ACCOUNTS = {
 }
 
 
-def _by_bare_name(db: Session, same_name):
-    """The account a name with no parent path means. The list import keeps
-    a sub-account under its own short name, so a top-level "Insurance" and an
-    "AP:Insurance" sub-account are both named "Insurance"; a line naming the
-    top-level one took whichever the database returned first, and could post
-    an expense to the payables sub-account in silence. A bare name is the
-    top-level account; with none, the only account of that name; with
-    several sub-accounts and no top-level one, nothing (refused, not
-    guessed)."""
-    matches = db.query(Account).filter(same_name).order_by(Account.id).all()
-    top_level = [acct for acct in matches if acct.parent_id is None]
-    if top_level:
-        return top_level[0]
-    if len(matches) == 1:
-        return matches[0]
-    return None
-
-
 def _find_account(db: Session, name: str) -> Account:
     """Find an account by name with fallback strategies.
 
-    1. Exact name match
-    2. Case-insensitive name match
-    3. Well-known account name → account number mapping
-    4. "Parent:Child" path
+    1. The name, in any case, read as account_names.bare_name_account
+       reads it: the top-level account of that name; with none, the only
+       account of that name; several sub-accounts and no top-level one
+       refuse the line with AmbiguousAccount, naming the paths (#1435)
+    2. Well-known account name → account number mapping
+    3. "Parent:Child" path
     """
     if not name:
         return None
 
-    # 1. Exact match, then 2. case-insensitive (an equality, not ILIKE: a
-    # "_" or "%" in the name is a character, not a wildcard)
-    for same_name in (Account.name == name, func.lower(Account.name) == name.lower()):
-        acct = _by_bare_name(db, same_name)
-        if acct:
-            return acct
+    # an equality, not ILIKE: a "_" or "%" in the name is a character, not
+    # a wildcard
+    acct = bare_name_account(
+        name,
+        db.query(Account).filter(func.lower(Account.name) == name.lower()).all(),
+    )
+    if acct:
+        return acct
 
-    # 3. Well-known name → account number fallback
+    # 2. Well-known name → account number fallback
     acct_num = _WELL_KNOWN_ACCOUNTS.get(name.lower().strip())
     if acct_num:
         acct = db.query(Account).filter(Account.account_number == acct_num).first()
         if acct:
             return acct
 
-    # 4. "Parent:Child". The list import keeps a sub-account under its own
+    # 3. "Parent:Child". The list import keeps a sub-account under its own
     # name with its parent linked, and a transaction names the whole path, so
     # a bill to "Automobile Expense:Gasoline" was refused as not found. The
     # sub-account whose parents match the path, in any case; else the only

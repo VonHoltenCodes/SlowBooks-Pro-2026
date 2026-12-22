@@ -336,7 +336,14 @@ _QUIET_FIELDS = {
 }
 # Shown as "<field> changed", never with the values: tax ids and bank numbers
 # a read-only sign-in may not see in their history
-_PRIVATE_FIELDS = {"tax_id", "ssn", "ein", "account_number", "routing_number"}
+_PRIVATE_FIELDS = {
+    "tax_id",
+    "ssn",
+    "ssn_enc",
+    "ein",
+    "account_number",
+    "routing_number",
+}
 # Text long enough to say only that it changed
 _PROSE_FIELDS = {"notes", "memo", "description", "scope_notes", "terms_text"}
 _MONEY_FIELDS = {
@@ -365,6 +372,8 @@ _MONEY_FIELDS = {
 _RATE_FIELDS = {"rate", "unit_cost"}
 # Field names in words; a vocabulary key where the company may say it its way
 _FIELD_WORDS = {
+    # said as changed, never with a value (the snapshot holds none, #1654)
+    "ssn_enc": "Social Security number",
     "date": "Date",
     "due_date": "Due date",
     "expiration_date": "Expiration date",
@@ -1151,15 +1160,37 @@ class _Event:
 
 
 def _group(rows: list[AuditLog]) -> list[list[AuditLog]]:
-    """Rows written by one save: the same actor within a few seconds, in
-    the order they were written."""
+    """Rows written by one save, in the order they were written.
+
+    A row written since 2.33.1 names its save (save_id): the rows with the
+    same id are one save however far apart in time, and rows with another id
+    are another save however close. A row from before has none; those keep
+    the clock's rule they were always read by: the same actor and source,
+    within a few seconds of the row before. A row with an id never joins a
+    group of rows without one, nor the other way round.
+
+    The id stands in for the clock and for nothing else: rows of one save
+    under another actor or source are still a group of their own, as they
+    always were, because an entry is worded from its first row's (a change
+    made past the closing date after the save had begun must still say so)."""
     groups: list[list[AuditLog]] = []
+    saves: dict[tuple[str, str | None, str], list[AuditLog]] = {}
     for r in sorted(rows, key=lambda r: r.id):
+        sid = getattr(r, "save_id", None)
+        if sid:
+            key = (sid, r.username, r.source or "")
+            group = saves.get(key)
+            if group is None:
+                group = saves[key] = []
+                groups.append(group)
+            group.append(r)
+            continue
         if groups:
             last = groups[-1][-1]
             a, b = _utc(last.timestamp), _utc(r.timestamp)
             if (
-                last.username == r.username
+                not getattr(last, "save_id", None)
+                and last.username == r.username
                 and (last.source or "") == (r.source or "")
                 and a is not None
                 and b is not None

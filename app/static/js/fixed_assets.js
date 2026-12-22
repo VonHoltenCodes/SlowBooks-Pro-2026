@@ -29,7 +29,7 @@ const FixedAssetsPage = {
             ],
             sort: { id: 'fixed-assets', column: 'asset_number', direction: 'asc' },
             items: assets,
-            row: a => `<tr data-status="${a.status}">
+            row: a => `<tr data-status="${a.status}" data-id="${Number(a.id)}">
                     <td><strong>${escapeHtml(a.asset_number)}</strong></td>
                     <td>${escapeHtml(a.name)}</td>
                     <td>${escapeHtml(a.asset_type_name || '')}</td>
@@ -39,8 +39,9 @@ const FixedAssetsPage = {
                     <td class="amount">${formatCurrency(a.accumulated_depreciation)}</td>
                     <td class="amount">${formatCurrency(a.book_value)}</td>
                     <td class="actions">
-                        ${a.status === 'registered' && !a.posted ? `<button class="btn btn-sm btn-secondary" title="This asset's purchase has no posting of its own" onclick="FixedAssetsPage.showPostPurchaseForm(${a.id})">Post purchase…</button>` : ''}
-                        ${a.status === 'registered' ? `<button class="btn btn-sm btn-danger" onclick="FixedAssetsPage.showDisposeForm(${a.id})">Dispose</button>` : ''}
+                        ${rowAction('Post purchase…', `FixedAssetsPage.showPostPurchaseForm(${a.id})`, { attrs: `title="This asset's purchase has no posting of its own"`,
+                            off: a.status !== 'registered' ? 'This asset is disposed' : (a.posted ? "This asset's purchase is already posted" : '') })}
+                        ${rowAction('Dispose', `FixedAssetsPage.showDisposeForm(${a.id})`, { cls: 'btn-danger', off: a.status === 'registered' ? '' : 'This asset is already disposed' })}
                     </td>
                 </tr>`,
         });

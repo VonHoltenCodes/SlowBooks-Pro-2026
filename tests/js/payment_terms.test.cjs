@@ -198,7 +198,10 @@ test('the Take-discount modals close the discount line with dueSentence (#665)',
 
 test('Take discount is offered only where the server allows it (#665)', () => {
     assert.ok(src('payments.js').includes('a.can_take_discount !== false'));
-    assert.ok(src('bills.js').includes('a.can_take_discount !== false'));
+    // a bill payment's view draws it on every bill, unavailable where the
+    // server says no (#1647)
+    assert.ok(src('bills.js').includes("if (a.can_take_discount === false) return"));
+    assert.ok(src('bills.js').includes("rowAction('Take discount'"));
 });
 
 test('the forms send the picked term id with the save (#665)', () => {
