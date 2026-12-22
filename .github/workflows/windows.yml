@@ -313,12 +313,56 @@ jobs:
           Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile packaging\windows\MicrosoftEdgeWebView2Setup.exe
           if ((Get-Item packaging\windows\MicrosoftEdgeWebView2Setup.exe).Length -lt 500KB) { Write-Error "bootstrapper download looks wrong"; exit 1 }
 
-      - name: Build the installer (Inno Setup)
+      # The uninstaller Setup installs (unins000.exe) is signed too. Inno
+      # Setup signs it itself only when it is given a sign tool; without
+      # one, SignedUninstaller=yes makes the first compile write the
+      # uninstaller into SignedUninstallerDir and stop, to be signed by
+      # hand, and the next compile builds Setup around the signed file. So:
+      # a first pass that is expected to stop, the same Trusted Signing
+      # action on that one file, then the real build.
+      - name: Write the uninstaller to sign (Inno Setup, first pass)
+        id: uninstaller
         shell: pwsh
         run: |
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $dir = "packaging\windows\signed-uninstaller"
+          if (Test-Path $dir) { Write-Error "$dir is already there: the uninstaller must be this build's own"; exit 1 }
           & $iscc "/DAppVersion=$env:APP_VERSION" packaging\windows\SlowBooksPro.iss
+          Write-Host "First pass: ISCC exit $LASTEXITCODE (it stops once the uninstaller is written)"
+          $stub = @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue)
+          $stub | ForEach-Object { Write-Host "  $($_.Name)  $($_.Length) bytes  $((Get-AuthenticodeSignature -LiteralPath $_.FullName).Status)" }
+          if ($stub.Count -ne 1) { Write-Error "Expected one uninstaller file in $dir, found $($stub.Count)"; exit 1 }
+          if ((Get-AuthenticodeSignature -LiteralPath $stub[0].FullName).Status -ne 'NotSigned') {
+            Write-Error "The uninstaller file is not a fresh unsigned one"; exit 1
+          }
+          # no Setup from this pass may be taken for the real one
+          Remove-Item packaging\windows\SlowBooksPro-Setup-x64.exe -ErrorAction SilentlyContinue
+          "stub=$($stub[0].FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          exit 0
+
+      - name: Sign the uninstaller (Trusted Signing)
+        uses: azure/trusted-signing-action@v0.5.1
+        with:
+          endpoint: https://cus.codesigning.azure.net/
+          trusted-signing-account-name: easyamp-signing
+          certificate-profile-name: easyamp-public-trust
+          files: ${{ steps.uninstaller.outputs.stub }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com/
+          timestamp-digest: SHA256
+
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          $stub = "${{ steps.uninstaller.outputs.stub }}"
+          $sig = Get-AuthenticodeSignature -LiteralPath $stub
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'von holten' -or -not $sig.TimeStamperCertificate) {
+            Write-Error "The uninstaller was not signed and timestamped ($($sig.Status))"; exit 1
+          }
+          & $iscc "/DAppVersion=$env:APP_VERSION" packaging\windows\SlowBooksPro.iss
+          if ($LASTEXITCODE -ne 0) { Write-Error "ISCC failed (exit $LASTEXITCODE)"; exit 1 }
           Copy-Item packaging\windows\SlowBooksPro-Setup-x64.exe .\SlowBooksPro-Setup-x64.exe
 
       - name: Sign installer SlowBooksPro-Setup-x64.exe (Trusted Signing)
@@ -332,6 +376,42 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com/
           timestamp-digest: SHA256
+
+      # What a user gets is what Setup writes, so measure that: install the
+      # signed Setup into a scratch folder, and no program file there, the
+      # uninstaller included, may be without a good signature. Then the
+      # uninstaller has to run.
+      - name: Verify an install of Setup has every program file signed
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\sbp-install-check"
+          $log = "$env:RUNNER_TEMP\sbp-install-check.log"
+          $p = Start-Process -FilePath .\SlowBooksPro-Setup-x64.exe -PassThru -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/NORESTART', '/NOICONS', "/DIR=$dir", "/LOG=$log"
+          if ($p.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 40 }; Write-Error "Setup exited $($p.ExitCode)"; exit 1 }
+          $all = @(Get-ChildItem -LiteralPath $dir -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pyd' })
+          $sigs = $all | ForEach-Object {
+            $s = Get-AuthenticodeSignature -LiteralPath $_.FullName
+            [pscustomobject]@{ File = $_.FullName.Substring($dir.Length + 1); Status = "$($s.Status)"; Signer = "$($s.SignerCertificate.Subject)"; Stamped = [bool]$s.TimeStamperCertificate }
+          }
+          $sigs | Group-Object Status | ForEach-Object { Write-Host "  $($_.Name): $($_.Count)" }
+          $wrong = @($sigs | Where-Object { $_.Status -ne 'Valid' })
+          if ($wrong.Count) {
+            $wrong | ForEach-Object { Write-Host "  NOT SIGNED: $($_.File) ($($_.Status))" }
+            Write-Error "$($wrong.Count) installed program file(s) carry no good signature"; exit 1
+          }
+          $un = @($sigs | Where-Object { $_.File -match '^unins\d+\.exe$' })
+          if ($un.Count -ne 1 -or $un[0].Signer -notmatch 'von holten' -or -not $un[0].Stamped) {
+            Write-Error "The installed uninstaller is not signed and timestamped by this publisher"; exit 1
+          }
+          Write-Host "Installed: $($sigs.Count) program files, all signed; the uninstaller is $($un[0].File)."
+          $u = Start-Process -FilePath (Join-Path $dir $un[0].File) -PassThru -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($u.ExitCode -ne 0) { Write-Error "The uninstaller exited $($u.ExitCode)"; exit 1 }
+          # it finishes from a copy of itself in the temp folder
+          $left = $true
+          foreach ($i in 1..30) { if (-not (Test-Path (Join-Path $dir 'SlowBooksPro.exe'))) { $left = $false; break }; Start-Sleep -Seconds 2 }
+          if ($left) { Write-Error "The uninstaller left the program in place"; exit 1 }
+          Write-Host "The uninstaller ran and removed the program."
 
       - name: Publish checksums (SHA256SUMS.windows)
         shell: pwsh
