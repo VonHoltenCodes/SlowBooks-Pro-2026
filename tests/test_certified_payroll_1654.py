@@ -23,6 +23,7 @@ import json
 from decimal import Decimal
 
 from app.models.audit import AuditLog
+from app.routes._print import NO_BROWSER_HEADER
 from app.services import employee_ssn
 from tests.test_api_token_payroll_grant_755 import _bearer, _mint
 from tests.test_employee_full_ssn_1654 import _never_holds, _number
@@ -325,7 +326,12 @@ def test_the_document_renders(client, seed_accounts):
     assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"
     html = client.get("/api/union/certified/report/print", params=params).text
     assert html.count('class="footer"') == 1
-    assert "position: fixed" not in html and "@bottom" not in html
+    # nothing of the document is in a page margin box: the only ones on the
+    # page are the four empty corners that keep the web view's own header
+    # and footer off the sheet (#1706), which print nothing
+    own = html.replace(NO_BROWSER_HEADER, "")
+    assert "position: fixed" not in own and "@bottom" not in own
+    assert "@top" not in own
     assert "landscape" in html
     for words in (
         "CERTIFIED PAYROLL",

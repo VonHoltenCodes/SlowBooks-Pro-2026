@@ -550,7 +550,7 @@ function toastAction(message, actionLabel, onClick, ms = 8000, dismissLabel = nu
     el.style.gap = '10px';
     const text = document.createElement('span');
     text.textContent = message;
-    text.style.wordBreak = 'break-all';
+    text.style.overflowWrap = 'anywhere';  // a long path breaks, the words around it do not
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-sm btn-secondary';
@@ -3736,6 +3736,15 @@ const PaymentClass = {
             want = ClassWarn.enabled() || !def || !has(String(def.id)) ? '' : String(def.id);
         }
         if (has(want)) select.value = want;
+    },
+    // An edit opens on the class the payment was saved with, and keeps it:
+    // the box follows the documents applied only on a new payment.
+    keep(select, classId) {
+        if (!select || select.tagName !== 'SELECT') return;
+        const own = classId ? String(classId) : '';
+        if (![...select.options].some(o => o.value === own)) return;
+        select.value = own;
+        select.dataset.edited = '1';
     },
 };
 

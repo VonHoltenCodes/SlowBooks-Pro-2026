@@ -23,6 +23,12 @@ net-asset line by name with no account until a release, in-kind gift or
 write-off posts; run Settings → Company → Company Type again, or
 `POST /api/nonprofit/setup-accounts`, if a statement shows one.
 
+A new company can be a nonprofit from the start (v2.33.3, #1705): choose
+**Nonprofit** as its Company Type on **+ New Company** or on the desktop's
+company picker, or **Nonprofit corporation** as the Legal entity on the
+first-run setup screen. Either gives it the same accounts as the switch in
+Settings.
+
 ## What changes on screen
 
 | Business word | Nonprofit word |
@@ -285,7 +291,9 @@ the PDF and in the CSV (`?compare=prior_year` on the API).
 
 **Where a PDF goes.** In the desktop app, Save PDF writes the file to
 *Documents → SlowBooks Pro → Reports*, opens it in a viewer window, and shows
-a "Saved to …" notice with a *Show in folder* button. Filenames carry the
+a "Saved to …" notice with a *Show in folder* button. On Windows, when
+Documents is a OneDrive folder, the notice also says that the folder is synced
+to the cloud by OneDrive. Filenames carry the
 period, so two runs never overwrite each other. Saved report *definitions*
 (the "Add to Saved Reports…" button) are a different thing: they are listed under
 Saved Reports on the Report Center, below the starred reports, as a collapsible list.

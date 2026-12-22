@@ -49,7 +49,8 @@ test restore quarterly.
 ### Docker backups
 
 **A backup each time the server stops.** Settings → Backups → **Automatic
-backup when the company closes**, an administrator's setting, makes a
+backup when the company closes**, an administrator's setting, on in a new
+company since 2.33.3, makes a
 `pg_dump` into `/app/backups` every time the container stops and keeps the
 last 5 (or 1 to 30); backups made by hand are never removed by it. The
 compose files give the container `stop_grace_period: 2m` so a large dump is
@@ -266,8 +267,9 @@ its own PostgreSQL database, migrated and seeded, and lists it under Company
 Files. Nothing serves it until a server points at it. Two ways:
 
 1. **A second server, side by side** (the usual answer). In
-   `docker-compose.yml`, add a service beside `slowbooks` with the database
-   name you typed in the New Company dialog, another port, and its own
+   `docker-compose.yml`, add a service beside `slowbooks` with the **File
+   name** you typed in the New Company dialog (on a PostgreSQL server it is
+   the database's name), another port, and its own
    volumes, then `docker compose up -d`:
 
    ```yaml

@@ -39,10 +39,12 @@ from fastapi.responses import HTMLResponse
 # for it on window.print() (#1706). A corner box is outside the margins' own
 # boxes and prints nothing, so no margin, running head or footer of a
 # template moves; margin: 0, the usual way, would move them all.
-PRINT_SCRIPT = (
+NO_BROWSER_HEADER = (
     '<style>@page{@top-left-corner{content:""}@top-right-corner{content:""}'
     '@bottom-left-corner{content:""}@bottom-right-corner{content:""}}</style>'
-    "<style>.sb-print-bar{display:flex;justify-content:flex-end;"
+)
+PRINT_SCRIPT = (
+    NO_BROWSER_HEADER + "<style>.sb-print-bar{display:flex;justify-content:flex-end;"
     "padding:6px 10px;margin:0 0 6px}"
     ".sb-print-again{font:13px sans-serif;padding:4px 14px;cursor:pointer}"
     "@media print{.sb-print-bar{display:none}}</style>"

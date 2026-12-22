@@ -404,6 +404,11 @@ jobs:
           DATABASE_URL: "sqlite:///:memory:"
           SESSION_SECRET_KEY: ci-secret-key
           RATE_LIMIT_ENABLED: "0"
+          # A worker stopped at the limit logs nothing itself here: each
+          # keeps the test it is running, and every thread's stack once that
+          # test is most of the way to its limit, in this folder (#1715,
+          # tests/stall_stacks.py). Printed below when the run fails.
+          SLOWBOOKS_STALL_STACKS: stall-stacks
         shell: pwsh
         run: |
           # -v names each test as it starts, so a mid-run death is identified
@@ -418,7 +423,17 @@ jobs:
           # own scratch folder and migration cache, and the skip budget
           # reads the same summary line, shard by shard (#1095).
           pytest "@shard-files.txt" -q -n auto --dist worksteal --timeout=120 --tb=short --junitxml=junit.xml -o junit_family=xunit1 | Tee-Object -Variable out
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Get-ChildItem stall-stacks -Filter 'stall-*.txt' -ErrorAction SilentlyContinue |
+              Where-Object { (Get-Content $_.FullName | Measure-Object -Line).Lines -gt 1 } |
+              ForEach-Object {
+                Write-Host "::group::$($_.Name): a test most of the way to its time limit, and where it was"
+                Get-Content $_.FullName | Write-Host
+                Write-Host "::endgroup::"
+              }
+            exit $code
+          }
           $line = ($out | Select-String -Pattern '\d+ passed').Line
           Write-Host "summary: $line"
           $skips = 0
@@ -434,6 +449,7 @@ jobs:
             shard-files.txt
             skips.txt
             junit.xml
+            stall-stacks/
           retention-days: 14
 
   test-windows-gate:
@@ -840,9 +856,10 @@ jobs:
           # of test_migration_local_tax_1691.py, and the local tax report's
           # PDF in test_local_tax_1691.py, which needs the PDF engine. 599
           # with the browser module test_browser_first_run_short_window_1704.py.
-          # 600 with the browser module
+          # One more with the browser module test_browser_company_picker_1705.py.
+          # 601 with the browser module
           # test_browser_print_no_browser_header_1706.py.
-          MAX_SKIPS: "600"
+          MAX_SKIPS: "601"
         run: |
           total=0
           for f in shards/*/skips.txt; do
