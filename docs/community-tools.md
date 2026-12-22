@@ -22,8 +22,8 @@ to its repository, one line on what it does, who keeps it up, and the SlowBooks
 Pro version it was last checked with. A tool is listed when:
 
 - **It works from outside the app.** It signs in with an API token (Settings →
-  API Tokens, with only the access it needs) or reads the app's export files
-  and writes its import files. It does not reach into the app's own code or
+  Users and security → API Tokens, with only the access it needs) or reads the
+  app's export files and writes its import files. It does not reach into the app's own code or
   its database.
 - **Its README says what it does.** What it reads, what it writes, what it
   does not do, and how to run it.
