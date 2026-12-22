@@ -308,19 +308,20 @@ test('before the first rates start the row shows them with their date (PM3-6)', 
     const first = { id: 8, effective_date: '2027-01-01', resident_rate: 3.4, nonresident_rate: 1, lst_annual: 156 };
     const later = { ...first, id: 9, effective_date: '2028-01-01', resident_rate: 5, lst_annual: 0 };
     // the server sends them newest first; the earliest is the one to start
-    const text = j => P.rowHtml(j).replace(/<[^<>]*>/g, '');
-    const soon = text({ ...PLACE, current: null, rates: [later, first] });
-    assert.match(soon, /3\.40% from 2027-01-01/);
-    assert.match(soon, /1\.00% from 2027-01-01/);
-    assert.match(soon, /\$156\.00 from 2027-01-01/);
+    // the row's own HTML is read: the date stands in a <small> after its figure
+    const from = day => `<small style="white-space:nowrap;">from ${day}</small>`;
+    const soon = P.rowHtml({ ...PLACE, current: null, rates: [later, first] });
+    assert.ok(soon.includes(`3.40% ${from('2027-01-01')}`));
+    assert.ok(soon.includes(`1.00% ${from('2027-01-01')}`));
+    assert.ok(soon.includes(`$156.00 ${from('2027-01-01')}`));
     assert.doesNotMatch(soon, /5\.00%|2028/);
     // no services tax then: a dash, with no date
-    assert.equal((text({ ...PLACE, current: null, rates: [later] }).match(/from 2028-01-01/g) || []).length, 2);
+    assert.equal(P.rowHtml({ ...PLACE, current: null, rates: [later] }).split(from('2028-01-01')).length - 1, 2);
     // rates in force today are shown as before, with no date
-    const now = text({ ...PLACE, rates: [first, RATE] });
+    const now = P.rowHtml({ ...PLACE, rates: [first, RATE] });
     assert.match(now, /1\.125%/);
     assert.doesNotMatch(now, /from|3\.40%/);
-    assert.match(text({ ...PLACE, current: null, rates: [] }), /—/);
+    assert.match(P.rowHtml({ ...PLACE, current: null, rates: [] }), /—/);
 });
 
 test('the note in the Rates dialog says where the collector is set (PM3-4)', () => {
