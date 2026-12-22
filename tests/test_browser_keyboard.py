@@ -4647,7 +4647,7 @@ def test_a_wide_table_with_no_control_is_a_region_the_keyboard_scrolls(
     dialog's title: on the Rates dialog it is a region named "Rates — …"
     as the browser computes it, Tab reaches it and it draws the keyboard's
     ring as painted in both themes, and → scrolls it. A table that fits,
-    or one that holds a control (Fixed Assets' at 1024, its Dispose
+    or one that holds a control (Fixed Assets' at 800, its Dispose
     buttons), takes no Tab of its own.
 
     Since #1647 the Rates table of a code with one rate holds a control
@@ -4702,8 +4702,10 @@ def test_a_wide_table_with_no_control_is_a_region_the_keyboard_scrolls(
             arg=before,
         )
         page.evaluate("() => closeModal()")
-        # one that holds a control, and one that fits: nothing of their own
-        for width, route in ((1024, "#/fixed-assets"), (1440, "#/customers")):
+        # one that holds a control, and one that fits: nothing of their own.
+        # Fixed Assets fits at 1024 since #1682 (its columns stand closer);
+        # at 800 it scrolls sideways under its held buttons column.
+        for width, route in ((800, "#/fixed-assets"), (1440, "#/customers")):
             page.set_viewport_size({"width": width, "height": 800})
             _visit(page, handled, route)
             page.wait_for_timeout(100)
