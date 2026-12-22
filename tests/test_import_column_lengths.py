@@ -338,7 +338,11 @@ def test_the_qbo_import_succeeds_on_postgres(postgres_url):
         assert dry["ok"] is True, dry["errors"]
         result = qbo.run_import(db, bundle)
         assert result["ok"] is True, result["errors"]
-        assert _cut_notes(result["warnings"]) == _cut_notes(dry["warnings"])
+        # the dry run's sentence is the import's, now done (#1707)
+        assert _cut_notes(result["warnings"]) == [
+            w.replace(" will be cut to ", " was cut to ")
+            for w in _cut_notes(dry["warnings"])
+        ]
         assert len(_cut_notes(result["warnings"])) == 1
         stored = (
             db.query(TransactionLine)
