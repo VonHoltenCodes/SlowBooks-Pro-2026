@@ -155,6 +155,11 @@ def test_recurring_invoices_is_reached_from_memorized_transactions(
         link.focus()
         page.keyboard.press("Enter")
         page.wait_for_function("() => location.hash === '#/recurring'")
+        # the address changes before the page is drawn, and on a busy runner
+        # the quiet settle() waits for can come before the page's first
+        # request: wait for the page itself (it failed twice in CI reading
+        # the heading of the page it had just left)
+        page.wait_for_function(f"() => ({HEADING})().trim() === 'Recurring Invoices'")
         settle(page, handled)
         assert page.evaluate(HEADING).strip() == "Recurring Invoices"
         # Back returns to Memorized Transactions
