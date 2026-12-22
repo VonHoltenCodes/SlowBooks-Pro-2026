@@ -102,7 +102,10 @@
             {% set cash = split.cash %}
             {% if cash %}<tr><td class="label">Cash</td><td class="r">{{ cash | sum(attribute='amount') | currency }}</td></tr>{% endif %}
             {% if others and deposit.payments %}<tr><td class="label">Payments</td><td class="r">{{ deposit.payments_total | currency }}</td></tr>
-            <tr><td class="label">Other deposits</td><td class="r">{{ deposit.other_total | currency }}</td></tr>{% endif %}
+            <tr><td class="label">Other deposits</td><td class="r">{{ deposit.other_total | currency }}</td></tr>{% endif %}{% if deposit.fee %}{# what a processor kept, off the total (#1689); inside this line, so a slip with no fee is unchanged #}
+            {% if deposit.payments and not others %}<tr><td class="label">Payments</td><td class="r">{{ deposit.payments_total | currency }}</td></tr>
+            {% elif others and not deposit.payments %}<tr><td class="label">Other deposits</td><td class="r">{{ deposit.other_total | currency }}</td></tr>
+            {% endif %}<tr><td class="label">Less processing fee</td><td class="r">{{ (0 - deposit.fee.amount) | currency }}</td></tr>{% endif %}
             <tr><td class="label grand">Total deposit</td><td class="r grand">{{ deposit.amount | currency }}</td></tr>
         </table>
     </div>

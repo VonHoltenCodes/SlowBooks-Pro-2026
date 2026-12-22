@@ -1745,11 +1745,14 @@ def _import_deposit(
     ]
     for i, (spl, spl_acct, spl_amount) in enumerate(spl_resolved):
         spl_memo = spl.get("MEMO", "").strip() or None
+        # The block sums to zero, so a split with the bank line's own sign
+        # takes money off the deposit, as a processor's fee does (#1689).
+        taken_off = spl_amount * trns_amt > 0
         journal_lines.append(
             {
                 "account_id": spl_acct.id,
-                "debit": Decimal("0"),
-                "credit": _q(abs(spl_amount)),
+                "debit": _q(abs(spl_amount)) if taken_off else Decimal("0"),
+                "credit": Decimal("0") if taken_off else _q(abs(spl_amount)),
                 "description": spl_memo or description,
                 "class_id": line_classes[i],
             }

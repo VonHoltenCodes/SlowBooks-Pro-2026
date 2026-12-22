@@ -168,6 +168,10 @@ jobs:
           # built from, the same <version>+<sha> as CFBundleVersion, About and
           # Contact support's diagnostics.
           grep -F "smoke: version ${APP_VERSION}+${GITHUB_SHA:0:12}" "$log"
+          # Every module of the app is in the bundle (2.33.2 gate, W1-1): the
+          # smoke test fails by itself when one is missing; this refuses a
+          # bundle whose smoke test never looked.
+          grep -E "smoke: modules [0-9]+ of [0-9]+" "$log"
 
       - name: Package unsigned transport artifacts and provenance
         run: |

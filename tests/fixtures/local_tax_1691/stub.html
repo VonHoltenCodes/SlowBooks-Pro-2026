@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Pay stub</title>
+<style>
+
+    html { overflow-wrap: break-word; }
+    .long-word { overflow-wrap: anywhere; }
+    .long-word-gap { display: inline-block; width: 0; }
+    /* a figure is on one line */
+    td.r, td.num { white-space: nowrap; }
+    /* the width of a cell's text on one line (the own_width filter): it
+       gives a column of short text its width, and nothing else */
+    .one-line { display: block; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; }
+    /* a quantity with the unit a person typed beside it is on one line in a
+       column as wide as that line and no wider than this; a longer unit
+       wraps under the quantity */
+    td.r.words { white-space: normal; max-width: 1.3in; }
+    /* The heading row of a page: the title is a label and keeps its width;
+       the block beside it has the rest, and a long name or address wraps
+       there without squeezing or pushing the title. */
+    .header { column-gap: 16px; }
+    .header > :first-child { flex: 1 1 0%; min-width: 0; }
+    .header > :last-child { flex: none; }
+    .header h1 { white-space: nowrap; }
+    /* The row of addresses under it: each has its share of the row whatever
+       is typed in it, so a wide word wraps there and the box beside the
+       addresses (an invoice's Amount Due) is where it is with any text. */
+    .address-block { min-width: 0; }
+    /* a document's number, and what a person typed beside the dates, wrap in
+       a width of their own; a date stays on one line */
+    .invoice-number, .doc-number { max-width: 3.4in; margin-left: auto; }
+    .meta-table td.text { white-space: normal; max-width: 260px; }
+    @page { size: letter; margin: 0.6in 0.75in; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 10pt; color: #1a1a2e; line-height: 1.4; }
+    .header { display: flex; justify-content: space-between; margin-bottom: 20px; }
+    .company-name { font-size: 16pt; font-weight: 700; color: #003366; margin-bottom: 4px; }
+    .company-info { font-size: 9pt; color: #4a4a6a; }
+    .stub-title { text-align: right; }
+    .stub-title h1 { font-size: 20pt; font-weight: 700; color: #003366; margin: 0; letter-spacing: 0.05em; }
+    .stub-title .void { color: #b00020; }
+    .stub-title .sub { font-size: 9pt; color: #666; margin-top: 4px; }
+    .meta-table { width: 100%; margin-bottom: 16px; }
+    .meta-table td { padding: 3px 8px; font-size: 9pt; vertical-align: top; }
+    .meta-label { font-weight: 700; color: #4a4a6a; width: 110px; }
+    .addresses { display: flex; gap: 40px; margin-bottom: 20px; }
+    .address-block { flex: 1; }
+    .address-label { font-size: 8pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; margin-bottom: 4px; border-bottom: 1px solid #003366; padding-bottom: 2px; }
+    .address-text { font-size: 9pt; color: #333; }
+    table.grid { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    table.grid th { background: #003366; color: white; padding: 5px 8px; font-size: 8pt; text-transform: uppercase; text-align: left; letter-spacing: 0.03em; }
+    table.grid th.r { text-align: right; }
+    table.grid td { padding: 5px 8px; font-size: 9pt; border-bottom: 1px solid #e0e0e0; }
+    table.grid td.r { text-align: right; font-variant-numeric: tabular-nums; }
+    table.grid tr:nth-child(even) td { background: #f7f9fb; }
+    table.grid tr.total td { font-weight: 700; color: #003366; border-top: 2px solid #003366; background: #fff; }
+    .section-label { font-size: 8pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; margin-bottom: 4px; }
+    .two-col { display: flex; gap: 24px; }
+    .two-col > div { flex: 1; }
+    .net-box { margin-top: 8px; border: 2px solid #003366; padding: 8px 12px; display: flex; justify-content: space-between; }
+    .net-box .label { font-weight: 700; color: #003366; font-size: 11pt; }
+    .net-box .amt { font-weight: 700; color: #003366; font-size: 14pt; font-variant-numeric: tabular-nums; }
+    .footer { clear: both; margin-top: 12px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 8px 0; }
+</style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <div class="company-name">My Company</div>
+            <div class="company-info">
+                
+                
+                
+                
+            </div>
+        </div>
+        <div class="stub-title">
+            <h1>PAY STATEMENT</h1>
+            <div class="sub">Pay Date: Jul 03, 2026</div>
+        </div>
+    </div>
+
+    <table class="meta-table"><tr>
+        <td class="meta-label">Pay Period:</td><td>Jun 15, 2026 &mdash; Jun 28, 2026</td>
+        <td class="meta-label">Pay Date:</td><td>Jul 03, 2026</td>
+    </tr></table>
+
+    <div class="addresses">
+        <div class="address-block">
+            <div class="address-label">Employee</div>
+            <div class="address-text">
+                <strong>Avery Sample</strong><br>
+                SSN: XXX-XX-0000<br>
+                2 Test Way<br>
+                
+                Testville, PA 17000
+            </div>
+        </div>
+        <div class="address-block">
+            <div class="address-label">Employer</div>
+            <div class="address-text">
+                <strong>My Company</strong><br>
+                
+                
+                
+                
+            </div>
+        </div>
+    </div>
+
+    <div class="section-label">Hours Worked</div>
+    <table class="grid">
+        <thead><tr>
+            <th>Type</th><th class="r" style="width:120px;">Hours</th>
+        </tr></thead>
+        <tbody>
+            <tr><td>Regular</td><td class="r">80.00</td></tr>
+            <tr><td>Overtime</td><td class="r">0.00</td></tr>
+            <tr><td>Double Time</td><td class="r">0.00</td></tr>
+            <tr class="total"><td>Total Hours Worked</td><td class="r">80.00</td></tr>
+        </tbody>
+    </table>
+
+    <div class="two-col">
+        <div>
+            <div class="section-label">Earnings</div>
+            <table class="grid">
+                <thead><tr>
+                    <th>Description</th><th class="r">Current</th><th class="r">YTD</th>
+                </tr></thead>
+                <tbody>
+                    
+                    <tr>
+                        <td>Gross Wages</td>
+                        <td class="r">$2,000.00</td>
+                        <td class="r">$4,000.00</td>
+                    </tr>
+                    
+                    <tr class="total">
+                        <td>Total Gross</td>
+                        <td class="r">$2,000.00</td>
+                        <td class="r">$4,000.00</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div>
+            <div class="section-label">Deductions</div>
+            <table class="grid">
+                <thead><tr>
+                    <th>Description</th><th class="r">Current</th><th class="r">YTD</th>
+                </tr></thead>
+                <tbody>
+                
+                    <tr>
+                        <td>Federal Income Tax</td>
+                        <td class="r">$150.15</td>
+                        <td class="r">$300.30</td>
+                    </tr>
+                
+                    <tr>
+                        <td>Social Security</td>
+                        <td class="r">$124.00</td>
+                        <td class="r">$248.00</td>
+                    </tr>
+                
+                    <tr>
+                        <td>Medicare</td>
+                        <td class="r">$29.00</td>
+                        <td class="r">$58.00</td>
+                    </tr>
+                
+                    <tr>
+                        <td>PA Income Tax</td>
+                        <td class="r">$59.87</td>
+                        <td class="r">$119.74</td>
+                    </tr>
+                
+                    <tr>
+                        <td>PA Local Income Tax</td>
+                        <td class="r">$29.25</td>
+                        <td class="r">$58.50</td>
+                    </tr>
+                
+                    <tr>
+                        <td>PA Employee Unemployment Contribution</td>
+                        <td class="r">$1.40</td>
+                        <td class="r">$2.80</td>
+                    </tr>
+                
+                    <tr>
+                        <td>Other Pretax Deductions</td>
+                        <td class="r">$50.00</td>
+                        <td class="r">$100.00</td>
+                    </tr>
+                
+                    <tr>
+                        <td>Other Posttax Deductions</td>
+                        <td class="r">$10.00</td>
+                        <td class="r">$20.00</td>
+                    </tr>
+                
+                
+                    <tr class="total">
+                        <td>Total Deductions</td>
+                        <td class="r">$453.67</td>
+                        <td class="r">$907.34</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    
+
+    <div style="break-inside: avoid; page-break-inside: avoid;">
+    <div class="net-box">
+        <div>
+            <span class="label">Net Wages (Current)</span>
+        </div>
+        <div class="amt">$1,546.33</div>
+    </div>
+    <table class="meta-table"><tr>
+        <td class="meta-label">Net Wages YTD:</td>
+        <td>$3,092.66</td>
+    </tr></table>
+    </div>
+
+    
+
+    
+
+    <div class="footer">Generated by SlowBooks Pro 2027</div>
+</body>
+</html>

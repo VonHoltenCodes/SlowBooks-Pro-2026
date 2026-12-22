@@ -92,6 +92,7 @@ const PaymentsPage = {
                 <strong>${T('Customer')}:</strong> ${escapeHtml(p.customer_name || '')}<br>
                 <strong>Date:</strong> ${formatDate(p.date)}<br>
                 <strong>Amount:</strong> ${formatCurrency(p.amount)}<br>
+                ${PaymentsPage._feeHtml(p)}
                 <strong>Method:</strong> ${escapeHtml(p.method || 'N/A')}<br>
                 ${p.check_number ? `<strong>Check #:</strong> ${escapeHtml(p.check_number)}<br>` : ''}
                 ${p.reference ? `<strong>Reference:</strong> ${escapeHtml(p.reference)}<br>` : ''}
@@ -117,6 +118,14 @@ const PaymentsPage = {
         if (typeof RecordAttachments !== 'undefined') RecordAttachments.load($('#modal-body'));
         // the document's own address, so Back returns to the list and the Open group lists it (NEW-164)
         if (App.documentAddress) App.documentAddress(`#/payments/${Number(id)}`);
+    },
+
+    // What a card processor kept out of the payment (#1689): the invoices
+    // were paid the whole amount, the bank got the rest.
+    _feeHtml(p) {
+        if (!(parseFloat(p.processing_fee) > 0)) return '';
+        return `<strong>Processing fee:</strong> ${formatCurrency(p.processing_fee)}${p.processing_fee_account_name ? ` to ${escapeHtml(p.processing_fee_account_name)}` : ''}<br>
+                <strong>Received after the fee:</strong> ${formatCurrency(p.net_received)}<br>`;
     },
 
     // A discount the customer took that wasn't recorded with the payment
@@ -265,6 +274,10 @@ const PaymentsPage = {
         }
         if ((parseFloat(p.unapplied) || 0) > 0 && $('#keep-credit')) $('#keep-credit').checked = true;
         PaymentsPage._updateAllocStatus();
+        // a processing fee the payment came in net of stays on it (#1689)
+        if (parseFloat(p.processing_fee) > 0) {
+            form.insertAdjacentHTML('afterbegin', `<p id="payment-fee-note" style="font-size:12px; margin:0 0 8px;">${formatCurrency(p.processing_fee)} of this payment is a processing fee, and stays one when you save. To change the fee, void the payment and receive it again from its bank line.</p>`);
+        }
         // an edit is one payment: no Save & New (#1006)
         form.querySelector('[data-save-new]')?.remove();
         Replace.mark(form, 'payment', id);

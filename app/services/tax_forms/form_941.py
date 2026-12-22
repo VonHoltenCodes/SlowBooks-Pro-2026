@@ -12,6 +12,7 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.payroll import PayRun, PayStub, PayRunStatus
 from app.services.accounting import _q
+from app.services.earnings_types import not_subject
 from app.services.payroll_service import (
     MEDICARE_ADDITIONAL_RATE,
     MEDICARE_ADDITIONAL_THRESHOLD,
@@ -54,6 +55,7 @@ def _stubs_through_quarter(db, year: int, quarter: int) -> list[PayStub]:
             joinedload(PayStub.pay_run),
             joinedload(PayStub.employee),
             selectinload(PayStub.benefits),
+            selectinload(PayStub.earnings),
         )
         .filter(PayRun.status == PayRunStatus.PROCESSED)
         .filter(PayRun.pay_date >= date(year, 1, 1))
@@ -63,11 +65,13 @@ def _stubs_through_quarter(db, year: int, quarter: int) -> list[PayStub]:
     return sorted(stubs, key=lambda s: (s.pay_run.pay_date, s.id))
 
 
-def _fica_wages(stub: PayStub) -> Decimal:
-    """Gross less the pre-tax benefit amounts that reduce FICA wages
-    (Section 125 cafeteria plans, HSA): the base the paycheck's Social
-    Security and Medicare were figured on."""
-    return stub_taxable_wages(stub)["fica"]
+def _fica_wages(stub: PayStub) -> tuple[Decimal, Decimal]:
+    """(Social Security wages, Medicare wages): the gross less the pre-tax
+    benefit amounts that reduce FICA wages (Section 125 cafeteria plans,
+    HSA) and the earnings each tax does not apply to (#1690), as the
+    paycheck figured them."""
+    wages = stub_taxable_wages(stub)
+    return wages["ss"], wages["medicare"]
 
 
 def _additional_medicare_wages(fica_wages: Decimal, ytd_gross: Decimal) -> Decimal:
@@ -164,26 +168,27 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
             continue
         s = item
         gross = Decimal(str(s.gross_pay or 0))
-        fica = _fica_wages(s)
-        # what the paycheck counted toward the base: its FICA wages
-        counted = gross if legacy else fica
-        ss_before[emp_id] = ss_prior + counted
-        med_before[emp_id] = med_prior + counted
+        ss, med = _fica_wages(s)
+        # what the paycheck counted toward each base: its own wages
+        ss_before[emp_id] = ss_prior + (gross if legacy else ss)
+        med_before[emp_id] = med_prior + (gross if legacy else med)
         if s.pay_run.pay_date < start:
             continue
         stub_count += 1
         # Line 1 counts employees who received wages; a $0.00 stub pays no one.
         if s.employee_id is not None and gross > 0:
             employee_ids.add(s.employee_id)
-        total_wages += gross
+        # line 2 is what federal income tax applies to; pre-tax deductions
+        # have never come off it here, an exempt earnings line does (#1690)
+        total_wages += gross - not_subject(s, "federal")
         federal_withheld += Decimal(str(s.federal_tax or 0))
         ss_employee += Decimal(str(s.ss_tax or 0))
         ss_employer += Decimal(str(s.employer_ss_tax or 0))
         medicare_employee += Decimal(str(s.medicare_tax or 0))
         medicare_employer += Decimal(str(s.employer_medicare_tax or 0))
-        ss_wages += _capped_wages(fica, ss_prior, wage_base)
-        medicare_wages += fica
-        additional_wages += _additional_medicare_wages(fica, med_prior)
+        ss_wages += _capped_wages(ss, ss_prior, wage_base)
+        medicare_wages += med
+        additional_wages += _additional_medicare_wages(med, med_prior)
 
     ss_tax = _q(ss_wages * SS_COMBINED_RATE)  # line 5a, column 2
     medicare_tax = _q(medicare_wages * MEDICARE_COMBINED_RATE)  # line 5c

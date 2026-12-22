@@ -229,9 +229,12 @@ test('editing a deposit offers no account to change: it keeps its own', async ()
     await p.page.editDeposit(31);
     assert.ok(p.modal().includes('DepositsPage.saveEdit(31)'));
     assert.ok(!/deposit_to_account_id|deposit-bank-acct/.test(p.modal()));
-    // the only pickers are the other lines' own (#792): never a bank account's
+    // the only pickers are the other lines' own (#792) and the fee's
+    // (#1689), which offers expense accounts: never a bank account's
     const selects = [...p.modal().matchAll(/<select([^>]*)>/g)].map(m => m[1]);
-    assert.ok(selects.every(attrs => /class="dep-other-/.test(attrs)), selects.join(' | '));
+    assert.ok(selects.every(attrs => /class="dep-other-|id="dep-edit-fee-/.test(attrs)), selects.join(' | '));
+    const fee = p.modal().match(/<select id="dep-edit-fee-account"[\s\S]*?<\/select>/)[0];
+    assert.doesNotMatch(fee, /Checking|Savings/);
 });
 
 for (const [file, name, open] of forms) {

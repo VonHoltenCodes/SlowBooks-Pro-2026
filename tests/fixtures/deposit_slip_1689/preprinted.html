@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Deposit</title>
+<style>
+
+    html { overflow-wrap: break-word; }
+    .long-word { overflow-wrap: anywhere; }
+    .long-word-gap { display: inline-block; width: 0; }
+    /* a figure is on one line */
+    td.r, td.num { white-space: nowrap; }
+    /* the width of a cell's text on one line (the own_width filter): it
+       gives a column of short text its width, and nothing else */
+    .one-line { display: block; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; }
+    /* a quantity with the unit a person typed beside it is on one line in a
+       column as wide as that line and no wider than this; a longer unit
+       wraps under the quantity */
+    td.r.words { white-space: normal; max-width: 1.3in; }
+    /* The heading row of a page: the title is a label and keeps its width;
+       the block beside it has the rest, and a long name or address wraps
+       there without squeezing or pushing the title. */
+    .header { column-gap: 16px; }
+    .header > :first-child { flex: 1 1 0%; min-width: 0; }
+    .header > :last-child { flex: none; }
+    .header h1 { white-space: nowrap; }
+    /* The row of addresses under it: each has its share of the row whatever
+       is typed in it, so a wide word wraps there and the box beside the
+       addresses (an invoice's Amount Due) is where it is with any text. */
+    .address-block { min-width: 0; }
+    /* a document's number, and what a person typed beside the dates, wrap in
+       a width of their own; a date stays on one line */
+    .invoice-number, .doc-number { max-width: 3.4in; margin-left: auto; }
+    .meta-table td.text { white-space: normal; max-width: 260px; }
+    /* The bank's pre-printed deposit slip (#798): the figures alone, each at
+       its place in inches from the sheet's top-left (the slip's), nothing
+       the slip already carries. */
+    @page { size: letter; margin: 0; }
+    html, body { margin: 0; padding: 0; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #000; }
+    .slip-page { position: relative; width: 100%; height: 10.9in; overflow: hidden; page-break-after: always; }
+    .slip-page:last-child { page-break-after: auto; }
+    .slip-field { position: absolute; line-height: 1; white-space: nowrap; }
+    /* the office copy (#1010): the same figures again, the whole set moved
+       by the copy's offset; what runs past the sheet is cut at its edge */
+    .slip-office-copy { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+    .slip-amount { width: 2.5in; text-align: right; font-variant-numeric: tabular-nums; }
+    /* a check number or an account name is one line in the room the slip
+       gives it: a longer one is cut there, and never runs over a figure
+       (the padding keeps the tails of g and y, which hang below a line as
+       tall as its type, from being cut with it) */
+    .slip-date { max-width: 5.7in; overflow: hidden; text-overflow: ellipsis; padding-bottom: 0.25em; }
+    .slip-account { max-width: 5.7in; overflow: hidden; text-overflow: ellipsis; padding-bottom: 0.25em; }
+    .slip-check_number { max-width: 1.8in; overflow: hidden; text-overflow: ellipsis; padding-bottom: 0.25em; }
+</style>
+</head>
+<body>
+
+
+    <div class="slip-page">
+    
+    
+        <div class="slip-field slip-date" data-field="date" style="left: 1in; top: 0.9in; font-size: 10pt;">09/12/2026</div>
+    
+        <div class="slip-field slip-account" data-field="account" style="left: 1in; top: 0.55in; font-size: 10pt;">Checking</div>
+    
+        <div class="slip-field slip-cash slip-amount" data-field="cash" style="left: 5.4in; top: 0.55in; font-size: 10pt;">25.00</div>
+    
+        <div class="slip-field slip-check_number" data-field="check_number" style="left: 4.9in; top: 0.85in; font-size: 10pt;">4420</div>
+    
+        <div class="slip-field slip-check_amount slip-amount" data-field="check_amount" style="left: 5.4in; top: 0.85in; font-size: 10pt;">300.00</div>
+    
+        <div class="slip-field slip-check_amount slip-amount" data-field="check_amount" style="left: 5.4in; top: 1.1in; font-size: 10pt;">100.00</div>
+    
+        <div class="slip-field slip-check_number" data-field="check_number" style="left: 4.9in; top: 1.35in; font-size: 10pt;">88123</div>
+    
+        <div class="slip-field slip-check_amount slip-amount" data-field="check_amount" style="left: 5.4in; top: 1.35in; font-size: 10pt;">45.50</div>
+    
+        <div class="slip-field slip-check_amount slip-amount" data-field="check_amount" style="left: 5.4in; top: 1.6in; font-size: 10pt;">120.00</div>
+    
+        <div class="slip-field slip-checks_subtotal slip-amount" data-field="checks_subtotal" style="left: 5.4in; top: 2.9in; font-size: 10pt;">565.50</div>
+    
+        <div class="slip-field slip-total slip-amount" data-field="total" style="left: 5.4in; top: 3.2in; font-size: 10pt;">590.50</div>
+    
+
+    
+    </div>
+
+</body>
+</html>

@@ -9,6 +9,9 @@
 // neither draws. tests/test_class_pickers_shared.py fails a page that draws
 // one by hand. The Transfer History rows in the recording carry the Actions
 // column as it is now (#1647): that column is beside the class cell, not of it.
+// Make Deposits' recording also holds the fee line's class picker and its
+// table (#1689), added to the page after the recording; every part recorded
+// before is still there, in the same order.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

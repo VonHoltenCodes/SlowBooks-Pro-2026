@@ -1353,6 +1353,10 @@ tbody td:last-child { border-right: none; }
 @media screen {
     .tf-pinned tbody tr, .tf-pinned tfoot tr { background: var(--panel-bg); }
 }
+
+/* The local tax report's row headings sit with their columns (#1691) */
+.ltr-report .ltr-row { padding: 3px 10px; font-size: 11px; font-weight: 600; text-align: left; }
+
 tbody tr:nth-child(even) { background: #f7f9fb; }
 tbody tr:hover { background: #e8f0f8; }
 /* Status text on a row under the pointer (W-227): the reds were 4.46:1 on

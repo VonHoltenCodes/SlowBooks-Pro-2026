@@ -104,9 +104,14 @@ def get_w2_pdf(employee_id: int, year: TaxYear, db: Session = Depends(get_db)):
 @router.get("/work-state-missing")
 def get_work_state_missing(year: TaxYear, db: Session = Depends(get_db)):
     """The employees paid in the year with no work state: their wages are
-    on no state's SUI report and the W-2 leaves the state boxes empty. The
-    Tax Forms page shows these sentences."""
-    return {"year": year, "warnings": w2_w3.missing_work_state(db, year)}
+    on no state's SUI report and the W-2 leaves the state boxes empty; and
+    the employees whose opening balance the W-2's local boxes can't include
+    (#1691). The Tax Forms page shows these sentences."""
+    return {
+        "year": year,
+        "warnings": w2_w3.missing_work_state(db, year)
+        + w2_w3.local_opening_notes(db, year),
+    }
 
 
 # --- State unemployment ----------------------------------------------------

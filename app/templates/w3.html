@@ -93,6 +93,18 @@
                 <div class="box-val">{{ data.box17_state_income_tax | currency }}</div>
             </td>
         </tr>
+        {%- if data.box18_local_wages is defined %}
+        <tr>
+            <td>
+                <div class="box-num">Box 18 — Local wages, tips, etc. (aggregate)</div>
+                <div class="box-val">{{ data.box18_local_wages | currency }}</div>
+            </td>
+            <td>
+                <div class="box-num">Box 19 — Local income tax (aggregate)</div>
+                <div class="box-val">{{ data.box19_local_income_tax | currency }}</div>
+            </td>
+        </tr>
+        {%- endif %}
     </table>
 
     <p style="margin-top:20px; font-size:9pt; color:#666; line-height:1.5;">
