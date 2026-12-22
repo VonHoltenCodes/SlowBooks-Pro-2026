@@ -833,8 +833,13 @@ jobs:
           # test_browser_inactive_item_kept.py. 591 with the fourth round's
           # one more laid-out page in test_union_stub_one_page_1654.py. 592
           # with the fifth round's browser module
-          # test_browser_review_pager_1686.py.
-          MAX_SKIPS: "592"
+          # test_browser_review_pager_1686.py. 598 at 2.33.2: three browser
+          # modules (test_browser_processing_fee_1689.py,
+          # test_browser_earnings_types_1690.py, test_browser_local_tax_1691.py),
+          # the PostgreSQL step of test_migration_earnings_types_1690.py and
+          # of test_migration_local_tax_1691.py, and the local tax report's
+          # PDF in test_local_tax_1691.py, which needs the PDF engine.
+          MAX_SKIPS: "598"
         run: |
           total=0
           for f in shards/*/skips.txt; do
