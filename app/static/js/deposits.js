@@ -9,6 +9,10 @@
  * each with who it came from, the account it goes to, a memo, check
  * number, method, class, a job (construction) and the amount. The deposit
  * is the payments ticked plus these lines.
+ *
+ * Less a fee (#1689): a day's card payments that the processor paid out as
+ * one deposit, net of what it kept. The fee comes off the total and goes to
+ * an expense account.
  */
 const DepositsPage = {
     async render() {
@@ -80,6 +84,8 @@ const DepositsPage = {
         html += `<div id="dep-other" data-write data-amount-form>
                 <h3 style="margin:16px 0 4px; font-size:14px;">Other deposits ${hint("Money that was never invoiced (a reimbursement, a vendor's refund, a rebate) goes on the same slip: choose the account it goes to.", 'Other deposits')}</h3>
                 ${DepositsPage._otherTableHtml(DepositsPage._ctx, 'dep-other-rows', [])}
+                <h3 style="margin:16px 0 4px; font-size:14px;">Less a fee ${hint('When a card processor paid several payments out as one deposit and kept its fee, tick the payments and enter the fee here: the deposit is what reached the bank.', 'Less a fee')}</h3>
+                ${DepositsPage._feeTableHtml(DepositsPage._ctx, 'dep-fee', null)}
                 <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center;">
                     <div id="deposit-total" style="font-size:16px; font-weight:700; color:var(--qb-navy);" aria-live="polite">
                         ${escapeHtml(DepositsPage._totalText(0, 0, 0))}
@@ -98,6 +104,7 @@ const DepositsPage = {
     _otherContext({ accounts = [], classes = [], customers = [], vendors = [], jobs = [], construction = false } = {}) {
         return {
             accounts: DepositsPage.otherAccounts(accounts),
+            feeAccounts: (accounts || []).filter(a => a.is_active !== false && a.account_type === 'expense'),
             classes: Array.isArray(classes) ? classes.filter(c => !c.is_archived) : [],
             customers: Array.isArray(customers) ? customers : [],
             vendors: Array.isArray(vendors) ? vendors : [],
@@ -161,11 +168,67 @@ const DepositsPage = {
         return (rows || []).reduce((sum, r) => sum + Math.max(0, Math.round((parseFloat(r.amount) || 0) * 100)), 0);
     },
 
-    _totalText(paymentCents, count, otherCents) {
+    _totalText(paymentCents, count, otherCents, feeCents = 0) {
         const parts = [`Selected: ${formatCurrency(paymentCents / 100)} (${count} items)`];
         if (otherCents) parts.push(`Other deposits: ${formatCurrency(otherCents / 100)}`);
-        parts.push(`Deposit total: ${formatCurrency((paymentCents + otherCents) / 100)}`);
+        if (feeCents) parts.push(`Less fee: ${formatCurrency(feeCents / 100)}`);
+        parts.push(`Deposit total: ${formatCurrency((paymentCents + otherCents - feeCents) / 100)}`);
         return parts.join(' · ');
+    },
+
+    // The fee's one row (#1689), on a new slip and on an edit: the expense
+    // it goes to (the blank choice is the account the online providers'
+    // fees use, which the server finds or makes), a memo, a class, a job
+    // and what the processor kept.
+    _feeTableHtml(ctx, id, fee, locked = false) {
+        const c = ctx || DepositsPage._otherContext();
+        const f = fee || {};
+        const dis = locked ? ' disabled' : '';
+        const list = c.feeAccounts || [];
+        const accounts = !f.account_id || list.some(a => String(a.id) === String(f.account_id))
+            ? list : list.concat([{ id: f.account_id, name: f.account_name || `Account ${f.account_id}` }]);
+        const jobs = c.jobs.map(j =>
+            `<option value="${j.id}"${String(f.job_id ?? '') === String(j.id) ? ' selected' : ''}>${escapeHtml(j.full_name || j.name || '')}</option>`).join('');
+        return `<div class="table-container"><table>
+                <thead><tr><th scope="col">Expense Account</th><th scope="col">Memo</th>${c.classes.length ? ClassPick.lineHead() : ''}
+                ${c.construction ? `<th scope="col">${T('Job')}</th>` : ''}<th scope="col" class="amount">Fee</th></tr></thead>
+                <tbody><tr>
+                <td><select id="${id}-account" aria-label="Fee expense account"${dis}><option value="">Default (Merchant Account Fees)</option>${accounts.map(a =>
+                    `<option value="${a.id}"${String(f.account_id ?? '') === String(a.id) ? ' selected' : ''}>${escapeHtml((a.account_number ? a.account_number + ' · ' : '') + a.name)}</option>`).join('')}</select></td>
+                <td><input id="${id}-memo" maxlength="300" value="${escapeHtml(f.memo || '')}" aria-label="Fee memo"${dis}></td>
+                ${c.classes.length ? ClassPick.lineCell({ id: `${id}-class`, aria: `Fee ${T('class').toLowerCase()}`, attrs: dis,
+                    list: c.classes, lead: '<option value=""></option>', selected: f.class_id }) : ''}
+                ${c.construction ? `<td><select id="${id}-job" aria-label="Fee ${T('job').toLowerCase()}"${dis}><option value=""></option>${jobs}</select></td>` : ''}
+                <td class="amount"><input id="${id}-amount" class="money" type="number" step="any" value="${f.amount != null && f.amount !== '' ? Number(f.amount).toFixed(2) : ''}" style="width:100px;" aria-label="Fee taken off the deposit" oninput="DepositsPage.recalcAll()"${dis}></td>
+                </tr></tbody></table></div>`;
+    },
+
+    _feeRow(id) {
+        const val = (part) => { const el = document.getElementById(`${id}-${part}`); return el ? el.value : ''; };
+        return { amount: val('amount'), account_id: val('account'), memo: val('memo'), class_id: val('class'),
+            job_id: val('job'), box: document.getElementById(`${id}-amount`) };
+    },
+
+    _feeCents(row) { return Math.max(0, Math.round((parseFloat(row && row.amount) || 0) * 100)); },
+
+    // The row as typed into the request's `fee` (null for none), or the
+    // sentence that says what to fix; `grossCents` is what it comes off.
+    buildFee(row, grossCents) {
+        const cents = DepositsPage._feeCents(row);
+        const box = row && row.box ? { box: row.box } : {};
+        if (!cents) {
+            if (!row || (!row.account_id && !String(row.memo || '').trim())) return { fee: null, cents: 0 };
+            return { error: 'Less a fee: enter what the processor kept (more than $0.00), or leave the fee blank. Nothing was saved.', ...box };
+        }
+        if (grossCents > 0 && cents >= grossCents) {
+            return { error: `The ${formatCurrency(cents / 100)} fee is as much as or more than the ${formatCurrency(grossCents / 100)} being deposited, so nothing would reach the bank. Lower the fee. Nothing was saved.`, ...box };
+        }
+        const fee = { amount: (cents / 100).toFixed(2) };
+        if (row.account_id) fee.account_id = parseInt(row.account_id, 10);
+        if (String(row.memo || '').trim()) fee.memo = String(row.memo).trim();
+        if (row.class_id) fee.class_id = parseInt(row.class_id, 10);
+        if (row.job_id) fee.job_id = parseInt(row.job_id, 10);
+        return { fee, cents };
     },
 
     _methods: ['Check', 'Cash', 'Credit Card', 'ACH/EFT', 'Other'],
@@ -328,6 +391,10 @@ const DepositsPage = {
                 <th scope="col">Check #</th><th scope="col">Method</th><th scope="col" class="amount">Amount</th></tr></thead>
                 <tbody>${otherRows}</tbody></table></div>`
             : '';
+        const fee = d.fee;
+        // what the processor kept (#1689), and how the amount comes of it
+        const feeHtml = fee ? `<p id="deposit-fee" style="margin:8px 0; font-size:12px;"><strong>Less a fee:</strong> ${formatCurrency(fee.amount)} to ${escapeHtml(fee.account_name || '')}${
+            fee.memo ? ` <span style="color:var(--text-muted);">${escapeHtml(fee.memo)}</span>` : ''}${d.voided ? '' : `, so ${formatCurrency(Number(d.amount) + Number(fee.amount))} came to ${formatCurrency(d.amount)} at the bank`}.</p>` : '';
         const payments = rows
             ? `<div class="table-container"><table>
                 <thead><tr><th scope="col">Date</th><th scope="col">Received From</th><th scope="col">Description</th>
@@ -347,6 +414,7 @@ const DepositsPage = {
             </div>
             ${payments}
             ${otherHtml}
+            ${feeHtml}
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('deposit', d.id)}
             <div class="form-actions">
                 ${canVoid ? `<button data-destructive type="button" class="btn btn-danger" onclick="DepositsPage.voidDeposit(${d.id})">Void</button>` : ''}
@@ -413,8 +481,12 @@ const DepositsPage = {
                 </table></div>
                 <h4 style="margin:12px 0 4px; font-size:12px;">Other deposits</h4>
                 ${DepositsPage._otherTableHtml(DepositsPage._ctx, 'dep-edit-other-rows', others, locked)}
+                <h4 style="margin:12px 0 4px; font-size:12px;">Less a fee</h4>
+                ${DepositsPage._feeTableHtml(DepositsPage._ctx, 'dep-edit-fee', d.fee, locked)}
                 <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center;">
-                    <div id="dep-edit-total" style="font-weight:700;">Selected: ${formatCurrency(d.amount)}</div>
+                    <div id="dep-edit-total" style="font-weight:700;">${d.fee
+                        ? escapeHtml(DepositsPage._totalText(DepositsPage._editPaidStart, held.length, Math.round((Number(d.other_total) || 0) * 100), Math.round(Number(d.fee.amount) * 100)))
+                        : `Selected: ${formatCurrency(d.amount)}`}</div>
                     <div class="form-actions" style="margin:0;">
                         <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                         <button type="submit" class="btn btn-primary">Save Deposit</button>
@@ -430,7 +502,9 @@ const DepositsPage = {
         if (!count) cents = DepositsPage._editPaidStart || 0;
         const other = DepositsPage._otherCents(DepositsPage._otherRows('dep-edit-other-rows'));
         const el = $('#dep-edit-total');
-        if (el) el.textContent = other ? `Selected: ${formatCurrency(cents / 100)} · Other deposits: ${formatCurrency(other / 100)} · Deposit total: ${formatCurrency((cents + other) / 100)}` : `Selected: ${formatCurrency(cents / 100)}`;
+        const fee = DepositsPage._feeCents(DepositsPage._feeRow('dep-edit-fee'));
+        if (el && fee) el.textContent = DepositsPage._totalText(cents, count, other, fee);
+        else if (el) el.textContent = other ? `Selected: ${formatCurrency(cents / 100)} · Other deposits: ${formatCurrency(other / 100)} · Deposit total: ${formatCurrency((cents + other) / 100)}` : `Selected: ${formatCurrency(cents / 100)}`;
     },
 
     async saveEdit(id) {
@@ -446,10 +520,17 @@ const DepositsPage = {
         // reconciled and its lines stay as they are
         if (!form.date.disabled) {
             // a line's amount finer than a cent, or a minus, at its box (#1442)
-            if (AmountProblem.rows(form, $$('#dep-edit-other-rows .dep-other-amount'))) return;
+            if (AmountProblem.rows(form, [...$$('#dep-edit-other-rows .dep-other-amount'), ...$$('#dep-edit-fee-amount')])) return;
             const built = DepositsPage.buildOtherLines(DepositsPage._otherRows('dep-edit-other-rows'), DepositsPage._ctx);
             if (built.error) { DepositsPage._refuse(form, built); return; }
             body.other_lines = built.lines;
+            // the fee (#1689): what is on the form, null for none
+            const paid = [...$$('.dep-edit-check')].filter(cb => cb.checked)
+                .reduce((sum, cb) => sum + Math.round((parseFloat(cb.dataset.amount) || 0) * 100), 0);
+            const less = DepositsPage.buildFee(DepositsPage._feeRow('dep-edit-fee'),
+                (lineIds.length ? paid : DepositsPage._editPaidStart || 0) + DepositsPage._otherCents(built.lines));
+            if (less.error) { DepositsPage._refuse(form, less); return; }
+            body.fee = less.fee;
         }
         if (!form.date.disabled) body.date = form.date.value;
         // the transaction warnings (#481): a date far from today (a
@@ -487,7 +568,8 @@ const DepositsPage = {
         });
         const other = DepositsPage._otherCents(DepositsPage._otherRows('dep-other-rows'));
         const el = $('#deposit-total');
-        if (el) el.textContent = DepositsPage._totalText(cents, count, other);
+        const fee = DepositsPage._feeCents(DepositsPage._feeRow('dep-fee'));
+        if (el) el.textContent = DepositsPage._totalText(cents, count, other, fee);
     },
 
     async makeDeposit() {
@@ -502,14 +584,19 @@ const DepositsPage = {
         // the other lines' amount boxes (#1442): a figure finer than a cent,
         // or a minus, is said at its box, on the slip's own line
         const host = $('#dep-other');
-        if (AmountProblem.rows(host, $$('#dep-other-rows .dep-other-amount'))) return;
+        if (AmountProblem.rows(host, [...$$('#dep-other-rows .dep-other-amount'), ...$$('#dep-fee-amount')])) return;
         const built = DepositsPage.buildOtherLines(DepositsPage._otherRows('dep-other-rows'), DepositsPage._ctx);
         if (built.error) { DepositsPage._refuse(host, built); return; }
         cents += built.lines.reduce((sum, ln) => sum + Math.round(parseFloat(ln.amount) * 100), 0);
+        // what the processor kept comes off (#1689)
+        const less = DepositsPage.buildFee(DepositsPage._feeRow('dep-fee'), cents);
+        if (less.error) { DepositsPage._refuse(host, less); return; }
+        const nothing = lineIds.length === 0 && built.lines.length === 0;
+        if (!nothing) cents -= less.cents;
         const total = cents / 100;
 
         if (!ZeroTotal.ask('Deposit', total)) return;
-        if (lineIds.length === 0 && built.lines.length === 0) { toast('Tick the payments to deposit, or add a line for money that was never invoiced.', 'error'); return; }
+        if (nothing) { toast('Tick the payments to deposit, or add a line for money that was never invoiced.', 'error'); return; }
 
         const bankAcctId = $('#deposit-bank-acct')?.value;
         if (!bankAcctId) { toast('Select a bank account', 'error'); return; }
@@ -525,6 +612,7 @@ const DepositsPage = {
                 class_id: $('#deposit-class')?.value ? parseInt($('#deposit-class').value) : null,
                 line_ids: lineIds,
                 other_lines: built.lines,
+                ...(less.fee ? { fee: less.fee } : {}),
             });
             toastPosted(`Deposited ${formatCurrency(total)}`);
             App.navigate('#/deposits');

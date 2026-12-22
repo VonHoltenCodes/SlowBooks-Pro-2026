@@ -1397,8 +1397,12 @@ def render_deposit_html(deposit: dict, company_settings: dict) -> str:
     payment the deposit took (who, number, amount) and the total, for the
     envelope that walks to the bank. `deposit` is the deposit detail as
     GET /api/deposits/{id} answers it. With deposit slip stock set to
-    pre-printed (#798) it is the figures alone, laid onto the bank's slip."""
-    if deposit_slip_stock(company_settings) == "preprinted":
+    pre-printed (#798) it is the figures alone, laid onto the bank's slip.
+
+    A deposit with a fee taken off (#1689) is always SlowBooks' own slip: the
+    bank's has no place for a fee, so its checks and cash would not add up
+    to its total, and money a processor sent net never went to the teller."""
+    if deposit_slip_stock(company_settings) == "preprinted" and not deposit.get("fee"):
         return render_deposit_slip_stock_html(deposit, company_settings)
     return _render("deposit_pdf.html", company_settings, deposit=deposit)
 

@@ -359,13 +359,19 @@ class StatementReceivePayment(StrictModel):
     """Receive payment from a money-in line (#1056): the customer, and what
     to apply to each of their open invoices, in full or in part. The
     payment is the line's whole amount, on its date, into the feed's
-    account; what is not applied stays a credit on the customer."""
+    account; what is not applied stays a credit on the customer. With a
+    processing fee (#1689) the payment is the line's amount plus the fee:
+    the processor kept the fee and the line is what was left."""
 
     customer_id: int
     allocations: list[FeedInvoiceApplied] = Field(default_factory=list, max_length=500)
     class_id: Optional[int] = None
     # checked in words by the route (W-191)
     memo: Optional[str] = None
+    # what a card processor kept before the money reached the bank (#1689),
+    # and the expense account it goes to; no account is Merchant Account Fees
+    fee_amount: Optional[WholeCents("The processing fee")] = None
+    fee_account_id: Optional[int] = None
 
 
 class StatementPayBills(StrictModel):
