@@ -9,8 +9,11 @@ debits it. Display follows natural balance, so a card register shows the
 amount owed as a positive number.
 """
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date
 from decimal import Decimal
+from typing import Optional
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -792,17 +795,77 @@ def assert_not_reconciled(txn: Transaction) -> None:
         )
 
 
+# The statement links a void gives up while its entry is being replaced
+# (#1709): (statement line, match status, account, debit, credit, cleared).
+_given_up: ContextVar[Optional[list]] = ContextVar("_given_up", default=None)
+
+
+@contextmanager
+def noting_released_links():
+    """While open, `release_statement_links` also notes what it released, in
+    the list yielded, for `relink_statement_lines` to hand on."""
+    noted: list = []
+    token = _given_up.set(noted)
+    try:
+        yield noted
+    finally:
+        _given_up.reset(token)
+
+
+def relink_statement_lines(db: Session, noted: list, txn_id: int) -> None:
+    """The statement lines a replaced entry was matched to go to the entry
+    posted in its place (#1709), each to the line with the same account and
+    amount, as an entry rewritten in place keeps them (#388). One with no
+    such line stays in review, and not ready to post: the replacement
+    stands, so posting it again would count the money twice."""
+    from app.models.transactions import TransactionLine
+
+    free = (
+        db.query(TransactionLine)
+        .filter(TransactionLine.transaction_id == txn_id)
+        .order_by(TransactionLine.id)
+        .all()
+        if noted
+        else []
+    )
+    for bt, status, account_id, debit, credit, cleared in noted:
+        want = {"account_id": account_id, "debit": debit, "credit": credit}
+        line = next((ln for ln in free if _same_money(ln, want)), None)
+        if line is None:
+            bt.category_account_id = None
+            bt.category_rule_id = None
+            continue
+        free.remove(line)
+        bt.transaction_id = txn_id
+        bt.transaction_line_id = line.id
+        bt.match_status = status
+        line.cleared = cleared
+
+
 def release_statement_links(db: Session, txn: Transaction) -> int:
     """A voided posting gives its statement lines back to the review queue
     and un-clears its bank lines."""
-    line_ids = [ln.id for ln in txn.lines]
+    by_id = {ln.id: ln for ln in txn.lines}
+    noted = _given_up.get()
     n = 0
-    if line_ids:
+    if by_id:
         for bt in (
             db.query(BankTransaction)
-            .filter(BankTransaction.transaction_line_id.in_(line_ids))
+            .filter(BankTransaction.transaction_line_id.in_(by_id))
             .all()
         ):
+            if noted is not None:
+                ln = by_id[bt.transaction_line_id]
+                noted.append(
+                    (
+                        bt,
+                        bt.match_status,
+                        ln.account_id,
+                        ln.debit or 0,
+                        ln.credit or 0,
+                        bool(ln.cleared),
+                    )
+                )
             bt.transaction_id = None
             bt.transaction_line_id = None
             bt.match_status = "unmatched"
