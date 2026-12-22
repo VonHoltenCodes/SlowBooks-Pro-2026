@@ -353,3 +353,45 @@ def test_at_1280_in_wider_fonts_more_is_inside_the_table(client, db_session):
         assert max(fit["titleLines"]) <= 2, fit
 
     _in_the_app(client, job["id"], test, width=1280, height=860)
+
+
+def test_one_text_size_larger_at_1280_the_row_still_fits(client, db_session):
+    """NEW-321: at 1280 and text size 115%, in the Mac's wider fonts, the
+    table ran 115 px past its box, PDF and More with it. The log's cells
+    stand closer together, and on a page narrower than 1280 a row leaves
+    its next step to More: Edit or View, PDF and More stay, inside the
+    table, with no sideways scroll. At the usual size the step is on the
+    row as before."""
+    job, cos = _books(client, extra=15)
+
+    def test(page):
+        page.evaluate(_WIDER, 0.12)
+        pending = _row(page, cos["pending"])
+        step = pending.locator("td.actions > button[data-co-step]")
+        assert step.text_content() == "Approve"
+        sync_api.expect(step).to_be_visible()
+        usual = page.evaluate(_FIT)
+        assert usual["scrollWidth"] <= usual["clientWidth"], usual
+        assert max(usual["controls"]) == 4, usual
+
+        page.evaluate(
+            "() => document.documentElement.setAttribute('data-text-size', '115')"
+        )
+        fit = page.evaluate(_FIT)
+        assert fit["scrollWidth"] <= fit["clientWidth"], fit
+        assert all(r is not None and r <= fit["edge"] for r in fit["rights"]), fit
+        assert max(fit["controls"]) == 3, fit
+        assert max(fit["titleLines"]) <= 2, fit
+        sync_api.expect(step).to_be_hidden()
+        assert [
+            b.strip()
+            for b in pending.locator("td.actions > button:visible").all_text_contents()
+        ] == ["Edit", "PDF"]
+        # the step it left is under More, live
+        pending.get_by_role("button", name="More").click()
+        approve = pending.get_by_role("menuitem", name="Approve")
+        sync_api.expect(approve).to_be_visible()
+        assert approve.get_attribute("aria-disabled") is None
+        page.keyboard.press("Escape")
+
+    _in_the_app(client, job["id"], test, width=1280, height=860)
