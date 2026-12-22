@@ -327,7 +327,9 @@ def overtime_note(stub, period_start: date, period_end: date) -> tuple[str, bool
     if over:
         said += (
             " That is more than 40 straight-time hours a week. SlowBooks Pro does "
-            "not move hours to overtime itself: enter the overtime hours on the run."
+            "not move hours to overtime itself: enter them as Overtime Hours on the "
+            "employee's time entries, and a run that uses approved time entries "
+            "pays them as overtime."
         )
     return said, over
 

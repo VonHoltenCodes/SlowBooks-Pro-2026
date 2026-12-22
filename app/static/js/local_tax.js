@@ -552,7 +552,8 @@ const LocalTaxPage = {
         return `<div class="form-group"><label for="emp-resident-tax">Lives in (local tax)</label>
                         <select id="emp-resident-tax" name="resident_tax_jurisdiction_id" onchange="LocalTaxPage.employeeChanged()">${opts(emp.resident_tax_jurisdiction_id)}</select></div>
                     <div class="form-group"><label for="emp-work-tax">Works in (local tax)</label>
-                        <select id="emp-work-tax" name="work_tax_jurisdiction_id" onchange="LocalTaxPage.employeeChanged()">${opts(emp.work_tax_jurisdiction_id)}</select></div>
+                        <select id="emp-work-tax" name="work_tax_jurisdiction_id" aria-describedby="emp-local-who" onchange="LocalTaxPage.employeeChanged()">${opts(emp.work_tax_jurisdiction_id)}</select>
+                        <small id="emp-local-who" role="status" style="color:var(--text-muted);">${LocalTaxPage.whoNote(emp.resident_tax_jurisdiction_id, emp.work_tax_jurisdiction_id)}</small></div>
                     ${flat}
                         <small id="emp-local-note" role="status" style="color:var(--text-muted);">${LocalTaxPage.flatNote(uses)}</small></div>
                     <div class="form-group"><label for="emp-lst-exempt" style="font-weight:normal;">
@@ -568,9 +569,24 @@ const LocalTaxPage = {
             : 'Used only while no jurisdiction is chosen above.';
     },
 
+    // Which rate a half-chosen pair gets (2.33.2 gate, P1-7): with a work
+    // location and no home, the work location's nonresident rate is
+    // withheld, and nothing on the form said so.
+    whoNote(resident, work) {
+        return work && !resident
+            ? "No home is chosen, so the work location's nonresident rate is withheld. Choose Lives in when the employee's home has a local tax."
+            : '';
+    },
+
     employeeChanged() {
         const el = id => document.getElementById(id);
-        el('emp-local-note').textContent = LocalTaxPage.flatNote(!!(el('emp-resident-tax').value || el('emp-work-tax').value));
+        const uses = !!(el('emp-resident-tax').value || el('emp-work-tax').value);
+        el('emp-local-note').textContent = LocalTaxPage.flatNote(uses);
+        if (el('emp-local-who')) el('emp-local-who').textContent = LocalTaxPage.whoNote(el('emp-resident-tax').value, el('emp-work-tax').value);
+        // the work state's line stops asking for a local rate once a
+        // jurisdiction is chosen
+        const state = document.querySelector('#modal-body input[name="work_state"]');
+        if (el('state-hint') && state && typeof EmployeesPage !== 'undefined') el('state-hint').textContent = EmployeesPage._stateHint(state.value, uses);
         el('emp-lst-reason').disabled = !el('emp-lst-exempt').checked;
     },
 

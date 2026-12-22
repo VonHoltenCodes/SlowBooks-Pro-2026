@@ -213,12 +213,20 @@ const DepositsPage = {
 
     // The row as typed into the request's `fee` (null for none), or the
     // sentence that says what to fix; `grossCents` is what it comes off.
-    buildFee(row, grossCents) {
+    // `saved` is the fee an edit opened with: its account is on the row
+    // because the deposit has one (the default account too, once saved), so
+    // emptying the Fee box there takes the fee off. On a row nobody saved,
+    // an account or memo with no amount is a fee half entered, and the
+    // sentence names both ways out.
+    buildFee(row, grossCents, saved = null) {
         const cents = DepositsPage._feeCents(row);
         const box = row && row.box ? { box: row.box } : {};
         if (!cents) {
-            if (!row || (!row.account_id && !String(row.memo || '').trim())) return { fee: null, cents: 0 };
-            return { error: 'Less a fee: enter what the processor kept (more than $0.00), or leave the fee blank. Nothing was saved.', ...box };
+            const memo = String((row && row.memo) || '').trim();
+            if (!row || (!row.account_id && !memo)) return { fee: null, cents: 0 };
+            if (saved && String(saved.account_id ?? '') === String(row.account_id ?? '')
+                && String(saved.memo || '').trim() === memo) return { fee: null, cents: 0 };
+            return { error: 'Less a fee: an expense account or a memo is filled in, but the Fee box is empty. Enter what the processor kept (more than $0.00), or to leave the fee off set the account back to Default and clear the memo. Nothing was saved.', ...box };
         }
         if (grossCents > 0 && cents >= grossCents) {
             return { error: `The ${formatCurrency(cents / 100)} fee is as much as or more than the ${formatCurrency(grossCents / 100)} being deposited, so nothing would reach the bank. Lower the fee. Nothing was saved.`, ...box };
@@ -459,6 +467,8 @@ const DepositsPage = {
         }
         const others = d.other_lines || [];
         DepositsPage._editPaidStart = Math.round((Number(d.payments_total) || 0) * 100);
+        // the fee the form opened with: emptying its box takes it off
+        DepositsPage._editFee = d.fee || null;
         const rowsHtml = rows.map(p => `<tr>
                 <td><input type="checkbox" class="dep-edit-check" data-lineid="${p.transaction_line_id}" data-amount="${p.amount}" ${heldIds.has(p.transaction_line_id) ? 'checked' : ''} ${locked ? 'disabled' : 'onchange="DepositsPage.recalcEdit()"'} aria-label="Include ${escapeHtml(p.description || '')}"></td>
                 <td>${formatDate(p.date)}</td>
@@ -528,7 +538,8 @@ const DepositsPage = {
             const paid = [...$$('.dep-edit-check')].filter(cb => cb.checked)
                 .reduce((sum, cb) => sum + Math.round((parseFloat(cb.dataset.amount) || 0) * 100), 0);
             const less = DepositsPage.buildFee(DepositsPage._feeRow('dep-edit-fee'),
-                (lineIds.length ? paid : DepositsPage._editPaidStart || 0) + DepositsPage._otherCents(built.lines));
+                (lineIds.length ? paid : DepositsPage._editPaidStart || 0) + DepositsPage._otherCents(built.lines),
+                DepositsPage._editFee);
             if (less.error) { DepositsPage._refuse(form, less); return; }
             body.fee = less.fee;
         }

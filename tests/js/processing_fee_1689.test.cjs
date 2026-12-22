@@ -82,8 +82,39 @@ test('the row becomes the fee, or the sentence that says what to fix', () => {
     assert.deepEqual(plain(page.buildFee({ amount: '', account_id: '', memo: '' }, 40000)), { fee: null, cents: 0 });
     assert.deepEqual(plain(page.buildFee({ amount: '12', account_id: '7', memo: ' Batch ', class_id: '4', job_id: '' }, 40000)),
         { fee: { amount: '12.00', account_id: 7, memo: 'Batch', class_id: 4 }, cents: 1200 });
-    assert.match(page.buildFee({ amount: '', account_id: '7' }, 40000).error, /enter what the processor kept/);
+    assert.match(page.buildFee({ amount: '', account_id: '7' }, 40000).error,
+        /the Fee box is empty\. Enter what the processor kept .* set the account back to Default and clear the memo/);
+    assert.match(page.buildFee({ amount: '', account_id: '', memo: 'Batch' }, 40000).error, /the Fee box is empty/);
     assert.match(page.buildFee({ amount: '400' }, 40000).error, /nothing would reach the bank/);
+});
+
+test('emptying the Fee box of a saved fee takes the fee off (2.33.2 gate, W1-2)', () => {
+    const { page } = deposits();
+    const plain = v => JSON.parse(JSON.stringify(v));
+    // a deposit saved with Default comes back with the account the server
+    // found for it, so the edit form has it selected
+    const saved = { amount: '7.50', account_id: 7, account_name: 'Merchant Account Fees', memo: null };
+    assert.deepEqual(plain(page.buildFee({ amount: '', account_id: '7', memo: '' }, 25000, saved)), { fee: null, cents: 0 });
+    assert.deepEqual(plain(page.buildFee({ amount: '0', account_id: '7', memo: '' }, 25000, saved)), { fee: null, cents: 0 });
+    // with its memo as saved, too
+    assert.deepEqual(plain(page.buildFee({ amount: '', account_id: '7', memo: ' Batch 12 ' }, 25000,
+        { ...saved, memo: 'Batch 12' })), { fee: null, cents: 0 });
+    // an account or memo changed with the box left empty is a fee half entered
+    assert.match(page.buildFee({ amount: '', account_id: '9', memo: '' }, 25000, saved).error, /the Fee box is empty/);
+    assert.match(page.buildFee({ amount: '', account_id: '7', memo: 'New' }, 25000, saved).error, /the Fee box is empty/);
+    // a new slip has no saved fee: an account with no amount is still refused
+    assert.match(page.buildFee({ amount: '', account_id: '7', memo: '' }, 25000).error, /the Fee box is empty/);
+    assert.match(page.buildFee({ amount: '', account_id: '7', memo: '' }, 25000, null).error, /the Fee box is empty/);
+    // the amount put back is the fee again
+    assert.deepEqual(plain(page.buildFee({ amount: '7.5', account_id: '7', memo: '' }, 25000, saved)),
+        { fee: { amount: '7.50', account_id: 7 }, cents: 750 });
+});
+
+test('the edit form remembers the fee it opened with and hands it to the save', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'app', 'static', 'js', 'deposits.js'), 'utf8');
+    assert.match(src, /DepositsPage\._editFee = d\.fee \|\| null;/);
+    const save = src.slice(src.indexOf('async saveEdit('));
+    assert.match(save.slice(0, save.indexOf('API.put(')), /buildFee\(DepositsPage\._feeRow\('dep-edit-fee'\),[\s\S]*?DepositsPage\._editFee\)/);
 });
 
 test('the total takes the fee off, and says nothing of one when there is none', () => {

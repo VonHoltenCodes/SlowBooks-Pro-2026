@@ -190,6 +190,12 @@ jobs:
           if (-not (Select-String -Path $log -SimpleMatch -Pattern "smoke: version $build" -Quiet)) {
             Write-Error "The bundle does not name its build (expected smoke: version $build)"; exit 1
           }
+          # Every module of the app is in the bundle (2.33.2 gate, W1-1): the
+          # smoke test fails by itself when one is missing; this refuses a
+          # bundle whose smoke test never looked.
+          if (-not (Select-String -Path $log -Pattern "smoke: modules \d+ of \d+" -Quiet)) {
+            Write-Error "The smoke test did not check the bundle's modules (expected smoke: modules N of N)"; exit 1
+          }
           Write-Host "Smoke test passed ($build)."
 
       - name: Verify the exe's version resource (issue #106)

@@ -4018,6 +4018,28 @@ def _smoke_build_identity() -> bool:
     return True
 
 
+def _smoke_modules() -> bool:
+    """Print ``smoke: modules <found> of <listed>``. A frozen bundle must
+    carry every module of the app the build listed (app/BUILD_MODULES): one
+    reached only by name is left out without a word otherwise, and the
+    bundle still starts (2.33.2 gate, W1-1). A source run has no list."""
+    from app import build_info
+
+    listed = build_info.baked_modules()
+    if listed is None:
+        if getattr(sys, "frozen", False):
+            print("smoke: FAIL the bundle carries no module list (app/BUILD_MODULES)")
+            return False
+        print("smoke: modules not listed (a source run)")
+        return True
+    missing = build_info.missing_modules(listed)
+    print(f"smoke: modules {len(listed) - len(missing)} of {len(listed)}")
+    if missing:
+        print("smoke: FAIL the bundle is missing " + ", ".join(missing[:20]))
+        return False
+    return True
+
+
 def run_smoke_test(port: int = 3999) -> int:
     """Headless self-test for CI: prove the frozen bundle can prepare an
     environment, create + migrate a company database, serve the app, and —
@@ -4040,6 +4062,21 @@ def run_smoke_test(port: int = 3999) -> int:
     # that does not say which commit it is; About and Contact support show
     # the same string.
     if not _smoke_build_identity():
+        return 1
+    # Every module of the app is in the bundle (2.33.2 gate, W1-1), and the
+    # one that was left out answers: the state registers of local payroll
+    # taxes, which Local Taxes reads before it can add a jurisdiction.
+    if not _smoke_modules():
+        return 1
+    from app.services import local_tax_register
+
+    registers = local_tax_register.registers()
+    print(
+        "smoke: local tax registers "
+        + ", ".join(f"{r['state']} {r['year']}" for r in registers)
+    )
+    if not registers:
+        print("smoke: FAIL the bundle carries no local tax register")
         return 1
 
     from app.services import company_service

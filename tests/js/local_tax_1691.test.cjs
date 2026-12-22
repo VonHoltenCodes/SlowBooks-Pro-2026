@@ -253,3 +253,51 @@ test('the search box names the edition of the register it searches', () => {
     assert.equal(P.registerEditionWords('OH'), '');
     assert.match(P.registerFindHtml(), /The 2027 register: rates in effect 2027-01-01, read 2026-12-22\./);
 });
+
+// 2.33.2 gate, P1-7: a work location with no home chosen gets the work
+// location's nonresident rate, and the form says so; and the work state's
+// line stops asking for a local rate once a jurisdiction is chosen.
+test('a work location with no home says which rate is withheld', () => {
+    const P = load();
+    assert.equal(P.whoNote('', ''), '');
+    assert.equal(P.whoNote(2, 2), '');
+    assert.equal(P.whoNote(2, ''), '');
+    assert.match(P.whoNote('', 2), /work location's nonresident rate is withheld\. Choose Lives in/);
+    const only = P.employeeFields({ work_tax_jurisdiction_id: 2 }, [PLACE]);
+    assert.match(only, /<select id="emp-work-tax"[^>]*aria-describedby="emp-local-who"/);
+    assert.match(only, /<small id="emp-local-who" role="status"[^>]*>No home is chosen/);
+    const both = P.employeeFields({ work_tax_jurisdiction_id: 2, resident_tax_jurisdiction_id: 2 }, [PLACE]);
+    assert.match(both, /<small id="emp-local-who" role="status"[^>]*><\/small>/);
+});
+
+test('choosing a jurisdiction refreshes the notes and the work state line', () => {
+    const els = {
+        'emp-resident-tax': { value: '' }, 'emp-work-tax': { value: '2' },
+        'emp-local-note': { textContent: '' }, 'emp-local-who': { textContent: '' },
+        'emp-lst-reason': { disabled: false }, 'emp-lst-exempt': { checked: false },
+        'state-hint': { textContent: 'Testland: Flat 3% · needs a local rate' },
+    };
+    const ctx = {
+        console, escapeHtml: esc, hint: t => t,
+        document: { getElementById: id => els[id] || null, querySelector: () => ({ value: 'pa' }) },
+    };
+    vm.createContext(ctx);
+    vm.runInContext(`${read('employees.js')};${read('local_tax.js')};this.P = LocalTaxPage;this.E = EmployeesPage;`, ctx);
+    ctx.E._states = [{ code: 'PA', name: 'Testland', summary: 'Flat 3%', uses_local_rate: true, uses_rate_election: false },
+        { code: 'IL', name: 'Otherland', summary: 'Flat 4%', uses_local_rate: false, uses_rate_election: false }];
+    ctx.P.employeeChanged();
+    assert.match(els['emp-local-note'].textContent, /Not used/);
+    assert.match(els['emp-local-who'].textContent, /nonresident rate is withheld/);
+    assert.equal(els['state-hint'].textContent, 'Testland: Flat 3% · local tax from the jurisdictions chosen');
+    assert.equal(els['emp-lst-reason'].disabled, true);
+    // both cleared: back to asking for a rate
+    els['emp-work-tax'].value = '';
+    ctx.P.employeeChanged();
+    assert.equal(els['emp-local-who'].textContent, '');
+    assert.equal(els['state-hint'].textContent, 'Testland: Flat 3% · needs a local rate');
+    // typing a state reads the pickers as they stand
+    els['emp-resident-tax'].value = '2';
+    assert.equal(ctx.E._stateHint('PA'), 'Testland: Flat 3% · local tax from the jurisdictions chosen');
+    assert.equal(ctx.E._stateHint('IL'), 'Otherland: Flat 4%');
+    assert.equal(ctx.E._stateHint('zz'), 'Type a 2-letter code; every state + DC is supported');
+});

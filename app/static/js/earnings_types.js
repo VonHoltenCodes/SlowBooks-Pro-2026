@@ -119,7 +119,7 @@ const EarningsTypesPage = {
                 <div data-calc="hours_rate hours_multiplier" style="margin:8px 0;">
                     <label><input type="checkbox" name="counts_overtime"${t.counts_overtime ? ' checked' : ''}> Hours count toward overtime</label>
                     ${hint(`Tick this for hours worked besides the ones entered as the employee's hours. Leave it off for time not worked, such as a holiday, and for extra pay on hours already entered, such as a shift differential.
-                        The pay run adds these hours to the employee's own and says when they pass 40 a week. It does not figure the overtime: enter the overtime hours on the run.`, 'Hours count toward overtime')}
+                        The pay run adds these hours to the employee's own and says when they pass 40 a week. It does not figure the overtime: enter overtime as Overtime Hours on the employee's time entries, and a run that uses approved time entries pays it.`, 'Hours count toward overtime')}
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -334,10 +334,13 @@ const PayrollRegisterPage = {
                 + money.map(([key]) => amount(r[key])).join('');
         };
         const dates = r => `<td>${formatDate(r.pay_date)}</td><td>${formatDate(r.period_start)} - ${formatDate(r.period_end)}</td>`;
+        // the table is as wide as its earnings types and scrolls sideways, so
+        // a name keeps to one line and does not fold to three (2.33.2 gate, P1-6)
+        const name = r => `<td style="white-space:nowrap">${escapeHtml(r.employee_name)}</td>`;
         const lead = {
-            employees: r => `<td>${escapeHtml(r.employee_name)}</td>`,
+            employees: name,
             runs: dates,
-            paychecks: r => `${dates(r)}<td>${escapeHtml(r.employee_name)}</td>`,
+            paychecks: r => `${dates(r)}${name(r)}`,
         }[view];
         const heads = { employees: ['Employee'], runs: ['Pay Date', 'Period'], paychecks: ['Pay Date', 'Period', 'Employee'] }[view];
         const right = label => ({ label, cls: 'amount' });

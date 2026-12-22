@@ -4,7 +4,19 @@
  */
 const EmployeesPage = {
     _states: [],
-    _stateHint(code) { const st = EmployeesPage._states.find(x => x.code === (code || '').toUpperCase()); return st ? `${st.name}: ${st.summary}${st.uses_local_rate ? ' · needs a local rate' : ''}${st.uses_rate_election ? ' · elected rate' : ''}` : 'Type a 2-letter code; every state + DC is supported'; },
+    // The work state's one line. A state with local taxes asks for a local
+    // rate until the employee's local tax jurisdictions are chosen; then the
+    // tax comes from those, and the line says so (2.33.2 gate, P1-7).
+    _usesJurisdictions() {
+        const el = id => document.getElementById(id);
+        return !!((el('emp-resident-tax') && el('emp-resident-tax').value) || (el('emp-work-tax') && el('emp-work-tax').value));
+    },
+    _stateHint(code, uses = EmployeesPage._usesJurisdictions()) {
+        const st = EmployeesPage._states.find(x => x.code === (code || '').toUpperCase());
+        if (!st) return 'Type a 2-letter code; every state + DC is supported';
+        const local = !st.uses_local_rate ? '' : uses ? ' · local tax from the jurisdictions chosen' : ' · needs a local rate';
+        return `${st.name}: ${st.summary}${local}${st.uses_rate_election ? ' · elected rate' : ''}`;
+    },
     async render() {
         const emps = await API.get(`/employees${ActiveLists.query('employees')}`);
         ActiveLists.remember('employees', emps);
@@ -106,7 +118,7 @@ const EmployeesPage = {
         const groups = await API.get('/benefits/groups').catch(() => []);
         const states = await API.get('/payroll/states').catch(() => []);
         EmployeesPage._states = states;
-        const stateHint = (code) => { const st = states.find(x => x.code === (code || '').toUpperCase()); return st ? `${st.name}: ${st.summary}${st.uses_local_rate ? ' · needs a local rate' : ''}${st.uses_rate_election ? ' · elected rate' : ''}` : 'Type a 2-letter code; every state + DC is supported'; };
+        const stateHint = (code) => EmployeesPage._stateHint(code, !!(emp.resident_tax_jurisdiction_id || emp.work_tax_jurisdiction_id));
         const stateList = '<datalist id="state-codes">' + states.map(x => `<option value="${x.code}">${escapeHtml(x.name)} — ${escapeHtml(x.summary)}</option>`).join('') + '</datalist>';
         // Union Payroll (#1654): the home local and classification, with the area on
         const unionFields = typeof UnionPage !== 'undefined' ? await UnionPage.employeeFieldsHtml(emp) : '';
