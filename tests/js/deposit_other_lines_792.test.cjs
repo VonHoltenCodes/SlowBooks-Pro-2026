@@ -39,7 +39,7 @@ function load({ routes = {}, construction = false } = {}) {
         Terms: { isConstruction: () => construction },
         App: { settings: {}, navigate() {} },
         ClassWarn: { enabled: () => false, okValue: () => true },
-        toast() {}, closeModal() {}, confirm: () => true,
+        toast() {}, closeModal() {}, askConfirm: () => true,
         openModal: (_title, html) => { modal = html; },
         $: () => null,
         $$: () => [],

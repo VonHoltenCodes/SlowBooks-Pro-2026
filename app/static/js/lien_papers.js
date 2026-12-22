@@ -268,7 +268,7 @@ const LienPapers = {
     },
 
     async deleteWaiver(id) {
-        if (!confirm('Delete this lien waiver and its signed paper?')) return;
+        if (!(await askConfirm('Delete this lien waiver and its signed paper?', { danger: true }))) return;
         const turn = modalCloseCount();
         try {
             await API.del(`/incoming-lien-waivers/${Number(id)}`);
@@ -295,7 +295,7 @@ const LienPapers = {
     },
 
     async deletePaper(attachmentId, recordId, kind) {
-        if (!confirm('Delete this file?')) return;
+        if (!(await askConfirm('Delete this file?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${Number(attachmentId)}`);
             toast('File deleted');
@@ -416,7 +416,7 @@ const LienPapers = {
     },
 
     async deleteNotice(id) {
-        if (!confirm('Delete this lien notice and its file?')) return;
+        if (!(await askConfirm('Delete this lien notice and its file?', { danger: true }))) return;
         try {
             await API.del(`/lien-notices/${Number(id)}`);
             toast('Lien notice deleted');

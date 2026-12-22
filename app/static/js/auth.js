@@ -935,7 +935,7 @@
                     showRecoveryKey(overlay, done, onSuccess);
                     return;
                 }
-                if (done && done.encryption_note) window.alert(done.encryption_note);
+                if (done && done.encryption_note) await sayNotice(done.encryption_note);
                 removeOverlay();
                 if (onSuccess) onSuccess();
                 else window.location.reload();

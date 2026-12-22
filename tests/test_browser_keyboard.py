@@ -45,6 +45,8 @@ pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import TimeoutError as PlaywrightTimeout  # noqa: E402
 from playwright.sync_api import expect  # noqa: E402
 
+from tests.app_questions import on_question
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_browser_classes import classed as _classed  # noqa: E402,F401
 from tests.test_browser_grid import (  # noqa: E402,F401  (eleven classes)
     BY_CLASS_URL,
@@ -74,7 +76,6 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     contrast,
     settle,
 )
-from tests.splash import NO_SPLASH  # noqa: E402
 
 
 @pytest.fixture(name="classed")
@@ -684,7 +685,7 @@ def test_no_dialog_opens_with_focus_on_void_or_delete(browser, company, books):
     ]
     page, handled = _open(browser, company)
     confirms = []
-    page.on("dialog", lambda d: (confirms.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (confirms.append(d.message), d.dismiss()))
     try:
         # two of the three the gate named open on Void (the third, the
         # journal entry's view, has a file input first since 2.22.3, below):
@@ -1308,7 +1309,7 @@ def test_a_replaced_address_keeps_the_entrys_state_and_back_follows(
     browser, company, books
 ):
     page, handled = _open(browser, company)
-    page.on("dialog", lambda d: d.dismiss())
+    on_question(page, lambda d: d.dismiss())
     try:
         _no_splash(page)
         _sidebar(page, handled, "#/reports")
@@ -1474,8 +1475,8 @@ def test_a_declined_leave_from_settings_stays_on_its_entry_and_back_goes_behind(
 ):
     page, handled = _open(browser, company)
     answer, confirms = {"accept": False}, []
-    page.on(
-        "dialog",
+    on_question(
+        page,
         lambda d: (
             confirms.append(d.message),
             d.accept() if answer["accept"] else d.dismiss(),

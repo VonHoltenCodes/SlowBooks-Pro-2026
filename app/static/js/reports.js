@@ -707,7 +707,7 @@ const ReportsPage = {
     },
 
     async saveCurrent(reportType, params) {
-        const name = prompt('Name for this saved report:');
+        const name = await askText('Name for this saved report:');
         if (!name || !name.trim()) return;
         try {
             await API.post('/saved-reports', {
@@ -722,7 +722,7 @@ const ReportsPage = {
     },
 
     async deleteSaved(id) {
-        if (!confirm('Delete this saved report?')) return;
+        if (!(await askConfirm('Delete this saved report?', { danger: true }))) return;
         try {
             await API.del(`/saved-reports/${id}`);
             toast('Deleted');
@@ -3430,7 +3430,7 @@ const ReportsPage = {
     },
 
     async applyLateFees() {
-        if (!confirm('Apply late fees to all overdue invoices past the grace period?')) return;
+        if (!(await askConfirm('Apply late fees to all overdue invoices past the grace period?'))) return;
         try {
             const result = await API.post('/invoices/apply-late-fees');
             toast(`Late fees applied to ${result.applied} of ${result.total_overdue} overdue invoices`);
@@ -3440,7 +3440,7 @@ const ReportsPage = {
     async batchEmailStatements() {
         const ask = 'Email statements to all customers with overdue invoices?';
         // while test mode is on (#1556) the question says where they will go
-        if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
+        if (!(await askConfirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask))) return;
         try {
             const result = await API.post('/reports/batch-email-statements');
             if (!result.sent && !result.failed) {
@@ -3494,7 +3494,7 @@ const ReportsPage = {
     async sendCollectionLetters() {
         const letterType = $('#collection-letter-type')?.value || '30';
         const ask = `Send ${letterType}-day collection letters to all qualifying customers?`;
-        if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
+        if (!(await askConfirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask))) return;
         try {
             const result = await API.post('/reports/collection-letters', {
                 letter_type: letterType,
@@ -4388,10 +4388,10 @@ ReportsPage.packOptionsHtml = function () {
 // placeholders the pack fills in, and the optional paragraphs ticked. It
 // replaces the text in the box (asked first when there is some); nothing
 // is saved until Save choices.
-ReportsPage.packStandardWording = function () {
+ReportsPage.packStandardWording = async function () {
     const p = ReportsPage._pack;
     const box = document.getElementById('pack-report-text');
-    if (box && box.value.trim() && !confirm("Replace the report's text with the standard wording?")) return;
+    if (box && box.value.trim() && !(await askConfirm("Replace the report's text with the standard wording?"))) return;
     const gaap = 'accounting principles generally accepted in the United States of America';
     const named = (p.basis_wording || 'income tax basis').trim().toLowerCase().replace(/\s+of accounting$/, '');
     const framework = p.other_basis ? `the ${named} of accounting` : gaap;
@@ -4666,7 +4666,7 @@ ReportsPage.wipSchedule = async function (prefill) {
 // Post the WIP adjusting entry for the date (and its next-day reversal), or
 // void what was posted so the date can be posted again; the report redraws.
 ReportsPage._postWip = async function (asOf) {
-    if (!confirm(`Post the WIP adjusting entry as of ${asOf}? It is reversed on the next day.`)) return;
+    if (!(await askConfirm(`Post the WIP adjusting entry as of ${asOf}? It is reversed on the next day.`))) return;
     try {
         await API.post(`/reports/wip-schedule/post?as_of=${encodeURIComponent(asOf)}`);
         toast('WIP adjusting entry posted', 'success');
@@ -4675,7 +4675,7 @@ ReportsPage._postWip = async function (asOf) {
 };
 
 ReportsPage._voidWip = async function (asOf) {
-    if (!confirm(`Void the WIP adjusting entry posted as of ${asOf} and its reversal?`)) return;
+    if (!(await askConfirm(`Void the WIP adjusting entry posted as of ${asOf} and its reversal?`, { danger: true }))) return;
     try {
         await API.post(`/reports/wip-schedule/void?as_of=${encodeURIComponent(asOf)}`);
         toast('WIP adjusting entry voided', 'success');
@@ -5138,7 +5138,7 @@ ReportsPage.givingStatements = function (prefill) {
 ReportsPage.emailGivingStatements = async function () {
     const year = parseInt($('#gs-year').value);
     const ask = `Email ${year} giving statements to every ${T('customer')} with a gift that year?`;
-    if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
+    if (!(await askConfirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask))) return;
     const box = $('#gs-result');
     box.textContent = 'Sending…';
     try {
@@ -5237,7 +5237,7 @@ ReportsPage.possibleDuplicates = async function (prefill) {
 };
 
 ReportsPage.voidDuplicate = async function (path) {
-    if (!confirm('Void this entry? A reversing entry is posted; the original stays in the ledger.')) return;
+    if (!(await askConfirm('Void this entry? A reversing entry is posted; the original stays in the ledger.', { danger: true }))) return;
     try {
         await API.post(path);
         toast('Voided');

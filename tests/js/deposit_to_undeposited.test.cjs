@@ -26,7 +26,7 @@ function load(file, name, accounts) {
         T: s => s,
         Terms: { text: s => s, isNonprofit: () => false, isConstruction: () => false },
         App: { settings: { home_currency: 'USD' }, navigate() {} },
-        toast() {}, closeModal() {}, confirm: () => true,
+        toast() {}, closeModal() {}, askConfirm: () => true,
         openModal: (_title, html) => { modal = html; },
         classFormGroupHtml: async () => '',
         jobFormGroupHtml: async () => '',

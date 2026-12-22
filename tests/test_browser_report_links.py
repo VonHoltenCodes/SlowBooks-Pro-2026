@@ -38,6 +38,8 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import once_question
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_browser_report_views import (  # noqa: E402
     SEPT,
     TITLE,
@@ -54,7 +56,6 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
-from tests.splash import NO_SPLASH  # noqa: E402
 
 YEAR = ("2026-01-01", "2026-09-30")
 FOCUSED_KEY = "() => document.activeElement && document.activeElement.getAttribute('data-row-key')"
@@ -847,7 +848,7 @@ def test_a_saved_drill_down_reopens_with_its_account_and_period(
     try:
         _drill(page)
         assert page.input_value("#report-period-select") == "last_month"
-        page.once("dialog", lambda d: d.accept("COGS, last month"))
+        once_question(page, lambda d: d.accept("COGS, last month"))
         page.get_by_role("button", name="Add to Saved Reports…").click()
         page.wait_for_function(
             "() => [...document.querySelectorAll('#page-content .saved-report-row')].some(r => r.textContent.includes('COGS, last month'))"

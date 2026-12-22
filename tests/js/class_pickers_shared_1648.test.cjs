@@ -160,13 +160,13 @@ test('off: the warning about a blank class says nothing, whatever Settings asks'
         const { ctx, run } = context(JS, { settings: { class_warn_blank: 'true' } });
         ctx.FEATURES_OFF.push(...off);
         let asked = 0;
-        ctx.confirm = () => { asked += 1; return false; };
-        run('confirm = this.confirm');
+        ctx.askConfirm = () => { asked += 1; return false; };
+        run('askConfirm = this.askConfirm');
         assert.equal(run('ClassWarn.enabled()'), warns, String(off));
         // a form whose field is blank (a new record) saves without asking
         ctx.F = { class_id: { value: '' } };
         assert.equal(await run('ClassWarn.ok(F)'), !warns);
-        assert.equal(run('ClassWarn.okValue(null)'), !warns);
+        assert.equal(await run('ClassWarn.okValue(null)'), !warns);
         assert.equal(asked, warns ? 2 : 0);
     }
 });

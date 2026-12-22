@@ -192,7 +192,7 @@ function loadSettings(fields, answer) {
         window: { addEventListener: (name, fn) => { listeners[name] = fn; } },
         location: { hash: '#/settings' },
         history: { replaceState() {} },
-        confirm: msg => { confirms.push(msg); return answer; },
+        askConfirm: msg => { confirms.push(msg); return answer; },
         App: { navigate: async h => { navigated.push(h); }, stayPut() {}, isReadOnly: () => false },
     };
     vm.createContext(ctx);
@@ -214,7 +214,7 @@ test('Settings with no unsaved edits draws again from the saved values, unasked'
     assert.equal(confirms.length, 0);
 });
 
-test('Settings asks before drawing over unsaved edits a change reached; Cancel keeps them', () => {
+test('Settings asks before drawing over unsaved edits a change reached; Cancel keeps them', async () => {
     const fields = { company_name: 'Harbor Test Co', company_phone: '555-0100' };
     const { S, ctx, navigated, confirms, listeners } = loadSettings(fields, false);
     fields.company_name = 'Harbor Test Co, edited';
@@ -223,10 +223,13 @@ test('Settings asks before drawing over unsaved edits a change reached; Cancel k
     assert.match(confirms[0], /changed somewhere else/);
     assert.match(confirms[0], /unsaved changes/);
     assert.deepEqual(navigated, []);
+    await new Promise(setImmediate);  // the answer
+    assert.deepEqual(navigated, []);
     assert.equal(S.isDirty(), true);  // the edits stay
     // OK: the saved settings, and the leave guard does not ask again
-    ctx.confirm = msg => { confirms.push(msg); return true; };
+    ctx.askConfirm = msg => { confirms.push(msg); return true; };
     listeners['slowbooks:settings-changed'](change({ company_phone: '555-0100' }, { company_phone: '555-0177' }));
+    await new Promise(setImmediate);
     assert.equal(confirms.length, 2);
     assert.deepEqual(navigated, ['#/settings']);
     assert.equal(S.isDirty(), false);

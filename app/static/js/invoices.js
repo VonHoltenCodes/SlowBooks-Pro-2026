@@ -184,7 +184,7 @@ const SalesLines = {
             const flag = code === 'zero_total' ? 'allow_zero_total'
                 : code === 'credit_limit' ? 'allow_over_credit_limit' : null;
             if (!flag || flags[flag]) throw err;
-            if (!confirm(err.detail.question || err.message)) return null;
+            if (!(await askConfirm(err.detail.question || err.message))) return null;
             return SalesLines.sendAllowingZero(send, { ...flags, [flag]: true });
         }
     },
@@ -728,7 +728,7 @@ const InvoicesPage = {
 
     // `noun` is the document's name as its window gives it (viewNoun)
     async void(id, noun = T('Invoice')) {
-        if (!confirm(`Void this ${noun.toLowerCase()}? This cannot be undone.`)) return;
+        if (!(await askConfirm(`Void this ${noun.toLowerCase()}? This cannot be undone.`, { danger: true }))) return;
         try {
             const r = await API.post(`/invoices/${id}/void`);
             toast(`${noun} voided`);
@@ -1582,8 +1582,8 @@ const InvoicesPage = {
         // no lines, or lines that add up to $0.00: asked first (ZeroTotal)
         // a nonprofit's question names the document by its pledge box
         const zero = Terms.isNonprofit()
-            ? ZeroTotal.ask(InvoicesPage.docLabel({ is_pledge: InvoicesPage.formPledge(form) }), InvoicesPage.recalc().total, true)
-            : ZeroTotal.ask(T('Invoice'), InvoicesPage.recalc().total);
+            ? await ZeroTotal.ask(InvoicesPage.docLabel({ is_pledge: InvoicesPage.formPledge(form) }), InvoicesPage.recalc().total, true)
+            : await ZeroTotal.ask(T('Invoice'), InvoicesPage.recalc().total);
         if (!zero) return;
         if (!(await TxnWarn.ok(form, { editing: !!id }))) return;
         if (!(await ClassWarn.ok(form, { rows: '#inv-lines tr', cls: 'line-class' }))) return;
@@ -1644,7 +1644,7 @@ const InvoicesPage = {
         } catch (e) { return true; }
         const after = SalesLines.cents(open + (Number(owed) || 0));
         if (after <= limit) return true;
-        InvoicesPage._overLimitOk = confirm(`${customer.name}'s credit limit is ${formatCurrency(limit)}. `
+        InvoicesPage._overLimitOk = await askConfirm(`${customer.name}'s credit limit is ${formatCurrency(limit)}. `
             + `With this ${noun || T('invoice')} they would owe ${formatCurrency(after)}. Save it anyway?`);
         return InvoicesPage._overLimitOk;
     },
@@ -1787,7 +1787,7 @@ const InvoicesPage = {
     },
 
     async deleteAttachment(attachId, entityType, entityId) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${attachId}`);
             toast('Attachment deleted');

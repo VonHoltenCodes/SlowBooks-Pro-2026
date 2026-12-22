@@ -917,7 +917,7 @@ const EmployeesPage = {
     async deleteOpening(id, year) {
         const r = EmployeesPage._openingReason(id);
         if (!r.ok) return;
-        if (!confirm(`Delete the ${year} opening balance?`)) return;
+        if (!(await askConfirm(`Delete the ${year} opening balance?`, { danger: true }))) return;
         const q = new URLSearchParams({ year: String(year) });
         if (r.reason) q.append('reason', r.reason);
         try {
@@ -1143,7 +1143,7 @@ const EmployeesPage = {
     },
 
     async _deleteBankAccount(empId, acctId) {
-        if (!confirm('Delete this bank account?')) return;
+        if (!(await askConfirm('Delete this bank account?', { danger: true }))) return;
         try {
             await API.del(`/employees/${empId}/bank-accounts/${acctId}`);
             toast('Bank account deleted');
@@ -1287,7 +1287,7 @@ const EmployeesPage = {
     },
 
     async _deleteDocument(empId, docId) {
-        if (!confirm('Delete this document?')) return;
+        if (!(await askConfirm('Delete this document?', { danger: true }))) return;
         try {
             await API.del(`/employees/${empId}/documents/${docId}`);
             toast('Document deleted');

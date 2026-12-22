@@ -12,7 +12,7 @@ function page({ voidedWithPayment, nonprofit = false }) {
     let receiptStatus = 'paid';
     const receipt = () => ({ id: 9, customer_id: 3, status: receiptStatus });
     const context = {
-        confirm: (q) => { asked.push(q); return true; }, closeModal() {}, location: { hash: '#/sales-receipts' }, window: {},
+        askConfirm: (q) => { asked.push(q); return true; }, closeModal() {}, location: { hash: '#/sales-receipts' }, window: {},
         App: { navigate() {}, refresh() {} },
         Terms: { isNonprofit: () => nonprofit },
         toast: (message, kind) => toasts.push([message, kind || 'ok']),

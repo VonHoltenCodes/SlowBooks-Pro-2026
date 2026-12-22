@@ -138,4 +138,4 @@ def test_settings_offers_delete_beside_download_and_restore():
     assert ">Delete</button>" in listing
     delete = js[js.index("async deleteBackup(filename) {") :]
     assert "API.del(`/backups/${encodeURIComponent(filename)}`)" in delete
-    assert "confirm(" in delete.split("API.del", 1)[0]
+    assert "askConfirm(" in delete.split("API.del", 1)[0]

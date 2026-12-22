@@ -163,7 +163,7 @@ const EarningsTypesPage = {
     },
 
     async setActive(id, active) {
-        if (!active && !confirm('Make this earnings type inactive? It is no longer offered on a new pay run. Pay already made keeps it.')) return;
+        if (!active && !(await askConfirm('Make this earnings type inactive? It is no longer offered on a new pay run. Pay already made keeps it.'))) return;
         try {
             await API.put(`/payroll/earnings-types/${id}`, { is_active: active });
             toast(active ? 'Earnings type made active' : 'Earnings type made inactive');
@@ -172,7 +172,7 @@ const EarningsTypesPage = {
     },
 
     async del(id) {
-        if (!confirm('Delete this earnings type? No pay run has used it.')) return;
+        if (!(await askConfirm('Delete this earnings type? No pay run has used it.', { danger: true }))) return;
         try {
             await API.del(`/payroll/earnings-types/${id}`);
             toast('Earnings type deleted');

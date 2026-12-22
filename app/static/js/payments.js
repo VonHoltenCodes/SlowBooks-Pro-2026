@@ -167,7 +167,7 @@ const PaymentsPage = {
         const send = () => API.post(`/payments/${paymentId}/discount`, body);
         try {
             try { await send(); } catch (err) {
-                if (!PaymentTerms.asksOverride(err, body)) throw err;
+                if (!(await PaymentTerms.asksOverride(err, body))) throw err;
                 body.allow_discount_override = true;
                 await send();
             }
@@ -193,7 +193,7 @@ const PaymentsPage = {
                 </div>`);
             return;
         }
-        if (!confirm(`Void this payment? ${T('Invoice')} balances will be restored.`)) return;
+        if (!(await askConfirm(`Void this payment? ${T('Invoice')} balances will be restored.`, { danger: true }))) return;
         await PaymentsPage.doVoid(id, false);
     },
 
@@ -394,12 +394,12 @@ const PaymentsPage = {
     // amount rounded a cent apart): the same question, true on Yes. Once
     // the override was sent it is never asked again.
     OVERDRAW: 'confirm applying more than it holds',
-    _asksOverdraw(err, data) {
+    async _asksOverdraw(err, data) {
         const msg = String((err && err.message) || '');
         if (data.allow_overdraw || err?.status !== 422 || !msg.includes(PaymentsPage.OVERDRAW)) return false;
         const at = msg.indexOf(' Lower the amount');
         const why = at > 0 ? msg.slice(0, at) : msg;
-        return confirm(`${why} Apply it anyway?`);
+        return await askConfirm(`${why} Apply it anyway?`);
     },
 
     // Edit's own Deposit To when no list above offers it (#1237): the
@@ -1062,7 +1062,7 @@ const PaymentsPage = {
             const held = PaymentsPage._cents(retainer.balance) + keptHome;
             const wanted = Math.round(data.amount * (foreign ? rate : 1) * 100);
             if (wanted > held && !(keptHere && wanted <= keptHome)) {
-                if (!confirm(`${retainer.name} holds ${PaymentsPage._fmt(held / 100)}, less than the ${PaymentsPage._fmt(wanted / 100)} applied from it. Apply it anyway?`)) return;
+                if (!(await askConfirm(`${retainer.name} holds ${PaymentsPage._fmt(held / 100)}, less than the ${PaymentsPage._fmt(wanted / 100)} applied from it. Apply it anyway?`))) return;
                 data.allow_overdraw = true;
             }
         }
@@ -1092,10 +1092,10 @@ const PaymentsPage = {
                 } catch (err) {
                     // a discount the terms don't offer is the person's call:
                     // asked, and sent again with the override (#664)
-                    if (PaymentTerms.asksOverride(err, data)) data.allow_discount_override = true;
+                    if (await PaymentTerms.asksOverride(err, data)) data.allow_discount_override = true;
                     // more than a retainer account holds, by the server's
                     // own rounding (#1237): asked, and sent again with it
-                    else if (retainer && PaymentsPage._asksOverdraw(err, data)) data.allow_overdraw = true;
+                    else if (retainer && await PaymentsPage._asksOverdraw(err, data)) data.allow_overdraw = true;
                     else throw err;
                     PaymentsPage._requestKey = App.requestKey ? App.requestKey() : 'k-' + Date.now();
                 }

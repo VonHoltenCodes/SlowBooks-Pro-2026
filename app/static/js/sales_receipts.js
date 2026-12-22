@@ -121,7 +121,7 @@ const SalesReceiptsPage = {
     async void(id) {
         // a nonprofit's receipt is a Donation Receipt, as it prints
         const doc = Terms.isNonprofit() ? 'Donation receipt' : 'Sales receipt';
-        if (!confirm(`Void this ${doc.toLowerCase()}? Its payment and invoice will both be voided. This cannot be undone.`)) return;
+        if (!(await askConfirm(`Void this ${doc.toLowerCase()}? Its payment and invoice will both be voided. This cannot be undone.`, { danger: true }))) return;
         try {
             const sr = await API.get(`/invoices/${id}`);
             const payment = await SalesReceiptsPage._findPayment(sr);
@@ -498,7 +498,7 @@ const SalesReceiptsPage = {
 
         // the receipt by its own name: a nonprofit's donation receipt (as
         // said, not reworded), a business's sales receipt as before
-        if (!ZeroTotal.ask(SalesReceiptsPage.docName(), SalesReceiptsPage.recalc().total, Terms.isNonprofit())) return;
+        if (!(await ZeroTotal.ask(SalesReceiptsPage.docName(), SalesReceiptsPage.recalc().total, Terms.isNonprofit()))) return;
         if (!(await TxnWarn.ok(form))) return;
         if (!(await ClassWarn.ok(form))) return;
         try {

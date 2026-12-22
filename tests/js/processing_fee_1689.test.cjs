@@ -33,7 +33,7 @@ function deposits({ routes = {}, elements = {}, checks = [] } = {}) {
         TxnWarn: { ok: async () => true },
         ZeroTotal: { ask: () => ({}) },
         AmountProblem: { rows: () => false, say: (_h, box, text) => seen.said.push([box, text]), show() {} },
-        toast: t => seen.toasts.push(t), toastPosted: t => seen.toasts.push(t), closeModal() {}, confirm: () => true,
+        toast: t => seen.toasts.push(t), toastPosted: t => seen.toasts.push(t), closeModal() {}, askConfirm: () => true,
         openModal: (_t, html) => { seen.modal = html; },
         $: s => elements[s.slice(1)] || null,
         $$: s => s === '.dep-check' ? checks : [],

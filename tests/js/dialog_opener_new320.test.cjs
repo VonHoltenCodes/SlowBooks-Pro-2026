@@ -12,9 +12,7 @@ const vm = require('node:vm');
 const UTILS = fs.readFileSync(path.join(__dirname, '../../app/static/js/utils.js'), 'utf8');
 const START = UTILS.indexOf('let _pressed = null;');
 const END = UTILS.indexOf('\n}\n', UTILS.indexOf('function dialogOpener()')) + 3;
-const KEEP_START = UTILS.indexOf('function _confirmKeepsOpener(');
-const KEEP = UTILS.slice(KEEP_START, UTILS.indexOf('\n}\n', KEEP_START) + 3);
-const CODE = UTILS.slice(START, END) + KEEP;
+const CODE = UTILS.slice(START, END);
 
 // a tiny document: elements with closest / contains / matches enough for
 // the code's questions
@@ -47,7 +45,7 @@ function context() {
     };
     const ctx = { document, Date: { now: () => now } };
     vm.createContext(ctx);
-    vm.runInContext(CODE + '\nthis.dialogOpener = dialogOpener; this.confirmKeepsOpener = _confirmKeepsOpener;', ctx);
+    vm.runInContext(CODE + '\nthis.dialogOpener = dialogOpener;', ctx);
     const fire = (type, ev) => (listeners[type] || []).forEach(fn => fn(ev));
     const add = (tag, opts) => { const e = el(tag, opts); inDoc.add(e); return e; };
     return { ctx, document, body, fire, add, inDoc, tick: (ms) => { now += ms; } };
@@ -123,89 +121,4 @@ test("a script's click does not replace a person's press; a screen reader's clic
     // VoiceOver's VO-Space: a click with no press, nothing focused
     t.fire('click', { target: view, isTrusted: true });
     assert.equal(t.ctx.dialogOpener(), view);
-});
-
-// NEW-324 (round 3, the Mac): the browser's own question, asked from a
-// button the mouse pressed and answered Cancel, left the keyboard on the
-// page. Every confirm() goes through _confirmKeepsOpener.
-function asking(t, answer) {
-    const later = [];
-    const focused = [];
-    const confirm = t.ctx.confirmKeepsOpener((message) => { asking.said = message; return answer; }, (fn) => later.push(fn));
-    const button = (opts) => {
-        const b = t.add('button', { parent: t.body, control: true, ...opts });
-        b.focus = () => { focused.push(b); t.document.activeElement = b; };
-        return b;
-    };
-    return { confirm, later, focused, button };
-}
-
-test("the browser's question gives the keyboard to the button the mouse pressed, whatever the answer", () => {
-    for (const answer of [false, true]) {
-        const t = context();
-        const a = asking(t, answer);
-        const voidBtn = a.button();
-        t.fire('pointerdown', { target: voidBtn });
-        t.fire('click', { target: voidBtn, isTrusted: true });
-        assert.equal(a.confirm('Void this bill?'), answer);
-        assert.equal(asking.said, 'Void this bill?');
-        assert.deepEqual(a.focused, [voidBtn]);
-        // the later look finds it focused and does nothing more
-        a.later.forEach(fn => fn());
-        assert.deepEqual(a.focused, [voidBtn]);
-    }
-});
-
-test('the Mac app: the window takes the keyboard a moment after the answer, and the button gets it then', () => {
-    const t = context();
-    const a = asking(t, false);
-    const voidBtn = a.button();
-    t.fire('pointerdown', { target: voidBtn });
-    a.confirm('Void this bill?');
-    t.document.activeElement = t.body;  // the panel's closing took it away again
-    a.later.forEach(fn => fn());
-    assert.deepEqual(a.focused, [voidBtn, voidBtn]);
-});
-
-test('a focused control keeps the keyboard, a control gone gets none, and a question nothing pressed leaves the page alone', () => {
-    // Chromium focused the clicked button: nothing is moved
-    let t = context();
-    let a = asking(t, false);
-    const voidBtn = a.button();
-    t.fire('pointerdown', { target: voidBtn });
-    t.document.activeElement = voidBtn;
-    a.confirm('Void this bill?');
-    a.later.forEach(fn => fn());
-    assert.deepEqual(a.focused, []);
-    // answered Yes, the list was drawn again without the button
-    t = context();
-    a = asking(t, true);
-    const gone = a.button();
-    t.fire('pointerdown', { target: gone });
-    const confirm = t.ctx.confirmKeepsOpener(() => { t.inDoc.delete(gone); return true; }, (fn) => a.later.push(fn));
-    assert.equal(confirm('Void this bill?'), true);
-    a.later.forEach(fn => fn());
-    assert.deepEqual(a.focused, []);
-    // something else took the keyboard meanwhile (a dialog the answer opened)
-    t = context();
-    a = asking(t, true);
-    const btn = a.button();
-    const field = a.button();
-    t.fire('pointerdown', { target: btn });
-    const moved = t.ctx.confirmKeepsOpener(() => { t.document.activeElement = field; return true; }, (fn) => a.later.push(fn));
-    moved('Go on?');
-    a.later.forEach(fn => fn());
-    assert.deepEqual(a.focused, []);
-    // no press at all (a question a timer asks)
-    t = context();
-    a = asking(t, false);
-    a.confirm('Still there?');
-    a.later.forEach(fn => fn());
-    assert.deepEqual(a.focused, []);
-});
-
-test("the page's confirm is the wrapped one, installed once", () => {
-    assert.match(UTILS, /window\.confirm = kept;/);
-    assert.match(UTILS, /!window\.confirm\._keepsOpener/);
-    assert.match(UTILS, /_confirmKeepsOpener\(window\.confirm\.bind\(window\), \(fn\) => setTimeout\(fn, 0\)\)/);
 });

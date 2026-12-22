@@ -19,6 +19,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question
 from tests.test_browser_grid import _open_at  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     browser_fixture,
@@ -168,7 +169,7 @@ def test_exclude_all_shown_is_the_page_in_view(browser, company, books):
         asked.append(dialog.message)
         dialog.accept()
 
-    page.on("dialog", answer)
+    on_question(page, answer)
     try:
         _filled(page, waiting[0])
         assert (

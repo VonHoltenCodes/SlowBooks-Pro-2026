@@ -12,6 +12,8 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import once_question
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     _open,
     _visit,
@@ -19,7 +21,6 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
-from tests.splash import NO_SPLASH  # noqa: E402
 
 LISTS = {
     "customers": "#/customers",
@@ -163,14 +164,14 @@ def test_an_open_balance_asks_first(browser, company, books):
     asked = []
     try:
         _visit(page, handled, "#/customers")
-        page.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+        once_question(page, lambda d: (asked.append(d.message), d.dismiss()))
         page.get_by_role("button", name=f"Make inactive: {who['name']}").click()
         settle(page, handled)
         assert asked and who["name"] in asked[0] and "open" in asked[0], asked
         assert f"{float(who['balance']):,.2f}" in asked[0], asked
         assert _active(company, "/api/customers", who["name"]) is True  # kept
 
-        page.once("dialog", lambda d: d.accept())
+        once_question(page, lambda d: d.accept())
         page.get_by_role("button", name=f"Make inactive: {who['name']}").click()
         settle(page, handled)
         assert _active(company, "/api/customers", who["name"]) is False
@@ -183,7 +184,7 @@ def test_an_employee_asks_about_pay_runs(browser, company, books):
     asked = []
     try:
         _visit(page, handled, "#/employees")
-        page.once("dialog", lambda d: (asked.append(d.message), d.accept()))
+        once_question(page, lambda d: (asked.append(d.message), d.accept()))
         page.get_by_role("button", name="Make inactive: Lena Ortiz").click()
         settle(page, handled)
         assert asked and "new pay runs" in asked[0], asked

@@ -463,7 +463,7 @@ const PurchaseOrdersPage = {
             data.scope_notes = form.scope_notes ? (form.scope_notes.value || null) : null;
             if (id && form.status) data.status = form.status.value;
         }
-        if (!ZeroTotal.ask('Purchase Order', lines.reduce((sum, l) => sum + l.quantity * l.rate, 0))) return;
+        if (!(await ZeroTotal.ask('Purchase Order', lines.reduce((sum, l) => sum + l.quantity * l.rate, 0)))) return;
         if (!(await TxnWarn.ok(form, { editing: !!id }))) return;
         try {
             if (id) { await API.put(`/purchase-orders/${id}`, data); toast('PO updated'); }
@@ -675,7 +675,7 @@ const PurchaseOrdersPage = {
             }
             lines = Object.values(byLine);
             const over = PurchaseOrdersPage.convReceivedWarn();
-            if (over && !confirm(`${over} line${over > 1 ? 's bill' : ' bills'} more than the delivery tickets received. Create the bill anyway?`)) return;
+            if (over && !(await askConfirm(`${over} line${over > 1 ? 's bill' : ' bills'} more than the delivery tickets received. Create the bill anyway?`))) return;
         } else {
             // Business dialog: an account per line, billed in full as today.
             lines = [];

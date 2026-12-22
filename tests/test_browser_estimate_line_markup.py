@@ -12,6 +12,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from tests.app_questions import on_question
+
 sync_api = pytest.importorskip("playwright.sync_api")
 
 
@@ -42,7 +44,7 @@ def _estimate_form(client, test, est_id=None):
     page = _BROWSER["browser"].new_page(viewport={"width": 1400, "height": 1000})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.on("dialog", lambda dialog: dialog.accept())
+    on_question(page, lambda dialog: dialog.accept())
 
     def serve(route):
         url = urlsplit(route.request.url)
