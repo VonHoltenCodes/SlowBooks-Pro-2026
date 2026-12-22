@@ -1348,6 +1348,11 @@ tbody td {
 
 tbody td:last-child { border-right: none; }
 
+/* the ground a held buttons column takes from its row (#1682, below), under
+   the row's own stripe, hover and selection */
+@media screen {
+    .tf-pinned tbody tr, .tf-pinned tfoot tr { background: var(--panel-bg); }
+}
 tbody tr:nth-child(even) { background: #f7f9fb; }
 tbody tr:hover { background: #e8f0f8; }
 /* Status text on a row under the pointer (W-227): the reds were 4.46:1 on
@@ -1467,6 +1472,56 @@ thead th.amount {
    get the room; its heading lines up with them. */
 td.actions, th.actions { width: 1%; }
 th.actions { text-align: right; }
+/* A list's buttons stay in view (#1682, table_fit.js): a table wider than
+   its box gives way a step at a time, each a class on the box. The columns
+   stand closer (tf-tight), the row's buttons go under its More (tf-fold),
+   and then the table scrolls sideways under its last column, held at the
+   right with a shadow on what passes under it (tf-pinned). Screen only:
+   a page is printed as it always was. */
+.row-more[data-tf-more] { display: none; }
+@media screen {
+    .tf-tight th, .tf-tight td { padding-left: 4px; padding-right: 4px; }
+    /* not at the table's two ends: the box would cut the keyboard's halo */
+    .tf-tight tr > :first-child:not([colspan]) { padding-left: 10px; }
+    .tf-tight tr > :last-child:not([colspan]) { padding-right: 10px; }
+    /* the register's words: a long one breaks, in a column still wide
+       enough to read */
+    .tf-tight .reg-table tr[data-txn] > td:nth-child(2),
+    .tf-tight .reg-table tr[data-txn] > td:nth-child(3),
+    .tf-tight .reg-table tr[data-txn] > td:nth-child(6) { min-width: 72px; overflow-wrap: anywhere; }
+    .tf-tight .reg-table tr > :first-child:not([colspan]) { padding-left: 4px; }
+    .tf-tight .reg-table #qe-ref { width: 48px !important; }
+    .tf-tight .reg-table #qe-out,
+    .tf-tight .reg-table #qe-in { width: 74px !important; }
+    .tf-tight .reg-table #qe-category,
+    .tf-tight .reg-table #qe-class { max-width: 90px !important; }
+    .tf-fold .row-more[data-tf-more] { display: inline-block; }
+    .tf-fold .row-more[data-tf-more].hidden { display: none; }
+    .tf-fold .tf-away { display: none; }
+    /* positioned from the start, where it moves nothing: a browser takes
+       seconds to start positioning one cell in each of 5,000 rows, and
+       next to nothing to hold cells it already has */
+    :where(.reg-table, .list-scroll) :where(tbody) td:last-child { position: relative; }
+    :where(.tf-pinned) tr > :last-child:not([colspan]) {
+        position: sticky;
+        right: 0;
+        z-index: 1;
+    }
+    :where(.tf-pinned) :is(tbody, tfoot) > tr > :last-child:not([colspan]) { background: inherit; }
+    :where(.tf-pinned) thead th:last-child { z-index: 3; }
+    :where(.tf-pinned) tr > .row-more-open:last-child { z-index: 4; }
+    :where(.tf-pinned) tr > :last-child:not([colspan])::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: -8px;
+        width: 8px;
+        border-right: 1px solid var(--panel-border);
+        background: linear-gradient(to right, transparent, rgba(0,0,0,0.16));
+        pointer-events: none;
+    }
+}
 /* A void row struck through: its buttons in one box, so the line runs
    through the row's words and not the gaps between its buttons. */
 td.actions > .actions-set { display: inline-block; }

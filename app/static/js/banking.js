@@ -1815,8 +1815,8 @@ const BankingPage = {
                 </tr></thead>`;
         if (!reg.entries.length) {
             html += `<div class="empty-state"><p>${filtered ? 'Nothing posted to this account for these filters' : 'Nothing posted to this account yet'}</p></div>`;
-            html += newestFirst ? `<div class="table-container"><table>${head}${entryFirst}<tbody></tbody></table></div>`
-                : `<div class="table-container"><table>${head}<tbody></tbody>${quickRow}</table></div>`;
+            html += newestFirst ? `<div class="table-container" data-row-buttons><table class="reg-table">${head}${entryFirst}<tbody></tbody></table></div>`
+                : `<div class="table-container" data-row-buttons><table class="reg-table">${head}<tbody></tbody>${quickRow}</table></div>`;
         } else {
             // the running balance is the service's, read oldest first;
             // Newest first only draws the rows the other way up (#903)
@@ -1842,8 +1842,8 @@ const BankingPage = {
             // Newest first: the balance brought forward is the oldest line,
             // so it closes the table
             html += newestFirst
-                ? `<div class="table-container"><table>${head}${entryFirst}<tbody>${rows}${opening}</tbody></table></div>${hiddenNote}${jumpTop}`
-                : `<div class="table-container"><table>${head}<tbody>${opening}${rows}</tbody>${quickRow}</table></div>${hiddenNote}${jumpTop}`;
+                ? `<div class="table-container" data-row-buttons><table class="reg-table">${head}${entryFirst}<tbody>${rows}${opening}</tbody></table></div>${hiddenNote}${jumpTop}`
+                : `<div class="table-container" data-row-buttons><table class="reg-table">${head}<tbody>${opening}${rows}</tbody>${quickRow}</table></div>${hiddenNote}${jumpTop}`;
         }
         return html;
     },
