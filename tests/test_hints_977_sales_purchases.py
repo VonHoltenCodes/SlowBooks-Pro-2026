@@ -166,12 +166,13 @@ MOVED = [
     ),
 ]
 
-# tortoises each file ends up with, all of them from the lines above
+# tortoises each file ends up with, all of them from the lines above but
+# deposits.js's fourth, Less a fee (#1689)
 TORTOISES = {
     "invoices.js": 4,
     "estimates.js": 6,
     "payments.js": 2,
-    "deposits.js": 3,
+    "deposits.js": 4,
     "sales_receipts.js": 1,
     "bills.js": 1,
     "vendor_credits.js": 1,

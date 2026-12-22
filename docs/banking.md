@@ -569,7 +569,10 @@ payments, after them, the same way (#883): a cash line adds to the cash, and
 any other line goes on a check line, with its check number when it has one; a
 deposit of other lines alone prints the same way, and the slip's figures
 always add up to the deposit's total. A void deposit prints its date, its
-account and VOID in the total's box, and no figures.
+account and VOID in the total's box, and no figures. A deposit with a fee
+taken off (#1689) prints on SlowBooks Pro's plain slip even with this stock
+chosen: the bank's slip has no place for a fee, so its figures would not add
+up to the total.
 
 A **left/right** and an **up/down nudge** (−0.5 to +0.5 inch, 0.01 steps; a
 positive nudge moves right and down) shift every figure together, for a
@@ -819,12 +822,21 @@ uncategorised and is categorised in the review queue.
      offered to a read-only or accountant sign-in. A name typed in the
      Vendor box that matches no vendor does not add one on its own: choose
      **+ New Vendor** for that.
+   - **Match** → **Receive payment…** — posts a customer payment for a money-in
+     line and applies it to their open invoices (#1056). When a card processor
+     kept a fee out of the deposit (#1689), enter it as **Processing fee taken
+     out**: the payment is the line plus the fee, so a $97 line with a $3 fee
+     pays a $100 invoice in full, and the fee goes to **Merchant Account
+     Fees**, or the expense account you choose. For several payments that
+     arrived as one net deposit, use Make Deposits and its **Less a fee**,
+     then match the line to the deposit.
    - **Payout…** — on a Stripe, PayPal or Square payout, when payments post
      to a clearing account: posts the payout against it, fee and all
      ([setup-stripe.md](setup-stripe.md), "How it posts").
 
 `GET /api/banking/transactions?bank_account_id=&status=unmatched`;
-`/transactions/{id}/candidates`, `match {line_id}`, `unmatch`, `add
+`/transactions/{id}/candidates`, `match {line_id}`, `receive-payment
+{customer_id, allocations, class_id?, memo?, fee_amount?, fee_account_id?}`, `unmatch`, `add
 {category_account_id?…}`, `exclude`, `restore`;
 `/accounts/{feed}/feed/add-all`, `/feed/auto-match`.
 

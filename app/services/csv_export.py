@@ -514,6 +514,7 @@ def export_bills(db: Session, date_from=None, date_to=None) -> str:
 
 def export_deposits(db: Session, date_from=None, date_to=None) -> str:
     from app.models.transactions import Transaction
+    from app.services.undeposited_funds import deposit_bank_line
 
     q = db.query(Transaction).filter(Transaction.source_type == "deposit")
     if date_from:
@@ -536,10 +537,12 @@ def export_deposits(db: Session, date_from=None, date_to=None) -> str:
         ]
     )
     for t in q.order_by(Transaction.date, Transaction.id).all():
-        bank = next((ln for ln in t.lines if ln.debit and ln.debit > 0), None)
+        # a fee taken off the deposit (#1689) is a line of less than zero,
+        # so the lines add up to what reached the bank
+        bank = deposit_bank_line(t)
         bank_name = bank.account.name if bank and bank.account else ""
         for i, ln in enumerate(
-            [ln for ln in t.lines if ln.credit and ln.credit > 0], 1
+            [ln for ln in t.lines if ln is not bank and (ln.credit or ln.debit)], 1
         ):
             writer.writerow(
                 [
@@ -551,7 +554,7 @@ def export_deposits(db: Session, date_from=None, date_to=None) -> str:
                     i,
                     ln.account.name if ln.account else "",
                     ln.description or "",
-                    ln.credit,
+                    ln.credit if ln.credit else -ln.debit,
                 ]
             )
     return output.getvalue()

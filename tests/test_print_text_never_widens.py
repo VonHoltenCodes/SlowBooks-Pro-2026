@@ -960,6 +960,70 @@ def union_fund_report(client, acc, db, w):
     ]
 
 
+def local_tax_report(client, acc, db, w):
+    """The local tax report (local_tax_report.html, #1691) for one
+    collector, with the pay stub and W-2 that carry the same names."""
+    from app.models.local_tax import LocalTaxJurisdiction
+
+    n = db.query(LocalTaxJurisdiction).count()
+    vendor = _vendor(client, w)
+    ids = [
+        send(
+            client,
+            "post",
+            "/api/payroll/local-tax/jurisdictions",
+            {
+                "name": w(name),
+                "state": "PA",
+                "code": f"99{n + i:04d}",
+                "collector_vendor_id": vendor,
+                "w2_locality": w("boxtwenty"),
+                "rate": {
+                    "effective_date": "2026-01-01",
+                    "resident_rate": 1,
+                    "nonresident_rate": 1,
+                    "lst_annual": 52,
+                },
+            },
+        )["id"]
+        for i, name in enumerate(("homeplace", "workplace"))
+    ]
+    emp = send(
+        client,
+        "post",
+        "/api/employees",
+        {
+            "first_name": w("first"),
+            "last_name": w("last"),
+            "address1": w("addrone"),
+            "city": w("city"),
+            "pay_type": "hourly",
+            "pay_rate": 20,
+            "work_state": "PA",
+            "resident_tax_jurisdiction_id": ids[0],
+            "work_tax_jurisdiction_id": ids[1],
+        },
+    )["id"]
+    run = send(
+        client,
+        "post",
+        "/api/payroll",
+        {
+            "period_start": "2026-05-01",
+            "period_end": "2026-05-14",
+            "pay_date": "2026-05-19",
+            "stubs": [{"employee_id": emp, "hours": 80}],
+        },
+    )
+    send(client, "post", f"/api/payroll/{run['id']}/process", {})
+    return [
+        "/api/payroll/local-tax/report/pdf?year=2026&quarter=2"
+        f"&collector_id={vendor}",
+        f"/api/payroll/{run['id']}/paystub/{run['stubs'][0]['id']}",
+        f"/api/tax-forms/w2/{emp}/pdf?year=2026",
+    ]
+
+
 _CERTIFIED_BOOKS = {}
 
 
@@ -1113,6 +1177,7 @@ MAKERS = {
     "labels": labels,
     "reports": reports,
     "union fund report": union_fund_report,
+    "local tax report": local_tax_report,
     "certified payroll": certified_payroll,
     "union labor rate sheet": union_labor_rate,
 }

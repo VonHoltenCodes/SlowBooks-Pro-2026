@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Deposit</title>
+<style>
+
+    html { overflow-wrap: break-word; }
+    .long-word { overflow-wrap: anywhere; }
+    .long-word-gap { display: inline-block; width: 0; }
+    /* a figure is on one line */
+    td.r, td.num { white-space: nowrap; }
+    /* the width of a cell's text on one line (the own_width filter): it
+       gives a column of short text its width, and nothing else */
+    .one-line { display: block; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; }
+    /* a quantity with the unit a person typed beside it is on one line in a
+       column as wide as that line and no wider than this; a longer unit
+       wraps under the quantity */
+    td.r.words { white-space: normal; max-width: 1.3in; }
+    /* The heading row of a page: the title is a label and keeps its width;
+       the block beside it has the rest, and a long name or address wraps
+       there without squeezing or pushing the title. */
+    .header { column-gap: 16px; }
+    .header > :first-child { flex: 1 1 0%; min-width: 0; }
+    .header > :last-child { flex: none; }
+    .header h1 { white-space: nowrap; }
+    /* The row of addresses under it: each has its share of the row whatever
+       is typed in it, so a wide word wraps there and the box beside the
+       addresses (an invoice's Amount Due) is where it is with any text. */
+    .address-block { min-width: 0; }
+    /* a document's number, and what a person typed beside the dates, wrap in
+       a width of their own; a date stays on one line */
+    .invoice-number, .doc-number { max-width: 3.4in; margin-left: auto; }
+    .meta-table td.text { white-space: normal; max-width: 260px; }
+    @page { size: letter; margin: 0.6in 0.75in; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 10pt; color: #1a1a2e; line-height: 1.4; }
+    .header { display: flex; justify-content: space-between; margin-bottom: 20px; }
+    .company-info { font-size: 9pt; color: #4a4a6a; }
+    .company-name { font-size: 16pt; font-weight: 700; color: #003366; margin-bottom: 4px; }
+    .company-logo { display: block; max-height: 60px; max-width: 200px; margin-bottom: 6px; }
+    .doc-title { text-align: right; }
+    .doc-title h1 { font-size: 22pt; font-weight: 700; color: #003366; margin: 0; letter-spacing: 0.05em; }
+    .doc-title .void { color: #b00020; }
+    .as-of { font-size: 10pt; color: #666; margin-top: 4px; }
+    .deposit-block { margin-bottom: 20px; padding: 12px; background: #f7f9fb; border: 1px solid #e0e0e0; }
+    /* The row is a table as wide as its text and no wider than the block:
+       the account and the slip number wrap in what the date and the count
+       leave them, whatever is typed in them, and Items is never set past
+       the margin (in a flex row it was, by a slip number of mixed Arabic
+       and Latin text, which WeasyPrint measured as needing more than the
+       row had). */
+    .deposit-block .row { display: table; font-size: 10pt; }
+    .deposit-block .row > div { display: table-cell; vertical-align: top; padding-right: 24px; }
+    .deposit-block .row > div:last-child { padding-right: 0; }
+    .deposit-block .label { font-size: 8pt; color: #666; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+    .deposit-block .value.nw { white-space: nowrap; }
+    .deposit-block .value { font-weight: 700; color: #003366; }
+    table.items { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    table.items > thead > tr > th { background: #003366; color: white; padding: 5px 8px; font-size: 8pt; text-transform: uppercase; text-align: left; letter-spacing: 0.03em; white-space: nowrap; }
+    table.items > thead > tr > th.r { text-align: right; }
+    table.items > tbody > tr > td { padding: 5px 8px; font-size: 9pt; border-bottom: 1px solid #e0e0e0; }
+    table.items > tbody > tr > td.nw { white-space: nowrap; }
+    /* Who it is from, the reference and the method are on one line, as the
+       date is, in a column as wide as that line and no wider than this;
+       text wider than its column wraps there. The description has the rest
+       of the table and asks for no width of its own, so the Amount column
+       and the total are where they are whatever the text
+       (_print_text.html has the rule). */
+    table.items > tbody > tr > td.from { max-width: 1.3in; }
+    table.items > tbody > tr > td.ref { max-width: 0.85in; }
+    table.items > tbody > tr > td.method { max-width: 0.85in; }
+    table.items > tbody > tr > td.desc { width: 100%; max-width: 0.9in; }
+    table.items > tbody > tr > td.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    table.items > tbody > tr.alt { background: #f7f9fb; }
+    /* The last row, the totals and the footer are one unbreakable group of
+       the table (#1047, as #1039 for the invoice): Total deposit never starts
+       a page with no row above it, on WeasyPrint's PDF and on Chromium's
+       print alike. */
+    table.items > tbody.doc-tail { break-inside: avoid; page-break-inside: avoid; }
+    table.items > tbody.doc-tail > tr.doc-end > td { padding: 8px 0 0; border-bottom: 0; }
+    .summary { margin-left: auto; margin-top: 8px; break-inside: avoid; page-break-inside: avoid; }
+    /* the table is 300px at the right, and wider, to the left, when a label and its figure need it: no label wraps (W-214, NEW-273) */
+    .summary table { width: 300px; margin-left: auto; }
+    .summary td { padding: 3px 8px; font-size: 10pt; white-space: nowrap; }
+    .summary td.r { text-align: right; font-variant-numeric: tabular-nums; }
+    .summary .label { font-weight: 700; color: #4a4a6a; }
+    .summary .grand { font-size: 14pt; font-weight: 700; color: #003366; border-top: 2px solid #003366; padding-top: 4px; }
+    .note { clear: both; font-size: 9pt; color: #666; margin-top: 16px; }
+    .footer { clear: both; margin-top: 12px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 8px 0; }
+</style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            
+            <div class="company-name">Corner Bakery</div>
+            <div class="company-info">
+                1 Main St<br>
+                
+                
+                Springfield, IL 60000<br>
+                555-0100<br>
+                
+            </div>
+        </div>
+        <div class="doc-title">
+            <h1>DEPOSIT</h1>
+            <div class="as-of">Sep 12, 2026</div>
+        </div>
+    </div>
+
+    <div class="deposit-block">
+        <div class="row">
+            <div><div class="label">Deposited to</div><div class="value">Checking</div></div>
+            <div><div class="label">Date</div><div class="value nw">Sep 12, 2026</div></div>
+            <div><div class="label">Slip #</div><div class="value">SLIP-9</div></div>
+            <div><div class="label">Items</div><div class="value">0</div></div>
+        </div>
+    </div>
+
+    
+    
+    
+    
+    <p class="note">This deposit was recorded as an amount, without the list of payments it took.</p>
+    
+    <div class="summary">
+        <table>
+            
+            
+            
+            
+            
+            
+            <tr><td class="label grand">Total deposit</td><td class="r grand">$60.00</td></tr>
+        </table>
+    </div>
+
+    <div class="footer">Generated by SlowBooks Pro</div>
+    
+    
+
+</body>
+</html>

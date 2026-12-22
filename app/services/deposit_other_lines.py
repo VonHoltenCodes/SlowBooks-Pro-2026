@@ -19,6 +19,13 @@ typed), Accounts Receivable (a customer's invoice is paid through Receive
 Payment) and Accounts Payable (a vendor's refund goes to what the bill was
 for); an account, customer or vendor made inactive (unless the deposit
 being edited already has it); a line of zero or less.
+
+A fee taken off the deposit (#1689) is kept beside them, in the same table
+with an amount below zero, and has functions of its own here (`validate_fee`
+and the rest): on the request and in the answer it is its own field, entered
+as a plain figure, so a line of money that came in still can't be negative
+by a slip of the keyboard. The entry debits it to its expense account, on
+the deposit's date on both bases.
 """
 
 from __future__ import annotations
@@ -193,12 +200,137 @@ def posting_lines(lines: list[dict], label: str) -> list[dict]:
 
 
 def stored(db: Session, deposit_id: int) -> list[DepositOtherLine]:
+    """The deposit's lines of money that came in (never its fee)."""
     return (
         db.query(DepositOtherLine)
-        .filter(DepositOtherLine.deposit_transaction_id == deposit_id)
+        .filter(
+            DepositOtherLine.deposit_transaction_id == deposit_id,
+            DepositOtherLine.amount > 0,
+        )
         .order_by(DepositOtherLine.position, DepositOtherLine.id)
         .all()
     )
+
+
+# --- the fee taken off the deposit (#1689) -------------------------------------
+
+
+def stored_fee(db: Session, deposit_id: int) -> Optional[DepositOtherLine]:
+    return (
+        db.query(DepositOtherLine)
+        .filter(
+            DepositOtherLine.deposit_transaction_id == deposit_id,
+            DepositOtherLine.amount < 0,
+        )
+        .first()
+    )
+
+
+def validate_fee(
+    db: Session, fee, own: Optional[DepositOtherLine] = None
+) -> Optional[dict]:
+    """The fee a request sends, checked and resolved, its amount above zero;
+    None when it sends none. `own` is the fee the deposit being edited has,
+    whose account may since have been made inactive and still be kept."""
+    from app.services.processing_fees import fee_account
+
+    if fee is None:
+        return None
+    amount = _q(fee.amount)
+    if amount <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Less a fee: enter what the processor kept (more than $0.00), "
+                "or leave the fee blank. Nothing was saved."
+            ),
+        )
+    acct = fee_account(
+        db, fee.account_id, "Less a fee", keep_id=own.account_id if own else None
+    )
+    require_dimensions(db, fee.class_id, fee.job_id)
+    return {
+        "account_id": acct.id,
+        "amount": amount,
+        "memo": (fee.memo or "").strip() or None,
+        "class_id": fee.class_id or None,
+        "job_id": fee.job_id or None,
+    }
+
+
+def fee_as_dict(row: Optional[DepositOtherLine]) -> Optional[dict]:
+    """A stored fee in the shape `validate_fee` returns."""
+    if row is None:
+        return None
+    return {
+        "account_id": row.account_id,
+        "amount": -_q(row.amount),
+        "memo": row.memo,
+        "class_id": row.class_id,
+        "job_id": row.job_id,
+    }
+
+
+def fee_amount(fee: Optional[dict]) -> Decimal:
+    return fee["amount"] if fee else ZERO
+
+
+def refuse_fee_over(fee: Optional[dict], gross: Decimal) -> None:
+    """A fee leaves something to deposit, or the deposit is refused."""
+    if fee and fee["amount"] >= gross:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"The ${fee['amount']:,.2f} fee is as much as or more than the "
+                f"${gross:,.2f} being deposited, so nothing would reach the "
+                "bank. Lower the fee. Nothing was saved."
+            ),
+        )
+
+
+def fee_posting(fee: Optional[dict], label: str) -> list[dict]:
+    """The debit to the fee's account, or no line."""
+    if not fee:
+        return []
+    return [
+        {
+            "account_id": fee["account_id"],
+            "debit": fee["amount"],
+            "credit": ZERO,
+            "description": fee["memo"] or f"{label}: processing fee",
+            "class_id": fee["class_id"],
+            "job_id": fee["job_id"],
+            "customer_id": None,
+        }
+    ]
+
+
+def store_fee(db: Session, deposit_id: int, fee: Optional[dict]) -> None:
+    """Replace the deposit's fee with `fee`, or take it off."""
+    old = stored_fee(db, deposit_id)
+    if old is not None:
+        db.delete(old)
+        db.flush()
+    if fee:
+        db.add(
+            DepositOtherLine(
+                deposit_transaction_id=deposit_id,
+                position=0,
+                account_id=fee["account_id"],
+                amount=-fee["amount"],
+                memo=fee["memo"],
+                class_id=fee["class_id"],
+                job_id=fee["job_id"],
+            )
+        )
+        db.flush()
+
+
+def describe_fee(db: Session, row: Optional[DepositOtherLine]) -> Optional[dict]:
+    """The fee as the deposit's page and slip show it."""
+    if row is None:
+        return None
+    return {**describe(db, [row])[0], "amount": float(-_q(row.amount))}
 
 
 def as_dicts(db: Session, rows: list[DepositOtherLine]) -> list[dict]:
@@ -301,7 +433,10 @@ def counts(db: Session, deposit_ids: list[int]) -> dict[int, int]:
         db.query(
             DepositOtherLine.deposit_transaction_id, func.count(DepositOtherLine.id)
         )
-        .filter(DepositOtherLine.deposit_transaction_id.in_(deposit_ids))
+        .filter(
+            DepositOtherLine.deposit_transaction_id.in_(deposit_ids),
+            DepositOtherLine.amount > 0,  # a fee is not one of them (#1689)
+        )
         .group_by(DepositOtherLine.deposit_transaction_id)
         .all()
     )

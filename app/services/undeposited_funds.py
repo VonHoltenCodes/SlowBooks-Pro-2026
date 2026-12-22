@@ -216,9 +216,21 @@ def reconciled(txn: Transaction) -> bool:
     return any(ln.reconciliation_id for ln in txn.lines)
 
 
+def deposit_bank_line(txn: Transaction) -> Optional[TransactionLine]:
+    """A deposit's debit to the bank. A deposit with a fee taken off (#1689)
+    has a second debit, the fee's, so with more than one it is the one on a
+    bank account."""
+    debits = [ln for ln in txn.lines if ln.debit and ln.debit > 0]
+    if len(debits) > 1:
+        for ln in debits:
+            if ln.account is not None and ln.account.bank_kind:
+                return ln
+    return debits[0] if debits else None
+
+
 def describe_deposit(db: Session, txn: Transaction) -> str:
     """ "the deposit of 2026-09-26 to Checking (slip 1234, $812.20)"."""
-    bank = next((ln for ln in txn.lines if ln.debit > 0), None)
+    bank = deposit_bank_line(txn)
     account = db.get(Account, bank.account_id) if bank else None
     amount = Decimal(str(bank.debit)) if bank else ZERO
     extra = f"${amount:,.2f}"

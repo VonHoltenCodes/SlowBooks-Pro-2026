@@ -2944,7 +2944,8 @@ const BankingPage = {
     // line's whole amount, on its date, into or out of this account, and
     // matches it to the line; what is not applied stays a credit on the
     // customer or a prepayment to the vendor, as Receive Payments and Pay
-    // Bills leave it.
+    // Bills leave it. When a card processor kept a fee out of the deposit
+    // (#1689), the payment is the line plus the fee typed in the panel.
     _feedPayOffer(lineId, accountId) {
         const t = (BankingPage._reviewLines || {})[lineId];
         if (!t) return '';
@@ -2995,6 +2996,7 @@ const BankingPage = {
                 <div class="form-group" style="margin-bottom:6px;"><label for="feed-pay-party">${who}</label>
                     <select id="feed-pay-party" onchange="BankingPage.loadFeedPayDocs()"><option value="">Pick the ${who.toLowerCase()}…</option>${options}</select></div>
                 <div id="feed-pay-docs"></div>
+                ${moneyIn ? BankingPage._feedPayFeeHtml() : ''}
                 <p id="feed-pay-sum" aria-live="polite" style="font-size:12px; margin:6px 0;"></p>
                 <div class="form-actions">
                     <button type="submit" class="btn btn-primary" id="feed-pay-submit">${moneyIn ? 'Receive payment' : 'Pay bills'}</button>
@@ -3011,6 +3013,64 @@ const BankingPage = {
         const party = document.getElementById('feed-pay-party');
         if (party && focus) party.focus();
         await BankingPage.loadFeedPayDocs();
+    },
+
+    // Processing fee (#1689): what a card processor kept before the money
+    // reached the bank, and the expense it goes to; the blank account is
+    // the one the online providers' fees use.
+    _feedPayFeeHtml() {
+        const accounts = (BankingPage._accounts || []).filter(a => a.account_type === 'expense' && a.is_active !== false);
+        return `<div class="form-grid" style="margin-top:8px;">
+                <div class="form-group"><label for="feed-pay-fee">Processing fee taken out (optional)</label>
+                    <input id="feed-pay-fee" class="money" data-field="fee_amount" type="number" step="any" oninput="BankingPage.feedPayFeeChanged()"></div>
+                <div class="form-group"><label for="feed-pay-fee-account">Fee expense account</label>
+                    <select id="feed-pay-fee-account" data-field="fee_account_id"><option value="">Default (Merchant Account Fees)</option>${accounts.map(a =>
+                        `<option value="${a.id}">${escapeHtml((a.account_number ? a.account_number + ' · ' : '') + a.name)}</option>`).join('')}</select></div>
+            </div>`;
+    },
+
+    _feedPayFeeCents() {
+        const box = document.getElementById('feed-pay-fee');
+        return box ? Math.max(0, Math.round((parseFloat(box.value) || 0) * 100)) : 0;
+    },
+
+    // What there is to apply, in cents: the line, and the fee with it
+    _feedPayCovers(ctx) { return Math.round(ctx.amount * 100) + BankingPage._feedPayFeeCents(); },
+
+    // A fee typed after the invoices were filled: they are filled again
+    // with what the payment now comes to, unless an amount was typed
+    feedPayFeeChanged() {
+        const ctx = BankingPage._feedPayCtx;
+        if (!ctx) return;
+        if (!ctx.typed) {
+            const puts = BankingPage._feedPayFill(ctx);
+            for (const box of document.querySelectorAll('#feed-pay-docs input.feed-pay-amount')) {
+                const put = puts.get(String(box.dataset.doc)) || 0;
+                box.value = put ? (put / 100).toFixed(2) : '';
+            }
+        }
+        BankingPage._feedPaySum();
+    },
+
+    // An amount typed in the Apply column is the person's from then on
+    feedPayTyped() {
+        if (BankingPage._feedPayCtx) BankingPage._feedPayCtx.typed = true;
+        BankingPage._feedPaySum();
+    },
+
+    // How much of each open document the payment covers, by its id
+    _feedPayFill(ctx) {
+        let left = BankingPage._feedPayCovers(ctx);
+        const dueOf = d => Math.round((parseFloat(d.balance_due) || 0) * 100);
+        const exact = ctx.docs.filter(d => dueOf(d) === left);
+        const puts = new Map();
+        for (const d of ctx.docs) {
+            const due = dueOf(d);
+            const put = exact.length === 1 ? (d === exact[0] ? due : 0) : Math.max(0, Math.min(due, left));
+            left -= put;
+            puts.set(String(d.id), put);
+        }
+        return puts;
     },
 
     // The one to pay or receive from when the line does not say: the one
@@ -3068,25 +3128,23 @@ const BankingPage = {
         docs = docs.filter(d => d.status !== 'void' && (parseFloat(d.balance_due) || 0) > 0)
             .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
         ctx.docs = docs;
+        ctx.typed = false;
         const word = ctx.moneyIn ? T('Invoice') : 'Bill';
         if (!docs.length) {
             box.innerHTML = `<p style="font-size:12px;">${escapeHtml(party.options[party.selectedIndex].text)} has no open ${ctx.moneyIn ? T('invoices').toLowerCase() : 'bills'}.</p>`;
             BankingPage._feedPaySum();
             return;
         }
-        let left = Math.round(ctx.amount * 100);
-        const dueOf = d => Math.round((parseFloat(d.balance_due) || 0) * 100);
-        const exact = docs.filter(d => dueOf(d) === left);
+        const puts = BankingPage._feedPayFill(ctx);
         const rows = docs.map(d => {
-            const due = dueOf(d);
-            const put = exact.length === 1 ? (d === exact[0] ? due : 0) : Math.max(0, Math.min(due, left));
-            left -= put;
+            const due = Math.round((parseFloat(d.balance_due) || 0) * 100);
+            const put = puts.get(String(d.id));
             const num = ctx.moneyIn ? d.invoice_number : (d.bill_number || d.id);
             return `<tr>
                 <td>${escapeHtml(String(num || ''))}</td>
                 <td>${formatDate(d.date)}</td>
                 <td class="amount">${formatCurrency(d.balance_due)}</td>
-                <td><input type="number" class="feed-pay-amount money" data-doc="${d.id}" data-due="${(due / 100).toFixed(2)}" step="any" value="${put ? (put / 100).toFixed(2) : ''}" aria-label="Amount to apply to ${escapeHtml((ctx.moneyIn ? invoiceDocName(d) : word).toLowerCase())} ${escapeHtml(String(num || ''))}" oninput="BankingPage._feedPaySum()" style="width:110px;"></td>
+                <td><input type="number" class="feed-pay-amount money" data-doc="${d.id}" data-due="${(due / 100).toFixed(2)}" step="any" value="${put ? (put / 100).toFixed(2) : ''}" aria-label="Amount to apply to ${escapeHtml((ctx.moneyIn ? invoiceDocName(d) : word).toLowerCase())} ${escapeHtml(String(num || ''))}" oninput="BankingPage.feedPayTyped()" style="width:110px;"></td>
             </tr>`;
         }).join('');
         box.innerHTML = `<div class="table-container"><table><thead><tr><th scope="col">${escapeHtml(word)}</th><th scope="col">Date</th><th scope="col" class="amount">Still due</th><th scope="col">Apply</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -3105,10 +3163,17 @@ const BankingPage = {
         const ctx = BankingPage._feedPayCtx;
         const out = document.getElementById('feed-pay-sum');
         if (!ctx || !out) return;
-        const line = Math.round(ctx.amount * 100);
+        const fee = BankingPage._feedPayFeeCents();
+        const line = BankingPage._feedPayCovers(ctx);
         const applied = BankingPage._feedPayAmounts().reduce((n, a) => n + a.cents, 0);
         const money = (c) => formatCurrency(c / 100);
-        if (applied > line) {
+        if (fee) {
+            // the payment is the line plus the fee (#1689)
+            const whole = `this line's ${money(line - fee)} plus the ${money(fee)} fee`;
+            out.textContent = applied > line ? `Applied ${money(applied)}, more than ${whole}, ${money(line)}. Lower an amount.`
+                : applied === line ? `Applying ${money(line)}: ${whole}.`
+                : `Applying ${money(applied)} of ${money(line)}, ${whole}; the ${money(line - applied)} left over stays a credit on the ${T('customer').toLowerCase()}, to apply later.`;
+        } else if (applied > line) {
             out.textContent = `Applied ${money(applied)}, more than this line's ${money(line)}. Lower an amount.`;
         } else if (applied === line) {
             out.textContent = `Applying all of this line's ${money(line)}.`;
@@ -3127,9 +3192,10 @@ const BankingPage = {
         // an Apply figure finer than a cent, a minus, or more than its
         // document still owes, at its box (#1442)
         const form = e.target;
-        const boxes = [...document.querySelectorAll('#feed-pay-docs input.feed-pay-amount')];
+        // (the fee's box is checked with them, #1689; it has nothing due)
+        const boxes = [...document.querySelectorAll('#feed-pay-docs input.feed-pay-amount, #feed-pay-fee')];
         if (AmountProblem.rows(form, boxes)) return;
-        const over = boxes.find(i => Math.round((parseFloat(i.value) || 0) * 100) > Math.round((parseFloat(i.dataset.due) || 0) * 100));
+        const over = boxes.find(i => i.dataset.due !== undefined && Math.round((parseFloat(i.value) || 0) * 100) > Math.round((parseFloat(i.dataset.due) || 0) * 100));
         if (over) {
             const said = `${AmountProblem.label(over)}: ${formatCurrency(parseFloat(over.value))} is more than the ${formatCurrency(parseFloat(over.dataset.due))} still due.`;
             AmountProblem.say(form, over, said);
@@ -3145,6 +3211,12 @@ const BankingPage = {
             : { vendor_id: parseInt(party.value, 10), allocations: amounts.map(a => ({ bill_id: a.id, amount: (a.cents / 100).toFixed(2) })) };
         if (picks.class_id) body.class_id = picks.class_id;
         if (picks.memo) body.memo = picks.memo;
+        const fee = moneyIn ? BankingPage._feedPayFeeCents() : 0;
+        if (fee) {
+            body.fee_amount = (fee / 100).toFixed(2);
+            const feeAccount = document.getElementById('feed-pay-fee-account');
+            if (feeAccount && feeAccount.value) body.fee_account_id = parseInt(feeAccount.value, 10);
+        }
         try {
             await Promise.allSettled([...BankingPage._pendingCategories]);
             const done = await API.post(`/banking/transactions/${lineId}/${moneyIn ? 'receive-payment' : 'pay-bills'}`, body);

@@ -1,4 +1,18 @@
 {
+  "2.33.2": {
+    "title": "A card processor's fee on a payment or a deposit, earnings types you set up yourself, and Pennsylvania local taxes from the state's own register",
+    "items": [
+      "A card processor's fee can come out of a payment: in a bank account's To review, Match → Receive payment… takes the Processing fee taken out, so the invoice reads paid in full, the bank keeps the amount on its statement and the fee is an expense.",
+      "Make Deposits has Less a fee, for a day's card payments that arrived as one deposit less the processor's fee. The deposit slip prints the fee above the net total.",
+      "Earnings Types, a new page under Payroll & HR: set up your own pay items, such as holiday, sick or jury-duty pay, a shift differential or a commission, each with the taxes it is subject to, its own expense account and an optional W-2 box 14 label.",
+      "A new pay run takes lines of your earnings types for any employee, and the pay stub prints each one on its own line with the year to date.",
+      "Payroll Register, opened from the Payroll page: processed pay by employee, by pay run or by paycheck for any pay dates, on the screen or as a CSV.",
+      "Local Taxes, a new page under Payroll & HR, for Pennsylvania's earned income tax and Local Services Tax and for city and county taxes in other states: enter each jurisdiction, then choose on each employee where they live and where they work.",
+      "A Pennsylvania municipality can be found in the state's own register by name, county, school district or PSD code: its code, rates, Local Services Tax and low-income exemption amount are filled in for you to check, and the form says which register they came from.",
+      "Local taxes print on the pay stub with the year to date, fill W-2 Boxes 18 to 20, and have a Quarterly Report for each tax collector with Make Bill.",
+      "An employee with no jurisdiction chosen keeps the one Local tax rate (%), and a pay stub or W-2 with none of the new lines prints exactly as before."
+    ]
+  },
   "2.33.1": {
     "title": "Union payroll, Features switches for Online Payments, Email Reminders and Classes, every record list paged the same way, 2027 payroll tables for three states, and updating from inside the desktop app",
     "items": [

@@ -123,6 +123,7 @@ const LISTS = [
     ['billing_schedule.js', 'rowActions(m) {', ['Mark complete', 'Reopen', 'View invoice']],
     ['jobs.js', 'paRowActions(a) {', ['Delete', 'Submit', 'Approve', 'Void', 'Waivers']],
     ['jobs.js', 'depositsBlockHtml(data) {', ['Void']],
+    ['earnings_types.js', 'const typeRow = t =>', ['Delete']],
 ];
 
 for (const [file, marker, labels] of LISTS) {

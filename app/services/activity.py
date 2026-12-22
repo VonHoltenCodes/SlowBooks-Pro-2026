@@ -2115,7 +2115,8 @@ class _LineReplay:
 def _without_twins(ledger: list[dict], typed: list[dict]) -> list[dict]:
     """A deposit's journal lines without the twin of each line the person
     typed (B5): the credit on the typed line's account for its amount, one
-    journal line for one typed line."""
+    journal line for one typed line. A fee taken off the deposit (#1689) is
+    typed below zero and its twin is a debit."""
     left = list(ledger)
     for t in typed:
         amount = _decimal(t.get("amount"))
@@ -2123,8 +2124,8 @@ def _without_twins(ledger: list[dict], typed: list[dict]) -> list[dict]:
             if (
                 amount is not None
                 and _same(v.get("account_id"), t.get("account_id"))
-                and _decimal(v.get("credit")) == amount
-                and not _decimal(v.get("debit"))
+                and (_decimal(v.get("credit")) or 0) - (_decimal(v.get("debit")) or 0)
+                == amount
             ):
                 del left[i]
                 break

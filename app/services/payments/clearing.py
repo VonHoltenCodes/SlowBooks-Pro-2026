@@ -72,7 +72,7 @@ def _is_valid_clearing_account(acct: Account | None) -> bool:
     return True
 
 
-def _is_valid_fee_account(acct: Account | None) -> bool:
+def is_valid_fee_account(acct: Account | None) -> bool:
     """A chosen fee account must still be an active expense account."""
     if acct is None:
         return False
@@ -144,7 +144,7 @@ def existing_fee_account(db: Session, provider_name: str) -> Account | None:
             acct = db.query(Account).filter(Account.id == int(chosen)).first()
         except (TypeError, ValueError):
             acct = None
-        if _is_valid_fee_account(acct):
+        if is_valid_fee_account(acct):
             return acct
     from app.services import system_accounts
 
@@ -195,13 +195,21 @@ def fee_account_id(db: Session, provider_name: str) -> int:
             acct = db.query(Account).filter(Account.id == int(chosen)).first()
         except (TypeError, ValueError):
             acct = None
-        if _is_valid_fee_account(acct):
+        if is_valid_fee_account(acct):
             return acct.id
         logger.warning(
             "Chosen %s fee account (%r) is unusable; using the default",
             provider_name,
             chosen,
         )
+    return default_fee_account_id(db)
+
+
+def default_fee_account_id(db: Session) -> int:
+    """The shared "Merchant Account Fees" expense account, found under any
+    name it was renamed to (#1432) or created: where a provider's fee goes
+    when its settings choose no account, and where a fee kept by a processor
+    used outside SlowBooks Pro goes by default (#1689)."""
     from app.services import system_accounts
 
     return system_accounts.ensure(db, system_accounts.FEE_ROLE).id

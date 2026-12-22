@@ -57,7 +57,7 @@ from app.models.certified_payroll import (
 )
 from app.models.jobs import Job
 from app.models.union_payroll import UnionClassification, UnionLocal
-from app.services import union_sheets
+from app.services import earnings_types, union_sheets
 from app.services.accounting import _q
 
 ZERO = Decimal("0")
@@ -723,7 +723,8 @@ def earning_lines(stub) -> list[dict]:
                 }
             )
             total += g["cash_amount"]
-    rest = _q(_d(stub.gross_pay) - total)
+    # its earnings type lines are printed as their own (#1690)
+    rest = _q(_d(stub.gross_pay) - total - earnings_types.total_of(stub))
     if rest:
         lines.insert(0, {"label": "Hours at own pay rate", "amount": rest})
     return lines
