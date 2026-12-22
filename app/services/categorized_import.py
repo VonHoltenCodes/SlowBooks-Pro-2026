@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 
 from app.models.accounts import Account
 from app.models.contacts import Customer, Vendor
+from app.services.two_tense import TwoTense
 
 NAME = "Categorized transactions (Transaction Pro / SaasAnt layout)"
 COLUMNS = ("Transaction Date", "Memo", "Payee", "Account", "Amount")
@@ -376,16 +377,23 @@ def import_sheet(
     db.commit()
     if result["payees_added"]:
         names = result["payees_added"]
+        head = f"{len(names)} payee(s) in the sheet"
+        tail = "added from their names: " + "; ".join(names[:20])
+        tail += " …" if len(names) > 20 else ""
+        done = f"{head} were not on the Vendors or Customers list and were {tail}"
         result["warnings"].append(
-            f"{len(names)} payee(s) in the sheet were not on the Vendors or Customers "
-            "list and were added from their names: "
-            + "; ".join(names[:20])
-            + (" …" if len(names) > 20 else "")
+            TwoTense(
+                f"{head} are not on the Vendors or Customers list and will be {tail}",
+                done,
+                done,
+            )
         )
     if result["splits"]:
-        result["warnings"].append(
-            f"{result['splits']} entr{'y' if result['splits'] == 1 else 'ies'} posted as "
-            "a split: rows sharing the bank account, date, payee and memo are one entry "
-            "across their accounts."
+        head = f"{result['splits']} entr{'y' if result['splits'] == 1 else 'ies'}"
+        tail = (
+            "a split: rows sharing the bank account, date, payee and memo are one "
+            "entry across their accounts."
         )
+        done = f"{head} posted as {tail}"
+        result["warnings"].append(TwoTense(f"{head} will post as {tail}", done, done))
     return result

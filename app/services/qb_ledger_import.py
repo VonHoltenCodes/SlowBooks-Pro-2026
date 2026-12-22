@@ -65,6 +65,7 @@ from app.services.account_label import account_label, label_for
 from app.services.accounting import create_journal_entry
 from app.services.safe_errors import DataProblem
 from app.services.settings_service import use_account_numbers
+from app.services.two_tense import TwoTense
 
 SOURCE_TYPE = "qb_ledger_import"
 # QuickBooks' Type for a journal entry on this report
@@ -1915,9 +1916,12 @@ def import_ledger_report(
     if posting["classed"]:
         result["class_lines"] = posting["classed"]
         result["classes_new"] = [n for n in classes["new"] if n in class_ids]
-        result["classes_text"] = _classes_words(
-            db, posting["classed"], len(lines), [], done=True
+        done = _classes_words(db, posting["classed"], len(lines), [], done=True)
+        # a dry run says what the Class column brings (#1707)
+        planned = _classes_words(
+            db, classes["lines"], len(lines), classes["new"], done=False
         )
+        result["classes_text"] = TwoTense(planned, done, done)
     if classes["lines"] and result["duplicates_skipped"]:
         result["warnings"].append(_skipped_keep_words(db, result["duplicates_skipped"]))
     if problems:

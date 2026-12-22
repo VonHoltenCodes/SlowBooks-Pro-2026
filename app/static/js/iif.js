@@ -12,6 +12,8 @@ const IIFPage = {
     _validated: false,
 
     async render() {
+        IIFPage._qbReport = null;
+        IIFPage._qbDryRunOk = false;
         return `
             <div class="page-header">
                 <h2>Interoperability</h2>
@@ -129,19 +131,21 @@ const IIFPage = {
                         { text: `Keep each report's default columns, except the sales Transaction Detail and Transaction Detail by Account, which need <strong>Debit</strong> and <strong>Credit</strong> ticked (Customize Report &gt; Display; Amount may stay). From Excel, upload the .xlsx itself or File &gt; Save As &gt; CSV (Comma delimited). Safe to re-upload — what is already here is skipped.` },
                         { text: `<strong>A categorized bank sheet</strong> (the Transaction Pro / SaasAnt layout: Bank Account, Transaction Date, Memo, Payee, Account, Amount) posts each row as the register entry it is, rows sharing the date, payee and memo as one split entry; payees not on the lists are added.` },
                         { text: `A bank or credit card <strong>statement</strong> (CSV, OFX, QFX, QBO) is not imported here: it goes in from the account itself, on <a href="#/banking">Bank Accounts</a> → the account → <strong>Import file</strong>.` },
+                        { text: `<strong>Dry Run</strong> reads the file and shows what would come in and any problems, and writes nothing. <strong>Import</strong> then brings in that file; choose another file or change a box and it asks for a new dry run.` },
                     ])}</div>
                     <label style="display:flex; align-items:center; gap:6px; font-size:11px; margin-bottom:8px;">
-                        <input type="checkbox" id="qbcsv-outflow-positive">
+                        <input type="checkbox" id="qbcsv-outflow-positive" onchange="IIFPage.resetQbReport()">
                         In this sheet money out is positive (the usual way round is money out negative)
                     </label>
-                    <input type="file" id="qbcsv-file-input" aria-label="QuickBooks report file (CSV or Excel)" accept=".csv,.xlsx" style="font-size:11px; margin-bottom:8px;">
+                    <input type="file" id="qbcsv-file-input" aria-label="QuickBooks report file (CSV or Excel)" accept=".csv,.xlsx" style="font-size:11px; margin-bottom:8px;" onchange="IIFPage.resetQbReport()">
                     <label style="display:flex; align-items:center; gap:6px; font-size:11px; margin-bottom:8px;">
-                        <input type="checkbox" id="qbcsv-adjusting-only">
+                        <input type="checkbox" id="qbcsv-adjusting-only" onchange="IIFPage.resetQbReport()">
                         Adjusting entries only: an accountant's Transaction Detail by Account filtered to journal entries. Anything else in the file is refused, and what posts is marked adjusting.
                     </label>
                     ${IIFPage._addEmployeesTick()}
-                    <div>
-                        <button class="btn btn-primary" id="qbcsv-import-btn" onclick="IIFPage.importQbReportCsv()">Import Report CSV</button>
+                    <div class="iif-import-actions">
+                        <button class="btn btn-secondary" id="qbcsv-dry-run-btn" onclick="IIFPage.dryRunQbReport()">Dry Run</button>
+                        <button class="btn btn-primary" id="qbcsv-import-btn" onclick="IIFPage.importQbReportCsv()" disabled>Import</button>
                     </div>
                     <div id="qbcsv-import-result" style="margin-top:12px;"></div>
                 </div>
@@ -209,26 +213,53 @@ const IIFPage = {
         // unticks it for any role but admin, and shows the reason
         const may = typeof App === 'undefined' || !App.isAdmin || App.isAdmin();
         return `<label style="display:flex; align-items:center; gap:6px; font-size:11px; margin-bottom:8px;">
-                        <input type="checkbox" id="qbcsv-add-employees" data-admin data-admin-untick aria-describedby="qbcsv-add-employees-why" ${may ? 'checked' : 'disabled'}>
+                        <input type="checkbox" id="qbcsv-add-employees" data-admin data-admin-untick onchange="IIFPage.resetQbReport()" aria-describedby="qbcsv-add-employees-why" ${may ? 'checked' : 'disabled'}>
                         Add people who are not on the Employees list (a time report: Time by Job Detail or Time by Name)
                     </label>
                     <div id="qbcsv-add-employees-why" data-admin-note class="${may ? 'hidden' : ''}" style="font-size:11px; color:var(--text-muted); margin:-4px 0 8px 22px;">Adding people to the Employees list needs an administrator: the time of the people not on it is left out and named, for an administrator to add them.</div>`;
     },
 
-    async importQbReportCsv() {
+    // Import unlocks after a dry run of this file with these boxes (#1707),
+    // as Migrate Data's does: another file or a changed box takes the dry
+    // run's result away and locks it again.
+    _qbDryRunOk: false,
+
+    resetQbReport() {
+        IIFPage._qbReport = null;
+        IIFPage._qbUnlock(false);
+        IIFPage._wide(false);
+        const out = $('#qbcsv-import-result');
+        if (out) out.innerHTML = '';
+    },
+
+    _qbUnlock(ok) {
+        IIFPage._qbDryRunOk = ok;
+        const button = $('#qbcsv-import-btn');
+        if (button) button.disabled = !ok;
+    },
+
+    async dryRunQbReport() {
         const input = $('#qbcsv-file-input');
         if (!input?.files[0]) { toast('Choose a file first', 'error'); return; }
-        // kept for a file with problems, sent again with the answers (#663)
+        IIFPage.resetQbReport();
+        // kept for Import, which sends this file and these boxes, and for a
+        // file with problems, sent again with the answers (#663)
         IIFPage._qbReport = {
             file: input.files[0],
             adjusting: !!$('#qbcsv-adjusting-only')?.checked,
             outflow: !!$('#qbcsv-outflow-positive')?.checked,
             addEmployees: !!($('#qbcsv-add-employees')?.checked && !$('#qbcsv-add-employees')?.disabled),
         };
-        await IIFPage._sendQbReport(null);
+        await IIFPage._sendQbReport(null, true);
     },
 
-    async _sendQbReport(answers) {
+    async importQbReportCsv() {
+        if (!IIFPage._qbDryRunOk || !IIFPage._qbReport) { toast('Run a passing dry run first', 'error'); return; }
+        IIFPage._qbUnlock(false);  // a second click sends nothing
+        await IIFPage._sendQbReport(null, false);
+    },
+
+    async _sendQbReport(answers, dryRun) {
         const sent = IIFPage._qbReport;
         const formData = new FormData();
         formData.append('file', sent.file);
@@ -238,34 +269,60 @@ const IIFPage = {
         // a part of its own: a text field holds 1 MB, and thousands of
         // ticked transactions' keys can be more
         if (answers) formData.append('answers', new Blob([JSON.stringify(answers)], { type: 'application/json' }), 'answers.json');
+        const failed = dryRun ? 'Dry run failed' : 'Import failed';
         try {
-            App.setStatus('Importing QuickBooks report CSV...');
-            const res = await fetch('/api/csv/import/qb-report', { method: 'POST', body: formData });
-            if (!res.ok) throw new Error(await API.responseError(res, 'Import failed'));
+            App.setStatus(dryRun ? 'Reading the QuickBooks report CSV...' : 'Importing QuickBooks report CSV...');
+            const res = await fetch(`/api/csv/import/qb-report?dry_run=${dryRun ? 1 : 0}`, { method: 'POST', body: formData });
+            if (!res.ok) throw new Error(await API.responseError(res, failed));
             const result = await res.json();
+            // the file or a box changed while the dry run was out: its
+            // answer is about something else
+            if (dryRun && IIFPage._qbReport !== sent) return;
             if (result.problems?.length) {
                 IIFPage._showProblems(result);
                 return;
             }
             IIFPage._showQbResult(result);
         } catch (err) {
-            const again = $('#qbr-import');
-            if (again) again.disabled = false;
+            if (dryRun && IIFPage._qbReport !== sent) return;
+            // an import that failed may be tried again as it was
+            if (answers) {
+                const again = $('#qbr-import');
+                if (again) again.disabled = false;
+            } else if (!dryRun && IIFPage._qbReport === sent) IIFPage._qbUnlock(true);
             toast(err.message, 'error');
-            App.setStatus('Import failed');
+            App.setStatus(failed);
         }
+    },
+
+    // What the dry run came to, above its counts.
+    _dryRunHead(result, writes) {
+        const problems = (result.errors || []).length;
+        if (writes > 0) {
+            const what = problems
+                ? `<strong>Dry run found ${IIFPage._count(problems, 'problem')}:</strong> what the list below names is left out, and the rest is ready to import.`
+                : '<strong>Dry run passed.</strong>';
+            return `${what} Nothing has been written yet.`;
+        }
+        if (problems) return '<strong style="color:var(--danger);">Dry run failed:</strong> nothing in this file can be imported.';
+        return `<strong>Nothing to import:</strong> ${result.duplicates_skipped > 0 && !result.entries_left_out ? 'everything in this file is already here.' : 'nothing in this file would come in.'}`;
     },
 
     _showQbResult(result) {
         const kindLabel = { sales_receipts: 'Sales Receipts', invoices: 'Invoices', sales_and_invoices: 'Sales Receipts and Invoices', deposits: 'Deposits', checks: 'Checks', ledger: 'Transaction Detail by Account', journals: 'Journal entries', time: 'Time by Name by Job detail', time_entries: 'Time entries', categorized: 'Categorized bank sheet', posted: 'Register entries', splits: 'Split entries' };
+        const dry = !!result.dry_run;
+        // + the categorized sheet's register entries (W-21)
+        const total = (result.sales_receipts || 0) + (result.invoices || 0) + (result.deposits || 0) + (result.checks || 0) + (result.journals || 0) + (result.time_entries || 0) + (result.posted || 0);
+        const writes = total + (result.invoices_updated || 0);
         // a place for focus after a file's answers are imported (#663)
-        let html = '<div class="iif-results"><h4 id="qbcsv-result-title" tabindex="-1">Results</h4>';
+        let html = `<div class="iif-results"><h4 id="qbcsv-result-title" tabindex="-1">${dry ? 'Dry Run' : 'Results'}</h4>`;
+        if (dry) html += `<div class="result-row result-row--line">${IIFPage._dryRunHead(result, writes)}</div>`;
         if (result.detected) {
             html += `<div class="result-row"><span>Detected report</span><span class="result-count">${escapeHtml(result.report || kindLabel[result.detected] || result.detected)}</span></div>`;
         }
         for (const key of ['sales_receipts', 'invoices', 'deposits', 'checks', 'journals', 'time_entries', 'posted', 'splits']) {
             if (result[key] > 0) {
-                const how = key === 'journals' && result.adjusting ? ' imported as adjusting entries' : ' imported';
+                const how = (dry ? ' ready to import' : ' imported') + (key === 'journals' && result.adjusting ? ' as adjusting entries' : '');
                 html += `<div class="result-row"><span>${kindLabel[key]}</span><span class="result-count">${result[key]}${how}</span></div>`;
             }
         }
@@ -273,16 +330,16 @@ const IIFPage = {
             html += `<div class="result-row"><span style="font-size:11px;color:var(--gray-500)">${result.invoices_open || 0} open, ${result.invoices_partly_paid || 0} partly paid, ${result.invoices_paid || 0} paid</span></div>`;
         }
         if (result.invoices_updated > 0) {
-            html += `<div class="result-row"><span>Already here, marked paid or partly paid from Open Balance</span><span class="result-count">${result.invoices_updated}</span></div>`;
+            html += `<div class="result-row"><span>Already here, ${dry ? 'to be marked' : 'marked'} paid or partly paid from Open Balance</span><span class="result-count">${result.invoices_updated}</span></div>`;
         }
         if (result.entries_left_out > 0) {
-            html += `<div class="result-row"><span>Time entries left out: people not on the Employees list</span><span class="result-count">${result.entries_left_out}</span></div>`;
+            html += `<div class="result-row"><span>Time entries ${dry ? 'to be left out' : 'left out'}: people not on the Employees list</span><span class="result-count">${result.entries_left_out}</span></div>`;
         }
         html += IIFPage._answeredRows(result);
         // the lines that posted with the report's Class (#722)
         if (result.classes_text) html += `<div class="result-row result-row--line">${escapeHtml(result.classes_text)}</div>`;
         if (result.duplicates_skipped > 0) {
-            html += `<div class="result-row"><span>Duplicates skipped</span><span class="result-count">${result.duplicates_skipped}</span></div>`;
+            html += `<div class="result-row"><span>${dry ? 'Duplicates, to be skipped' : 'Duplicates skipped'}</span><span class="result-count">${result.duplicates_skipped}</span></div>`;
         }
         html += '</div>';
         if (result.warnings?.length) {
@@ -297,14 +354,21 @@ const IIFPage = {
         }
         IIFPage._wide(false);
         $('#qbcsv-import-result').innerHTML = html;
-        const total = (result.sales_receipts || 0) + (result.invoices || 0) + (result.deposits || 0) + (result.checks || 0) + (result.journals || 0) + (result.time_entries || 0) + (result.posted || 0);  // + the categorized sheet's register entries (W-21)
+        if (dry) {
+            const problems = (result.errors || []).length;
+            IIFPage._qbUnlock(writes > 0);
+            if (problems) toast(`Dry run found ${IIFPage._count(problems, 'problem')}: see the list below`, 'error');
+            else toast(writes > 0 ? 'Dry run passed' : 'Nothing to import');
+            App.setStatus('Interoperability — Ready');
+            return;
+        }
         IIFPage._reportImport(total, (result.errors || []).length);
     },
 
     // ==== A ledger file's problems (#663) ====
     //
-    // A Transaction Detail by Account file with problems posts nothing on
-    // its first upload and answers with them. Each kind is a group here,
+    // A Transaction Detail by Account file with problems answers its dry run
+    // with them. Each kind is a group here,
     // every problem in it ticked to accept it or left to leave it out, and
     // Import sends the same file again with the answers.
     _qbReport: null,
@@ -611,17 +675,15 @@ const IIFPage = {
         if (!IIFPage._qbReport) return;
         const button = $('#qbr-import');
         if (button) button.disabled = true;
-        await IIFPage._sendQbReport(IIFPage._answers());
+        await IIFPage._sendQbReport(IIFPage._answers(), false);
         const done = $('#qbcsv-result-title');
         (done || $('#qbr-import'))?.focus();
     },
 
     cancelReview() {
-        IIFPage._qbReport = null;
-        IIFPage._wide(false);
-        $('#qbcsv-import-result').innerHTML = '';
+        IIFPage.resetQbReport();
         App.setStatus('Interoperability — Ready');
-        $('#qbcsv-import-btn')?.focus();
+        $('#qbcsv-dry-run-btn')?.focus();
     },
 
     // the list takes the page's width while it is up: half of it squeezed

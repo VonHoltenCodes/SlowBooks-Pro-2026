@@ -814,12 +814,15 @@ def test_a_report_csv_import_with_errors_says_so(browser):
     page = _open(browser, 1280, 800, "#/iif")
     try:
         page.route(
-            "**/api/csv/import/qb-report",
+            "**/api/csv/import/qb-report*",
             lambda r: r.fulfill(
                 json={
+                    # the dry run comes first (#1707); the import's answer
+                    # is the same but for this
+                    "dry_run": r.request.url.endswith("dry_run=1"),
                     "detected": "deposits",
                     "sales_receipts": 0,
-                    "deposits": 0,
+                    "deposits": 1,
                     "checks": 0,
                     "duplicates_skipped": 0,
                     "warnings": [],
@@ -838,10 +841,20 @@ def test_a_report_csv_import_with_errors_says_so(browser):
                 }
             ],
         )
-        page.evaluate("() => IIFPage.importQbReportCsv()")
+        page.click("#qbcsv-dry-run-btn")
+        page.wait_for_selector("#qbcsv-import-btn:not([disabled])")
         assert _last_toast_and_status(page) == [
             "toast toast-error",
-            "Imported 0 records, 1 error: see the list below",
+            "Dry run found 1 problem: see the list below",
+            "Interoperability — Ready",
+        ]
+        page.evaluate(
+            "() => document.getElementById('toast-container').replaceChildren()"
+        )
+        page.click("#qbcsv-import-btn")
+        assert _last_toast_and_status(page) == [
+            "toast toast-error",
+            "Imported 1 record, 1 error: see the list below",
             "Interoperability — Import finished with errors",
         ]
     finally:
@@ -949,7 +962,7 @@ def _problem_page(browser, sent, problems=None, answered=None):
         route.fulfill(json=first if len(sent) == 1 else answered or LEDGER_ANSWERED)
 
     page = _open(browser, 1280, 800, "#/iif")
-    page.route("**/api/csv/import/qb-report", answer)
+    page.route("**/api/csv/import/qb-report*", answer)
     page.wait_for_selector("#qbcsv-file-input", state="attached")
     page.set_input_files(
         "#qbcsv-file-input",
@@ -961,7 +974,7 @@ def _problem_page(browser, sent, problems=None, answered=None):
             }
         ],
     )
-    page.evaluate("() => IIFPage.importQbReportCsv()")
+    page.evaluate("() => IIFPage.dryRunQbReport()")
     page.wait_for_selector("#qbr")
     return page
 
@@ -1471,7 +1484,7 @@ def test_a_long_problem_list_draws_without_work_per_row_on_the_page(browser):
         for i in range(200)
     ]
     page = _open(browser, 1280, 800, "#/iif")
-    page.route("**/api/csv/import/qb-report", lambda route: route.fulfill(json=big))
+    page.route("**/api/csv/import/qb-report*", lambda route: route.fulfill(json=big))
     page.wait_for_selector("#qbcsv-file-input", state="attached")
     page.set_input_files(
         "#qbcsv-file-input",
@@ -1494,7 +1507,7 @@ def test_a_long_problem_list_draws_without_work_per_row_on_the_page(browser):
                 Intl.NumberFormat = function (...a) { counts.numberFormats++; return new NumberFormat(...a); };
                 const toDate = Date.prototype.toLocaleDateString;
                 Date.prototype.toLocaleDateString = function (...a) { counts.dateStrings++; return toDate.apply(this, a); };
-                await IIFPage.importQbReportCsv();
+                await IIFPage.dryRunQbReport();
                 await new Promise(r => setTimeout(r, 0));  // the namer's turn
                 return counts;
             }""")
@@ -1579,14 +1592,14 @@ def test_focus_stays_on_import_when_the_answers_are_refused(browser):
             )
 
     page = _open(browser, 1280, 800, "#/iif")
-    page.route("**/api/csv/import/qb-report", answer)
+    page.route("**/api/csv/import/qb-report*", answer)
     page.wait_for_selector("#qbcsv-file-input", state="attached")
     page.set_input_files(
         "#qbcsv-file-input",
         files=[{"name": "t.csv", "mimeType": "text/csv", "buffer": b"x\r\n"}],
     )
     try:
-        page.evaluate("() => IIFPage.importQbReportCsv()")
+        page.evaluate("() => IIFPage.dryRunQbReport()")
         page.wait_for_selector("#qbr")
         page.click("#qbr-import")
         # the click itself focuses Import, while the answers are still out
@@ -1623,7 +1636,7 @@ def test_the_problem_list_reads_at_aa_in_both_themes(browser):
         page.get_by_role("button", name="Cancel").click()
         assert page.inner_html("#qbcsv-import-result") == ""
         assert len(sent) == 1
-        assert page.evaluate(FOCUSED) == "Import Report CSV"
+        assert page.evaluate(FOCUSED) == "Dry Run"
     finally:
         page.close()
 

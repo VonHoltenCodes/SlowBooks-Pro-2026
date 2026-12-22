@@ -71,3 +71,108 @@ test('a file of lists already here says how many', () => {
     assert.equal(P._importedWords({ records: { ACCNT: rec(10, 0, 10), VEND: rec(2, 0, 2) } }),
         'Nothing imported, 12 already here');
 });
+
+// ── Import from Report CSV: a dry run first ───────────────────────────────
+
+const dry = (more) => ({ dry_run: true, detected: 'deposits', deposits: 2, errors: [], warnings: [], ...more });
+const out = '#qbcsv-import-result';
+
+function report(answers, file = { name: 'deposits.csv' }) {
+    const p = iif(answers);
+    p.els['#qbcsv-file-input'] = { files: [file] };
+    p.locked = () => p.els['#qbcsv-import-btn'].disabled;
+    return p;
+}
+
+test('the buttons are Dry Run, then Import, which starts locked', async () => {
+    const html = (await iif().P.render()).split('Import from Report CSV</h3>')[1];
+    const buttons = [...html.matchAll(/<button[^>]*id="(qbcsv-[^"]*)"[^>]*>([^<]*)</g)];
+    assert.deepEqual(buttons.map((b) => [b[1], b[2]]), [['qbcsv-dry-run-btn', 'Dry Run'], ['qbcsv-import-btn', 'Import']]);
+    assert.match(buttons[1][0], / disabled>/);
+});
+
+test('Import sends nothing before a dry run', async () => {
+    const p = report([]);
+    await p.P.importQbReportCsv();
+    assert.equal(p.sent.length, 0);
+    assert.deepEqual(p.toasts, ['Run a passing dry run first']);
+});
+
+test('a dry run says what would come in; Import then sends the same file once', async () => {
+    const file = { name: 'deposits.csv' };
+    const p = report([dry({ duplicates_skipped: 1 }), { ...dry(), dry_run: false }], file);
+    await p.P.dryRunQbReport();
+    assert.match(p.sent[0].url, /qb-report\?dry_run=1$/);
+    assert.deepEqual(rows(p.els[out].innerHTML), [
+        'Dry run passed. Nothing has been written yet.',
+        'Detected report Deposits',
+        'Deposits 2 ready to import',
+        'Duplicates, to be skipped 1',
+    ]);
+    assert.equal(p.locked(), false);
+    // the input's file is not read again: what was looked at is what is sent
+    p.els['#qbcsv-file-input'].files = [{ name: 'other.csv' }];
+    await Promise.all([p.P.importQbReportCsv(), p.P.importQbReportCsv()]);
+    assert.equal(p.sent.length, 2);
+    assert.match(p.sent[1].url, /qb-report\?dry_run=0$/);
+    assert.equal(p.sent[1].file, file);
+    assert.deepEqual(rows(p.els[out].innerHTML), ['Detected report Deposits', 'Deposits 2 imported']);
+    assert.equal(p.locked(), true);
+});
+
+test('another file, or a changed box, asks for a new dry run', async () => {
+    const p = report([dry()]);
+    await p.P.dryRunQbReport();
+    p.P.resetQbReport();
+    assert.equal(p.locked(), true);
+    assert.equal(p.els[out].innerHTML, '');
+    await p.P.importQbReportCsv();
+    assert.equal(p.sent.length, 1);
+    const html = await p.P.render();
+    for (const id of ['qbcsv-file-input', 'qbcsv-outflow-positive', 'qbcsv-adjusting-only', 'qbcsv-add-employees']) {
+        assert.match(html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))[0], /onchange="IIFPage\.resetQbReport\(\)"/, id);
+    }
+});
+
+test('a dry run answered after the file changed does not unlock Import', async () => {
+    let answer;
+    const p = report([{ wait: new Promise((r) => { answer = r; }) }]);
+    const running = p.P.dryRunQbReport();
+    p.P.resetQbReport();
+    answer(dry());
+    await running;
+    assert.equal(p.locked(), true);
+    assert.equal(p.els[out].innerHTML, '');
+});
+
+test('problems: the rest may be imported; with nothing to import it stays locked', async () => {
+    let p = report([dry({ errors: ['Deposit block at row 9: x'] })]);
+    await p.P.dryRunQbReport();
+    assert.equal(rows(p.els[out].innerHTML)[0],
+        'Dry run found 1 problem: what the list below names is left out, and the rest is ready to import. Nothing has been written yet.');
+    assert.equal(p.locked(), false);
+
+    p = report([dry({ deposits: 0, errors: ['x'] })]);
+    await p.P.dryRunQbReport();
+    assert.equal(rows(p.els[out].innerHTML)[0], 'Dry run failed: nothing in this file can be imported.');
+    assert.equal(p.locked(), true);
+
+    p = report([dry({ deposits: 0, duplicates_skipped: 2 })]);
+    await p.P.dryRunQbReport();
+    assert.equal(rows(p.els[out].innerHTML)[0], 'Nothing to import: everything in this file is already here.');
+    assert.equal(p.locked(), true);
+
+    // invoices here already that the report marks paid are something to import
+    p = report([dry({ deposits: 0, invoices_updated: 1 })]);
+    await p.P.dryRunQbReport();
+    assert.ok(rows(p.els[out].innerHTML).includes('Already here, to be marked paid or partly paid from Open Balance 1'));
+    assert.equal(p.locked(), false);
+});
+
+test('an import that failed may be tried again', async () => {
+    const p = report([dry(), { detail: 'The server is busy.' }]);
+    await p.P.dryRunQbReport();
+    await p.P.importQbReportCsv();
+    assert.equal(p.toasts.at(-1), 'The server is busy.');
+    assert.equal(p.locked(), false);
+});

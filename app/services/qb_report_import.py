@@ -48,6 +48,35 @@ from app.services.csv_export import strip_formula_guard
 from app.services.iif_import import _find_account
 from app.services.jobs_service import resolve_customer_and_job
 from app.services.safe_errors import DataProblem, safe_message
+from app.services.two_tense import TwoTense, as_planned
+
+
+def _done(planned: str, done: str) -> str:
+    """A note of what the import did, which a dry run says it will do."""
+    return TwoTense(planned, done, done)
+
+
+def _posted_to_default(what: str, unmatched: list[str]) -> str:
+    names = ", ".join(sorted(set(unmatched)))
+    head = f"{what}: account(s) not found,"
+    return _done(
+        f"{head} will post to default income: {names}",
+        f"{head} posted to default income: {names}",
+    )
+
+
+def _no_journal_entry(what: str) -> str:
+    return _done(
+        f"{what}: will import, but its journal entry cannot be created "
+        "(account mismatch)",
+        f"{what}: imported but journal entry could not be created (account mismatch)",
+    )
+
+
+def _blocks_skipped(count: int, btype: str, handles: str) -> str:
+    head = f"{count} '{btype}' block(s)"
+    tail = f"skipped — this report import handles {handles}"
+    return _done(f"{head} will be {tail}", f"{head} {tail}")
 
 
 def _csv_rows(csv_text: str) -> list[list[str]]:
@@ -593,14 +622,10 @@ def import_sales_receipt_report(db: Session, csv_text: str) -> dict:
                     invoice.transaction_id = txn.id
                     if unmatched:
                         result["warnings"].append(
-                            f"Receipt {ref}: account(s) not found, posted to "
-                            f"default income: {', '.join(sorted(set(unmatched)))}"
+                            _posted_to_default(f"Receipt {ref}", unmatched)
                         )
                 else:
-                    result["warnings"].append(
-                        f"Receipt {ref}: imported but journal entry could not "
-                        "be created (account mismatch)"
-                    )
+                    result["warnings"].append(_no_journal_entry(f"Receipt {ref}"))
 
             # Payment for the full total, deposited per the header row.
             deposit_acct = _find_account(db, rec["deposit_account"])
@@ -1014,14 +1039,10 @@ def import_invoice_report(db: Session, csv_text: str) -> dict:
                     invoice.transaction_id = txn.id
                     if unmatched:
                         result["warnings"].append(
-                            f"{doc} {ref}: account(s) not found, posted to "
-                            f"default income: {', '.join(sorted(set(unmatched)))}"
+                            _posted_to_default(f"{doc} {ref}", unmatched)
                         )
                 else:
-                    result["warnings"].append(
-                        f"{doc} {ref}: imported but journal entry could not "
-                        "be created (account mismatch)"
-                    )
+                    result["warnings"].append(_no_journal_entry(f"{doc} {ref}"))
 
             # What QuickBooks showed as paid: one payment, dated the invoice,
             # to Undeposited Funds (the report has no payment dates)
@@ -1057,13 +1078,21 @@ def import_invoice_report(db: Session, csv_text: str) -> dict:
     # open" (2.23.0 gate, NEW-92).
     if result["imported"] and not has_paid_column:
         n = result["imported"]
-        result["warnings"].append(
+        head = (
             f"The report has no Open Balance column, so the {n} "
-            f"{words('invoice' if n == 1 else 'invoices')} that came in "
-            f"{'is' if n == 1 else 'are'} open. Add Open Balance (Customize "
+            f"{words('invoice' if n == 1 else 'invoices')}"
+        )
+        tail = (
+            f"open. Add Open Balance (Customize "
             f"Report → Display → Columns) and re-upload it: {_a(words('invoice'))} "
             "here with nothing paid on it is marked paid or partly paid from that "
             "column — or record the payments here."
+        )
+        result["warnings"].append(
+            _done(
+                f"{head} will come in {tail}",
+                f"{head} that came in {'is' if n == 1 else 'are'} {tail}",
+            )
         )
 
     db.commit()
@@ -1253,10 +1282,7 @@ def import_deposit_report(db: Session, csv_text: str) -> dict:
             )
 
     for btype, count in sorted(skipped_types.items()):
-        result["warnings"].append(
-            f"{count} '{btype}' block(s) skipped — this report import "
-            "handles Deposit blocks only"
-        )
+        result["warnings"].append(_blocks_skipped(count, btype, "Deposit blocks only"))
     db.commit()
     return result
 
@@ -1413,9 +1439,12 @@ def import_check_report(db: Session, csv_text: str) -> dict:
 
     for btype, count in sorted(skipped_types.items()):
         result["warnings"].append(
-            f"{count} '{btype}' block(s) skipped — this report import "
-            "handles Check blocks only (Bill Pmt -Check, Paycheck, and "
-            "Transfer support is on the roadmap)"
+            _blocks_skipped(
+                count,
+                btype,
+                "Check blocks only (Bill Pmt -Check, Paycheck, and "
+                "Transfer support is on the roadmap)",
+            )
         )
     db.commit()
     return result
@@ -1474,6 +1503,41 @@ def detect_report_type(csv_text: str, db: Session | None = None) -> str | None:
 
 
 def import_qb_report(
+    db: Session, csv_text: str, dry_run: bool = False, **asked
+) -> dict:
+    """Import a supported QB report (_import_qb_report, which takes
+    ``asked``), or with ``dry_run`` say what importing it would do (#1707).
+
+    The dry run is the import itself, every parser and check of it, made in
+    one transaction that is then rolled back, as the invoice CSV import's
+    is: the importers' commits are held back as flushes (_one_commit), so
+    no document, list entry, account, class or audit row stays."""
+    if not dry_run:
+        return {"dry_run": False, **_import_qb_report(db, csv_text, **asked)}
+    from app.database import begin_write
+    from app.services.replace_transaction import _one_commit
+
+    try:
+        # SQLite's transaction is begun by hand first: the importers work in
+        # savepoints, and with none open the first one's RELEASE would have
+        # committed it (W-148)
+        begin_write(db)
+        with _one_commit(db):
+            result = _import_qb_report(db, csv_text, dry_run=True, **asked)
+    finally:
+        db.rollback()
+    return {"dry_run": True, **result}
+
+
+def planned_words(result: dict) -> dict:
+    """A dry run's answer with its notes as what will happen."""
+    result["warnings"] = as_planned(result.get("warnings") or [])
+    if result.get("classes_text"):
+        [result["classes_text"]] = as_planned([result["classes_text"]])
+    return result
+
+
+def _import_qb_report(
     db: Session,
     csv_text: str,
     adjusting_only: bool = False,
@@ -1483,6 +1547,7 @@ def import_qb_report(
     file_sha: str | None = None,
     add_employees: bool = True,
     may_add_employees: bool = True,
+    dry_run: bool = False,
 ) -> dict:
     """Import any supported QB report CSV, auto-detected by its columns.
 
@@ -1648,8 +1713,10 @@ def import_qb_report(
             notes["unbalanced"] += " " + long_period_note(period)
         else:
             base["warnings"].append(long_period_note(period))
-    # the payments it created get their cash-basis lines now (#483)
-    from app.services.cash_basis import backfill_after_import
+    if not dry_run:
+        # the payments it created get their cash-basis lines now (#483); a
+        # dry run keeps no payments, and this pass is not part of its answer
+        from app.services.cash_basis import backfill_after_import
 
-    backfill_after_import(db)
+        backfill_after_import(db)
     return base

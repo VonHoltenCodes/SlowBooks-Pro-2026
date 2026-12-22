@@ -164,9 +164,17 @@ const scenarios = {
     await p.get('EmployeesPage')._uploadDocument(1);
     return last(p.toasts);
   },
+  async 'iif.js QuickBooks report CSV dry run'() {
+    const p = page(['app/static/js/iif.js']);
+    await p.get('IIFPage').dryRunQbReport();
+    return last(p.toasts);
+  },
   async 'iif.js QuickBooks report CSV'() {
     const p = page(['app/static/js/iif.js']);
-    await p.get('IIFPage').importQbReportCsv();
+    const IIF = p.get('IIFPage');
+    IIF._qbReport = { file: { name: 'report.csv' } };
+    IIF._qbDryRunOk = true;
+    await IIF.importQbReportCsv();
     return last(p.toasts);
   },
   async 'iif.js export'() {

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.classes import TxnClass, is_restricted
 from app.models.transactions import Transaction, TransactionLine
+from app.services.two_tense import TwoTense
 
 UNCATEGORIZED_NAME = "Uncategorized"
 
@@ -90,7 +91,9 @@ def class_created_note(db: Session, name: str) -> str:
     from app.services.terminology import terms_from_db
 
     word = terms_from_db(db)("Class")
-    return f"{word} '{name}' is named in the report and was not in your books: created"
+    head = f"{word} '{name}' is named in the report and"
+    done = f"{head} was not in your books: created"
+    return TwoTense(f"{head} is not in your books: it will be created", done, done)
 
 
 def report_class_id(db: Session, name: str, warnings=None) -> Optional[int]:

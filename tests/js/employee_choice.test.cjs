@@ -24,14 +24,14 @@ function iif(role) {
         console, Promise, setTimeout,
         FormData: class { append(k, v) { sent.push([k, v]); } },
         Blob: class {},
-        document: { getElementById: () => null },
+        document: { getElementById: () => null, querySelector: () => null },
         $, $$: () => [],
         escapeHtml,
         T: (w) => w,  // a business company's words
         toast() {},
         App: { role, isAdmin: () => role === 'admin', setStatus() {}, navigate() {} },
         API: { responseError: async () => 'failed' },
-        fetch: async () => ({ ok: true, json: async () => ({ detected: 'time', errors: [], warnings: [] }) }),
+        fetch: async () => ({ ok: true, json: async () => ({ dry_run: true, detected: 'time', time_entries: 1, errors: [], warnings: [] }) }),
     };
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/hint.js'), 'utf8'), ctx);  // hint(), hintList() (#977)
@@ -60,14 +60,15 @@ test('a bookkeeper gets it unticked and disabled, with the reason beside it', as
     assert.match(html, /id="qbcsv-add-employees-why" data-admin-note class=""[^>]*>Adding people to the Employees list needs an administrator/);
 });
 
-test('the import sends add_employees as the tick reads, false when disabled', async () => {
+test('the dry run and the import send add_employees as the tick reads, false when disabled', async () => {
     for (const [checked, disabled, want] of [[true, false, 'true'], [false, false, 'false'], [true, true, 'false']]) {
         const p = iif('admin');
         p.els['#qbcsv-file-input'] = { files: [{ name: 'Time.xlsx' }] };
         p.els['#qbcsv-add-employees'] = { checked, disabled };
         p.els['#qbcsv-import-result'] = { innerHTML: '' };
+        await p.P.dryRunQbReport();
         await p.P.importQbReportCsv();
-        assert.deepEqual(p.sent.find(([k]) => k === 'add_employees'), ['add_employees', want]);
+        assert.deepEqual(p.sent.filter(([k]) => k === 'add_employees'), [['add_employees', want], ['add_employees', want]]);
     }
 });
 
