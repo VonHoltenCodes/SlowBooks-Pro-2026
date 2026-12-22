@@ -840,7 +840,9 @@ jobs:
           # of test_migration_local_tax_1691.py, and the local tax report's
           # PDF in test_local_tax_1691.py, which needs the PDF engine. 599
           # with the browser module test_browser_first_run_short_window_1704.py.
-          MAX_SKIPS: "599"
+          # 600 with the browser module
+          # test_browser_print_no_browser_header_1706.py.
+          MAX_SKIPS: "600"
         run: |
           total=0
           for f in shards/*/skips.txt; do
