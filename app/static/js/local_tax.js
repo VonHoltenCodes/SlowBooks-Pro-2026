@@ -140,14 +140,26 @@ const LocalTaxPage = {
     REGISTER_STATES: { PA: 'Pennsylvania' },
     _found: [],
 
+    // The registers the server carries (GET /registers), read when the Add
+    // form opens: the search box names the edition it searches.
+    _registers: [],
+
+    // Which edition a state's register is, in words; '' when none is known.
+    registerEditionWords(state) {
+        const r = LocalTaxPage._registers.find(x => x.state === state);
+        return r ? `The ${Number(r.year)} register: rates in effect ${formatDate(r.effective)}, read ${formatDate(r.retrieved)}.` : '';
+    },
+
     // The box that searches the register. Pure, so tests read it.
     registerFindHtml() {
+        const edition = LocalTaxPage.registerEditionWords('PA');
         return `<div class="form-group full-width">
                 <label for="lt-find">Find it in Pennsylvania's register ${hint("Type a municipality, a county, a school district or a six-digit PSD code, then choose a line: its name, code, rates and Local Services Tax are filled in from the state's own register. Check them, and change anything that differs. A municipality in two school districts has a line for each.")}</label>
                 <div style="display:flex;gap:8px;">
                     <input id="lt-find" type="search" maxlength="80" autocomplete="off" placeholder="Municipality, county or PSD code" onkeydown="if (event.key === 'Enter') { event.preventDefault(); LocalTaxPage.findInRegister(); }">
                     <button type="button" class="btn btn-secondary" onclick="LocalTaxPage.findInRegister()">Find</button>
                 </div>
+                ${edition ? `<p style="font-size:12px;color:var(--text-muted);margin:4px 0 0;">${escapeHtml(edition)}</p>` : ''}
                 <div id="lt-find-results" role="status" aria-live="polite"></div>
             </div>`;
     },
@@ -261,6 +273,7 @@ const LocalTaxPage = {
         try {
             [accounts, vendors] = await Promise.all([API.get('/payroll/local-tax/accounts'), API.get('/vendors?active_only=true')]);
             if (id) j = await API.get(`/payroll/local-tax/jurisdictions/${Number(id)}`);
+            else LocalTaxPage._registers = await API.get('/payroll/local-tax/registers');
         } catch (err) { toast(err.message, 'error'); return; }
         const text = v => escapeHtml(v || '');
         const vendorOpts = (blank, value, name) => {

@@ -194,7 +194,7 @@ const EarningsTypesPage = {
         return `
             <h3 id="pr-earnings-title" style="margin:16px 0 8px;font-size:14px;">Other Earnings</h3>
             <div class="table-container" id="pr-earnings-box" hidden><table aria-labelledby="pr-earnings-title">
-                <thead><tr><th scope="col">Employee</th><th scope="col">Earnings Type</th><th scope="col">Hours or Amount</th><th scope="col">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Employee</th><th scope="col">Earnings Type</th><th scope="col">Hours or Amount</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody id="pr-earnings"></tbody>
             </table></div>
             <button type="button" class="btn btn-secondary" data-write onclick="EarningsTypesPage.addRunLine()">+ Add Earnings</button>`;

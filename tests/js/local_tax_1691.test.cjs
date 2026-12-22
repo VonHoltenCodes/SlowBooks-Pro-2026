@@ -244,3 +244,12 @@ test('saved Pennsylvania rates can be filled from the register; another state ha
     // changing saved rates keeps what was typed: no button
     assert.doesNotMatch(P.ratesHtml(PLACE, 7), /Fill from/);
 });
+
+test('the search box names the edition of the register it searches', () => {
+    const P = load();
+    assert.doesNotMatch(P.registerFindHtml(), /register: rates in effect/);
+    P._registers = [{ state: 'PA', year: 2027, effective: '2027-01-01', retrieved: '2026-12-22' }];
+    assert.equal(P.registerEditionWords('PA'), 'The 2027 register: rates in effect 2027-01-01, read 2026-12-22.');
+    assert.equal(P.registerEditionWords('OH'), '');
+    assert.match(P.registerFindHtml(), /The 2027 register: rates in effect 2027-01-01, read 2026-12-22\./);
+});

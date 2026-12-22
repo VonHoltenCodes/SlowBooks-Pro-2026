@@ -58,6 +58,10 @@ const DEPOSIT = {
     fee: { account_id: 8, account_name: 'Old Fees', memo: 'September batch', amount: 12 },
 };
 
+// The text of a piece of markup: tags are taken out until none is left, so
+// text that only reads as a tag once another is gone goes too.
+const textOf = (html) => { let was; let s = String(html); do { was = s; s = s.replace(/<[^>]*>/g, ''); } while (s !== was); return s; };
+
 test('the new slip has a labeled Less a fee row, its accounts expenses only', async () => {
     const { page } = deposits();
     const html = await page.render();
@@ -117,7 +121,7 @@ test('with no fee the request is as it was; a fee over the deposit is said at it
 test("the deposit's view says the fee, its account and the net", async () => {
     const { page, seen } = deposits({ routes: { '/deposits/9': DEPOSIT } });
     await page.view(9);
-    const line = seen.modal.match(/<p id="deposit-fee"[\s\S]*?<\/p>/)[0].replace(/<[^>]+>/g, '');
+    const line = textOf(seen.modal.match(/<p id="deposit-fee"[\s\S]*?<\/p>/)[0]);
     assert.equal(line, 'Less a fee: $12.00 to Old Fees September batch, so $400.00 came to $388.00 at the bank.');
 });
 
