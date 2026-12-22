@@ -857,7 +857,9 @@ jobs:
           # PDF in test_local_tax_1691.py, which needs the PDF engine. 599
           # with the browser module test_browser_first_run_short_window_1704.py.
           # One more with the browser module test_browser_company_picker_1705.py.
-          MAX_SKIPS: "600"
+          # 601 with the browser module
+          # test_browser_print_no_browser_header_1706.py.
+          MAX_SKIPS: "601"
         run: |
           total=0
           for f in shards/*/skips.txt; do

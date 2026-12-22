@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**A printed document carries no web address (#1706).** An invoice printed on Windows from Print had the web view's own header and footer around it: the date, "Invoice", and `127.0.0.1:3001/print/` with a long code. No print page has them any more, checks, statements, pay stubs and reports included, and nothing on the printed sheet has moved. A document that does not number its own pages no longer has the web view's page count at the foot.
+
 **Local Taxes, the fee's account box and the Payroll Register: small fixes.** On the Local Taxes list, a jurisdiction whose first rates have not started yet shows them with the date they start, such as 3.40% from Jan 1, 2027, where it showed dashes. In the register dialogs, choosing a line puts the keyboard on the name box, Rates' Close puts it back on the Rates button, and a line's focus ring shows whole. After filling rates from the register, the note says the collector is set on the jurisdiction's Edit form. A name or a code already taken is said on the form, not only in a passing message. Typing "Default" in a fee's Expense account box finds the Default line. On a Mac, the Payroll Register's Total row is no longer half under the scroll bar.
 
 **A new company can start as a nonprofit or a contractor.** For #1705. New Company did not ask what kind of company it was, so a nonprofit was set up as a business and switched afterwards in Settings. **+ New Company** and the desktop's company picker now have a **Company Type** choice (Business, Nonprofit or Construction; Business unless you change it), and the company is made with the accounts that type has in Settings.
