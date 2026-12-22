@@ -1,4 +1,23 @@
 {
+  "2.33.3": {
+    "title": "A new company's first hour: New Company asks the company type, imports say what happened and Import from Report CSV has a Dry Run, one copy of the app at a time, and an edited payment keeps its bank match",
+    "items": [
+      "+ New Company asks for the Company Type (Business, Nonprofit or Construction), so a nonprofit or a contractor starts with that type's accounts. The box labeled Database name is now File name, and on a desktop it names the company's file.",
+      "Legal entity has Nonprofit corporation, on first-run Setup and in Settings. It files Form 990, not Schedule C.",
+      "Windows: the first window opens inside the screen at any display scaling, and the first-run screens keep their buttons in view in a short window.",
+      "Starting SlowBooks Pro while it is already open now says it is already running. One copy runs at a time.",
+      "A new company starts with the automatic backup at close turned on. A company you already have is unchanged.",
+      "Open a backup… starts in the backups folder once it holds a backup, and Settings → Backups says which Restore is for which backup.",
+      "+ New Bank Account says which account the bank details go to before you save, and the account's row shows the name you typed for it.",
+      "Windows: Save PDF says when the folder it saved to is synced to the cloud by OneDrive.",
+      "Import from Report CSV has a Dry Run: it shows what would come in and any problems, and writes nothing. Import follows a dry run that passed.",
+      "Import from IIF accounts for every record in the file: imported, already here, skipped or failed. After a QuickBooks Online import, the notes say what was done.",
+      "Editing a payment received from a bank line keeps the line matched. The payment's form opens with its own Apply amounts only, and keeps its class.",
+      "The IIF and CSV exports leave out voided deposits.",
+      "Windows: a printed document no longer carries the web view's date, title, address and page count.",
+      "The unlock screen names a restored copy as the company list does, and each company's Open on the first screen is a button the keyboard reaches."
+    ]
+  },
   "2.33.2": {
     "title": "A card processor's fee on a payment or a deposit, earnings types you set up yourself, and Pennsylvania local taxes from the state's own register",
     "items": [
