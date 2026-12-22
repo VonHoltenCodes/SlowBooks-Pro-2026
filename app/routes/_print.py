@@ -29,7 +29,19 @@ from fastapi.responses import HTMLResponse
 # document window opened at the sheet's one-time address (/print/<token>,
 # #823) is the shell too, though its protocol is http: and window.pywebview
 # is not there yet at load.
+#
+# The four empty corner boxes take the web view's own header and footer (the
+# date and the page's title above, http://127.0.0.1:.../print/<token> and a
+# page count below) off the printed sheet: Chromium leaves its own out where
+# the page has margin boxes (131 and later; an older one ignores the rule,
+# and so does a browser that does not know margin boxes). It takes all four:
+# with the left ones alone the page count stayed. WebView2 offers no setting
+# for it on window.print() (#1706). A corner box is outside the margins' own
+# boxes and prints nothing, so no margin, running head or footer of a
+# template moves; margin: 0, the usual way, would move them all.
 PRINT_SCRIPT = (
+    '<style>@page{@top-left-corner{content:""}@top-right-corner{content:""}'
+    '@bottom-left-corner{content:""}@bottom-right-corner{content:""}}</style>'
     "<style>.sb-print-bar{display:flex;justify-content:flex-end;"
     "padding:6px 10px;margin:0 0 6px}"
     ".sb-print-again{font:13px sans-serif;padding:4px 14px;cursor:pointer}"
