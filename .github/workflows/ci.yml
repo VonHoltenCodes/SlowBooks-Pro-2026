@@ -842,7 +842,8 @@ jobs:
           # with the journal form's two browser modules
           # (test_browser_journal_next_line.py for #1687,
           # test_browser_account_add_journal_and_item.py for #1688).
-          MAX_SKIPS: "600"
+          # 601 with the browser module test_browser_own_questions_1706.py.
+          MAX_SKIPS: "601"
         run: |
           total=0
           for f in shards/*/skips.txt; do
