@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>{{ data.title }}</title>
+    <meta charset="utf-8">
+<style>
+{% include '_print_text.html' %}
+    {# A brokerage report (#1696), one table or several on the sheet, every
+       column a fixed share of it. The footer is printed once, in the flow at
+       the end, kept with the block before it. #}
+    @page { size: {{ 'A4' if paper_size == 'a4' else 'letter' }}{{ ' landscape' if landscape }}; margin: 0.6in 0.6in; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 9.5pt; color: #1a1a2e; line-height: 1.4; margin: 0; }
+    .header { display: flex; justify-content: space-between; margin-bottom: 12px; }
+    .company-name { font-size: 13pt; font-weight: 700; color: #003366; margin-bottom: 2px; }
+    .company-info { font-size: 8.5pt; color: #4a4a6a; }
+    .doc-title { text-align: right; }
+    .doc-title h1 { font-size: 15pt; font-weight: 700; color: #003366; margin: 0; letter-spacing: 0.04em; }
+    h2 { font-size: 10.5pt; color: #003366; margin: 12px 0 4px; break-after: avoid; page-break-after: avoid; }
+    table.grid { table-layout: fixed; width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+    table.grid th { background: #003366; color: white; padding: 4px 6px; font-size: 8pt; font-weight: 700; text-align: left; }
+    table.grid td { padding: 4px 6px; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+    table.grid th.r, table.grid td.r { text-align: right; }
+    table.grid td.r { font-variant-numeric: tabular-nums; }
+    table.grid tr { break-inside: avoid; page-break-inside: avoid; }
+    table.grid tr.subtotal td { font-weight: 700; }
+    table.grid tr.total td { font-weight: 700; color: #003366; border-top: 2px solid #003366; }
+    {% if landscape %}table.grid th { font-size: 7.5pt; padding: 4px; } table.grid td { font-size: 8.5pt; padding: 4px; }{% endif %}
+    .footer { margin-top: 12px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 6px 0; }
+</style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            {% if company_logo_data_uri %}<img class="company-logo" src="{{ company_logo_data_uri }}" alt="" style="display:block;max-height:40px;max-width:160px;margin-bottom:4px">{% endif %}
+            <div class="company-name">{{ employer.get('name') or 'Company' }}</div>
+            <div class="company-info">{{ data.period }}</div>
+        </div>
+        <div class="doc-title"><h1>{{ heading | upper }}</h1></div>
+    </div>
+    {% if subject %}<h2>{{ subject }}</h2>{% endif %}
+    {% for n in data.get('notes', []) %}<p>{{ n }}</p>{% endfor %}
+    {% for s in tables %}
+    {% if tables | length > 1 %}<h2>{{ s.title }}</h2>{% endif %}
+    <table class="grid">
+        <colgroup>{% for w in s.widths %}<col style="width:{{ w }}%">{% endfor %}</colgroup>
+        <thead><tr>{% for c in s.columns %}<th{% if c.right %} class="r"{% endif %}>{{ c.label }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for row in s.rows %}
+        <tr{% if row.style %} class="{{ row.style }}"{% endif %}>{% for cell in row.cells %}<td{% if s.columns[loop.index0].right %} class="r"{% endif %}>{{ cell }}</td>{% endfor %}</tr>
+        {% endfor %}
+        {% if not s.rows and s.empty %}<tr><td colspan="{{ s.columns | length }}">{{ s.empty }}</td></tr>{% endif %}
+        </tbody>
+    </table>
+    {% endfor %}
+    <div class="footer">Prepared with {{ product_name }} on {{ prepared | fdate }}</div>
+</body>
+</html>

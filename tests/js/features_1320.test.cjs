@@ -113,7 +113,7 @@ test('Brokerage is a real estate company\'s, once turned on (#1696)', () => {
     for (const kind of ['business', 'nonprofit', 'construction']) {
         const { App, FastRack } = load(on, kind);
         assert.equal(App.featureOn('brokerage'), false, kind);
-        for (const id of ['brokerage_deals', 'brokerage_agents', 'brokerage_plans', 'new_deal']) assert.equal(FastRack.allowed(FastRack.byId(id)), false, `${kind} ${id}`);
+        for (const id of ['brokerage_deals', 'brokerage_agents', 'brokerage_plans', 'brokerage_trust', 'new_deal']) assert.equal(FastRack.allowed(FastRack.byId(id)), false, `${kind} ${id}`);
     }
     assert.equal(load({}, 'real_estate').App.featureOn('brokerage'), false);
     const { App, FastRack } = load(on, 'real_estate');
@@ -166,7 +166,7 @@ test('the sidebar leaves out an area off, and shows it again when it is back on'
     }
     for (const p of ['hr-tax-forms', 'reseller-permits', 'estimates', 'budgets', 'customers']) assert.equal(shown[p], false, p);
     // Union Payroll (#1654) is off until turned on
-    const brokerage = ['brokerage-deals', 'brokerage-agents', 'brokerage-plans'];
+    const brokerage = ['brokerage-deals', 'brokerage-agents', 'brokerage-plans', 'brokerage-trust'];
     shown = sidebarWith(ctx, {});
     assert.equal(shown['hr-union'], true);
     assert.ok(Object.entries(shown).every(([p, h]) => h === ['hr-union', ...brokerage].includes(p)));

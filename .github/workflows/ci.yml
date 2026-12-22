@@ -841,8 +841,10 @@ jobs:
           # PDF in test_local_tax_1691.py, which needs the PDF engine. 600 with
           # Brokerage (#1696): its browser module,
           # test_browser_brokerage_1696.py, and the PostgreSQL step of
-          # test_migration_brokerage_1696.py.
-          MAX_SKIPS: "600"
+          # test_migration_brokerage_1696.py. 602 with its earnest money and
+          # reports: test_browser_brokerage_trust_1696.py and the PostgreSQL
+          # step of test_migration_brokerage_trust_1696.py.
+          MAX_SKIPS: "602"
         run: |
           total=0
           for f in shards/*/skips.txt; do

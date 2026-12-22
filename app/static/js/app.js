@@ -111,6 +111,7 @@ const App = {
         '/brokerage/deals/:id': { page: 'brokerage-deals',  label: 'Deal',             realEstate: true, posting: true, render: (id) => BrokeragePage.renderDeal(id) },
         '/brokerage/agents':    { page: 'brokerage-agents', label: 'Agents',           realEstate: true, render: () => BrokeragePage.renderAgents() },
         '/brokerage/plans':     { page: 'brokerage-plans',  label: 'Commission Plans', realEstate: true, render: () => BrokeragePage.renderPlans() },
+        '/brokerage/trust':     { page: 'brokerage-trust',  label: 'Trust Accounts',   realEstate: true, render: () => BrokeragePage.renderTrust() },
         '/reseller-permits':{ page: 'reseller-permits',label: 'Reseller Permits', render: () => ResellerPermitsPage.render() },
         // Phase 9: Analytics (real-time business intelligence)
         '/analytics':     { page: 'analytics',       label: 'Analytics & AI',     render: () => AnalyticsPage.render() },
@@ -3004,8 +3005,10 @@ const App = {
             pages: ['hr-union'] },
         // Off until turned on, and offered to a Real Estate company only (#1696).
         brokerage: { setting: 'feature_brokerage', label: 'Brokerage', offByDefault: true, only: 'real_estate',
-            hides: "A real estate brokerage's deals, agents and commission plans: the Deals, Agents and Commission Plans pages and their Fast Rack buttons. It is off until turned on; what was entered stays.",
-            pages: ['brokerage-deals', 'brokerage-agents', 'brokerage-plans'], rack: ['new_deal'] },
+            hides: "A real estate brokerage's deals, agents, commission plans and earnest money: the Deals, Agents, Commission Plans and Trust Accounts pages, their Fast Rack buttons and the Brokerage reports. It is off until turned on; what was entered stays.",
+            pages: ['brokerage-deals', 'brokerage-agents', 'brokerage-plans', 'brokerage-trust'], rack: ['new_deal'],
+            reports: ['brokerage-agents', 'brokerage-pending', 'brokerage-sources', 'brokerage-agent-statement', 'brokerage-earnest-money',
+                'brokerage-trust-balances', 'brokerage-trust-ledger', 'brokerage-trust-reconciliation'] },
         // #1648: a pay link the company cannot see it is sending would be
         // sent unseen, so documents and emails stop offering one while off
         // (invoice_pay_url in app/services/payments). The pay page and the
@@ -3303,7 +3306,7 @@ const App = {
     // Sidebar entries the server serves to admins only (app.main RBAC).
     // Migrate Data too: its dry run and its import are refused to every
     // other role, so a bookkeeper had a page on which nothing worked.
-    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-earnings', 'hr-union', 'hr-local-tax', 'hr-deductions', 'hr-tax-forms', 'brokerage-deals', 'brokerage-agents', 'brokerage-plans', 'users', 'migrate'],
+    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-earnings', 'hr-union', 'hr-local-tax', 'hr-deductions', 'hr-tax-forms', 'brokerage-deals', 'brokerage-agents', 'brokerage-plans', 'brokerage-trust', 'users', 'migrate'],
     // Pages the server refuses a read-only sign-in, reads included.
     NOT_FOR_READONLY_PAGES: ['audit'],
 

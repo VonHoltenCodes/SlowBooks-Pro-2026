@@ -306,4 +306,7 @@ from app.models.brokerage import (  # noqa: E402,F401
     DealAgent,
     DealBill,
     DealReferral,
+    EarnestHeld,
+    TrustAccount,
+    TrustEntry,
 )

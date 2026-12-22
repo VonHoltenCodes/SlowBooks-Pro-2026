@@ -1025,8 +1025,10 @@ def local_tax_report(client, acc, db, w):
 
 
 def commission_papers(client, acc, db, w):
-    """A deal's commission statement and disbursement instruction (#1696),
+    """A deal's commission statement and disbursement instruction (#1696), its
+    earnest money receipt, and the reports that print several tables a page,
     every name in them as long as the form takes."""
+    send(client, "put", "/api/settings", {"company_type": "real_estate"})
     send(client, "post", "/api/brokerage/teams", {"name": w("team")})
     outside, payee = _vendor(client, w, "outside"), _vendor(client, w, "payee")
     plan = send(
@@ -1081,10 +1083,46 @@ def commission_papers(client, acc, db, w):
             ],
         },
     )["id"]
+    bank = {"name": w("trustbank"), "account_type": "asset", "bank_kind": "bank"}
+    trust = send(client, "post", "/api/accounts", bank)["id"]
+    send(client, "post", "/api/brokerage/trust-accounts", {"account_id": trust})
+    entry = {
+        "account_id": trust,
+        "date": "2026-05-01",
+        "party": w("party"),
+        "reference": w("trustref"),
+        "memo": w("trustmemo"),
+    }
+    url = f"/api/brokerage/deals/{deal}/trust"
+    got = send(client, "post", url, {**entry, "kind": "receipt", "amount": 9000})
+    receipt = got["trust"]["ledgers"][0]["entries"][0]["id"]
+    send(client, "post", url, {**entry, "kind": "refund", "amount": 1000})
+    send(
+        client,
+        "post",
+        f"/api/brokerage/deals/{deal}/earnest-money",
+        {
+            "holder_kind": "other_brokerage",
+            "holder_name": w("holder"),
+            "amount": 100,
+            "delivered_date": "2026-05-01",
+        },
+    )
     on = "?on=2026-06-15"
+    report = "/api/reports/brokerage-"
+    day = "as_of=2026-06-15"
     return [
         f"/api/brokerage/deals/{deal}/statement/pdf{on}",
         f"/api/brokerage/deals/{deal}/disbursement/pdf{on}",
+        f"/api/brokerage/trust/{receipt}/receipt/pdf",
+        f"{report}agent-statement/pdf?agent_id={agent}"
+        "&start_date=2026-01-01&end_date=2026-12-31",
+        f"{report}earnest-money/pdf?{day}",
+        f"{report}trust-ledger/pdf?deal_id={deal}",
+        f"{report}trust-reconciliation/pdf?account_id={trust}&{day}",
+        f"{report}trust-balances/pdf?account_id={trust}&{day}",
+        f"{report}pending/pdf",
+        f"{report}agents/pdf?start_date=2026-01-01&end_date=2026-12-31",
     ]
 
 

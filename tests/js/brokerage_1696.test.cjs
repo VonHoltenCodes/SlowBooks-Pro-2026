@@ -94,7 +94,7 @@ test('a closed deal\'s form sends only what changes no figure', () => {
     const form = P.closedFormHtml({ ...DEAL, status: 'closed' });
     assert.doesNotMatch(form, /name="price"|name="property_address"|data-field=/);
     const sent = P.closedPayload({ lead_source: ' Sign ', notes: '', closing_company: 'Test Title Co', price: '1' });
-    assert.deepEqual(plain(sent), { lead_source: 'Sign', notes: null, closing_company: 'Test Title Co', closing_company_address: null, closing_file_number: null });
+    assert.deepEqual(plain(sent), { lead_source: 'Sign', office: null, notes: null, closing_company: 'Test Title Co', closing_company_address: null, closing_file_number: null });
 });
 
 test('a deal is sent as the server takes it: figures as typed, blanks as none', () => {

@@ -5,6 +5,8 @@ A closing is one entry and a bill for each party paid afterwards, saved all
 together or not at all:
 
     Undeposited Funds (or a bank)  what the closing company pays the brokerage
+    Commission Due from Trust      what the brokerage takes out of the money it
+                                   holds for the deal (trust.py moves it)
     Agent Commissions              what it paid agents itself, and what the
                                    brokerage kept of a commission toward what
                                    the agent owes
@@ -45,15 +47,17 @@ from app.models.brokerage import (
 from app.models.contacts import Customer
 from app.models.items import Item, ItemType
 from app.models.transactions import Transaction
-from app.services import system_accounts
+from app.services import system_accounts, trust
 from app.services.accounting import _q, create_journal_entry, get_undeposited_funds_id
 from app.services.bank_posting import assert_not_reconciled, void_document
+from app.services.bank_register import date_text
 from app.services.brokerage import (
     ZERO,
     BrokerageProblem,
     dec,
     open_charges,
     statement,
+    usd,
 )
 from app.services.closing_date import check_closing_date
 
@@ -117,6 +121,14 @@ def close(
     check_closing_date(db, on)
     figured = statement(db, deal, on)
     received_id = _received_into(db, deposit_account_id)
+    from_trust = dec(figured["from_trust"])
+    held = trust.balance(deal, on=on)
+    if from_trust > held:
+        raise BrokerageProblem(
+            f"{usd(from_trust)} of the commission is to come out of trust, and "
+            f"this deal has {usd(held)} there on {date_text(on)}. Change "
+            "Commission from trust on the deal, or enter the receipt first."
+        )
     job_id, where = deal.job_id, deal.property_address
 
     if deal.close_seq is None:
@@ -134,11 +146,20 @@ def close(
         acct = _account(db, "5700")
         debits[acct] = debits.get(acct, ZERO) + charges
     lines = []
-    if dec(figured["to_brokerage"]):
+    if dec(figured["from_closing"]):
         lines.append(
             {
                 "account_id": received_id,
-                "debit": dec(figured["to_brokerage"]),
+                "debit": dec(figured["from_closing"]),
+                "credit": ZERO,
+                "description": f"Commission, {where}",
+            }
+        )
+    if from_trust:
+        lines.append(
+            {
+                "account_id": _account(db, "1250"),
+                "debit": from_trust,
                 "credit": ZERO,
                 "description": f"Commission, {where}",
             }
@@ -244,6 +265,12 @@ def _forget_the_charges(db: Session, deal: BrokerageDeal) -> None:
 def reopen_refusal(db: Session, deal: BrokerageDeal) -> str:
     """Why a closed deal can't be reopened now; "" when it can."""
     from app.services.undeposited_funds import _where_is, describe_deposit
+
+    if any(e.kind == "commission" for e in trust.standing(deal)):
+        return (
+            "This deal's commission was already moved out of trust. Void that on "
+            "the deal's Earnest Money first, then reopen the deal."
+        )
 
     paid = [b for b in standing_bills(deal) if dec(b.amount_paid) > 0]
     if paid:

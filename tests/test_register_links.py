@@ -57,9 +57,14 @@ def test_every_register_link_opens_a_view():
     # a nonprofit's postings (a release, an allocation, an in-kind gift)
     # open in a nonprofit company; elsewhere the page says it is theirs
     nonprofit = {"restriction_release", "functional_allocation", "in_kind_gift"}
-    # and a deal's closing (#1696) in a real estate company, with Brokerage
+    # and a deal's closing and trust ledger (#1696) in a real estate company, with Brokerage
     # turned off too: what is on the books stays reachable
-    real_estate = {"commission_closing"}
+    real_estate = {
+        "commission_closing",
+        "trust_receipt",
+        "trust_payment",
+        "trust_commission",
+    }
     business = [
         link
         for kind, link in links.items()

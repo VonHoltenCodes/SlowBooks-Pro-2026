@@ -101,6 +101,9 @@ SOURCE_LABELS = {
     "sales_tax_payment": "Sales tax payment",
     "late_fee": "Late fee",
     "commission_closing": "Commission closing",
+    "trust_receipt": "Trust receipt",
+    "trust_payment": "Trust payment",
+    "trust_commission": "Commission from trust",
     "adjustment": "Inventory adjustment",
     "inventory_adjustment": "Inventory adjustment",
 }
@@ -469,6 +472,10 @@ def _target_account(db: Session, account_id: int | None) -> Account | None:
             status_code=400,
             detail=f"{control[acct.id]} is the documents' account; lines are not moved onto it.",
         )
+    # what the deals' trust ledgers add up to (#1696)
+    from app.services.trust import refuse_outside_a_deal
+
+    refuse_outside_a_deal(db, [acct.id], None)
     return acct
 
 

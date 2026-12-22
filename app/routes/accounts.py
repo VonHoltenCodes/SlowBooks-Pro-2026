@@ -19,6 +19,7 @@ from app.models.accounts import (
 )
 from app.services import control_accounts
 from app.services.terminology import said, terms_from_db
+from app.services.trust import refuse_account_change
 from app.services.account_tree import (
     BASE_WORDS,
     MAX_DEPTH,
@@ -802,6 +803,7 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
             fields.get("account_type", account.account_type),
         )
     _check_bank_kind_kept(db, account, fields)
+    refuse_account_change(db, account, fields)  # a trust account (#1696)
     retyped_subs = _update_detail_type(db, account, fields)
     # 1100, 2000 and the other control accounts are found by number and
     # stand alone: they take no new parent (#416); out from under one they

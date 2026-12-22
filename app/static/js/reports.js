@@ -55,6 +55,15 @@ const ReportsPage = {
         'field-ticket-log':     { label: 'Field Ticket Log',   open: (p) => ReportsPage.fieldTicketLog(p), asOf: true, construction: true },
         'retainage':            { label: 'Retainage',          open: (p) => ReportsPage.retainage(p), asOf: true, construction: true },
         'compliance':           { label: 'Sub Compliance',     open: (p) => ReportsPage.subCompliance(p), asOf: true, construction: true },
+        // Brokerage (#1696): a real estate company's
+        'brokerage-agents':     { label: 'Agent Production',   open: (p) => ReportsPage.brokerageAgents(p), realEstate: true },
+        'brokerage-pending':    { label: 'Pending Closings',   open: (p) => ReportsPage.brokeragePending(p), realEstate: true },
+        'brokerage-sources':    { label: 'Commission by Lead Source or Office', open: (p) => ReportsPage.brokerageSources(p), realEstate: true, keep: ['by'] },
+        'brokerage-agent-statement': { label: 'Agent Statement', open: (p) => ReportsPage.brokerageAgentStatement(p), realEstate: true, keep: ['agent_id'] },
+        'brokerage-earnest-money': { label: 'Earnest Money by Holder', open: (p) => ReportsPage.brokerageEarnestMoney(p), asOf: true, realEstate: true },
+        'brokerage-trust-balances': { label: 'Trust Balances by Deal', open: (p) => ReportsPage.brokerageTrustBalances(p), asOf: true, realEstate: true, keep: ['account_id', 'include_zero'] },
+        'brokerage-trust-ledger': { label: 'Trust Ledger', open: (p) => ReportsPage.brokerageTrustLedger(p), realEstate: true, keep: ['deal_id'] },
+        'brokerage-trust-reconciliation': { label: 'Three-Way Reconciliation', open: (p) => ReportsPage.brokerageTrustReconciliation(p), asOf: true, realEstate: true, keep: ['account_id'] },
         'estimate-closing-rate': { label: 'Estimate Closing Rate', open: (p) => ReportsPage.estimateClosingRate(p), keep: ['customer_id', 'job_type', 'before_tax'] },
         'budget-vs-actual':     { label: 'Budget vs Actual',   open: (p) => { if (/^\d{4}$/.test(p.year || '')) { BudgetsPage._year = parseInt(p.year, 10); BudgetsPage._fyChosen = true; } else if (/^\d{4}$/.test(p.fiscal_year || '')) { BudgetsPage._year = parseInt(p.fiscal_year, 10); BudgetsPage._fyChosen = true; } return BudgetsPage.showVariance(p); } },
         'financial-statements': { label: 'Financial Statements Pack', open: (p) => ReportsPage.financialStatementsPdf(p) },
@@ -303,6 +312,12 @@ const ReportsPage = {
             toast(`${typeof view.label === 'function' ? view.label() : view.label} is a construction-mode report. Set Company Type to Construction under Settings → Company to use it.`, 'error');
             return;
         }
+        // Likewise a brokerage report outside a Real Estate company (#1696).
+        if (view.realEstate && !Terms.isRealEstate()) {
+            ReportsPage._addressReportCenter();
+            toast(`${view.label} is for real estate companies. Set Company Type to Real Estate under Settings → Company to use it.`, 'error');
+            return;
+        }
         try {
             await view.open(params || {});
         } catch (err) {
@@ -471,6 +486,20 @@ const ReportsPage = {
                 card('compliance', 'Sub Compliance', Terms.text('Subs with an expired or expiring certificate of insurance, no W-9 on file, or a paid bill with no lien waiver')),
             );
         }
+        // Brokerage's (#1696), a real estate company's; the server keeps
+        // them, as it keeps Brokerage, for an administrator.
+        if (Terms.isRealEstate && Terms.isRealEstate() && (typeof App === 'undefined' || !App.isAdmin || App.isAdmin())) {
+            cards.push(
+                card('brokerage-agents', 'Agent Production', 'Each agent\'s sides, volume and commission earned, the company\'s share and progress toward the cap'),
+                card('brokerage-pending', 'Pending Closings', 'Deals not closed yet, by expected closing date, with the commission each would bring'),
+                card('brokerage-sources', 'Commission by Lead Source or Office', 'Commission on closed deals and the company\'s share, by where the client came from or by office'),
+                card('brokerage-agent-statement', 'Agent Statement', 'One agent\'s commissions, charges and payments for a period'),
+                card('brokerage-earnest-money', 'Earnest Money by Holder', 'Who holds earnest money on which deals: your trust accounts and everyone else'),
+                card('brokerage-trust-balances', 'Trust Balances by Deal', 'What each deal has in a trust account on a day'),
+                card('brokerage-trust-ledger', 'Trust Ledger', 'One deal\'s receipts and payments in trust, with a running balance'),
+                card('brokerage-trust-reconciliation', 'Three-Way Reconciliation', 'A trust account\'s bank statement, its book balance and the deals\' ledgers side by side, with every difference explained'),
+            );
+        }
         // In their sections (#936), the sections in their fixed order, each
         // section's cards alphabetical by the title shown (the company's
         // own words), ignoring case. A report of an area the company turned
@@ -491,6 +520,7 @@ const ReportsPage = {
             { key: 'customers', head: T('Customers & Sales') },
             { key: 'vendors', head: 'Vendors & Purchases' },
             { key: 'jobs', head: T('Jobs') },
+            { key: 'brokerage', head: 'Brokerage' },
             { key: 'payroll', head: 'Payroll & Tax' },
             { key: 'books', head: 'Books Tools' },
         ];
@@ -514,6 +544,10 @@ const ReportsPage = {
         'buyout': 'jobs', 'job-cost-by-vendor': 'jobs', 'equipment-earnings': 'jobs', 'cost-to-complete-forecast': 'jobs',
         'commitment-status': 'jobs', 'field-ticket-log': 'jobs', 'retainage': 'jobs',
         'compliance': 'jobs',
+        'brokerage-agents': 'brokerage', 'brokerage-pending': 'brokerage', 'brokerage-sources': 'brokerage',
+        'brokerage-agent-statement': 'brokerage', 'brokerage-earnest-money': 'brokerage',
+        'brokerage-trust-balances': 'brokerage', 'brokerage-trust-ledger': 'brokerage',
+        'brokerage-trust-reconciliation': 'brokerage',
     },
 
     // A card and its view, for arranging: its section (#936), its title as
@@ -4911,6 +4945,136 @@ ReportsPage.equipmentEarnings = async function (prefill) {
                 <tbody>${rows || `<tr><td colspan="${cols.length}">No equipment yet: add a unit in Settings, Equipment.</td></tr>`}${foot}</tbody>
             </table></div>${lines}`;
     }, "Dates", false, { view: 'equipment-earnings', prefill, params, toolbar, wide: true, spotlight: false });
+};
+
+// ── Brokerage (#1696) ──
+// Every one of these is drawn here from the server's own shape
+// (app/services/brokerage_reports.py): notes, then sections of columns, rows
+// and a total. A row's `link` is what it came from.
+ReportsPage._brokerageHtml = function (name, data, qs) {
+    const plain = (v) => escapeHtml(v === null || v === undefined ? '' : String(v));
+    const cell = (r, c) => {
+        const v = r[c.key];
+        if (c.kind === 'money') return `<td class="amount">${ReportsPage._money(v)}</td>`;
+        if (c.kind === 'int' || c.kind === 'num') return `<td class="amount">${v === null || v === undefined ? '' : Number(v)}</td>`;
+        return `<td>${c.kind === 'date' && /^\d{4}-/.test(v || '') ? formatDate(v) : plain(v)}</td>`;
+    };
+    const table = (s) => {
+        // the link goes on the row's property, else on what it is
+        const on = (s.columns.find(c => c.key === 'property') || s.columns.find(c => c.key === 'what') || {}).key;
+        const row = (r) => {
+            const style = r.style === 'subtotal' ? ' style="font-weight:600"' : r.style === 'void' ? ' class="row--dim"' : '';
+            return `<tr${style}>${s.columns.map(c => (r.link && c.key === on
+                ? `<td><a href="${escapeHtml(r.link.replace(/^\/#/, '#'))}">${plain(r[c.key])}</a></td>` : cell(r, c))).join('')}</tr>`;
+        };
+        const total = s.total && s.rows.length ? `<tr style="font-weight:700; background:var(--gray-50);">${s.columns.map(c => cell(s.total, c)).join('')}</tr>` : '';
+        return `${data.sections.length > 1 ? `<h3 style="margin:16px 0 6px; font-size:13px;">${plain(s.title)}</h3>` : ''}
+            <div class="table-container"><table aria-label="${plain(s.title)}">
+                <thead><tr>${s.columns.map(c => `<th scope="col"${['money', 'int', 'num'].includes(c.kind) ? ' class="amount"' : ''}>${plain(c.label)}</th>`).join('')}</tr></thead>
+                <tbody>${s.rows.map(row).join('') || `<tr><td colspan="${s.columns.length}">${plain(s.empty)}</td></tr>`}${total}</tbody>
+            </table></div>`;
+    };
+    return `${ReportsPage._exportButtons(name, qs)}
+        <p style="margin:0 0 8px;"><strong>${plain(data.title)}</strong>, ${plain(data.period)}</p>
+        ${(data.notes || []).map(n => `<p role="note" style="margin:0 0 8px;">${plain(n)}</p>`).join('')}
+        ${data.sections.map(table).join('')}`;
+};
+
+// A choice in one of these reports' toolbars, kept in the address.
+ReportsPage._brokeragePick = function (id, label, key, rows, value) {
+    return `<div class="form-group"><label for="${id}">${label}</label>
+        <select id="${id}" onchange="ReportsPage.setParam('${key}', this.value)">${rows.map(r =>
+            `<option value="${escapeHtml(String(r.id))}"${String(r.id) === String(value) ? ' selected' : ''}>${escapeHtml(r.name)}</option>`).join('')}</select></div>`;
+};
+
+// The one asked for when it is on the list, else the first.
+ReportsPage._brokerageChosen = function (rows, asked) {
+    const row = rows.find(r => String(r.id) === String(asked)) || rows[0];
+    return row ? String(row.id) : '';
+};
+
+ReportsPage._brokerageNone = (words, href, link) =>
+    `<div class="empty-state"><p>${escapeHtml(words)} <a href="${href}">${escapeHtml(link)}</a></p></div>`;
+
+ReportsPage.brokerageAgents = async function (prefill) {
+    await ReportsPage.openPeriodModal('Agent Production', ReportsPage.defaultPeriod(), async (_period, range) => {
+        const qs = `start_date=${range.start}&end_date=${range.end}`;
+        return ReportsPage._brokerageHtml('brokerage-agents', await API.get(`/reports/brokerage-agents?${qs}`), qs);
+    }, 'Dates', false, { view: 'brokerage-agents', prefill, wide: true, spotlight: false });
+};
+
+ReportsPage.brokeragePending = async function (prefill) {
+    await ReportsPage.openPeriodModal('Pending Closings', ReportsPage.defaultPeriod(), async () =>
+        ReportsPage._brokerageHtml('brokerage-pending', await API.get('/reports/brokerage-pending'), ''),
+    'Dates', false, { view: 'brokerage-pending', prefill, hideDates: true, wide: true, spotlight: false });
+};
+
+ReportsPage.brokerageSources = async function (prefill) {
+    const params = { by: prefill && prefill.by === 'office' ? 'office' : 'lead_source' };
+    const toolbar = ReportsPage._brokeragePick('brk-report-by', 'By', 'by',
+        [{ id: 'lead_source', name: 'Lead source' }, { id: 'office', name: 'Office' }], params.by);
+    await ReportsPage.openPeriodModal('Commission by Lead Source or Office', ReportsPage.defaultPeriod(), async (_period, range, p) => {
+        const qs = `start_date=${range.start}&end_date=${range.end}&by=${p.by}`;
+        return ReportsPage._brokerageHtml('brokerage-sources', await API.get(`/reports/brokerage-sources?${qs}`), qs);
+    }, 'Dates', false, { view: 'brokerage-sources', prefill, params, toolbar, wide: true, spotlight: false });
+};
+
+ReportsPage.brokerageAgentStatement = async function (prefill) {
+    const agents = await API.get('/brokerage/agents?include_inactive=true');
+    const params = { agent_id: ReportsPage._brokerageChosen(agents, prefill && prefill.agent_id) };
+    const toolbar = agents.length ? ReportsPage._brokeragePick('brk-report-agent', 'Agent', 'agent_id', agents, params.agent_id) : '';
+    await ReportsPage.openPeriodModal('Agent Statement', ReportsPage.defaultPeriod(), async (_period, range, p) => {
+        if (!p.agent_id) return ReportsPage._brokerageNone('No agents yet.', '#/brokerage/agents', 'Add an agent');
+        const qs = `agent_id=${Number(p.agent_id)}&start_date=${range.start}&end_date=${range.end}`;
+        return ReportsPage._brokerageHtml('brokerage-agent-statement', await API.get(`/reports/brokerage-agent-statement?${qs}`), qs);
+    }, 'Dates', false, { view: 'brokerage-agent-statement', prefill, params, toolbar, wide: true, spotlight: false });
+};
+
+ReportsPage.brokerageEarnestMoney = async function (prefill) {
+    await ReportsPage.openPeriodModal('Earnest Money by Holder', ReportsPage.defaultPeriod(), async (_period, day) => {
+        const qs = `as_of=${day.as_of_date}`;
+        return ReportsPage._brokerageHtml('brokerage-earnest-money', await API.get(`/reports/brokerage-earnest-money?${qs}`), qs);
+    }, 'As Of', true, { view: 'brokerage-earnest-money', prefill, wide: true, spotlight: false });
+};
+
+// The trust accounts, for the two reports that take one.
+ReportsPage._brokerageAccounts = async function (prefill) {
+    const rows = (await API.get('/brokerage/trust-accounts')).map(a => ({ id: a.account_id, name: a.name }));
+    const params = { account_id: ReportsPage._brokerageChosen(rows, prefill && prefill.account_id) };
+    return { params, toolbar: rows.length ? ReportsPage._brokeragePick('brk-report-account', 'Trust account', 'account_id', rows, params.account_id) : '' };
+};
+ReportsPage._noTrustAccount = () => ReportsPage._brokerageNone('No bank account is marked as a trust account.', '#/brokerage/trust', 'Trust Accounts');
+
+ReportsPage.brokerageTrustBalances = async function (prefill) {
+    const { params, toolbar } = await ReportsPage._brokerageAccounts(prefill);
+    if (prefill && prefill.include_zero) params.include_zero = 'true';
+    const zero = `<div class="form-group"><label><input type="checkbox" id="brk-report-zero" style="width:auto;"${params.include_zero ? ' checked' : ''}
+        onchange="ReportsPage.setParam('include_zero', this.checked ? 'true' : null)"> Include deals back to zero</label></div>`;
+    await ReportsPage.openPeriodModal('Trust Balances by Deal', ReportsPage.defaultPeriod(), async (_period, day, p) => {
+        if (!p.account_id) return ReportsPage._noTrustAccount();
+        const qs = `as_of=${day.as_of_date}&account_id=${Number(p.account_id)}${p.include_zero ? '&include_zero=true' : ''}`;
+        return ReportsPage._brokerageHtml('brokerage-trust-balances', await API.get(`/reports/brokerage-trust-balances?${qs}`), qs);
+    }, 'As Of', true, { view: 'brokerage-trust-balances', prefill, params, toolbar: toolbar + zero, wide: true, spotlight: false });
+};
+
+ReportsPage.brokerageTrustLedger = async function (prefill) {
+    const deals = (await API.get('/brokerage/deals')).map(d => ({ id: d.id, name: `${d.property_address}, ${d.customer_name}` }));
+    const params = { deal_id: ReportsPage._brokerageChosen(deals, prefill && prefill.deal_id) };
+    const toolbar = deals.length ? ReportsPage._brokeragePick('brk-report-deal', 'Deal', 'deal_id', deals, params.deal_id) : '';
+    await ReportsPage.openPeriodModal('Trust Ledger', ReportsPage.defaultPeriod(), async (_period, _range, p) => {
+        if (!p.deal_id) return ReportsPage._brokerageNone('No deals yet.', '#/brokerage/deals', 'Deals');
+        const qs = `deal_id=${Number(p.deal_id)}`;
+        return ReportsPage._brokerageHtml('brokerage-trust-ledger', await API.get(`/reports/brokerage-trust-ledger?${qs}`), qs);
+    }, 'Dates', false, { view: 'brokerage-trust-ledger', prefill, params, toolbar, hideDates: true, wide: true, spotlight: false });
+};
+
+ReportsPage.brokerageTrustReconciliation = async function (prefill) {
+    const { params, toolbar } = await ReportsPage._brokerageAccounts(prefill);
+    await ReportsPage.openPeriodModal('Three-Way Reconciliation', ReportsPage.defaultPeriod(), async (_period, day, p) => {
+        if (!p.account_id) return ReportsPage._noTrustAccount();
+        const qs = `account_id=${Number(p.account_id)}&as_of=${day.as_of_date}`;
+        return ReportsPage._brokerageHtml('brokerage-trust-reconciliation', await API.get(`/reports/brokerage-trust-reconciliation?${qs}`), qs);
+    }, 'As Of', true, { view: 'brokerage-trust-reconciliation', prefill, params, toolbar, wide: true, spotlight: false });
 };
 
 ReportsPage.costToCompleteForecast = async function (prefill) {

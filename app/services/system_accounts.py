@@ -382,6 +382,13 @@ EVIDENCE: dict[str, Evidence] = {
         ("commission_closing",),
         "credit",
     ),
+    # services/trust: money taken in for others, and a commission moved out
+    brokerage("2250"): Evidence(
+        "the money held in trust for others", ("trust_receipt",), "credit"
+    ),
+    brokerage("1250"): Evidence(
+        "the commissions still to come out of trust", ("trust_commission",), "credit"
+    ),
     # services/cash_basis: a payment's unapplied remainder, and its apply
     UNAPPLIED_INCOME_ROLE: Evidence(
         "customer payments not yet applied, on the cash basis",

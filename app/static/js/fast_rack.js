@@ -70,6 +70,7 @@ const FastRack = {
         { id: 'brokerage_deals', label: 'Deals', kind: 'nav', target: '#/brokerage/deals', page: 'brokerage-deals', realEstate: true },
         { id: 'brokerage_agents', label: 'Agents', kind: 'nav', target: '#/brokerage/agents', page: 'brokerage-agents', realEstate: true },
         { id: 'brokerage_plans', label: 'Commission Plans', kind: 'nav', target: '#/brokerage/plans', page: 'brokerage-plans', realEstate: true },
+        { id: 'brokerage_trust', label: 'Trust Accounts', kind: 'nav', target: '#/brokerage/trust', page: 'brokerage-trust', realEstate: true },
         { id: 'employees', label: 'Employees', kind: 'nav', target: '#/employees', page: 'employees' },
         { id: 'payroll', label: 'Payroll', kind: 'nav', target: '#/payroll', page: 'payroll' },
         { id: 'hr_onboarding', label: 'Onboarding', kind: 'nav', target: '#/hr/onboarding', page: 'hr-onboarding' },

@@ -951,6 +951,8 @@ AMOUNT_FORMS = {
         "BrokeragePage.saveAgent(event,",
         "BrokeragePage.saveCharge(event,",
         "BrokeragePage.savePlan(event,",
+        "BrokeragePage.saveTrust(event,",
+        "BrokeragePage.saveHeld(event,",
     ],
     "in_kind.js": ["InKindPage.save(event)"],
     "memorized.js": [
@@ -1168,6 +1170,9 @@ FIXED = [
     ("batch_payments.js", 'class="batch-amt money"'),
     ("brokerage.js", 'name="price"'),
     ("brokerage.js", 'name="commission_amount"'),
+    ("brokerage.js", 'name="commission_from_trust"'),
+    ("brokerage.js", 'id="brk-trust-amount"'),
+    ("brokerage.js", 'id="brk-held-amount"'),
     ("brokerage.js", 'data-field="charges_limit"'),
     ("brokerage.js", 'name="opening_commission"'),
     ("brokerage.js", 'name="opening_company_share"'),

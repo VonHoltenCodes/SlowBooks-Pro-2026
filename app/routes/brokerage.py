@@ -27,7 +27,11 @@ from app.models.brokerage import (
     CommissionPlanTier,
     DealAgent,
     DealReferral,
+    EarnestHeld,
+    TrustAccount,
+    TrustEntry,
 )
+from app.models.accounts import Account
 from app.models.contacts import Customer, Vendor
 from app.models.jobs import Job
 from app.routes._helpers import reject_null_updates
@@ -43,11 +47,16 @@ from app.schemas.brokerage import (
     CommissionPlanUpdate,
     DealCreate,
     DealUpdate,
+    EarnestHeldCreate,
+    EarnestHeldUpdate,
     TeamCreate,
     TeamUpdate,
+    TrustAccountIn,
+    TrustEntryIn,
 )
 from app.services import brokerage as calc
 from app.services import brokerage_closing as closing
+from app.services import trust
 from app.services.jobs_service import (
     delete_job_setup,
     find_job,
@@ -545,6 +554,7 @@ def bill_agent_charges(
 # What a closed deal still takes: words that are on no posting
 _ALWAYS_EDITABLE = {
     "lead_source",
+    "office",
     "notes",
     "closing_company",
     "closing_company_address",
@@ -555,6 +565,7 @@ _ALWAYS_EDITABLE = {
 def _deal_response(db: Session, deal: BrokerageDeal, detail: bool = False) -> dict:
     out = {k: v for k, v in _columns(deal).items() if k != "statement"}
     posted = bool(deal.bills or deal.close_seq is not None)
+    in_trust = bool(deal.trust_entries)
     out |= {
         "customer_id": deal.job.customer_id,
         "customer_name": deal.job.customer.name,
@@ -563,12 +574,17 @@ def _deal_response(db: Session, deal: BrokerageDeal, detail: bool = False) -> di
         "status_words": calc.STATUS_WORDS[deal.status],
         "gross_commission": calc.gross_commission(deal),
         "agent_names": [a.agent.name for a in deal.agents],
-        "can_delete": not posted,
+        "can_delete": not posted and not in_trust,
         "cannot_delete_reason": (
             "This deal has been closed, so what it posted is in the books. Mark it "
             "fell through instead of deleting it."
             if posted
-            else ""
+            else (
+                "Money was held in trust for this deal, so its ledger stays on "
+                "file. Mark it fell through instead of deleting it."
+                if in_trust
+                else ""
+            )
         ),
     }
     # the day it closed, not the day a reopened one was closed before
@@ -621,7 +637,42 @@ def _deal_response(db: Session, deal: BrokerageDeal, detail: bool = False) -> di
     out["cannot_reopen_reason"] = (
         closing.reopen_refusal(db, deal) if deal.status == "closed" else ""
     )
+    out["trust"] = _trust_response(db, deal)
+    out["earnest_held"] = [_columns(h) for h in deal.earnest_held]
     return out
+
+
+def _trust_response(db: Session, deal: BrokerageDeal) -> dict:
+    """The deal's ledger in each trust account, and whether the company has
+    one at all."""
+    lease = deal.deal_type == "lease"
+    ledgers = []
+    for account_id, rows in trust.ledger(deal).items():
+        ledgers.append(
+            {
+                "account_id": account_id,
+                "account_name": db.get(Account, account_id).name,
+                "balance": trust.balance(deal, account_id),
+                "entries": [
+                    {
+                        **_columns(r.entry),
+                        "kind_words": trust.kind_words(r.entry.kind, lease),
+                        "to_account_name": (
+                            r.entry.to_account.name if r.entry.to_account else None
+                        ),
+                        "running": r.running,
+                        "cannot_void_reason": trust.void_refusal(r.entry),
+                    }
+                    for r in rows
+                ],
+            }
+        )
+    return {
+        "has_account": bool(trust.trust_account_ids(db)),
+        "balance": trust.balance(deal),
+        "commission_due": trust.commission_due(deal),
+        "ledgers": ledgers,
+    }
 
 
 def _job_name(db: Session, customer_id: int, address: str, job_id=None) -> str:
@@ -736,6 +787,9 @@ def create_deal(data: DealCreate, db: Session = Depends(get_db)):
     deal = BrokerageDeal(status="pending")
     with db.no_autoflush:
         _set_deal(db, deal, data.model_dump())
+        if deal.office is None and data.agents:
+            # the deal counts for its first agent's office unless told otherwise
+            deal.office = db.get(BrokerageAgent, data.agents[0].agent_id).office
     db.add(deal)
     db.commit()
     db.refresh(deal)
@@ -749,14 +803,14 @@ def get_deal(deal_id: int, db: Session = Depends(get_db)):
 
 @router.put("/deals/{deal_id}")
 def update_deal(deal_id: int, data: DealUpdate, db: Session = Depends(get_db)):
-    """Change a deal. A closed one takes only its lead source, notes and the
-    closing company's details; anything else means reopening it."""
+    """Change a deal. A closed one takes only its lead source, office, notes and
+    the closing company's details; anything else means reopening it."""
     deal = _get(db, BrokerageDeal, deal_id, "Deal")
     fields = _sent(BrokerageDeal, data)
     if deal.status == "closed" and set(fields) - _ALWAYS_EDITABLE:
         _refuse(
             "This deal is closed. Reopen it to change more than its lead source, "
-            "notes and closing company.",
+            "office, notes and closing company.",
             409,
         )
     status = fields.pop("status", None)
@@ -950,3 +1004,190 @@ router.add_api_route(
     methods=["GET"],
     response_class=HTMLResponse,
 )
+
+
+# ---------------------------------------------------------------------------
+# Earnest money: trust accounts and the deals' ledgers in them
+# ---------------------------------------------------------------------------
+
+
+def _trust_account_response(db: Session, row: TrustAccount) -> dict:
+    entries = db.query(TrustEntry).filter_by(account_id=row.account_id, voided=False)
+    per_deal: dict[int, object] = {}
+    for e in entries:
+        per_deal[e.deal_id] = per_deal.get(e.deal_id, calc.ZERO) + trust.signed(e)
+    why = trust.unmark_refusal(db, row)
+    return {
+        "id": row.id,
+        "account_id": row.account_id,
+        "name": row.account.name,
+        "is_active": row.account.is_active,
+        "book_balance": trust.book_balance(db, row.account),
+        "held": trust.held_in(db, row.account_id),
+        "deal_count": sum(1 for v in per_deal.values() if v),
+        "can_unmark": not why,
+        "cannot_unmark_reason": why,
+    }
+
+
+@router.get("/trust-accounts")
+def list_trust_accounts(db: Session = Depends(get_db)):
+    """The bank accounts marked as trust accounts: what each has in the books
+    and what the deals' ledgers in it add up to."""
+    rows = db.query(TrustAccount).join(Account).order_by(Account.name)
+    return [_trust_account_response(db, r) for r in rows]
+
+
+@router.post("/trust-accounts", status_code=201)
+def mark_trust_account(data: TrustAccountIn, db: Session = Depends(get_db)):
+    """Mark an empty bank account as a trust account. From then on only a
+    deal's receipts and payments post to it."""
+    try:
+        row = trust.mark(db, data.account_id)
+    except calc.BrokerageProblem as exc:
+        db.rollback()
+        _refuse(str(exc), 409)
+    db.commit()
+    return _trust_account_response(db, row)
+
+
+@router.delete("/trust-accounts/{trust_id}")
+def unmark_trust_account(trust_id: int, db: Session = Depends(get_db)):
+    """An ordinary bank account again, while no deal has used it."""
+    row = _get(db, TrustAccount, trust_id, "Trust account")
+    why = trust.unmark_refusal(db, row)
+    if why:
+        _refuse(why, 409)
+    name = row.account.name
+    db.delete(row)
+    db.commit()
+    return {"message": f"{name} is an ordinary bank account again"}
+
+
+@router.post("/deals/{deal_id}/trust", status_code=201)
+def enter_trust(deal_id: int, data: TrustEntryIn, db: Session = Depends(get_db)):
+    """Money taken in or paid out on the deal's trust ledger, which can't go
+    below zero, or its commission moved to an operating account."""
+    deal = _get(db, BrokerageDeal, deal_id, "Deal")
+    fields = data.model_dump()
+    try:
+        trust.enter(db, deal, on=fields.pop("date"), **fields)
+    except calc.BrokerageProblem as exc:
+        db.rollback()
+        _refuse(str(exc), 409)
+    db.commit()
+    db.refresh(deal)
+    return _deal_response(db, deal, detail=True)
+
+
+@router.post("/trust/{entry_id}/void")
+def void_trust(entry_id: int, db: Session = Depends(get_db)):
+    """Reverse a receipt or payment. Both stay in the ledger and the audit
+    log."""
+    entry = _get(db, TrustEntry, entry_id, "Trust entry")
+    deal = entry.deal
+    try:
+        trust.void(db, entry)
+    except calc.BrokerageProblem as exc:
+        db.rollback()
+        _refuse(str(exc), 409)
+    db.commit()
+    db.refresh(deal)
+    return _deal_response(db, deal, detail=True)
+
+
+@router.get("/trust/{entry_id}/receipt/pdf")
+def trust_receipt_pdf(entry_id: int, db: Session = Depends(get_db)):
+    """A receipt for earnest money taken in, to hand to who paid it."""
+    from app import PRODUCT_NAME
+    from app.services.payroll_documents import employer_block
+    from app.services.pdf_service import _render, render_pdf
+    from app.services.request_utils import content_disposition, file_name
+    from app.services.settings_service import get_all_settings
+
+    entry = _get(db, TrustEntry, entry_id, "Trust entry")
+    if entry.kind != "receipt":
+        _refuse("Only money taken in has a receipt.", 409)
+    html = _render(
+        "earnest_money_receipt.html",
+        get_all_settings(db),
+        entry=entry,
+        deal=entry.deal,
+        property_lines=property_lines(entry.deal),
+        employer=employer_block(db),
+        prepared=dt_date.today(),
+        product_name=PRODUCT_NAME,
+    )
+    return Response(
+        content=render_pdf(html),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": content_disposition(
+                file_name("Earnest Money Receipt", str(entry.id)) + ".pdf"
+            )
+        },
+    )
+
+
+router.add_api_route(
+    "/trust/{entry_id}/receipt/print",
+    print_page(trust_receipt_pdf),
+    methods=["GET"],
+    response_class=HTMLResponse,
+)
+
+
+# ---------------------------------------------------------------------------
+# Earnest money someone else holds: a record, no posting
+# ---------------------------------------------------------------------------
+
+
+def _check_held(row: EarnestHeld) -> None:
+    if (row.released_date is None) != (row.release_reason is None):
+        _refuse(
+            "Enter both the day the money was released and whether that was at the "
+            "closing or because the deal fell through."
+        )
+    if row.released_to is not None and row.released_date is None:
+        _refuse("Enter the day the money was released.")
+    if row.released_date and row.delivered_date:
+        if row.released_date < row.delivered_date:
+            _refuse("The money can't be released before it was delivered.")
+
+
+@router.post("/deals/{deal_id}/earnest-money", status_code=201)
+def create_earnest_held(
+    deal_id: int, data: EarnestHeldCreate, db: Session = Depends(get_db)
+):
+    """Earnest money a title company, attorney or anyone else holds for the
+    deal. Nothing posts to the books."""
+    deal = _get(db, BrokerageDeal, deal_id, "Deal")
+    row = EarnestHeld(**data.model_dump())
+    _check_held(row)
+    deal.earnest_held.append(row)
+    db.commit()
+    db.refresh(deal)
+    return _deal_response(db, deal, detail=True)
+
+
+@router.put("/earnest-money/{held_id}")
+def update_earnest_held(
+    held_id: int, data: EarnestHeldUpdate, db: Session = Depends(get_db)
+):
+    row = _get(db, EarnestHeld, held_id, "Earnest money")
+    fields = reject_null_updates(EarnestHeld, data.model_dump(exclude_unset=True))
+    with db.no_autoflush:
+        for key, value in fields.items():
+            setattr(row, key, value)
+        _check_held(row)
+    db.commit()
+    db.refresh(row.deal)
+    return _deal_response(db, row.deal, detail=True)
+
+
+@router.delete("/earnest-money/{held_id}")
+def delete_earnest_held(held_id: int, db: Session = Depends(get_db)):
+    row = _get(db, EarnestHeld, held_id, "Earnest money")
+    db.delete(row)
+    db.commit()
+    return {"message": "Earnest money record deleted"}

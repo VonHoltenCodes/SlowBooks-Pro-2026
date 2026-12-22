@@ -28,6 +28,12 @@ TABLES = {
     "agent_charges_taken",
 }
 
+# added to these tables by the next step (b8e41c7d1696)
+LATER = {
+    "brokerage_agents": {"office"},
+    "brokerage_deals": {"office", "commission_from_trust"},
+}
+
 _TEMPLATE = {}
 
 
@@ -111,7 +117,8 @@ def test_the_models_match_the_migrated_tables(tmp_path):
     command.upgrade(_cfg(_url(db)), REVISION)
     for model in brokerage.TABLES:
         have = {r[1] for r in _query(db, f"PRAGMA table_info({model.__tablename__})")}
-        assert have == set(model.__table__.columns.keys()), model
+        later = LATER.get(model.__tablename__, set())
+        assert have == set(model.__table__.columns.keys()) - later, model
 
 
 def test_downgrade_drops_them_and_keeps_the_vendor(tmp_path):

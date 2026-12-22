@@ -4,9 +4,11 @@
  *
  *   #/brokerage/deals       the deals
  *   #/brokerage/deals/12    one deal: its commission statement in full, Close
- *                           Deal, Reopen, and the two papers that print
+ *                           Deal, Reopen, the two papers that print, and its
+ *                           earnest money, whoever holds it
  *   #/brokerage/agents      the agents, what each owes, and the teams
  *   #/brokerage/plans       the commission plans
+ *   #/brokerage/trust       the bank accounts that hold earnest money
  *
  * An administrator's pages, shown to a Real Estate company that turned
  * Brokerage on (Settings → Company → Features). Every figure comes from the
@@ -27,6 +29,11 @@ const BrokeragePage = {
         split_deal: 'Split that deal at the tier',
         next_deal: 'Start with the next deal',
     },
+    HOLDERS: {
+        title_company: 'Title company', closing_company: 'Closing company', attorney: 'Attorney',
+        other_brokerage: 'The other brokerage', other: 'Someone else',
+    },
+    RELEASES: { closing: 'At the closing', fell_through: 'The deal fell through' },
     MONTHS: ['January', 'February', 'March', 'April', 'May', 'June', 'July',
         'August', 'September', 'October', 'November', 'December'],
 
@@ -210,6 +217,7 @@ const BrokeragePage = {
                 ${fact('Expected closing', formatDate(d.expected_closing_date))}
                 ${fact('Closed', formatDate(d.closed_date))}
                 ${fact('Lead source', escapeHtml(d.lead_source || ''))}
+                ${fact('Office', escapeHtml(d.office || ''))}
                 ${fact('Closing company', escapeHtml([d.closing_company, d.closing_file_number && `file ${d.closing_file_number}`].filter(Boolean).join(', ')))}
                 ${fact(T('Job'), `<a href="#/jobs/${Number(d.job_id)}">${escapeHtml(d.job_name)}</a>`)}
                 ${fact('Notes', escapeHtml(d.notes || ''))}
@@ -222,7 +230,8 @@ const BrokeragePage = {
             ${st.s ? `${BrokeragePage.statementHtml(st.s)}
             <p style="margin:12px 0;">${paper('Commission statement', 'statement')} ${paper('Disbursement instruction', 'disbursement')}
                 ${hint('The disbursement instruction tells the closing company who to pay out of the commission: each agent and brokerage paid at closing, and the rest to you.', 'Disbursement instruction')}</p>` : nothing}
-            ${bills}`;
+            ${bills}
+            ${BrokeragePage.earnestHtml(d)}`;
     },
 
     // The statement as the server figured it, every line of it. Pure, so
@@ -244,8 +253,303 @@ const BrokeragePage = {
             ${s.payables.length ? `<div class="table-container"><table aria-label="Who is paid">
                 <thead><tr><th scope="col">Who is paid</th><th scope="col">For</th><th scope="col">How</th><th scope="col" class="amount">Amount</th></tr></thead>
                 <tbody>${s.payables.map(p => `<tr><td>${escapeHtml(p.name)}</td><td>${escapeHtml(p.label)}</td><td>${how(p)}</td><td class="amount">${formatCurrency(p.amount)}</td></tr>`).join('')}
-                <tr style="font-weight:600"><td colspan="3">The brokerage receives</td><td class="amount">${formatCurrency(s.to_brokerage)}</td></tr></tbody></table></div>` : ''}
+                <tr style="font-weight:600"><td colspan="3">The brokerage receives</td><td class="amount">${formatCurrency(s.to_brokerage)}</td></tr>
+                ${Number(s.from_trust) ? `<tr><td colspan="3">Out of the earnest money you hold in trust</td><td class="amount">${formatCurrency(s.from_trust)}</td></tr>
+                <tr><td colspan="3">From the closing company</td><td class="amount">${formatCurrency(s.from_closing)}</td></tr>` : ''}</tbody></table></div>` : ''}
         </div>`;
+    },
+
+    // ---- earnest money, whoever holds it -------------------------------------
+    // Pure, so tests read it.
+    earnestHtml(d) {
+        if (!d.trust) return '';
+        const id = Number(d.id);
+        const says = (verb, what) => `aria-label="${escapeHtml(`${verb} ${what}`)}"`;
+        const outside = d.earnest_held.map(h => `<tr>
+                <td>${escapeHtml(h.holder_name)}</td><td>${BrokeragePage.HOLDERS[h.holder_kind] || ''}</td>
+                <td class="amount">${formatCurrency(h.amount)}</td><td>${h.delivered_date ? formatDate(h.delivered_date) : 'not yet'}</td>
+                <td>${h.released_date ? escapeHtml([formatDate(h.released_date), BrokeragePage.RELEASES[h.release_reason], h.released_to && `to ${h.released_to}`].filter(Boolean).join(', ')) : 'still held'}</td>
+                <td class="actions">
+                    ${rowAction('Edit', `BrokeragePage.showHeldForm(${id}, ${Number(h.id)})`, { attrs: `data-write ${says('Edit earnest money held by', h.holder_name)}` })}
+                    ${rowAction('Delete', `BrokeragePage.removeHeld(${id}, ${Number(h.id)})`, { cls: 'btn-danger', attrs: `data-write data-destructive ${says('Delete earnest money held by', h.holder_name)}` })}
+                </td></tr>`).join('');
+        const t = d.trust;
+        const held = Number(t.balance) > 0;
+        const due = Number(t.commission_due) > 0;
+        const why = held ? '' : 'This deal has no money in trust';
+        const over = held && d.status !== 'pending' && !due
+            ? `<p role="note">${formatCurrency(t.balance)} is still held in trust for this deal, which ${d.status === 'closed' ? 'has closed' : 'fell through'}. Pay it out to whoever it belongs to.</p>` : '';
+        const buttons = t.has_account ? `<p style="margin:8px 0;">
+                ${rowAction('Receive Money', `BrokeragePage.showTrustForm(${id}, 'receipt')`, { attrs: 'data-write' })}
+                ${rowAction('Pay Out', `BrokeragePage.showTrustForm(${id}, 'closing')`, { attrs: 'data-write', off: why })}
+                ${due ? rowAction('Move Commission', `BrokeragePage.showTrustForm(${id}, 'commission')`, { attrs: 'data-write', off: why }) : ''}
+                ${t.ledgers.length ? `<a href="#/reports/brokerage-trust-ledger?deal_id=${id}" style="margin-left:8px;">Trust ledger to print</a>` : ''}</p>`
+            : '<p>To hold earnest money yourself, mark the bank account it is kept in under <a href="#/brokerage/trust">Trust Accounts</a>.</p>';
+        return `<section aria-labelledby="brokerage-earnest-h" style="margin-top:24px;">
+            <div class="settings-h-row"><h3 id="brokerage-earnest-h" style="margin:0;font-size:14px;">Earnest Money</h3>${hintList('Earnest Money', [
+                { name: 'Held by someone else', text: 'A record of who holds it, when it was delivered and when it was released. Nothing posts to your books.' },
+                { name: 'Held by you', text: "Kept in a bank account marked as a trust account, on this deal's own ledger. It is money you owe to others, not income, and the ledger can't go below zero." },
+                { name: 'Corrections', text: 'Void an entry to reverse it, then enter it again. The ledger and the audit log keep both.' },
+            ])}</div>
+            <h4 style="font-size:13px;margin:12px 0 6px;">Held by someone else</h4>
+            ${outside ? `<div class="table-container"><table aria-label="Earnest money held by someone else">
+                <thead><tr><th scope="col">Holder</th><th scope="col">Who that is</th><th scope="col" class="amount">Amount</th><th scope="col">Delivered</th><th scope="col">Released</th><th scope="col" class="actions">Actions</th></tr></thead>
+                <tbody>${outside}</tbody></table></div>` : ''}
+            <p style="margin:8px 0;">${outside ? '' : 'None. '}${rowAction('Add Holder', `BrokeragePage.showHeldForm(${id})`, { attrs: 'data-write' })}</p>
+            <h4 style="font-size:13px;margin:12px 0 6px;">Held by you, in trust: ${formatCurrency(t.balance)}</h4>
+            ${due ? `<p role="note">${formatCurrency(t.commission_due)} of your commission on this deal is still in trust. Move it to your operating account.</p>` : ''}${over}
+            ${t.ledgers.map(l => BrokeragePage.ledgerHtml(id, l)).join('')}
+            ${buttons}
+        </section>`;
+    },
+
+    // One deal's ledger in one trust account. Pure, so tests read it.
+    ledgerHtml(dealId, l) {
+        const rows = l.entries.map(e => {
+            const eid = Number(e.id);
+            const receipt = e.kind === 'receipt';
+            const what = `${e.kind_words}, ${formatDate(e.date)}, ${formatCurrency(e.amount)}`;
+            const says = verb => `aria-label="${escapeHtml(`${verb}: ${what}`)}"`;
+            const amount = on => (on && !e.voided ? formatCurrency(e.amount) : '');
+            return `<tr${e.voided ? ' class="row--dim"' : ''}>
+                <td>${formatDate(e.date)}</td>
+                <td><a href="#/journal/${Number(e.transaction_id)}">${escapeHtml(e.kind_words)}</a>${e.voided ? ` <span class="badge badge-void">void</span> ${formatCurrency(e.amount)}` : ''}</td>
+                <td>${escapeHtml(e.party || e.to_account_name || '')}</td><td>${escapeHtml(e.reference || '')}</td>
+                <td class="amount">${amount(receipt)}</td><td class="amount">${amount(!receipt)}</td><td class="amount">${formatCurrency(e.running)}</td>
+                <td class="actions">
+                    ${receipt ? rowAction('Print Receipt', `BrokeragePage.printReceipt(${eid})`, { attrs: says('Print the receipt'), read: true }) : ''}
+                    ${receipt ? rowAction('Save PDF', `BrokeragePage.saveReceipt(${eid})`, { attrs: says('Save PDF of the receipt'), read: true }) : ''}
+                    ${rowAction('Void', `BrokeragePage.voidTrust(${Number(dealId)}, ${eid})`, { cls: 'btn-danger', attrs: `data-write data-destructive ${says('Void')}`, off: e.voided ? 'Already void' : e.cannot_void_reason || '' })}
+                </td></tr>`;
+        }).join('');
+        const name = escapeHtml(l.account_name);
+        return `<div class="table-container" style="margin-bottom:8px;"><table aria-label="Trust ledger, ${name}">
+                <thead><tr><th scope="col">Date</th><th scope="col">${name}</th><th scope="col">From or to</th><th scope="col">Check or reference</th><th scope="col" class="amount">Received</th><th scope="col" class="amount">Paid out</th><th scope="col" class="amount">Balance</th><th scope="col" class="actions">Actions</th></tr></thead>
+                <tbody>${rows}</tbody></table></div>`;
+    },
+
+    printReceipt(id) { window.open(`/api/brokerage/trust/${Number(id)}/receipt/print`, '_blank'); },
+    saveReceipt(id) { window.open(`/api/brokerage/trust/${Number(id)}/receipt/pdf`, '_blank'); },
+
+    async voidTrust(dealId, id) {
+        if (!confirm("Void this entry? It is reversed in the books, and both stay on the deal's ledger.")) return;
+        try {
+            await API.post(`/brokerage/trust/${Number(id)}/void`, {});
+            toast('Entry voided');
+            App.navigate(`#/brokerage/deals/${Number(dealId)}`);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // `kind`: receipt, commission, or what Pay Out starts on
+    async showTrustForm(id, kind) {
+        let deal, trusts, accounts;
+        try {
+            [deal, trusts, accounts] = await Promise.all([API.get(`/brokerage/deals/${Number(id)}`),
+                API.get('/brokerage/trust-accounts'), API.get('/accounts?active_only=true')]);
+        } catch (err) { toast(err.message, 'error'); return; }
+        const marked = new Set(trusts.map(t => t.account_id));
+        const from = kind === 'receipt' ? trusts.filter(t => t.is_active).map(t => ({ id: t.account_id, name: t.name }))
+            : deal.trust.ledgers.filter(l => Number(l.balance) > 0).map(l => ({ id: l.account_id, name: `${l.account_name} (${formatCurrency(l.balance)})` }));
+        const title = { receipt: 'Receive Money', commission: 'Move Commission' }[kind] || 'Pay Out';
+        openModal(`${title}: ${escapeHtml(deal.property_address)}`,
+            BrokeragePage.trustFormHtml(deal, kind, from, accounts.filter(a => a.bank_kind === 'bank' && !marked.has(a.id))));
+    },
+
+    // Who a payment goes to, in a sale's words or a lease's.
+    _payKinds(d) {
+        const lease = d.deal_type === 'lease';
+        return {
+            closing: 'The closing company', refund: `Back to the ${lease ? 'tenant' : 'buyer'}`,
+            default: `The ${lease ? 'landlord' : 'seller'}, on a default`, other: 'Someone else',
+        };
+    },
+
+    // Pure, so tests read it.
+    trustFormHtml(d, kind, from, banks) {
+        const v = BrokeragePage._val;
+        const receipt = kind === 'receipt';
+        const move = kind === 'commission';
+        const amount = move ? Math.min(Number(d.trust.commission_due), Number(d.trust.balance)).toFixed(2) : '';
+        return `<form id="brokerage-trust-form" onsubmit="BrokeragePage.saveTrust(event, ${Number(d.id)}, '${escapeHtml(kind)}')" data-amount-form>
+                <div class="form-grid">
+                    <div class="form-group"><label for="brk-trust-date">Date *</label>
+                        <input id="brk-trust-date" name="date" type="date" required value="${todayISO()}"></div>
+                    <div class="form-group"><label for="brk-trust-account">${receipt ? 'Trust account' : 'Out of trust account'} *</label>
+                        <select id="brk-trust-account" name="account_id" required>${BrokeragePage._pick(from, null, from.length === 1 ? null : 'Select...')}</select></div>
+                    ${receipt || move ? '' : `<div class="form-group"><label for="brk-trust-kind">Paid to</label>
+                        <select id="brk-trust-kind" name="kind" onchange="BrokeragePage.payKindChanged(this)" data-closer="${v(d.closing_company)}">${BrokeragePage._opts(BrokeragePage._payKinds(d), kind)}</select></div>`}
+                    ${move ? `<div class="form-group"><label for="brk-trust-to">To operating account *</label>
+                        <select id="brk-trust-to" name="to_account_id" required>${BrokeragePage._pick(banks, null, banks.length === 1 ? null : 'Select...')}</select></div>`
+        : `<div class="form-group"><label for="brk-trust-party">${receipt ? 'Received from' : 'Name'} *</label>
+                        <input id="brk-trust-party" name="party" required maxlength="200" autocomplete="off" value="${receipt ? '' : v(d.closing_company)}"></div>`}
+                    <div class="form-group"><label for="brk-trust-amount">Amount ($) *</label>
+                        <input id="brk-trust-amount" name="amount" class="money" type="number" step="any" required value="${amount}"></div>
+                    <div class="form-group"><label for="brk-trust-ref">Check or reference</label>
+                        <input id="brk-trust-ref" name="reference" maxlength="60" autocomplete="off"></div>
+                    <div class="form-group full-width"><label for="brk-trust-memo">Memo</label>
+                        <input id="brk-trust-memo" name="memo" maxlength="500"></div>
+                </div>
+                ${BrokeragePage._saveButtons(receipt ? 'Save Receipt' : move ? 'Move Commission' : 'Save Payment')}
+            </form>`;
+    },
+
+    // The closing company's name is on the deal; anyone else's is typed.
+    payKindChanged(sel) {
+        const name = document.getElementById('brk-trust-party');
+        if (!name) return;
+        const closer = sel.dataset.closer || '';
+        if (sel.value === 'closing') name.value = name.value || closer;
+        else if (name.value === closer) name.value = '';
+    },
+
+    // The form as the API takes it. Pure, so tests read it.
+    trustPayload(v, kind) {
+        const b = BrokeragePage._blank;
+        const out = {
+            kind: v.kind || kind, account_id: BrokeragePage._id(v.account_id), date: v.date, amount: b(v.amount),
+            reference: b(v.reference), memo: b(v.memo),
+        };
+        if (kind === 'commission') out.to_account_id = BrokeragePage._id(v.to_account_id);
+        else out.party = b(v.party);
+        return out;
+    },
+
+    async saveTrust(e, id, kind) {
+        e.preventDefault();
+        try {
+            await API.post(`/brokerage/deals/${Number(id)}/trust`, BrokeragePage.trustPayload(BrokeragePage._values(e.target), kind));
+            toast({ receipt: 'Money received', commission: 'Commission moved' }[kind] || 'Payment saved');
+            closeModal();
+            App.navigate(`#/brokerage/deals/${Number(id)}`);
+        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
+    },
+
+    async showHeldForm(dealId, id = null) {
+        let deal;
+        try { deal = await API.get(`/brokerage/deals/${Number(dealId)}`); }
+        catch (err) { toast(err.message, 'error'); return; }
+        const h = deal.earnest_held.find(x => x.id === id) || { holder_kind: 'title_company', holder_name: deal.closing_company };
+        openModal('Earnest Money Held by Someone Else', BrokeragePage.heldFormHtml(dealId, h));
+    },
+
+    // Pure, so tests read it.
+    heldFormHtml(dealId, h) {
+        const v = BrokeragePage._val;
+        return `<form id="brokerage-held-form" onsubmit="BrokeragePage.saveHeld(event, ${Number(dealId)}, ${h.id ? Number(h.id) : 'null'})" data-amount-form>
+                <div class="form-grid">
+                    <div class="form-group"><label for="brk-held-kind">Held by</label>
+                        <select id="brk-held-kind" name="holder_kind">${BrokeragePage._opts(BrokeragePage.HOLDERS, h.holder_kind)}</select></div>
+                    <div class="form-group"><label for="brk-held-name">Name *</label>
+                        <input id="brk-held-name" name="holder_name" required maxlength="200" autocomplete="off" value="${v(h.holder_name)}"></div>
+                    <div class="form-group"><label for="brk-held-amount">Amount ($) *</label>
+                        <input id="brk-held-amount" name="amount" class="money" type="number" step="any" required value="${v(h.amount)}"></div>
+                    <div class="form-group"><label for="brk-held-delivered">Delivered</label>
+                        <input id="brk-held-delivered" name="delivered_date" type="date" value="${v(h.delivered_date)}"></div>
+                    <div class="form-group"><label for="brk-held-released">Released</label>
+                        <input id="brk-held-released" name="released_date" type="date" value="${v(h.released_date)}"></div>
+                    <div class="form-group"><label for="brk-held-reason">Why it was released</label>
+                        <select id="brk-held-reason" name="release_reason"><option value="">Not released</option>${BrokeragePage._opts(BrokeragePage.RELEASES, h.release_reason)}</select></div>
+                    <div class="form-group"><label for="brk-held-to">Released to</label>
+                        <input id="brk-held-to" name="released_to" maxlength="200" value="${v(h.released_to)}"></div>
+                    <div class="form-group full-width"><label for="brk-held-notes">Notes</label>
+                        <textarea id="brk-held-notes" name="notes" rows="2" maxlength="500">${v(h.notes)}</textarea></div>
+                </div>
+                ${BrokeragePage._saveButtons('Save Holder')}
+            </form>`;
+    },
+
+    // The form as the API takes it. Pure, so tests read it.
+    heldPayload(v) {
+        const b = BrokeragePage._blank;
+        return {
+            holder_kind: v.holder_kind, holder_name: v.holder_name, amount: b(v.amount), delivered_date: b(v.delivered_date),
+            released_date: b(v.released_date), release_reason: b(v.release_reason), released_to: b(v.released_to), notes: b(v.notes),
+        };
+    },
+
+    async saveHeld(e, dealId, id) {
+        e.preventDefault();
+        const body = BrokeragePage.heldPayload(BrokeragePage._values(e.target));
+        try {
+            if (id) await API.put(`/brokerage/earnest-money/${Number(id)}`, body);
+            else await API.post(`/brokerage/deals/${Number(dealId)}/earnest-money`, body);
+            toast('Earnest money saved');
+            closeModal();
+            App.navigate(`#/brokerage/deals/${Number(dealId)}`);
+        } catch (err) { AmountProblem.show(e.target, err); toast(err.message, 'error'); }
+    },
+
+    async removeHeld(dealId, id) {
+        if (!confirm('Delete this record of earnest money? Nothing was posted for it.')) return;
+        try { await API.del(`/brokerage/earnest-money/${Number(id)}`); toast('Record deleted'); App.navigate(`#/brokerage/deals/${Number(dealId)}`); }
+        catch (err) { toast(err.message, 'error'); }
+    },
+
+    // ---- trust accounts ------------------------------------------------------
+    async renderTrust() {
+        let list, accounts;
+        try { [list, accounts] = await Promise.all([API.get('/brokerage/trust-accounts'), API.get('/accounts?active_only=true')]); }
+        catch (err) { return BrokeragePage._problem(err); }
+        const marked = new Set(list.map(t => t.account_id));
+        return BrokeragePage.trustHtml(list, accounts.filter(a => a.bank_kind === 'bank' && !marked.has(a.id)));
+    },
+
+    // Pure, so tests read it.
+    trustHtml(list, banks) {
+        return `
+            <div class="page-header"><h2>Trust Accounts</h2>${hintList('Trust Accounts', [
+                { text: "A bank account that holds other people's money. Every receipt and payment in it is on a deal's own ledger, entered on the deal." },
+                { name: 'What it refuses', text: 'Bills, checks, payroll, transfers, deposits and journal entries. Use your operating account for those.' },
+                { name: 'Reconciling', text: 'Reconcile it with the bank statement under Banking, then open the three-way reconciliation.' },
+            ])}</div>
+            ${list.length ? listViewHtml({
+        id: 'brokerage-trust-list',
+        name: 'trust accounts',
+        columns: [
+            { label: 'Account', key: 'name' }, { label: 'In the books', cls: 'amount', key: 'book_balance' },
+            { label: "On deals' ledgers", cls: 'amount', key: 'held' }, { label: 'Deals with money', cls: 'amount', key: 'deal_count' }, 'Actions',
+        ],
+        sort: { id: 'brokerage-trust-list' },
+        items: list,
+        row: BrokeragePage.trustRowHtml,
+    }) : '<div class="empty-state"><p>No trust accounts. You need one only if you hold earnest money yourself.</p></div>'}
+            <form id="brokerage-mark-form" onsubmit="BrokeragePage.markTrust(event)" style="display:flex;gap:8px;align-items:end;margin-top:16px;">
+                <div class="form-group" style="margin:0;"><label for="brk-mark-account">Mark a bank account as a trust account ${hint('Only an account with a zero balance: what is in it has to be on a deal\'s ledger. Add a new bank account under Chart of Accounts first if you need one.', 'Mark a bank account')}</label>
+                    <select id="brk-mark-account" name="account_id" required>${BrokeragePage._pick(banks, null, 'Select...')}</select></div>
+                <button type="submit" class="btn btn-secondary" data-write>Mark Account</button>
+            </form>`;
+    },
+
+    trustRowHtml(t) {
+        const id = Number(t.id);
+        const account = Number(t.account_id);
+        const says = verb => `aria-label="${escapeHtml(`${verb} ${t.name}`)}"`;
+        return `<tr data-id="${id}"${t.is_active ? '' : ' class="row--dim"'}>
+            <td><a href="#/reports/brokerage-trust-balances?account_id=${account}">${escapeHtml(t.name)}</a></td>
+            <td class="amount">${formatCurrency(t.book_balance)}</td>
+            <td class="amount">${formatCurrency(t.held)}</td>
+            <td class="amount">${Number(t.deal_count)}</td>
+            <td class="actions">
+                ${rowAction('Balances', `App.navigate('#/reports/brokerage-trust-balances?account_id=${account}')`, { attrs: says("Deals' balances in"), read: true })}
+                ${rowAction('Three-Way Reconciliation', `App.navigate('#/reports/brokerage-trust-reconciliation?account_id=${account}')`, { attrs: says('Three-way reconciliation of'), read: true })}
+                ${rowAction('Unmark', `BrokeragePage.unmarkTrust(${id})`, { cls: 'btn-danger', attrs: `data-write data-destructive ${says('Unmark')}`, off: t.can_unmark ? '' : t.cannot_unmark_reason })}
+            </td>
+        </tr>`;
+    },
+
+    async markTrust(e) {
+        e.preventDefault();
+        try {
+            await API.post('/brokerage/trust-accounts', { account_id: BrokeragePage._id(BrokeragePage._values(e.target).account_id) });
+            toast('Marked as a trust account');
+            App.navigate('#/brokerage/trust');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async unmarkTrust(id) {
+        if (!confirm('Make this an ordinary bank account again?')) return;
+        try { await API.del(`/brokerage/trust-accounts/${Number(id)}`); toast('An ordinary bank account again'); App.navigate('#/brokerage/trust'); }
+        catch (err) { toast(err.message, 'error'); }
     },
 
     // `doc`: statement or disbursement
@@ -350,6 +654,8 @@ const BrokeragePage = {
         const v = BrokeragePage._val;
         return `<div class="form-group"><label for="brk-lead">Lead source</label>
                 <input id="brk-lead" name="lead_source" maxlength="120" value="${v(d.lead_source)}"></div>
+            <div class="form-group"><label for="brk-office">Office ${hint("For Commission by Office. A new deal left blank takes its first agent's office.", 'Office')}</label>
+                <input id="brk-office" name="office" maxlength="120" value="${v(d.office)}"></div>
             <div class="form-group"><label for="brk-closer">Closing company</label>
                 <input id="brk-closer" name="closing_company" maxlength="200" value="${v(d.closing_company)}"></div>
             <div class="form-group"><label for="brk-file">Its file number</label>
@@ -412,6 +718,8 @@ const BrokeragePage = {
                         <input id="brk-contract" name="contract_date" type="date" value="${v(d.contract_date)}"></div>
                     <div class="form-group"><label for="brk-expected">Expected closing</label>
                         <input id="brk-expected" name="expected_closing_date" type="date" value="${v(d.expected_closing_date)}"></div>
+                    <div class="form-group"><label for="brk-from-trust">Commission from trust ($) ${hint('How much of your commission comes out of earnest money you hold for this deal, rather than from the closing company. Blank is none.', 'Commission from trust')}</label>
+                        <input id="brk-from-trust" name="commission_from_trust" class="money" type="number" step="any" value="${v(d.commission_from_trust)}"></div>
                     ${part('agent', `Agents ${hintList('Agents on the deal', [
                         { text: "Each agent's part of the commission, divided under the agent's own plan unless another is chosen here. The parts add up to 100%." },
                         { name: 'Paid at closing', text: 'The closing company pays this agent directly, so the brokerage never receives that money. It is still recorded as income and expense.' },
@@ -466,7 +774,7 @@ const BrokeragePage = {
     closedPayload(v) {
         const b = BrokeragePage._blank;
         return {
-            lead_source: b(v.lead_source), notes: b(v.notes),
+            lead_source: b(v.lead_source), office: b(v.office), notes: b(v.notes),
             closing_company: b(v.closing_company), closing_company_address: b(v.closing_company_address),
             closing_file_number: b(v.closing_file_number),
         };
@@ -481,6 +789,7 @@ const BrokeragePage = {
             property_city: b(v.property_city), property_state: b(v.property_state), property_zip: b(v.property_zip),
             deal_type: v.deal_type, side: v.side, price: b(v.price) || '0',
             commission_percent: b(v.commission_percent), commission_amount: b(v.commission_amount),
+            commission_from_trust: b(v.commission_from_trust),
             contract_date: b(v.contract_date), expected_closing_date: b(v.expected_closing_date),
             ...BrokeragePage.closedPayload(v),
             agents: agents.map(a => ({
@@ -608,6 +917,8 @@ const BrokeragePage = {
                     <div class="form-group"><label for="brk-leads" style="font-weight:normal;">
                         <input type="checkbox" id="brk-leads" name="leads_team" style="width:auto;" ${a.leads_team ? 'checked' : ''}> Leads the team</label>
                         ${hint("A team split in an agent's plan is paid to the team's lead.", 'Leads the team')}</div>
+                    <div class="form-group"><label for="brk-agent-office">Office ${hint("A new deal takes its first agent's office.", 'Office')}</label>
+                        <input id="brk-agent-office" name="office" maxlength="120" value="${v(a.office)}"></div>
                     <div class="form-group"><label for="brk-customer">Bill charges to ${hint('The customer record for this agent. Charges a commission has not covered can be billed there with an invoice.', 'Bill charges to')}</label>
                         <select id="brk-customer" name="customer_id">${pick(data.customers, a.customer_id, 'Not set', a.customer_name)}</select></div>
                     <div class="form-group full-width"><h3 style="font-size:14px;margin:8px 0 0;">So far this plan year ${hint('For an agent whose plan year began before the deals were kept here: the commission already brought in and the share the company kept of it, up to a date. Tiers and the cap count on from there.', 'So far this plan year')}</h3></div>
@@ -641,7 +952,7 @@ const BrokeragePage = {
         const out = {
             license_number: b(v.license_number), license_expires: b(v.license_expires), start_date: b(v.start_date),
             plan_id: num(v.plan_id), plan_year_month: num(v.plan_year_month), plan_year_day: num(v.plan_year_day),
-            team_id: num(v.team_id), leads_team: !!v.leads_team, customer_id: num(v.customer_id),
+            office: b(v.office), team_id: num(v.team_id), leads_team: !!v.leads_team, customer_id: num(v.customer_id),
             opening_date: b(v.opening_date), opening_commission: b(v.opening_commission) || '0',
             opening_company_share: b(v.opening_company_share) || '0', notes: b(v.notes),
         };

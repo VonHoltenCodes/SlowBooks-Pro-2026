@@ -61,7 +61,8 @@
         <tr><th>Closing company</th><td>{{ deal.closing_company or '' }}</td><th>File number</th><td>{{ deal.closing_file_number or '' }}</td></tr>
     </table>
 
-    <p>Please pay this side's commission of {{ s.gross | currency }} at the closing as follows.</p>
+    {% if s.from_trust != '0.00' %}<p>This side's commission is {{ s.gross | currency }}. The brokerage takes {{ s.from_trust | currency }} of it from the earnest money it holds; please pay the rest at the closing as follows.</p>
+    {% else %}<p>Please pay this side's commission of {{ s.gross | currency }} at the closing as follows.</p>{% endif %}
     <table class="grid">
         <colgroup><col style="width:46%"><col style="width:32%"><col style="width:22%"></colgroup>
         <thead><tr><th>Pay to</th><th>For</th><th class="r">Amount</th></tr></thead>
@@ -69,8 +70,11 @@
         {% for p in direct %}
         <tr><td>{{ p.name }}</td><td>{{ 'Referral fee' if p.account == 'referral' else p.label }}</td><td class="r">{{ p.amount | currency }}</td></tr>
         {% endfor %}
-        {% if s.to_brokerage != '0.00' %}
-        <tr><td>{{ employer.get('name') or 'Company' }}</td><td>Commission to the brokerage</td><td class="r">{{ s.to_brokerage | currency }}</td></tr>
+        {% if s.from_closing != '0.00' %}
+        <tr><td>{{ employer.get('name') or 'Company' }}</td><td>Commission to the brokerage</td><td class="r">{{ s.from_closing | currency }}</td></tr>
+        {% endif %}
+        {% if s.from_trust != '0.00' %}
+        <tr><td>{{ employer.get('name') or 'Company' }}</td><td>Commission the brokerage takes from the earnest money it holds: do not pay this</td><td class="r">{{ s.from_trust | currency }}</td></tr>
         {% endif %}
         <tr class="total"><td colspan="2">Total commission</td><td class="r">{{ s.gross | currency }}</td></tr>
         </tbody>

@@ -496,6 +496,9 @@ _SOURCE_WORDS = {
     "in_kind_gift": "an in-kind gift",
     "job_deposit": "a job deposit",
     "commission_closing": "a deal's closing",
+    "trust_receipt": "a deal's trust ledger",
+    "trust_payment": "a deal's trust ledger",
+    "trust_commission": "a deal's trust ledger",
     "accountants_copy": "the accountant's changes",
 }
 

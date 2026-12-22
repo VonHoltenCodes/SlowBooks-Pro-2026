@@ -10,10 +10,13 @@ from pydantic import AfterValidator, Field, field_validator, model_validator
 from app.models.brokerage import (
     DEAL_TYPES,
     FEE_KINDS,
+    HOLDER_KINDS,
     PERCENT_OF,
+    RELEASE_REASONS,
     SIDES,
     TIER_METHODS,
     TIMINGS,
+    TRUST_KINDS,
 )
 from app.schemas.common import StrictId, StrictModel, WholeCents
 from app.schemas.union_payroll import Num
@@ -182,6 +185,7 @@ class _AgentFields(_Tidy):
     plan_id: Optional[StrictId] = None
     opening_date: Optional[dt_date] = None
     customer_id: Optional[StrictId] = None
+    office: Optional[str] = Field(None, max_length=120)
     notes: Optional[str] = None
 
 
@@ -292,6 +296,8 @@ class _DealFields(_DealChecks):
     contract_date: Optional[dt_date] = None
     expected_closing_date: Optional[dt_date] = None
     lead_source: Optional[str] = Field(None, max_length=120)
+    office: Optional[str] = Field(None, max_length=120)
+    commission_from_trust: Optional[_amount("The commission from trust")] = None
     closing_company: Optional[str] = Field(None, max_length=200)
     closing_company_address: Optional[str] = Field(None, max_length=500)
     closing_file_number: Optional[str] = Field(None, max_length=60)
@@ -333,3 +339,83 @@ class CloseDealIn(StrictModel):
     date: dt_date
     # where the commission check goes; blank is Undeposited Funds
     deposit_account_id: Optional[StrictId] = None
+
+
+# --- Earnest money ---------------------------------------------------------
+class TrustAccountIn(StrictModel):
+    account_id: StrictId
+
+
+class TrustEntryIn(_Tidy):
+    kind: str
+    account_id: StrictId
+    date: dt_date
+    amount: _amount("The amount", above_zero=True)
+    party: Optional[str] = Field(None, max_length=200)
+    reference: Optional[str] = Field(None, max_length=60)
+    memo: Optional[str] = Field(None, max_length=500)
+    # the operating bank account a commission is moved to
+    to_account_id: Optional[StrictId] = None
+
+    @model_validator(mode="after")
+    def _whole(self):
+        _choice(
+            self.kind,
+            TRUST_KINDS,
+            "Money in trust is received, paid out, or moved as commission.",
+        )
+        if self.kind == "receipt" and self.party is None:
+            raise ValueError("Enter who the money came from.")
+        if self.kind not in ("receipt", "commission") and self.party is None:
+            raise ValueError("Enter who the money is paid to.")
+        if (self.to_account_id is not None) != (self.kind == "commission"):
+            raise ValueError(
+                "Choose the operating bank account the commission is moved to."
+                if self.kind == "commission"
+                else "Only the commission is moved to another bank account."
+            )
+        return self
+
+
+class _HeldChecks(_Tidy):
+    @field_validator("holder_kind", check_fields=False)
+    @classmethod
+    def _holder(cls, v):
+        return _choice(
+            v,
+            HOLDER_KINDS,
+            "The holder is a title company, a closing company, an attorney, the "
+            "other brokerage or someone else.",
+        )
+
+    @field_validator("release_reason", check_fields=False)
+    @classmethod
+    def _reason(cls, v):
+        return _choice(
+            v,
+            RELEASE_REASONS,
+            "Earnest money is released at the closing, or because the deal fell "
+            "through.",
+        )
+
+
+class EarnestHeldCreate(_HeldChecks):
+    holder_kind: str
+    holder_name: str = Field(max_length=200)
+    amount: _amount("The amount", above_zero=True)
+    delivered_date: Optional[dt_date] = None
+    released_date: Optional[dt_date] = None
+    release_reason: Optional[str] = None
+    released_to: Optional[str] = Field(None, max_length=200)
+    notes: Optional[str] = Field(None, max_length=500)
+
+
+class EarnestHeldUpdate(_HeldChecks):
+    holder_kind: Optional[str] = None
+    holder_name: Optional[str] = Field(None, max_length=200)
+    amount: Optional[_amount("The amount", above_zero=True)] = None
+    delivered_date: Optional[dt_date] = None
+    released_date: Optional[dt_date] = None
+    release_reason: Optional[str] = None
+    released_to: Optional[str] = Field(None, max_length=200)
+    notes: Optional[str] = Field(None, max_length=500)

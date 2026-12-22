@@ -20,9 +20,13 @@
 #                       figured: the plan year's totals are read from these.
 #   DealReferral        a fee owed to another brokerage on this deal.
 #   DealBill            the bills a closing made, void ones included.
+#   TrustAccount        a bank account marked as holding other people's money.
+#   TrustEntry          one receipt or payment on a deal's trust ledger, void
+#                       ones included.
+#   EarnestHeld         earnest money someone else holds: a record, no posting.
 #
-# See app/services/brokerage.py for the arithmetic and brokerage_closing.py
-# for what is posted.
+# See app/services/brokerage.py for the arithmetic, brokerage_closing.py for
+# what a closing posts and trust.py for the money held for others.
 # ============================================================================
 
 from sqlalchemy import (
@@ -55,6 +59,18 @@ FEE_KINDS = ("fee", "franchise", "team")
 # What a fee's percent is a percent of: the agent's part of the commission,
 # or what is left of the amount it comes out of.
 PERCENT_OF = ("commission", "remaining")
+# Money on a deal's trust ledger: taken in, or paid out to someone. The
+# commission is the brokerage's own, moved to its operating account.
+TRUST_KINDS = ("receipt", "closing", "refund", "default", "other", "commission")
+# Who holds earnest money the brokerage does not, and why it was released
+HOLDER_KINDS = (
+    "title_company",
+    "closing_company",
+    "attorney",
+    "other_brokerage",
+    "other",
+)
+RELEASE_REASONS = ("closing", "fell_through")
 
 
 class CommissionPlan(Base):
@@ -183,6 +199,8 @@ class BrokerageAgent(Base):
     opening_company_share = Column(Numeric(15, 2), nullable=False, default=0)
     # Who a billed charge is invoiced to: a customer for the same person
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
+    # The office the agent works from, as the brokerage calls it
+    office = Column(String(120), nullable=True)
     notes = Column(Text, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -254,6 +272,11 @@ class BrokerageDeal(Base):
     expected_closing_date = Column(Date, nullable=True)
     closed_date = Column(Date, nullable=True)
     lead_source = Column(String(120), nullable=True)
+    # The office the deal counts for; a new deal takes its first agent's
+    office = Column(String(120), nullable=True)
+    # The part of the brokerage's commission it is to take out of the money it
+    # holds for this deal, not from the closing company
+    commission_from_trust = Column(Numeric(15, 2), nullable=True)
     status = Column(String(12), nullable=False, default="pending", index=True)
     closing_company = Column(String(200), nullable=True)
     closing_company_address = Column(Text, nullable=True)
@@ -288,6 +311,15 @@ class BrokerageDeal(Base):
         back_populates="deal",
         cascade="all, delete-orphan",
         order_by="DealBill.id",
+    )
+    trust_entries = relationship(
+        "TrustEntry", back_populates="deal", order_by="TrustEntry.id"
+    )
+    earnest_held = relationship(
+        "EarnestHeld",
+        back_populates="deal",
+        cascade="all, delete-orphan",
+        order_by="EarnestHeld.id",
     )
 
 
@@ -388,6 +420,81 @@ class AgentChargeTaken(Base):
     charge = relationship("AgentCharge", back_populates="taken")
     deal = relationship("BrokerageDeal")
 
+
+class TrustAccount(Base):
+    """A bank account marked as a trust account: it holds money that belongs
+    to others, and only a deal's own receipts and payments post to it."""
+
+    __tablename__ = "trust_accounts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    account_id = Column(
+        Integer, ForeignKey("accounts.id"), nullable=False, unique=True, index=True
+    )
+    # The newest ledger entry there was when it was marked: anything on the
+    # account up to it belongs to the time before. A plain id, no foreign key.
+    last_transaction_id = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    account = relationship("Account")
+
+
+class TrustEntry(Base):
+    __tablename__ = "trust_entries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    deal_id = Column(
+        Integer, ForeignKey("brokerage_deals.id"), nullable=False, index=True
+    )
+    # The trust account the money went into or came out of
+    account_id = Column(Integer, ForeignKey("accounts.id"), nullable=False, index=True)
+    kind = Column(String(12), nullable=False)
+    date = Column(Date, nullable=False)
+    amount = Column(Numeric(15, 2), nullable=False)
+    # Who it came from or went to; blank for the brokerage's own commission
+    party = Column(String(200), nullable=True)
+    reference = Column(String(60), nullable=True)
+    memo = Column(String(500), nullable=True)
+    # The operating account a commission was moved to
+    to_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
+    transaction_id = Column(
+        Integer, ForeignKey("transactions.id"), nullable=False, index=True
+    )
+    void_transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True)
+    voided = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    deal = relationship("BrokerageDeal", back_populates="trust_entries")
+    account = relationship("Account", foreign_keys=[account_id])
+    to_account = relationship("Account", foreign_keys=[to_account_id])
+
+
+class EarnestHeld(Base):
+    __tablename__ = "brokerage_earnest_held"
+
+    id = Column(Integer, primary_key=True, index=True)
+    deal_id = Column(
+        Integer,
+        ForeignKey("brokerage_deals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    holder_kind = Column(String(16), nullable=False)
+    holder_name = Column(String(200), nullable=False)
+    amount = Column(Numeric(15, 2), nullable=False)
+    delivered_date = Column(Date, nullable=True)
+    # Its release: when, why (the closing, or the deal fell through), to whom
+    released_date = Column(Date, nullable=True)
+    release_reason = Column(String(12), nullable=True)
+    released_to = Column(String(200), nullable=True)
+    notes = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    deal = relationship("BrokerageDeal", back_populates="earnest_held")
+
+
+# Money held for others: added after the tables below, in its own migration
+TRUST_TABLES = (TrustAccount, TrustEntry, EarnestHeld)
 
 TABLES = (
     CommissionPlan,

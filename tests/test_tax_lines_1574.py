@@ -24,6 +24,7 @@ from app.models.tax import (
     TaxLineAssignment,
     TaxWorksheet,
 )
+from app.models.brokerage import TrustAccount
 from app.models.transactions import Transaction, TransactionLine
 from app.seed.chart_of_accounts import CHART_OF_ACCOUNTS
 from app.services.accounting import _q, create_journal_entry
@@ -850,7 +851,7 @@ def test_the_migration_is_the_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
-    assert script.get_heads() == ["a6d3f08b1696"]  # brokerage (#1696)
+    assert script.get_heads() == ["b8e41c7d1696"]  # brokerage (#1696)
     assert script.get_revision(REVISION).down_revision == BELOW
 
 
@@ -905,6 +906,8 @@ def _walk(url):
     command.upgrade(cfg, BELOW)
     engine = create_engine(url)
     _columns_of_later_steps(engine, Account, Transaction, TransactionLine)
+    # which every posting reads (#1696); its own step leaves it alone
+    TrustAccount.__table__.create(engine)
     start, end = date(2026, 1, 1), date(2026, 12, 31)
     with Session(engine) as db:
         accts = {}

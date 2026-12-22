@@ -1404,6 +1404,7 @@ _ADMIN_ONLY_PREFIXES = (
     "/api/union",
     # what each agent earns, owes and is paid (#1696)
     "/api/brokerage",
+    "/api/reports/brokerage",
 )
 # The parts of an employee record that are a credential or a bank account:
 # the self-service portal token (a full login as that employee —

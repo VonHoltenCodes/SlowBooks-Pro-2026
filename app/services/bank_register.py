@@ -128,6 +128,13 @@ _LINKS = {
     # the job's Pay apps tab), so it and its void open as the journal entry.
     "job_deposit": "/#/journal/{txn}",
     "commission_closing": "/#/brokerage/deals/{id}",
+    "trust_receipt": "/#/brokerage/deals/{id}",
+    "trust_payment": "/#/brokerage/deals/{id}",
+    "trust_commission": "/#/brokerage/deals/{id}",
+    # a void names the posting it reversed, opened as a journal entry
+    "trust_receipt_void": "/#/journal/{id}",
+    "trust_payment_void": "/#/journal/{id}",
+    "trust_commission_void": "/#/journal/{id}",
     "job_deposit_void": "/#/journal/{txn}",
     "payroll": "/#/payroll/{id}",
     "payroll_void": "/#/payroll/{id}",
@@ -206,6 +213,9 @@ _WORDS = {
     "job_cost_reversal": "Job cost reversal",
     "job_deposit": "Job deposit",
     "commission_closing": "Commission closing",
+    "trust_receipt": "Trust receipt",
+    "trust_payment": "Trust payment",
+    "trust_commission": "Commission from trust",
     "payroll": "Pay run",
     "pto": "Time off accrual",
     "in_kind_gift": "In-kind gift",

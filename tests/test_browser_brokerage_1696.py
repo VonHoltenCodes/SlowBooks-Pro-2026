@@ -22,7 +22,7 @@ def test_another_company_sees_none_of_it(browser, client, seed_accounts):
     page, _handled = _open_at(browser, client, "#/brokerage/deals")
     try:
         page.wait_for_selector("text=Deals is for real estate companies")
-        assert page.locator(LINKS).count() == 3
+        assert page.locator(LINKS).count() == 4
         assert not any(a.is_visible() for a in page.locator(LINKS).all())
         assert not page.locator(
             "#sidebar .nav-section", has_text="Brokerage"

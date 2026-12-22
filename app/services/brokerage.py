@@ -499,6 +499,9 @@ def _agent_statement(
         "charges": charges,
         "charges_total": _s(sum((dec(c["amount"]) for c in charges), ZERO)),
         "net": _s(net),
+        # the company's part of this agent's side of the deal, after the fees
+        # it pays and with the ones it keeps
+        "company_share": _s(sum((dec(x["amount"]) for x in part.company_lines), ZERO)),
         "paid_at_closing": bool(row.paid_at_closing),
     }
 
@@ -573,6 +576,12 @@ def statement(db: Session, deal: BrokerageDeal, on: date) -> dict:
             f"{paid_out} is not {gross}"
         )
     direct = sum((dec(p["amount"]) for p in payables if p["paid_at_closing"]), ZERO)
+    from_trust = _q(dec(deal.commission_from_trust))
+    if from_trust > gross - direct:
+        raise BrokerageProblem(
+            f"The commission from trust, {usd(from_trust)}, is more than the "
+            f"{usd(gross - direct)} the brokerage receives on this deal."
+        )
     if company < 0:
         warnings.append(
             f"The company's share is {usd(company)}: the fees it pays on this deal "
@@ -590,5 +599,9 @@ def statement(db: Session, deal: BrokerageDeal, on: date) -> dict:
         "charges_total": _s(charges),
         "paid_at_closing": _s(direct),
         "to_brokerage": _s(gross - direct),
+        # of that, what is taken from the money the brokerage holds for the
+        # deal; the closing company pays the rest
+        "from_trust": _s(from_trust),
+        "from_closing": _s(gross - direct - from_trust),
         "warnings": warnings,
     }

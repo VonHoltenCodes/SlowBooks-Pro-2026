@@ -93,6 +93,7 @@
         <tr class="total"><td>Company's share</td><td class="r">{{ s.company_share | currency }}</td></tr>
         </tbody>
     </table>
+    {% if s.from_trust != '0.00' %}<div class="small">Of the commission, {{ s.from_trust | currency }} comes out of the earnest money the brokerage holds in trust.</div>{% endif %}
     <div class="footer">Prepared with {{ product_name }} on {{ prepared | fdate }}</div>
 </body>
 </html>

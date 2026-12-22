@@ -43,7 +43,12 @@ SECTIONS = {
         "job-costs",
         "expenses",
     ],
-    "Brokerage": ["brokerage-deals", "brokerage-agents", "brokerage-plans"],
+    "Brokerage": [
+        "brokerage-deals",
+        "brokerage-agents",
+        "brokerage-plans",
+        "brokerage-trust",
+    ],
     "Payroll & HR": [
         "employees",
         "payroll",
@@ -177,4 +182,4 @@ def test_the_docs_say_so():
     assert "#1319" in section
     features = (ROOT / "docs" / "features.md").read_text(encoding="utf-8")
     assert "#1319" in features
-    assert "56 sidebar nav links" in features
+    assert "57 sidebar nav links" in features

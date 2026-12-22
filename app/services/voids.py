@@ -65,6 +65,10 @@ TRANSACTION_KEYED_VOIDS = frozenset(
         "job_cost_reversal_void",
         # a deal's closing, reopened to be corrected (#1696)
         "commission_closing_void",
+        # a deal's trust ledger (#1696)
+        "trust_receipt_void",
+        "trust_payment_void",
+        "trust_commission_void",
     }
 )
 

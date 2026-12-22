@@ -17,6 +17,8 @@ from app.main import app
 from app.routes import reports
 from app.routes._print import PRINT_SCRIPT, print_html
 from app.services import pdf_service
+from tests.test_brokerage_1696 import _agent, _deal
+from tests.test_brokerage_trust_1696 import _trust
 from tests.test_reconciliation_report import completed  # noqa: F401  fixture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +69,14 @@ TITLES = {
     "/api/reports/ar-aging/print": "Accounts Receivable Aging",
     "/api/reports/ap-aging/print": "Accounts Payable Aging",
     "/api/reports/estimate-closing-rate/print": "Estimate Closing Rate: by customer",
+    "/api/reports/brokerage-agents/print": "Agent Production",
+    "/api/reports/brokerage-pending/print": "Pending Closings",
+    "/api/reports/brokerage-sources/print": "Commission by Lead Source",
+    "/api/reports/brokerage-agent-statement/print": "Agent Statement",
+    "/api/reports/brokerage-earnest-money/print": "Earnest Money by Holder",
+    "/api/reports/brokerage-trust-balances/print": "Trust Balances by Deal",
+    "/api/reports/brokerage-trust-ledger/print": "Trust Ledger",
+    "/api/reports/brokerage-trust-reconciliation/print": "Three-Way Reconciliation",
     RECON: "Reconciliation Summary",
 }
 
@@ -109,6 +119,17 @@ def rendered(monkeypatch):
 def urls(client, seed_accounts, seed_customer, completed):  # noqa: F811
     """print path -> (print url, pdf url), with the query string each takes."""
     out = {}
+    agent = _agent(client)
+    deal = _deal(client, [agent])
+    trust = _trust(client)
+    brokerage = {
+        "pending": "",
+        "agent-statement": f"?agent_id={agent}",
+        "earnest-money": "?as_of=2026-12-31",
+        "trust-balances": f"?account_id={trust}",
+        "trust-ledger": f"?deal_id={deal}",
+        "trust-reconciliation": f"?account_id={trust}",
+    }
     for path in TITLES:
         url = path.replace("{customer_id}", str(seed_customer.id)).replace(
             "{recon_id}", str(completed["id"])
@@ -127,6 +148,7 @@ def urls(client, seed_accounts, seed_customer, completed):  # noqa: F811
             # the agings refuse a filter they do not read, by name
             qs = "?as_of_date=2026-09-30"
         base = url[: -len("/print")]
+        qs = brokerage.get(base.rpartition("/brokerage-")[2], qs)
         out[path] = (base + "/print" + qs, base + "/pdf" + qs)
     return out
 
@@ -148,6 +170,8 @@ def test_each_print_page_is_the_pdfs_html_with_the_print_script(client, urls, re
         rendered.clear()
         construction = path in AS_OF_ONLY or path in CONSTRUCTION_DATED
         mode = "construction" if construction else "business"
+        if "/brokerage-" in path:
+            mode = "real_estate"
         assert (
             client.put("/api/settings", json={"company_type": mode}).status_code == 200
         )
