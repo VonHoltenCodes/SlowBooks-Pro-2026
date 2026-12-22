@@ -4054,12 +4054,15 @@ def _serve() -> int:
         traceback.print_exc(file=sys.stderr)
         raise
 
+    from app.services import server_log
+
     port = int(os.environ.get("APP_PORT", "3001"))
     host = os.environ.get("APP_HOST", "127.0.0.1")
+    server_log.explain_a_port_in_use(port, _server_already_running)
     restore_timer = raise_timer_resolution()
     try:
         uvicorn.run(
-            app.main.app,
+            server_log.QuietDisconnects(app.main.app),
             host=host,
             port=port,
             use_colors=False,
