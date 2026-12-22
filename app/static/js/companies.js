@@ -18,7 +18,7 @@ const CompaniesPage = {
     },
 
     async switchCompany() {
-        if (!confirm('Sign out of this company and choose another?')) return;
+        if (!(await askConfirm('Sign out of this company and choose another?'))) return;
         try {
             await API.post('/auth/logout', {});
         } catch (e) {

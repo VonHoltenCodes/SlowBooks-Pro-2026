@@ -169,15 +169,13 @@ const API = {
         } catch (e) { /* no channel: this window still hears its own */ }
     },
     // The closed-period warning, one at a time like the
-    // password dialog. A plain confirm(): the desktop app and the browser
-    // each show their own.
+    // password dialog, in the app's own question (utils.js askConfirm).
     askClosingDateConfirm(message) {
         // The refusal's second sentence ("The change was not saved: ...")
         // is for a caller that cannot confirm; the person here can, so the
         // dialog gives the date and asks.
         const dated = String(message).split(' The change was not saved:')[0];
-        const ask = () => Promise.resolve(window.confirm(
-            `${dated}\n\nSave the change anyway?`));
+        const ask = () => askConfirm(`${dated}\n\nSave the change anyway?`);
         const next = API._closingPromptChain.then(ask, ask);
         API._closingPromptChain = next.catch(() => {});
         return next;

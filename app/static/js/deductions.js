@@ -138,7 +138,7 @@ const DeductionsPage = {
     // A court-ordered withholding is ended, never deleted: it stops being
     // withheld from future pay runs and its record stays.
     async endGarnishment(id, empId) {
-        if (!confirm('End this garnishment order? It will no longer be withheld from future pay runs. Its record stays.')) return;
+        if (!(await askConfirm('End this garnishment order? It will no longer be withheld from future pay runs. Its record stays.'))) return;
         try {
             await API.post(`/deductions/garnishments/${id}/end`, {});
             toast('Garnishment order ended');

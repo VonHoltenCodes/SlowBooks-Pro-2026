@@ -33,7 +33,7 @@ def _offending_lines(paths):
 
 def test_sign_out_confirmation_names_the_product():
     src = (JS / "bootstrap.js").read_text(encoding="utf-8")
-    assert "confirm('Sign out of SlowBooks Pro?')" in src
+    assert "askConfirm('Sign out of SlowBooks Pro?')" in src
     assert "Sign out of SlowBooks?" not in src
 
 

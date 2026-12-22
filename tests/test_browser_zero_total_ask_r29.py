@@ -16,6 +16,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question
 from tests.test_browser_grid import _open_at  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402, F401
     browser_fixture,
@@ -397,7 +398,7 @@ def test_every_line_form_asks_before_saving_nothing(browser, company):
             asked.append(d.message)
             d.accept() if answer[0] else d.dismiss()
 
-        page.on("dialog", on_dialog)
+        on_question(page, on_dialog)
         page.on(
             "request",
             lambda r, writes=writes: (
@@ -474,7 +475,7 @@ def test_every_line_form_asks_before_saving_nothing(browser, company):
     assert r.status_code == 200, r.text
     page, handled = _open_at(browser, company, "#/quick-entry")
     asked, writes = [], []
-    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
     page.on(
         "request",
         lambda r: (
@@ -515,7 +516,7 @@ def test_every_line_form_asks_before_saving_nothing(browser, company):
     )
     page, handled = _open_at(browser, company, "#/invoices")
     asked = []
-    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
     try:
         page.evaluate(f"async () => {{ await {edit_invoice}; }}")
         page.wait_for_function(MODAL_SHOWN)
@@ -607,7 +608,7 @@ def _the_shown_total_decides(browser, client):
             asked.append(d.message)
             d.accept() if answer[0] else d.dismiss()
 
-        page.on("dialog", on_dialog)
+        on_question(page, on_dialog)
         page.on(
             "request",
             lambda r: (

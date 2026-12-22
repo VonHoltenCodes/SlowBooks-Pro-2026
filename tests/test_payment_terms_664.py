@@ -935,7 +935,7 @@ def test_pay_bills_suggests_and_sends_the_discount():
     bills = _js("bills.js")
     assert "PaymentTerms.suggestedCents(bill, payDate)" in bills
     # a refused discount is asked about, then sent with the override (#665)
-    assert "if (!PaymentTerms.asksOverride(err, body)) throw err;" in bills
+    assert "if (!(await PaymentTerms.asksOverride(err, body))) throw err;" in bills
     assert "has a discount but no payment. Pay some of it, or clear its discount." in (
         bills
     )

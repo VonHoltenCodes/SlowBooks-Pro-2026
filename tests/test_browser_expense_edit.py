@@ -18,6 +18,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question
 from tests.test_dialog_contrast import OPEN  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     _open,
@@ -211,7 +212,7 @@ def test_edit_keeps_every_saved_lines_account_in_the_picker(
     browser, company, client, mortgage
 ):
     page, handled = _open(browser, company)
-    page.on("dialog", lambda d: d.accept())
+    on_question(page, lambda d: d.accept())
     try:
         _visit(page, handled, "#/expenses")
         # Edit, as the drill-down's Edit (#689) and the row's (#746) call it

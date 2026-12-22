@@ -94,7 +94,7 @@ test('the far-date question is skipped for a carried date, asked for a changed o
     const ctx = load();
     ctx.App.settings = { warn_date_past: 'true', warn_date_past_days: '90' };
     const asked = [];
-    ctx.confirm = (m) => { asked.push(m); return true; };
+    ctx.askConfirm = (m) => { asked.push(m); return true; };
     ctx.formatDate = (s) => s;
     // typed fresh: asked
     assert.equal(await ctx.TxnWarn.ok(null, { date: '2020-01-01' }), true);

@@ -204,7 +204,7 @@ def test_every_document_form_asks_before_saving_without_a_class():
     warn = warn[: warn.index("\n};")]
     assert "App.settings.class_warn_blank === 'true'" in warn
     assert "if (!form || !form.class_id) return true;" in warn
-    assert "return confirm(ClassWarn.message());" in warn
+    assert "return await askConfirm(ClassWarn.message());" in warn
     # the header picker starts blank only with the setting on
     picker = utils[utils.index("async function classFormGroupHtml(selectedId) {") :]
     picker = picker[: picker.index("\n}")]

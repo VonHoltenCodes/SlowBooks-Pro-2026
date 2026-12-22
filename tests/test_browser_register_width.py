@@ -287,6 +287,16 @@ def test_the_keyboard_reaches_every_button_folded_away(browser):
         assert (at["said"], at["txn"]) == ("More", "72"), at
         page.keyboard.press("Tab")
         assert page.evaluate(FOCUS)["txn"] == "74"
+        # so does a question asked from the menu (#1706)
+        page.focus("tr[data-txn='72'] .row-more-btn")
+        page.keyboard.press("ArrowUp")
+        assert page.evaluate(FOCUS)["said"] == "Void"
+        page.keyboard.press("Enter")
+        page.wait_for_selector("[role='alertdialog']")
+        page.keyboard.press("Escape")
+        assert page.locator("[role='alertdialog']").count() == 0
+        at = page.evaluate(FOCUS)
+        assert (at["said"], at["txn"]) == ("More", "72"), at
         # a double-click on the row still opens it by its Edit
         page.evaluate("window._edited = null")
         page.locator("tr[data-txn='72'] td").first.dblclick()

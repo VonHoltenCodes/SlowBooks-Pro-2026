@@ -606,13 +606,13 @@ const DepositsPage = {
         if (!nothing) cents -= less.cents;
         const total = cents / 100;
 
-        if (!ZeroTotal.ask('Deposit', total)) return;
+        if (!(await ZeroTotal.ask('Deposit', total))) return;
         if (nothing) { toast('Tick the payments to deposit, or add a line for money that was never invoiced.', 'error'); return; }
 
         const bankAcctId = $('#deposit-bank-acct')?.value;
         if (!bankAcctId) { toast('Select a bank account', 'error'); return; }
         if (!(await TxnWarn.ok(null, { date: $('#deposit-date').value }))) return;
-        if ($('#deposit-class') && !ClassWarn.okValue($('#deposit-class').value)) return;
+        if ($('#deposit-class') && !(await ClassWarn.okValue($('#deposit-class').value))) return;
 
         try {
             await API.post('/deposits', {
@@ -631,7 +631,7 @@ const DepositsPage = {
     },
 
     async voidDeposit(id) {
-        if (!confirm('Void this deposit? A reversing entry is posted, and its payments go back on the list to deposit again.')) return;
+        if (!(await askConfirm('Void this deposit? A reversing entry is posted, and its payments go back on the list to deposit again.', { danger: true }))) return;
         try {
             await API.post(`/deposits/${id}/void`);
             toast('Deposit voided; its payments are back on the list');

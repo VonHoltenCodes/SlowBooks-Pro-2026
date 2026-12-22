@@ -604,7 +604,7 @@ const BankRulesPage = {
     },
 
     async deleteRule(id) {
-        if (!confirm('Delete this rule?')) return;
+        if (!(await askConfirm('Delete this rule?', { danger: true }))) return;
         try {
             const out = await API.del(`/bank-rules/${id}`);
             // the category it set on lines waiting in To Review goes with

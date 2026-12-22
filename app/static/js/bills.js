@@ -1049,7 +1049,7 @@ const BillsPage = {
         // A bill for $0.00 is asked about like every document's, and then
         // refused (item picks used to leave the rate at 0 and save one
         // silently — W-M1).
-        if (!ZeroTotal.ask('Bill', BillsPage.recalc())) return;
+        if (!(await ZeroTotal.ask('Bill', BillsPage.recalc()))) return;
         if (BillsPage.recalc() <= 0) {
             toast('Enter what the vendor charged: an amount, or a quantity and rate, on at least one line.', 'error');
             return;
@@ -1106,7 +1106,7 @@ const BillsPage = {
     },
 
     async void(id) {
-        if (!confirm('Void this bill?')) return;
+        if (!(await askConfirm('Void this bill?', { danger: true }))) return;
         try {
             const voided = await API.post(`/bills/${id}/void`);
             toast('Bill voided');
@@ -1394,7 +1394,7 @@ const BillsPage = {
         const expired = [...byVendor.values()].filter(v => v.coiExpires && v.coiExpires < form.date.value);
         if (expired.length) {
             const who = expired.map(v => `${v.name} (expired ${v.coiExpires})`).join(', ');
-            if (!confirm(`Certificate of insurance expired: ${who}.\n\nA sub without a current certificate leaves you exposed if someone is hurt on the job. Pay anyway? The payment will be recorded as paid with an expired COI.`)) return;
+            if (!(await askConfirm(`Certificate of insurance expired: ${who}.\n\nA sub without a current certificate leaves you exposed if someone is hurt on the job. Pay anyway? The payment will be recorded as paid with an expired COI.`))) return;
         }
         if (!(await TxnWarn.ok(form))) return;
         if (!(await ClassWarn.ok(form))) return;
@@ -1433,7 +1433,7 @@ const BillsPage = {
                 // call: asked, and sent again with the override (#664)
                 const send = async q => {
                     try { return await post(q); } catch (err) {
-                        if (!PaymentTerms.asksOverride(err, body)) throw err;
+                        if (!(await PaymentTerms.asksOverride(err, body))) throw err;
                         body.allow_discount_override = true;
                         return post(q);
                     }
@@ -1504,7 +1504,7 @@ const BillsPage = {
         const send = () => API.post(`/bill-payments/${paymentId}/discount`, body);
         try {
             try { await send(); } catch (err) {
-                if (!PaymentTerms.asksOverride(err, body)) throw err;
+                if (!(await PaymentTerms.asksOverride(err, body))) throw err;
                 body.allow_discount_override = true;
                 await send();
             }
@@ -1517,7 +1517,7 @@ const BillsPage = {
     // From the bill's view: the payment is reversed and every bill it paid
     // is open again; the view comes back showing the new balance.
     async voidBillPayment(id, billId) {
-        if (!confirm('Void this bill payment? A reversing entry is posted, and every bill it paid is open again.')) return;
+        if (!(await askConfirm('Void this bill payment? A reversing entry is posted, and every bill it paid is open again.', { danger: true }))) return;
         try {
             await API.post(`/bill-payments/${id}/void`);
             toast('Bill payment voided');
@@ -1562,7 +1562,7 @@ const BillsPage = {
     },
 
     async deleteAttachment(attachId, billId) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${attachId}`);
             toast('Attachment deleted');

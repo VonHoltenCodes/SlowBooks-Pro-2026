@@ -449,7 +449,7 @@ const TaxLinesPage = {
 
     async removeLine(key) {
         const text = TaxLinesPage._lineText(TaxLinesPage._sheet, key);
-        if (!confirm(`Remove "${text}" from this worksheet? No account is on it.`)) return;
+        if (!(await askConfirm(`Remove "${text}" from this worksheet? No account is on it.`, { danger: true }))) return;
         try {
             await API.del(`/tax/worksheets/${encodeURIComponent(TaxLinesPage._slug)}/lines/${encodeURIComponent(key)}`);
             toast('Tax line removed');

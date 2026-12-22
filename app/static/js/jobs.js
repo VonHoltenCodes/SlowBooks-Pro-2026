@@ -1138,7 +1138,7 @@ const JobsPage = {
         const accepted = JobsPage._acceptedEstimates || [];
         if (!accepted.length) { toast('No accepted estimate on this job', 'error'); return; }
         if (accepted.length === 1) {
-            if (!confirm('This replaces the schedule of values.')) return;
+            if (!(await askConfirm('This replaces the schedule of values.'))) return;
             return JobsPage.buildSovFrom(accepted[0].id);
         }
         // more than one accepted estimate — let the operator pick which
@@ -1600,7 +1600,7 @@ const JobsPage = {
     async coSave(e, id) {
         if (e) e.preventDefault();
         const data = JobsPage.coReadForm();
-        if (!ZeroTotal.ask('Change Order', data.lines.reduce((sum, l) => sum + l.quantity * l.unit_cost, 0))) return;
+        if (!(await ZeroTotal.ask('Change Order', data.lines.reduce((sum, l) => sum + l.quantity * l.unit_cost, 0)))) return;
         try {
             if (id) { const { kind, job_id, ...body } = data; await API.put(`/change-orders/${id}`, body); }
             else { await API.post('/change-orders', data); }
@@ -1612,7 +1612,7 @@ const JobsPage = {
     CO_VERB_PAST: { submit: 'submitted', approve: 'approved', reject: 'rejected', void: 'voided', promote: 'promoted', revise: 'revised', withdraw: 'withdrawn' },
 
     async _coAction(id, verb, confirmMsg) {
-        if (confirmMsg && !confirm(confirmMsg)) return;
+        if (confirmMsg && !(await askConfirm(confirmMsg, { danger: verb === 'void' }))) return;
         try {
             await API.post(`/change-orders/${id}/${verb}`, {});
             toast(`Change order ${JobsPage.CO_VERB_PAST[verb] || verb}`);
@@ -1626,7 +1626,7 @@ const JobsPage = {
         const open = new Set((JobsPage._coList || []).filter(c => c.kind === 'pco' && (c.status === 'draft' || c.status === 'pending')).map(c => c.id));
         const ids = [...(JobsPage._coPicks || [])].filter(id => open.has(id));
         if (ids.length < 2) { toast('Tick two or more potential change orders to roll up', 'error'); return; }
-        if (!confirm(`Roll ${ids.length} potential change orders into one owner change order?`)) return;
+        if (!(await askConfirm(`Roll ${ids.length} potential change orders into one owner change order?`))) return;
         try {
             await API.post(`/change-orders/${ids[0]}/promote`, { pco_ids: ids.slice(1) });
             toast('Change order promoted');
@@ -1936,9 +1936,9 @@ const JobsPage = {
     },
 
     async paDelete(id, empty) {
-        if (!confirm(empty
+        if (!(await askConfirm(empty
             ? 'Delete this pay application? It has no lines, so nothing has been billed on it.'
-            : 'Delete this pay application? Nothing has been billed on it yet; the amounts entered on it are lost.')) return;
+            : 'Delete this pay application? Nothing has been billed on it yet; the amounts entered on it are lost.', { danger: true }))) return;
         try {
             await API.del(`/pay-applications/${id}`);
             toast('Pay application deleted');
@@ -2141,7 +2141,7 @@ const JobsPage = {
     },
 
     async paApprove(id) {
-        if (!confirm('Approve this pay application? Creates the invoice for the job\'s customer.')) return;
+        if (!(await askConfirm('Approve this pay application? Creates the invoice for the job\'s customer.'))) return;
         if (JobsPage.paRowsRefused()) return;
         try {
             if ($('#pa-form')) await API.put(`/pay-applications/${id}`, JobsPage.paReadForm());
@@ -2188,7 +2188,7 @@ const JobsPage = {
     },
 
     async paVoid(id) {
-        if (!confirm('Void this pay application? The invoice is voided and any deposit restored.')) return;
+        if (!(await askConfirm('Void this pay application? The invoice is voided and any deposit restored.', { danger: true }))) return;
         try {
             await API.post(`/pay-applications/${id}/void`, {});
             toast('Pay application voided');
@@ -2256,7 +2256,7 @@ const JobsPage = {
     },
 
     async paVoidDeposit(id) {
-        if (!confirm('Void this deposit?')) return;
+        if (!(await askConfirm('Void this deposit?', { danger: true }))) return;
         try {
             await API.post(`/jobs/${JobsPage._job.id}/deposits/${id}/void`, {});
             toast('Deposit voided');
@@ -2485,7 +2485,7 @@ const JobsPage = {
     },
 
     async remove(id) {
-        if (!confirm(Terms.text('Delete this job? A job with posted activity, or with anything made for it (an estimate, a purchase order, a change order, a field ticket), cannot be deleted — mark it inactive instead.'))) return;
+        if (!(await askConfirm(Terms.text('Delete this job? A job with posted activity, or with anything made for it (an estimate, a purchase order, a change order, a field ticket), cannot be deleted — mark it inactive instead.'), { danger: true }))) return;
         try {
             await API.del(`/jobs/${id}`);
             toast(`${T('Job')} deleted`);

@@ -20,7 +20,7 @@ function load() {
         escapeHtml: s => String(s ?? ''), accountLabel: a => a.name, todayISO: () => '2026-11-11',
         formatCurrency: n => String(n), formatDate: s => s,
         T: s => s, Terms: { text: s => s, isNonprofit: () => false, isConstruction: () => false },
-        toast() {}, closeModal() {}, confirm: () => true,
+        toast() {}, closeModal() {}, askConfirm: () => true,
         openModal: (title) => seen.modals.push(title),
         App: { navigate: async (h) => { seen.navigated.push(h); }, settings: {} },
         API: {

@@ -431,7 +431,7 @@ const FieldTickets = {
         // on the form, so it is not asked about. A delivery ticket counts
         // what arrived and carries no money, so it is not asked.
         if (t.kind !== 'delivery') {
-            if (!ZeroTotal.ask('Field Ticket', FieldTickets.recalc().zero ? 0 : 1)) return;
+            if (!(await ZeroTotal.ask('Field Ticket', FieldTickets.recalc().zero ? 0 : 1))) return;
         }
         const send = (extra) => t.id
             ? API.put(`/field-tickets/${t.id}`, { ...body, ...extra })
@@ -442,7 +442,7 @@ const FieldTickets = {
                 saved = await send({});
             } catch (err) {
                 if (!(err.status === 409 && err.detail && err.detail.code === 'over_receipt')) throw err;
-                if (!confirm(err.detail.question || err.message)) return;
+                if (!(await askConfirm(err.detail.question || err.message))) return;
                 saved = await send({ over_receipt: true });
             }
             toast('Field ticket saved', 'success');
@@ -452,7 +452,7 @@ const FieldTickets = {
     },
 
     async sign(id) {
-        const name = prompt('Who signed the ticket? (Type their name; attach a photo of the signed paper as well.)');
+        const name = await askText('Who signed the ticket? (Type their name; attach a photo of the signed paper as well.)');
         if (name === null) return;
         try {
             await API.post(`/field-tickets/${id}/sign`, { signed_by_name: name });
@@ -481,7 +481,7 @@ const FieldTickets = {
     async billSelected() {
         const ids = FieldTickets._picked();
         if (!ids.length) { toast('Tick one or more signed T&M tickets first', 'error'); return; }
-        if (!confirm('Bill the ticked tickets on an invoice to the customer, at their bill rates?')) return;
+        if (!(await askConfirm('Bill the ticked tickets on an invoice to the customer, at their bill rates?'))) return;
         try {
             const billed = await API.post('/field-tickets/bill', { ticket_ids: ids });
             toast(`${T('Invoice')} ${billed.invoice_number} made for ${formatCurrency(billed.total)}`, 'success');
@@ -490,7 +490,7 @@ const FieldTickets = {
     },
 
     async post(id) {
-        if (!confirm('Post this material slip? The stock comes off the shelf onto the job at its average cost.')) return;
+        if (!(await askConfirm('Post this material slip? The stock comes off the shelf onto the job at its average cost.'))) return;
         try {
             const t = await API.post(`/field-tickets/${id}/post`, {});
             toast(`Posted as job cost ${t.job_cost_number}`, 'success');
@@ -500,12 +500,12 @@ const FieldTickets = {
     },
 
     async del(id) {
-        if (!confirm('Delete this draft ticket?')) return;
+        if (!(await askConfirm('Delete this draft ticket?', { danger: true }))) return;
         try { await API.del(`/field-tickets/${id}`); await FieldTickets.refresh(); } catch (err) { toast(err.message, 'error'); }
     },
 
     async voidTicket(id) {
-        if (!confirm('Void this ticket? A posted material slip is reversed and a delivery gives its quantity back.')) return;
+        if (!(await askConfirm('Void this ticket? A posted material slip is reversed and a delivery gives its quantity back.', { danger: true }))) return;
         try { await API.post(`/field-tickets/${id}/void`, {}); toast('Ticket voided'); await FieldTickets.refresh(); } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -536,7 +536,7 @@ const FieldTickets = {
     },
 
     async deleteAttachment(attachmentId, id) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try { await API.del(`/attachments/${attachmentId}`); FieldTickets.loadAttachments(id); } catch (err) { toast(err.message, 'error'); }
     },
 };

@@ -1244,7 +1244,7 @@
             });
     }
 
-    function doDisconnect(btn) {
+    async function doDisconnect(btn) {
         var st = state.status || {};
         var key = PROVIDERS[st.provider] ? st.provider : state.method;
         var name = PROVIDERS[key] ? providerName(key) : 'the saved sign-in';
@@ -1253,7 +1253,7 @@
               name +
               '? SlowBooks Pro will stop sending email until you sign in again or switch back to a password.'
             : 'Remove the saved sign-in? Email keeps going out with the password.';
-        if (!window.confirm(question)) {
+        if (!(await askConfirm(question, { danger: true }))) {
             return;
         }
         btn.disabled = true;

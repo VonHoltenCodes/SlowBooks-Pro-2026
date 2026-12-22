@@ -274,7 +274,9 @@ def test_settings_offers_restore_with_a_strong_confirmation():
     restore = js[js.index("async restoreBackup(e) {") :]
     # another company's backup asks a second time before it is sent again
     assert "err.detail.code === 'other_company'" in restore
-    assert restore.index("confirm(") < restore.index("body.allow_other_company = true")
+    assert restore.index("askConfirm(") < restore.index(
+        "body.allow_other_company = true"
+    )
 
 
 def test_a_restore_that_fails_part_way_puts_the_books_back(books, client, monkeypatch):

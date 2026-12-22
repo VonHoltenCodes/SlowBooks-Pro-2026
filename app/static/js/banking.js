@@ -396,7 +396,7 @@ const BankingPage = {
     },
 
     async disableMercuryWebhook(button) {
-        if (!confirm('Stop accepting Mercury webhooks? Also pause or delete the endpoint in Mercury.')) return;
+        if (!(await askConfirm('Stop accepting Mercury webhooks? Also pause or delete the endpoint in Mercury.'))) return;
         button.disabled = true;
         try {
             await API.del('/mercury/webhook-settings');
@@ -448,7 +448,7 @@ const BankingPage = {
     },
 
     async disconnectMercury(button) {
-        if (!confirm('Disconnect Mercury? Imported transactions stay in your books.')) return;
+        if (!(await askConfirm('Disconnect Mercury? Imported transactions stay in your books.', { danger: true }))) return;
         button.disabled = true;
         try {
             await API.post('/mercury/disconnect');
@@ -473,7 +473,7 @@ const BankingPage = {
     },
 
     async postLegacy(feedId) {
-        const d = prompt('Post the opening balance as of which date? (YYYY-MM-DD)', todayISO());
+        const d = await askText('Post the opening balance as of which date? (YYYY-MM-DD)', todayISO());
         if (!d) return;
         try {
             await API.post(`/banking/accounts/${feedId}/post-legacy-balance`, { date: d });
@@ -483,7 +483,7 @@ const BankingPage = {
     },
 
     async dismissLegacy(feedId) {
-        if (!confirm('Dismiss the pre-2.10 balance? It will not be posted.')) return;
+        if (!(await askConfirm('Dismiss the pre-2.10 balance? It will not be posted.'))) return;
         try {
             await API.put(`/banking/accounts/${feedId}`, { legacy_balance: null });
             BankingPage.go('#/banking');
@@ -662,7 +662,7 @@ const BankingPage = {
         if (!acct) return;
         const kind = acct.account_type === 'liability' ? 'credit_card' : 'bank';
         const what = kind === 'bank' ? 'a bank account' : 'a credit-card account';
-        if (!confirm(`${accountWords(acct)} will become ${what} and get a register. ${rowName} will import into it.`)) return;
+        if (!(await askConfirm(`${accountWords(acct)} will become ${what} and get a register. ${rowName} will import into it.`))) return;
         const button = form.querySelector('button[type=submit]');
         button.disabled = true;
         try {
@@ -1020,7 +1020,7 @@ const BankingPage = {
     },
 
     async disconnectSimpleFIN() {
-        if (!confirm('Disconnect the SimpleFIN bank feed? Imported transactions are kept.')) return;
+        if (!(await askConfirm('Disconnect the SimpleFIN bank feed? Imported transactions are kept.', { danger: true }))) return;
         try {
             await API.post('/simplefin/disconnect');
             toast('Bank feed disconnected');
@@ -1150,7 +1150,7 @@ const BankingPage = {
                 // differs: say both figures, and post only the difference
                 // when the user says so.
                 if (!(err.status === 409 && err.detail && err.detail.code === 'ledger_has_balance')) throw err;
-                if (!confirm(`${err.detail.message}\n\nPost the ${formatCurrency(Number(err.detail.difference))} difference now?`)) {
+                if (!(await askConfirm(`${err.detail.message}\n\nPost the ${formatCurrency(Number(err.detail.difference))} difference now?`))) {
                     toast('Nothing was created. Enter the balance the books already show to post nothing.', 'error');
                     return;
                 }
@@ -2154,7 +2154,7 @@ const BankingPage = {
         const picks = BankingPage._reviewPicks(lineId);
         const body = { ...picks };
         if (sel && sel.value) body.category_account_id = parseInt(sel.value, 10);
-        if (document.getElementById(`rv-class-${lineId}`) && !ClassWarn.okValue(picks.class_id)) return;
+        if (document.getElementById(`rv-class-${lineId}`) && !(await ClassWarn.okValue(picks.class_id))) return;
         try {
             const added = await API.post(`/banking/transactions/${lineId}/add`, body);
             const said = added.vendor_name ? `Added to the books for ${added.vendor_name}` : 'Added to the books';
@@ -2734,7 +2734,7 @@ const BankingPage = {
         const ids = BankingPage._shownIds();
         if (!ids.length) return;
         const n = ids.length;
-        if (!confirm(`Exclude all ${n} statement line${n === 1 ? '' : 's'} shown? They leave To review and nothing is posted; Show excluded brings any back.`)) return;
+        if (!(await askConfirm(`Exclude all ${n} statement line${n === 1 ? '' : 's'} shown? They leave To review and nothing is posted; Show excluded brings any back.`))) return;
         try {
             const r = await API.post(`/banking/accounts/${feedId}/feed/exclude-all`, { line_ids: ids });
             toast(`Excluded ${r.excluded} statement line${r.excluded === 1 ? '' : 's'}`);
@@ -3242,7 +3242,7 @@ const BankingPage = {
     },
 
     async voidEntry(sourceType, txnId, accountId) {
-        if (!confirm('Void this entry? A reversing entry is posted; the original stays in the ledger.')) return;
+        if (!(await askConfirm('Void this entry? A reversing entry is posted; the original stays in the ledger.', { danger: true }))) return;
         const path = sourceType === 'transfer' ? `/transfers/${txnId}/void`
             : sourceType === 'cc_charge' ? `/cc-charges/${txnId}/void`
             : `/banking/entries/${txnId}/void`;
@@ -3387,7 +3387,7 @@ const BankingPage = {
         const classBox = document.getElementById('qe-class');
         if (classBox) {
             data.class_id = classBox.value ? parseInt(classBox.value, 10) : null;
-            if (!ClassWarn.okValue(data.class_id)) return;
+            if (!(await ClassWarn.okValue(data.class_id))) return;
         }
         // a date far from today asks first, as every form does (#481),
         // unless it is the last entry's date carried over (#566)
@@ -3650,7 +3650,7 @@ const BankingPage = {
     },
 
     async deleteAttachment(attachmentId, id) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${attachmentId}`);
             toast('Attachment deleted');
@@ -4351,7 +4351,7 @@ const BankingPage = {
     },
 
     async voidTransfer(id) {
-        if (!confirm('Void this transfer?')) return;
+        if (!(await askConfirm('Void this transfer?', { danger: true }))) return;
         try {
             await API.post(`/transfers/${id}/void`);
             toast('Transfer voided');
@@ -4420,7 +4420,7 @@ const BankingPage = {
                     + `with an ending balance of ${formatCurrency(open.statement_balance)}.\n\n`
                     + `Use the date and balance you just typed (${formatCurrency(Number(typedBalance))} through ${formatDate(typedDate)})? `
                     + `Cancel keeps the open one as it is.`;
-                if (confirm(msg)) {
+                if (await askConfirm(msg)) {
                     await API.put(`/banking/reconciliations/${existing}`, {
                         statement_date: typedDate,
                         statement_balance: typedBalance,
@@ -4682,7 +4682,7 @@ const BankingPage = {
                 toast(why, 'error');
                 return;
             }
-            if (!confirm('Mark this reconciliation as complete? Cleared lines are locked.')) return;
+            if (!(await askConfirm('Mark this reconciliation as complete? Cleared lines are locked.'))) return;
             await API.post(`/banking/reconciliations/${reconId}/complete`);
             toast('Reconciliation completed');
             BankingPage.go(BankingPage._regUrl(accountId));
@@ -4773,7 +4773,7 @@ const BankingPage = {
     },
 
     async abandonReconcile(reconId, accountId) {
-        if (!confirm('Abandon this reconciliation? Ticks are kept.')) return;
+        if (!(await askConfirm('Abandon this reconciliation? Ticks are kept.'))) return;
         try {
             await API.del(`/banking/reconciliations/${reconId}`);
             BankingPage.go(BankingPage._regUrl(accountId));
@@ -4793,7 +4793,7 @@ const BankingPage = {
         const feeds = await API.get('/banking/accounts');
         const feed = feeds.find(f => f.account_id === accountId);
         if (!feed) {
-            if (confirm('Importing needs a bank feed (statement identity) on this account. Create one now?')) BankingPage.showAccountForm(accountId, null, true);
+            if (await askConfirm('Importing needs a bank feed (statement identity) on this account. Create one now?')) BankingPage.showAccountForm(accountId, null, true);
             return;
         }
         const feedId = feed.id;

@@ -45,7 +45,7 @@ function load(file, name, { accounts, settings = {}, routes = {} }) {
         Terms: { text: s => s, isNonprofit: () => false, isConstruction: () => false },
         App,
         ClassWarn: { enabled: () => false, okValue: () => true },
-        toast() {}, closeModal() {}, confirm: () => true,
+        toast() {}, closeModal() {}, askConfirm: () => true,
         openModal: (_title, html) => { modal = html; },
         classFormGroupHtml: async () => '',
         jobFormGroupHtml: async () => '',

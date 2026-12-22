@@ -13,6 +13,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question  # noqa: E402
 from tests.test_browser_grid import _open_at  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     browser_fixture,
@@ -112,7 +113,7 @@ def test_an_entry_opened_to_edit_has_a_blank_line_and_saves_as_it_was(
     page, handled = _form(
         browser, company, "#/journal", f"JournalPage.editEntry({made['id']})"
     )
-    page.on("dialog", lambda d: d.accept())
+    on_question(page, lambda d: d.accept())
     try:
         opened = page.evaluate(COUNT)
         # a change to a line that is not the last opens nothing
@@ -155,8 +156,8 @@ def test_a_blank_line_does_not_ask_for_a_class(browser, company, books):
                 const body = document.createElement('tbody'); body.id = 'cw-lines';
                 const table = document.createElement('table'); table.append(body);
                 document.body.append(table);
-                const confirmed = window.confirm, on = App.settings.class_warn_blank;
-                let n = 0; window.confirm = () => { n += 1; return true; };
+                const asks = window.askConfirm, on = App.settings.class_warn_blank;
+                let n = 0; window.askConfirm = async () => { n += 1; return true; };
                 App.settings.class_warn_blank = 'true';
                 const seen = [];
                 const form = { class_id: { value: '' } };
@@ -165,7 +166,7 @@ def test_a_blank_line_does_not_ask_for_a_class(browser, company, books):
                     n = 0; body.replaceChildren(...rows.map(r => row(...r)));
                     await ClassWarn.ok(form, lines); seen.push(n);
                 }
-                window.confirm = confirmed; App.settings.class_warn_blank = on; table.remove();
+                window.askConfirm = asks; App.settings.class_warn_blank = on; table.remove();
                 return seen; }""")
     finally:
         page.close()

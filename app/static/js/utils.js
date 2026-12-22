@@ -654,39 +654,6 @@ function dialogOpener() {
     return bare || box ? p.el : active;
 }
 
-// The browser's own question (confirm) keeps the keyboard on the control
-// that asked it (NEW-324). It gives focus back to whatever had it, and in
-// WebKit a clicked button never had it: "Void this bill?" asked with the
-// mouse and answered Cancel left the keyboard on the page. Every such
-// question in the app goes through here: the control it opened from
-// (dialogOpener, as for the app's own dialogs) takes the keyboard once the
-// question is answered, when nothing else has it and the control is still
-// on the page. Where the browser focused the clicked button (Chromium),
-// nothing changes.
-function _confirmKeepsOpener(ask, later) {
-    return function (message) {
-        const opener = dialogOpener();
-        const answer = ask(message);
-        const back = () => {
-            const active = document.activeElement;
-            const bare = !active || active === document.body || active === document.documentElement;
-            if (!bare || !opener || opener === document.body || opener === document.documentElement) return;
-            if (!document.contains(opener) || typeof opener.focus !== 'function') return;
-            try { opener.focus({ preventScroll: true }); } catch (_) { /* gone meanwhile */ }
-        };
-        back();
-        // the Mac app's window takes the keyboard back from its own panel
-        // a moment after the answer
-        if (later) later(back);
-        return answer;
-    };
-}
-if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm._keepsOpener) {
-    const kept = _confirmKeepsOpener(window.confirm.bind(window), (fn) => setTimeout(fn, 0));
-    kept._keepsOpener = true;
-    window.confirm = kept;
-}
-
 // What Tab can land on, before the browser's own rules thin it out.
 const _TAB_SEL = 'a[href], area[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable]:not([contenteditable="false"])';
 
@@ -1712,7 +1679,7 @@ document.addEventListener('keydown', QuickMath.handle, true);
 // "Send all email to a test address" on, every email goes to that address
 // instead of the recipient. Every place that sends says so before the send
 // (a dialog's form or block marked data-sends-email gets the notice from
-// openModal; a confirm() adds confirmText), and the answer to a send says
+// openModal; an askConfirm adds confirmText), and the answer to a send says
 // where it went (the server's `note`, or a batch's `test_mode_note`). Read
 // from the shell's copy of the settings, which a Save and a change made
 // elsewhere both refresh.
@@ -1735,7 +1702,7 @@ const EmailTestMode = {
         const text = EmailTestMode.text(settings);
         return text ? `<div class="email-test-mode-notice" role="note">${escapeHtml(text)}</div>` : '';
     },
-    // a confirm() question with the sentence under it while test mode is on
+    // an askConfirm question with the sentence under it while test mode is on
     confirmText(question, settings) {
         const text = EmailTestMode.text(settings);
         return text ? `${question}\n\n${text}` : question;
@@ -3060,12 +3027,12 @@ const ClassWarn = {
             const selects = $$(lines.rows).filter(r => !lines.used || lines.used(r)).map(r => r.querySelector(`.${lines.cls}-fund`)).filter(Boolean);
             if (selects.length && selects.every(sel => sel.value)) return true;
         }
-        return confirm(ClassWarn.message());
+        return await askConfirm(ClassWarn.message());
     },
     // a page form with its own class select (Make Deposits)
-    okValue(value) {
+    async okValue(value) {
         if (!ClassWarn.enabled() || value) return true;
-        return confirm(ClassWarn.message());
+        return await askConfirm(ClassWarn.message());
     },
 };
 
@@ -3268,8 +3235,8 @@ const TxnWarn = {
             : (opts.editing && box && typeof box.defaultValue === 'string' ? box.defaultValue : undefined);
         const unchanged = date && (date === carried || (!!saved && date === saved));
         const message = unchanged ? null : TxnWarn.dateMessage(date);
-        if (message && !confirm(message)) return false;
-        if (opts.editing && TxnWarn._on('warn_edit_transaction') && !confirm(TxnWarn.EDIT_MESSAGE)) return false;
+        if (message && !(await askConfirm(message))) return false;
+        if (opts.editing && TxnWarn._on('warn_edit_transaction') && !(await askConfirm(TxnWarn.EDIT_MESSAGE))) return false;
         return true;
     },
 };
@@ -3298,73 +3265,169 @@ const ZeroTotal = {
     // there is something to save, {allow_zero_total: true} when the person
     // said yes, which the invoice's and credit memo's server check takes as
     // its answer, so it is asked once.
-    ask(kind, total, asSaid = false) {
+    async ask(kind, total, asSaid = false) {
         if (!ZeroTotal.isZero(total)) return {};
-        return confirm(ZeroTotal.question(kind, asSaid)) ? { allow_zero_total: true } : null;
+        return (await askConfirm(ZeroTotal.question(kind, asSaid))) ? { allow_zero_total: true } : null;
     },
 };
 window.ZeroTotal = ZeroTotal;
 
-// A question with two answers named for what they do, over whatever is
-// open: resolves true for `yes`, false for `no` (and for Escape). Focus
-// starts on `no`, the safe answer, and Tab stays between the two.
-function askChoice({ title, message, yes, no }) {
+// The app's own questions (#1706). The browser's confirm(), prompt() and
+// alert() are headed with the page's address, which in the desktop window
+// is "127.0.0.1:3001 says"; no script of the app calls them
+// (tests/test_no_native_dialogs.py). Each of these returns a promise:
+//   askConfirm(message, { danger })  true for OK, false for Cancel or Escape
+//   askText(message, value)          the text typed ('' when left blank), or
+//                                    null for Cancel or Escape
+//   sayNotice(message)               resolves once it is read
+//   askChoice({ title, message, yes, no })  two answers named for what they do
+// askConfirm starts on OK, as the browser's did, so Enter says yes; with
+// `danger` (a void, a delete) OK is red and it starts on Cancel. They come
+// one at a time: a second waits for the first.
+const _questions = [];
+function _askInTurn(settings) {
     return new Promise(resolve => {
-        const overlay = document.createElement('div');
-        overlay.className = 'choice-overlay';
-        overlay.setAttribute('style', 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.45);'
-            + 'display:flex;align-items:center;justify-content:center;padding:16px;');
-        const box = document.createElement('div');
-        box.setAttribute('role', 'alertdialog');
-        box.setAttribute('aria-modal', 'true');
-        box.setAttribute('aria-labelledby', 'choice-title');
-        box.setAttribute('aria-describedby', 'choice-text');
-        box.setAttribute('style', 'background:var(--panel-bg,#fff);color:var(--text-primary,#111);'
-            + 'border:1px solid var(--panel-border,#c0c8d0);border-radius:6px;padding:18px 20px;'
-            + 'max-width:440px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,0.35);font-size:13px;');
-        const h = document.createElement('h3');
-        h.id = 'choice-title';
-        h.textContent = title;
-        h.setAttribute('style', 'margin:0 0 8px;font-size:15px;');
-        const p = document.createElement('p');
-        p.id = 'choice-text';
-        p.textContent = message;
-        p.setAttribute('style', 'margin:0 0 12px;line-height:1.45;');
-        const buttons = document.createElement('div');
-        buttons.setAttribute('style', 'display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;');
-        const noBtn = document.createElement('button');
-        noBtn.type = 'button';
-        noBtn.className = 'btn btn-secondary';
-        noBtn.textContent = no;
-        const yesBtn = document.createElement('button');
-        yesBtn.type = 'button';
-        yesBtn.className = 'btn btn-primary';
-        yesBtn.textContent = yes;
-        buttons.append(noBtn, yesBtn);
-        box.append(h, p, buttons);
-        overlay.appendChild(box);
-        const opener = dialogOpener();
-        const finish = (value) => {
-            document.removeEventListener('keydown', onKey, true);
-            overlay.remove();
-            if (opener && document.contains(opener)) focusFor(opener, _byKeyboard());
-            resolve(value);
-        };
-        // capture: Escape answers this question, not the form underneath
-        const onKey = (e) => {
-            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); return; }
-            if (e.key === 'Tab') {
-                e.preventDefault();
-                e.stopPropagation();
-                (document.activeElement === noBtn ? yesBtn : noBtn).focus();
-            }
-        };
-        document.addEventListener('keydown', onKey, true);
-        noBtn.addEventListener('click', () => finish(false));
-        yesBtn.addEventListener('click', () => finish(true));
-        document.body.appendChild(overlay);
-        noBtn.focus();
+        const show = () => _showQuestion(settings, (answer) => {
+            _questions.shift();
+            resolve(answer);
+            if (_questions.length) _questions[0]();
+        });
+        _questions.push(show);
+        if (_questions.length === 1) show();
     });
+}
+
+function askConfirm(message, { danger = false } = {}) {
+    return _askInTurn({ message, yes: 'OK', no: 'Cancel', danger, start: danger ? 'no' : 'yes' }).then(a => a.yes);
+}
+
+function askText(message, value = '') {
+    return _askInTurn({ message, yes: 'OK', no: 'Cancel', text: value }).then(a => (a.yes ? a.text : null));
+}
+
+function sayNotice(message) {
+    return _askInTurn({ message, yes: 'OK', start: 'yes' }).then(() => undefined);
+}
+
+// Focus starts on `no`, the safe answer.
+function askChoice({ title, message, yes, no }) {
+    return _askInTurn({ title, message, yes, no, start: 'no' }).then(a => a.yes);
+}
+
+// One question over whatever is open, the sign-in screens included. The
+// page behind it takes no key and no click until it is answered; focus then
+// goes back to the control it was asked from. A `text` makes it a question
+// with a box to type in; no `no` leaves one button.
+function _showQuestion({ title = 'SlowBooks Pro', message, yes, no, danger, start, text }, answered) {
+    const overlay = document.createElement('div');
+    overlay.className = 'choice-overlay';
+    overlay.setAttribute('style', 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,0.45);'
+        + 'display:flex;align-items:center;justify-content:center;padding:16px;');
+    const box = document.createElement('div');
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', 'choice-title');
+    box.setAttribute('aria-describedby', 'choice-text');
+    box.setAttribute('style', 'background:var(--panel-bg,#fff);color:var(--text-primary,#111);'
+        + 'border:1px solid var(--panel-border,#c0c8d0);border-radius:6px;padding:18px 20px;'
+        + 'max-width:440px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,0.35);font-size:13px;');
+    const h = document.createElement('h3');
+    h.id = 'choice-title';
+    h.textContent = title;
+    h.setAttribute('style', 'margin:0 0 8px;font-size:15px;');
+    const p = document.createElement('p');
+    p.id = 'choice-text';
+    p.textContent = message;
+    p.setAttribute('style', 'margin:0 0 12px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere;'
+        + 'max-height:60vh;overflow-y:auto;');
+    const buttons = document.createElement('div');
+    buttons.setAttribute('style', 'display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;');
+    const button = (label, cls, answer) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `btn ${cls}`;
+        b.textContent = label;
+        b.dataset.answer = answer;
+        buttons.append(b);
+        return b;
+    };
+    const noBtn = no ? button(no, 'btn-secondary', 'no') : null;
+    const yesBtn = button(yes, danger ? 'btn-danger' : 'btn-primary', 'yes');
+    let input = null;
+    if (text !== undefined) {
+        input = document.createElement('input');
+        input.type = 'text';
+        input.autocomplete = 'off';
+        input.value = text == null ? '' : text;
+        input.setAttribute('aria-labelledby', 'choice-text');
+        input.setAttribute('style', 'width:100%;box-sizing:border-box;padding:6px 8px;margin:0 0 12px;');
+    }
+    box.append(h, p, ...(input ? [input] : []), buttons);
+    overlay.appendChild(box);
+
+    // an item of a row's More hands back to More: the menu closes
+    const opener = RowMore.buttonOf(dialogOpener());
+    const openedAt = Date.now();
+    let keyed = _byKeyboard();
+    // The key that asked the question does not answer it: until a key is
+    // pressed afresh, what is left of the last one (its repeat, its press
+    // or its release) does nothing here.
+    let fresh = false;
+    const finish = (said) => {
+        document.removeEventListener('keydown', onKey, true);
+        document.removeEventListener('keypress', onRest, true);
+        document.removeEventListener('keyup', onRest, true);
+        overlay.remove();
+        if (opener && document.contains(opener)) focusFor(opener, keyed);
+        answered({ yes: said, text: input ? input.value : null });
+    };
+    const stops = [input, noBtn, yesBtn].filter(Boolean);
+    // capture: the keys are this question's, not the form's or the page's
+    // underneath (Escape would close the form, Ctrl+S save it)
+    const onKey = (e) => {
+        const active = document.activeElement;
+        // the closing-date password came up over it: that box has the keys
+        if (active && !overlay.contains(active)
+            && (overlay.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+        e.stopPropagation();
+        if (e.repeat && !fresh) { e.preventDefault(); return; }
+        fresh = true;
+        keyed = true;
+        if (e.isComposing) return;  // an input method's own Enter or Escape
+        if (e.key === 'Escape') { e.preventDefault(); finish(false); return; }
+        if (e.key === 'Tab') {
+            e.preventDefault();
+            const step = e.shiftKey ? -1 : 1;
+            const at = stops.indexOf(active);
+            stops[at < 0 ? 0 : (at + step + stops.length) % stops.length].focus();
+            return;
+        }
+        if (e.key === 'Enter' && input && active === input) { e.preventDefault(); finish(true); return; }
+        // focus went elsewhere (a page behind that finished loading): bring
+        // it back rather than let the key act there
+        if (!box.contains(active)) { e.preventDefault(); first.focus(); return; }
+        // the browser's own Back and Save Page, which the page keeps off
+        if (SaveKeys.isSaveS(e) || (window.App && App.isBackKey && App.isBackKey(e))) e.preventDefault();
+        if (active !== input && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) p.scrollTop += e.key === 'ArrowDown' ? 40 : -40;
+    };
+    const onRest = (e) => { if (!fresh) e.preventDefault(); };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('keypress', onRest, true);
+    document.addEventListener('keyup', onRest, true);
+    // a press beside the box leaves the keyboard where it is
+    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) e.preventDefault(); });
+    overlay.addEventListener('pointerdown', () => { keyed = false; });
+    const answer = (said) => (e) => {
+        // the second click of the double-click that asked is no answer
+        if (e.detail > 1 && Date.now() - openedAt < 500) return;
+        finish(said);
+    };
+    if (noBtn) noBtn.addEventListener('click', answer(false));
+    yesBtn.addEventListener('click', answer(true));
+    document.body.appendChild(overlay);
+    const first = input || (start === 'no' && noBtn ? noBtn : yesBtn);
+    first.focus();
+    if (input) input.select();
 }
 
 // A duplicate check number (#481): the server's 409 (code
@@ -4781,7 +4844,7 @@ const RecordAttachments = {
     },
 
     async remove(button) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         const box = button.closest('.record-attachments');
         try {
             await API.del(`/attachments/${button.dataset.attachment}`);

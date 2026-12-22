@@ -164,7 +164,7 @@ def test_hold_ui_uses_the_apps_dialog_and_theme_classes():
     bills_js = (JS / "bills.js").read_text(encoding="utf-8")
     start = bills_js.index("isHeld(b) {")
     hold = bills_js[start : bills_js.index("async afterHold(id, turn) {")]
-    assert "prompt(" not in hold
+    assert "prompt(" not in hold and "askText(" not in hold
     assert '<label for="bill-hold-reason">Reason (optional)</label>' in hold
     assert '<input id="bill-hold-reason" name="reason" maxlength="500"' in hold
     assert 'onclick="BillsPage.view(${bill.id})">Cancel</button>' in hold

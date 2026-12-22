@@ -14,10 +14,10 @@ function load() {
         console, window: {}, document: { addEventListener() {} },
         App: { settings: { warn_date_past: 'true', warn_date_past_days: '90' } },
         formatDate: s => s,
-        confirm: (m) => { asked.push(m); return true; },
     };
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/utils.js'), 'utf8') + '\nthis.TxnWarn = TxnWarn;', ctx);
+    ctx.askConfirm = (m) => { asked.push(m); return true; };  // utils.js's own, answered
     return { TxnWarn: ctx.TxnWarn, asked };
 }
 

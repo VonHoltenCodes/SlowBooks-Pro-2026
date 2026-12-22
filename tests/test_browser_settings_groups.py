@@ -23,6 +23,8 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_browser_grid import _open_at  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     _visit,
@@ -30,7 +32,6 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
-from tests.splash import NO_SPLASH  # noqa: E402
 
 ALL_GROUPS = [
     "company",
@@ -599,7 +600,7 @@ def test_a_ticked_token_box_is_no_unsaved_change(browser, company, books):
         assert page.evaluate(TOKEN_DIRTY) == TOKEN_CLEAN
         # leaving asks nothing
         asked = []
-        page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+        on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
         # an edit elsewhere is one group's, and its undo leaves none
         page.click("#settings-tab-company")
         name = page.input_value('[name="company_name"]')

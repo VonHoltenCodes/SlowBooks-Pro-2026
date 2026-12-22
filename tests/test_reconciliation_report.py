@@ -163,7 +163,7 @@ def test_finish_is_offered_and_says_why_it_cannot_finish():
         r"async finishReconcile\(reconId, accountId\).*?\n    },\n", JS, re.S
     ).group(0)
     assert "the difference is ${formatCurrency(data.difference)}" in finish
-    assert finish.index("data.difference") < finish.index("confirm(")
+    assert finish.index("data.difference") < finish.index("askConfirm(")
     assert "showReconReport(reconId)" in finish
     report = re.search(
         r"async showReconReport\(reconId, onClose\).*?\n    },\n", JS, re.S

@@ -22,7 +22,7 @@ function load({ confirmAnswer = true, elements = {}, stored = {} } = {}) {
         AccountQuickAdd: { picker: (html) => html, register: () => {} },
         App: { _navSeq: 1 },
         Store: { get: (k, d) => (k in stored ? stored[k] : d), set: (k, v) => { stored[k] = v; } },
-        confirm: (msg) => { calls.confirm.push(msg); return confirmAnswer; },
+        askConfirm: (msg) => { calls.confirm.push(msg); return confirmAnswer; },
         toast: (msg, kind) => { calls.toast.push([msg, kind]); },
         API: {
             post: async (url, body) => {

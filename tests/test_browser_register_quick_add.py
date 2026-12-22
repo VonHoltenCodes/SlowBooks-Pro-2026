@@ -10,6 +10,7 @@ import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question  # noqa: E402
 from tests.test_browser_ui import _open  # noqa: E402
 from tests.test_theme_contrast import browser_fixture  # noqa: E402,F401  (the fixture)
 
@@ -450,7 +451,7 @@ def test_voiding_a_posting_opened_from_the_register_comes_back_to_the_register(b
     page.route("**/api/accounts*", lambda r: r.fulfill(json=CHART))
     page.route("**/api/journal**", journal)
     page.route("**/api/attachments/**", lambda r: r.fulfill(json=[]))
-    page.on("dialog", lambda d: d.accept())
+    on_question(page, lambda d: d.accept())
     try:
         page.goto(page.url.split("#")[0] + "#/banking/1")
         page.wait_for_selector("#qe-category")

@@ -59,6 +59,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.models.preferences import UserPreference  # noqa: E402
+from tests.app_questions import on_question
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     REDIRECTS,
     _ok,
@@ -68,7 +70,6 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
-from tests.splash import NO_SPLASH  # noqa: E402
 
 JS = Path(__file__).resolve().parents[1] / "app" / "static" / "js"
 USER_PW = "long-enough-pw"
@@ -716,7 +717,7 @@ def test_a_read_only_sign_in_leaves_settings_unasked(
     reader = _reader(company, db_session)
     page, handled = _signed_in(browser, reader, "readonly")
     asked = []
-    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
     try:
         # the order of a first page: Settings is in before the role is known
         page.evaluate(
@@ -822,7 +823,7 @@ def test_a_bookkeeper_on_a_first_page_of_settings(browser, company, books, db_se
     keeper = _keeper(company, db_session)
     page, handled = _signed_in(browser, keeper, "bookkeeper")
     asked = []
-    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
     try:
         # the order of a first page: Settings is in before the role is known
         page.evaluate("""() => { if (App._roleObserver) App._roleObserver.disconnect();

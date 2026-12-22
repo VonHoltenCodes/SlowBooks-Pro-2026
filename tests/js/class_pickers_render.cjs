@@ -72,7 +72,7 @@ function context(dir, { settings = {}, kind = 'business', routes = {} } = {}) {
         history: { state: null, pushState: noop, replaceState: noop },
         MutationObserver: function () { this.observe = noop; this.disconnect = noop; },
         requestAnimationFrame: (f) => f(),
-        confirm: () => true, alert: noop, prompt: () => null,
+        askConfirm: () => true, alert: noop, askText: () => null,
         CAPTURED: captured,
         // the areas turned off under Settings → Features (renderAll's off)
         FEATURES_OFF: featuresOff.slice(),

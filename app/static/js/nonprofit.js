@@ -119,7 +119,7 @@ const ReleasesPage = {
     },
 
     async voidEntry(id) {
-        if (!confirm('Void this release? A reversing entry is posted; the original stays in the ledger.')) return;
+        if (!(await askConfirm('Void this release? A reversing entry is posted; the original stays in the ledger.', { danger: true }))) return;
         try {
             await API.post(`/nonprofit/releases/${id}/void`, {});
             toast('Release voided');
@@ -293,7 +293,7 @@ const AllocationsPage = {
     },
 
     async deleteRule(id) {
-        if (!confirm('Delete this rule? Rules with posted runs cannot be deleted — deactivate them instead.')) return;
+        if (!(await askConfirm('Delete this rule? Rules with posted runs cannot be deleted — deactivate them instead.', { danger: true }))) return;
         try {
             await API.del(`/nonprofit/allocation-rules/${id}`);
             toast('Rule deleted');
@@ -389,7 +389,7 @@ const AllocationsPage = {
     },
 
     async voidEntry(id) {
-        if (!confirm('Void this allocation? A reversing entry is posted; the cost returns to unassigned.')) return;
+        if (!(await askConfirm('Void this allocation? A reversing entry is posted; the cost returns to unassigned.', { danger: true }))) return;
         try {
             await API.post(`/nonprofit/allocations/${id}/void`, {});
             toast('Allocation voided');
@@ -409,7 +409,7 @@ const Donors = {
     async emailAcknowledgment(kind, id) {
         // while test mode is on (#1556) the question says where it will go
         const ask = 'Send the acknowledgment letter to (leave as-is to use the donor\'s email):';
-        const to = prompt(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask, '');
+        const to = await askText(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask, '');
         if (to === null) return;
         try {
             const r = await API.post(`/donors/gifts/${kind}/${id}/acknowledgment/email`, { recipient: to.trim() || null });

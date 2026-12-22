@@ -11,6 +11,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question
 from tests.test_browser_report_views import _open_at  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     _visit,
@@ -36,7 +37,7 @@ def test_the_report_is_shown_and_billed_once(browser, client, seed_accounts):
     )
     due = f"${rep['total_due']:,.2f}"
     page, handled = _open_at(browser, client, "#/hr/union")
-    page.on("dialog", lambda d: d.accept())
+    on_question(page, lambda d: d.accept())
     try:
         _visit(page, handled, "#/hr/union")
         page.get_by_role("heading", name="Fund Reports").wait_for()

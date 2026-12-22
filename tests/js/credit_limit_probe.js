@@ -16,7 +16,7 @@ const ctx = {
   App: { settings: { home_currency: 'USD' } },
   T: (s) => s,
   formatCurrency: (n) => '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-  confirm: (msg) => { asked.push(msg); return answer; },
+  askConfirm: (msg) => { asked.push(msg); return answer; },
   API: { get: async (path) => { if (!path.startsWith('/invoices?customer_id=')) throw new Error(path); return invoices; } },
 };
 // utils.js's fetchAllPages: every page of a list (one page here)

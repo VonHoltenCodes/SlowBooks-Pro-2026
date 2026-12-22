@@ -300,7 +300,7 @@ const UnionPage = {
     },
 
     async deleteLocal(id) {
-        if (!confirm('Delete this local? A local with employees or rate sheets is kept; mark it inactive instead.')) return;
+        if (!(await askConfirm('Delete this local? A local with employees or rate sheets is kept; mark it inactive instead.', { danger: true }))) return;
         try { await API.del(`/union/locals/${Number(id)}`); toast('Local deleted'); App.navigate('#/hr/union'); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -429,7 +429,7 @@ const UnionPage = {
     },
 
     async deleteClass(id) {
-        if (!confirm('Delete this classification? One in use is kept; mark it inactive instead.')) return;
+        if (!(await askConfirm('Delete this classification? One in use is kept; mark it inactive instead.', { danger: true }))) return;
         try { await API.del(`/union/classifications/${Number(id)}`); toast('Classification deleted'); UnionPage._reloadLocal(); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -519,7 +519,7 @@ const UnionPage = {
     },
 
     async deleteFund(id) {
-        if (!confirm('Delete this fund? One a sheet gives a rate is kept; mark it inactive instead.')) return;
+        if (!(await askConfirm('Delete this fund? One a sheet gives a rate is kept; mark it inactive instead.', { danger: true }))) return;
         try { await API.del(`/union/funds/${Number(id)}`); toast('Fund deleted'); UnionPage._reloadLocal(); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -588,7 +588,7 @@ const UnionPage = {
     },
 
     async deleteSheet(id, localId) {
-        if (!confirm('Delete this rate sheet and every rate on it? The sheet before it runs on through its dates.')) return;
+        if (!(await askConfirm('Delete this rate sheet and every rate on it? The sheet before it runs on through its dates.', { danger: true }))) return;
         try { await API.del(`/union/sheets/${Number(id)}`); toast('Rate sheet deleted'); App.navigate(`#/hr/union/${Number(localId)}`); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -1554,7 +1554,7 @@ const UnionPage = {
     async makeFundBill() {
         const fr = UnionPage._fr;
         if (!fr || fr.vendor_id === '') return;
-        if (!confirm('Make a vendor bill to the fund office for what of this report is not billed yet?')) return;
+        if (!(await askConfirm('Make a vendor bill to the fund office for what of this report is not billed yet?'))) return;
         try {
             const r = await API.post('/union/fund-reports/bill', { local_id: fr.local_id, vendor_id: Number(fr.vendor_id), month: fr.month, basis: fr.basis });
             toast(`Bill ${r.bill_number} made for ${formatCurrency(r.total)}`);
@@ -1984,7 +1984,7 @@ const UnionPage = {
     },
 
     async deleteLaborSetup(id) {
-        if (!confirm('Delete this labor rate setup?')) return;
+        if (!(await askConfirm('Delete this labor rate setup?', { danger: true }))) return;
         try {
             await API.del(`/union/labor-rate/setups/${Number(id)}`);
             toast('Setup deleted');

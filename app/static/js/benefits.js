@@ -191,7 +191,7 @@ const BenefitsPage = {
     },
 
     async retireCode(id) {
-        if (!confirm('Retire this code? Posted pay runs keep it; it just stops applying.')) return;
+        if (!(await askConfirm('Retire this code? Posted pay runs keep it; it just stops applying.'))) return;
         try { await API.del(`/benefits/codes/${id}`); toast('Code retired'); App.navigate('#/hr/benefits'); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -254,7 +254,7 @@ const BenefitsPage = {
     },
 
     async deleteRate(codeId, rateId) {
-        if (!confirm('Delete this dated rate?')) return;
+        if (!(await askConfirm('Delete this dated rate?', { danger: true }))) return;
         try { await API.del(`/benefits/codes/${codeId}/rates/${rateId}`); toast('Rate deleted'); BenefitsPage.showRates(codeId); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -352,7 +352,7 @@ const BenefitsPage = {
     },
 
     async deleteGroup(id) {
-        if (!confirm('Delete this group? Members keep their own enrollments but lose the group codes.')) return;
+        if (!(await askConfirm('Delete this group? Members keep their own enrollments but lose the group codes.', { danger: true }))) return;
         try { await API.del(`/benefits/groups/${id}`); toast('Group deleted'); App.navigate('#/hr/benefits'); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -461,7 +461,7 @@ const BenefitsPage = {
     },
 
     async endEnrollment(id, empId) {
-        const when = prompt('End date (YYYY-MM-DD) to keep it on file, or leave blank to remove it:', todayISO());
+        const when = await askText('End date (YYYY-MM-DD) to keep it on file, or leave blank to remove it:', todayISO());
         if (when === null) return;
         try {
             await API.del(`/benefits/enrollments/${id}${when ? `?end_date=${when}` : ''}`);
@@ -550,13 +550,13 @@ const BenefitsPage = {
     },
 
     async createRemittanceBill(vendorId, start, end) {
-        if (!confirm('Create a vendor bill for this period\'s withholdings and employer contributions?')) return;
+        if (!(await askConfirm('Create a vendor bill for this period\'s withholdings and employer contributions?'))) return;
         try { const r = await API.post('/benefits/remittance/bill', { vendor_id: vendorId, start_date: start, end_date: end }); toast(`Bill ${r.bill_number} created for ${formatCurrency(r.total)}`); App.navigate('#/hr/benefits'); }
         catch (err) { toast(err.message, 'error'); }
     },
 
     async rebuildYTD(year) {
-        if (!confirm(`Rebuild ${year} accumulators from the pay-stub snapshots?`)) return;
+        if (!(await askConfirm(`Rebuild ${year} accumulators from the pay-stub snapshots?`))) return;
         try { const r = await API.post(`/benefits/ytd/rebuild?year=${year}`, {}); toast(`${r.rows} rows rebuilt`); App.navigate('#/hr/benefits'); }
         catch (err) { toast(err.message, 'error'); }
     },

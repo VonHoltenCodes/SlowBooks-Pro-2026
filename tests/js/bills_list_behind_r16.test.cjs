@@ -36,7 +36,7 @@ function context({ hash = '#/bills/7', under = '#/bills' } = {}) {
         T: (s) => s,
         hint: () => '',
         toast: () => {},
-        confirm: () => true,
+        askConfirm: () => true,
         $: (sel) => ({ '#page-content': box, '#bill-status-filter': filter }[sel] || null),
         filterRows: (id, rows) => calls.push(`filter ${id} ${rows} = ${filter.value}`),
         openModal: (title) => calls.push(`dialog: ${title}`),

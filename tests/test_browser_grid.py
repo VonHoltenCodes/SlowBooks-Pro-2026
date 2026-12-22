@@ -257,7 +257,7 @@ def _save_report(page, name, ready):
     showing is not that done: Escape pressed in between closed the dialog
     saved from, the report then opened again over the list, and the wait
     for no dialog ran out (CI, once). The wait is for the report reopened."""
-    page.evaluate("(n) => { window.prompt = () => n; }", name)
+    page.evaluate("(n) => { window.askText = async () => n; }", name)
     old = page.evaluate_handle("() => document.getElementById('report-content')")
     page.get_by_role("button", name="Add to Saved Reports…").click()
     page.wait_for_function(SAVED_AND_REOPENED, arg=[old, name, ready])

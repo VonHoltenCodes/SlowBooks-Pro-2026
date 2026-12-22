@@ -2166,7 +2166,7 @@ const App = {
         // Deleting is for an account that was never used. Anything with
         // history, or anything the books resolve by number, is refused by
         // the server with a reason — deactivating is the answer there.
-        if (!confirm(`Delete "${name}"? This only works if nothing has ever posted to it. If it has history, deactivate it instead.`)) return;
+        if (!(await askConfirm(`Delete "${name}"? This only works if nothing has ever posted to it. If it has history, deactivate it instead.`, { danger: true }))) return;
         try {
             await API.del(`/accounts/${id}`);
             toast('Account deleted');
@@ -2822,7 +2822,7 @@ const App = {
         // named as the document it makes: Quick Entry sends no is_pledge,
         // so a nonprofit's entry is a program-fee Invoice, not a Pledge
         // (asSaid: the name is the document's own, not reworded to Pledge)
-        let zero = ZeroTotal.ask(invoiceDocName(App.qeInvoiceData(form)), App.qeRecalc().total, true);
+        let zero = await ZeroTotal.ask(invoiceDocName(App.qeInvoiceData(form)), App.qeRecalc().total, true);
         if (!zero) return;
         if (form.customer_id.value === '__new__') {
             if (!(await App.qeSaveNewCustomer())) return;
@@ -2832,7 +2832,7 @@ const App = {
         const total = App.qeRecalc().total;
         const entry = App.qeInvoiceData(form);
         if (ZeroTotal.isZero(total) && !zero.allow_zero_total) {
-            zero = ZeroTotal.ask(invoiceDocName(entry), total, true);
+            zero = await ZeroTotal.ask(invoiceDocName(entry), total, true);
             if (!zero) return;
         }
         try {

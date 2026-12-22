@@ -270,7 +270,7 @@ const JobCostsPage = {
         // $0.00 is asked about first, as every line form asks (ZeroTotal); a
         // job cost is never posted for nothing, so Yes is answered in a sentence
         // (the total the form shows decides it: each line to the cent, as drawn)
-        if (!ZeroTotal.ask(T('Job Cost Entry'), JobCostsPage.recalc())) return;
+        if (!(await ZeroTotal.ask(T('Job Cost Entry'), JobCostsPage.recalc()))) return;
         if (!lines.length) { toast('Add at least one line with a quantity and rate', 'error'); return; }
         if (!(await TxnWarn.ok(form))) return;
         try {
@@ -653,7 +653,7 @@ const JobCostsPage = {
     },
 
     async voidEntry(id) {
-        if (!confirm(Terms.text('Void this job cost entry? A reversing entry is posted; the original stays in the ledger.'))) return;
+        if (!(await askConfirm(Terms.text('Void this job cost entry? A reversing entry is posted; the original stays in the ledger.'), { danger: true }))) return;
         try {
             await API.post(`/job-costs/${id}/void`, {});
             toast(`${T('Job')} cost voided`);

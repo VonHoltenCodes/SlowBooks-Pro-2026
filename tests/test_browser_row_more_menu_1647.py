@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from app.models.change_orders import ChangeOrder
+from tests.app_questions import on_question
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
@@ -70,7 +71,7 @@ def _in_the_app(client, job_id, test, width=1280, height=800):
         page = browser.new_page(viewport={"width": width, "height": height})
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.on("dialog", lambda dialog: dialog.accept())
+        on_question(page, lambda dialog: dialog.accept())
 
         def serve(route):
             url = urlsplit(route.request.url)

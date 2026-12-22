@@ -76,7 +76,7 @@ function settingsContext(construction) {
         Terms: { text: (s) => s, isNonprofit: () => false, isConstruction: () => construction },
         formatCurrency: (v) => String(v),
         formatDate: (v) => v,
-        openModal() {}, closeModal() {}, toast() {}, prompt() {}, confirm: () => true,
+        openModal() {}, closeModal() {}, toast() {}, askText() {}, askConfirm: () => true,
     };
     vm.createContext(context);
     // the section notes' helper (#977), loaded before settings.js as on the page

@@ -22,6 +22,7 @@ import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question  # noqa: E402
 from tests.test_browser_register_quick_add import CHART, REGISTER  # noqa: E402
 from tests.test_browser_ui import API, ORIGIN, _open_raw  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixture)
@@ -95,7 +96,7 @@ def _questions(page, answer):
         asked.append(d.message)
         d.accept() if answer else d.dismiss()
 
-    page.on("dialog", _dialog)
+    on_question(page, _dialog)
     return asked
 
 

@@ -175,11 +175,11 @@ const SettingsPage = {
     // Before a save that moves the company onto a period calendar: the
     // year it gives, and that it cannot be changed afterwards. False when
     // the person says no.
-    _confirmFiscalCalendar(data) {
+    async _confirmFiscalCalendar(data) {
         const sel = document.getElementById('fiscal-calendar');
         if (!sel || sel.disabled || sel.getAttribute('data-saved') !== 'months') return true;
         if (!SettingsPage._isPeriodScheme(data.fiscal_calendar)) return true;
-        return confirm('Put this company on ' + SettingsPage._schemeName(data.fiscal_calendar) + '? '
+        return await askConfirm('Put this company on ' + SettingsPage._schemeName(data.fiscal_calendar) + '? '
             + SettingsPage._fiscalYearSentence(data) + ' '
             + 'Once saved, the fiscal calendar, its year end and the 53rd-week period cannot be changed, '
             + 'and the company cannot go back to months. Nothing already posted changes.');
@@ -689,7 +689,7 @@ const SettingsPage = {
     // (app_icon): when the deleted one was in use that is the turtle, and
     // the picker's checked radio follows it.
     async deleteAppIcon(id) {
-        if (!confirm('Delete this icon? If it is the one in use, the app goes back to the turtle.')) return;
+        if (!(await askConfirm('Delete this icon? If it is the one in use, the app goes back to the turtle.', { danger: true }))) return;
         try {
             const res = await API.del('/uploads/app-icons/' + id);
             toast('Icon deleted');
@@ -2203,17 +2203,33 @@ const SettingsPage = {
         const navigate = App.navigate;
         App.navigate = function (hash) {
             const target = String(hash || '').replace('#', '') || '/';
+            // a further move while the question is up (the browser's own
+            // Back) is answered with it; Yes goes where the last one leads
+            if (SettingsPage._leaveAsked) {
+                SettingsPage._leaveAsked.args = arguments;
+                return SettingsPage._leaveAsked.done;
+            }
             if (target !== '/settings' && SettingsPage.isDirty()) {
-                if (!confirm('You have unsaved changes in Settings. Leave without saving them?')) {
-                    // The browser has already moved to the link's new entry
-                    // (or the one Back/Forward went to); the page is still
-                    // Settings, so the history goes back to the Settings
-                    // entry itself, nothing re-rendered on the way, and the
-                    // toolbar's Back keeps what that entry has behind it.
-                    if (location.hash !== '#/settings') App.stayPut();
-                    return Promise.resolve();
-                }
-                SettingsPage._snapshot = null;
+                const move = { args: arguments, done: null };
+                SettingsPage._leaveAsked = move;
+                move.done = (async () => {
+                    let leave = false;
+                    try {
+                        leave = await askConfirm('You have unsaved changes in Settings. Leave without saving them?');
+                    } finally { SettingsPage._leaveAsked = null; }
+                    if (!leave) {
+                        // The browser has already moved to the link's new entry
+                        // (or the one Back/Forward went to); the page is still
+                        // Settings, so the history goes back to the Settings
+                        // entry itself, nothing re-rendered on the way, and the
+                        // toolbar's Back keeps what that entry has behind it.
+                        if (location.hash !== '#/settings') App.stayPut();
+                        return undefined;
+                    }
+                    SettingsPage._snapshot = null;
+                    return navigate.apply(App, move.args);
+                })();
+                return move.done;
             }
             return navigate.apply(this, arguments);
         };
@@ -2235,7 +2251,7 @@ const SettingsPage = {
     // the edits (a Save then writes them over the other change). A change
     // that reached no field on the form leaves the edits alone. A page
     // opening reads the settings afresh anyway, so only focus counts here.
-    _changedElsewhere(detail) {
+    async _changedElsewhere(detail) {
         const d = detail || {};
         if (d.reason !== 'focus') return false;
         const form = document.getElementById('settings-form');
@@ -2249,9 +2265,15 @@ const SettingsPage = {
             const named = k => Object.prototype.hasOwnProperty.call(snap, k)
                 || !!(form.elements && typeof form.elements.namedItem === 'function' && form.elements.namedItem(k));
             if (!changed.some(named)) return false;
-            if (!confirm('These settings were changed somewhere else (another window, a script or an API token) '
-                + 'while you had unsaved changes here. Show the saved settings? Your unsaved changes on this page will be lost.'
-                + '\n\nCancel keeps your changes; saving them then replaces the other change.')) return false;
+            if (SettingsPage._askingElsewhere) return false;  // asked already, still up
+            SettingsPage._askingElsewhere = true;
+            let show = false;
+            try {
+                show = await askConfirm('These settings were changed somewhere else (another window, a script or an API token) '
+                    + 'while you had unsaved changes here. Show the saved settings? Your unsaved changes on this page will be lost.'
+                    + '\n\nCancel keeps your changes; saving them then replaces the other change.');
+            } finally { SettingsPage._askingElsewhere = false; }
+            if (!show || !String(location.hash || '').startsWith('#/settings')) return false;
         }
         SettingsPage._snapshot = null;
         App.navigate('#/settings');
@@ -2622,7 +2644,7 @@ const SettingsPage = {
                     ? `<input type="checkbox" aria-label="${escapeHtml(t.label)} can ${k === 'payroll' ? 'run payroll' : 'import'}" style="width:auto;" ${t['allow_' + k] ? 'checked' : ''} onchange="SettingsPage.updateApiToken(${t.id}, {allow_${k}: this.checked})">`
                     : (t['allow_' + k] ? 'Yes' : 'No')}</td>`).join('')}
                 <td>${t.last_used_at ? formatDate(t.last_used_at) : '—'}</td>
-                <td class="actions">${rowAction('Revoke', `if (confirm('Revoke this token? A revoked token stays revoked.')) SettingsPage.updateApiToken(${t.id}, {is_active: false})`, { attrs: `type="button" aria-label="Revoke ${escapeHtml(t.label)}"`, off: t.is_active ? '' : 'This token is already revoked: a revoked token stays revoked' })}
+                <td class="actions">${rowAction('Revoke', `SettingsPage.revokeApiToken(${t.id})`, { attrs: `type="button" aria-label="Revoke ${escapeHtml(t.label)}"`, off: t.is_active ? '' : 'This token is already revoked: a revoked token stays revoked' })}
                 </td>
             </tr>`).join('');
             $('#api-token-list').innerHTML = `<div class="table-container"><table>
@@ -2687,6 +2709,11 @@ const SettingsPage = {
     copyApiTokenSecret() {
         const el = $('#api-token-secret');
         return copyToClipboard(el ? el.textContent : '', 'Token', el);
+    },
+
+    async revokeApiToken(id) {
+        if (!(await askConfirm('Revoke this token? A revoked token stays revoked.', { danger: true }))) return;
+        await SettingsPage.updateApiToken(id, { is_active: false });
     },
 
     async updateApiToken(id, patch) {
@@ -2810,7 +2837,7 @@ const SettingsPage = {
     },
 
     async resetUserPassword(id, username) {
-        const pw = prompt(`New password for ${username} (min 8 characters):`);
+        const pw = await askText(`New password for ${username} (min 8 characters):`);
         if (!pw) return;
         try {
             await API.put(`/users/${id}`, { password: pw });
@@ -3090,7 +3117,7 @@ const SettingsPage = {
             data.customer_deposit_account_ids = JSON.stringify(SettingsPage._customerDepositAccountsToSave(customerDepositBoxes));
         }
         // a period calendar is for good (#1504): say so before it is saved
-        if (!SettingsPage._confirmFiscalCalendar(data)) return;
+        if (!(await SettingsPage._confirmFiscalCalendar(data))) return;
         const btn = document.getElementById('settings-save-btn');
         if (btn) btn.disabled = true;
         try {
@@ -3239,7 +3266,7 @@ const SettingsPage = {
     },
 
     async removeLogo() {
-        if (!confirm('Remove the company logo? Documents print without one until you upload another.')) return;
+        if (!(await askConfirm('Remove the company logo? Documents print without one until you upload another.', { danger: true }))) return;
         try {
             await API.del('/uploads/logo');
             toast('Logo removed');
@@ -3411,7 +3438,7 @@ const SettingsPage = {
         };
         const msg = (prompts[value] || prompts.business)
             + (others ? '\n\nYour other unsaved changes on this page are saved with it.' : '');
-        if (!confirm(msg)) { sel.value = previous; return; }
+        if (!(await askConfirm(msg))) { sel.value = previous; return; }
         const form = document.getElementById('settings-form');
         if (others && form && !form.reportValidity()) { sel.value = previous; return; }
         try {
@@ -4055,7 +4082,7 @@ const SettingsPage = {
     async addClaudeCompany() {
         const st = SettingsPage._claude.status || {};
         const name = st.here_name || 'this company';
-        if (!confirm(`Add ${name}? Every assistant already signed in to this connection, and any signed in later, will be able to read and change ${name}'s books as a bookkeeper. You can take it off again here at any time.`)) return;
+        if (!(await askConfirm(`Add ${name}? Every assistant already signed in to this connection, and any signed in later, will be able to read and change ${name}'s books as a bookkeeper. You can take it off again here at any time.`))) return;
         await SettingsPage._claudePress('add', 'claude-add', async c => {
             try {
                 c.status = await API.post('/switchboard/add');
@@ -4075,7 +4102,7 @@ const SettingsPage = {
         const co = file ? SettingsPage._claudeList().find(e => e && e.file === file) : null;
         const target = file || st.here_file || '';
         const name = file ? ((co && (co.name || co.file)) || file) : (st.company || 'this company');
-        if (!confirm(SettingsPage.claudeTakeOffQuestion(st, SettingsPage._claudeList(), file, name))) return;
+        if (!(await askConfirm(SettingsPage.claudeTakeOffQuestion(st, SettingsPage._claudeList(), file, name), { danger: true }))) return;
         const id = file ? `claude-take-off-${SettingsPage.claudeKey(file)}` : 'claude-take-off';
         await SettingsPage._claudePress('take-off', id, async c => {
             try {
@@ -4127,7 +4154,7 @@ const SettingsPage = {
     },
 
     async disconnectClaude() {
-        if (!confirm(SettingsPage.claudeDisconnectQuestion(SettingsPage._claude.status || {}, SettingsPage._claudeList()))) return;
+        if (!(await askConfirm(SettingsPage.claudeDisconnectQuestion(SettingsPage._claude.status || {}, SettingsPage._claudeList()), { danger: true }))) return;
         await SettingsPage._claudePress('disconnect', 'claude-disconnect', async c => {
             await SettingsPage._claudeDisconnect(c);
             return true;
@@ -4335,7 +4362,7 @@ const SettingsPage = {
     },
 
     async deleteBackup(filename) {
-        if (!confirm(`Delete the backup ${filename}? This cannot be undone.`)) return;
+        if (!(await askConfirm(`Delete the backup ${filename}? This cannot be undone.`, { danger: true }))) return;
         try {
             await API.del(`/backups/${encodeURIComponent(filename)}`);
             toast(`Backup deleted: ${filename}`);
@@ -4393,10 +4420,10 @@ const SettingsPage = {
 
     async removeLegacyFiles() {
         const n = (SettingsPage._legacyFiles && SettingsPage._legacyFiles.files) || 0;
-        if (!confirm(`Delete the ${n} ${n === 1 ? 'file' : 'files'} in the folder earlier versions shared between companies? `
+        if (!(await askConfirm(`Delete the ${n} ${n === 1 ? 'file' : 'files'} in the folder earlier versions shared between companies? `
             + 'Each company keeps its own copies inside its company file, so nothing in your books changes. '
             + 'This cannot be undone: a backup made before version 2.18, restored later, would come back '
-            + 'without its logo, attachments and employee documents.')) return;
+            + 'without its logo, attachments and employee documents.', { danger: true }))) return;
         try {
             const result = await API.del('/uploads/legacy');
             toast(`Removed ${result.removed} ${result.removed === 1 ? 'file' : 'files'} from the shared folder`);
@@ -4527,7 +4554,7 @@ const SettingsPage = {
                     break;
                 } catch (err) {
                     if (err.status === 409 && err.detail && err.detail.code === 'other_company') {
-                        if (!confirm(`${err.message}\n\nRestore it over this company anyway?`)) {
+                        if (!(await askConfirm(`${err.message}\n\nRestore it over this company anyway?`, { danger: true }))) {
                             btn.disabled = false;
                             btn.textContent = label;
                             return;
@@ -4536,7 +4563,7 @@ const SettingsPage = {
                         continue;
                     }
                     if (err.status === 409 && err.detail && (err.detail.code === 'other_key' || err.detail.code === 'wrong_recovery_key')) {
-                        const typed = prompt(`${err.message}\n\nRecovery key:`, '');
+                        const typed = await askText(`${err.message}\n\nRecovery key:`, '');
                         if (!typed) {
                             btn.disabled = false;
                             btn.textContent = label;
@@ -4834,7 +4861,7 @@ const SettingsPage = {
     },
 
     async deleteReminderRule(id) {
-        if (!confirm('Delete this reminder rule?')) return;
+        if (!(await askConfirm('Delete this reminder rule?', { danger: true }))) return;
         try {
             await API.del(`/collections/rules/${id}`);
             toast('Reminder rule deleted');
@@ -4927,7 +4954,7 @@ const SettingsPage = {
         const cfg = SettingsPage._msgConfig(kind);
         const m = SettingsPage._msgCache(kind).find(x => x.id === id);
         const name = m ? m.name : 'this message';
-        if (!confirm(`Delete the message "${name}"? ${cfg.keptNote}`)) return;
+        if (!(await askConfirm(`Delete the message "${name}"? ${cfg.keptNote}`, { danger: true }))) return;
         try {
             await API.del(`/invoice-messages/${id}`);
             toast('Message deleted');
@@ -5821,7 +5848,7 @@ const SettingsPage = {
         const removeBtn = document.getElementById('ai-settings-key-remove');
         if (removeBtn) {
             removeBtn.addEventListener('click', async () => {
-                if (!confirm('Remove the stored API key? AI Insights will be off until a new key is saved.')) return;
+                if (!(await askConfirm('Remove the stored API key? AI Insights will be off until a new key is saved.', { danger: true }))) return;
                 try {
                     // An explicit empty string is the API's "clear the key".
                     const updated = await API.put('/analytics/ai-config', { ...collectPayload(), api_key: '' });
@@ -6602,7 +6629,7 @@ SettingsPage.saveFund = async function (e, id) {
 };
 
 SettingsPage.renameClass = async function (id) {
-    const name = prompt(Terms.text('New class name:'));
+    const name = await askText(Terms.text('New class name:'));
     if (!name || !name.trim()) return;
     try {
         await API.put(`/classes/${id}`, { name: name.trim() });
@@ -6674,7 +6701,7 @@ SettingsPage.loadStandardCostCodes = async function () {
 };
 
 SettingsPage.renameCostCode = async function (id) {
-    const name = prompt('New cost code name:');
+    const name = await askText('New cost code name:');
     if (!name || !name.trim()) return;
     try {
         await API.put(`/cost-codes/${id}`, { name: name.trim() });
@@ -6781,7 +6808,7 @@ SettingsPage.addTradePackage = async function () {
 };
 
 SettingsPage.renameTradePackage = async function (id) {
-    const name = prompt('New trade package name:');
+    const name = await askText('New trade package name:');
     if (!name || !name.trim()) return;
     try {
         await API.put(`/trade-packages/${id}`, { name: name.trim() });
@@ -6802,7 +6829,7 @@ SettingsPage.saveTradePackageSections = async function (id) {
 };
 
 SettingsPage.deleteTradePackage = async function (id) {
-    if (!confirm('Delete this trade package?')) return;
+    if (!(await askConfirm('Delete this trade package?', { danger: true }))) return;
     try {
         await API.del(`/trade-packages/${id}`);
         toast('Trade package deleted');
@@ -6941,7 +6968,7 @@ SettingsPage.addEquipment = async function () {
 };
 
 SettingsPage.rateEquipment = async function (id) {
-    const v = prompt('Hourly rate:');
+    const v = await askText('Hourly rate:');
     if (v === null) return;
     try {
         await API.put(`/equipment/${id}`, { hourly_rate: parseFloat(v) || 0 });

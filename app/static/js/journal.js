@@ -399,7 +399,7 @@ const JournalPage = {
     },
 
     async deleteAttachment(attachmentId, id) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${attachmentId}`);
             toast('Attachment deleted');
@@ -757,7 +757,7 @@ const JournalPage = {
         e.preventDefault();
         const form = e.target;
         const lines = JournalPage.collectLines();
-        if (!ZeroTotal.ask('Journal Entry', lines.reduce((sum, l) => sum + l.debit + l.credit, 0))) return;
+        if (!(await ZeroTotal.ask('Journal Entry', lines.reduce((sum, l) => sum + l.debit + l.credit, 0)))) return;
         if (lines.length < 2) { toast('At least 2 lines required', 'error'); return; }
         // an entry already saved (opened from the journal or the register,
         // #388) asks before its changes save, as every edit does (#481)
@@ -833,7 +833,7 @@ const JournalPage = {
     },
 
     async void(id) {
-        if (!confirm('Void this journal entry? A reversing entry will be created.')) return;
+        if (!(await askConfirm('Void this journal entry? A reversing entry will be created.', { danger: true }))) return;
         try {
             await API.post(`/journal/${id}/void`);
             toast('Journal entry voided');

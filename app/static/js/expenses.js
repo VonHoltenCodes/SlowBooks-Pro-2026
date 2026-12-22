@@ -382,7 +382,7 @@ const ExpensesPage = {
                 is_billable: !!row.querySelector('.line-billable')?.checked,
             });
         });
-        if (!ZeroTotal.ask('Expense', lines.reduce((sum, l) => sum + l.amount, 0))) return;
+        if (!(await ZeroTotal.ask('Expense', lines.reduce((sum, l) => sum + l.amount, 0)))) return;
         if (missing) {
             toast(`Choose an account for line ${missing.n}: where should it be recorded?`, 'error');
             missing.sel.focus();
@@ -440,7 +440,7 @@ const ExpensesPage = {
     /** Wrong account, wrong amount? Void posts the mirror-image entry
      *  (the original stays in the ledger) — then enter it again. */
     async void(id) {
-        if (!confirm('Void this expense? A reversing entry will be posted; enter it again to correct it.')) return;
+        if (!(await askConfirm('Void this expense? A reversing entry will be posted; enter it again to correct it.', { danger: true }))) return;
         try {
             await API.post(`/expenses/${id}/void`);
             toast('Expense voided');
@@ -519,7 +519,7 @@ const ExpensesPage = {
     },
 
     async deleteAttachment(attachmentId, id) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${attachmentId}`);
             toast('Attachment deleted');
@@ -546,7 +546,7 @@ const Overdraft = {
         if (!acct || acct.bank_kind !== 'bank') return true;
         const after = PurchaseLines.cents(Number(acct.balance) - amount);
         if (after >= 0) return true;
-        return confirm(`${acct.name} will be overdrawn by ${formatCurrency(-after)}. ${action} anyway?`);
+        return await askConfirm(`${acct.name} will be overdrawn by ${formatCurrency(-after)}. ${action} anyway?`);
     },
 };
 

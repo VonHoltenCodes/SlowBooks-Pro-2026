@@ -9,12 +9,15 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question
 from tests.test_browser_report_views import _open_at  # noqa: E402
 from tests.test_local_tax_1691 import (  # noqa: E402
     _employee,
     _ok,
     _run,
     _worker,
+)
+from tests.test_local_tax_1691 import (
     setup as _setup,
 )
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
@@ -76,7 +79,7 @@ def test_a_jurisdiction_is_added_chosen_reported_and_billed(browser, client, set
         page.click("#ltr-form [type=submit]")
         page.wait_for_selector(".ltr-report")
         assert "$42.00 withheld" in page.locator(".ltr-report").inner_text()
-        page.on("dialog", lambda d: d.accept())
+        on_question(page, lambda d: d.accept())
         page.get_by_role("button", name="Make Bill to Test Tax Bureau").click()
         page.wait_for_selector("text=Already billed")
         again = page.get_by_role("button", name="Make Bill to Test Tax Bureau")
