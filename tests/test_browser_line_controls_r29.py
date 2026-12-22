@@ -586,6 +586,13 @@ def _sweep_split(browser, client, form):
                 })""",
             sel,
         )
+        # the amount on the journal entry's last line opened a blank one under
+        # it (test_browser_journal_next_line.py): these are the three to follow
+        page.evaluate(
+            """(sel) => document.querySelectorAll(`${sel} > tr:not([data-r29])`)
+                .forEach(r => r.remove())""",
+            sel,
+        )
         _split_named(page, sel, name, "opening", "ABC")
 
         # the chooser under line 1: the lines under it keep their numbers

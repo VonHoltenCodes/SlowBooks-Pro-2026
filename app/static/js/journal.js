@@ -478,7 +478,7 @@ const JournalPage = {
                 <h3 style="margin:12px 0 8px; font-size:14px;">Lines</h3>
                 <table class="line-items-table je-lines-table">
                     <thead><tr><th scope="col">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${JournalPage.jobHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-rate">Debit</th><th scope="col" class="col-rate">Credit</th><th scope="col" class="col-actions"></th></tr></thead>
-                    <tbody id="je-lines">
+                    <tbody id="je-lines" oninput="JournalPage.keepBlankLine(event.target)" onchange="JournalPage.keepBlankLine(event.target)">
                         <tr data-jeline="0">
                             <td><select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select></td>
                             <td><input class="je-desc"></td>
@@ -533,6 +533,7 @@ const JournalPage = {
             const row = body ? body.lastElementChild : null;
             if (row) JournalPage.fillLine(row, l);
         });
+        JournalPage.keepBlankLine();
         JournalPage.recalc();
         if (entry.reconciled_note) {
             const grid = form.querySelector('.form-grid');
@@ -670,6 +671,25 @@ const JournalPage = {
             </tr>`);
     },
 
+    // Has anything been put on a line: an account, a description, an amount?
+    lineStarted(row) {
+        const value = cls => String(row.querySelector(cls)?.value || '').trim();
+        return !!(value('.je-account') || value('.je-desc')
+            || parseFloat(value('.je-debit')) || parseFloat(value('.je-credit')));
+    },
+
+    // A blank line waits under the last one, so Tab goes on to it and Add
+    // Line is not pressed for each: starting the last line (`el`, the box
+    // just changed, is on it) opens the next. The keyboard stays where it
+    // is, and a line left blank is not saved (collectLines). With no `el`,
+    // a form just filled from an entry gets its blank line.
+    keepBlankLine(el = null) {
+        const body = $('#je-lines');
+        const last = body && body.lastElementChild;
+        if (!last || (el && !last.contains(el)) || !JournalPage.lineStarted(last)) return;
+        JournalPage.addLine();
+    },
+
     // Split support (nonprofit): the line's amount, and the expansion of
     // one row into the rule's shares — same account, the debit/credit
     // side preserved, fund and function set per share.
@@ -725,7 +745,7 @@ const JournalPage = {
         // an entry already saved (opened from the journal or the register,
         // #388) asks before its changes save, as every edit does (#481)
         if (!(await TxnWarn.ok(form, { editing: !!form.dataset.entryId }))) return;
-        if (!(await ClassWarn.ok(form, { rows: '#je-lines tr', cls: 'je-function' }))) return;
+        if (!(await ClassWarn.ok(form, { rows: '#je-lines tr', cls: 'je-function', used: JournalPage.lineStarted }))) return;
 
         const data = {
             date: form.date.value,
