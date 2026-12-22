@@ -395,3 +395,44 @@ def test_one_text_size_larger_at_1280_the_row_still_fits(client, db_session):
         page.keyboard.press("Escape")
 
     _in_the_app(client, job["id"], test, width=1280, height=860)
+
+
+def test_a_long_word_in_a_title_does_not_scroll_the_table(client, db_session):
+    """NEW-325: at 1280 and text size 115% the table had about a pixel to
+    spare, and a title with one long word ("Countertop replacement") set
+    the Title column wider than the room left: the table scrolled sideways.
+    The title is the one column of free text, so it gives way: a word
+    longer than the room breaks, and every row's buttons stay inside."""
+    job, cos = _books(client, extra=15)
+    line = {"description": "Test line", "cost_type": "material", "quantity": 1}
+    line.update({"unit_cost": 100, "markup_pct": 10})
+    for title in (
+        "Countertop replacement",
+        "Weatherstripping reinstallation",
+        "Telecommunications closet",
+        "Electromechanical recommissioning",
+    ):
+        body = {"job_id": job["id"], "kind": "owner", "lines": [line]}
+        body.update({"title": title, "date": "2026-11-28"})
+        _ok(client.post("/api/change-orders", json=body))
+
+    def test(page):
+        page.evaluate(_WIDER, 0.12)
+        page.evaluate(
+            "() => document.documentElement.setAttribute('data-text-size', '115')"
+        )
+        fit = page.evaluate(_FIT)
+        assert fit["scrollWidth"] <= fit["clientWidth"], fit
+        assert all(r is not None and r <= fit["edge"] for r in fit["rights"]), fit
+        # the short titles are as they were: one line or two, never more
+        short = page.evaluate("""() => {
+            const at = [...document.querySelectorAll('#co-log thead th')]
+                .findIndex(th => th.textContent.trim() === 'Title');
+            return [...document.querySelectorAll('#co-log tbody tr[data-id]')]
+                .filter(tr => /^(Pending|Approved|Potential) /.test(tr.children[at].textContent))
+                .map(tr => { const r = document.createRange(); r.selectNodeContents(tr.children[at]);
+                    return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size; });
+        }""")
+        assert short and max(short) <= 2, short
+
+    _in_the_app(client, job["id"], test, width=1280, height=860)
