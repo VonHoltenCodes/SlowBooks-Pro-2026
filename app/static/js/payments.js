@@ -264,16 +264,23 @@ const PaymentsPage = {
         Replace.set(form, 'deposit_to_account_id', p.deposit_to_account_id || '');
         Replace.set(form, 'notes', p.notes || '');
         await PaymentsPage.loadInvoices(p.customer_id);
+        // loading the invoices filled Apply oldest first, as for a new
+        // payment: only this payment's own amounts go in (#1710), and its
+        // rows count as typed, so a new date leaves them
+        for (const input of $$('#payment-invoices .alloc-amount, #payment-invoices .alloc-discount')) {
+            input.value = '';
+            if (input.dataset.invoice in back) input.dataset.edited = '1';
+        }
         for (const a of p.allocations || []) {
             const input = document.querySelector(`#payment-invoices .alloc-amount[data-invoice="${Number(a.invoice_id)}"]`);
             if (input) input.value = Number(a.amount).toFixed(2);
         }
         for (const d of p.discounts || []) {
             const input = document.querySelector(`#payment-invoices .alloc-discount[data-invoice="${Number(d.invoice_id)}"]`);
-            if (input) { input.value = Number(d.amount).toFixed(2); PaymentsPage._discountChanged(input); }
+            if (input) input.value = Number(d.amount).toFixed(2);
         }
         if ((parseFloat(p.unapplied) || 0) > 0 && $('#keep-credit')) $('#keep-credit').checked = true;
-        PaymentsPage._updateAllocStatus();
+        PaymentsPage._discountChanged();
         // a processing fee the payment came in net of stays on it (#1689)
         if (parseFloat(p.processing_fee) > 0) {
             form.insertAdjacentHTML('afterbegin', `<p id="payment-fee-note" style="font-size:12px; margin:0 0 8px;">${formatCurrency(p.processing_fee)} of this payment is a processing fee, and stays one when you save. To change the fee, void the payment and receive it again from its bank line.</p>`);
