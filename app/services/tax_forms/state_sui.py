@@ -53,6 +53,7 @@ def compute_sui(db, year: int, quarter: int, state: str | None = None) -> dict:
             joinedload(PayStub.pay_run),
             joinedload(PayStub.employee),
             selectinload(PayStub.benefits),
+            selectinload(PayStub.earnings),
         )
         .filter(PayRun.status == PayRunStatus.PROCESSED)
         .filter(PayRun.pay_date >= date(year, 1, 1))
@@ -90,7 +91,7 @@ def compute_sui(db, year: int, quarter: int, state: str | None = None) -> dict:
             )
         if st not in bases:
             bases[st] = Decimal(str(get_engine(st, year).suta_wage_base or 0))
-        wages = stub_taxable_wages(s)["fica"]
+        wages = stub_taxable_wages(s)["suta"]
         taxable_of[s.id] = _capped_wages(wages, filled[key], bases[st])
         filled[key] += wages
 

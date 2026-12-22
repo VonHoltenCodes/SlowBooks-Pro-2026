@@ -119,7 +119,8 @@ function shownWith(App, ctx, stored) {
     return out;
 }
 
-const OLD_HR = ['hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-deductions', 'hr-tax-forms', 'reseller-permits'];
+// Earnings Types (#1690) is one of the HR pages a company that hid them has no use for
+const OLD_HR = ['hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-earnings', 'hr-deductions', 'hr-tax-forms', 'reseller-permits'];
 
 test('a section hidden whole before the move hides what it held then, not what moved in', () => {
     const ctx = load();
@@ -128,7 +129,7 @@ test('a section hidden whole before the move hides what it held then, not what m
     let shown = shownWith(App, ctx, ['section:Payroll & HR']);
     // Union Payroll (#1654) came later than the move; its own switch, off
     // until turned on, decides whether it shows
-    assert.deepEqual(shown['Payroll & HR'], ['employees', 'payroll', 'hr-union']);
+    assert.deepEqual(shown['Payroll & HR'], ['employees', 'payroll', 'hr-union', 'hr-local-tax']);
     // Accounting hidden: Items & Services, which came from Manage, stays;
     // Fixed Assets and Opening Balances came from Banking, shown there
     shown = shownWith(App, ctx, ['section:Accounting']);

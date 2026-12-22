@@ -12,7 +12,7 @@ internal hardening notes see
 
 | Component | Technology |
 |-----------|-----------|
-| Backend | Python 3.13 + FastAPI (104 routers, 1036 API operations on 843 paths) |
+| Backend | Python 3.13 + FastAPI (105 routers, 1060 API operations on 860 paths) |
 | Database | SQLite company files (desktop, Server Edition) or PostgreSQL 17 + SQLAlchemy 2.0 |
 | Migrations | Alembic; every table and column change needs one (see below) |
 | Frontend | Vanilla HTML/CSS/JS (no framework) + self-hosted Chart.js 4.4.6 for analytics |
@@ -103,7 +103,7 @@ SlowBooks-Pro-2026/
 │       │   ├── style.css     # QB2003 "Default Blue" skin
 │       │   └── dark.css      # Dark mode CSS overrides
 │       └── js/               # SPA router, API wrapper, 40+ page modules
-│           ├── app.js              # Main SPA router (76 routes)
+│           ├── app.js              # Main SPA router (77 routes)
 │           ├── api.js              # HTTP wrapper (API.get/post/put/del)
 │           ├── employees.js        # Employee CRUD + Details modal
 │           ├── onboarding.js       # Onboarding checklists + e-signature

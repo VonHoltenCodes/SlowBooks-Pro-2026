@@ -20,6 +20,7 @@ const PayrollPage = {
                 <h2>Payroll</h2>
                 <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                     <a href="/api/payroll/opening-ytd/template" download style="font-size:12px">Opening balance template</a>
+                    <a class="btn btn-secondary" href="#/payroll/register">Payroll Register</a>
                     <button class="btn btn-secondary" onclick="PayrollPage.showOpeningImport()">Import opening balances</button>
                     <button class="btn btn-primary" onclick="PayrollPage.showRunForm()">+ New Pay Run</button>
                 </div>
@@ -179,6 +180,10 @@ const PayrollPage = {
             return;
         }
 
+        // the company's own pay items, when it has set any up (#1690)
+        const otherPay = typeof EarningsTypesPage !== 'undefined';
+        if (otherPay) await EarningsTypesPage.loadForRun(emps);
+
         let empRows = emps.map(e => `
             <tr data-emp-row="${e.id}">
                 <td><input type="checkbox" class="pr-check" data-emp="${e.id}" checked onchange="PayrollPage._clearPriorTables()" aria-label="Pay ${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}"></td>
@@ -208,6 +213,7 @@ const PayrollPage = {
                     <thead><tr><th scope="col" style="width:30px;"></th><th scope="col">Employee</th><th scope="col">Type</th><th scope="col" class="amount">Rate</th><th scope="col">Hours</th><th scope="col">Time Entries</th></tr></thead>
                     <tbody>${empRows}</tbody>
                 </table></div>
+                ${otherPay ? EarningsTypesPage.runFormHtml() : ''}
                 <div id="pr-prior-tables" hidden></div>
                 <div id="pr-error" role="alert" style="color:var(--danger);font-size:12px;margin-top:8px;"></div>
                 <div class="form-actions">
@@ -313,6 +319,17 @@ const PayrollPage = {
             stubs.push(stub);
         });
         if (stubs.length === 0) { toast('Select employees', 'error'); return; }
+        if (typeof EarningsTypesPage !== 'undefined') {
+            try {
+                const lines = EarningsTypesPage.runLines(stubs.map(s => s.employee_id));
+                for (const stub of stubs) if (lines[stub.employee_id]) stub.earnings = lines[stub.employee_id];
+            } catch (err) {
+                const box = $('#pr-error');
+                if (box) box.textContent = err.message;
+                toast(err.message, 'error');
+                return;
+            }
+        }
         const body = {
             period_start: form.period_start.value,
             period_end: form.period_end.value,
@@ -386,7 +403,7 @@ const PayrollPage = {
                 <td class="amount">${formatCurrency(s.state_tax)}</td>
                 <td class="amount">${formatCurrency(s.ss_tax)}</td>
                 <td class="amount">${formatCurrency(s.medicare_tax)}</td>
-                <td class="amount" title="${escapeHtml(`State taxes besides income tax ${formatCurrency(s.state_other_employee || 0)} · Garnishments ${formatCurrency(s.garnishments || 0)}`)}">${formatCurrency((s.state_other_employee || 0) + (s.garnishments || 0))}</td>
+                <td class="amount" title="${escapeHtml(`State and local taxes besides state income tax ${formatCurrency(s.state_other_employee || 0)} · Garnishments ${formatCurrency(s.garnishments || 0)}`)}">${formatCurrency((s.state_other_employee || 0) + (s.garnishments || 0))}</td>
                 <td style="font-size:12px;">${benefitCell(s)}</td>
                 <td class="amount">${formatCurrency((s.pretax_deductions || 0) + (s.posttax_deductions || 0))}</td>
                 ${anyReimb ? `<td class="amount">${formatCurrency(s.reimbursements || 0)}</td>` : ''}
@@ -399,7 +416,7 @@ const PayrollPage = {
             <div class="table-container table-container--scroll"><table class="pay-run-table">
                 <thead><tr><th scope="col">Employee</th><th scope="col" class="amount">Hours</th><th scope="col" class="amount">Gross</th>
                 <th scope="col" class="amount">Fed</th><th scope="col" class="amount">State</th><th scope="col" class="amount">SS</th>
-                <th scope="col" class="amount">Med</th><th scope="col" class="amount">Other ${hint(`Other: state taxes withheld besides income tax (disability, family leave, transit) and garnishments. Gross − Fed − State − SS − Med − Other − Deductions${anyReimb ? ' + Reimb.' : ''} = Net.`, 'Other')}</th><th scope="col">Benefits (EE, +ER)</th><th scope="col" class="amount">Deductions</th>${anyReimb ? '<th scope="col" class="amount">+ Reimb.</th>' : ''}<th scope="col" class="amount">Net</th><th scope="col">Paid by</th><th scope="col">Stub</th></tr></thead>
+                <th scope="col" class="amount">Med</th><th scope="col" class="amount">Other ${hint(`Other: state and local taxes withheld besides state income tax (disability, family leave, transit, local taxes) and garnishments. Gross − Fed − State − SS − Med − Other − Deductions${anyReimb ? ' + Reimb.' : ''} = Net.`, 'Other')}</th><th scope="col">Benefits (EE, +ER)</th><th scope="col" class="amount">Deductions</th>${anyReimb ? '<th scope="col" class="amount">+ Reimb.</th>' : ''}<th scope="col" class="amount">Net</th><th scope="col">Paid by</th><th scope="col">Stub</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table></div>
             <div class="invoice-totals">
@@ -413,6 +430,8 @@ const PayrollPage = {
             ${PayrollPage._directDepositNote(run)}
             ${run.warnings && run.warnings.length ? `<div class="card note--caution" role="note" style="padding:10px 12px;margin:8px 0">${run.warnings.map(w => `<p style="margin:0">${escapeHtml(w)}</p>`).join('')}</div>` : ''}
             ${(run.notes || []).length ? `<div class="card" role="note" style="padding:10px 12px;margin:8px 0">${run.notes.map(n => `<p style="margin:0">${escapeHtml(n)}</p>`).join('')}</div>` : ''}
+            ${typeof EarningsTypesPage !== 'undefined' ? EarningsTypesPage.runCardHtml(run, who) : ''}
+            ${typeof LocalTaxPage !== 'undefined' ? LocalTaxPage.runLinesHtml(run) : ''}
             ${typeof UnionPage !== 'undefined' ? run.stubs.map(s => UnionPage.payBreakdownHtml(s, who(s))).join('') : ''}
             ${stubNotes(run).length ? `<div class="card" role="note" style="padding:10px 12px;margin:8px 0">${stubNotes(run).map(([s, n]) => `<p style="margin:0">${escapeHtml(n.startsWith(`${who(s)}:`) ? n : `${who(s)}: ${n}`)}</p>`).join('')}</div>` : ''}
             <div class="form-actions">

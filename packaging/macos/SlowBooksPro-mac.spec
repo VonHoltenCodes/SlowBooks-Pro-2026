@@ -14,6 +14,7 @@
 
 import os
 import subprocess
+import sys
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
@@ -90,6 +91,20 @@ datas += _tree("migrations", "migrations")
 # See #144: the message has to point somewhere the reader can actually go.
 datas += [(os.path.join(ROOT, "scripts", "repair-schema.py"), "scripts")]
 datas += [(_BUILD_SHA_FILE, "app")]
+
+# The app's own modules, by name (2.33.2 gate, W1-1): hidden imports for the
+# ones the scanner cannot follow, and the list the smoke test checks the
+# bundle against (app/BUILD_MODULES). See packaging/app_modules.py for why
+# they are read from the source files and not asked of collect_submodules.
+sys.path.insert(0, os.path.join(ROOT, "packaging"))
+import app_modules as _app_modules  # noqa: E402
+
+APP_MODULES = _app_modules.names(ROOT)
+BUILD_MODULES_FILE = _app_modules.write(
+    APP_MODULES, os.path.join(SPECPATH, "build-identity")
+)
+datas += [(BUILD_MODULES_FILE, "app")]
+print(f"SlowBooks Pro build names {len(APP_MODULES)} modules of the app")
 # certifi's cacert.pem: httpx loads it itself, and app/tls_trust.py points
 # OpenSSL's default at it, because the bundled libcrypto's compiled-in CA
 # folder is the build machine's (NEW-265). PyInstaller's certifi hook
@@ -111,7 +126,7 @@ binaries = [
 ]
 
 hiddenimports = (
-    collect_submodules("app")
+    APP_MODULES
     + collect_submodules("uvicorn")
     + collect_submodules("alembic")
     + [
