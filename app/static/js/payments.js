@@ -263,6 +263,8 @@ const PaymentsPage = {
         Replace.set(form, 'reference', p.reference || '');
         Replace.set(form, 'deposit_to_account_id', p.deposit_to_account_id || '');
         Replace.set(form, 'notes', p.notes || '');
+        // its own class, before the invoices are loaded and the box follows them
+        if (typeof PaymentClass !== 'undefined') PaymentClass.keep(document.getElementById('payment-class'), p.class_id);
         await PaymentsPage.loadInvoices(p.customer_id);
         // loading the invoices filled Apply oldest first, as for a new
         // payment: only this payment's own amounts go in (#1710), and its
