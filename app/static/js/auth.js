@@ -771,7 +771,8 @@
                     id: "entity_choice-hint",
                     text:
                         "Picks the tax return and the equity accounts (owner's equity and draw; partner capital; " +
-                        "common stock and shareholder distributions). You can change it in Settings.",
+                        "common stock and shareholder distributions). You can change it in Settings. " +
+                        "Nonprofit corporation also makes this a nonprofit company, with the net-asset accounts and donor words.",
                 },
             ]) +
             "</div>" +
@@ -855,6 +856,7 @@
         ["llp", "Limited liability partnership"],
         ["s_corp", "S corporation"],
         ["c_corp", "C corporation"],
+        ["nonprofit_corp", "Nonprofit corporation"],
     ];
 
     // A short fixed list of kinds, not names: it stays the system's own

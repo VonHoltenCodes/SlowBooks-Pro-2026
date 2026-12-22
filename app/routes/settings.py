@@ -103,6 +103,7 @@ ENUM_SETTINGS = {
             "llc",
             "c_corp",
             "s_corp",
+            "nonprofit_corp",
         }
     ),
     "llc_tax_election": frozenset(

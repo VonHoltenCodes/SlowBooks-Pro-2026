@@ -1173,7 +1173,21 @@ def setup(
         from app.services.entity_equity import apply_entity_equity
         from app.services.settings_service import entity_info, get_all_settings
 
+        from app.models.transactions import Transaction
+
         db.flush()
+        if (
+            to_store["entity_type"] == "nonprofit_corp"
+            and db.query(Transaction.id).first() is None
+        ):
+            # A brand-new company set up as a nonprofit corporation is a
+            # nonprofit company too (#1705): its type and that type's
+            # accounts, as Settings gives them. Books that already hold
+            # postings keep the type they have, and so does a company that
+            # changes its entity type in Settings later.
+            from app.services import company_type
+
+            company_type.give(db, "nonprofit")
         apply_entity_equity(db, entity_info(get_all_settings(db)))
 
     set_password(db, payload.password)
