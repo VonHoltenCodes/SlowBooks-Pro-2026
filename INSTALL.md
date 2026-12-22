@@ -123,6 +123,14 @@ version found at every start. And if the window does open but the app
 cannot start in it, the page says so in place of a white screen, with the
 error to send to support.
 
+### Where a saved PDF goes
+
+**Save PDF** writes to `Documents\SlowBooks Pro\Documents` (an invoice, an
+estimate, a statement) or `Documents\SlowBooks Pro\Reports` (a report), and the
+notice afterwards gives the full place with a **Show in folder** button. If your
+Documents folder is a OneDrive folder, the files there are copied to your
+OneDrive like anything else in it, and the notice says so.
+
 ### Windows Defender "Controlled folder access"
 
 Off by default on Windows 11, but some people (and most managed PCs) turn it

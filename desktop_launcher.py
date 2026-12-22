@@ -1381,6 +1381,51 @@ def _documents_dir() -> Path:
     return docs if docs.is_dir() else Path.home()
 
 
+def _cloud_sync_service(folder: Path, environ=None, platform: str | None = None) -> str:
+    """The service that syncs ``folder`` to the cloud ("OneDrive"), or "".
+
+    Windows: OneDrive's own program names its folders in the environment
+    (one variable for a personal account, one for a work account, and
+    OneDrive for either), and a folder inside one of them is synced. Real
+    paths are compared, so a link or a different case does not hide it. Only
+    with none of the variables set is the folder's name read instead: a part
+    beginning "OneDrive" ("OneDrive - Harbor Light").
+
+    A Mac may keep Documents in iCloud, but nothing here can tell that
+    dependably, so nothing is said there (#1708)."""
+    if (platform or sys.platform) != "win32":
+        return ""
+    environ = os.environ if environ is None else environ
+
+    def _real(path) -> Path:
+        return Path(os.path.normcase(os.path.realpath(str(path))))
+
+    roots = [
+        root
+        for name in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")
+        if (root := (environ.get(name) or "").strip())
+    ]
+    if roots:
+        real = _real(folder)
+        inside = any(real.is_relative_to(_real(root)) for root in roots)
+    else:
+        parts = re.split(r"[\\/]", str(folder))
+        inside = any(part.lower().startswith("onedrive") for part in parts)
+    return "OneDrive" if inside else ""
+
+
+def _saved_result(dest: Path, note: str | None) -> dict:
+    """What a save tells the page: the path, the note when Documents refused
+    the file, and the service that syncs the folder, when one does."""
+    result = {"success": True, "path": str(dest)}
+    if note:
+        result["note"] = note
+    synced = _cloud_sync_service(dest.parent)
+    if synced:
+        result["synced_by"] = synced
+    return result
+
+
 def _backup_dialog_folder() -> Path:
     """Where the first screen's "Open a backup…" dialog starts (#1708): the
     app's own backups folder, which sits in a hidden place nobody can browse
@@ -2029,10 +2074,7 @@ class PickerApi:
             )
         except Exception as exc:
             return {"success": False, "error": str(exc)}
-        result = {"success": True, "path": str(dest)}
-        if note:
-            result["note"] = note
-        return result
+        return _saved_result(dest, note)
 
     def save_document_file(
         self, title: str, base64_data: str, folder: str = ""
@@ -2058,10 +2100,7 @@ class PickerApi:
             )
         except Exception as exc:
             return {"success": False, "error": str(exc)}
-        result = {"success": True, "path": str(dest)}
-        if note:
-            result["note"] = note
-        return result
+        return _saved_result(dest, note)
 
     def save_secret_file(self, name: str, text: str) -> dict:
         """Save a text the person must keep (the company file's recovery

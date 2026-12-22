@@ -550,7 +550,7 @@ function toastAction(message, actionLabel, onClick, ms = 8000, dismissLabel = nu
     el.style.gap = '10px';
     const text = document.createElement('span');
     text.textContent = message;
-    text.style.wordBreak = 'break-all';
+    text.style.overflowWrap = 'anywhere';  // a long path breaks, the words around it do not
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-sm btn-secondary';
