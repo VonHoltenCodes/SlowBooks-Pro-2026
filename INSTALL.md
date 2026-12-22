@@ -162,7 +162,9 @@ key you were shown once; keep that too.
    the new computer, with the old computer's `.env` if the company keeps
    payroll bank numbers or saved connections.
 2. On the new computer, install SlowBooks Pro and, on the first screen,
-   choose **Open a backup…** and pick the file. The company is added to the
+   choose **Open a backup…** and pick the file (the dialog starts in
+   Downloads until this computer has backups of its own, and with those after
+   that). The company is added to the
    list under the name stored in the backup (with "(2)" after it if a
    company there already has that name) and opens at its sign-in screen;
    sign in with the same usernames and passwords as before. An encrypted

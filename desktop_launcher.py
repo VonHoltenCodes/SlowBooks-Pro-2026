@@ -1014,7 +1014,7 @@ PICKER_HTML = """<!DOCTYPE html>
     <input id="newname" placeholder="New company name (e.g. Acme Consulting)">
     <button id="createbtn" onclick="createCompany()">+ Create New Company</button>
     <button id="backupbtn" class="alt" onclick="openBackup('')">Open a backup…</button>
-    <p class="hint">A backup made on another computer, or sent to you: it is added to the list as a company of its own.</p>
+    <p class="hint">It starts with the backups made on this computer, if there are any. The backup you open, from here or from another computer, is added to the list as a company of its own.</p>
   </div>
   <div id="backupkey" hidden>
     <h2>Open an encrypted backup</h2>
@@ -1379,6 +1379,25 @@ def _documents_dir() -> Path:
             pass
     docs = Path.home() / "Documents"
     return docs if docs.is_dir() else Path.home()
+
+
+def _backup_dialog_folder() -> Path:
+    """Where the first screen's "Open a backup…" dialog starts (#1708): the
+    app's own backups folder, which sits in a hidden place nobody can browse
+    to, once it holds a backup. With none there (a new computer, given a
+    backup from an old one) it is Downloads, then home. Decided here: the
+    page never names a folder."""
+    backups = get_data_dir() / "backups"
+    try:
+        if any(
+            p.suffix.lower() == ".db" and not p.name.startswith(".")
+            for p in backups.iterdir()
+        ):
+            return backups.resolve()
+    except OSError:
+        pass  # no folder yet, or one that cannot be read
+    downloads = Path.home() / "Downloads"
+    return downloads if downloads.is_dir() else Path.home()
 
 
 def _fallback_reports_dir(folder: str = "Reports") -> Path:
@@ -2447,10 +2466,9 @@ class PickerApi:
         window = self._window
         if window is None:
             return None
-        start = Path.home() / "Downloads"
         chosen = window.create_file_dialog(
             webview.OPEN_DIALOG,
-            directory=str(start if start.is_dir() else Path.home()),
+            directory=str(_backup_dialog_folder()),
             allow_multiple=False,
             file_types=("SlowBooks Pro backup (*.db)", "All files (*.*)"),
         )

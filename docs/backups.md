@@ -11,9 +11,13 @@ company's.
 - **Create Backup** makes one now. A company kept in a company file is copied
   with SQLite's own backup method, which takes a consistent copy while the app
   is running; a company on PostgreSQL is dumped with `pg_dump`.
-- **Restore** replaces the company with a backup, after a safety backup of
-  the books as they are. **Restore from a file…** takes a backup made on
-  another computer or downloaded earlier.
+- **Restore…** beside a backup in the list replaces the company with it, after
+  a safety backup of the books as they are. The backups made here never need
+  to be downloaded first. **Restore from a file…** is for a backup from
+  somewhere else: made on another computer, or downloaded earlier.
+- **Open a backup…** on the desktop app's first screen starts in this
+  computer's backups folder once it holds a backup, and in Downloads until
+  then. The backup opened is added to the list as a company of its own.
 - An encrypted company file's backups are encrypted under the same key
   ([company-file-encryption.md](company-file-encryption.md)).
 - `scripts/backup.sh` backs up a PostgreSQL database from the command line and

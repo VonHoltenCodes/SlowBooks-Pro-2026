@@ -1872,11 +1872,14 @@ const SettingsPage = {
                     ])}</div>
                     <div style="display:flex; gap:8px; margin-bottom:12px;" data-admin data-write>
                         <button type="button" class="btn btn-primary" onclick="SettingsPage.createBackup()">Create Backup</button>
-                        <button type="button" class="btn btn-secondary" id="restore-file-btn"
+                        <button type="button" class="btn btn-secondary" id="restore-file-btn" aria-describedby="restore-file-note"
                             onclick="document.getElementById('restore-file-input').click()">Restore from a file…</button>
                         <input type="file" id="restore-file-input" name="restore_file" accept=".db" hidden
                             aria-label="Backup file to restore from" onchange="SettingsPage.restoreFromFile(this)">
                     </div>
+                    <!-- a page cannot say where the system's file dialog starts, and the app's own backups are in a hidden folder (#1708) -->
+                    <div id="restore-note" data-admin style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">To restore a backup in the list below, press Restore… beside it.
+                        <span id="restore-file-note">Restore from a file… is for a backup from somewhere else, such as another computer.</span></div>
                     <div class="hidden" data-admin-note style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Backups are made, downloaded and restored by an administrator.</div>
                     <div id="backup-at-close" role="group" aria-labelledby="backup-at-close-h" style="margin-bottom:12px;">
                         <h4 id="backup-at-close-h" style="margin:0 0 6px;">Automatic backup when the company closes</h4>
@@ -2277,7 +2280,11 @@ const SettingsPage = {
         // Restore from a file takes a SlowBooks Pro company file (#1312): a
         // company on PostgreSQL is restored with the database's own tools
         const fromFile = document.getElementById('restore-file-btn');
-        if (fromFile && st.engine === 'postgresql') fromFile.style.display = 'none';
+        if (fromFile && st.engine === 'postgresql') {
+            fromFile.style.display = 'none';
+            const note = document.getElementById('restore-file-note');
+            if (note) note.hidden = true;
+        }
         const status = $('#company-file-status');
         const actions = $('#company-file-actions');
         actions.innerHTML = '';
