@@ -141,9 +141,9 @@
                     {% if union_earnings %}
                     {% for e in union_earnings %}
                     <tr>
-                        <td>{{ e.label }}</td>
+                        <td>{{ e.label }}{% if e.detail %}<div style="font-size: 7pt; color: #555;">{{ e.detail }}</div>{% endif %}</td>
                         <td class="r">{{ e.amount | currency }}</td>
-                        <td class="r">&mdash;</td>
+                        <td class="r">{% if e.ytd is defined and e.ytd is not none %}{{ e.ytd | currency }}{% else %}&mdash;{% endif %}</td>
                     </tr>
                     {% endfor %}
                     {% else %}

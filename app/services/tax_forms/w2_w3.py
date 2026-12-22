@@ -13,6 +13,7 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.payroll import Employee, PayRun, PayStub, PayRunStatus
 from app.services.accounting import _q
+from app.services.earnings_types import box14
 from app.services.payroll_service import (
     SS_WAGE_BASE,
     ss_wage_base,
@@ -32,6 +33,7 @@ def _year_stubs(db, year: int, employee_id: int | None = None) -> list[PayStub]:
             joinedload(PayStub.pay_run),
             joinedload(PayStub.employee),
             selectinload(PayStub.benefits),
+            selectinload(PayStub.earnings),
         )
         .filter(PayRun.status == PayRunStatus.PROCESSED)
         .filter(PayRun.pay_date >= start)
@@ -124,7 +126,8 @@ def _employee_box_totals(
     (payroll_service.stub_taxable_wages): box 1 drops the pre-tax amounts
     that reduce income tax, boxes 3 and 5 only those that reduce FICA
     (Section 125, HSA; never a 401(k)), box 16 those that reduce state
-    income tax. `legacy` figures it as SlowBooks did before 2.29.0 (box 1
+    income tax; each also drops the earnings lines its tax does not apply
+    to (#1690). `legacy` figures it as SlowBooks did before 2.29.0 (box 1
     and 16 gross less every pre-tax amount, boxes 3 and 5 gross, the 2026
     Social Security base): Form history's Check uses it (document_check)."""
     gross = Decimal("0")
@@ -151,8 +154,8 @@ def _employee_box_totals(
         else:
             wages = stub_taxable_wages(s)
             federal_wages += wages["federal"]
-            ss_wages += wages["fica"]
-            medicare_wages += wages["fica"]
+            ss_wages += wages["ss"]
+            medicare_wages += wages["medicare"]
 
     if opening is not None:
         from app.services.payroll_opening import amount
@@ -245,6 +248,12 @@ def _build_w2(
     result.update(boxes)
     if len(lines) > 1 and not legacy:
         result["states"] = lines
+    # Box 14 (#1690): the year's earnings lines whose type has a label, one
+    # total a label. Added only when there is one, so every other W-2 keeps
+    # its figures and its Form history hash.
+    other = [] if legacy else box14(stubs)
+    if other:
+        result["box14"] = other
     return result
 
 

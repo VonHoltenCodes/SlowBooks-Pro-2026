@@ -57,7 +57,7 @@ from app.services.garnishment import (
 from app.services.audit import log_event
 from app.services.gross_up import gross_up
 from app.services.state_tax.reciprocity import withholding_state
-from app.services import benefits_engine, prevailing, union_pay
+from app.services import benefits_engine, earnings_types, prevailing, union_pay
 
 
 def _stub_detail(stub) -> dict:
@@ -140,6 +140,20 @@ def _union_run_notes(run: PayRun) -> list[str]:
     return notes
 
 
+def _overtime_notes(run: PayRun) -> list[str]:
+    """For each stub with earnings whose hours count toward overtime
+    (#1690), the hours that count, and whether they pass 40 a week."""
+    notes = []
+    for stub in run.stubs:
+        said_, _over = earnings_types.overtime_note(
+            stub, run.period_start, run.period_end
+        )
+        if said_:
+            who = stub.employee.full_name if stub.employee else "Employee"
+            notes.append(f"{who}: {said_}")
+    return notes
+
+
 def _with_employee_names(run: PayRun) -> PayRunResponse:
     resp = PayRunResponse.model_validate(run)
     # a run's tables note is on it wherever it is read, not only in the
@@ -151,6 +165,7 @@ def _with_employee_names(run: PayRun) -> PayRunResponse:
     # (#1590), said wherever the run is read
     resp.tables_choice = prior_state_tables_notes(run.prior_state_tables)
     resp.notes = resp.tables_choice + _run_notes(run) + _union_run_notes(run)
+    resp.notes += _overtime_notes(run)
     for stub_resp, stub in zip(resp.stubs, run.stubs):
         stub_resp.notes = stub_notes(stub)
         if stub.employee:
@@ -171,6 +186,7 @@ def list_pay_runs(skip: int = 0, limit: int = 200, db: Session = Depends(get_db)
             # a union stub's wage and fund lines (#1654)
             joinedload(PayRun.stubs).selectinload(PayStub.union_wages),
             joinedload(PayRun.stubs).selectinload(PayStub.union_funds),
+            joinedload(PayRun.stubs).selectinload(PayStub.earnings),  # #1690
         )
         .order_by(PayRun.pay_date.desc(), PayRun.id.desc())
         .offset(skip)
@@ -191,6 +207,7 @@ def get_pay_run(run_id: int, db: Session = Depends(get_db)):
             # a union stub's wage and fund lines (#1654)
             joinedload(PayRun.stubs).selectinload(PayStub.union_wages),
             joinedload(PayRun.stubs).selectinload(PayStub.union_funds),
+            joinedload(PayRun.stubs).selectinload(PayStub.earnings),  # #1690
         )
         .filter(PayRun.id == run_id)
         .first()
@@ -239,7 +256,10 @@ def _last_regular_gross(db: Session, employee_id: int, before: date) -> Decimal:
         .order_by(PayRun.pay_date.desc())
         .first()
     )
-    return Decimal(str(stub.gross_pay)) if stub else Decimal("0")
+    if stub is None:
+        return Decimal("0")
+    # pay federal income tax does not apply to is not wages to it (#1690)
+    return Decimal(str(stub.gross_pay)) - earnings_types.not_subject(stub, "federal")
 
 
 def _imported_time(db: Session, employee_id: int, start: date, end: date):
@@ -546,6 +566,19 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
 
         total_hours = reg + ot + dt
 
+        # Lines of the company's earnings types (#1690), on top of whatever
+        # the hours, the salary or gross_override made. Their hours are not
+        # added to the stub's: `hours` stays the hours worked, which L&I and
+        # the per-hour benefit codes are figured on.
+        try:
+            earned = earnings_types.figure(
+                db, emp, stub_input.earnings, data.period_end
+            )
+        except earnings_types.EarningsProblem as exc:
+            refused.append(str(exc))
+            continue
+        gross += earned.total
+
         reimbursements = _q(Decimal(str(stub_input.reimbursements or 0)))
         if union is not None and union.reimbursements:
             # a union sheet's non-taxable daily allowances (#1654)
@@ -681,6 +714,7 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
             year,
             ytd_gross_before=ytd["gross"],
             resolved=resolved,
+            federal_exempt=earned.not_subject["federal"],
         )
         adhoc_pretax = _q(Decimal(str(stub_input.pretax_deductions or 0)))
         adhoc_posttax = _q(Decimal(str(stub_input.posttax_deductions or 0)))
@@ -718,6 +752,7 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
             ytd_bases=bases,
             year=year,
             prior_state_tables=bool(prior_used),
+            not_subject=earned.not_subject,
         )
 
         # Garnishments are applied to disposable earnings (gross less the
@@ -748,6 +783,7 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
                 ytd_gross_before=ytd["gross"],
                 resolved=resolved,
                 posttax_available=available,
+                federal_exempt=earned.not_subject["federal"],
             )
             adhoc_posttax = _q(
                 max(Decimal("0"), min(adhoc_posttax, available - ben.posttax_total))
@@ -834,6 +870,12 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         # Snapshot the resolved rules + amounts on the stub and bump the
         # YTD accumulators / loan balances.
         benefits_engine.record_on_stub(db, stub, ben, year)
+        earnings_types.record(db, stub, earned)
+        counted, over = earnings_types.overtime_note(
+            stub, data.period_start, data.period_end
+        )
+        if over:
+            warnings.append(f"{name}: {counted}")
         if union is not None:
             # the fund lines tie to what was withheld (a member fund the
             # check could not cover in full keeps what it figured)
@@ -995,14 +1037,31 @@ def process_pay_run(
     total_reimb = _s("reimbursements")
     total_net = _s("net_pay")
 
+    # Earnings types with an expense account of their own (#1690) are debited
+    # there; the rest of the gross is the gross wages line it always was.
+    try:
+        own_accounts = earnings_types.expense_groups(db, run)
+    except earnings_types.EarningsProblem as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    gross_wages = total_gross - sum((g["amount"] for g in own_accounts), Decimal("0"))
+
     lines = []
-    if total_gross > 0:
+    if gross_wages > 0:
         lines.append(
             {
                 "account_id": wage_expense,
-                "debit": total_gross,
+                "debit": gross_wages,
                 "credit": Decimal("0"),
                 "description": "Gross wages",
+            }
+        )
+    for g in own_accounts:
+        lines.append(
+            {
+                "account_id": g["account_id"],
+                "debit": g["amount"],
+                "credit": Decimal("0"),
+                "description": g["name"],
             }
         )
     if total_employer > 0:

@@ -7,6 +7,7 @@ from app.schemas.common import StrictModel, WholeCents
 
 from app.models.payroll import EmployeeRole, FilingStatus, PayFrequency, PayType
 from app.schemas.benefits import PayStubBenefitResponse
+from app.schemas.earnings_types import EarningsLineInput, PayStubEarningResponse
 
 
 # ---------------------------------------------------------------------------
@@ -191,6 +192,9 @@ class PayStubInput(StrictModel):
     use_time_entries: bool = (
         False  # pull approved time entries for the period instead of `hours`
     )
+    # lines of the company's earnings types (#1690), added to the gross the
+    # hours, the salary or gross_override make
+    earnings: list[EarningsLineInput] = Field(default_factory=list, max_length=50)
 
     @model_validator(mode="after")
     def _check_non_negative(self):
@@ -313,6 +317,8 @@ class PayStubResponse(BaseModel):
     # wage used, and each fund line; empty on every other stub
     union_wages: list[PayStubUnionWageResponse] = []
     union_funds: list[PayStubUnionFundResponse] = []
+    # lines of the company's earnings types (#1690), part of gross_pay
+    earnings: list[PayStubEarningResponse] = []
     # how the stub was figured, when it needs saying: "work state missing",
     # the L&I hours of a salaried stub with none entered (#818, #826)
     notes: list[str] = []

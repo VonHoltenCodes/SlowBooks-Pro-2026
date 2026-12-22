@@ -213,6 +213,61 @@ def _prevailing_earnings(stub) -> list[dict]:
     return earning_lines(stub)
 
 
+def _earnings_rows(stub, wage_lines: list[dict], ytd: dict, ytd_stubs) -> list[dict]:
+    """The Earnings table's rows. A stub with no earnings type line (#1690)
+    has the rows it always had: a union or prevailing-wage stub's own
+    (`wage_lines`), or none, for the one Gross Wages row.
+
+    With such lines: the wages other than them, then a row per type with
+    its hours, amount and year to date; a type paid only earlier in the
+    year has a row too, so the year-to-date column adds up."""
+    from app.services import earnings_types as et
+
+    if not et.lines_of(stub):
+        return wage_lines
+    current = et.by_type([stub])
+    year = et.by_type(ytd_stubs or [stub])
+    rows = list(wage_lines)
+    if not rows:
+        wages = _q(_q(stub.gross_pay) - et.total_of(stub))
+        wages_ytd = _q(
+            _q(ytd.get("gross", 0))
+            - sum((t["amount"] for t in year.values()), Decimal("0"))
+        )
+        if wages or wages_ytd:
+            rows.append({"label": "Gross Wages", "amount": wages, "ytd": wages_ytd})
+    rates = {ln.earnings_type_id: ln for ln in et.lines_of(stub)}
+    for type_id in [*current, *(t for t in year if t not in current)]:
+        now, so_far = current.get(type_id), year.get(type_id)
+        words = []
+        if now and now["hours"] is not None:
+            line = rates[type_id]
+            times = (
+                f" × {Decimal(str(line.multiplier)).normalize():f}"
+                if line.multiplier is not None
+                else ""
+            )
+            words.append(f"{_hours(now['hours'])} hrs at {_rate(line.rate)}{times}")
+        if so_far and so_far["hours"] is not None:
+            words.append(f"{_hours(so_far['hours'])} hrs year to date")
+        rows.append(
+            {
+                "label": (now or so_far)["name"],
+                "detail": "; ".join(words),
+                "amount": _q(now["amount"]) if now else Decimal("0.00"),
+                "ytd": _q(so_far["amount"]) if so_far else None,
+            }
+        )
+    return rows
+
+
+def _rate(value) -> str:
+    """An hourly rate, to the cent unless it is finer ("$24.0385")."""
+    from app.services.prevailing import _rate_words
+
+    return _rate_words(value)
+
+
 def _deduction_items(stub) -> list[tuple[str, str, Decimal]]:
     """(key, label, amount) for every employee-side deduction on one stub.
 
@@ -422,7 +477,13 @@ def generate_paystub_pdf(
         "total_additions": _q(total_additions),
         "gross_pay": _q(stub.gross_pay),
         # a union stub's wage lines by classification and rate (#1654)
-        "union_earnings": union_earning_lines(stub) or _prevailing_earnings(stub),
+        # and any stub's earnings type lines (#1690)
+        "union_earnings": _earnings_rows(
+            stub,
+            union_earning_lines(stub) or _prevailing_earnings(stub),
+            ytd or {},
+            ytd_stubs,
+        ),
         # its employer fund contributions, by the company's setting (#1654)
         "employer_funds": _employer_funds_shown(stub, show_employer_funds),
         "net_pay": _q(stub.net_pay),
