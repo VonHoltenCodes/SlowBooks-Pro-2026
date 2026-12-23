@@ -1065,13 +1065,19 @@ def export_deposits(db: Session, date_from: date = None, date_to: date = None) -
     each source credit (negative)."""
     from app.models.transactions import Transaction
 
+    from app.services.voids import voided_transaction_ids
+
     q = db.query(Transaction).filter(Transaction.source_type == "deposit")
     if date_from:
         q = q.filter(Transaction.date >= date_from)
     if date_to:
         q = q.filter(Transaction.date <= date_to)
+    txns = q.order_by(Transaction.date, Transaction.id).all()
+    voided = voided_transaction_ids(db, [txn.id for txn in txns])
     lines = _txn_header()
-    for txn in q.order_by(Transaction.date, Transaction.id).all():
+    for txn in txns:
+        if txn.id in voided:
+            continue
         debits = [ln for ln in txn.lines if ln.debit and ln.debit > 0]
         credits = [ln for ln in txn.lines if ln.credit and ln.credit > 0]
         if not debits:
