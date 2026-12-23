@@ -151,3 +151,17 @@ test('a register wider than its box is marked, one that fits is not', () => {
     const css = fs.readFileSync(path.join(__dirname, '../../app/static/css/style.css'), 'utf8');
     assert.match(css, /@media screen \{\s*\.list-view > \.table-container\.list-scroll--wide \{ overflow-x: scroll; \}/);
 });
+
+// 2.33.3 round 2, PN2-1: a run processed ahead of its pay date was not in the
+// register until Through was moved, because the range ended today
+test('the register opens on the whole of this year, so a pay date after today is in it', async () => {
+    const asked = [];
+    const { Register } = load({
+        API: { get: async url => { asked.push(url); throw new Error('stop here'); } },
+        document: { getElementById: () => null },
+    });
+    await Register.render().catch(() => {});
+    assert.equal(asked[0], '/payroll/register?start_date=2026-01-01&end_date=2026-12-31');
+    assert.equal(Register._start, '2026-01-01');
+    assert.equal(Register._end, '2026-12-31');
+});

@@ -357,7 +357,10 @@ const PayrollRegisterPage = {
 
     async render() {
         const p = PayrollRegisterPage;
-        if (!p._end) { p._end = todayISO(); p._start = `${p._end.slice(0, 4)}-01-01`; }
+        // the whole of this year: a pay run is often processed before its pay
+        // date, and one dated after today was left out until Through was moved
+        // (2.33.3 round 2, PN2-1)
+        if (!p._end) { const year = todayISO().slice(0, 4); p._start = `${year}-01-01`; p._end = `${year}-12-31`; }
         const q = `start_date=${encodeURIComponent(p._start)}&end_date=${encodeURIComponent(p._end)}`;
         let data = null;
         let problem = '';
