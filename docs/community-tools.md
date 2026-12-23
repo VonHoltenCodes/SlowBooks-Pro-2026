@@ -13,7 +13,7 @@ questions about it to its author.
 
 | Tool | What it does | By | Last checked with |
 |---|---|---|---|
-| *None yet. Yours could be the first.* | | | |
+| [slowbooks-tax-forms](https://github.com/BonPetiteApps/slowbooks-tax-forms) | Fills the IRS's own Form 941 and Form 8825 PDFs from SlowBooks Pro's 941 figures and P&L by Class, for you to check and sign | Bon Petite Apps ([@mseanbonner](https://github.com/mseanbonner)) | 2.33.2 |
 
 ## Getting a tool listed
 

@@ -65,6 +65,52 @@ def _stubs_through_quarter(db, year: int, quarter: int) -> list[PayStub]:
     return sorted(stubs, key=lambda s: (s.pay_run.pay_date, s.id))
 
 
+def line_1_date(year: int, quarter: int) -> date:
+    """The day line 1 is counted on: the 12th of the quarter's last month."""
+    return date(year, 3 * quarter, 12)
+
+
+def _line_1_employee_ids(db, year: int, quarter: int) -> set[int]:
+    """The employees line 1 counts: those with wages for a pay period that
+    includes March, June, September or December 12, as the form's
+    instructions ask. The pay period decides, not the pay date, so a period
+    that ends in the quarter and is paid in the next one counts here."""
+    twelfth = line_1_date(year, quarter)
+    stubs = (
+        db.query(PayStub)
+        .join(PayRun, PayStub.pay_run_id == PayRun.id)
+        .options(
+            joinedload(PayStub.pay_run),
+            selectinload(PayStub.benefits),
+            selectinload(PayStub.earnings),
+        )
+        .filter(PayRun.status == PayRunStatus.PROCESSED)
+        .filter(PayRun.period_start <= twelfth)
+        .filter(PayRun.period_end >= twelfth)
+        .filter(PayStub.employee_id.isnot(None))
+        .all()
+    )
+    return {s.employee_id for s in stubs if _wages_paid(s) > 0}
+
+
+def _wages_paid(stub: PayStub) -> Decimal:
+    """The stub's gross and its wages not paid in cash (#1729): more than
+    zero for an employee who received wages; a $0.00 stub pays no one."""
+    return Decimal(str(stub.gross_pay or 0)) + wages_added(stub, "federal")
+
+
+# Line 1's own figures, which a 941 generated before #1752 did not have.
+_LINE_1_KEYS = frozenset(("line_1_employees", "line_1_opening_employees"))
+
+
+def without_line_1(figures: dict) -> dict | None:
+    """A 941's figures as one generated before #1752 had them, when line 1
+    printed `num_employees`; None when they have no line 1 to leave out."""
+    if not _LINE_1_KEYS & figures.keys():
+        return None
+    return {k: v for k, v in figures.items() if k not in _LINE_1_KEYS}
+
+
 def _fica_wages(stub: PayStub) -> tuple[Decimal, Decimal]:
     """(Social Security wages, Medicare wages): the gross less the pre-tax
     benefit amounts that reduce FICA wages (Section 125 cafeteria plans,
@@ -90,7 +136,13 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
     """Aggregate quarterly Form 941 totals.
 
     Returns wage, withholding and tax-liability totals for the quarter along
-    with the count of distinct employees paid.
+    with two counts of employees: `line_1_employees`, the form's line 1 (on
+    the payroll for the pay period that includes the 12th of the quarter's
+    last month, #1752), and `num_employees`, everyone paid in the quarter.
+
+    An opening balance has no pay periods, so nobody is on line 1 because of
+    one. `line_1_opening_employees` is how many employees have wages in the
+    quarter's opening figures and are not on line 1, for the note beside it.
 
     Column 2 of lines 5a, 5c and 5d is the form's own arithmetic: the rate
     times the quarter's taxable wages. The tax actually withheld and matched
@@ -101,13 +153,15 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
 
     `legacy` figures it as SlowBooks did before 2.29.0 (each earlier stub's
     gross toward the wage base and the threshold, the 2026 Social Security
-    base for every year): Form history's Check uses it to tell a 941
-    generated then from books that changed (document_check).
+    base for every year), without line 1's own figures: Form history's Check
+    uses it to tell a 941 generated then from books that changed
+    (document_check).
     """
     start, end = _quarter_bounds(year, quarter)
     wage_base = SS_WAGE_BASE if legacy else ss_wage_base(year)
 
     employee_ids: set[int] = set()
+    opening_ids: set[int] = set()  # with wages in this quarter's opening
     stub_count = 0
     total_wages = Decimal("0")
     federal_withheld = Decimal("0")
@@ -156,6 +210,7 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
             gross = Decimal(str(row.gross or 0))
             if gross > 0:
                 employee_ids.add(emp_id)
+                opening_ids.add(emp_id)
             total_wages += gross
             federal_withheld += Decimal(str(row.federal_tax or 0))
             ss_employee += Decimal(str(row.ss_tax or 0))
@@ -175,9 +230,8 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
         if s.pay_run.pay_date < start:
             continue
         stub_count += 1
-        # Line 1 counts employees who received wages; a $0.00 stub pays no one.
         added = wages_added(s, "federal")
-        if s.employee_id is not None and gross + added > 0:
+        if s.employee_id is not None and _wages_paid(s) > 0:
             employee_ids.add(s.employee_id)
         # line 2 is what federal income tax applies to; pre-tax deductions
         # have never come off it here, an exempt earnings line does (#1690),
@@ -203,9 +257,10 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
     fractions_of_cents = withheld_and_matched - total_fica  # line 7
     total_after = total_before + fractions_of_cents  # lines 10 and 12
 
-    return {
+    figures = {
         "year": year,
         "quarter": quarter,
+        # Everyone paid in the quarter; line 1 is line_1_employees, below
         "num_employees": len(employee_ids),
         "num_stubs": stub_count,
         # Line 2 — wages, tips and other compensation
@@ -234,6 +289,12 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
         # Lines 10 and 12 — total taxes after adjustments (no credits)
         "total_tax_liability": _q(total_after),
     }
+    if not legacy:
+        # Line 1 — employees on the payroll for the period with the 12th
+        on_line_1 = _line_1_employee_ids(db, year, quarter)
+        figures["line_1_employees"] = len(on_line_1)
+        figures["line_1_opening_employees"] = len(opening_ids - on_line_1)
+    return figures
 
 
 def generate_941_pdf(
@@ -242,5 +303,10 @@ def generate_941_pdf(
     """Render Form 941 to a PDF for the given quarter."""
     data = compute_941(db, year, quarter)
     template = _jinja_env.get_template("form_941.html")
-    html_str = template.render(data=data, company=company or {}, audit=audit or {})
+    html_str = template.render(
+        data=data,
+        line_1_date=line_1_date(year, quarter),
+        company=company or {},
+        audit=audit or {},
+    )
     return render_pdf(html_str)
