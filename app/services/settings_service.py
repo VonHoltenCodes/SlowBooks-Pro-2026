@@ -46,6 +46,7 @@ ENCRYPTED_SETTINGS_KEYS = frozenset(
         "simplefin_access_url",
         "mercury_api_token",
         "mercury_webhook_secret",
+        "ledgersync_client_token",
         # the bank account an ACH file debits (discussion #211)
         "ach_company_account",
         # Sign in with Google or Microsoft for outgoing email (email_oauth.py)

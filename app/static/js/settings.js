@@ -504,6 +504,7 @@ const SettingsPage = {
         simplefin_access_url: 'the SimpleFIN bank feed: connect again under Connections, Bank Feeds',
         mercury_api_token: 'the Mercury bank feed: connect again under Connections, Bank Feeds',
         mercury_webhook_secret: 'the Mercury webhook signing secret, under Connections, Bank Feeds',
+        ledgersync_client_token: 'the LedgerSync bank feed: connect again under Connections, Bank Feeds',
         closing_date_password: 'the closing-date password, under Closing Date',
         ai_api_key: 'the AI Insights API key, under AI Insights',
     },
@@ -5987,7 +5988,7 @@ SettingsPage._clearSaveBar = function (e) {
 };
 
 // --- Bank Feeds (#1322) ---------------------------------------------------
-// Bank feed setup: connecting SimpleFIN or Mercury, where each feed's
+// Bank feed setup: connecting LedgerSync, SimpleFIN or Mercury, where each feed's
 // accounts import, Reverse signs, the token and the webhook secret. It was
 // on Banking, under the accounts; Banking keeps what is done with a feed day
 // to day (Sync, older history, Mercury's balances) and links here. The
@@ -5998,7 +5999,8 @@ SettingsPage._clearSaveBar = function (e) {
 // nothing above it grows as the other sections load and moves it away. It
 // is itself filled late, and grows over every other section of the group:
 // what is below it is held where it was (loadBankFeeds). What it shows is drawn by
-// BankingPage (banking.js: _renderFeedSection, _renderMercurySection), whose
+// BankingPage (banking.js: _renderLedgersyncSection, _renderFeedSection,
+// _renderMercurySection), whose
 // handlers draw it again here after each change (BankingPage._feedsChanged).
 // Every sign-in sees the section; all but an administrator read it, with
 // the sentence saying whose it is (App.adminPass).
@@ -6007,7 +6009,7 @@ SettingsPage._bankFeedsHtml = function () {
         + '<h3 id="settings-h-bank-feeds">Bank Feeds</h3>'
         + '<p style="font-size:12px; margin:0 0 4px;">Connect a bank feed and choose the bank account each of its accounts imports into. '
         + 'Syncing, and the lines waiting for review, are on <a href="#/banking">Bank Accounts</a>.</p>'
-        + '<div id="bank-feed-setup" role="group" aria-label="SimpleFIN and Mercury bank feeds" style="font-size:12px;">Checking…</div>'
+        + '<div id="bank-feed-setup" role="group" aria-label="LedgerSync, SimpleFIN and Mercury bank feeds" style="font-size:12px;">Checking…</div>'
         + '</div>';
 };
 
@@ -6015,11 +6017,12 @@ SettingsPage.loadBankFeeds = async function () {
     const box = document.getElementById('bank-feed-setup');
     if (!box || typeof BankingPage === 'undefined') return;
     try {
-        const [rows, feed, feeds, mercury] = await Promise.all([
+        const [rows, feed, feeds, mercury, ledgersync] = await Promise.all([
             API.get('/banking/overview'),
             API.get('/simplefin/status'),
             API.get('/banking/accounts'),
             API.get('/mercury/status'),
+            API.get('/ledgersync/status'),
         ]);
         // the page moved on, or was drawn again, while this loaded
         if (document.getElementById('bank-feed-setup') !== box) return;
@@ -6036,7 +6039,8 @@ SettingsPage.loadBankFeeds = async function () {
         const above = section && content
             && edge() <= content.getBoundingClientRect().top + (parseFloat(getComputedStyle(content).paddingTop) || 0) + 1;
         const before = above ? edge() : 0;
-        box.innerHTML = BankingPage._renderFeedSection(feed, feeds, rows)
+        box.innerHTML = BankingPage._renderLedgersyncSection(ledgersync, feeds, rows)
+            + BankingPage._renderFeedSection(feed, feeds, rows)
             + BankingPage._renderMercurySection(mercury, feeds, rows);
         if (above) {
             const grew = edge() - before;

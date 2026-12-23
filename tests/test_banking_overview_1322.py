@@ -241,12 +241,17 @@ def test_settings_has_the_bank_feeds_section_beside_the_form():
     loader = loader[: loader.index("\n};\n")]
     assert "BankingPage._renderFeedSection(feed, feeds, rows)" in loader
     assert "BankingPage._renderMercurySection(mercury, feeds, rows)" in loader
+    # LedgerSync's is the first
+    assert loader.index("_renderLedgersyncSection(") < loader.index(
+        "_renderFeedSection("
+    )
 
 
 def test_banking_draws_no_setup_and_the_setup_draws_no_sync():
     page = _method(BANKING, "    async render() {")
     assert "_renderFeedSection" not in page and "_renderMercurySection" not in page
-    assert "BankingPage._feedCards(feed, mercury, feeds, rows)" in page
+    assert "BankingPage._feedCards(feed, mercury, feeds, rows, ledgersync)" in page
+    assert "_renderLedgersyncSection" not in page
     simplefin = _method(BANKING, "    _renderFeedSection(feed, feeds, rows = []) {")
     mercury = _method(BANKING, "    _renderMercurySection(feed, feeds, rows = []) {")
     for setup in (simplefin, mercury):
@@ -265,17 +270,20 @@ def test_banking_draws_no_setup_and_the_setup_draws_no_sync():
 
 def test_sync_imports_through_the_saved_mapping_and_never_posts_one():
     for head in (
+        "    async syncLedgersync(e) {",
         "    async syncMercury(e) {",
         "    async syncSimpleFIN() {",
         "    async fetchSimpleFINHistory(e) {",
     ):
         body = _method(BANKING, head)
-        assert "/map'" not in body and "saveSimpleFINMap" not in body, head
+        assert "/map'" not in body and "_saveFeedMap" not in body, head
         assert "_feedMapping" not in body, head
     # the mapping is saved where it is chosen
     changed = _method(BANKING, "    async feedMapChanged(el, left = false) {")
-    assert "API.post('/mercury/map', BankingPage._feedMapping('mercury'))" in changed
-    assert "await BankingPage.saveSimpleFINMap();" in changed
+    assert "await BankingPage._saveFeedMap(source);" in changed
+    assert "save(BankingPage._feedMapping(source))" in _method(
+        BANKING, "    async _saveFeedMap(source) {"
+    )
     assert "await BankingPage._feedsChanged();" in changed
     # a box's choice goes through the keyboard's rule (feedMapChosen: one
     # made with the arrow keys is saved once, on Enter or on leaving the box)
@@ -296,6 +304,9 @@ def test_sync_imports_through_the_saved_mapping_and_never_posts_one():
         "    async disableMercuryWebhook(button) {",
         "    async connectMercury(e) {",
         "    async disconnectMercury(button) {",
+        "    async connectLedgersync(e) {",
+        "    async refreshLedgersync(button) {",
+        "    async disconnectLedgersync(button) {",
         "    async useOwnAccount(e) {",
         "    async connectSimpleFIN(e) {",
         "    async refreshSimpleFIN() {",
@@ -311,7 +322,12 @@ def test_a_setup_action_draws_the_setup_again_where_it_is(head):
 
 
 def test_the_messages_that_named_banking_name_the_setup():
-    for key in ("simplefin_access_url", "mercury_api_token", "mercury_webhook_secret"):
+    for key in (
+        "simplefin_access_url",
+        "mercury_api_token",
+        "mercury_webhook_secret",
+        "ledgersync_client_token",
+    ):
         line = re.search(rf"{key}: '([^']+)'", SETTINGS).group(1)
         assert "Connections, Bank Feeds" in line and "on Banking" not in line, line
     service = (ROOT / "app" / "services" / "simplefin_service.py").read_text(

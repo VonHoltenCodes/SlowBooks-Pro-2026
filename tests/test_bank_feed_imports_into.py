@@ -137,11 +137,13 @@ def test_the_page_offers_the_chart_and_says_what_to_do_when_it_is_empty():
         in js
     )
     assert "const opts = BankingPage._importOptions(rows, feeds, mapped, kinds);" in js
-    # both saves send a chart account as ledger_mapping
+    # every save sends a chart account as ledger_mapping
     assert (
-        "await API.post('/simplefin/map', { mapping, ledger_mapping, reversed });" in js
+        "return API.post('/simplefin/map', { mapping, ledger_mapping, reversed });"
+        in js
     )
-    assert "await API.post('/mercury/map', { mapping, ledger_mapping });" in js
+    for feed in ("ledgersync", "mercury"):
+        assert f"API.post('/{feed}/map', {{ mapping, ledger_mapping }})," in js, feed
     # a row with nothing to offer says so in the row, with both ways out
     assert "No account in your chart is marked as ${what} yet." in js
     assert ">+ New bank account</button>" in js
