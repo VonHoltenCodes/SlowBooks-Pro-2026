@@ -166,8 +166,11 @@ def published_rows() -> list[str]:
             else:
                 words = figure.words[0].upper() + figure.words[1:].rstrip(",")
                 shown = figure.value_words(value)
-                before = figure.value_words(figure.read(tables_2026(code)))
-                used = "Yes"
+                was = figure.read(tables_2026(code))
+                before = "—" if was is None else figure.value_words(was)
+                used = "Yes" if was is not None else "Yes. New in 2027."
+                if figure.remark:
+                    used += " " + figure.remark
             out.append(
                 f"| **{code}** {name} | {words} | {before} | {shown} | {cell(used)} |"
             )

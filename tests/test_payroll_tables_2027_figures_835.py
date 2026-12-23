@@ -580,6 +580,8 @@ def test_published_figures_of_incomplete_states():
         ("MN", "withholding_allowance"): D(5500),
         ("HI", "tdi_weekly_wage_base"): D("1564.18"),
         ("GA", "suta_wage_base"): D(9500),
+        ("MD", "famli_employee_rate"): D("0.0045"),
+        ("MD", "famli_employer_rate"): D("0.0045"),
         ("LA", "flat_rate"): D("0.03"),
         ("LA", "suta_wage_base"): D(7000),
         ("MA", "suta_wage_base"): D(15000),

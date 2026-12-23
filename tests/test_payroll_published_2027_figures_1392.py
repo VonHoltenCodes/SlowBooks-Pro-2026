@@ -53,10 +53,6 @@ RI_LEFT_OUT = (
     "An employer at Rhode Island's highest unemployment tax rate pays on a "
     "wage base of $33,500, not the $32,000 used here."
 )
-MD_LEFT_OUT = (
-    "Maryland's family and medical leave (FAMLI) contribution, 0.9% of "
-    "wages, is new in 2027 and is not figured."
-)
 RI_NOTE = (
     "Rhode Island figured with its 2026 tables, using its published 2027 "
     "figures in place of the matching 2026 ones (chosen when the run was "
@@ -116,6 +112,9 @@ def test_each_applied_figure_replaces_the_2026_one_it_names():
         ("LA", "flat_rate"): D("0.03"),
         ("LA", "suta_wage_base"): D(7000),
         ("MA", "suta_wage_base"): D(15000),
+        # new in 2027: the 2026 table has no such item
+        ("MD", "famli_employee_rate"): None,
+        ("MD", "famli_employer_rate"): None,
         ("MD", "suta_wage_base"): D(8500),
         ("MN", "paid_leave_employee_rate"): D("0.0044"),
         ("MN", "withholding_allowance"): D(5300),
@@ -407,40 +406,72 @@ def test_what_is_not_figured_is_said_and_holds_the_recorded_figures():
     from app.services.state_tax import not_figured
     from app.services.state_tax.published_2027 import NOT_FIGURED_2027
 
-    assert NOT_FIGURED_2027 == {"MD": MD_LEFT_OUT, "RI": RI_LEFT_OUT}
-    # each sentence is about a figure that is recorded and replaces nothing,
-    # and says the recorded value: 0.9% is 0.009; $33,500 and $32,000
-    assert ("MD", "famli_rate") in RECORDED_ONLY_2027
-    assert VERIFIED_2027["MD"]["famli_rate"][0] == D("0.009")
+    assert NOT_FIGURED_2027 == {"RI": RI_LEFT_OUT}
+    # the sentence is about a figure that is recorded and replaces nothing,
+    # and says the recorded values: $33,500 and $32,000
     assert ("RI", "suta_wage_base_highest_rate") in RECORDED_ONLY_2027
     assert VERIFIED_2027["RI"]["suta_wage_base_highest_rate"][0] == D(33500)
     assert VERIFIED_2027["RI"]["suta_wage_base"][0] == D(32000)
 
-    assert not_figured("md", 2027) == MD_LEFT_OUT
+    assert not_figured("ri", 2027) == RI_LEFT_OUT
     # nothing to say for another year, a state with nothing left out, or one
     # whose 2027 tables are complete
-    assert not_figured("MD", 2026) is None
-    assert not_figured("VT", 2027) is None
+    assert not_figured("RI", 2026) is None
+    assert not_figured("MD", 2027) is None
     assert not_figured("IL", 2027) is None
 
-    # the refusal, for a person and for a token, and the run's own note
-    assert state_tables_refusal(2027, ["MD"]).endswith(
-        "the choice is recorded on the run. " + MD_LEFT_OUT
+    # the refusal, for a person and for a token; the run's note is RI_NOTE
+    assert state_tables_refusal(2027, ["RI"]).endswith(
+        "the choice is recorded on the run. " + RI_LEFT_OUT
     )
-    assert state_tables_refusal(2027, ["MD"], by_person=False).endswith(
-        "an AI assistant cannot make that choice. " + MD_LEFT_OUT
+    assert state_tables_refusal(2027, ["RI"], by_person=False).endswith(
+        "an AI assistant cannot make that choice. " + RI_LEFT_OUT
     )
     assert state_tables_refusal(2027, ["RI", "MD"]).endswith(
-        "recorded on the run. " + MD_LEFT_OUT + " " + RI_LEFT_OUT
+        "recorded on the run. " + RI_LEFT_OUT
     )
-    assert prior_state_tables_notes(
-        "MD:2026", 2027, {"MD": ["unemployment wage base $8,500"]}
-    ) == [
-        "Maryland figured with its 2026 tables, using its published 2027 "
-        "figures in place of the matching 2026 ones (chosen when the run was "
-        "made): unemployment wage base $8,500. " + MD_LEFT_OUT
-    ]
     # a run made before the figures were used claims nothing of the kind
-    assert prior_state_tables_notes("MD:2026") == [
-        "Maryland figured with 2026 tables (chosen when the run was made)."
+    assert prior_state_tables_notes("RI:2026") == [
+        "Rhode Island figured with 2026 tables (chosen when the run was made)."
     ]
+
+
+# --- Maryland's FAMLI, new in 2027 and published whole ------------------------
+def test_maryland_famli_is_figured_from_2027_and_not_before():
+    from app.services.payroll_service import ss_wage_base
+    from app.services.state_tax.published_2027 import SS_BASE_2027
+
+    # the two shares recorded are the recorded total: 0.45% + 0.45% = 0.9%
+    md = VERIFIED_2027["MD"]
+    assert (
+        md["famli_employee_rate"][0] + md["famli_employer_rate"][0]
+        == md["famli_rate"][0]
+        == D("0.009")
+    )
+    # "up to the Social Security wage cap": 2027's, $192,300
+    assert SS_BASE_2027 == ss_wage_base(2027) == D(192300)
+
+    # 2027: 2,000 x 0.45% = 9.00 from the employee and 9.00 from the employer
+    assert _pay("MD", 2027)["state_other_employee"] == D("9.00")
+    assert _pay("MD", 2027)["state_other_employer"] == D("9.00")
+    # 2026: there is no FAMLI contribution
+    assert _pay("MD", 2026)["state_other_employee"] == D("0.00")
+    assert _pay("MD", 2026)["state_other_employer"] == D("0.00")
+    # $192,000 paid already, 300 left under the limit: 300 x 0.45% = 1.35
+    near = {"ytd_gross": D(192000)}
+    assert _pay("MD", 2027, **near)["state_other_employee"] == D("1.35")
+    assert _pay("MD", 2027, **near)["state_other_employer"] == D("1.35")
+    # the limit reached: nothing
+    done = {"ytd_gross": D(192300)}
+    assert _pay("MD", 2027, **done)["state_other_employee"] == D("0.00")
+    # nothing was published for the income tax: it stays 2026's
+    assert _pay("MD", 2027)["state_income"] == _pay("MD", 2026)["state_income"] > 0
+
+    # the run's record names both shares
+    assert published_figures_used(2027, "MD") == {
+        "MD": [
+            "family and medical leave (FAMLI) employee rate 0.45%",
+            "family and medical leave (FAMLI) employer rate 0.45%",
+            "unemployment wage base $8,500",
+        ]
+    }

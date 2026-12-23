@@ -806,6 +806,21 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "https://paidleave.maryland.gov/employers/make-contributions/",
             "MD Labor set the initial contribution rate at 0.9% of wages up to the Social Security wage cap.",
         ),
+        # Read 2026-12-23 on the same page: "This rate will apply to wages
+        # paid from January 1, 2027 through December 31, 2027." and "Starting
+        # January 2027, you will collect employee contributions through
+        # payroll deductions". Employers with fewer than 15 total employees
+        # remit the employee share only.
+        "famli_employee_rate": (
+            D("0.0045"),
+            "https://paidleave.maryland.gov/employers/make-contributions/",
+            "The contribution amount is split equally between employers and employees (0.45% each).",
+        ),
+        "famli_employer_rate": (
+            D("0.0045"),
+            "https://paidleave.maryland.gov/employers/make-contributions/",
+            "The contribution amount is split equally between employers and employees (0.45% each).",
+        ),
         "suta_wage_base": (
             D(8500),
             "https://labor.maryland.gov/employment/uitax.shtml",
@@ -899,7 +914,7 @@ WAITING_2027: dict[str, str] = {
     "HI": "The 2027 TDI weekly wage base ($1,564.18) is recorded. Hawaii's 2027 withholding tables are only proposed administrative rules so far (Booklet A is Rev. 2025), and the 2027 unemployment wage base has not been read.",
     "LA": "Louisiana's 3% rate and the 2027 unemployment wage base ($7,000) are recorded. The withholding standard deduction is indexed each year and the 2027 tables (R-1306 or a 2027 bulletin) have not been published.",
     "MA": "The 2027 unemployment wage base ($15,000, M.G.L. c. 151A s. 14) is recorded. The 2027 Circular M is published only as a draft marked subject to change, and the 2027 PFML rates could not be read (mass.gov refuses automated readers).",
-    "MD": "The 2027 unemployment wage base ($8,500) and the FAMLI rate (0.9%) are recorded. The Comptroller has not published a 2027 Employer Withholding Guide.",
+    "MD": "The 2027 unemployment wage base ($8,500) and FAMLI, new in 2027 (0.9% of wages up to the Social Security wage base, half from the employee and half from the employer), are recorded. The Comptroller has not published a 2027 Employer Withholding Guide.",
     "MN": "The 2027 withholding booklet (published December 2026: $5,500 per allowance, new brackets) and Paid Leave (0.88%, up to 0.44% from the employee) are published. The 2027 unemployment wage base has not been published (the UI site gives 2026's $44,000 only).",
     "MS": "The 2027 rate over $10,000 (3.75%, H.B. 1 of 2025) is recorded. The 2027 unemployment wage base has not been read on an agency page dated for 2027, and the Department of Revenue has not published 2027 withholding tables (Pub 89-700 is the 2026 edition).",
     "ND": "The 2027 unemployment wage base ($47,800) is recorded. The Office of State Tax Commissioner has not published 2027 Withholding Rates & Instructions (its page links the 2026 booklet).",

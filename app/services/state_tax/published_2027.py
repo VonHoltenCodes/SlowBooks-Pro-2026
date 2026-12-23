@@ -9,9 +9,10 @@
 # Every recorded figure is in exactly one of two lists here:
 #   APPLIED_2027        the one 2026 figure it replaces, and its name on the run
 #   RECORDED_ONLY_2027  why it replaces nothing
-# Nothing is worked out from a figure: one with no counterpart in the state's
-# 2026 table, or that depends on something SlowBooks Pro does not know, is
-# recorded only. tests/test_payroll_published_2027_figures_1392.py fails for a
+# Nothing is worked out from a figure. One that depends on something SlowBooks
+# Pro does not know is recorded only. An item that starts in 2027 is figured
+# when the state has published the whole of it (Maryland's FAMLI), as a new
+# item beside the 2026 ones. tests/test_payroll_published_2027_figures_1392.py fails for a
 # figure in neither list.
 # ============================================================================
 
@@ -22,10 +23,13 @@ from decimal import Decimal
 from app.services.state_tax.base import StateEngine
 from app.services.state_tax.oregon import OR_YEARS, OregonEngine
 from app.services.state_tax.table_engine import TableEngine
-from app.services.state_tax.tables import STATES
+from app.services.state_tax.tables import STATES, OtherItem
 from app.services.state_tax.tables_2027 import VERIFIED_2027
 
 WEEKS = Decimal("52")
+# The 2027 Social Security wage base, as the complete 2027 tables hold it
+# (tables_2027.SS_BASE_2027_SOURCE); a test holds it to payroll's own.
+SS_BASE_2027 = Decimal(192300)
 
 
 @dataclass(frozen=True)
@@ -41,6 +45,8 @@ class Applied:
     # part of the state's income tax, which follows the withholding state;
     # the rest (unemployment, disability, leave) follows the work state
     income_tax: bool = False
+    # said in the State withholding guide beside the figure
+    remark: str = ""
 
     def value_words(self, value: Decimal) -> str:
         if self.percent:
@@ -95,6 +101,25 @@ def _item(label: str, part: str, words: str, per_year: Decimal = Decimal(1), **k
     return Applied(words, read, put, **kw)
 
 
+def _new_item(label: str, side: str, wage_base: Decimal, words: str, **kw) -> Applied:
+    """The rate of an item that starts in 2027: the state has published the
+    whole of it (who pays, the rate, the wages it is taken on, the day it
+    starts), and the 2026 table has no such item. `read` gives None for a
+    table without it, and `put` of None takes it out again."""
+
+    def read(spec):
+        found = [i for i in getattr(spec, side) if i.label == label]
+        return found[0].rate if found else None
+
+    def put(spec, value):
+        kept = tuple(i for i in getattr(spec, side) if i.label != label)
+        if value is not None:
+            kept += (OtherItem(label, value, wage_base),)
+        return replace(spec, **{side: kept})
+
+    return Applied(words, read, put, percent=True, **kw)
+
+
 def _bracket_rate(lower: Decimal, words: str) -> Applied:
     """The rate of the bracket that starts at `lower`, the same for every
     filing status."""
@@ -134,6 +159,21 @@ APPLIED_2027: dict[tuple[str, str], Applied] = {
     ("LA", "suta_wage_base"): _suta(),
     ("MA", "suta_wage_base"): _suta(),
     ("MD", "suta_wage_base"): _suta(),
+    # New on 2027-01-01, and published whole: 0.9% of wages up to the Social
+    # Security wage base, half from each side (tables_2027.VERIFIED_2027).
+    ("MD", "famli_employee_rate"): _new_item(
+        "MD FAMLI (employee)",
+        "employee_items",
+        SS_BASE_2027,
+        "family and medical leave (FAMLI) employee rate",
+    ),
+    ("MD", "famli_employer_rate"): _new_item(
+        "MD FAMLI (employer)",
+        "employer_items",
+        SS_BASE_2027,
+        "family and medical leave (FAMLI) employer rate",
+        remark="Employers with fewer than 15 employees, in Maryland and outside it together, owe no employer share.",
+    ),
     ("MN", "paid_leave_employee_rate"): _item(
         "MN Paid Leave (employee)", "rate", "Paid Leave employee rate", percent=True
     ),
@@ -169,7 +209,7 @@ RECORDED_ONLY_2027: dict[tuple[str, str], str] = {
     (
         "MD",
         "famli_rate",
-    ): "Family and medical leave (FAMLI) contributions are new in 2027, so the 2026 table has no figure for this rate to replace.",
+    ): "This is the employee's and employer's shares together; each share, 0.45%, is figured on its own.",
     (
         "MN",
         "paid_leave_rate",
@@ -189,7 +229,6 @@ RECORDED_ONLY_2027: dict[tuple[str, str], str] = {
 # are both shares together change nothing, so they are not said.) A test holds
 # each sentence's figures to the recorded ones.
 NOT_FIGURED_2027: dict[str, str] = {
-    "MD": "Maryland's family and medical leave (FAMLI) contribution, 0.9% of wages, is new in 2027 and is not figured.",
     "RI": "An employer at Rhode Island's highest unemployment tax rate pays on a wage base of $33,500, not the $32,000 used here.",
 }
 
