@@ -11,7 +11,7 @@ function harness(result) {
   const els = {};
   const toasts = [];
   const anchors = [];
-  const el = () => ({ innerHTML: '', value: '', checked: false, files: [{ name: 'x.csv' }], style: {}, classList: { add() {}, remove() {} } });
+  const el = () => ({ innerHTML: '', value: '', checked: false, files: [{ name: 'x.csv' }], style: {}, classList: { add() {}, remove() {} }, focus() {} });
   const $ = (sel) => (els[sel] = els[sel] || el());
   const ctx = {
     // the page revokes the saved file's URL 30 s later; an unref'd timer
