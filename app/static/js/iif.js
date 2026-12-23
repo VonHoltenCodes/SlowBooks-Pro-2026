@@ -280,7 +280,7 @@ const IIFPage = {
         const failed = dryRun ? 'Dry run failed' : 'Import failed';
         try {
             App.setStatus(dryRun ? 'Reading the QuickBooks report CSV...' : 'Importing QuickBooks report CSV...');
-            const res = await fetch(`/api/csv/import/qb-report?dry_run=${dryRun ? 1 : 0}`, { method: 'POST', body: formData });
+            const res = await API.fetch(`/api/csv/import/qb-report?dry_run=${dryRun ? 1 : 0}`, { method: 'POST', body: formData });
             if (!res.ok) throw new Error(await API.responseError(res, failed));
             const result = await res.json();
             // the file or a box changed while the dry run was out: its
@@ -750,7 +750,7 @@ const IIFPage = {
             // "attachment" answer to a page's own fetch() for a download and
             // never hands it back ("Failed to fetch"). This page saves the
             // file itself either way.
-            const res = await fetch(url, { headers: { 'X-Slowbooks-Desktop': '1' } });
+            const res = await API.fetch(url, { headers: { 'X-Slowbooks-Desktop': '1' } });
             if (!res.ok) throw new Error(await API.responseError(res, 'Export failed'));
 
             // Get filename from Content-Disposition header if available
@@ -862,7 +862,7 @@ const IIFPage = {
 
         try {
             App.setStatus('Validating IIF file...');
-            const res = await fetch('/api/iif/validate', { method: 'POST', body: formData });
+            const res = await API.fetch('/api/iif/validate', { method: 'POST', body: formData });
             if (!res.ok) throw new Error(await API.responseError(res, 'Validation failed'));
 
             const report = await res.json();
@@ -981,7 +981,7 @@ const IIFPage = {
 
         try {
             App.setStatus('Importing IIF file...');
-            const res = await fetch('/api/iif/import', { method: 'POST', body: formData });
+            const res = await API.fetch('/api/iif/import', { method: 'POST', body: formData });
             if (!res.ok) throw new Error(await API.responseError(res, 'Import failed'));
 
             const result = await res.json();

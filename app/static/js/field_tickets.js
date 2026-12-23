@@ -527,7 +527,7 @@ const FieldTickets = {
         const fd = new FormData();
         fd.append('file', input.files[0]);
         try {
-            const resp = await fetch(`/api/attachments/field_ticket/${id}`, { method: 'POST', body: fd });
+            const resp = await API.fetch(`/api/attachments/field_ticket/${id}`, { method: 'POST', body: fd });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
             input.value = '';

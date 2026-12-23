@@ -32,6 +32,8 @@ function page() {
             return new Promise((resolve) => { release = resolve; });
         },
     };
+    // the page's own uploads go through API.fetch, which is fetch() here
+    if (context.API && !context.API.fetch) context.API.fetch = (...a) => context.fetch(...a);
     vm.createContext(context);
     const src = fs.readFileSync(path.join(__dirname, '../../app/static/js/migration.js'), 'utf8');
     vm.runInContext(src + '\nthis.MigrationPage = MigrationPage;', context);

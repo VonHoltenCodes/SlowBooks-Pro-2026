@@ -35,7 +35,7 @@ def test_preview_says_something_before_the_fetch_and_takes_the_button_away():
     body = _handler("previewOFX")
     placeholder = body.index("Reading the file")
     disable = body.index("submit.disabled = true")
-    fetch = body.index("await fetch(")
+    fetch = body.index("await API.fetch(")
     assert (
         disable < fetch and placeholder < fetch
     ), "feedback must come before the round trip"
@@ -57,7 +57,7 @@ def test_the_import_button_is_one_click_one_import_on_every_engine():
     assert (
         "= document.activeElement" not in body
     )  # the comment may say the word; the code may not use it
-    assert body.index("importBtn.disabled = true") < body.index("await fetch(")
+    assert body.index("importBtn.disabled = true") < body.index("await API.fetch(")
     assert (
         "finally" in body
         and "importBtn.disabled = false" in body.split("finally", 1)[1]

@@ -43,6 +43,8 @@ function page() {
         API: { responseError: async () => 'failed' },
     };
     context.window = {};
+    // the page's own uploads go through API.fetch, which is fetch() here
+    if (context.API && !context.API.fetch) context.API.fetch = (...a) => context.fetch(...a);
     vm.createContext(context);
     // the page's own escapeHtml, so the test escapes as the app does
     const utils = fs.readFileSync(path.join(__dirname, '../../app/static/js/utils.js'), 'utf8');

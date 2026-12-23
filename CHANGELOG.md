@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**An upload sent after the sign-in has ended opens the sign-in box.** Import on Interoperability, a bank file, an attachment, a logo, a backup to restore and the other uploads showed "Not authenticated" in red when the sign-in had ended (after four idle hours, by default) and left the person to work out why. They open the sign-in box now, as every other action does. The upload is not sent again by itself: the page reloads once the person is in.
+
 **A bank file's check number is kept.** An OFX, QFX or Web Connect file says which check a line paid, and the import read the line and dropped the number. It is kept now, so a paid check finds the check written in the books by its number: two checks for the same amount on the same day no longer leave both lines waiting. A bank feed that gives a check number passes it the same way.
 
 **Questions and messages are SlowBooks Pro's own box (#1706).** Most of the app's questions ("Void this bill?", "Delete this account?"), short messages and one-line entries were the web view's own dialogs, which in the desktop app opened under a title such as `127.0.0.1:3001 says` and looked like nothing else in the program. They are now SlowBooks Pro's own box, with the same words and the same OK and Cancel: the keyboard starts on OK, so Enter is OK as before, Escape is Cancel, and the keyboard goes back to where it was. Where the question deletes, voids or removes something, OK is red.

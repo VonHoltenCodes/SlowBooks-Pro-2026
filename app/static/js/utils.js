@@ -4684,7 +4684,7 @@ const PendingFiles = {
         fd.append('file', input.files[0]);
         try {
             let resp;
-            try { resp = await fetch('/api/attachments/pending', { method: 'POST', body: fd }); }
+            try { resp = await API.fetch('/api/attachments/pending', { method: 'POST', body: fd }); }
             catch (err) { throw new Error("SlowBooks Pro isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             PendingFiles._files.push(await resp.json());
@@ -4845,7 +4845,7 @@ const RecordAttachments = {
         fd.append('file', input.files[0]);
         try {
             let resp;
-            try { resp = await fetch(`/api/attachments/${box.dataset.type}/${box.dataset.id}`, { method: 'POST', body: fd }); }
+            try { resp = await API.fetch(`/api/attachments/${box.dataset.type}/${box.dataset.id}`, { method: 'POST', body: fd }); }
             catch (err) { throw new Error("SlowBooks Pro isn't responding (network error)."); }
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');

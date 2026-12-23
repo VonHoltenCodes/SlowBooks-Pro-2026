@@ -2079,7 +2079,7 @@ const App = {
         const fd = new FormData();
         fd.append('file', form.file.files[0]);
         const replace = form.replace.checked ? 1 : 0;
-        const resp = await fetch(`/api/csv/import/accounts?dry_run=${dryRun ? 1 : 0}&replace=${replace}`,
+        const resp = await API.fetch(`/api/csv/import/accounts?dry_run=${dryRun ? 1 : 0}&replace=${replace}`,
             { method: 'POST', body: fd, headers: { 'X-Slowbooks-Desktop': '1' } });
         if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
         return resp.json();
@@ -2465,7 +2465,7 @@ const App = {
         try {
             // The chart import is a dry run by default; this page applies directly.
             const query = entity === 'accounts' ? '?dry_run=0' : '';
-            const resp = await fetch(`/api/csv/import/${entity}${query}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/csv/import/${entity}${query}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
             const data = await resp.json();
             const n = data.created ?? data.imported ?? 0;
@@ -2486,7 +2486,7 @@ const App = {
         const formData = new FormData();
         formData.append('file', file);
         try {
-            const resp = await fetch(`/api/csv/import/invoices?dry_run=${dryRun ? 1 : 0}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/csv/import/invoices?dry_run=${dryRun ? 1 : 0}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
             const data = await resp.json();
             App._csvInvoiceFile = dryRun ? file : null;
