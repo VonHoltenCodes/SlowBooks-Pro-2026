@@ -3866,7 +3866,7 @@ const BankingPage = {
         const formData = new FormData();
         formData.append('file', fileInput.files[0]);
         try {
-            const resp = await fetch(`/api/attachments/bank_entry/${id}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/attachments/bank_entry/${id}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
             fileInput.value = '';
@@ -5063,7 +5063,7 @@ const BankingPage = {
         $('#ofx-preview').innerHTML = '<p class="form-hint">Reading the file — this can take a moment for a year of statement lines.</p>';
         try {
             const endpoint = isCsv ? '/api/bank-import/preview-csv' : '/api/bank-import/preview';
-            const resp = await fetch(endpoint, { method: 'POST', body: formData });
+            const resp = await API.fetch(endpoint, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Parse failed'));
             const data = await resp.json();
             if (isCsv && data.error && data.header_row) {
@@ -5184,7 +5184,7 @@ const BankingPage = {
             const endpoint = isCsv
                 ? `/api/bank-import/import-csv/${feedId}`
                 : `/api/bank-import/import/${feedId}`;
-            const resp = await fetch(endpoint, { method: 'POST', body: formData });
+            const resp = await API.fetch(endpoint, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
             const data = await resp.json();
             const inBooks = data.already_in_books ? `, ${data.already_in_books} already in the books` : '';

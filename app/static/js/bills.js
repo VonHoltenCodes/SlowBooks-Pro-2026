@@ -368,7 +368,7 @@ const BillsPage = {
         const accountId = parseInt(document.getElementById('batch-account').value);
         const send = async (q) => {
             // two plain literals so the wiring audit reads the method
-            const res = await fetch(q ? '/api/checks/print-batch?allow_duplicate_check_number=true' : '/api/checks/print-batch', {
+            const res = await API.fetch(q ? '/api/checks/print-batch?allow_duplicate_check_number=true' : '/api/checks/print-batch', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Slowbooks-Desktop': '1' },
                 body: JSON.stringify({ bank_account_id: accountId, checks }),
@@ -1555,7 +1555,7 @@ const BillsPage = {
         const formData = new FormData();
         formData.append('file', fileInput.files[0]);
         try {
-            const resp = await fetch(`/api/attachments/bill/${billId}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/attachments/bill/${billId}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
             fileInput.value = '';

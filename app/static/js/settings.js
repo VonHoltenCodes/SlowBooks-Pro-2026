@@ -666,7 +666,7 @@ const SettingsPage = {
         const formData = new FormData();
         formData.append('file', input.files[0]);
         try {
-            const resp = await fetch('/api/uploads/app-icons', { method: 'POST', body: formData });
+            const resp = await API.fetch('/api/uploads/app-icons', { method: 'POST', body: formData });
             // Parse JSON defensively — a reverse-proxy or framework error can
             // return a non-JSON body, and the raw SyntaxError ("Unexpected
             // token <") confuses end users worse than the actual problem.
@@ -3242,7 +3242,7 @@ const SettingsPage = {
         const formData = new FormData();
         formData.append('file', input.files[0]);
         try {
-            const resp = await fetch('/api/uploads/logo', { method: 'POST', body: formData });
+            const resp = await API.fetch('/api/uploads/logo', { method: 'POST', body: formData });
             // Parse JSON defensively — a reverse-proxy or framework error can
             // return a non-JSON body, and the raw SyntaxError ("Unexpected
             // token <") confuses end users worse than the actual problem.
@@ -4488,7 +4488,7 @@ const SettingsPage = {
         const btn = document.getElementById('restore-file-btn');
         if (btn) btn.disabled = true;
         try {
-            const res = await fetch(`/api/backups/restore/upload?filename=${encodeURIComponent(file.name)}`, {
+            const res = await API.fetch(`/api/backups/restore/upload?filename=${encodeURIComponent(file.name)}`, {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/octet-stream' },
@@ -5456,7 +5456,7 @@ const SettingsPage = {
         const qs = params.toString();
         const name = 'Deposit slip layout.json';
         try {
-            const res = await fetch('/api/settings/deposit-slip-layout-file' + (qs ? `?${qs}` : ''), { headers: { 'X-Slowbooks-Desktop': '1' } });
+            const res = await API.fetch('/api/settings/deposit-slip-layout-file' + (qs ? `?${qs}` : ''), { headers: { 'X-Slowbooks-Desktop': '1' } });
             if (!res.ok) throw new Error(await API.responseError(res, 'The layout file could not be made'));
             const blob = await res.blob();
             const desktop = window.SlowbooksDesktop;
@@ -5479,7 +5479,7 @@ const SettingsPage = {
         const formData = new FormData();
         formData.append('file', file);
         try {
-            const resp = await fetch('/api/settings/deposit-slip-layout-file', { method: 'POST', body: formData });
+            const resp = await API.fetch('/api/settings/deposit-slip-layout-file', { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'The layout file could not be loaded'));
             const loaded = await resp.json();
             const stock = document.getElementById('settings-deposit-slip-stock');

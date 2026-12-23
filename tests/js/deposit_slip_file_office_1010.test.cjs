@@ -19,6 +19,8 @@ function settingsPage(document = { getElementById: () => null, querySelectorAll:
         escapeHtml: v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
         toast() {}, document, ...extra,
     };
+    // the page's own uploads go through API.fetch, which is fetch() here
+    if (context.API && !context.API.fetch) context.API.fetch = (...a) => context.fetch(...a);
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(JS, 'payment_terms.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(path.join(JS, 'settings.js'), 'utf8') + '\nthis.page = SettingsPage;', context);

@@ -293,6 +293,21 @@ const API = {
         }
         return API.errorMessage(detail, fallback);
     },
+    // fetch() for a request a page sends itself: an upload's FormData, a
+    // file it reads. When the sign-in has ended (401) the sign-in box opens,
+    // as it does for request(); the upload buttons used to show "Not
+    // authenticated" in red and leave the person to work out why. While the
+    // box is up this never answers: the page reloads once the person is in,
+    // and the upload is not sent again by itself, because the person who
+    // signs in may be someone else or may open another company.
+    async fetch(url, opts) {
+        const res = await fetch(url, opts);
+        if (res.status === 401 && window.SlowbooksAuth) {
+            const waiting = await window.SlowbooksAuth.promptAuth();
+            if (waiting === true) return new Promise(() => {});
+        }
+        return res;
+    },
     // post/put accept an optional opts.query → appended as a query string.
     // Used e.g. by vendors/customers to retry with ?force=true after a
     // duplicate-warning 409. opts.readOnly marks a call that changes

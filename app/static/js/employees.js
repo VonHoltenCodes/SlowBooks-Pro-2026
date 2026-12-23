@@ -1255,7 +1255,7 @@ const EmployeesPage = {
         formData.append('file', file);
         formData.append('doc_category', 'general');
         try {
-            const res = await fetch(`/api/employees/${empId}/documents`, {
+            const res = await API.fetch(`/api/employees/${empId}/documents`, {
                 method: 'POST',
                 body: formData,
                 credentials: 'same-origin',
@@ -1279,7 +1279,7 @@ const EmployeesPage = {
         formData.append('file', fileInput.files[0]);
         formData.append('doc_category', categoryInput ? categoryInput.value : '');
         try {
-            const res = await fetch(`/api/employees/${id}/documents`, {
+            const res = await API.fetch(`/api/employees/${id}/documents`, {
                 method: 'POST',
                 credentials: 'same-origin',
                 body: formData

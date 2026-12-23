@@ -116,7 +116,7 @@ const PayrollPage = {
         fd.append('file', form.file.files[0]);
         const q = new URLSearchParams({ dry_run: dryRun ? '1' : '0' });
         if (form.reason.value.trim()) q.append('reason', form.reason.value.trim());
-        const resp = await fetch(`/api/payroll/opening-ytd/import?${q.toString()}`,
+        const resp = await API.fetch(`/api/payroll/opening-ytd/import?${q.toString()}`,
             { method: 'POST', body: fd, headers: { 'X-Slowbooks-Desktop': '1' } });
         if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
         return resp.json();
@@ -474,7 +474,7 @@ const PayrollPage = {
     // fetches rather than opening the address in a window.
     async downloadDirectDeposit(id) {
         try {
-            const res = await fetch(`/api/payroll/${id}/nacha`, { headers: { 'X-Slowbooks-Desktop': '1' } });
+            const res = await API.fetch(`/api/payroll/${id}/nacha`, { headers: { 'X-Slowbooks-Desktop': '1' } });
             if (!res.ok) throw new Error(await API.responseError(res, 'Direct deposit file failed'));
             const disposition = res.headers.get('Content-Disposition') || '';
             const match = disposition.match(/filename="?([^";]+)"?/);

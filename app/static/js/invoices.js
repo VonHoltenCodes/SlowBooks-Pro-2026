@@ -1778,7 +1778,7 @@ const InvoicesPage = {
         const formData = new FormData();
         formData.append('file', fileInput.files[0]);
         try {
-            const resp = await fetch(`/api/attachments/${encodeURIComponent(entityType)}/${entityId}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/attachments/${encodeURIComponent(entityType)}/${entityId}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
             fileInput.value = '';
