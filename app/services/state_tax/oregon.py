@@ -35,6 +35,17 @@
 #     1% of gross wages up to $184,500"; employees pay 60%, large employers
 #     40%; "Employers with fewer than 25 employees on average don't pay the
 #     employer share." https://paidleave.oregon.gov/employers/
+#   * 2027 (read 2026-12-23): Oregon DOR, "Oregon Withholding Tax Formulas,
+#     Effective January 1, 2027", 150-206-436 (Rev. 12-09-26), pages 6-7:
+#     standard deductions $3,000 / $6,000, federal tax subtraction limit
+#     $9,000 with phase-outs in steps of $1,800, $272 personal exemption
+#     credit. (Its page 5 says "$9,000 per year in 2026" and its question 3
+#     still says $8,500; the formulas on pages 6-7 are what is used.)
+#     https://www.oregon.gov/dor/forms/FormsPubs/withholding-tax-formulas_206-436_2027.pdf
+#     Oregon Employment Department, Current Tax Rate: "The UI taxable wage
+#     base for 2027 is $58,600 per employee." and "The 2027 Paid Leave
+#     contribution rate is 1% of subject wages up to $192,300".
+#     https://www.oregon.gov/employ/businesses/pages/current-tax-rate.aspx
 #   * Oregon DOR, Statewide Transit Tax: "one-tenth of 1 percent or .001";
 #     Measure 120 (the HB 3991 increase) failed on 2026-05-19.
 #     https://www.oregon.gov/dor/programs/businesses/Pages/Statewide-Transit-Tax.aspx
@@ -164,6 +175,47 @@ OR_YEARS = {
         "paid_leave_wage_cap": PAID_LEAVE_WAGE_CAP,
         "suta_wage_base": Decimal("56700"),
     },
+    # 150-206-436 (Rev. 12-09-26), effective January 1, 2027. The add-ons are
+    # the formula constants as printed for annual wages of $50,000 or higher
+    # (699, 10,608; 1,399, 21,218), which are the under-$50,000 ones (495,
+    # 971; 719, 1,671) less the $272 those formulas carry.
+    2027: {
+        "std_deduction": {"single": Decimal("3000"), "married": Decimal("6000")},
+        "fed_phase_out": {
+            "single": [
+                (Decimal("145000"), Decimal("0")),
+                (Decimal("140000"), Decimal("1800")),
+                (Decimal("135000"), Decimal("3600")),
+                (Decimal("130000"), Decimal("5400")),
+                (Decimal("125000"), Decimal("7200")),
+            ],
+            "married": [
+                (Decimal("290000"), Decimal("0")),
+                (Decimal("280000"), Decimal("1800")),
+                (Decimal("270000"), Decimal("3600")),
+                (Decimal("260000"), Decimal("5400")),
+                (Decimal("250000"), Decimal("7200")),
+            ],
+        },
+        "fed_cap": Decimal("9000"),
+        "exemption_credit": Decimal("272"),
+        "rates": {
+            "single": [
+                (Decimal("0"), Decimal("0.0475"), Decimal("0")),
+                (Decimal("4700"), Decimal("0.0675"), Decimal("223")),
+                (Decimal("11750"), Decimal("0.0875"), Decimal("699")),
+                (Decimal("125000"), Decimal("0.099"), Decimal("10608")),
+            ],
+            "married": [
+                (Decimal("0"), Decimal("0.0475"), Decimal("0")),
+                (Decimal("9400"), Decimal("0.0675"), Decimal("447")),
+                (Decimal("23500"), Decimal("0.0875"), Decimal("1399")),
+                (Decimal("250000"), Decimal("0.099"), Decimal("21218")),
+            ],
+        },
+        "paid_leave_wage_cap": Decimal("192300"),
+        "suta_wage_base": Decimal("58600"),
+    },
 }
 
 
@@ -196,11 +248,9 @@ class OregonEngine(StateEngine):
     # OED 2025-11-18: 2026 taxable wage base $56,700 (Tax Schedule 3).
     suta_wage_base: Decimal = Decimal("56700")
 
-    def __init__(self, year: int = 2026, tables: dict | None = None) -> None:
-        """`tables` stands in for the year's own (published_2027: 2026's with
-        the 2027 figures Oregon has published)."""
+    def __init__(self, year: int = 2026) -> None:
         self.year = year
-        self.t = tables or OR_YEARS[year]
+        self.t = OR_YEARS[year]
         self.suta_wage_base = self.t["suta_wage_base"]
 
     def calculate(
