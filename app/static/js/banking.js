@@ -571,9 +571,9 @@ const BankingPage = {
         if (!feed.connected) {
             body = `<p style="font-size:12px; margin-bottom:8px;">LedgerSync reads your bank accounts and hands their transactions to SlowBooks Pro.
                     Connect your banks at LedgerSync, copy the setup token it gives you, and paste it here. A setup token works once.</p>
+                <p style="font-size:12px; margin-bottom:8px;"><a href="https://ledgersyncappv2.com/slowbooks-pro" target="_blank" rel="noopener">Get a setup token at LedgerSync</a></p>
                 <p class="form-hint hidden" data-admin-note>An administrator connects the bank feed.</p>
                 <form onsubmit="BankingPage.connectLedgersync(event)" data-admin>
-                    <p style="font-size:12px; margin-bottom:8px;"><a href="https://ledgersyncappv2.com/slowbooks-pro" target="_blank" rel="noopener">Get a setup token at LedgerSync</a></p>
                     <div class="form-group">
                         <label for="ledgersync-token">LedgerSync setup token</label>
                         <input id="ledgersync-token" type="password" required autocomplete="off" maxlength="4096"
