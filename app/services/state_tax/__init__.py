@@ -228,11 +228,12 @@ def published_figures_used(
     for code in sorted({work, wh}):
         if not has_published_figures(code, year):
             continue
-        said = [
-            figure.said(value)
-            for _key, figure, value in applied_figures(code)
-            if code == (wh if figure.income_tax else work)
-        ]
+        said = []
+        for _key, figure, value in applied_figures(code):
+            words = figure.said(value)
+            # the rows of one chart are said once
+            if code == (wh if figure.income_tax else work) and words not in said:
+                said.append(words)
         if said:
             out[code] = said
     return out

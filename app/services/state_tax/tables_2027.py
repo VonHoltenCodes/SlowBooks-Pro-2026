@@ -850,6 +850,51 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
             "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula Step 3: Multiply the number of the employee's withholding allowances by $5,500.",
         ),
+        # The booklet's computer formula (p.34; the cover says "Start using
+        # this booklet Jan. 1, 2027"), read 2026-12-23. Each figure is the
+        # "More than" amount of one row of the Chart for Step 5; the rates
+        # (5.35%, 6.80%, 7.85%, 9.85%) are 2026's. Form W-4MN has single and
+        # married only, so head of household uses the single chart.
+        "single_zero_bracket": (
+            D(4800),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is single and the result from step 4 is: More than 4,800, But not more than 39,190, Subtract this amount from the result in step 4 4,800, Multiply result by 5.35%.",
+        ),
+        "single_over_2": (
+            D(39190),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is single and the result from step 4 is: More than 39,190, But not more than 117,780, Subtract this amount from the result in step 4 39,190, Multiply result by 6.80%, Add 1,839.87.",
+        ),
+        "single_over_3": (
+            D(117780),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is single and the result from step 4 is: More than 117,780, But not more than 214,540, Subtract this amount from the result in step 4 117,780, Multiply result by 7.85%, Add 7,183.99.",
+        ),
+        "single_over_4": (
+            D(214540),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is single and the result from step 4 is: More than 214,540, Subtract this amount from the result in step 4 214,540, Multiply result by 9.85%, Add 14,779.65.",
+        ),
+        "married_zero_bracket": (
+            D(15100),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is married and the result from step 4 is: More than 15,100, But not more than 65,380, Subtract this amount from the result in step 4 15,100, Multiply result by 5.35%.",
+        ),
+        "married_over_2": (
+            D(65380),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is married and the result from step 4 is: More than 65,380, But not more than 214,850, Subtract this amount from the result in step 4 65,380, Multiply result by 6.80%, Add 2,689.98.",
+        ),
+        "married_over_3": (
+            D(214850),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is married and the result from step 4 is: More than 214,850, But not more than 363,990, Subtract this amount from the result in step 4 214,850, Multiply result by 7.85%, Add 12,853.94.",
+        ),
+        "married_over_4": (
+            D(363990),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is married and the result from step 4 is: More than 363,990, Subtract this amount from the result in step 4 363,990, Multiply result by 9.85%, Add 24,561.43.",
+        ),
     },
     "HI": {
         "tdi_weekly_wage_base": (
@@ -915,7 +960,7 @@ WAITING_2027: dict[str, str] = {
     "LA": "Louisiana's 3% rate and the 2027 unemployment wage base ($7,000) are recorded. The withholding standard deduction is indexed each year and the 2027 tables (R-1306 or a 2027 bulletin) have not been published.",
     "MA": "The 2027 unemployment wage base ($15,000, M.G.L. c. 151A s. 14) is recorded. The 2027 Circular M is published only as a draft marked subject to change, and the 2027 PFML rates could not be read (mass.gov refuses automated readers).",
     "MD": "The 2027 unemployment wage base ($8,500) and FAMLI, new in 2027 (0.9% of wages up to the Social Security wage base, half from the employee and half from the employer), are recorded. The Comptroller has not published a 2027 Employer Withholding Guide.",
-    "MN": "The 2027 withholding booklet (published December 2026: $5,500 per allowance, new brackets) and Paid Leave (0.88%, up to 0.44% from the employee) are published. The 2027 unemployment wage base has not been published (the UI site gives 2026's $44,000 only).",
+    "MN": "The 2027 withholding booklet ($5,500 per allowance and the 2027 chart) and Paid Leave (0.88%, up to 0.44% from the employee) are published and recorded. The 2027 unemployment wage base has not been published (the UI site gives 2026's $44,000 only).",
     "MS": "The 2027 rate over $10,000 (3.75%, H.B. 1 of 2025) is recorded. The 2027 unemployment wage base has not been read on an agency page dated for 2027, and the Department of Revenue has not published 2027 withholding tables (Pub 89-700 is the 2026 edition).",
     "ND": "The 2027 unemployment wage base ($47,800) is recorded. The Office of State Tax Commissioner has not published 2027 Withholding Rates & Instructions (its page links the 2026 booklet).",
     "NM": "The 2027 FYI-104 could not be read on the Taxation and Revenue Department's site, and the 2027 unemployment wage base has not been read.",

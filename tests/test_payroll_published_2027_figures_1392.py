@@ -118,6 +118,15 @@ def test_each_applied_figure_replaces_the_2026_one_it_names():
         ("MD", "suta_wage_base"): D(8500),
         ("MN", "paid_leave_employee_rate"): D("0.0044"),
         ("MN", "withholding_allowance"): D(5300),
+        # the 2026 booklet's chart, as printed
+        ("MN", "single_zero_bracket"): D(4700),
+        ("MN", "single_over_2"): D(38010),
+        ("MN", "single_over_3"): D(114130),
+        ("MN", "single_over_4"): D(207850),
+        ("MN", "married_zero_bracket"): D(14700),
+        ("MN", "married_over_2"): D(63400),
+        ("MN", "married_over_3"): D(208180),
+        ("MN", "married_over_4"): D(352630),
         ("MS", "rate_over_10000"): D("0.04"),
         ("ND", "suta_wage_base"): D(46600),
         ("OR", "paid_leave_wage_cap"): D(184500),
@@ -226,15 +235,65 @@ def test_mississippi_rate_over_10000():
     assert _pay("MS", 2026)["state_income"] == D("51.85")
 
 
-def test_minnesota_allowance_and_employee_share():
-    # one allowance; 2,000 x 26 = 52,000 - 4,700 = 47,300
-    #   2027: - 5,500 = 41,800: 33,310 x 5.35% + 8,490 x 6.8%
-    #         = 1,782.085 + 577.32 = 2,359.405 / 26 = 90.7463
-    #   2026: - 5,300 = 42,000: 1,782.085 + 8,690 x 6.8% (590.92)
-    #         = 2,373.005 / 26 = 91.2694
+def test_minnesota_formula_and_employee_share():
+    # The 2027 booklet's computer formula, whole: $5,500 an allowance and the
+    # 2027 chart. Single, one allowance, 2,000 x 26 = 52,000:
+    #   2027: - 5,500 = 46,500; over 39,190: 7,310 x 6.8% = 497.08
+    #         + 1,839.87 = 2,336.95 / 26 = 89.88
+    #   2026: - 5,300 = 46,700; over 38,010: 8,690 x 6.8% = 590.92
+    #         + 1,782.09 = 2,373.01 / 26 = 91.27
     one = {"state_allowances": 1}
-    assert _pay("MN", 2027, **one)["state_income"] == D("90.75")
+    assert _pay("MN", 2027, **one)["state_income"] == D("89.88")
     assert _pay("MN", 2026, **one)["state_income"] == D("91.27")
+    # no allowance:  2027: 12,810 x 6.8% = 871.08 + 1,839.87 = 2,710.95 / 26
+    #                2026: 13,990 x 6.8% = 951.32 + 1,782.09 = 2,733.41 / 26
+    assert _pay("MN", 2027)["state_income"] == D("104.27")
+    assert _pay("MN", 2026)["state_income"] == D("105.13")
+    # married, two allowances, 4,000 x 26 = 104,000:
+    #   2027: - 11,000 = 93,000; over 65,380: 27,620 x 6.8% = 1,878.16
+    #         + 2,689.98 = 4,568.14 / 26 = 175.70
+    #   2026: - 10,600 = 93,400; over 63,400: 30,000 x 6.8% = 2,040.00
+    #         + 2,605.45 = 4,645.45 / 26 = 178.67
+    two = {"state_allowances": 2, "filing_status": "married"}
+    assert _pay("MN", 2027, "4000", **two)["state_income"] == D("175.70")
+    assert _pay("MN", 2026, "4000", **two)["state_income"] == D("178.67")
+    # head of household uses the single chart (Form W-4MN has no such box)
+    hoh = {"filing_status": "head_of_household"}
+    assert _pay("MN", 2027, **hoh)["state_income"] == D("104.27")
+
+
+def test_minnesota_table_is_the_2027_chart_as_printed():
+    from decimal import ROUND_HALF_UP
+
+    spec = get_engine("MN", 2027).spec
+    assert spec.exemption == D(5500)
+    # the rates are 2026's, as the 2027 chart prints them
+    for status in ("single", "married", "head_of_household"):
+        assert [r for _lo, r in spec.brackets[status]] == [
+            D("0.0535"),
+            D("0.068"),
+            D("0.0785"),
+            D("0.0985"),
+        ]
+    # the chart's "Add" column: the tax on all the rows below
+    printed = {
+        "single": ["1839.87", "7183.99", "14779.65"],
+        "married": ["2689.98", "12853.94", "24561.43"],
+    }
+    for status, adds in printed.items():
+        rows, total, got = spec.brackets[status], D(0), []
+        for (lo, rate), (hi, _rate) in zip(rows, rows[1:]):
+            total += (hi - lo) * rate
+            got.append(str(total.quantize(D("0.01"), rounding=ROUND_HALF_UP)))
+        assert got == adds, status
+    # and the run says the chart once, not row by row
+    assert published_figures_used(2027, "MN") == {
+        "MN": [
+            "Paid Leave employee rate 0.44%",
+            "amount per withholding allowance $5,500",
+            "2027 income tax withholding chart",
+        ]
+    }
     # Paid Leave, the employee's: 2,000 x 0.44% = 8.80 in both years
     assert _pay("MN", 2027)["state_other_employee"] == D("8.80")
     assert _pay("MN", 2026)["state_other_employee"] == D("8.80")
@@ -286,7 +345,10 @@ def test_the_figures_named_are_the_ones_the_paycheck_used():
     # works in North Dakota, income tax follows Minnesota: Minnesota's
     # allowance, and not its Paid Leave; North Dakota's unemployment base
     assert published_figures_used(2027, "ND", "MN") == {
-        "MN": ["amount per withholding allowance $5,500"],
+        "MN": [
+            "amount per withholding allowance $5,500",
+            "2027 income tax withholding chart",
+        ],
         "ND": ["unemployment wage base $47,800"],
     }
     # Virginia published no income tax figure, so one who only withholds

@@ -47,6 +47,9 @@ class Applied:
     income_tax: bool = False
     # said in the State withholding guide beside the figure
     remark: str = ""
+    # what a run says once for several figures that are one table (the rows
+    # of a withholding chart), in place of naming each
+    said_as: str = ""
 
     def value_words(self, value: Decimal) -> str:
         if self.percent:
@@ -54,7 +57,7 @@ class Applied:
         return f"${value:,.0f}" if value == int(value) else f"${value:,.2f}"
 
     def said(self, value: Decimal) -> str:
-        return f"{self.words} {self.value_words(value)}"
+        return self.said_as or f"{self.words} {self.value_words(value)}"
 
 
 def _field(name: str, words: str, **kw) -> Applied:
@@ -140,7 +143,66 @@ def _bracket_rate(lower: Decimal, words: str) -> Applied:
     return Applied(words, read, put, percent=True, income_tax=True)
 
 
+def _zero_bracket(statuses: tuple[str, ...], words: str, said_as: str = "") -> Applied:
+    """The wages no income tax is taken on (the first row's "More than"
+    amount of a state's chart), for the filing statuses that use the chart.
+    The table holds its brackets from that amount up, so the other rows'
+    printed amounts stay where they are when it moves."""
+
+    def read(spec):
+        [amount] = {spec.std_deduction[s] for s in statuses}
+        return amount
+
+    def put(spec, value):
+        moved = read(spec) - value
+        return replace(
+            spec,
+            std_deduction={**spec.std_deduction, **dict.fromkeys(statuses, value)},
+            brackets={
+                status: (
+                    [(lo if lo == 0 else lo + moved, r) for lo, r in rows]
+                    if status in statuses
+                    else rows
+                )
+                for status, rows in spec.brackets.items()
+            },
+        )
+
+    return Applied(words, read, put, income_tax=True, said_as=said_as)
+
+
+def _bracket_from(
+    statuses: tuple[str, ...], row: int, words: str, said_as: str = ""
+) -> Applied:
+    """The "More than" amount of one later row of the chart (row 1 is the
+    second row), as the state prints it: wages before the zero bracket is
+    taken off."""
+
+    def read(spec):
+        [amount] = {spec.brackets[s][row][0] + spec.std_deduction[s] for s in statuses}
+        return amount
+
+    def put(spec, value):
+        return replace(
+            spec,
+            brackets={
+                status: (
+                    [
+                        (value - spec.std_deduction[status] if i == row else lo, r)
+                        for i, (lo, r) in enumerate(rows)
+                    ]
+                    if status in statuses
+                    else rows
+                )
+                for status, rows in spec.brackets.items()
+            },
+        )
+
+    return Applied(words, read, put, income_tax=True, said_as=said_as)
+
+
 _RI_TDI = "RI Temporary Disability Insurance"
+_MN_CHART = "2027 income tax withholding chart"
 
 APPLIED_2027: dict[tuple[str, str], Applied] = {
     ("DE", "suta_wage_base"): _suta(),
@@ -179,6 +241,30 @@ APPLIED_2027: dict[tuple[str, str], Applied] = {
     ),
     ("MN", "withholding_allowance"): _field(
         "exemption", "amount per withholding allowance", income_tax=True
+    ),
+    ("MN", "single_zero_bracket"): _zero_bracket(
+        ("single", "head_of_household"), "single: no income tax on the first", _MN_CHART
+    ),
+    ("MN", "single_over_2"): _bracket_from(
+        ("single", "head_of_household"), 1, "single: 6.80% over", _MN_CHART
+    ),
+    ("MN", "single_over_3"): _bracket_from(
+        ("single", "head_of_household"), 2, "single: 7.85% over", _MN_CHART
+    ),
+    ("MN", "single_over_4"): _bracket_from(
+        ("single", "head_of_household"), 3, "single: 9.85% over", _MN_CHART
+    ),
+    ("MN", "married_zero_bracket"): _zero_bracket(
+        ("married",), "married: no income tax on the first", _MN_CHART
+    ),
+    ("MN", "married_over_2"): _bracket_from(
+        ("married",), 1, "married: 6.80% over", _MN_CHART
+    ),
+    ("MN", "married_over_3"): _bracket_from(
+        ("married",), 2, "married: 7.85% over", _MN_CHART
+    ),
+    ("MN", "married_over_4"): _bracket_from(
+        ("married",), 3, "married: 9.85% over", _MN_CHART
     ),
     ("MS", "rate_over_10000"): _bracket_rate(
         Decimal(10000), "income tax rate on taxable income over $10,000,"
