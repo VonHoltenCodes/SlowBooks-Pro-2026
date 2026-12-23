@@ -41,6 +41,19 @@ from app.services.accounting import _q
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
 
+# How a code's employer side is taxed (#1729), copied onto the stub
+EMPLOYER_TAX_COLUMNS = (
+    "employer_taxable",
+    "employer_subject_federal",
+    "employer_subject_state",
+    "employer_subject_local",
+    "employer_subject_ss",
+    "employer_subject_medicare",
+    "employer_subject_futa",
+    "employer_subject_suta",
+    "employer_box14_label",
+)
+
 
 def _d(v) -> Decimal:
     if v is None:
@@ -402,6 +415,18 @@ class CalcResult:
     def employer_total(self) -> Decimal:
         return _q(sum((ln.employer_amount for ln in self.lines), ZERO))
 
+    @property
+    def non_cash(self) -> list:
+        """The employer amounts taxable to the employee (#1729), as wages
+        not paid in cash (earnings_types.NonCash)."""
+        from app.services.earnings_types import taxable_benefit
+
+        items = (
+            taxable_benefit(ln.code, ln.code.id, ln.employer_amount)
+            for ln in self.lines
+        )
+        return [i for i in items if i is not None]
+
     # What the tax calculator needs: how much each wage base dropped
     @property
     def pretax_federal(self) -> Decimal:
@@ -668,6 +693,7 @@ def record_on_stub(db: Session, stub: PayStub, result: CalcResult, year: int) ->
                 liability_account_id=code.liability_account_id,
                 remittance_vendor_id=code.remittance_vendor_id,
                 burden_routing=code.burden_routing or "fringe_pool",
+                **{k: getattr(code, k) for k in EMPLOYER_TAX_COLUMNS},
                 rule_json=json.dumps(rule),
                 employee_amount=ln.employee_amount,
                 employer_amount=ln.employer_amount,
@@ -1203,7 +1229,7 @@ STANDARD_CODES = [
         None,
         (True, True, True),
         30,
-        {},
+        {"box12": ("W", "W")},
     ),
     (
         "401K",
@@ -1220,6 +1246,26 @@ STANDARD_CODES = [
             "tiers_json": json.dumps(
                 [{"up_to_pct": 3, "match_pct": 100}, {"up_to_pct": 5, "match_pct": 50}]
             ),
+            "box12": ("D", None),
+        },
+    ),
+    (
+        "SIMPLE",
+        "SIMPLE IRA",
+        "both",
+        "pretax",
+        "percent_of_gross",
+        "match_percent",
+        (True, True, False),
+        45,
+        {
+            "employer_rate": 100,
+            "employer_match_limit_pct": 3,
+            "box12": ("S", None),
+            "notes": "Employer match: dollar for dollar, up to 3% of pay. For the "
+            "2% nonelective contribution instead, set the employer calc method to "
+            "Percent of gross and add an employer rate of 2. Some states tax these "
+            "deferrals (Pennsylvania does): clear Reduces state wages there.",
         },
     ),
     (
@@ -1231,7 +1277,7 @@ STANDARD_CODES = [
         None,
         (False, False, False),
         50,
-        {},
+        {"box12": ("AA", None)},
     ),
     (
         "UNION",
@@ -1275,7 +1321,7 @@ STANDARD_CODES = [
         None,
         (False, False, False),
         90,
-        {"employer_taxable": True},
+        {"employer_taxable": True, "box12": (None, "C")},
     ),
 ]
 
@@ -1300,6 +1346,9 @@ def seed_standard_codes(db: Session) -> list[BenefitCode]:
             sequence=seq,
             tracks_balance=bool(extra.get("tracks_balance")),
             employer_taxable=bool(extra.get("employer_taxable")),
+            w2_box12_employee=extra.get("box12", (None, None))[0],
+            w2_box12_employer=extra.get("box12", (None, None))[1],
+            notes=extra.get("notes"),
             expense_account_id=expense.id if expense else None,
             liability_account_id=liability.id if liability else None,
         )

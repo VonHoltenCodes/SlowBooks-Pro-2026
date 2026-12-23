@@ -94,8 +94,10 @@ const IIFPage = {
                         This is an accountant's file: post its GENERAL JOURNAL blocks as adjusting entries
                     </label>
 
-                    <div id="iif-dropzone" class="iif-dropzone"
+                    <div id="iif-dropzone" class="iif-dropzone" role="button" tabindex="0"
+                         aria-label="Choose an .iif file to import"
                          onclick="document.getElementById('iif-file-input').click()"
+                         onkeydown="IIFPage.dropzoneKey(event)"
                          ondragover="IIFPage.handleDragOver(event)"
                          ondragleave="IIFPage.handleDragLeave(event)"
                          ondrop="IIFPage.handleDrop(event)">
@@ -255,8 +257,14 @@ const IIFPage = {
 
     async importQbReportCsv() {
         if (!IIFPage._qbDryRunOk || !IIFPage._qbReport) { toast('Run a passing dry run first', 'error'); return; }
-        IIFPage._qbUnlock(false);  // a second click sends nothing
+        // Import locks itself, so a second click sends nothing, and a locked
+        // button cannot keep the keyboard's place: it fell to the page (the
+        // 2.33.3 gate, skytech W1-2). The result takes it, as it does after
+        // an IIF import; when nothing came back, Dry Run does.
+        const hadFocus = document.activeElement === $('#qbcsv-import-btn');
+        IIFPage._qbUnlock(false);
         await IIFPage._sendQbReport(null, false);
+        if (hadFocus) ($('#qbcsv-result-title') || $('#qbcsv-dry-run-btn'))?.focus();
     },
 
     async _sendQbReport(answers, dryRun) {
@@ -774,6 +782,14 @@ const IIFPage = {
 
     // ==== Import Functions ====
 
+    // The file box by keyboard: Enter or Space opens the file chooser, as a
+    // click does. It was a box only a mouse could use (NEW-329, 2.33.3 gate).
+    dropzoneKey(e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        document.getElementById('iif-file-input')?.click();
+    },
+
     handleDragOver(e) {
         e.preventDefault();
         e.stopPropagation();
@@ -1045,7 +1061,7 @@ const IIFPage = {
             ['Journal entries', result.journal_entries],
         ];
 
-        let html = '<div class="iif-results"><h4>Import Results</h4>';
+        let html = '<div class="iif-results"><h4 id="iif-result-title" tabindex="-1">Import Results</h4>';
         for (const [name, count, section] of sections) {
             const record = result.records?.[section];
             if (count > 0 || record?.in_file > 0) {
@@ -1105,5 +1121,9 @@ const IIFPage = {
         }
 
         $('#iif-import-result').innerHTML = html;
+        // The Import button the keyboard was on is gone with the file; the
+        // result takes focus, so the next Tab goes on from it and not from
+        // the top of the page (PM1-2, 2.33.3 gate).
+        $('#iif-result-title')?.focus();
     },
 };

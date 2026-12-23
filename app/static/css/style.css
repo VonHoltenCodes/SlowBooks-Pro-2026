@@ -1809,6 +1809,11 @@ a.card-link:focus-visible { box-shadow: 0 0 0 8px var(--focus-halo); }
 }
 .rule-look-row[hidden] { display: none; }
 
+/* A file box's focus halo is 8px of solid color, and its label sits 2px
+   above it: the halo covered a two-line label's second line (Import Bank
+   File, PN1-2 of the 2.33.3 gate). The box keeps room for its halo. */
+.form-group > input[type="file"] { margin: 8px 0; }
+
 .form-group label {
     font-size: 10px;
     font-weight: 700;
@@ -2962,6 +2967,12 @@ tr.clickable { cursor: pointer; }
     overflow-y: auto;
 }
 .splash-scroll > :last-child { margin-bottom: 4px; }
+/* Its focus ring is drawn inside it: it reaches the frame's sides, so a
+   ring outside it lost its two sides to the frame and showed as two bands
+   (PM1-3, 2.33.3 gate). The ring's halo is left off here: it lies outside
+   the ring, where the frame cut its sides and left two white bands above
+   and below (PM2-2), and the gold needs none on the splash's navy. */
+.splash-scroll:focus-visible { outline-offset: -3px; box-shadow: none; }
 
 .splash-box::before {
     content: '';

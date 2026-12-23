@@ -2566,7 +2566,8 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
  * capture listener above); one a locked sign-in may not use is never drawn
  * (as rowAction leaves it out). A menu with nothing drawn draws no button,
  * and one whose items the passes hid all is hidden with its button
- * (RowMore.prune, from App.rolePass). cls 'btn-danger' or data-destructive
+ * (RowMore.prune, from App.rolePass). `label` names the button where it is
+ * not a row's More (a report's Save As). cls 'btn-danger' or data-destructive
  * marks the destructive item (Void), drawn in the danger color.
  *
  * Enter, Space or Down on the button open the menu at its first item (Up
@@ -2594,12 +2595,12 @@ function rowMenuItem(label, onclick, { cls = '', attrs = '', off = '', read = fa
         + ` title="${why}" aria-labelledby="${id}-label" aria-describedby="${id}">`
         + `<span id="${id}-label">${label}</span><span class="row-more-why" id="${id}">${why}</span></button>`;
 }
-function rowMore(items) {
+function rowMore(items, label = 'More') {
     const drawn = (items || []).filter(Boolean);
     if (!drawn.length) return '';
     const n = ++_rowMoreSeq;
     return `<span class="row-more" data-row-more><button type="button" class="btn btn-sm btn-secondary row-more-btn"`
-        + ` id="row-more-btn-${n}" aria-haspopup="menu" aria-expanded="false" aria-controls="row-more-${n}">More</button>`
+        + ` id="row-more-btn-${n}" aria-haspopup="menu" aria-expanded="false" aria-controls="row-more-${n}">${label}</button>`
         + `<span class="row-more-menu" role="menu" id="row-more-${n}" aria-labelledby="row-more-btn-${n}" hidden>${drawn.join('')}</span></span>`;
 }
 const RowMore = {

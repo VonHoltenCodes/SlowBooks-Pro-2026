@@ -530,9 +530,17 @@ def manifest_create_company(
     if any(c.get("file") == filename for c in manifest["companies"]) or (
         db_path.exists()
     ):
+        # what to do about it is said too (the 2.33.3 gate, skytech P1-2): a
+        # name left blank made the file's name, so the company's name is
+        # what to change, or a file name of its own
+        how = (
+            "Choose another file name."
+            if file_name
+            else "Give this company a different name, or a file name of its own."
+        )
         return {
             "success": False,
-            "error": said("A company file named '{}' already exists", filename),
+            "error": said("A company file named '{}' already exists. " + how, filename),
         }
     # A file name of its own (or a company renamed since) must not make two
     # companies of one name: the name is how a person, and a program, tells

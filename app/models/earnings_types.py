@@ -22,6 +22,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    false,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -62,6 +63,14 @@ class EarningsType(Base):
     expense_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
     # Prints the year's total in W-2 box 14 under this label; NULL = not there
     w2_box14_label = Column(String(20), nullable=True)
+    # Not paid in cash (#1729): added to the wages of the taxes above and to
+    # nothing else. Not in gross or net pay, and it posts nothing.
+    non_cash = Column(Boolean, nullable=False, default=False, server_default=false())
+    # Only for an employee marked as a more than 2% S corporation
+    # shareholder (Employee.scorp_shareholder)
+    shareholders_only = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     is_active = Column(Boolean, nullable=False, default=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -110,6 +119,7 @@ class PayStubEarning(Base):
     counts_overtime = Column(Boolean, nullable=False, default=False)
     expense_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
     w2_box14_label = Column(String(20), nullable=True)
+    non_cash = Column(Boolean, nullable=False, default=False, server_default=false())
     sort_order = Column(Integer, nullable=False, default=0)
 
     pay_stub = relationship("PayStub", back_populates="earnings")

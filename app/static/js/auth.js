@@ -89,6 +89,25 @@
         return root;
     }
 
+    // The overlay covers the whole window, so Tab stays on it. It used to go
+    // on from its last control to what it covers: the splash under first-run
+    // Setup, the page under sign-in (2.33.3 round 2, P2-1).
+    document.addEventListener("keydown", function (e) {
+        if (e.key !== "Tab") return;
+        const overlay = document.getElementById(OVERLAY_ID);
+        if (!overlay) return;
+        const stops = Array.prototype.filter.call(
+            overlay.querySelectorAll("a[href], button, input, select, textarea, summary, [tabindex]"),
+            function (el) { return !el.disabled && el.tabIndex >= 0 && el.getClientRects().length; }
+        );
+        if (!stops.length) return;
+        const first = stops[0], last = stops[stops.length - 1];
+        const at = document.activeElement;
+        if (!overlay.contains(at)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+        else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+    });
+
     function inputStyle() {
         return (
             "width:100%;padding:9px 11px;font-size:14px;border:1px solid #ccc;" +

@@ -184,3 +184,15 @@ def test_a_server_that_needs_the_name_asks_for_it_in_the_forms_words(
     r = client.post("/api/companies", json={"name": "Lakeside"})
     assert r.status_code == 400
     assert r.json()["detail"] == "File name is required"
+
+
+def test_a_file_name_already_taken_says_to_choose_another(client, data_dir):
+    first = {"name": "Lantern Hill", "database_name": "lantern-a"}
+    assert client.post("/api/companies", json=first).status_code == 201
+    r = client.post(
+        "/api/companies", json={"name": "Cedar Bend", "database_name": "Lantern-A"}
+    )
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"] == (
+        "A company file named 'lantern-a.db' already exists. Choose another file name."
+    )

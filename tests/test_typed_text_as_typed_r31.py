@@ -293,7 +293,8 @@ def test_a_company_file_name_taken_is_said_as_typed(client, data_dir):
     r = client.post("/api/companies", json={"name": "Customer Invoices"})
     assert r.status_code == 400, r.text
     assert r.json()["detail"] == (
-        "A company file named 'customer-invoices.db' already exists"
+        "A company file named 'customer-invoices.db' already exists. "
+        "Give this company a different name, or a file name of its own."
     )
 
 

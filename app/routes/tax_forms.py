@@ -16,6 +16,7 @@ from app.schemas.common import check_quarter
 from app.services.tax_forms import form_941, form_940, w2_w3, state_sui, tax_liability
 from app.services import form_1099
 from app.services.payroll_documents import employer_block
+from app.services.w2_box12 import box12_opening_notes
 from app.services.request_utils import content_disposition, file_name
 
 router = APIRouter(prefix="/api/tax-forms", tags=["tax-forms"])
@@ -105,12 +106,13 @@ def get_w2_pdf(employee_id: int, year: TaxYear, db: Session = Depends(get_db)):
 def get_work_state_missing(year: TaxYear, db: Session = Depends(get_db)):
     """The employees paid in the year with no work state: their wages are
     on no state's SUI report and the W-2 leaves the state boxes empty; and
-    the employees whose opening balance the W-2's local boxes can't include
-    (#1691). The Tax Forms page shows these sentences."""
+    the employees whose opening balance the W-2's local boxes (#1691) or
+    box 12 (#1728) can't include. The Tax Forms page shows these sentences."""
     return {
         "year": year,
         "warnings": w2_w3.missing_work_state(db, year)
-        + w2_w3.local_opening_notes(db, year),
+        + w2_w3.local_opening_notes(db, year)
+        + box12_opening_notes(db, year),
     }
 
 

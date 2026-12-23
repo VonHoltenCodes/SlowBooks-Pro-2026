@@ -58,6 +58,25 @@
         });
     }
 
+    // While the splash is up it covers the page, so Tab stays on it: it
+    // used to go on to the controls behind, which nobody can see (PM1-3,
+    // 2.33.3 gate). Only while it is what is on top: sign-in and first-run
+    // Setup open over it, and Tab is theirs then.
+    if (splash) document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Tab' || splash.classList.contains('hidden')) return;
+        const r = splash.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (!top || !splash.contains(top)) return;
+        const stops = [...splash.querySelectorAll('a[href], button, [tabindex]:not([tabindex="-1"])')]
+            .filter(el => !el.disabled && el.getClientRects().length);
+        if (!stops.length) return;
+        const first = stops[0], last = stops[stops.length - 1];
+        const at = document.activeElement;
+        if (!splash.contains(at)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+        else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+    });
+
     // --- What's new on the splash ------------------------------------------
     // /static/whats-new.json ships with the build (edited at release time,
     // see docs/release-checklist.md); /health gives the running version.

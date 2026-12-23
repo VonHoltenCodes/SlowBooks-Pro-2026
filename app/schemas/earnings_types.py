@@ -78,6 +78,17 @@ class EarningsTypeCreate(StrictModel):
         "the gross wages account the pay run uses.",
     )
     w2_box14_label: Box14Label = None
+    non_cash: bool = Field(
+        default=False,
+        description="Not paid in cash: the amount is added to the wages of the "
+        "taxes switched on, not to gross or net pay, and posts nothing. For a "
+        "flat or typed amount only.",
+    )
+    shareholders_only: bool = Field(
+        default=False,
+        description="Only for an employee marked as a more than 2% S "
+        "corporation shareholder (scorp_shareholder).",
+    )
 
 
 class EarningsTypeUpdate(StrictModel):
@@ -95,6 +106,8 @@ class EarningsTypeUpdate(StrictModel):
     counts_overtime: Optional[bool] = None
     expense_account_id: Optional[int] = None
     w2_box14_label: Box14Label = None
+    non_cash: Optional[bool] = None
+    shareholders_only: Optional[bool] = None
     is_active: Optional[bool] = None
 
 
@@ -114,6 +127,8 @@ class EarningsTypeResponse(BaseModel):
     counts_overtime: bool
     expense_account_id: Optional[int] = None
     w2_box14_label: Optional[str] = None
+    non_cash: bool = False
+    shareholders_only: bool = False
     is_active: bool
     # a pay stub (a draft's or a void one's included) has a line of it: it
     # is made inactive, not deleted
@@ -150,4 +165,6 @@ class PayStubEarningResponse(BaseModel):
     counts_overtime: bool = False
     expense_account_id: Optional[int] = None
     w2_box14_label: Optional[str] = None
+    # not paid in cash (#1729): in taxable wages, not in gross_pay
+    non_cash: bool = False
     model_config = {"from_attributes": True}

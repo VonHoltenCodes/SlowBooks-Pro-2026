@@ -105,6 +105,7 @@ const EmployeesPage = {
             email: '', pay_frequency: 'biweekly', work_state: '', residence_state: '',
             state_allowances: 0, state_extra_withholding: 0, state_rate_override: '', local_tax_rate: '',
             role: 'employee', manager_id: '',
+            scorp_shareholder: false,
             multiple_jobs: false, dependents_amount: 0, other_income_annual: 0,
             deductions_annual: 0, extra_withholding: 0,
             address1: '', address2: '', city: '', state: '', zip: '',
@@ -189,6 +190,9 @@ const EmployeesPage = {
                         <input name="manager_id" type="number" value="${emp.manager_id || ''}"></div>
                     <div class="form-group"><label>WC Class Code</label>
                         <input name="wc_class_code" value="${escapeHtml(emp.wc_class_code || '')}"></div>
+                    <div class="form-group" style="grid-column:1/-1">
+                        <label style="display:inline"><input name="scorp_shareholder" type="checkbox" ${emp.scorp_shareholder ? 'checked' : ''}> More than 2% S corporation shareholder</label>
+                        ${hint("Tick this for an employee who owns more than 2% of the S corporation. Family members who count as shareholders by attribution are included. It changes no pay by itself: it lets a pay run add the earnings types kept for shareholders, such as 2% Shareholder Health.", 'More than 2% S corporation shareholder')}</div>
                 </div>
 
                 <h4>Form W-4 (2020+)</h4>
@@ -344,6 +348,7 @@ const EmployeesPage = {
         data.deductions_annual = parseFloat(data.deductions_annual) || 0;
         data.extra_withholding = parseFloat(data.extra_withholding) || 0;
         data.multiple_jobs = data.multiple_jobs === 'on';
+        data.scorp_shareholder = data.scorp_shareholder === 'on';
         if (data.manager_id) { data.manager_id = parseInt(data.manager_id) || null; }
         else { delete data.manager_id; }
         if (!data.hire_date) delete data.hire_date;
@@ -404,6 +409,7 @@ const EmployeesPage = {
                     <dt>Role</dt><dd>${emp.role || '—'}</dd>
                     <dt>Manager ID</dt><dd>${emp.manager_id ?? '—'}</dd>
                     <dt>WC Class Code</dt><dd>${escapeHtml(emp.wc_class_code || '—')}</dd>
+                    ${emp.scorp_shareholder ? '<dt>S corporation</dt><dd>More than 2% shareholder</dd>' : ''}
                     <dt>Status</dt><dd>${emp.is_active ? 'Active' : 'Inactive'}</dd>
                     <dt style="grid-column:1/-1">Address</dt>
                     <dd style="grid-column:1/-1">${[emp.address1, emp.address2, emp.city, emp.state, emp.zip].filter(Boolean).map(escapeHtml).join(', ') || '—'}</dd>

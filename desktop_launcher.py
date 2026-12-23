@@ -570,6 +570,58 @@ def _server_env(
     return env
 
 
+def open_log_for_append(path):
+    """launcher.log, open so that every write goes to the end of the file,
+    whoever makes it.
+
+    The server is a child process that writes through this handle, and a
+    second copy of the app writes its one line through a handle of its own.
+    On Windows `open(path, "a")` appends only in the process that opened it:
+    the C runtime seeks to the end before each of its own writes, and a child
+    that inherits the handle writes wherever the handle's position was left.
+    So the server's next request line was written over what the second copy
+    had just added (the 2.33.3 gate, skytech W1-1). A handle opened with
+    append access alone is appended to by Windows itself, in every process
+    that holds it. Elsewhere O_APPEND already means that."""
+    if os.name != "nt":
+        return open(path, "a", encoding="utf-8", buffering=1)
+    try:
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        create = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
+        create.restype = wintypes.HANDLE
+        create.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        # FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, and no
+        # FILE_WRITE_DATA: without it a write cannot land anywhere but the end
+        access = 0x0004 | 0x0080 | 0x00100000
+        share = 0x1 | 0x2 | 0x4  # read, write, delete: as open() shares it
+        handle = create(str(path), access, share, None, 4, 0x80, None)  # OPEN_ALWAYS
+        if handle in (None, wintypes.HANDLE(-1).value):
+            raise OSError(ctypes.get_last_error(), "CreateFileW")
+        try:
+            # binary, as open() makes its own: the text layer above writes the
+            # line ends, and a text-mode descriptor would write them twice
+            fd = msvcrt.open_osfhandle(handle, os.O_APPEND | os.O_BINARY)
+        except OSError:
+            ctypes.WinDLL("kernel32").CloseHandle(wintypes.HANDLE(handle))
+            raise
+        return os.fdopen(fd, "a", encoding="utf-8", buffering=1)
+    except Exception:
+        # the log is a convenience: any surprise here falls back to the
+        # plain open, which is what every release before this one did
+        return open(path, "a", encoding="utf-8", buffering=1)
+
+
 def migrate(db_url: str, output=None, key: bytes | None = None) -> None:
     """Run `alembic upgrade head` against the chosen company database.
 
@@ -828,11 +880,20 @@ def _server_already_running(port: int) -> bool:
         return False
 
 
-PORT_TAKEN_MESSAGE = (
-    "SlowBooks Pro is already running (another window is open). "
-    "Close it first -- or end the SlowBooksPro process in Task "
-    "Manager if no window is visible -- then try again."
-)
+def port_taken_message(platform: str = sys.platform) -> str:
+    """The already-running sentence, naming where this system ends a process
+    by hand: it said Task Manager on a Mac too (2.33.3 round 2, PM2-1)."""
+    where = {"win32": "Task Manager", "darwin": "Activity Monitor"}.get(
+        platform, "your system monitor"
+    )
+    return (
+        "SlowBooks Pro is already running (another window is open). "
+        f"Close it first -- or end the SlowBooksPro process in {where} "
+        "if no window is visible -- then try again."
+    )
+
+
+PORT_TAKEN_MESSAGE = port_taken_message()
 
 
 class LockedCompany(RuntimeError):
@@ -1335,8 +1396,13 @@ async function createCompany() {
     setBusy(false);
     return;
   }
+  // The company is made and on the list from here, whatever the open that
+  // follows does: when the open failed, the list still read "No companies
+  // yet" and the name was refused as taken (N1-2, the 2.33.3 gate).
+  await refresh();
+  setBusy(true);
   setStatus('Created. Opening…');
-  await openCompany(result.file);
+  await openCompany(result.file, name);
 }
 // Text size (#813): the size the company's pages keep, as CSS zoom, and
 // Ctrl + / Ctrl − / Ctrl 0 (Cmd on a Mac) and Ctrl + wheel step it here
@@ -1607,6 +1673,69 @@ def _save_report(
         return dest, note
 
 
+# Files a report's Save As put outside the app's own folders since it
+# started, so "Show in folder" and "Open in" work for them too, and the
+# folder the last one went to, where the next Save As opens. Neither is
+# written down: a new start opens in Reports again.
+_SAVED_AS: set[Path] = set()
+_SAVE_AS_TYPES = (".pdf", ".csv")
+_last_save_as_folder: Path | None = None
+
+
+def _save_as(window, name: str, data: bytes) -> Path | None:
+    """Save a report where the person picks, in the system's Save dialog.
+    None when they dismiss it, with nothing written."""
+    global _last_save_as_folder
+    import webview
+
+    if window is None:
+        raise RuntimeError("no window")
+    suffix = Path(name).suffix
+    # A report is saved as a PDF or a CSV, and Save As writes nothing else:
+    # the file's kind comes from the page, and this is the one save that can
+    # leave the app's own folders.
+    if suffix.lower() not in _SAVE_AS_TYPES:
+        raise ValueError("Save As saves a report as a PDF or a CSV file.")
+    start = next(
+        (
+            folder
+            for folder in (
+                _last_save_as_folder,
+                _documents_dir() / "SlowBooks Pro" / "Reports",
+                _documents_dir(),
+            )
+            if folder is not None and folder.is_dir()
+        ),
+        Path.home(),
+    )
+    picked = window.create_file_dialog(
+        webview.SAVE_DIALOG,
+        directory=str(start),
+        save_filename=name,
+        file_types=(f"{suffix[1:].upper()} file (*{suffix})",),
+    )
+    if not picked:
+        return None
+    dest = Path(picked[0] if isinstance(picked, (list, tuple)) else picked)
+    try:
+        if dest.suffix.lower() == suffix.lower():
+            # the dialog asked before an existing file is replaced
+            dest.write_bytes(data)
+        else:
+            # "TB 12.31.2025" is a name with dots, not a .2025 file. The
+            # dialog asked about the name as typed, so the full name never
+            # replaces a file.
+            dest = _write_unique(dest.parent, dest.name + suffix, data)
+    except PermissionError as exc:
+        raise PermissionError(
+            f"SlowBooks Pro could not write to {dest}. If the file is open in "
+            "another program, close it there and try again."
+        ) from exc
+    _SAVED_AS.add(dest.resolve())
+    _last_save_as_folder = dest.parent
+    return dest
+
+
 def _safe_temp_filename(title: str, suffix: str) -> str:
     """Derive a safe filename for a transient viewer file from a title
     string the caller does not fully control (a document's own title,
@@ -1641,7 +1770,9 @@ def _openable_pdf(path) -> Path | None:
         return None
     if target.suffix.lower() != ".pdf" or not target.is_file():
         return None
-    if not any(target.is_relative_to(root) for root in _saved_document_roots()):
+    if target not in _SAVED_AS and not any(
+        target.is_relative_to(root) for root in _saved_document_roots()
+    ):
         return None
     return target
 
@@ -1692,11 +1823,13 @@ def _reveal(path) -> dict:
     """Open the folder that holds a file this app saved (Explorer / Finder /
     the desktop's file manager), with the file selected where the system
     can. Only paths under the app's saved-documents folders and the user's
-    Downloads folder are accepted."""
+    Downloads folder, and files a Save As wrote, are accepted."""
     try:
         target = Path(str(path or "")).resolve()
         allowed = (*_saved_document_roots(), (Path.home() / "Downloads").resolve())
-        if not any(target.is_relative_to(base) for base in allowed):
+        if target not in _SAVED_AS and not any(
+            target.is_relative_to(base) for base in allowed
+        ):
             return {"success": False, "error": "Not a file this app saved"}
         folder = target if target.is_dir() else target.parent
         if sys.platform == "win32":
@@ -2071,7 +2204,9 @@ class PickerApi:
             return {"success": False, "error": str(exc)}
         return {"success": True}
 
-    def open_document_pdf(self, title: str, base64_data: str, folder: str = "") -> dict:
+    def open_document_pdf(
+        self, title: str, base64_data: str, folder: str = "", save_as: bool = False
+    ) -> dict:
         """Save an already-fetched PDF (base64-encoded by the caller) under
         Documents/SlowBooks Pro/Reports — or .../Documents for an invoice,
         estimate, statement or other document someone is sent — and show it
@@ -2094,6 +2229,9 @@ class PickerApi:
         The window shows the PDF under a toolbar (_VIEWER_PAGE): Open in
         <the PDF app>, which has Print and Save — the platform viewer had
         neither on macOS (F24) — and Show in folder.
+
+        ``save_as`` (a report's Save As, #1693) asks where with the system's
+        Save dialog instead; {"cancelled": True} when it is dismissed.
         """
         import base64
 
@@ -2108,9 +2246,14 @@ class PickerApi:
             name = _safe_temp_filename(stem, ".pdf")
             # an attachment says it is a document (the page knows); anything
             # else is sorted by the name the server gave it
-            dest, note = _save_report(
-                name, data, _given_folder(folder) or _folder_for(name)
-            )
+            if save_as is True:
+                dest, note = _save_as(self._window, name, data), None
+                if dest is None:
+                    return {"success": False, "cancelled": True}
+            else:
+                dest, note = _save_report(
+                    name, data, _given_folder(folder) or _folder_for(name)
+                )
             # The PDF under a toolbar (Open in the PDF app, Show in folder);
             # the bare PDF if the page can't be written.
             try:
@@ -2129,7 +2272,7 @@ class PickerApi:
         return _saved_result(dest, note)
 
     def save_document_file(
-        self, title: str, base64_data: str, folder: str = ""
+        self, title: str, base64_data: str, folder: str = "", save_as: bool = False
     ) -> dict:
         """Save an already-fetched export (a CSV, or anything the page would
         otherwise hand to a download link) under Documents/SlowBooks Pro/
@@ -2138,18 +2281,22 @@ class PickerApi:
         this over a blob <a download>: both WebView2 and WKWebView route a
         page-initiated download through native plumbing that the page
         cannot observe, so the user never learns whether or where the
-        file landed."""
+        file landed. ``save_as`` as in open_document_pdf."""
         import base64
 
         try:
             data = base64.b64decode(base64_data)
             given = Path(str(title or ""))
             suffix = given.suffix if given.suffix else ".txt"
-            dest, note = _save_report(
-                _safe_temp_filename(given.stem, suffix),
-                data,
-                _given_folder(folder) or "Reports",
-            )
+            name = _safe_temp_filename(given.stem, suffix)
+            if save_as is True:
+                dest, note = _save_as(self._window, name, data), None
+                if dest is None:
+                    return {"success": False, "cancelled": True}
+            else:
+                dest, note = _save_report(
+                    name, data, _given_folder(folder) or "Reports"
+                )
         except Exception as exc:
             return {"success": False, "error": str(exc)}
         return _saved_result(dest, note)
@@ -3659,6 +3806,28 @@ def _track_window_geometry(window, tracker: WindowGeometryTracker, path: Path):
     events.closing += lambda: (save_window_geometry(tracker.geometry(), path), None)[1]
 
 
+def _close_document_windows(main) -> None:
+    """Close every window but the main one. A saved PDF, a W-2, a pay stub
+    and a printed page each open a window of their own, and the window loop
+    runs until the last window closes: with one of them left open, closing
+    the main window left the app running with no window to come back to, and
+    the next start answered "already running" (2.33.3 round 2, N2-1)."""
+    import webview
+
+    for other in list(getattr(webview, "windows", None) or ()):
+        if other is main:
+            continue
+        try:
+            other.destroy()
+        except Exception as exc:  # one that is already closing
+            print(f"A document window did not close with the main window: {exc!r}")
+
+
+def _close_documents_with(main) -> None:
+    """When the main window has closed, its document windows close too."""
+    main.events.closed += lambda: _close_document_windows(main)
+
+
 def run_window(port: int, log_fh=None) -> int:
     # Before anything loads pywebview's .NET backend (listing the screens
     # below does): a portable copy extracted from a downloaded .zip.
@@ -3752,6 +3921,10 @@ def run_window(port: int, log_fh=None) -> int:
         _watch_window_opened(api._window, session)
     except Exception:
         pass  # without the events every error reads as a failed start
+    try:
+        _close_documents_with(api._window)
+    except Exception as exc:  # an older pywebview without the event
+        print(f"Document windows will not close with the main window: {exc}")
     try:
         # Require the WebView2 (Chromium) renderer on Windows. Without this,
         # pywebview silently falls back to the legacy IE/MSHTML control on
@@ -4872,7 +5045,7 @@ def main() -> int:
         data_dir.mkdir(parents=True, exist_ok=True)
         log_path = data_dir / "launcher.log"
         try:
-            log_fh = open(log_path, "a", encoding="utf-8", buffering=1)
+            log_fh = open_log_for_append(log_path)
             log_fh.write(
                 f"\n==== {datetime.now().isoformat(timespec='seconds')} ====\n"
             )

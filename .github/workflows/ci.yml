@@ -858,8 +858,12 @@ jobs:
           # with the browser module test_browser_first_run_short_window_1704.py.
           # One more with the browser module test_browser_company_picker_1705.py.
           # 601 with the browser module
-          # test_browser_print_no_browser_header_1706.py.
-          MAX_SKIPS: "601"
+          # test_browser_print_no_browser_header_1706.py. 606 at 2.33.3's
+          # additions: the browser module test_browser_non_cash_1729.py, the
+          # PostgreSQL step of test_migration_w2_box12_1728.py and of
+          # test_migration_non_cash_1729.py, and two tests in
+          # test_w2_box12_1728.py that render a W-2, which needs the PDF engine.
+          MAX_SKIPS: "606"
         run: |
           total=0
           for f in shards/*/skips.txt; do
