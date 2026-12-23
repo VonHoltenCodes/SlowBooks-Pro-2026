@@ -81,6 +81,7 @@ class BenefitCodeBase(_CodeValidators):
     reduces_federal: bool = False
     reduces_state: bool = False
     reduces_fica: bool = False
+    reduces_paye: bool = False
     employer_taxable: bool = False
     sequence: int = 100
     expense_account_id: Optional[int] = None
@@ -108,6 +109,7 @@ class BenefitCodeUpdate(_CodeValidators):
     reduces_federal: Optional[bool] = None
     reduces_state: Optional[bool] = None
     reduces_fica: Optional[bool] = None
+    reduces_paye: Optional[bool] = None
     employer_taxable: Optional[bool] = None
     sequence: Optional[int] = None
     expense_account_id: Optional[int] = None

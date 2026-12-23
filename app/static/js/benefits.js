@@ -75,7 +75,7 @@ const BenefitsPage = {
             <td><strong>${escapeHtml(c.code)}</strong><br><span style="font-size:12px;">${escapeHtml(c.name)}</span></td>
             <td>${escapeHtml(c.kind)} · ${c.category === 'pretax' ? 'pre-tax' : 'post-tax'}</td>
             <td>${escapeHtml(c.calc_method)}${c.employer_calc_method ? ` / ${escapeHtml(c.employer_calc_method)}` : ''}</td>
-            <td style="font-size:12px;">${c.category === 'pretax' ? ['reduces_federal', 'reduces_state', 'reduces_fica'].filter(k => c[k]).map(k => k.replace('reduces_', '')).join(', ') || 'none' : '—'}</td>
+            <td style="font-size:12px;">${c.category === 'pretax' ? ['reduces_federal', 'reduces_state', 'reduces_fica', 'reduces_paye'].filter(k => c[k]).map(k => k.replace('reduces_', '')).join(', ') || 'none' : '—'}</td>
             <td>${BenefitsPage._fmtRate(c)}</td>
             <td>${c.burden_routing === 'job_burden' ? 'job burden' : 'fringe pool'}${c.tracks_balance ? ' · balance' : ''}</td>
             <td class="actions">
@@ -103,7 +103,7 @@ const BenefitsPage = {
     async showCodeForm(id = null) {
         const { accounts, vendors } = await BenefitsPage._lookups();
         let c = { code: '', name: '', kind: 'deduction', category: 'pretax', calc_method: 'fixed_amount', employer_calc_method: '',
-                  reduces_federal: true, reduces_state: true, reduces_fica: false, employer_taxable: false, sequence: 100,
+                  reduces_federal: true, reduces_state: true, reduces_fica: false, reduces_paye: false, employer_taxable: false, sequence: 100,
                   expense_account_id: '', liability_account_id: '', remittance_vendor_id: '', burden_routing: 'fringe_pool',
                   tracks_balance: false, effective_from: '', effective_to: '', notes: '' };
         if (id) c = await API.get(`/benefits/codes/${id}`);
@@ -142,6 +142,7 @@ const BenefitsPage = {
                     <label><input type="checkbox" name="reduces_federal" ${c.reduces_federal ? 'checked' : ''}> Reduces federal wages</label>
                     <label><input type="checkbox" name="reduces_state" ${c.reduces_state ? 'checked' : ''}> Reduces state wages</label>
                     <label><input type="checkbox" name="reduces_fica" ${c.reduces_fica ? 'checked' : ''}> Reduces FICA wages</label>
+                    <label><input type="checkbox" name="reduces_paye" ${c.reduces_paye ? 'checked' : ''}> Reduces PAYE wages (ZW)</label>
                     <label><input type="checkbox" name="employer_taxable" ${c.employer_taxable ? 'checked' : ''}> Employer side is taxable to employee</label>
                     <label><input type="checkbox" name="tracks_balance" ${c.tracks_balance ? 'checked' : ''}> Tracks a balance (loan)</label>
                 </div>
@@ -170,7 +171,7 @@ const BenefitsPage = {
             effective_from: raw.effective_from || null, effective_to: raw.effective_to || null,
             notes: raw.notes || null,
         };
-        for (const k of ['reduces_federal', 'reduces_state', 'reduces_fica', 'employer_taxable', 'tracks_balance']) data[k] = f[k].checked;
+        for (const k of ['reduces_federal', 'reduces_state', 'reduces_fica', 'reduces_paye', 'employer_taxable', 'tracks_balance']) data[k] = f[k].checked;
         if (!id) {
             data.rate = {
                 effective_from: todayISO(),

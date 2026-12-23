@@ -6,8 +6,17 @@
 function $(sel, parent = document) { return parent.querySelector(sel); }
 function $$(sel, parent = document) { return [...parent.querySelectorAll(sel)]; }
 
-function formatCurrency(amount) {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount || 0);
+function formatCurrency(amount, currency = 'USD') {
+    // Currency-aware formatting (Phase 0 localisation): callers pass the
+    // document/report currency (USD, ZWG, ZAR, ...); anything Intl rejects
+    // falls back to USD instead of throwing in the middle of a render.
+    let code = String(currency || 'USD').toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) code = 'USD';
+    try {
+        return new Intl.NumberFormat('en-US', { style: 'currency', currency: code }).format(amount || 0);
+    } catch (e) {
+        return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount || 0);
+    }
 }
 
 function formatDate(dateStr) {
@@ -480,7 +489,7 @@ function jobIdFromForm(form) {
 // Selecting a foreign currency prefills the rate from /api/fx/rate
 // (Bank of Canada feed); the operator can always override.
 // ---------------------------------------------------------------------------
-const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'JPY', 'CHF', 'MXN', 'INR', 'CNY'];
+const CURRENCIES = ['USD', 'ZWG', 'ZAR', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'CHF', 'MXN', 'INR', 'CNY'];
 
 function currencyFormGroupsHtml(selected, rate) {
     const sel = (selected || 'USD').toUpperCase();

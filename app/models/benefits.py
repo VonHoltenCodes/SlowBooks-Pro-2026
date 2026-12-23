@@ -78,6 +78,11 @@ class BenefitCode(Base):
     reduces_federal = Column(Boolean, nullable=False, default=False)
     reduces_state = Column(Boolean, nullable=False, default=False)
     reduces_fica = Column(Boolean, nullable=False, default=False)
+    # Zimbabwe PAYE wage base (Phase 0 localisation): approved pension /
+    # NSSA-type pre-tax codes reduce PAYE-taxable pay independently of the
+    # three US bases above. Consumed by CalcResult.paye_base today and by
+    # the PAYE engine when it lands.
+    reduces_paye = Column(Boolean, nullable=False, default=False)
     # Employer contributions that are taxable income to the employee (group
     # term life over $50k, some fringe) — reported, not withheld from here.
     employer_taxable = Column(Boolean, nullable=False, default=False)
@@ -277,6 +282,7 @@ class PayStubBenefit(Base):
     reduces_federal = Column(Boolean, nullable=False, default=False)
     reduces_state = Column(Boolean, nullable=False, default=False)
     reduces_fica = Column(Boolean, nullable=False, default=False)
+    reduces_paye = Column(Boolean, nullable=False, default=False)
     expense_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
     liability_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
     remittance_vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=True)

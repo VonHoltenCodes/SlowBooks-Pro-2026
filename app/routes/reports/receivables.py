@@ -63,7 +63,12 @@ def ar_aging(as_of_date: date = Query(default=None), db: Session = Depends(get_d
             }
 
         days = (as_of_date - inv.due_date).days if inv.due_date else 0
-        bal = inv.balance_due
+        # balance_due is in DOCUMENT currency; the report totals are home
+        # currency (they must reconcile to control account 1100), so convert
+        # at each invoice's booked rate — never sum mixed currencies raw.
+        from app.services.currency import booked_home_amount
+
+        bal = booked_home_amount(inv.balance_due, inv.exchange_rate)
         if days <= 0:
             aging[cid]["current"] += bal
         elif days <= 30:
@@ -122,7 +127,14 @@ def ar_aging(as_of_date: date = Query(default=None), db: Session = Depends(get_d
     for k in _COLS:
         totals[k] = float(totals[k])
 
-    return {"as_of_date": as_of_date.isoformat(), "items": items, "totals": totals}
+    from app.services.currency import home_currency
+
+    return {
+        "as_of_date": as_of_date.isoformat(),
+        "currency": home_currency(db),
+        "items": items,
+        "totals": totals,
+    }
 
 
 @router.get("/income-by-customer")

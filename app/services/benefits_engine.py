@@ -337,6 +337,9 @@ class CalcResult:
     federal_base: Decimal
     state_base: Decimal
     fica_base: Decimal
+    # Zimbabwe PAYE-taxable base after pre-tax codes flagged reduces_paye.
+    # Default keeps older direct constructions (tests/tools) working.
+    paye_base: Decimal = ZERO
 
     @property
     def pretax_total(self) -> Decimal:
@@ -384,6 +387,10 @@ class CalcResult:
     @property
     def pretax_fica(self) -> Decimal:
         return _q(self.gross - self.fica_base)
+
+    @property
+    def pretax_paye(self) -> Decimal:
+        return _q(self.gross - self.paye_base)
 
 
 def _tiered(base: Decimal, tiers: list, key_up="up_to", key_rate="rate") -> Decimal:
@@ -479,7 +486,7 @@ def compute(
     hours = _d(hours)
     if resolved is None:
         resolved = resolve_for_employee(db, emp, period_start, period_end)
-    fed_base = state_base = fica_base = gross
+    fed_base = state_base = fica_base = paye_base = gross
     remaining_pay = gross
     posttax_left = (
         max(ZERO, _q(_d(posttax_available))) if posttax_available is not None else None
@@ -533,6 +540,8 @@ def compute(
                     state_base -= emp_amt
                 if code.reduces_fica:
                     fica_base -= emp_amt
+                if getattr(code, "reduces_paye", False):
+                    paye_base -= emp_amt
 
         # --- employer side ---
         er_amt = ZERO
@@ -560,6 +569,7 @@ def compute(
         federal_base=_q(max(ZERO, fed_base)),
         state_base=_q(max(ZERO, state_base)),
         fica_base=_q(max(ZERO, fica_base)),
+        paye_base=_q(max(ZERO, paye_base)),
     )
 
 
@@ -596,6 +606,7 @@ def record_on_stub(db: Session, stub: PayStub, result: CalcResult, year: int) ->
             ),
             "taxable_base_before": str(ln.base_before),
             "employer_taxable": bool(code.employer_taxable),
+            "reduces_paye": bool(getattr(code, "reduces_paye", False)),
         }
         db.add(
             PayStubBenefit(
@@ -612,6 +623,7 @@ def record_on_stub(db: Session, stub: PayStub, result: CalcResult, year: int) ->
                 reduces_federal=bool(code.reduces_federal),
                 reduces_state=bool(code.reduces_state),
                 reduces_fica=bool(code.reduces_fica),
+                reduces_paye=bool(getattr(code, "reduces_paye", False)),
                 expense_account_id=code.expense_account_id,
                 liability_account_id=code.liability_account_id,
                 remittance_vendor_id=code.remittance_vendor_id,
@@ -840,7 +852,10 @@ def ensure_accounts(db: Session) -> list[str]:
 
 
 # code, name, kind, category, calc_method, employer_calc_method,
-# reduces (fed, state, fica), sequence, employee_rate, employer_rate, extras
+# reduces (fed, state, fica[, paye]), sequence, extras
+# Zimbabwe codes (Phase 0 localisation): statutory parameters are TEMPLATE
+# defaults in dated rate rows — verify against the current ZIMRA/NSSA
+# gazette and edit the rate row, never the code, when they change.
 STANDARD_CODES = [
     (
         "SEC125",
@@ -947,6 +962,133 @@ STANDARD_CODES = [
         90,
         {"employer_taxable": True},
     ),
+    # --- Zimbabwe (Phase 0): configure, don't hard-code -------------------
+    # NSSA POBS: 4.5% employee + 4.5% employer on insurable earnings capped
+    # at USD 700/month. The monthly ceiling is encoded as a per-period cap
+    # on the employee side (4.5% x 700 = 31.50; assumes monthly pay periods)
+    # and the employer mirrors the capped employee amount at 100% via
+    # match_percent — so both sides stop at the ceiling together.
+    (
+        "NSSA",
+        "NSSA Pension (POBS)",
+        "both",
+        "pretax",
+        "percent_of_gross",
+        "match_percent",
+        (False, False, False, True),
+        15,
+        {
+            "employee_rate": Decimal("4.5"),
+            "employer_rate": Decimal("100"),
+            "per_period_cap": Decimal("31.50"),
+            "notes": (
+                "ZW: 4.5% employee + 4.5% employer, USD 700/month insurable "
+                "ceiling (per-period cap assumes monthly pay). Reduces PAYE "
+                "taxable pay. Verify rate/ceiling against current NSSA "
+                "gazette; edit the dated rate row when they change."
+            ),
+        },
+    ),
+    (
+        "PENSION",
+        "Approved Pension Contribution",
+        "both",
+        "pretax",
+        "percent_of_gross",
+        None,
+        (False, False, False, True),
+        25,
+        {
+            "employee_rate": Decimal("5"),
+            "employer_rate": Decimal("5"),
+            "notes": (
+                "ZW template defaults 5%/5% — replace with your approved "
+                "fund's rates (dated row). Employee side reduces PAYE "
+                "taxable pay subject to ZIMRA limits."
+            ),
+        },
+    ),
+    (
+        "MEDICAL",
+        "Medical Aid Contribution",
+        "both",
+        "posttax",
+        "fixed_amount",
+        None,
+        (False, False, False),
+        35,
+        {
+            "notes": (
+                "ZW template at 0 — set the scheme amount per employee "
+                "(assignment/group rate). PAYE medical-aid credit is a "
+                "PAYE-engine rule (Phase 1), not a benefit-code flag."
+            ),
+        },
+    ),
+    (
+        "NEC_DUES",
+        "NEC / Union Dues",
+        "deduction",
+        "posttax",
+        "fixed_amount",
+        None,
+        (False, False, False),
+        45,
+        {
+            "notes": (
+                "ZW template at 0 — set your sector NEC/gazetted amount per "
+                "employee. Sector rates differ; this code is just the rail."
+            ),
+        },
+    ),
+    (
+        "ZIMDEF",
+        "ZIMDEF Manpower Levy (employer)",
+        "benefit",
+        "pretax",
+        "percent_of_gross",
+        None,
+        (False, False, False),
+        65,
+        {
+            "employer_rate": Decimal("1"),
+            "notes": (
+                "ZW employer-only 1% of gross wage bill. The 2026 exemption "
+                "for annual wage bills below USD 6,000 is NOT "
+                "engine-enforced — check applicability before remitting."
+            ),
+        },
+    ),
+    (
+        "SDF",
+        "Standards Development Fund Levy (employer)",
+        "benefit",
+        "pretax",
+        "percent_of_gross",
+        None,
+        (False, False, False),
+        75,
+        {
+            "employer_rate": Decimal("0.5"),
+            "notes": "ZW employer-only 0.5% of total remuneration (SDF levy).",
+        },
+    ),
+    (
+        "APWCS",
+        "Workers Compensation - APWCS (employer)",
+        "benefit",
+        "pretax",
+        "percent_of_gross",
+        None,
+        (False, False, False),
+        85,
+        {
+            "notes": (
+                "ZW employer-only template at 0% — set employer_rate to "
+                "your NSSA industry-class (APWCS) rate."
+            ),
+        },
+    ),
 ]
 
 
@@ -967,9 +1109,11 @@ def seed_standard_codes(db: Session) -> list[BenefitCode]:
             reduces_federal=red[0],
             reduces_state=red[1],
             reduces_fica=red[2],
+            reduces_paye=bool(red[3]) if len(red) > 3 else False,
             sequence=seq,
             tracks_balance=bool(extra.get("tracks_balance")),
             employer_taxable=bool(extra.get("employer_taxable")),
+            notes=extra.get("notes"),
             expense_account_id=expense.id if expense else None,
             liability_account_id=liability.id if liability else None,
         )
@@ -980,8 +1124,12 @@ def seed_standard_codes(db: Session) -> list[BenefitCode]:
             bc,
             {
                 "effective_from": date(2000, 1, 1),
-                "employee_rate": 0,
+                "employee_rate": extra.get("employee_rate", 0),
                 "employer_rate": extra.get("employer_rate", 0),
+                "per_period_cap": extra.get("per_period_cap"),
+                "annual_cap": extra.get("annual_cap"),
+                "wage_base_ceiling": extra.get("wage_base_ceiling"),
+                "employer_annual_cap": extra.get("employer_annual_cap"),
                 "employer_match_limit_pct": extra.get("employer_match_limit_pct"),
                 "tiers_json": extra.get("tiers_json"),
             },

@@ -99,6 +99,22 @@ def convert_lines(lines: list[dict], rate: Decimal) -> list[dict]:
     return converted
 
 
+def booked_home_amount(balance, exchange_rate) -> Decimal:
+    """Home-currency value of a document-currency balance at its BOOKED rate.
+
+    Used by subledger reports (agings) so foreign balances reconcile to the
+    home-currency control accounts. A missing/non-positive rate (documents
+    predating multi-currency) is treated as face value.
+    """
+    bal = Decimal(str(balance or 0))
+    if exchange_rate is None:
+        return bal
+    rate = Decimal(str(exchange_rate))
+    if rate <= 0:
+        return bal
+    return to_home(bal, rate)
+
+
 def fx_gain_loss_account_id(db: Session) -> int:
     acct = db.query(Account).filter(Account.account_number == FX_ACCOUNT_NUMBER).first()
     if not acct:

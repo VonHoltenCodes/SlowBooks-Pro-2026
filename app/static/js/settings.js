@@ -79,6 +79,12 @@ const SettingsPage = {
                             </select></div>
                         <div class="form-group"><label>Default Tax Rate (%)</label>
                             <input name="default_tax_rate" type="number" step="0.01" value="${s.default_tax_rate || '0.0'}"></div>
+                        <div class="form-group"><label>Home (Functional) Currency</label>
+                            <select name="home_currency">
+                                ${['USD','ZWG','ZAR','EUR','GBP','CAD','AUD','JPY','CHF','MXN','INR','CNY'].map(c =>
+                                    `<option value="${c}" ${(s.home_currency || 'USD') === c ? 'selected' : ''}>${c}</option>`).join('')}
+                            </select>
+                            <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">The currency the general ledger is kept in (IAS 21 functional currency). Changing it applies to new documents; existing foreign documents keep their booked rates. For Zimbabwe this is a determination (ZWG vs USD) — document your choice with your accountant.</div></div>
                         <div class="form-group"><label>${`${T('Invoice')} Prefix`}</label>
                             <input name="invoice_prefix" value="${escapeHtml(s.invoice_prefix || '')}" placeholder="e.g. INV-"></div>
                         <div class="form-group"><label>${`Next ${T('Invoice')} #`}</label>

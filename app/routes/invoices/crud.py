@@ -299,6 +299,10 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
 
     update_data = data.model_dump(exclude_unset=True, exclude={"lines"})
     tax_rate_changed = "tax_rate" in update_data
+    # FX edits must rebuild the journal too: document totals are stored in
+    # document currency, but the GL carries home-converted amounts at the
+    # booked rate. Changing only currency/rate previously left the GL stale.
+    fx_changed = "currency" in update_data or "exchange_rate" in update_data
     for key, val in update_data.items():
         if key == "is_pledge" and val is None:
             continue
@@ -312,9 +316,10 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         invoice.due_date = _due_date_from_terms(invoice.date, invoice.terms)
 
     # Recompute totals + journal whenever anything that affects them changes
-    # (line list, tax rate, or both). Previously only lines triggered recompute,
-    # which left totals stale after a tax-rate-only edit.
-    needs_recompute = data.lines is not None or tax_rate_changed
+    # (line list, tax rate, currency/rate, or any combination). Previously only
+    # lines triggered recompute, which left totals stale after a tax-rate-only
+    # edit — and FX-only edits never rebuilt the home-currency journal at all.
+    needs_recompute = data.lines is not None or tax_rate_changed or fx_changed
     if needs_recompute:
         # Phase 11 (audit fix): snapshot the OLD lines before we rebuild so
         # we can post compensating inventory movements for the delta.
@@ -369,6 +374,15 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         # already paid, don't let balance_due go negative.
         invoice.balance_due = max(total - invoice.amount_paid, Decimal("0"))
 
+        # Normalize the (possibly just-edited) currency/rate pair exactly as
+        # create does, then convert the rebuilt journal to home currency.
+        from app.services.currency import convert_lines, resolve_rate
+
+        doc_currency, doc_rate = resolve_rate(
+            db, invoice.currency, invoice.exchange_rate
+        )
+        invoice.currency, invoice.exchange_rate = doc_currency, doc_rate
+
         # Sync journal entry
         if invoice.transaction_id:
             ar_id = get_ar_account_id(db)
@@ -377,15 +391,18 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
 
             if ar_id and default_income_id:
                 _reverse_and_delete_journal(db, invoice.transaction_id)
-                new_journal_lines = _build_invoice_journal_lines(
-                    db,
-                    total,
-                    tax_amount,
-                    tax_account_id,
-                    ar_id,
-                    default_income_id,
-                    effective_lines,
-                    invoice.invoice_number,
+                new_journal_lines = convert_lines(
+                    _build_invoice_journal_lines(
+                        db,
+                        total,
+                        tax_amount,
+                        tax_account_id,
+                        ar_id,
+                        default_income_id,
+                        effective_lines,
+                        invoice.invoice_number,
+                    ),
+                    doc_rate,
                 )
                 # Rebuild txn lines under the same transaction_id
                 from app.models.transactions import Transaction, TransactionLine
