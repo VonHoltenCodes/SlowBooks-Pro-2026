@@ -81,7 +81,7 @@ from app.routes import csv as csv_routes
 from app.routes import uploads
 
 # Phase 5: Advanced Integration
-from app.routes import bank_import, simplefin, mercury, tax, backups
+from app.routes import bank_import, ledgersync, simplefin, mercury, tax, backups
 from app.routes import company_file as company_file_routes
 from app.routes import accountants_copy as accountants_copy_routes
 from app.routes import reclassify as reclassify_routes
@@ -1363,6 +1363,9 @@ _ADMIN_WRITE_PREFIXES = (
     "/api/mercury/map",
     "/api/mercury/disconnect",
     "/api/mercury/webhook-settings",
+    "/api/ledgersync/connect",
+    "/api/ledgersync/map",
+    "/api/ledgersync/disconnect",
     "/api/backups",
     # Turning company-file encryption on or off is an administrator's
     # decision (#290); the route asks for the company's name as well.
@@ -2123,6 +2126,7 @@ app.include_router(uploads.router)
 app.include_router(bank_import.router)
 app.include_router(simplefin.router)
 app.include_router(mercury.router)
+app.include_router(ledgersync.router)
 app.include_router(users_routes.router)
 app.include_router(api_tokens_routes.router)
 app.include_router(switchboard_routes.router)

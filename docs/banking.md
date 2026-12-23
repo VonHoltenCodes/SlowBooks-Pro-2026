@@ -45,12 +45,13 @@ statement lines wait **To review** (0 when none do). A row is a link to the
 account's register: click it, or Tab to it and press Enter or Space.
 `GET /api/banking/overview` returns the same rows.
 
-**Bank feeds.** Connecting a SimpleFIN or Mercury feed, choosing the account
+**Bank feeds.** Connecting a LedgerSync, SimpleFIN or Mercury feed, choosing the account
 each of its accounts imports into and the rest of a feed's setup are in
 **Settings → Connections → Bank Feeds** (since 2.33.0; they were on the
 page itself before). The Bank Accounts page keeps what is done with a
-connected feed day to day (Sync Now, Fetch older history…, Sync Mercury) and
-a **Bank feed setup** link that opens that section. See
+connected feed day to day (Sync Now, Fetch older history…, Sync LedgerSync, Sync
+Mercury) and a **Bank feed setup** link that opens that section. See
+[setup-ledgersync.md](setup-ledgersync.md),
 [setup-bank-feeds.md](setup-bank-feeds.md) and [setup-mercury.md](setup-mercury.md).
 
 ## One sign rule
@@ -683,7 +684,8 @@ or card account posts as a transfer and keeps its class and job.
 
 ## Bank feeds and file imports: the review queue
 
-A statement line arriving by a bank feed (SimpleFIN, [setup-bank-feeds.md](setup-bank-feeds.md),
+A statement line arriving by a bank feed (LedgerSync,
+[setup-ledgersync.md](setup-ledgersync.md), SimpleFIN, [setup-bank-feeds.md](setup-bank-feeds.md),
 or Mercury, [setup-mercury.md](setup-mercury.md)), or an OFX/QFX/QBO or CSV
 import. A feed's **Imports into** list offers every bank and card account in
 the chart, and picking one makes the feed for it (2.31.1). CSV

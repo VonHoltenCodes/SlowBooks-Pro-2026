@@ -12,12 +12,12 @@ internal hardening notes see
 
 | Component | Technology |
 |-----------|-----------|
-| Backend | Python 3.13 + FastAPI (105 routers, 1060 API operations on 860 paths) |
+| Backend | Python 3.13 + FastAPI (106 routers, 1066 API operations on 866 paths) |
 | Database | SQLite company files (desktop, Server Edition) or PostgreSQL 17 + SQLAlchemy 2.0 |
 | Migrations | Alembic; every table and column change needs one (see below) |
 | Frontend | Vanilla HTML/CSS/JS (no framework) + self-hosted Chart.js 4.4.6 for analytics |
 | PDF | WeasyPrint 70.0 + Jinja2 |
-| Bank feeds and imports | SimpleFIN, Mercury; ofxparse (OFX/QFX), CSV |
+| Bank feeds and imports | LedgerSync, SimpleFIN, Mercury; ofxparse (OFX/QFX), CSV |
 | Payments | Stripe Checkout, PayPal and Square (hosted pages), one abstraction in `app/services/payments/` |
 | Auth | Named users in four roles, sessions, scoped API tokens |
 | Port | 3001 |

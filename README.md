@@ -123,7 +123,7 @@ against any of eight providers (Anthropic Claude and xAI Grok first, then
 Groq, Cloudflare Workers AI, OpenAI, Google Gemini, a Cloudflare Worker you
 host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at rest with versioned, rotatable ciphertext.
 And the whole app is agent-operable: every install serves a
-self-documenting local REST API (1060 operations) — built for Claude
+self-documenting local REST API (1066 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
 [AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
 Settings → Connections → **Connect to AI assistant** connects Claude or
@@ -162,7 +162,7 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
 - **Double-entry core** — auto + manual journals, closing-date
   enforcement, automatic audit log, 50-account contractor chart
 - **Banking** — the register is the ledger (entries post, feeds are a review queue, reconciliation over ledger lines), transfers, deposits (onto the bank's pre-printed slips too), check printing,
-  OFX/QFX/QBO + Bank of America/Chase/PayPal CSV import with dedup, SimpleFIN and Mercury bank feeds,
+  OFX/QFX/QBO + Bank of America/Chase/PayPal CSV import with dedup, LedgerSync, SimpleFIN and Mercury bank feeds,
   shared auto-categorization rules
 - **Reports & tax** — P&L (plain & by Class), Balance Sheet, Trial
   Balance, agings, GL, Cash Flow, Sales Tax with pay-to-government flow
@@ -182,6 +182,7 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
 - **Bank feeds** — [SimpleFIN](https://www.simplefin.org/): you hold the
   bank credential, no middleman server
   ([docs/setup-bank-feeds.md](docs/setup-bank-feeds.md));
+  [LedgerSync](docs/setup-ledgersync.md) connects with a setup token you copy from its site;
   [Mercury](docs/setup-mercury.md) connects directly with a read-only API token,
   with optional signed webhooks for bank balance updates
 - **Jobs & job costing** — Customer:Job on every form, cost codes and
@@ -301,6 +302,7 @@ Production checklist: **[docs/release-checklist.md](docs/release-checklist.md)**
 | [docs/migrate-from-quickbooks.md](docs/migrate-from-quickbooks.md) | QuickBooks Desktop (IIF) and QuickBooks Online (its Export data zip, no Intuit app) migration, sales receipts included |
 | [docs/state-withholding.md](docs/state-withholding.md) | State income-tax withholding tables and their sources |
 | [docs/setup-bank-feeds.md](docs/setup-bank-feeds.md) | SimpleFIN bank feeds |
+| [docs/setup-ledgersync.md](docs/setup-ledgersync.md) | LedgerSync read-only bank feed |
 | [docs/setup-mercury.md](docs/setup-mercury.md) | Mercury read-only bank feed and signed balance webhooks |
 | [Stripe](docs/setup-stripe.md) · [PayPal](docs/setup-paypal.md) · [Square](docs/setup-square.md) | Payment integrations |
 | [docs/migrate-from-myob.md](docs/migrate-from-myob.md) | MYOB migration walkthrough |

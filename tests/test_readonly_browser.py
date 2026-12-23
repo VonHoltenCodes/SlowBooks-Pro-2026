@@ -773,8 +773,9 @@ KEEPER_NOTES = {
         "Company settings are changed by an administrator.",
         # bank feed setup, the first section of Connections (#1322; the
         # sentence was on Banking's feed cards). Once on each feed's card,
-        # SimpleFIN's and Mercury's: each has a connect form of its own
+        # LedgerSync's, SimpleFIN's and Mercury's: each has a connect form of its own
         # that a bookkeeper is not offered, and says so where it was
+        "An administrator connects the bank feed.",
         "An administrator connects the bank feed.",
         "An administrator connects the bank feed.",
         "AI settings are changed by an administrator.",

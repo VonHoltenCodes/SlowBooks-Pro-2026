@@ -327,6 +327,9 @@ DEFAULT_SETTINGS = {
     # Mercury read-only feed; mapping and sync state are managed by its routes.
     "mercury_api_token": "",
     "mercury_webhook_secret": "",
+    # LedgerSync read-only feed; its client, mapping and sync state are
+    # managed by its routes.
+    "ledgersync_client_token": "",
     # Make Deposits (#734): the bank account id the Deposits page opens on,
     # and the one listed first under Undeposited Funds in a payment's or a
     # sales receipt's Deposit To. "" = none, the list's own order as before.

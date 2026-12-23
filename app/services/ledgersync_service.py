@@ -1,0 +1,386 @@
+"""LedgerSync bank feed: the calls to LedgerSync's API, and its transactions
+as statement lines.
+
+The customer pastes a one-time setup token from LedgerSync's site. It is
+traded once for a read-only token that names their LedgerSync client, and
+every later call goes from this machine straight to LedgerSync with it. No
+key of ours is involved, and nothing passes through a server of ours.
+"""
+
+import logging
+import re
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+import httpx
+
+from app import config
+
+logger = logging.getLogger(__name__)
+
+PAGE_SIZE = 500  # the API's maximum
+MAX_PAGES = 1000
+
+# What this version imports. Every other account the bank shared is listed
+# and cannot be mapped.
+IMPORTED_TYPES = ("checking", "savings")
+IMPORTED_CURRENCY = "USD"
+
+UNREADABLE = "LedgerSync returned an unreadable response."
+UNAVAILABLE = "LedgerSync is unavailable right now. Try again later."
+NEW_SETUP_TOKEN = "Get a new setup token at LedgerSync and connect with that one."
+
+# Safe in a URL path and in an import id, where ":" separates the parts.
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*")
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+class LedgerSyncError(Exception):
+    """A message safe to show: a sentence of ours, or the one LedgerSync
+    writes for its customer. `code` is LedgerSync's error code, if any."""
+
+    def __init__(self, message: str, code: str = ""):
+        super().__init__(message)
+        self.code = code
+
+
+class UnreadableTransaction(LedgerSyncError):
+    """One account's transactions cannot be imported as LedgerSync sent them."""
+
+
+# Errors that say the whole connection is off, in LedgerSync's own words.
+REVOKED = "revoked_api_key"
+NOT_ACTIVE = "access_not_active"
+CONNECTION_OFF = (REVOKED, NOT_ACTIVE)
+
+
+def _client(token: str, timeout: float = 30) -> httpx.Client:
+    return httpx.Client(
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        timeout=timeout,
+        follow_redirects=False,
+        trust_env=False,
+    )
+
+
+def _url(path: str) -> str:
+    return f"{config.LEDGERSYNC_API_URL.rstrip('/')}/{path}"
+
+
+def _error(response, what: str, token: str) -> tuple[str, str]:
+    """(code, message) of a failed call, which is logged with LedgerSync's
+    trace id. The token is in neither the log line nor the message."""
+    try:
+        body = response.json()["error"]
+        code, message = body.get("code"), body.get("message")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        code = message = None
+    code = code if isinstance(code, str) and _ID.fullmatch(code) else ""
+    message = message.strip() if isinstance(message, str) else ""
+    if token in message:
+        message = ""
+    logger.warning(
+        "LedgerSync %s failed: HTTP %s, code %s, trace %s",
+        what,
+        response.status_code,
+        code or "none",
+        response.headers.get("X-LS-Trace-Id", "none")[:100],
+    )
+    return code, message
+
+
+def _raise_for(response, what: str, token: str) -> None:
+    if response.status_code == 200:
+        return
+    code, message = _error(response, what, token)
+    if (response.status_code, code) == (401, REVOKED):
+        raise LedgerSyncError(
+            message or "This connection was removed. Reconnect at LedgerSync.", code
+        )
+    if (response.status_code, code) == (403, NOT_ACTIVE):
+        raise LedgerSyncError(message or "Your LedgerSync account is not active.", code)
+    if response.status_code == 429:
+        raise LedgerSyncError(
+            "LedgerSync's request limit is reached. Try again later.", code
+        )
+    if response.status_code in (401, 403):
+        raise LedgerSyncError(
+            "LedgerSync refused the saved token. Disconnect, then connect with a "
+            "new setup token from LedgerSync.",
+            code,
+        )
+    if response.status_code == 404:
+        raise LedgerSyncError(
+            "LedgerSync no longer has what was asked for. Refresh accounts and "
+            "check where each one imports.",
+            code,
+        )
+    raise LedgerSyncError(UNAVAILABLE, code)
+
+
+def _json(response) -> dict:
+    try:
+        data = response.json(parse_float=Decimal)
+    except ValueError:
+        raise LedgerSyncError(UNREADABLE) from None
+    if not isinstance(data, dict):
+        raise LedgerSyncError(UNREADABLE)
+    return data
+
+
+def _get(client, token: str, path: str, what: str, params=None) -> dict:
+    try:
+        response = client.get(_url(path), params=params)
+    except httpx.RequestError as exc:
+        logger.warning("LedgerSync %s got no answer: %s", what, type(exc).__name__)
+        raise LedgerSyncError(
+            "Could not reach LedgerSync right now. Try again later."
+        ) from None
+    _raise_for(response, what, token)
+    return _json(response)
+
+
+def _id(value) -> str:
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        raise LedgerSyncError("LedgerSync returned an invalid ID.")
+    return value
+
+
+def _text(value) -> str:
+    return " ".join(value.split()) if isinstance(value, str) else ""
+
+
+def _pages(token: str, path: str, what: str, params: dict) -> list[dict]:
+    """Every row of a list, following the opaque cursor. A row changed while
+    the pages are read can come twice: the first one read is kept."""
+    rows, cursors = {}, set()
+    query = {**params, "limit": PAGE_SIZE}
+    with _client(token) as client:
+        for _ in range(MAX_PAGES):
+            data = _get(client, token, path, what, query)
+            batch = data.get("data")
+            if not isinstance(batch, list) or not isinstance(
+                data.get("has_more"), bool
+            ):
+                raise LedgerSyncError(UNREADABLE)
+            for row in batch:
+                if not isinstance(row, dict):
+                    raise LedgerSyncError(UNREADABLE)
+                rows.setdefault(_id(row.get("id")), row)
+            if not data["has_more"]:
+                return list(rows.values())
+            cursor = data.get("next_cursor")
+            if not isinstance(cursor, str) or not cursor or cursor in cursors:
+                raise LedgerSyncError("LedgerSync repeated a page. Try again.")
+            cursors.add(cursor)
+            query["cursor"] = cursor
+    raise LedgerSyncError(
+        "There are too many transactions for one sync. Choose a more recent date."
+    )
+
+
+def trade_setup_token(setup_token: str) -> dict:
+    """Trade the one-time setup token for the client's read-only token.
+
+    One call, never repeated: when no answer comes back LedgerSync may have
+    spent the setup token already, so the way on is a new one."""
+    what = "setup token trade"
+    try:
+        with _client(setup_token) as client:
+            response = client.post(_url("client-token"))
+    except httpx.RequestError as exc:
+        logger.warning("LedgerSync %s got no answer: %s", what, type(exc).__name__)
+        raise LedgerSyncError(f"LedgerSync did not answer. {NEW_SETUP_TOKEN}") from None
+    if response.status_code in (400, 401, 403, 404):
+        code, message = _error(response, what, setup_token)
+        if response.status_code != 401 and code != NOT_ACTIVE:
+            message = ""  # only these two are written for the customer
+        raise LedgerSyncError(
+            message or f"LedgerSync did not accept this setup token. {NEW_SETUP_TOKEN}",
+            code,
+        )
+    if response.status_code not in (200, 201):
+        _raise_for(response, what, setup_token)
+    try:
+        data = _json(response)
+        token = data.get("token")
+    except LedgerSyncError:
+        data, token = {}, None
+    if not usable_token(token):
+        raise LedgerSyncError(f"{UNREADABLE} {NEW_SETUP_TOKEN}")
+    return {
+        "token": token,
+        "client_id": _text(data.get("client_id"))[:200],
+        "client_name": _text(data.get("client_name"))[:200],
+    }
+
+
+def usable_token(token) -> bool:
+    """Whether a token can go in a header: ASCII, no spaces or controls."""
+    return (
+        isinstance(token, str)
+        and 0 < len(token) <= 4096
+        and all(32 < ord(c) < 127 for c in token)
+    )
+
+
+def end_token(token: str) -> None:
+    """Tell LedgerSync the token is finished with (disconnecting). A token it
+    has already ended is as good."""
+    what = "disconnect"
+    try:
+        with _client(token) as client:
+            response = client.delete(_url("client-token"))
+    except httpx.RequestError as exc:
+        logger.warning("LedgerSync %s got no answer: %s", what, type(exc).__name__)
+        raise LedgerSyncError("Could not reach LedgerSync right now.") from None
+    if response.status_code in (200, 202, 204):
+        return
+    try:
+        _raise_for(response, what, token)
+    except LedgerSyncError as exc:
+        if exc.code != REVOKED:
+            raise
+
+
+def _money(value) -> Decimal:
+    try:
+        amount = Decimal(str(value))
+        if not amount.is_finite() or abs(amount) >= Decimal("10000000000000"):
+            raise ValueError
+        if amount != amount.quantize(Decimal("0.01")):
+            raise ValueError
+        return amount
+    except (InvalidOperation, ValueError):
+        raise UnreadableTransaction("LedgerSync sent an amount that cannot be read.")
+
+
+def fetch_accounts(token: str) -> list[dict]:
+    """Every account the client's banks shared, display fields only."""
+    accounts = []
+    for row in _pages(token, "accounts", "account list", {}):
+        kind = _text(row.get("type")) or "other"
+        currency = (_text(row.get("iso_currency_code")) or IMPORTED_CURRENCY).upper()
+        try:
+            balance = f"{_money(row.get('current_balance')):.2f}"
+        except LedgerSyncError:
+            balance = ""  # none reported yet; shown as a dash
+        connection = row.get("connection_id")
+        accounts.append(
+            {
+                "id": _id(row["id"]),
+                "name": _text(row.get("name"))[:200] or "Account",
+                "last_four": _text(row.get("mask"))[-4:],
+                "type": kind[:50],
+                "currency": currency[:3],
+                "balance": balance,
+                "connection_id": _id(connection) if connection else "",
+                "importable": kind in IMPORTED_TYPES and currency == IMPORTED_CURRENCY,
+            }
+        )
+    return accounts
+
+
+def fetch_transactions(token: str, account_id: str, since: date) -> list[dict]:
+    return _pages(
+        token,
+        f"accounts/{_id(account_id)}/transactions",
+        "transaction list",
+        {"from": since.isoformat()},
+    )
+
+
+def sign_in_notices(token: str, connection_ids) -> list[str]:
+    """One line for each bank connection waiting on the person, by
+    LedgerSync's ConnectionStatus: `requires_action` (they have to act) and
+    `disconnected` (stopped until they sign in again). `failed` is the bank's
+    or LedgerSync's to fix, so it asks nothing of them. A connection that
+    cannot be read just now says nothing."""
+    notices = []
+    with _client(token, timeout=10) as client:
+        for connection_id in sorted(set(connection_ids)):
+            try:
+                data = _get(
+                    client,
+                    token,
+                    f"connections/{_id(connection_id)}",
+                    "connection status",
+                )
+            except LedgerSyncError as exc:
+                if exc.code in CONNECTION_OFF:
+                    raise
+                continue
+            if data.get("status") not in ("requires_action", "disconnected"):
+                continue
+            institution = data.get("institution")
+            name = institution.get("name") if isinstance(institution, dict) else None
+            bank = _text(name)[:200] or "A bank"
+            error = data.get("last_error")
+            if (
+                data["status"] == "requires_action"
+                and isinstance(error, dict)
+                and error.get("is_user_actionable") is False
+            ):
+                notices.append(
+                    f"{bank} needs you to act at the bank itself, for example to "
+                    "unlock your sign-in. Until then it sends no new transactions."
+                )
+            else:
+                notices.append(
+                    f"{bank} needs you to sign in again. That is done at LedgerSync, "
+                    "not here; until then it sends no new transactions."
+                )
+    return list(dict.fromkeys(notices))
+
+
+def _posted(value) -> date:
+    try:
+        if not isinstance(value, str) or not _ISO_DATE.fullmatch(value):
+            raise ValueError
+        return date.fromisoformat(value)
+    except ValueError:
+        raise UnreadableTransaction(
+            "LedgerSync sent a transaction whose date cannot be read."
+        ) from None
+
+
+def to_import_rows(transactions: list[dict], account_id: str) -> list[dict]:
+    """Posted transactions as statement lines for import_transactions. An
+    amount is already signed from the account holder's side, money in
+    positive, which is a bank account's own rule here."""
+    rows = []
+    for txn in transactions:
+        if txn.get("account_id") != account_id:
+            raise UnreadableTransaction(
+                "LedgerSync sent a transaction of a different account."
+            )
+        if txn.get("pending"):
+            continue  # its id can change when it posts
+        currency = _text(txn.get("iso_currency_code")) or IMPORTED_CURRENCY
+        if currency.upper() != IMPORTED_CURRENCY:
+            raise UnreadableTransaction(
+                "LedgerSync sent a transaction that is not in US dollars."
+            )
+        fitid = f"ledgersync:{account_id}:{_id(txn.get('id'))}"
+        if len(fitid) > 100:  # bank_transactions.import_id; cut, it could repeat
+            raise UnreadableTransaction("LedgerSync sent a transaction ID too long.")
+        payment = txn.get("payment_meta")
+        payment = payment if isinstance(payment, dict) else {}
+        description = _text(txn.get("description"))
+        payee = (
+            _text(txn.get("merchant_name"))
+            or _text(payment.get("payee"))
+            or _text(payment.get("payer"))
+            or description
+        )
+        rows.append(
+            {
+                "fitid": fitid,
+                "date": _posted(txn.get("date")),
+                "amount": _money(txn.get("amount")),
+                "payee": payee[:200],
+                "memo": description[:500],
+                "check_number": txn.get("check_number"),
+            }
+        )
+    return rows
