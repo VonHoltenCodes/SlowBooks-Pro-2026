@@ -344,7 +344,11 @@ def test_it_is_owed_from_its_own_account(client, setup, db_session):
     run = _run(client, [local["id"]])
     after = _credits(db_session, run["id"])
     assert after["2375"] == 42
-    assert after["2370"] == before["2370"] - 60
+    # nothing else is left there: Pennsylvania's employee unemployment share
+    # is owed from the SUTA account with the employer's (#1730)
+    assert before["2370"] == 60
+    assert after.get("2370", 0) == before["2370"] - 60
+    assert after["2360"] == before["2360"]
     acct = db_session.query(Account).filter_by(account_number="2375").one()
     assert acct.name == "Local Income Tax Payable"
     # and a second run uses the same one
@@ -437,8 +441,15 @@ def test_the_liability_schedule_lists_each_tax(client, setup):
     assert lines["Local EIT"]["agency"] == "Test Tax Bureau"
     assert lines["Local EIT"]["due_date"] == "2026-04-30"
     assert lines["Local LST"]["amount"] == 2
-    other = run["stubs"][0]["state_other_employee"] - 42
-    assert lines["State Other"]["due"] == pytest.approx(other, abs=0.01)
+    # what is left of the stub's "other" is the employee's unemployment
+    # share, which is listed with the employer's (#1730)
+    stub = run["stubs"][0]
+    share = stub["state_other_employee"] - 42
+    assert share > 0
+    assert lines["State Other"]["due"] == 0
+    assert lines["State SUI"]["due"] == pytest.approx(
+        stub["suta_tax"] + share, abs=0.01
+    )
     total = sum(x["due"] for x in got["liabilities"])
     assert got["total_due"] == pytest.approx(total, abs=0.01)
 

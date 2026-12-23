@@ -40,6 +40,7 @@ from app.services.payroll_service import (
 )
 from app.services.state_tax.wa import salaried_lni_hours
 from app.services.state_tax import (
+    employee_unemployment,
     employer_share,
     parse_prior_state_tables,
     prior_state_tables_notes,
@@ -1052,6 +1053,11 @@ def process_pay_run(
     total_medicare = _s("medicare_tax") + _s("employer_medicare_tax")
     total_futa = _s("futa_tax")
     total_suta = _s("suta_tax")
+    # The employee's share of state unemployment (Alaska, New Jersey,
+    # Pennsylvania) is paid to the state with the employer's on one return,
+    # so it is owed from the SUTA payable account and not the umbrella one
+    # (#1730). It is a withholding, never part of the employer's expense.
+    employee_ui = sum((employee_unemployment(s) for s in run.stubs), Decimal("0"))
     # Benefit codes post to their own liability (and expense) accounts; the
     # ad-hoc pre/post-tax amounts typed on the stub have no code and stay in
     # the umbrella "other deductions" payable with garnishments.
@@ -1067,6 +1073,7 @@ def process_pay_run(
         raise HTTPException(status_code=400, detail=str(e))
     total_other = (
         _s("state_other_employee")
+        - employee_ui
         - sum(local_owed.values(), Decimal("0"))
         + _s("state_other_employer")
         + adhoc_deductions
@@ -1177,7 +1184,7 @@ def process_pay_run(
         (total_ss, ss_acct, "Social Security payable", "2330"),
         (total_medicare, medicare_acct, "Medicare payable", "2340"),
         (total_futa, futa_acct, "FUTA payable", "2350"),
-        (total_suta, suta_acct, "SUTA payable", "2360"),
+        (total_suta + employee_ui, suta_acct, "SUTA payable", "2360"),
         (total_other, other_acct, "Other payroll deductions payable", "2370"),
         (total_net, net_pay_acct, "Net payroll", "1000"),
     ]

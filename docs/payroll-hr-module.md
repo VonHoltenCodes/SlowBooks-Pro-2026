@@ -384,8 +384,8 @@ nothing posts exactly as before. The table is
 | Social Security payable (both shares) | `payroll_social_security_account_id` | a liability | 2330 (2300) |
 | Medicare payable (both shares) | `payroll_medicare_account_id` | a liability | 2340 (2300) |
 | FUTA payable | `payroll_futa_account_id` | a liability | 2350 (2300) |
-| SUTA payable | `payroll_suta_account_id` | a liability | 2360 (2300) |
-| Other payroll deductions payable | `payroll_other_deductions_account_id` | a liability | 2370 (2300) |
+| SUTA payable (the employer's state unemployment, and the employee's share in Alaska, New Jersey and Pennsylvania) | `payroll_suta_account_id` | a liability | 2360 (2300) |
+| Other payroll deductions payable (garnishments, state taxes other than income tax and unemployment, deductions typed on a stub) | `payroll_other_deductions_account_id` | a liability | 2370 (2300) |
 
 Reimbursements (6140, else 6950) and benefit codes (each code's own
 accounts, 6150 for the rest) are not settings. The save refuses an account

@@ -26,6 +26,9 @@
 # choice.
 # ============================================================================
 
+import json
+from decimal import Decimal
+
 from app.services.state_tax.base import StateEngine, StateTaxResult
 from app.services.state_tax.ca import CAEngine
 from app.services.state_tax.generic import GenericStateEngine
@@ -82,6 +85,40 @@ _BY_YEAR: dict[int, dict[str, StateEngine]] = {
         **{code: TableEngine(spec) for code, spec in STATES_2027.items()},
     },
 }
+
+# The employee's share of state unemployment (#1730): Alaska, New Jersey and
+# Pennsylvania withhold one, and it is paid to the state with the employer's
+# on the one return, so a pay run owes it from the SUTA payable account. A
+# stub's detail names each state item by its label; these are the labels of
+# the unemployment ones, of every year's tables.
+EMPLOYEE_UI_LABELS = frozenset(
+    item.label
+    for spec in (*STATES.values(), *STATES_2027.values())
+    for item in spec.employee_items
+    if item.kind == "ui"
+)
+
+
+def employee_unemployment(stub) -> Decimal:
+    """What a pay stub withheld as the employee's share of state
+    unemployment: the part of its ``state_other_employee`` that its detail
+    names by an unemployment item's label. Zero in a state with none."""
+    try:
+        detail = json.loads(getattr(stub, "detail_json", None) or "{}")
+    except (TypeError, ValueError):
+        return Decimal("0")
+    if not isinstance(detail, dict):
+        return Decimal("0")
+    total = Decimal("0")
+    for label in EMPLOYEE_UI_LABELS:
+        try:
+            total += Decimal(str(detail.get(label) or 0))
+        except (ArithmeticError, ValueError):
+            continue
+    # never more than the stub withheld as "other", whatever its detail says
+    other = Decimal(str(getattr(stub, "state_other_employee", None) or 0))
+    return max(Decimal("0"), min(total, other))
+
 
 # Shared fallback for any state without a dedicated engine (flat_rate 0).
 _GENERIC = GenericStateEngine()
