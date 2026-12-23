@@ -164,7 +164,8 @@ def test_the_model_matches_the_migrated_table(old_books):
 
     from app.models.benefits import BenefitCode
 
-    command.upgrade(_cfg(old_books), REVISION)
+    # at the head: a later migration (#1729) adds columns to the table too
+    command.upgrade(_cfg(old_books), "head")
     engine = sa.create_engine(old_books)
     assert _columns(engine) == set(BenefitCode.__table__.columns.keys())
     engine.dispose()

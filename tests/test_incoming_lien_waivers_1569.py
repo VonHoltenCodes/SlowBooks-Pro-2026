@@ -697,7 +697,7 @@ def test_the_migration_is_the_head():
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     assert script.get_revision(REVISION).down_revision == BELOW
     # union pay runs (#1654) are the head, after the full SSN
-    assert script.get_heads() == ["b17e28d4c905"]  # W-2 box 12 (#1728)
+    assert script.get_heads() == ["b83e5d2c1729"]
     assert script.get_revision("16742564bf34").down_revision == REVISION
 
 

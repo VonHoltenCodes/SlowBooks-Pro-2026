@@ -55,7 +55,9 @@ test('the form has a code for each side, none on a new benefit', async () => {
 
 test('Save sends each side, null for none', async () => {
     const ctx = load();
-    const boxes = Object.fromEntries(['reduces_federal', 'reduces_state', 'reduces_fica', 'employer_taxable', 'tracks_balance'].map(k => [k, { checked: false }]));
+    // every checkbox of the form, the employer side's taxes (#1729) with them
+    const boxes = Object.fromEntries(['reduces_federal', 'reduces_state', 'reduces_fica', 'employer_taxable', 'tracks_balance',
+        ...ctx.Page.EMPLOYER_TAXES.map(([key]) => key)].map(k => [k, { checked: false }]));
     const target = { ...boxes, raw: { code: 'hsa', name: 'HSA', sequence: '30', w2_box12_employee: 'W', w2_box12_employer: '' } };
     await ctx.Page.saveCode({ preventDefault() {}, target }, 4);
     assert.equal(ctx.sent[0].w2_box12_employee, 'W');

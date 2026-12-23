@@ -132,7 +132,8 @@ def _employee_box_totals(
     that reduce income tax, boxes 3 and 5 only those that reduce FICA
     (Section 125, HSA; never a 401(k)), box 16 those that reduce state
     income tax; each also drops the earnings lines its tax does not apply
-    to (#1690). `legacy` figures it as SlowBooks did before 2.29.0 (box 1
+    to (#1690) and has the amounts it taxed that were not paid in cash
+    (#1729; "gross_pay" does not). `legacy` figures it as SlowBooks did before 2.29.0 (box 1
     and 16 gross less every pre-tax amount, boxes 3 and 5 gross, the 2026
     Social Security base): Form history's Check uses it (document_check)."""
     gross = Decimal("0")
@@ -323,8 +324,9 @@ def _build_w2(
     result.update(boxes)
     if len(lines) > 1 and not legacy:
         result["states"] = lines
-    # Box 14 (#1690): the year's earnings lines whose type has a label, one
-    # total a label. Added only when there is one, so every other W-2 keeps
+    # Box 14 (#1690): the year's earnings lines whose type has a label, and
+    # the taxable employer benefits whose code has one (#1729), one total a
+    # label. Added only when there is one, so every other W-2 keeps
     # its figures and its Form history hash.
     other = [] if legacy else box14(stubs)
     if other:

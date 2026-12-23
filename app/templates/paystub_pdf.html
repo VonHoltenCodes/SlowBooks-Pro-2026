@@ -190,6 +190,23 @@
         </div>
     </div>
 
+    {%- if non_cash %}
+
+    <div style="margin-top:14px">
+        <div class="section-label">Taxable, Not Paid in Cash (not part of gross or net pay)</div>
+        <table class="grid">
+            <thead><tr>
+                <th>Description</th><th class="r">Current</th><th class="r">YTD</th>
+            </tr></thead>
+            <tbody>
+            {% for n in non_cash %}
+                <tr><td>{{ n.label }}</td><td class="r">{{ n.amount | currency }}</td><td class="r">{% if n.ytd is not none %}{{ n.ytd | currency }}{% else %}&mdash;{% endif %}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {%- endif %}
+
     {% if additions %}
     <div style="margin-top:14px">
         <div class="section-label">Additions to Net (non-taxable)</div>

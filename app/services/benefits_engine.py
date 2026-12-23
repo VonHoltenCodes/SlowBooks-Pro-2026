@@ -41,6 +41,19 @@ from app.services.accounting import _q
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
 
+# How a code's employer side is taxed (#1729), copied onto the stub
+EMPLOYER_TAX_COLUMNS = (
+    "employer_taxable",
+    "employer_subject_federal",
+    "employer_subject_state",
+    "employer_subject_local",
+    "employer_subject_ss",
+    "employer_subject_medicare",
+    "employer_subject_futa",
+    "employer_subject_suta",
+    "employer_box14_label",
+)
+
 
 def _d(v) -> Decimal:
     if v is None:
@@ -402,6 +415,18 @@ class CalcResult:
     def employer_total(self) -> Decimal:
         return _q(sum((ln.employer_amount for ln in self.lines), ZERO))
 
+    @property
+    def non_cash(self) -> list:
+        """The employer amounts taxable to the employee (#1729), as wages
+        not paid in cash (earnings_types.NonCash)."""
+        from app.services.earnings_types import taxable_benefit
+
+        items = (
+            taxable_benefit(ln.code, ln.code.id, ln.employer_amount)
+            for ln in self.lines
+        )
+        return [i for i in items if i is not None]
+
     # What the tax calculator needs: how much each wage base dropped
     @property
     def pretax_federal(self) -> Decimal:
@@ -668,6 +693,7 @@ def record_on_stub(db: Session, stub: PayStub, result: CalcResult, year: int) ->
                 liability_account_id=code.liability_account_id,
                 remittance_vendor_id=code.remittance_vendor_id,
                 burden_routing=code.burden_routing or "fringe_pool",
+                **{k: getattr(code, k) for k in EMPLOYER_TAX_COLUMNS},
                 rule_json=json.dumps(rule),
                 employee_amount=ln.employee_amount,
                 employer_amount=ln.employer_amount,

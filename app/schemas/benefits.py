@@ -3,6 +3,7 @@ from typing import Optional
 
 from pydantic import BaseModel, field_validator
 from app.schemas.common import StrictModel, WholeCents
+from app.schemas.earnings_types import Box14Label
 
 from app.models.benefits import (
     BENEFIT_CATEGORIES,
@@ -88,6 +89,15 @@ class BenefitCodeBase(_CodeValidators):
     reduces_state: bool = False
     reduces_fica: bool = False
     employer_taxable: bool = False
+    # the taxes a taxable employer side is subject to (#1729)
+    employer_subject_federal: bool = True
+    employer_subject_state: bool = True
+    employer_subject_local: bool = True
+    employer_subject_ss: bool = True
+    employer_subject_medicare: bool = True
+    employer_subject_futa: bool = False
+    employer_subject_suta: bool = False
+    employer_box14_label: Box14Label = None
     sequence: int = 100
     expense_account_id: Optional[int] = None
     liability_account_id: Optional[int] = None
@@ -117,6 +127,14 @@ class BenefitCodeUpdate(_CodeValidators):
     reduces_state: Optional[bool] = None
     reduces_fica: Optional[bool] = None
     employer_taxable: Optional[bool] = None
+    employer_subject_federal: Optional[bool] = None
+    employer_subject_state: Optional[bool] = None
+    employer_subject_local: Optional[bool] = None
+    employer_subject_ss: Optional[bool] = None
+    employer_subject_medicare: Optional[bool] = None
+    employer_subject_futa: Optional[bool] = None
+    employer_subject_suta: Optional[bool] = None
+    employer_box14_label: Box14Label = None
     sequence: Optional[int] = None
     expense_account_id: Optional[int] = None
     liability_account_id: Optional[int] = None
@@ -271,6 +289,15 @@ class PayStubBenefitResponse(BaseModel):
     employer_rate: float = 0
     employee_amount: float = 0
     employer_amount: float = 0
+    # the employer amount was added to these taxes' wages (#1729)
+    employer_taxable: bool = False
+    employer_subject_federal: bool = True
+    employer_subject_state: bool = True
+    employer_subject_local: bool = True
+    employer_subject_ss: bool = True
+    employer_subject_medicare: bool = True
+    employer_subject_futa: bool = False
+    employer_subject_suta: bool = False
     model_config = {"from_attributes": True}
 
 

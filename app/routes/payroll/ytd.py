@@ -97,8 +97,8 @@ def wage_base_ytd(
     Each SlowBooks Pro stub counts the wages the paycheck taxed: its gross
     less the pre-tax amounts that reduce FICA (Section 125, HSA; a 401(k)
     does not) and the earnings lines each tax does not apply to (#1690),
-    toward Social Security, the Additional Medicare threshold,
-    FUTA and SUTA (payroll_service.stub_taxable_wages); its gross toward
+    with what it taxed and did not pay in cash (#1729), toward Social
+    Security, the Additional Medicare threshold, FUTA and SUTA (payroll_service.stub_taxable_wages); its gross toward
     the work state's own capped taxes, which the state engines measure on
     gross. The opening balance (#433) counts the old system's own taxable
     wages: its Social
@@ -144,12 +144,14 @@ def _ytd_supplemental(
     paid as supplemental stubs inside a REGULAR run aren't distinguishable
     after the fact (PayStub has no supplemental flag), so only BONUS runs
     count — the path bonuses are actually processed through. Earnings that
-    federal income tax does not apply to (#1690) are not wages to it.
+    federal income tax does not apply to (#1690) are not wages to it; an
+    amount taxed and not paid in cash (#1729) is.
     """
-    from app.services.earnings_types import not_subject
+    from app.services.earnings_types import not_subject, wages_added
 
     total = Decimal("0")
     for s in _ytd_stubs(db, employee_id, year, before):
         if s.pay_run and s.pay_run.run_type == PayRunType.BONUS:
             total += (s.gross_pay or 0) - not_subject(s, "federal")
+            total += wages_added(s, "federal")
     return total

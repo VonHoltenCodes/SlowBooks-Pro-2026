@@ -26,6 +26,15 @@ const EarningsTypesPage = {
         ['subject_suta', 'State unemployment (SUTA)'],
     ],
 
+    // The ready-made type for the health premiums an S corporation pays for a
+    // more than 2% shareholder (#1729): offered filled in, to look over and save.
+    SHAREHOLDER_HEALTH: {
+        name: '2% Shareholder Health', calc_method: 'typed', multiplier: null, flat_amount: null, counts_overtime: false,
+        expense_account_id: null, w2_box14_label: 'SCorp MP', non_cash: true, shareholders_only: true,
+        subject_federal: true, subject_state: false, subject_local: false, subject_ss: false,
+        subject_medicare: false, subject_futa: false, subject_suta: false,
+    },
+
     _types: [],
     _accounts: [],
 
@@ -37,7 +46,7 @@ const EarningsTypesPage = {
         EarningsTypesPage._types = types;
         EarningsTypesPage._accounts = accounts;
         const typeRow = t => `<tr data-id="${Number(t.id)}"${t.is_active ? '' : ' class="row--dim"'}>
-            <td><strong>${escapeHtml(t.name)}</strong>${t.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}</td>
+            <td><strong>${escapeHtml(t.name)}</strong>${t.is_active ? '' : ' <span class="badge badge-draft">inactive</span>'}${EarningsTypesPage.markWords(t)}</td>
             <td>${EarningsTypesPage.calcWords(t)}</td>
             <td>${escapeHtml(EarningsTypesPage.taxWords(t))}</td>
             <td>${EarningsTypesPage.accountWords(t)}</td>
@@ -54,7 +63,10 @@ const EarningsTypesPage = {
                 <div style="display:flex; gap:4px; align-items:center;"><h2>Earnings Types</h2>${hint(`Pay besides the regular wages, such as holiday pay, a shift differential or a commission. Each type says how it is figured, which taxes apply to it and which account it posts to.
                     Add lines of a type to an employee on a new pay run. The line is added to the regular pay, so leave an hourly employee's holiday hours out of the hours entered; a salary already pays a holiday.
                     A pay run already made keeps the type as it was.`, 'Earnings Types')}</div>
-                <button class="btn btn-primary" data-write onclick="EarningsTypesPage.showForm()">+ Add Earnings Type</button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    ${types.some(t => t.name.toLowerCase() === EarningsTypesPage.SHAREHOLDER_HEALTH.name.toLowerCase()) ? '' : '<button class="btn btn-secondary" data-write onclick="EarningsTypesPage.showForm(null, EarningsTypesPage.SHAREHOLDER_HEALTH)">Add 2% Shareholder Health</button>'}
+                    <button class="btn btn-primary" data-write onclick="EarningsTypesPage.showForm()">+ Add Earnings Type</button>
+                </div>
             </div>
             ${types.length ? listViewHtml({
                 id: 'earnings-types',
@@ -78,14 +90,22 @@ const EarningsTypesPage = {
         return off.length === EarningsTypesPage.TAXES.length ? 'No tax' : `Not subject to: ${off.join(', ')}`;
     },
 
+    // what sets a type apart from ordinary pay, under its name (#1729)
+    markWords(t) {
+        const marks = [t.non_cash ? 'Not paid in cash' : '', t.shareholders_only ? '2% shareholders only' : ''].filter(Boolean);
+        return marks.length ? `<br><span style="font-size:12px;">${marks.join(' · ')}</span>` : '';
+    },
+
     accountWords(t) {
+        if (t.non_cash) return 'None: posts nothing';
         if (!t.expense_account_id) return 'Gross wages account';
         const a = EarningsTypesPage._accounts.find(x => x.id === t.expense_account_id);
         return a ? accountLabel(a) : `Account ${Number(t.expense_account_id)}`;
     },
 
-    showForm(id = null) {
-        const t = id ? EarningsTypesPage._types.find(x => x.id === id) : {
+    // `preset` fills a new type's form in (SHAREHOLDER_HEALTH)
+    showForm(id = null, preset = null) {
+        const t = id ? EarningsTypesPage._types.find(x => x.id === id) : preset || {
             name: '', calc_method: 'hours_rate', multiplier: null, flat_amount: null, counts_overtime: false,
             expense_account_id: null, w2_box14_label: '',
             ...Object.fromEntries(EarningsTypesPage.TAXES.map(([key]) => [key, true])),
@@ -95,6 +115,8 @@ const EarningsTypesPage = {
             (a.is_active && ['expense', 'cogs'].includes(a.account_type)) || a.id === t.expense_account_id);
         openModal(id ? `Edit ${escapeHtml(t.name)}` : 'Add Earnings Type', `
             <form onsubmit="EarningsTypesPage.save(event, ${id ? Number(id) : null})" data-amount-form>
+                ${preset ? `<p style="margin:0 0 8px;">For the health premiums an S corporation pays for a more than 2% shareholder. States differ: tick State income tax and Local income tax below if yours tax these premiums, and check with a tax professional.
+                    Then tick the shareholder mark on each such employee's record, and add a line of this type with the premium to a pay run.</p>` : ''}
                 <div class="form-grid">
                     <div class="form-group"><label for="et-name">Name on the pay stub *</label>
                         <input id="et-name" name="name" required maxlength="60" value="${escapeHtml(t.name)}"></div>
@@ -105,11 +127,20 @@ const EarningsTypesPage = {
                         <input id="et-multiplier" name="multiplier" type="number" step="0.0001" min="0.0001" max="100" value="${t.multiplier ?? 1.5}"></div>
                     <div class="form-group" data-calc="flat"><label for="et-flat">Flat amount *</label>
                         <input id="et-flat" name="flat_amount" class="money" type="number" step="any" value="${t.flat_amount ?? ''}"></div>
-                    <div class="form-group"><label for="et-account">Expense account</label>
+                    <div class="form-group" data-cash><label for="et-account">Expense account</label>
                         <select id="et-account" name="expense_account_id"><option value="">Same as gross wages</option>${accounts.map(a =>
                             `<option value="${Number(a.id)}"${a.id === t.expense_account_id ? ' selected' : ''}>${accountLabel(a, null, ' ')}</option>`).join('')}</select></div>
                     <div class="form-group"><label for="et-box14">W-2 box 14 label ${hint("Prints the year's total of this type in box 14 of the employee's W-2 under this label. Types with the same label are added together. Leave it blank to print nothing.", 'W-2 box 14 label')}</label>
                         <input id="et-box14" name="w2_box14_label" maxlength="20" value="${escapeHtml(t.w2_box14_label || '')}"></div>
+                </div>
+                <div style="margin:8px 0;">
+                    <label><input type="checkbox" id="et-non-cash" name="non_cash"${t.non_cash ? ' checked' : ''} onchange="EarningsTypesPage.calcChanged(this.form)"> Not paid in cash (added to taxable wages only)</label>
+                    ${hint(`Tick this for something the company provides that is taxed as wages, such as the health premiums an S corporation pays for a more than 2% shareholder, or the cost of group-term life insurance over $50,000.
+                        The amount is added to the wages of the taxes ticked below. It is not part of gross or net pay, and the tax on it comes out of the rest of the paycheck. It posts nothing: the cost was booked where the company paid it.`, 'Not paid in cash')}
+                </div>
+                <div style="margin:8px 0;">
+                    <label><input type="checkbox" name="shareholders_only"${t.shareholders_only ? ' checked' : ''}> Only for more than 2% S corporation shareholders</label>
+                    ${hint("A pay run refuses a line of this type for anyone else. Tick the shareholder mark on the employee's own record first.", 'Only for more than 2% S corporation shareholders')}
                 </div>
                 <fieldset style="margin:8px 0;"><legend>Subject to ${hint(`Untick a tax that does not apply to this pay. It is then left out of the wages that tax is figured on, on the paycheck, the W-2 and the tax returns. Check with a tax professional before unticking one.
                     A state's own premiums, such as disability, paid leave and workers' compensation, have no switch: they are figured as they are on any other pay.`, 'Subject to')}</legend>
@@ -129,8 +160,13 @@ const EarningsTypesPage = {
         EarningsTypesPage.calcChanged($('#et-calc').form);
     },
 
-    // Only the fields the chosen calculation uses are on the form.
+    // Only the fields the chosen calculation uses are on the form. Pay that
+    // is not cash has no hours and no account of its own.
     calcChanged(form) {
+        const nonCash = form.non_cash.checked;
+        [...form.calc_method.options].forEach(o => { o.disabled = nonCash && o.value.startsWith('hours'); });
+        if (nonCash && form.calc_method.value.startsWith('hours')) form.calc_method.value = 'typed';
+        form.querySelector('[data-cash]').hidden = nonCash;
         const calc = form.calc_method.value;
         form.querySelectorAll('[data-calc]').forEach(box => {
             const on = box.dataset.calc.split(' ').includes(calc);
@@ -148,7 +184,9 @@ const EarningsTypesPage = {
             calc_method: calc,
             multiplier: calc === 'hours_multiplier' ? Number(form.multiplier.value) : null,
             flat_amount: calc === 'flat' ? Number(form.flat_amount.value) : null,
-            expense_account_id: Number(form.expense_account_id.value) || null,
+            expense_account_id: form.non_cash.checked ? null : Number(form.expense_account_id.value) || null,
+            non_cash: form.non_cash.checked,
+            shareholders_only: form.shareholders_only.checked,
             w2_box14_label: form.w2_box14_label.value.trim() || null,
             counts_overtime: calc.startsWith('hours') && form.counts_overtime.checked,
         };
@@ -192,7 +230,8 @@ const EarningsTypesPage = {
     runFormHtml() {
         if (!(EarningsTypesPage._runTypes || []).length) return '';
         return `
-            <div style="display:flex; gap:4px; align-items:center; margin:16px 0 8px;"><h3 id="pr-earnings-title" style="margin:0;font-size:14px;">Other Earnings</h3>${hint("Each line is added to the employee's regular pay. Leave an hourly employee's holiday hours out of the hours entered above; a salary already pays a holiday.", 'Other Earnings')}</div>
+            <div style="display:flex; gap:4px; align-items:center; margin:16px 0 8px;"><h3 id="pr-earnings-title" style="margin:0;font-size:14px;">Other Earnings</h3>${hint("Each line is added to the employee's regular pay. Leave an hourly employee's holiday hours out of the hours entered above; a salary already pays a holiday.", 'Other Earnings')}</div>${EarningsTypesPage._runTypes.some(t => t.non_cash) ? `
+            <p style="margin:0 0 8px;font-size:12px">A type marked "not paid in cash" adds to taxable wages only. It is not in gross or net pay.</p>` : ''}
             <div class="table-container" id="pr-earnings-box" hidden><table aria-labelledby="pr-earnings-title">
                 <thead><tr><th scope="col">Employee</th><th scope="col">Earnings Type</th><th scope="col">Hours or Amount</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody id="pr-earnings"></tbody>
@@ -208,7 +247,7 @@ const EarningsTypesPage = {
             <td><select class="pr-earn-emp" aria-label="Employee, earnings line ${n}">${EarningsTypesPage._runEmps.map(e =>
                 `<option value="${Number(e.id)}">${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}</option>`).join('')}</select></td>
             <td><select class="pr-earn-type" aria-label="Earnings type, line ${n}" onchange="EarningsTypesPage.runTypeChanged(this.closest('tr'))">${EarningsTypesPage._runTypes.map(t =>
-                `<option value="${Number(t.id)}">${escapeHtml(t.name)}</option>`).join('')}</select></td>
+                `<option value="${Number(t.id)}">${escapeHtml(t.name)}${t.non_cash ? ' (not paid in cash)' : ''}</option>`).join('')}</select></td>
             <td><label class="pr-earn-hours-box"><input type="number" class="pr-earn-hours" step="0.01" min="0" aria-label="Hours, earnings line ${n}" style="width:80px;"> hours</label>
                 <label class="pr-earn-amount-box">$ <input type="number" class="money pr-earn-amount" data-field="earnings_amount" step="any" aria-label="Amount, earnings line ${n}" style="width:100px;"></label>
                 <span class="pr-earn-flat"></span></td>
@@ -256,7 +295,32 @@ const EarningsTypesPage = {
 
     // ---- A pay run's own window --------------------------------------------
     runCardHtml(run, who) {
-        const lines = (run.stubs || []).flatMap(s => (s.earnings || []).map(e => [s, e]));
+        return EarningsTypesPage._cashCardHtml(run, who) + EarningsTypesPage._nonCashCardHtml(run, who);
+    },
+
+    // What was taxed and not paid in cash (#1729): the lines of a type marked
+    // so, and the employer side of a benefit taxable to the employee.
+    _nonCashCardHtml(run, who) {
+        const lines = (run.stubs || []).flatMap(s => [
+            ...(s.earnings || []).filter(e => e.non_cash).map(e => [s, e.name, e.amount, e]),
+            ...(s.benefits || []).filter(b => b.employer_taxable && b.employer_amount).map(b => [s, b.name, b.employer_amount,
+                Object.fromEntries(EarningsTypesPage.TAXES.map(([key]) => [key, b[`employer_${key}`]]))]),
+        ]);
+        if (!lines.length) return '';
+        return `<section class="card" aria-label="Taxable, not paid in cash" style="padding:10px 12px;margin:8px 0">
+            <h4 style="margin:0 0 6px">Taxable, not paid in cash</h4>
+            <p style="margin:0 0 6px;font-size:12px">Added to taxable wages only. Not part of the gross or net above; the tax on it is in the taxes above.</p>
+            <div class="table-container"><table>
+                <thead><tr><th scope="col">Employee</th><th scope="col">For</th><th scope="col" class="amount">Amount</th><th scope="col">Taxes</th></tr></thead>
+                <tbody>${lines.map(([s, name, amount, taxes]) => `<tr>
+                    <td>${escapeHtml(who(s))}</td><td>${escapeHtml(name)}</td>
+                    <td class="amount">${formatCurrency(amount)}</td>
+                    <td>${escapeHtml(EarningsTypesPage.taxWords(taxes))}</td></tr>`).join('')}</tbody></table></div>
+        </section>`;
+    },
+
+    _cashCardHtml(run, who) {
+        const lines = (run.stubs || []).flatMap(s => (s.earnings || []).filter(e => !e.non_cash).map(e => [s, e]));
         if (!lines.length) return '';
         const rows = lines.map(([s, e]) => `<tr>
                 <td>${escapeHtml(who(s))}</td><td>${escapeHtml(e.name)}</td>
@@ -323,6 +387,8 @@ const PayrollRegisterPage = {
         const view = p._view;
         // a type has its columns only when it was paid in the range
         const types = data.earnings_types;
+        // taxed and not paid in cash (#1729): in no gross, so after Net Pay
+        const nonCash = data.non_cash || [];
         // the money columns with nothing in them but Gross and Net are left out
         const money = p.MONEY.filter(([key]) => key === 'gross' || key === 'net' || Number(data.total[key]) !== 0);
         const amount = v => `<td class="amount">${formatCurrency(v)}</td>`;
@@ -331,7 +397,11 @@ const PayrollRegisterPage = {
             const paid = Object.fromEntries(r.earnings.map(e => [e.earnings_type_id, e]));
             return `${view === 'paychecks' ? '' : `<td class="amount">${Number(r.paychecks)}</td>`}${hours(r.hours)}${amount(r.wages)}`
                 + types.map(t => `${t.has_hours ? hours(paid[t.id] ? paid[t.id].hours : null) : ''}${paid[t.id] ? amount(paid[t.id].amount) : '<td class="amount">—</td>'}`).join('')
-                + money.map(([key]) => amount(r[key])).join('');
+                + money.map(([key]) => amount(r[key])).join('')
+                + nonCash.map(t => {
+                    const e = (r.non_cash || []).find(x => x.key === t.key);
+                    return e ? amount(e.amount) : '<td class="amount">—</td>';
+                }).join('');
         };
         // a date and a period keep to one line too: at 1280 px the period
         // folded onto four (2.33.2 gate, PM1-5)
@@ -350,7 +420,8 @@ const PayrollRegisterPage = {
             id: `payroll-register-${view}`,
             columns: [...heads, ...(view === 'paychecks' ? [] : [right('Paychecks')]), right('Hours'), right('Wages'),
                 ...types.flatMap(t => [...(t.has_hours ? [right(`${escapeHtml(t.name)} Hours`)] : []), right(escapeHtml(t.name))]),
-                ...money.map(([, label]) => right(label))],
+                ...money.map(([, label]) => right(label)),
+                ...nonCash.map(t => right(`${escapeHtml(t.name)} (not paid in cash)`))],
             items: data[view],
             row: r => `<tr>${lead(r)}${cells(r)}</tr>`,
             drawn: () => p._fit(),
