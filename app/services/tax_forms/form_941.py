@@ -12,7 +12,7 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.payroll import PayRun, PayStub, PayRunStatus
 from app.services.accounting import _q
-from app.services.earnings_types import not_subject
+from app.services.earnings_types import not_subject, wages_added
 from app.services.payroll_service import (
     MEDICARE_ADDITIONAL_RATE,
     MEDICARE_ADDITIONAL_THRESHOLD,
@@ -176,11 +176,13 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
             continue
         stub_count += 1
         # Line 1 counts employees who received wages; a $0.00 stub pays no one.
-        if s.employee_id is not None and gross > 0:
+        added = wages_added(s, "federal")
+        if s.employee_id is not None and gross + added > 0:
             employee_ids.add(s.employee_id)
         # line 2 is what federal income tax applies to; pre-tax deductions
-        # have never come off it here, an exempt earnings line does (#1690)
-        total_wages += gross - not_subject(s, "federal")
+        # have never come off it here, an exempt earnings line does (#1690),
+        # and wages not paid in cash are on it (#1729)
+        total_wages += gross + added - not_subject(s, "federal")
         federal_withheld += Decimal(str(s.federal_tax or 0))
         ss_employee += Decimal(str(s.ss_tax or 0))
         ss_employer += Decimal(str(s.employer_ss_tax or 0))

@@ -12,6 +12,13 @@ the stub follows from two facts the line carries:
 - its expense account. The run's entry debits it instead of the gross wages
   account; with none set the amount stays in gross wages.
 
+A line that is not paid in cash (#1729) is the exception: it is added to the
+wages of the taxes it is subject to and to nothing else. It is not in the
+stub's gross or net pay, and it posts nothing (what it stands for, such as a
+health premium, was booked where the company paid it). The employer side of a
+benefit code marked taxable to the employee is the same kind of wages; one
+stub's of both are read by `non_cash_of`.
+
 Overtime: a pay run figures no overtime of its own. It pays the overtime
 hours typed on it, or the ones each time entry already carries. A type whose
 hours count toward overtime therefore changes no pay by itself: the run
@@ -44,6 +51,7 @@ _FROZEN = tuple(f"subject_{t}" for t in TAXES) + (
     "counts_overtime",
     "expense_account_id",
     "w2_box14_label",
+    "non_cash",
 )
 
 
@@ -88,6 +96,15 @@ def check_type(db: Session, row: EarningsType, account_changed: bool = True) -> 
             raise EarningsProblem("Enter the flat amount each line of this type pays.")
     else:
         row.flat_amount = None
+    if row.non_cash:
+        if row.calc_method in HOURS_METHODS:
+            raise EarningsProblem(
+                "Pay that is not paid in cash is not figured from hours. Choose a "
+                "flat amount, or an amount typed on the pay run."
+            )
+        # it posts nothing, and no hours are worked for it
+        row.expense_account_id = None
+        row.counts_overtime = False
     if row.expense_account_id is not None and account_changed:
         problem = _account_problem(db, row.expense_account_id)
         if problem:
@@ -104,6 +121,79 @@ def _account_problem(db: Session, account_id: int) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Wages not paid in cash (#1729)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class NonCash:
+    """An amount added to taxable wages and not paid: an earnings line, or
+    the employer side of a benefit code taxable to the employee."""
+
+    key: tuple  # ("earnings" | "benefit", the type's or the code's id)
+    name: str
+    amount: Decimal
+    subject: dict[str, bool]
+    box14_label: str | None = None
+
+
+def non_cash_wages(items) -> dict[str, Decimal]:
+    """{tax: what `items` (NonCash) add to its wages}."""
+    return {t: sum((i.amount for i in items if i.subject[t]), ZERO) for t in TAXES}
+
+
+def taxable_benefit(row, code_id, amount) -> NonCash | None:
+    """The employer `amount` of a benefit code, or of a stub's copy of one
+    (`row`), as wages not paid in cash; None when it is not taxable."""
+    if not row.employer_taxable or not amount:
+        return None
+    return NonCash(
+        ("benefit", code_id),
+        row.name,
+        _d(amount),
+        {t: bool(getattr(row, f"employer_subject_{t}")) for t in TAXES},
+        row.employer_box14_label,
+    )
+
+
+def non_cash_of(stub) -> list[NonCash]:
+    """A stub's wages not paid in cash, as they were taxed."""
+    out = [
+        NonCash(
+            ("earnings", ln.earnings_type_id),
+            ln.name,
+            _d(ln.amount),
+            {t: bool(getattr(ln, f"subject_{t}")) for t in TAXES},
+            ln.w2_box14_label,
+        )
+        for ln in lines_of(stub)
+        if ln.non_cash
+    ]
+    for b in getattr(stub, "benefits", None) or ():
+        if getattr(b, "employer_taxable", False):
+            item = taxable_benefit(b, b.benefit_code_id, b.employer_amount)
+            if item is not None:
+                out.append(item)
+    return out
+
+
+def non_cash_total(stub) -> Decimal:
+    return sum((i.amount for i in non_cash_of(stub)), ZERO)
+
+
+def non_cash_by_key(stubs) -> "OrderedDict[tuple, dict]":
+    """`stubs`' wages not paid in cash, totaled by type or code in the order
+    first met: {key: {"name", "amount"}}. The name is the newest one's."""
+    out: OrderedDict[tuple, dict] = OrderedDict()
+    for stub in stubs:
+        for item in non_cash_of(stub):
+            row = out.setdefault(item.key, {"name": item.name, "amount": ZERO})
+            row["name"] = item.name
+            row["amount"] += item.amount
+    return out
+
+
+# ---------------------------------------------------------------------------
 # A stub's lines
 # ---------------------------------------------------------------------------
 
@@ -116,15 +206,37 @@ class Earnings:
 
     @property
     def total(self) -> Decimal:
-        return _q(sum((ln["amount"] for ln in self.lines), ZERO))
+        """What the lines add to the gross: the ones paid in cash."""
+        return _q(sum((ln["amount"] for ln in self.lines if not ln["non_cash"]), ZERO))
 
     @property
     def not_subject(self) -> dict[str, Decimal]:
-        """For each tax, the amount of these lines it does not apply to."""
+        """For each tax, the amount of the cash lines it does not apply to."""
         return {
-            t: sum((ln["amount"] for ln in self.lines if not ln[f"subject_{t}"]), ZERO)
+            t: sum(
+                (
+                    ln["amount"]
+                    for ln in self.lines
+                    if not ln["non_cash"] and not ln[f"subject_{t}"]
+                ),
+                ZERO,
+            )
             for t in TAXES
         }
+
+    @property
+    def non_cash(self) -> list["NonCash"]:
+        return [
+            NonCash(
+                ("earnings", ln["earnings_type_id"]),
+                ln["name"],
+                ln["amount"],
+                {t: bool(ln[f"subject_{t}"]) for t in TAXES},
+                ln["w2_box14_label"],
+            )
+            for ln in self.lines
+            if ln["non_cash"]
+        ]
 
 
 def hourly_rate(db: Session, emp: Employee, on: date) -> Decimal:
@@ -178,6 +290,12 @@ def figure(db: Session, emp: Employee, inputs, on: date) -> Earnings:
             raise EarningsProblem(
                 f"{name}: {kind.name} is inactive. Make it active under Earnings "
                 "Types, or leave the line out."
+            )
+        if kind.shareholders_only and not emp.scorp_shareholder:
+            raise EarningsProblem(
+                f"{name}: {kind.name} is only for a more than 2% S corporation "
+                "shareholder. Tick that on the employee's record if it is so, or "
+                "leave the line out."
             )
         hours = line_rate = None
         if kind.calc_method in HOURS_METHODS:
@@ -247,26 +365,38 @@ def lines_of(stub) -> list:
     return list(getattr(stub, "earnings", None) or ())
 
 
+def cash_lines(stub) -> list:
+    """The earnings lines that are part of the stub's gross."""
+    return [ln for ln in lines_of(stub) if not ln.non_cash]
+
+
 def total_of(stub) -> Decimal:
-    return _q(sum((_d(ln.amount) for ln in lines_of(stub)), ZERO))
+    """The part of a stub's gross that is earnings lines."""
+    return _q(sum((_d(ln.amount) for ln in cash_lines(stub)), ZERO))
 
 
 def not_subject(stub, tax: str) -> Decimal:
     """The part of a stub's gross that is earnings lines `tax` (one of
     TAXES) does not apply to."""
     return sum(
-        (_d(ln.amount) for ln in lines_of(stub) if not getattr(ln, f"subject_{tax}")),
+        (_d(ln.amount) for ln in cash_lines(stub) if not getattr(ln, f"subject_{tax}")),
         ZERO,
     )
 
 
+def wages_added(stub, tax: str) -> Decimal:
+    """What the stub's wages not paid in cash (#1729) add to the wages of
+    `tax` (one of TAXES), on top of its gross."""
+    return non_cash_wages(non_cash_of(stub))[tax]
+
+
 def by_type(stubs) -> "OrderedDict[int, dict]":
-    """The lines of `stubs` totaled by type, in the order first met:
-    {type id: {"name", "hours" (None when no line has any), "amount"}}. The
-    name is the newest line's."""
+    """The lines of `stubs` paid in cash, totaled by type in the order first
+    met: {type id: {"name", "hours" (None when no line has any), "amount"}}.
+    The name is the newest line's."""
     out: OrderedDict[int, dict] = OrderedDict()
     for stub in stubs:
-        for ln in lines_of(stub):
+        for ln in cash_lines(stub):
             row = out.setdefault(
                 ln.earnings_type_id, {"name": ln.name, "hours": None, "amount": ZERO}
             )
@@ -282,11 +412,11 @@ def box14(stubs) -> list[dict]:
     when no line of the stubs has one."""
     totals: dict[str, Decimal] = {}
     for stub in stubs:
-        for ln in lines_of(stub):
-            if ln.w2_box14_label:
-                totals[ln.w2_box14_label] = totals.get(ln.w2_box14_label, ZERO) + _d(
-                    ln.amount
-                )
+        labeled = [(ln.w2_box14_label, _d(ln.amount)) for ln in cash_lines(stub)]
+        labeled += [(i.box14_label, i.amount) for i in non_cash_of(stub)]
+        for label, amount in labeled:
+            if label:
+                totals[label] = totals.get(label, ZERO) + amount
     return [{"label": k, "amount": _q(v)} for k, v in sorted(totals.items())]
 
 
@@ -343,11 +473,12 @@ def expense_groups(db: Session, run) -> list[dict]:
     """What the run's lines debit to an account of their own: one
     {"account_id", "amount", "name"} per account and type, in the order
     met. A line with no account of its own is not here: it stays in gross
-    wages. Raises EarningsProblem when an account no longer works (made
-    inactive, retyped), as the run's other accounts do."""
+    wages, and one not paid in cash posts nothing. Raises EarningsProblem
+    when an account no longer works (made inactive, retyped), as the run's
+    other accounts do."""
     groups: OrderedDict[tuple, dict] = OrderedDict()
     for stub in run.stubs:
-        for ln in lines_of(stub):
+        for ln in cash_lines(stub):
             if ln.expense_account_id is None:
                 continue
             row = groups.setdefault(
