@@ -35,6 +35,8 @@ function harness(result) {
     API: { responseError: async () => 'failed' },
     T: (s) => s,
   };
+  // the page's own uploads and file reads go through API.fetch, which is fetch() here
+  if (ctx.API && !ctx.API.fetch) ctx.API.fetch = (...a) => ctx.fetch(...a);
   vm.createContext(ctx);
   // the page's own local-date helper, from utils.js (the file is named for the local day)
   const utils = fs.readFileSync('app/static/js/utils.js', 'utf8');

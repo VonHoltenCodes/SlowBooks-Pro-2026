@@ -37,6 +37,7 @@ function load({ upload } = {}) {
         calls.fetch.push([url, opts.method]);
         return upload();
     };
+    API.fetch = fetchStub;  // the page's own uploads go through API.fetch
     class FormData { append(k, v) { this[k] = v; } }
     const make = new Function('$', 'API', 'fetch', 'FormData', 'toast',
         `${source('escapeHtml')}\n${source('formatFileSize')}\n${body}\nreturn PendingFiles;`);

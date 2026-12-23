@@ -331,7 +331,7 @@ const FixedAssetsPage = {
         const formData = new FormData();
         formData.append('file', file);
         try {
-            const resp = await fetch('/api/fixed-assets/import-csv', { method: 'POST', body: formData });
+            const resp = await API.fetch('/api/fixed-assets/import-csv', { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
             const data = await resp.json();
             const errs = data.errors.length ? ` (${data.errors.length} rows failed)` : '';

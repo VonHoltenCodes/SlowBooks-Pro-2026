@@ -510,7 +510,7 @@ const ExpensesPage = {
         const formData = new FormData();
         formData.append('file', fileInput.files[0]);
         try {
-            const resp = await fetch(`/api/attachments/expense/${id}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/attachments/expense/${id}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
             fileInput.value = '';

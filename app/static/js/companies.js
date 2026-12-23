@@ -177,7 +177,7 @@ const CompaniesPage = {
         fd.append('file', form.file.files[0]);
         fd.append('passphrase', form.passphrase.value);
         try {
-            const res = await fetch('/api/accountants-copy/open', { method: 'POST', body: fd });
+            const res = await API.fetch('/api/accountants-copy/open', { method: 'POST', body: fd });
             if (!res.ok) throw new Error(await API.responseError(res, 'Opening the copy failed'));
             const r = await res.json();
             toast(`${r.name} is on the picker. Switch company… opens it.`);
@@ -209,7 +209,7 @@ const CompaniesPage = {
         const form = document.querySelector('#modal-body form');
         const fd = new FormData();
         fd.append('file', form.file.files[0]);
-        const res = await fetch(path, { method: 'POST', body: fd });
+        const res = await API.fetch(path, { method: 'POST', body: fd });
         if (!res.ok) throw new Error(await API.responseError(res, 'Reading the changes file failed'));
         return res.json();
     },

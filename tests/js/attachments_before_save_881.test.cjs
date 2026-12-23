@@ -71,6 +71,8 @@ function journal({ accountant = false, post } = {}) {
         openModal: (title, html, opts) => calls.modal.push({ title, html, opts }),
         document: { querySelector: () => null },
     };
+    // the page's own uploads go through API.fetch, which is fetch() here
+    if (context.API && !context.API.fetch) context.API.fetch = (...a) => context.fetch(...a);
     vm.createContext(context);
     vm.runInContext(read('journal.js') + '\nthis.JournalPage = JournalPage;', context);
     const JournalPage = context.JournalPage;
@@ -163,6 +165,8 @@ function vendorCredits({ post } = {}) {
         openModal: (title, html, opts) => calls.modal.push({ title, html, opts }),
         document: { querySelector: () => null },
     };
+    // the page's own uploads go through API.fetch, which is fetch() here
+    if (context.API && !context.API.fetch) context.API.fetch = (...a) => context.fetch(...a);
     vm.createContext(context);
     // the tortoise helper the forms' teaching text sits behind (#977)
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/hint.js'), 'utf8'), context);
@@ -256,6 +260,8 @@ test("a saved document's panel uploads under its own record type", async () => {
         toast: (m) => calls.toast.push(m),
         escapeHtml: (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`),
     };
+    // the page's own uploads go through API.fetch, which is fetch() here
+    if (context.API && !context.API.fetch) context.API.fetch = (...a) => context.fetch(...a);
     vm.createContext(context);
     vm.runInContext(read('invoices.js') + '\nthis.InvoicesPage = InvoicesPage;', context);
     const html = context.InvoicesPage.attachmentsPanelHtml('purchase_order', 7);

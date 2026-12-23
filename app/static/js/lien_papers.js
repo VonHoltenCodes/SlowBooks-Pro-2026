@@ -283,7 +283,7 @@ const LienPapers = {
         if (!input || !input.files || !input.files[0]) return;
         const formData = new FormData();
         formData.append('file', input.files[0]);
-        const resp = await fetch(`/api/attachments/${kind}/${Number(recordId)}`, { method: 'POST', body: formData });
+        const resp = await API.fetch(`/api/attachments/${kind}/${Number(recordId)}`, { method: 'POST', body: formData });
         if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
     },
 
