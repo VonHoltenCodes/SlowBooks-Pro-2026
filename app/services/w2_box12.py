@@ -63,17 +63,18 @@ def _sides(line):
     )
 
 
-def box12(stubs) -> list[dict]:
+def box12(stubs, opening=None) -> list[dict]:
     """The year's total under each letter, one-letter codes first, then in
-    alphabetical order. Empty when there is none; a zero total is left out."""
+    alphabetical order. Empty when there is none; a zero total is left out.
+    The benefit amounts of the employee's opening balance for the year (#433:
+    what an earlier payroll withheld and paid) are part of the year."""
     totals: dict[str, Decimal] = {}
-    for stub in stubs:
-        for line in stub.benefits:
-            for letter, amount in _sides(line):
-                if letter and amount:
-                    totals[letter] = totals.get(letter, Decimal("0")) + Decimal(
-                        str(amount)
-                    )
+    lines = [line for stub in stubs for line in stub.benefits]
+    lines += list(getattr(opening, "benefits", None) or ())
+    for line in lines:
+        for letter, amount in _sides(line):
+            if letter and amount:
+                totals[letter] = totals.get(letter, Decimal("0")) + Decimal(str(amount))
     return [
         {"code": k, "amount": _q(v)}
         for k, v in sorted(totals.items(), key=lambda kv: (len(kv[0]), kv[0]))
@@ -81,10 +82,10 @@ def box12(stubs) -> list[dict]:
     ]
 
 
-def w2_boxes(stubs) -> dict:
+def w2_boxes(stubs, opening=None) -> dict:
     """Boxes 12 and 13 for a W-2 result; {} for an employee with no box 12
     amount, so that W-2 and its Form history hash stay as they were."""
-    lines = box12(stubs)
+    lines = box12(stubs, opening)
     if not lines:
         return {}
     out: dict = {"box12": lines}
@@ -116,10 +117,11 @@ def without_box12(figures: dict) -> dict | None:
 
 
 def box12_opening_notes(db, year: int, employee_id: int | None = None) -> list[str]:
-    """One sentence per employee with an opening balance for the year (#433)
-    and a benefit code that has a box 12 code: on a processed paycheck of the
-    year, in the opening balance, or as an enrollment (their own or their
-    group's). The opening balance is not counted in box 12."""
+    """One sentence per employee whose opening balance for the year (#433)
+    has no amount for a benefit that has a box 12 code, though one applies to
+    them: it is on a processed paycheck of the year, or they are enrolled in
+    it (themselves or through their group). An opening balance's benefit
+    amounts are counted in box 12; one with none may only not have them."""
     from sqlalchemy import or_
 
     from app.models.benefits import (
@@ -143,12 +145,12 @@ def box12_opening_notes(db, year: int, employee_id: int | None = None) -> list[s
     lettered = {cid for (cid,) in db.query(BenefitCode.id).filter(has_letter)}
     if not lettered:
         return []
-    applies = {
+    entered = {
         emp_id
         for emp_id, o in openings.items()
         if any(b.benefit_code_id in lettered for b in o.benefits)
     }
-    applies |= {
+    applies = {
         s.employee_id
         for s in _year_stubs(db, year, employee_id)
         if any(b.benefit_code_id in lettered for b in s.benefits)
@@ -169,10 +171,10 @@ def box12_opening_notes(db, year: int, employee_id: int | None = None) -> list[s
         .filter(EmployeeGroupBenefit.benefit_code_id.in_(lettered))
     }
     return [
-        f"{o.employee.full_name}: the {year} opening balance is not counted in "
-        "box 12 of the W-2, so box 12 (and the Retirement plan mark in box 13) "
-        "holds only what SlowBooks Pro recorded. Add the earlier payroll's "
-        "amounts by hand."
+        f"{o.employee.full_name}: the {year} opening balance has no benefit "
+        "amounts for box 12 of the W-2, so box 12 (and the Retirement plan "
+        "mark in box 13) holds only what SlowBooks Pro recorded. Add the "
+        "earlier payroll's under Benefits in the opening balance."
         for emp_id, o in sorted(openings.items())
-        if emp_id in applies and o.employee is not None
+        if emp_id in applies and emp_id not in entered and o.employee is not None
     ]

@@ -332,7 +332,7 @@ def _build_w2(
     if not legacy:
         result.update(_local_boxes(stubs))
         # Boxes 12 and 13 (#1728), only with a box 12 amount
-        result.update(w2_boxes(stubs))
+        result.update(w2_boxes(stubs, opening))
     return result
 
 

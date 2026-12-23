@@ -84,7 +84,7 @@ def _walk(url):
                         code=code,
                         name=f"Plan {code}",
                         kind="both",
-                        category="pretax",
+                        category="posttax" if code == "ROTH401K" else "pretax",
                         calc_method="fixed_amount",
                         reduces_federal=True,
                         reduces_state=True,
@@ -117,6 +117,25 @@ def _walk(url):
         command.upgrade(cfg, REVISION)
         kept = {**FILLED, "401K": ("S", None), "HSA": (None, "W")}
         assert _boxes(engine) == kept
+        # a code of a preset's name with another tax category is someone's
+        # own: an after-tax "HSA" is not box 12 code W
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "UPDATE benefit_codes SET category = 'posttax',"
+                    " w2_box12_employee = NULL, w2_box12_employer = NULL"
+                    " WHERE code = 'HSA'"
+                )
+            )
+        command.stamp(cfg, PREV)
+        command.upgrade(cfg, REVISION)
+        assert _boxes(engine) == {**kept, "HSA": (None, None)}
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "UPDATE benefit_codes SET category = 'pretax' WHERE code = 'HSA'"
+                )
+            )
         command.downgrade(cfg, PREV)
         assert not COLUMNS & _columns(engine)
         with engine.connect() as conn:

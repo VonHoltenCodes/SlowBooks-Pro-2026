@@ -421,7 +421,11 @@ def test_the_simple_preset_as_a_nonelective_contribution(client, db_session):
 # ---------------------------------------------------------------------------
 # Opening balances
 # ---------------------------------------------------------------------------
-def test_an_opening_balance_is_named_not_counted(client, db_session):
+def test_an_opening_balances_benefits_are_counted_and_one_with_none_is_named(
+    client, db_session
+):
+    """The opening balance's benefit amounts are part of the year's box 12; an
+    opening with none, for an employee the benefit applies to, is named."""
     plan = _code(client, "PLAN", 100, w2_box12_employee="S")
     other = _code(client, "DUES", 5)
     paid, before, enrolled, none = (
@@ -447,15 +451,25 @@ def test_an_opening_balance_is_named_not_counted(client, db_session):
     _enroll(client, enrolled, plan)
     _run(client, paid)
     said = (
-        "{} Ortiz: the 2026 opening balance is not counted in box 12 of the W-2, "
-        "so box 12 (and the Retirement plan mark in box 13) holds only what "
-        "SlowBooks Pro recorded. Add the earlier payroll's amounts by hand."
+        "{} Ortiz: the 2026 opening balance has no benefit amounts for box 12 of "
+        "the W-2, so box 12 (and the Retirement plan mark in box 13) holds only "
+        "what SlowBooks Pro recorded. Add the earlier payroll's under Benefits "
+        "in the opening balance."
     )
     got = _ok(client.get("/api/tax-forms/work-state-missing?year=2026"))["warnings"]
-    assert got == [said.format(n) for n in ("Ann", "Bea", "Cal")]
+    assert got == [said.format(n) for n in ("Ann", "Cal")]
     form = _ok(client.post(f"/api/payroll/forms/w2/{paid}?year=2026"))
     assert form["warnings"] == [said.format("Ann")]
     assert form["box_12"] == [{"code": "S", "amount": "100.00"}]
     form = _ok(client.post(f"/api/payroll/forms/w2/{none}?year=2026"))
     assert "warnings" not in form
-    assert "box12" not in _w2(db_session, before)
+    # the earlier payroll's deferrals are in box 12, and mark box 13
+    w2 = _w2(db_session, before)
+    assert w2["box12"] == [{"code": "S", "amount": D("70.00")}]
+    assert w2["box13_retirement_plan"] is True
+    form = _ok(client.post(f"/api/payroll/forms/w2/{before}?year=2026"))
+    assert "warnings" not in form
+    # and they add to what SlowBooks Pro withheld after
+    _enroll(client, before, plan)
+    _run(client, before)
+    assert _w2(db_session, before)["box12"] == [{"code": "S", "amount": D("170.00")}]

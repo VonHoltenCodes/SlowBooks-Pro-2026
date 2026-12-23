@@ -26,12 +26,14 @@ depends_on: Union[str, Sequence[str], None] = None
 
 TABLE = "benefit_codes"
 COLUMNS = ("w2_box12_employee", "w2_box12_employer")
-# code: (employee side, employer side), as the presets have them
+# code: (employee side, employer side, category), as the presets have them.
+# A code of the same name with another category is someone's own (an
+# after-tax "HSA" is not box 12 code W) and is left alone.
 STANDARD = {
-    "401K": ("D", None),
-    "ROTH401K": ("AA", None),
-    "GTL": (None, "C"),
-    "HSA": ("W", "W"),
+    "401K": ("D", None, "pretax"),
+    "ROTH401K": ("AA", None, "posttax"),
+    "GTL": (None, "C", None),
+    "HSA": ("W", "W", "pretax"),
 }
 
 
@@ -51,16 +53,22 @@ def upgrade() -> None:
         with op.batch_alter_table(TABLE) as batch:
             for column in missing:
                 batch.add_column(sa.Column(column, sa.String(length=2), nullable=True))
-    codes = sa.table(TABLE, sa.column("code"), *(sa.column(c) for c in COLUMNS))
-    for code, (employee, employer) in STANDARD.items():
+    codes = sa.table(
+        TABLE,
+        sa.column("code"),
+        sa.column("category"),
+        *(sa.column(c) for c in COLUMNS),
+    )
+    for code, (employee, employer, category) in STANDARD.items():
+        update = codes.update().where(
+            codes.c.code == code,
+            codes.c.w2_box12_employee.is_(None),
+            codes.c.w2_box12_employer.is_(None),
+        )
+        if category:
+            update = update.where(codes.c.category == category)
         op.execute(
-            codes.update()
-            .where(
-                codes.c.code == code,
-                codes.c.w2_box12_employee.is_(None),
-                codes.c.w2_box12_employer.is_(None),
-            )
-            .values(w2_box12_employee=employee, w2_box12_employer=employer)
+            update.values(w2_box12_employee=employee, w2_box12_employer=employer)
         )
 
 

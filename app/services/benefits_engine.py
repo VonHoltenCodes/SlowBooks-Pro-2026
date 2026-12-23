@@ -1238,7 +1238,8 @@ STANDARD_CODES = [
             "box12": ("S", None),
             "notes": "Employer match: dollar for dollar, up to 3% of pay. For the "
             "2% nonelective contribution instead, set the employer calc method to "
-            "Percent of gross and add an employer rate of 2.",
+            "Percent of gross and add an employer rate of 2. Some states tax these "
+            "deferrals (Pennsylvania does): clear Reduces state wages there.",
         },
     ),
     (
