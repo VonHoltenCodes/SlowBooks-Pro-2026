@@ -778,7 +778,9 @@ uncategorised and is categorised in the review queue.
 3. **Auto-match**: the line looks for the one ledger line on the account with
    its amount on its side within ±5 days; a check number narrows to entries
    carrying it as reference. Exactly one nearest candidate → linked and the
-   ledger line is cleared. Two equal candidates → the line waits.
+   ledger line is cleared. Two equal candidates → the line waits. The check
+   number comes from a CSV's Check # column, from an OFX/QFX/QBO file's
+   `<CHECKNUM>`, or from a feed that gives one.
 4. Everything else is **To review** on the account. Beside the category a
    row takes a **Class** (once the company has a class of its own), a
    **Job** (once it has a job) and a **Name**: a vendor for money out, a
