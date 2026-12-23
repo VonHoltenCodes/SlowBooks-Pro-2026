@@ -223,9 +223,11 @@ TORTOISES = {
     "auth.js": (0, 1),
     "companies.js": (4, 0),
     "payroll.js": (2, 0),
-    # the one hint is the employee number's, on the form
-    "employees.js": (1, 1),
-    "benefits.js": (2, 0),
+    # the two hints are the employee number's and the S corporation
+    # shareholder mark's (#1729), on the form
+    "employees.js": (2, 1),
+    # two of them only on a code taxable to the employee (#1729)
+    "benefits.js": (4, 0),
     "deductions.js": (1, 0),
     "tax_forms.js": (2, 0),
     "time_entries.js": (1, 0),
