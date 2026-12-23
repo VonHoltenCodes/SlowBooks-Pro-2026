@@ -69,8 +69,9 @@ def test_an_earlier_year_still_uses_the_nearest_tables_and_a_later_one_does_not(
     # New York keeps 2026's and 2027's (#1392): 2025 uses 2026's
     assert state_has_tables("NY", 2027) and not state_has_tables("NY", 2028)
     assert state_tax.state_tables_year("NY", 2025) == 2026
-    # Oregon keeps 2025's and 2026's, not 2027's yet
-    assert state_has_tables("OR", 2025) and not state_has_tables("OR", 2027)
+    # Oregon keeps 2025's through 2027's, not 2028's
+    assert state_has_tables("OR", 2025) and state_has_tables("OR", 2027)
+    assert not state_has_tables("OR", 2028)
     # Washington keeps 2025's through 2027's, not 2028's
     assert state_has_tables("WA", 2027) and not state_has_tables("WA", 2028)
     # a blank or unknown code has no state figures to be dated
@@ -87,14 +88,14 @@ def test_every_state_without_2027_tables_refuses_2027():
 
 
 def test_the_state_sentence_names_each_state_once_and_in_order():
-    msg = state_tables_refusal(2027, ["ga", "OR", "GA", "", None])
+    msg = state_tables_refusal(2027, ["ga", "VT", "GA", "", None])
     assert msg == (
         "SlowBooks Pro does not yet have 2027 payroll tables for Georgia and "
-        "Oregon. To run payroll now, choose to figure Georgia and Oregon with "
+        "Vermont. To run payroll now, choose to figure Georgia and Vermont with "
         "their 2026 tables, using their published 2027 figures in place of the "
         "matching 2026 ones; the choice is recorded on the run."
     )
-    assert state_tables_refusal(2026, ["GA", "OR"]) is None
+    assert state_tables_refusal(2026, ["GA", "VT"]) is None
     assert state_tables_refusal(None, ["GA"]) is None
 
 
