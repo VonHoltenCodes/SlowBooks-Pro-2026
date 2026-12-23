@@ -1,0 +1,213 @@
+# ============================================================================
+# A waiting state's published 2027 figures, used with its 2026 tables (#1392).
+# ----------------------------------------------------------------------------
+# A state whose 2027 tables are not complete refuses a 2027 pay date until a
+# person chooses to figure it with its 2026 tables (#1590). Such a run takes
+# the 2027 figures the state HAS published (tables_2027.VERIFIED_2027) in
+# place of the matching 2026 ones; everything else stays 2026's.
+#
+# Every recorded figure is in exactly one of two lists here:
+#   APPLIED_2027        the one 2026 figure it replaces, and its name on the run
+#   RECORDED_ONLY_2027  why it replaces nothing
+# Nothing is worked out from a figure: one with no counterpart in the state's
+# 2026 table, or that depends on something SlowBooks Pro does not know, is
+# recorded only. tests/test_payroll_published_2027_figures_1392.py fails for a
+# figure in neither list.
+# ============================================================================
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from decimal import Decimal
+
+from app.services.state_tax.base import StateEngine
+from app.services.state_tax.oregon import OR_YEARS, OregonEngine
+from app.services.state_tax.table_engine import TableEngine
+from app.services.state_tax.tables import STATES
+from app.services.state_tax.tables_2027 import VERIFIED_2027
+
+WEEKS = Decimal("52")
+
+
+@dataclass(frozen=True)
+class Applied:
+    """A recorded figure that replaces one 2026 figure. `words` name it on
+    the run. `read` and `put` get and replace the 2026 figure in the state's
+    tables (a StateSpec, or Oregon's year table)."""
+
+    words: str
+    read: Callable
+    put: Callable
+    percent: bool = False
+    # part of the state's income tax, which follows the withholding state;
+    # the rest (unemployment, disability, leave) follows the work state
+    income_tax: bool = False
+
+    def value_words(self, value: Decimal) -> str:
+        if self.percent:
+            return f"{(value * 100).normalize():f}%"
+        return f"${value:,.0f}" if value == int(value) else f"${value:,.2f}"
+
+    def said(self, value: Decimal) -> str:
+        return f"{self.words} {self.value_words(value)}"
+
+
+def _field(name: str, words: str, **kw) -> Applied:
+    """One figure held under its own name."""
+
+    def read(tables):
+        return tables[name] if isinstance(tables, dict) else getattr(tables, name)
+
+    def put(tables, value):
+        if isinstance(tables, dict):
+            return {**tables, name: value}
+        return replace(tables, **{name: value})
+
+    return Applied(words, read, put, **kw)
+
+
+def _suta() -> Applied:
+    return _field("suta_wage_base", "unemployment wage base")
+
+
+def _item(label: str, part: str, words: str, per_year: Decimal = Decimal(1), **kw):
+    """The rate or the wage base of one named item. `per_year` is how many
+    of the state's periods the table's annual wage base holds."""
+
+    def read(spec):
+        [found] = [
+            i for i in (*spec.employee_items, *spec.employer_items) if i.label == label
+        ]
+        return getattr(found, part) / per_year
+
+    def put(spec, value):
+        def swap(items):
+            return tuple(
+                replace(i, **{part: value * per_year}) if i.label == label else i
+                for i in items
+            )
+
+        return replace(
+            spec,
+            employee_items=swap(spec.employee_items),
+            employer_items=swap(spec.employer_items),
+        )
+
+    return Applied(words, read, put, **kw)
+
+
+def _bracket_rate(lower: Decimal, words: str) -> Applied:
+    """The rate of the bracket that starts at `lower`, the same for every
+    filing status."""
+
+    def read(spec):
+        [rate] = {r for rows in spec.brackets.values() for lo, r in rows if lo == lower}
+        return rate
+
+    def put(spec, value):
+        return replace(
+            spec,
+            brackets={
+                status: [(lo, value if lo == lower else r) for lo, r in rows]
+                for status, rows in spec.brackets.items()
+            },
+        )
+
+    return Applied(words, read, put, percent=True, income_tax=True)
+
+
+_RI_TDI = "RI Temporary Disability Insurance"
+
+APPLIED_2027: dict[tuple[str, str], Applied] = {
+    ("DE", "suta_wage_base"): _suta(),
+    ("GA", "suta_wage_base"): _suta(),
+    # the 2026 table holds the weekly wage base x 52 ($1,500.21 x 52), so the
+    # weekly figure published for 2027 is held the same way
+    ("HI", "tdi_weekly_wage_base"): _item(
+        "HI Temporary Disability Insurance",
+        "wage_base",
+        "Temporary Disability Insurance weekly wage base",
+        per_year=WEEKS,
+    ),
+    ("LA", "flat_rate"): _field(
+        "flat_rate", "income tax rate", percent=True, income_tax=True
+    ),
+    ("LA", "suta_wage_base"): _suta(),
+    ("MA", "suta_wage_base"): _suta(),
+    ("MD", "suta_wage_base"): _suta(),
+    ("MN", "paid_leave_employee_rate"): _item(
+        "MN Paid Leave (employee)", "rate", "Paid Leave employee rate", percent=True
+    ),
+    ("MN", "withholding_allowance"): _field(
+        "exemption", "amount per withholding allowance", income_tax=True
+    ),
+    ("MS", "rate_over_10000"): _bracket_rate(
+        Decimal(10000), "income tax rate on taxable income over $10,000,"
+    ),
+    ("ND", "suta_wage_base"): _suta(),
+    ("OR", "paid_leave_wage_cap"): _field(
+        "paid_leave_wage_cap", "Paid Leave wage limit"
+    ),
+    ("OR", "suta_wage_base"): _suta(),
+    ("RI", "suta_wage_base"): _suta(),
+    ("RI", "tdi_rate"): _item(
+        _RI_TDI, "rate", "Temporary Disability Insurance rate", percent=True
+    ),
+    ("RI", "tdi_wage_base"): _item(
+        _RI_TDI, "wage_base", "Temporary Disability Insurance wage base"
+    ),
+    ("VA", "suta_wage_base"): _suta(),
+    ("VT", "child_care_contribution_rate"): _item(
+        "VT Child Care Contribution (employer)",
+        "rate",
+        "Child Care Contribution rate",
+        percent=True,
+    ),
+    ("VT", "suta_wage_base"): _suta(),
+}
+
+RECORDED_ONLY_2027: dict[tuple[str, str], str] = {
+    (
+        "MD",
+        "famli_rate",
+    ): "Family and medical leave (FAMLI) contributions are new in 2027, so the 2026 table has no figure for this rate to replace.",
+    (
+        "MN",
+        "paid_leave_rate",
+    ): "This is the employee's and employer's shares together; the 2026 table keeps each share, and they already add up to 0.88%.",
+    (
+        "OR",
+        "paid_leave_rate",
+    ): "This is the employee's and employer's shares together; the 2026 table keeps each share, and they already add up to 1%.",
+    (
+        "RI",
+        "suta_wage_base_highest_rate",
+    ): "It is only for employers at the highest tax rate, and SlowBooks Pro does not know which employers those are.",
+}
+
+
+def tables_2026(code: str):
+    """The 2026 tables a waiting state is figured with."""
+    return OR_YEARS[2026] if code == "OR" else STATES[code]
+
+
+def applied_figures(code: str) -> list[tuple[str, Applied, Decimal]]:
+    """The state's recorded figures that replace a 2026 one, in the order
+    recorded: (key, what it replaces, the 2027 value)."""
+    return [
+        (key, APPLIED_2027[code, key], value)
+        for key, (value, _source, _words) in VERIFIED_2027.get(code, {}).items()
+        if (code, key) in APPLIED_2027
+    ]
+
+
+def engine_2027(code: str) -> StateEngine:
+    """The state's 2026 engine with its published 2027 figures in place."""
+    tables = tables_2026(code)
+    for _key, figure, value in applied_figures(code):
+        tables = figure.put(tables, value)
+    return OregonEngine(tables=tables) if code == "OR" else TableEngine(tables)
+
+
+ENGINES_2027: dict[str, StateEngine] = {
+    code: engine_2027(code) for code in VERIFIED_2027 if applied_figures(code)
+}

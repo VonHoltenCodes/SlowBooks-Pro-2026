@@ -17,12 +17,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.services.state_tax import list_states  # noqa: E402
+from app.services.state_tax import list_states, state_name  # noqa: E402
 from app.services.state_tax import _BY_YEAR  # noqa: E402
+from app.services.state_tax.published_2027 import (  # noqa: E402
+    APPLIED_2027,
+    RECORDED_ONLY_2027,
+    tables_2026,
+)
 from app.services.state_tax.table_engine import describe  # noqa: E402
 from app.services.state_tax.tables import DEDICATED, STATES  # noqa: E402
 from app.services.state_tax.tables_2027 import (  # noqa: E402
     STATES_2027,
+    VERIFIED_2027,
     WAITING_2027,
     WAITING_AS_OF,
 )
@@ -76,6 +82,17 @@ ENGINE_2027 = {
         "`WA_YEARS[2027]` in `app/services/state_tax/wa.py` and "
         "`WA_LNI_RATES_2027` in `app/seed/wa_lni_rates.py`"
     ),
+}
+
+# The names of the figures that replace nothing (the used ones carry theirs).
+RECORDED_ONLY_NAMES = {
+    ("MD", "famli_rate"): "Family and medical leave (FAMLI) rate",
+    ("MN", "paid_leave_rate"): "Paid Leave rate, both shares",
+    ("OR", "paid_leave_rate"): "Paid Leave rate, both shares",
+    (
+        "RI",
+        "suta_wage_base_highest_rate",
+    ): "Unemployment wage base, employers at the highest tax rate",
 }
 
 FOOTER = """
@@ -132,6 +149,29 @@ def other_items(spec) -> str:
 
 def cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
+
+
+def published_rows() -> list[str]:
+    """Each waiting state's published 2027 figures: what each one replaces
+    in the 2026 table on a 2027 run, or why it replaces nothing."""
+    out = []
+    for code in sorted(VERIFIED_2027):
+        name = state_name(code)
+        for key, (value, _source, _words) in VERIFIED_2027[code].items():
+            figure = APPLIED_2027.get((code, key))
+            if figure is None:
+                words = RECORDED_ONLY_NAMES[code, key]
+                shown = pct(value) if value < 1 else f"${money(value)}"
+                before, used = "—", "No. " + RECORDED_ONLY_2027[code, key]
+            else:
+                words = figure.words[0].upper() + figure.words[1:].rstrip(",")
+                shown = figure.value_words(value)
+                before = figure.value_words(figure.read(tables_2026(code)))
+                used = "Yes"
+            out.append(
+                f"| **{code}** {name} | {words} | {before} | {shown} | {cell(used)} |"
+            )
+    return out
 
 
 def main() -> int:
@@ -225,12 +265,23 @@ def main() -> int:
         + f"{have} of the {len(year_rows)} jurisdictions have 2027 tables. A pay run dated in 2027 "
         "is figured with them; a state marked **Waits** refuses a 2027 pay date by default, "
         "naming the state, until a person ticks to figure it with its 2026 tables (the run "
-        "records the choice). Each state joins when every figure its table needs is "
+        "records the choice). Such a run uses the 2027 figures the state has already "
+        "published in place of the matching 2026 ones; they are listed after this table. Each state joins when every figure its table needs is "
         "published; what each one waits for is below (`WAITING_2027` in "
         "`app/services/state_tax/tables_2027.py`).\n\n"
         + "| State | 2027 | Method, or what it waits for | SUTA base | Source |\n"
         + "|---|---|---|---|---|\n"
         + "\n".join(year_rows)
+        + "\n\n### Published 2027 figures used with a waiting state's 2026 tables\n\n"
+        "These states have published some of their 2027 figures. When a person chooses to "
+        "figure a 2027 pay run with one of these states' 2026 tables, each figure marked "
+        "**Yes** is used in place of the 2026 one beside it, and the run names it. Everything "
+        "else stays as in the 2026 table. A figure marked **No** is recorded and not used, for "
+        "the reason given. A state marked **Waits** above that is not listed here has none "
+        "recorded yet.\n\n"
+        + "| State | Figure | 2026 | 2027 | Used on a 2027 run |\n"
+        + "|---|---|---|---|---|\n"
+        + "\n".join(published_rows())
         + "\n"
     )
     if "--check" in sys.argv:

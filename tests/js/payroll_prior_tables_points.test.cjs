@@ -70,6 +70,28 @@ test('changing the pay date takes away the card and the red sentence together', 
     assert.equal(ctx.els['pr-error'].textContent, '');
 });
 
+test('the card and the tick say whose published figures are used', () => {
+    const ctx = context();
+    ctx.PayrollPage._showPriorTables(2027, [
+        { state: 'RI', name: 'Rhode Island', year: 2026, published: true },
+        { state: 'TN', name: 'Tennessee', year: 2026, published: false },
+    ]);
+    const words = 'Tennessee with its 2026 tables, and Rhode Island with its 2026 tables, '
+        + 'using its published 2027 figures in place of the matching 2026 ones';
+    const html = ctx.els['pr-prior-tables'].innerHTML;
+    assert.ok(html.includes(`To run payroll now, figure ${words}; federal taxes stay 2027's.`));
+    assert.match(html, new RegExp(`id="pr-prior-state-tables">\\s*Figure ${words}\\s*</label>`));
+    // a state with nothing published yet is not said to use any
+    ctx.PayrollPage._showPriorTables(2027, [{ state: 'TN', name: 'Tennessee', year: 2026, published: false }]);
+    assert.ok(!ctx.els['pr-prior-tables'].innerHTML.includes('published'));
+    ctx.PayrollPage._showPriorTables(2027, [
+        { state: 'GA', name: 'Georgia', year: 2026, published: true },
+        { state: 'OR', name: 'Oregon', year: 2026, published: true },
+    ]);
+    assert.ok(ctx.els['pr-prior-tables'].innerHTML.includes(
+        'Georgia and Oregon with their 2026 tables, using their published 2027 figures in place of the matching 2026 ones'));
+});
+
 test('with no card shown, a change leaves another refusal alone', () => {
     const ctx = context();
     ctx.els['pr-error'].textContent = 'Ann Lee has time not approved.';

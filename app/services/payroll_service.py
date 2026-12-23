@@ -571,6 +571,10 @@ def ss_wage_base(year: int | None = None) -> Decimal:
 # a version before 2.32.0, which kept only 2026's federal schedules, state
 # tables and leave rates and used them whatever the pay date.
 META_TABLES_YEAR = "meta:tables_year"
+# The published figures of the pay date's year a stub took in place of the
+# earlier tables' matching ones, in words by state (#1392). Only on a stub
+# of a state a person chose to figure with an earlier year's tables.
+META_PUBLISHED_FIGURES = "meta:published_figures"
 LEGACY_TABLES_YEAR = 2026
 
 
@@ -813,10 +817,12 @@ def calculate_withholdings(
     work or withholding state (#835), raises PayrollYearError with the
     sentence. ``prior_state_tables`` is a person's choice to go on in such
     a state (#1590): its figures (withholding, the unemployment wage base,
-    the other state items) are then the newest year's it keeps, and the
-    federal figures stay ``year``'s; the federal refusal stands. A blank
-    ``work_state`` figures no state taxes at all: no income tax, leave
-    premiums, L&I or state unemployment (the run says the state is missing).
+    the other state items) are then the newest year's it keeps, with the
+    figures of ``year`` the state has published in place of the matching
+    ones (#1392), and the federal figures stay ``year``'s; the federal
+    refusal stands. A blank ``work_state`` figures no state taxes at all: no
+    income tax, leave premiums, L&I or state unemployment (the run says the
+    state is missing).
 
     ``pretax_deductions`` is the total of pre-tax deductions that reduce
     federal income-tax wages; ``pretax_fica`` is the subset of those that

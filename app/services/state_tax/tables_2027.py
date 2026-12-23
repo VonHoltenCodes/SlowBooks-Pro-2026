@@ -41,8 +41,9 @@
 # VERIFIED_2027 holds 2027 figures already published for states whose 2027
 # tables are not complete yet (most often the unemployment wage base, which
 # the labor departments announce before the revenue departments publish
-# withholding tables). They figure nothing until the state's StateSpec is
-# complete and moves into STATES_2027.
+# withholding tables). When a person chooses to figure a 2027 run with such a
+# state's 2026 tables, they replace the matching 2026 figures; published_2027
+# lists what each one replaces, or why it replaces nothing.
 # ============================================================================
 
 from decimal import Decimal
@@ -730,7 +731,8 @@ _add(
 # state's own page, statute or agency release; where the
 # printed copy carries no address, the source is the agency, title and date
 # as printed. A figure
-# here figures nothing until its state's StateSpec is complete.
+# here must also be listed in published_2027.py: what it replaces in the 2026
+# table on a 2027 run, or why it is recorded only.
 VERIFIED_2027: dict[str, dict[str, tuple]] = {
     # Statute text, not an agency notice (the Department of Labor's page still
     # gives 2026 only). Clause (vi), the open-ended trust-fund-balance
@@ -886,7 +888,8 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
 # --- What each state without 2027 tables still waits for ----------------------
 # As read on 2026-12-21. A state here refuses a 2027 pay date by default with
 # state_tables_refusal's sentence until its StateSpec is complete; the person
-# can tick to figure it with its 2026 tables. docs/state-withholding.md lists
+# can tick to figure it with its 2026 tables and the figures recorded above
+# (published_2027.py). docs/state-withholding.md lists
 # these (scripts/gen_state_withholding_doc.py).
 WAITING_AS_OF = "2026-12-21"
 WAITING_2027: dict[str, str] = {
