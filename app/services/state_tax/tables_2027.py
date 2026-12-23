@@ -783,23 +783,6 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "The 2027 TDI Taxable Wage Base for Rhode Island employees will be $100,000, unchanged from 2026.",
         ),
     },
-    "OR": {
-        "suta_wage_base": (
-            D(58600),
-            "https://www.oregon.gov/employ/businesses/pages/current-tax-rate.aspx",
-            "The UI taxable wage base for 2027 is $58,600 per employee.",
-        ),
-        "paid_leave_rate": (
-            D("0.01"),
-            "https://www.oregon.gov/employ/businesses/pages/current-tax-rate.aspx",
-            "The 2027 Paid Leave contribution rate is 1% of subject wages up to $192,300",
-        ),
-        "paid_leave_wage_cap": (
-            D(192300),
-            "https://www.oregon.gov/employ/businesses/pages/current-tax-rate.aspx",
-            "The 2027 Paid Leave contribution rate is 1% of subject wages up to $192,300",
-        ),
-    },
     "MD": {
         "famli_rate": (
             D("0.009"),
@@ -902,6 +885,13 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "https://labor.hawaii.gov/dcd/files/2026/12/2027-Maximum-Weekly-Wage-Base-Weekly-Benefit-Amount.pdf",
             "Temporary Disability Insurance Maximum Weekly Wage Base $1,564.18",
         ),
+        # Read 2026-12-23: the table's "Calendar Year" column for 2027
+        # ($64,500 under 2026, as the 2026 table holds).
+        "suta_wage_base": (
+            D(67200),
+            "https://labor.hawaii.gov/ui/tax-rate-schedule-and-weekly-benefit-amount/",
+            "Tax Rate Schedule and Weekly Benefit Amount, Calendar Year 2027: Taxable Wage Base (per employee) $67,200",
+        ),
     },
     "GA": {
         "suta_wage_base": (
@@ -946,17 +936,20 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
 }
 
 # --- What each state without 2027 tables still waits for ----------------------
-# As read on 2026-12-21. A state here refuses a 2027 pay date by default with
+# As read on 2026-12-21; on 2026-12-23 Oregon's 2027 formulas were found
+# published (it left this list), Hawaii's, Maryland's, Minnesota's and Rhode
+# Island's sentences were brought up to date, and Arkansas, Delaware, Georgia
+# and North Dakota were read again with nothing new. A state here refuses a 2027 pay date by default with
 # state_tables_refusal's sentence until its StateSpec is complete; the person
 # can tick to figure it with its 2026 tables and the figures recorded above
 # (published_2027.py). docs/state-withholding.md lists
 # these (scripts/gen_state_withholding_doc.py).
-WAITING_AS_OF = "2026-12-21"
+WAITING_AS_OF = "2026-12-23"
 WAITING_2027: dict[str, str] = {
     "AR": "The Department of Finance and Administration's withholding formula on its site is still 'Tax Year 2026' (effective 01/01/2026); no 2027 formula or 2027 unemployment wage base has been published.",
     "DE": "The 2027 unemployment wage base ($16,500, 19 Del. C. 3302) is recorded. Delaware Paid Leave's 2027 contribution rate has not been published (the Department of Labor's page names only the actuarial study of the current rates).",
     "GA": "The 2027 unemployment wage base ($9,500) is recorded. The Department of Revenue's newest Employer's Tax Guide is the 2026 edition (revised September 2026); the 2027 rate and guide have not been published.",
-    "HI": "The 2027 TDI weekly wage base ($1,564.18) is recorded. Hawaii's 2027 withholding tables are only proposed administrative rules so far (Booklet A is Rev. 2025), and the 2027 unemployment wage base has not been read.",
+    "HI": "The 2027 TDI weekly wage base ($1,564.18) and unemployment wage base ($67,200) are recorded. Hawaii's 2027 withholding tables are only proposed administrative rules so far (Booklet A is Rev. 2025).",
     "LA": "Louisiana's 3% rate and the 2027 unemployment wage base ($7,000) are recorded. The withholding standard deduction is indexed each year and the 2027 tables (R-1306 or a 2027 bulletin) have not been published.",
     "MA": "The 2027 unemployment wage base ($15,000, M.G.L. c. 151A s. 14) is recorded. The 2027 Circular M is published only as a draft marked subject to change, and the 2027 PFML rates could not be read (mass.gov refuses automated readers).",
     "MD": "The 2027 unemployment wage base ($8,500) and FAMLI, new in 2027 (0.9% of wages up to the Social Security wage base, half from the employee and half from the employer), are recorded. The Comptroller has not published a 2027 Employer Withholding Guide.",
@@ -964,7 +957,6 @@ WAITING_2027: dict[str, str] = {
     "MS": "The 2027 rate over $10,000 (3.75%, H.B. 1 of 2025) is recorded. The 2027 unemployment wage base has not been read on an agency page dated for 2027, and the Department of Revenue has not published 2027 withholding tables (Pub 89-700 is the 2026 edition).",
     "ND": "The 2027 unemployment wage base ($47,800) is recorded. The Office of State Tax Commissioner has not published 2027 Withholding Rates & Instructions (its page links the 2026 booklet).",
     "NM": "The 2027 FYI-104 could not be read on the Taxation and Revenue Department's site, and the 2027 unemployment wage base has not been read.",
-    "OR": "The 2027 unemployment wage base ($58,600) and Paid Leave Oregon (1% to $192,300) are recorded. The Department of Revenue has not published the 2027 Oregon Withholding Tax Formulas (150-206-436).",
     "RI": "The 2027 unemployment wage base ($32,000; $33,500 for employers at the highest tax rate) and TDI (1.2% of the first $100,000) are recorded. The Division of Taxation has not published a 2027 Withholding Tax Booklet that could be read (tax.ri.gov refuses automated readers).",
     "TN": "Tennessee taxes no wages, but its unemployment wage base varies with the trust fund, and the Department of Labor's table lists 2026 ($7,000) as its newest year.",
     "VA": "The 2027 unemployment wage base ($8,000, Va. Code 60.2-229) is recorded. The Withholding Guide (Rev. 10/26) is for wages paid after July 1, 2025 and says the standard deduction increase sunsets after 2026; no 2027 formula has been published.",

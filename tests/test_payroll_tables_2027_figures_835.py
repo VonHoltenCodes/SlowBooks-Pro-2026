@@ -34,6 +34,7 @@ from app.services.state_tax.tables_2027 import (
 D = Decimal
 CENT = D("0.01")
 READY_2027 = {
+    "OR",
     "AZ",
     "CA",
     "WA",
@@ -403,6 +404,89 @@ def test_pennsylvania_2027():
 
 
 # --- New York, NYS-50-T-NYS (1/27) (#1392) ------------------------------------
+def _oregon(year, wages, federal=0, status="single", allowances=0, **kw):
+    """A year's pay in one period, as the booklet's examples are worked."""
+    return get_engine("OR", year).calculate(
+        gross=D(wages),
+        taxable=D(wages),
+        ytd_gross=D(kw.pop("ytd_gross", 0)),
+        pay_periods=1,
+        hours=D(0),
+        filing_status=status,
+        wc_class_code=None,
+        federal_withholding=D(federal),
+        state_allowances=allowances,
+        **kw,
+    )
+
+
+def test_oregon_2027_figures():
+    # Oregon Withholding Tax Formulas, effective January 1, 2027
+    # (150-206-436, Rev. 12-09-26), pages 6-7
+    from app.services.state_tax.oregon import OR_YEARS
+
+    t = OR_YEARS[2027]
+    assert t["std_deduction"] == {"single": D(3000), "married": D(6000)}
+    assert t["fed_cap"] == D(9000) and t["exemption_credit"] == D(272)
+    assert [cap for _wages, cap in t["fed_phase_out"]["single"]] == [
+        D(0),
+        D(1800),
+        D(3600),
+        D(5400),
+        D(7200),
+    ]
+    assert [w for w, _cap in t["fed_phase_out"]["married"]] == [
+        D(290000),
+        D(280000),
+        D(270000),
+        D(260000),
+        D(250000),
+    ]
+    assert (t["suta_wage_base"], t["paid_leave_wage_cap"]) == (D(58600), D(192300))
+    assert get_engine("OR", 2027).suta_wage_base == D(58600)
+    # 2026's are as they were
+    assert OR_YEARS[2026]["exemption_credit"] == D(263)
+    assert OR_YEARS[2026]["std_deduction"]["single"] == D(2910)
+    assert get_engine("OR", 2026).suta_wage_base == D(56700)
+
+
+def test_oregon_2027_formulas_by_hand():
+    # The booklet's example 1: single, $25,000, federal $1,000, no
+    # allowances. BASE 21,000: 971 + 9,250 x 8.75% (809.375) = 1,780.375
+    # (the booklet rounds to $1,780)
+    assert _oregon(2027, 25000, 1000).income_tax == D("1780.38")
+    # under $50,000, married, two allowances, no federal tax: BASE 34,000:
+    #   1,671 + 10,500 x 8.75% (918.75) - 2 x 272 = 2,045.75
+    r = _oregon(2027, 40000, status="married", allowances=2)
+    assert r.income_tax == D("2045.75")
+    # $50,000 or higher, single, one allowance, federal $5,000: BASE 52,000:
+    #   699 + 40,250 x 8.75% (3,521.875) - 272 = 3,948.875
+    assert _oregon(2027, 60000, 5000, allowances=1).income_tax == D("3948.88")
+    # the booklet's example 3: single, $132,000, federal $21,098, four
+    # allowances. Only $5,400 of the federal tax comes off and, over
+    # $100,000, no allowance counts. Four allowances use the married
+    # deduction and rates: BASE 132,000 - 5,400 - 6,000 = 120,600:
+    #   1,399 + 97,100 x 8.75% (8,496.25) = 9,895.25
+    assert _oregon(2027, 132000, 21098, allowances=4).income_tax == D("9895.25")
+    # the top rate, single, over $145,000 so no federal tax comes off:
+    #   BASE 197,000: 10,608 + 72,000 x 9.9% (7,128) = 17,736
+    assert _oregon(2027, 200000, 30000).income_tax == D("17736.00")
+    # the same pay in 2026: BASE 197,090: 10,618 + 72,090 x 9.9% = 17,754.91
+    assert _oregon(2026, 200000, 30000).income_tax == D("17754.91")
+
+
+def test_oregon_2027_paid_leave_and_transit():
+    # $191,300 paid already, 2,000 more; the limit is 192,300 in 2027:
+    #   employee 1,000 x 0.6% = 6.00, employer 1,000 x 0.4% = 4.00
+    #   transit tax 2,000 x 0.1% = 2.00 in both years
+    #   2026's limit is 184,500: no Paid Leave left
+    kw = {"ytd_gross": 191300, "employer_share_applies": True}
+    r = _oregon(2027, 2000, **kw)
+    assert (r.employee_other, r.employer_other) == (D("8.00"), D("4.00"))
+    r = _oregon(2026, 2000, **kw)
+    assert (r.employee_other, r.employer_other) == (D("2.00"), D("0.00"))
+
+
 def test_new_york_2027_figures():
     t = get_engine("NY", 2027).t
     assert t["deduction_allowance"] == {
@@ -567,9 +651,7 @@ def test_colorado_2027_famli():
 def test_published_figures_of_incomplete_states():
     expected = {
         ("DE", "suta_wage_base"): D(16500),
-        ("OR", "suta_wage_base"): D(58600),
-        ("OR", "paid_leave_rate"): D("0.01"),
-        ("OR", "paid_leave_wage_cap"): D(192300),
+        ("HI", "suta_wage_base"): D(67200),
         ("VT", "suta_wage_base"): D(16100),
         ("VT", "child_care_contribution_rate"): D("0.0044"),
         ("MD", "famli_rate"): D("0.009"),
