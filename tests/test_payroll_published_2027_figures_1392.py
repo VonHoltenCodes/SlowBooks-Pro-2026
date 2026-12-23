@@ -31,8 +31,6 @@ from app.services.state_tax import (
 )
 from app.services.state_tax.oregon import (
     OR_YEARS,
-    PAID_LEAVE_EMPLOYEE_RATE,
-    PAID_LEAVE_EMPLOYER_RATE,
 )
 from app.services.state_tax.published_2027 import (
     APPLIED_2027,
@@ -86,19 +84,14 @@ def test_every_recorded_figure_is_applied_or_says_why_not():
     assert only == {
         ("MD", "famli_rate"),
         ("MN", "paid_leave_rate"),
-        ("OR", "paid_leave_rate"),
         ("RI", "suta_wage_base_highest_rate"),
     }
 
 
-def test_the_totals_recorded_only_are_what_the_two_shares_come_to():
-    # the reasons given for Minnesota's and Oregon's rates
+def test_the_total_recorded_only_is_what_the_two_shares_come_to():
+    # the reason given for Minnesota's rate
     [mn_ee], [mn_er] = STATES["MN"].employee_items, STATES["MN"].employer_items
     assert mn_ee.rate + mn_er.rate == VERIFIED_2027["MN"]["paid_leave_rate"][0]
-    assert (
-        PAID_LEAVE_EMPLOYEE_RATE + PAID_LEAVE_EMPLOYER_RATE
-        == VERIFIED_2027["OR"]["paid_leave_rate"][0]
-    )
 
 
 def test_each_applied_figure_replaces_the_2026_one_it_names():
@@ -109,6 +102,7 @@ def test_each_applied_figure_replaces_the_2026_one_it_names():
         ("DE", "suta_wage_base"): D(14500),
         ("GA", "suta_wage_base"): D(9500),
         ("HI", "tdi_weekly_wage_base"): D("1500.21"),
+        ("HI", "suta_wage_base"): D(64500),
         ("LA", "flat_rate"): D("0.03"),
         ("LA", "suta_wage_base"): D(7000),
         ("MA", "suta_wage_base"): D(15000),
@@ -129,8 +123,6 @@ def test_each_applied_figure_replaces_the_2026_one_it_names():
         ("MN", "married_over_4"): D(352630),
         ("MS", "rate_over_10000"): D("0.04"),
         ("ND", "suta_wage_base"): D(46600),
-        ("OR", "paid_leave_wage_cap"): D(184500),
-        ("OR", "suta_wage_base"): D(56700),
         ("RI", "suta_wage_base"): D(30800),
         ("RI", "tdi_rate"): D("0.011"),
         ("RI", "tdi_wage_base"): D(100000),
@@ -140,14 +132,14 @@ def test_each_applied_figure_replaces_the_2026_one_it_names():
     }
     for (code, key), figure in APPLIED_2027.items():
         engine = get_engine(code, 2027)
-        tables = engine.t if code == "OR" else engine.spec
+        tables = engine.spec
         assert figure.read(tables) == VERIFIED_2027[code][key][0], (code, key)
 
 
 def test_nothing_else_in_the_tables_moves():
     for code in VERIFIED_2027:
         engine = get_engine(code, 2027)
-        tables = engine.t if code == "OR" else engine.spec
+        tables = engine.spec
         for (state, _key), figure in APPLIED_2027.items():
             if state == code:
                 # the 2026 figure put back gives the 2026 tables exactly
@@ -192,29 +184,11 @@ def test_unemployment_stops_at_the_published_wage_base():
     paid = {"ytd_gross": D(31000)}
     assert _pay("RI", 2027, **paid)["suta"] == D("10.00")
     assert _pay("RI", 2026, **paid)["suta"] == D("0.00")
-    # Oregon, $57,000 paid already:
-    #   2027 base 58,600: 1,600 x 1% = 16.00    2026 base 56,700: nothing left
-    paid = {"ytd_gross": D(57000)}
-    assert _pay("OR", 2027, **paid)["suta"] == D("16.00")
-    assert _pay("OR", 2026, **paid)["suta"] == D("0.00")
-
-
-def test_oregon_paid_leave_stops_at_the_published_limit():
-    # $191,300 paid already, 2,000 more; limit 192,300 in 2027:
-    #   employee 1,000 x 0.6% = 6.00, employer 1,000 x 0.4% = 4.00
-    #   transit tax 2,000 x 0.1% = 2.00 in both years
-    #   2026 limit 184,500: no Paid Leave left
-    paid = {"ytd_gross": D(191300), "employer_share_applies": True}
-    r = _pay("OR", 2027, **paid)
-    assert (r["state_other_employee"], r["state_other_employer"]) == (
-        D("8.00"),
-        D("4.00"),
-    )
-    r = _pay("OR", 2026, **paid)
-    assert (r["state_other_employee"], r["state_other_employer"]) == (
-        D("2.00"),
-        D("0.00"),
-    )
+    # Hawaii, $65,000 paid already, 2,000 more:
+    #   2027 base 67,200: 2,000 x 1% = 20.00    2026 base 64,500: nothing left
+    paid = {"ytd_gross": D(65000)}
+    assert _pay("HI", 2027, **paid)["suta"] == D("20.00")
+    assert _pay("HI", 2026, **paid)["suta"] == D("0.00")
 
 
 def test_hawaii_tdi_uses_the_published_weekly_wage_base():

@@ -91,6 +91,7 @@ _BY_YEAR: dict[int, dict[str, StateEngine]] = {
         "CA": CAEngine(2027),
         "WA": WAEngine(2027),
         "NY": NYEngine(2027),
+        "OR": OregonEngine(2027),
         **{code: TableEngine(spec) for code, spec in STATES_2027.items()},
     },
 }

@@ -21,7 +21,6 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from app.services.state_tax.base import StateEngine
-from app.services.state_tax.oregon import OR_YEARS, OregonEngine
 from app.services.state_tax.table_engine import TableEngine
 from app.services.state_tax.tables import STATES, OtherItem
 from app.services.state_tax.tables_2027 import VERIFIED_2027
@@ -36,7 +35,7 @@ SS_BASE_2027 = Decimal(192300)
 class Applied:
     """A recorded figure that replaces one 2026 figure. `words` name it on
     the run. `read` and `put` get and replace the 2026 figure in the state's
-    tables (a StateSpec, or Oregon's year table)."""
+    tables (a StateSpec)."""
 
     words: str
     read: Callable
@@ -64,11 +63,9 @@ def _field(name: str, words: str, **kw) -> Applied:
     """One figure held under its own name."""
 
     def read(tables):
-        return tables[name] if isinstance(tables, dict) else getattr(tables, name)
+        return getattr(tables, name)
 
     def put(tables, value):
-        if isinstance(tables, dict):
-            return {**tables, name: value}
         return replace(tables, **{name: value})
 
     return Applied(words, read, put, **kw)
@@ -215,6 +212,7 @@ APPLIED_2027: dict[tuple[str, str], Applied] = {
         "Temporary Disability Insurance weekly wage base",
         per_year=WEEKS,
     ),
+    ("HI", "suta_wage_base"): _suta(),
     ("LA", "flat_rate"): _field(
         "flat_rate", "income tax rate", percent=True, income_tax=True
     ),
@@ -270,10 +268,6 @@ APPLIED_2027: dict[tuple[str, str], Applied] = {
         Decimal(10000), "income tax rate on taxable income over $10,000,"
     ),
     ("ND", "suta_wage_base"): _suta(),
-    ("OR", "paid_leave_wage_cap"): _field(
-        "paid_leave_wage_cap", "Paid Leave wage limit"
-    ),
-    ("OR", "suta_wage_base"): _suta(),
     ("RI", "suta_wage_base"): _suta(),
     ("RI", "tdi_rate"): _item(
         _RI_TDI, "rate", "Temporary Disability Insurance rate", percent=True
@@ -301,10 +295,6 @@ RECORDED_ONLY_2027: dict[tuple[str, str], str] = {
         "paid_leave_rate",
     ): "This is the employee's and employer's shares together; the 2026 table keeps each share, and they already add up to 0.88%.",
     (
-        "OR",
-        "paid_leave_rate",
-    ): "This is the employee's and employer's shares together; the 2026 table keeps each share, and they already add up to 1%.",
-    (
         "RI",
         "suta_wage_base_highest_rate",
     ): "It is only for employers at the highest tax rate, and SlowBooks Pro does not know which employers those are.",
@@ -321,7 +311,7 @@ NOT_FIGURED_2027: dict[str, str] = {
 
 def tables_2026(code: str):
     """The 2026 tables a waiting state is figured with."""
-    return OR_YEARS[2026] if code == "OR" else STATES[code]
+    return STATES[code]
 
 
 def applied_figures(code: str) -> list[tuple[str, Applied, Decimal]]:
@@ -339,7 +329,7 @@ def engine_2027(code: str) -> StateEngine:
     tables = tables_2026(code)
     for _key, figure, value in applied_figures(code):
         tables = figure.put(tables, value)
-    return OregonEngine(tables=tables) if code == "OR" else TableEngine(tables)
+    return TableEngine(tables)
 
 
 ENGINES_2027: dict[str, StateEngine] = {

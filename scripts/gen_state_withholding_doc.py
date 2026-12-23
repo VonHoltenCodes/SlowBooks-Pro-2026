@@ -78,6 +78,10 @@ The `GET /api/payroll/states` catalog returns the same information.
 ENGINE_2027 = {
     "CA": "`CA_YEARS[2027]` in `app/services/state_tax/ca.py` (EDD Method B 2027)",
     "NY": "`NY_YEARS[2027]` in `app/services/state_tax/ny.py` (NYS-50-T-NYS (1/27))",
+    "OR": (
+        "`OR_YEARS[2027]` in `app/services/state_tax/oregon.py` "
+        "(150-206-436, Rev. 12-09-26)"
+    ),
     "WA": (
         "`WA_YEARS[2027]` in `app/services/state_tax/wa.py` and "
         "`WA_LNI_RATES_2027` in `app/seed/wa_lni_rates.py`"
@@ -88,7 +92,6 @@ ENGINE_2027 = {
 RECORDED_ONLY_NAMES = {
     ("MD", "famli_rate"): "Family and medical leave (FAMLI) rate",
     ("MN", "paid_leave_rate"): "Paid Leave rate, both shares",
-    ("OR", "paid_leave_rate"): "Paid Leave rate, both shares",
     (
         "RI",
         "suta_wage_base_highest_rate",
