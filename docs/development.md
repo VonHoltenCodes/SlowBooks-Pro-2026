@@ -86,6 +86,7 @@ SlowBooks-Pro-2026/
 │   │   ├── tax_export.py     # Schedule C data + CSV export
 │   │   ├── backup_service.py # backups: pg_dump on PostgreSQL, a file copy on SQLite
 │   │   ├── company_service.py # Multi-company DB management
+│   │   ├── company_type.py   # Business, nonprofit or construction, and what each sets up
 │   │   ├── iif_export.py     # IIF export (8 export functions)
 │   │   ├── iif_import.py     # IIF parser + import + validation
 │   │   ├── pdf_service.py    # WeasyPrint PDF generation

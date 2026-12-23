@@ -28,6 +28,7 @@ from app.services import check_memo as _check_memo
 from app.services import email_oauth
 from app.services import features as _features
 from app.services import statements_pack as _statements_pack
+from app.services.company_type import COMPANY_TYPES
 from app.services.nacha_export import validate_routing_number
 from app.services.state_tax.employer_share import (
     SETTING_KEYS as EMPLOYER_SHARE_KEYS,
@@ -86,7 +87,7 @@ _OAUTH_MANAGED_KEYS = frozenset(
 # Settings whose value is one of a fixed set. The SPA renders a <select>;
 # this is the server-side twin so an API token cannot store "banana".
 ENUM_SETTINGS = {
-    "company_type": frozenset({"business", "nonprofit", "construction"}),
+    "company_type": frozenset(COMPANY_TYPES),
     "ocr_engine": frozenset({"auto", "tesseract"}),
     # Legal entity type (#488) — kept away from company_type so a sibling PR
     # that edits that line merges without a conflict. "" is unset and allowed
@@ -102,6 +103,7 @@ ENUM_SETTINGS = {
             "llc",
             "c_corp",
             "s_corp",
+            "nonprofit_corp",
         }
     ),
     "llc_tax_election": frozenset(

@@ -660,7 +660,11 @@ def stub_taxable_wages(stub) -> dict:
     the employee's local rate is charged on). "ss", "medicare", "futa" and
     "suta" are "fica" less the lines each does not apply to: read those for
     a tax's wages. A stub with no such line has all four equal to "fica"
-    and "local" equal to "state"."""
+    and "local" equal to "state".
+
+    Wages not paid in cash (#1729: an earnings line marked so, the employer
+    side of a benefit code taxable to the employee) are in the wages of each
+    tax that applies to them, never in "gross" or "fica"."""
     gross = Decimal(str(stub.gross_pay or 0))
     pretax = Decimal(str(stub.pretax_deductions or 0))
     codes = [
@@ -672,7 +676,9 @@ def stub_taxable_wages(stub) -> dict:
     adhoc = max(Decimal("0"), pretax - coded)
 
     # {tax: the earnings lines it does not apply to}, by exception (#1690)
-    from app.services.earnings_types import not_subject
+    from app.services.earnings_types import non_cash_of, non_cash_wages, not_subject
+
+    added = non_cash_wages(non_cash_of(stub))
 
     def less(flag: str, extra: Decimal, tax: str = "") -> Decimal:
         reduced = sum(
@@ -680,7 +686,8 @@ def stub_taxable_wages(stub) -> dict:
             Decimal("0"),
         )
         exempt = not_subject(stub, tax) if tax else Decimal("0")
-        return max(Decimal("0"), gross - reduced - extra - exempt)
+        more = added[tax] if tax else Decimal("0")
+        return max(Decimal("0"), gross + more - reduced - extra - exempt)
 
     none = Decimal("0")
     return {
@@ -789,6 +796,7 @@ def calculate_withholdings(
     employer_share_applies: bool | None = None,
     prior_state_tables: bool = False,
     not_subject: dict | None = None,
+    non_cash: dict | None = None,
     local_tax=None,
     local_taxable_wages=None,
 ) -> dict:
@@ -828,6 +836,10 @@ def calculate_withholdings(
     "local", "ss", "medicare", "futa" and "suta". The state's own premiums
     (disability, paid leave, transit, L&I) stay on the whole gross.
 
+    ``non_cash`` is what each of the same taxes' wages have on top of the
+    gross (#1729): amounts taxable to the employee and not paid in cash. They
+    are never in the gross, the net or the state's own premiums.
+
     ``local_tax`` is a local_tax.LocalTaxPlan (#1691) for an employee with
     local tax jurisdictions; ``local_tax_rate`` is then not used. What it
     withholds is part of ``state_other_employee``, as the flat rate's is,
@@ -848,8 +860,9 @@ def calculate_withholdings(
     pretax_fica_amt = Decimal(str(pretax_fica))
     pretax_state_amt = pretax if pretax_state is None else Decimal(str(pretax_state))
     pay_periods = periods_per_year(pay_frequency)
+    added = {k: Decimal(str(v or 0)) for k, v in (non_cash or {}).items()}
 
-    if gross <= 0:
+    if gross <= 0 and not any(added.values()):
         zero = Decimal("0")
         return {
             "gross": zero,
@@ -875,7 +888,9 @@ def calculate_withholdings(
     exempt = {k: Decimal(str(v or 0)) for k, v in (not_subject or {}).items()}
 
     def wages_of(tax: str, reduced: Decimal) -> Decimal:
-        return max(Decimal("0"), gross - reduced - exempt.get(tax, Decimal("0")))
+        none = Decimal("0")
+        more = added.get(tax, none)
+        return max(none, gross + more - reduced - exempt.get(tax, none))
 
     fed_taxable = wages_of("federal", pretax)
     state_taxable = wages_of("state", pretax_state_amt)
@@ -944,6 +959,8 @@ def calculate_withholdings(
         # earnings the state's income tax does not apply to (#1690) can leave
         # no taxable wages; the premiums on the gross are still due
         state_exempt_pay=exempt.get("state", Decimal("0")) > 0,
+        # and wages not paid in cash (#1729) can be taxed with no gross
+        non_cash_pay=any(added.get(k) for k in ("state", "local")),
         # Oregon subtracts the period's federal withholding from wages
         # before its rates (150-206-436); the other engines ignore it.
         federal_withholding=federal,

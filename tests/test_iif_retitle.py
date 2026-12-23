@@ -440,4 +440,4 @@ def test_the_page_does_not_call_a_skipped_duplicate_imported():
         Path(__file__).resolve().parents[1] / "app" / "static" / "js" / "iif.js"
     ).read_text(encoding="utf-8")
     assert "['Duplicates skipped'" not in js  # the loop labels each row "imported"
-    assert "Already here, skipped" in js
+    assert "Transactions already here, skipped" in js

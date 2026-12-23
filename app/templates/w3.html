@@ -83,6 +83,14 @@
                 <div class="box-val">{{ data.box6_medicare_tax_withheld | currency }}</div>
             </td>
         </tr>
+        {%- if data.box12a_deferred_compensation is defined %}
+        <tr>
+            <td colspan="2">
+                <div class="box-num">Box 12a — Deferred compensation</div>
+                <div class="box-val">{{ data.box12a_deferred_compensation | currency }}</div>
+            </td>
+        </tr>
+        {%- endif %}
         <tr>
             <td>
                 <div class="box-num">Box 16 — State wages, tips, etc. (aggregate)</div>

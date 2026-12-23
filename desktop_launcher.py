@@ -17,7 +17,8 @@ anywhere Python does). What it does, in order:
   4. When the window closes, the server is shut down.
 
 To switch companies: close the window and relaunch — the picker appears
-again. Flags:
+again. One window at a time per data folder: a second copy says SlowBooks
+Pro is already running and exits. Flags:
   --no-window   start the server and print the URL (no native window)
   --serve-lan   Server Edition mode: serve the LAN, no window (binds
                 0.0.0.0, or --bind IP for one interface). Plain HTTP —
@@ -37,7 +38,11 @@ re-executed with the internal --_serve flag (no separate Python needed).
 """
 
 import argparse
+import hashlib
+import http.client
 import json
+import math
+import ntpath
 import os
 import re
 import secrets
@@ -565,6 +570,58 @@ def _server_env(
     return env
 
 
+def open_log_for_append(path):
+    """launcher.log, open so that every write goes to the end of the file,
+    whoever makes it.
+
+    The server is a child process that writes through this handle, and a
+    second copy of the app writes its one line through a handle of its own.
+    On Windows `open(path, "a")` appends only in the process that opened it:
+    the C runtime seeks to the end before each of its own writes, and a child
+    that inherits the handle writes wherever the handle's position was left.
+    So the server's next request line was written over what the second copy
+    had just added (the 2.33.3 gate, skytech W1-1). A handle opened with
+    append access alone is appended to by Windows itself, in every process
+    that holds it. Elsewhere O_APPEND already means that."""
+    if os.name != "nt":
+        return open(path, "a", encoding="utf-8", buffering=1)
+    try:
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        create = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
+        create.restype = wintypes.HANDLE
+        create.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        # FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, and no
+        # FILE_WRITE_DATA: without it a write cannot land anywhere but the end
+        access = 0x0004 | 0x0080 | 0x00100000
+        share = 0x1 | 0x2 | 0x4  # read, write, delete: as open() shares it
+        handle = create(str(path), access, share, None, 4, 0x80, None)  # OPEN_ALWAYS
+        if handle in (None, wintypes.HANDLE(-1).value):
+            raise OSError(ctypes.get_last_error(), "CreateFileW")
+        try:
+            # binary, as open() makes its own: the text layer above writes the
+            # line ends, and a text-mode descriptor would write them twice
+            fd = msvcrt.open_osfhandle(handle, os.O_APPEND | os.O_BINARY)
+        except OSError:
+            ctypes.WinDLL("kernel32").CloseHandle(wintypes.HANDLE(handle))
+            raise
+        return os.fdopen(fd, "a", encoding="utf-8", buffering=1)
+    except Exception:
+        # the log is a convenience: any surprise here falls back to the
+        # plain open, which is what every release before this one did
+        return open(path, "a", encoding="utf-8", buffering=1)
+
+
 def migrate(db_url: str, output=None, key: bytes | None = None) -> None:
     """Run `alembic upgrade head` against the chosen company database.
 
@@ -608,6 +665,12 @@ def migrate(db_url: str, output=None, key: bytes | None = None) -> None:
     )
 
 
+# Each server child is given a random name and says it on /health
+# (app/main.py), so the wait for it never takes another server on the same
+# port for it (#1712). A name, not a secret: it lets nobody do anything.
+SERVER_INSTANCE_ENV = "SLOWBOOKS_SERVER_INSTANCE"
+
+
 def start_server(
     db_url: str,
     port: int,
@@ -629,16 +692,20 @@ def start_server(
         # "already running". Host and port reach it through _server_env().
         cmd = [sys.executable, str(Path(__file__).resolve()), "--_serve"]
         cwd = ROOT
+    env = _server_env(db_url, port, bind_host, key=key)
+    env[SERVER_INSTANCE_ENV] = instance = secrets.token_hex(8)
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
-        env=_server_env(db_url, port, bind_host, key=key),
+        env=env,
         stdout=output,
         stderr=subprocess.STDOUT if output else None,
     )
-    # where stop_server asks it for the backup at close (#1538)
+    # where stop_server asks it for the backup at close (#1538), and what
+    # wait_for_health knows it by
     try:
         proc._slowbooks_port = port
+        proc._slowbooks_instance = instance
     except AttributeError:
         pass  # a stand-in a test made
     return proc
@@ -661,6 +728,18 @@ def startup_progress_path() -> Path:
     return get_data_dir() / startup_progress.FILENAME
 
 
+def _answered_by(resp, instance: str | None) -> bool:
+    """Whether a /health answer is from the server given this name; any
+    server's, when it was given none (a stand-in a test made)."""
+    if instance is None:
+        return True
+    try:
+        body = json.loads(resp.read())
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    return isinstance(body, dict) and body.get("instance") == instance
+
+
 def wait_for_health(
     proc: subprocess.Popen,
     port: int,
@@ -670,7 +749,9 @@ def wait_for_health(
     on_progress=None,
     stall: float = STARTUP_STALL_SECONDS,
 ) -> bool:
-    """Wait for /health to answer 200.
+    """Wait for ``proc``'s own /health to answer 200. Another server that
+    holds the port is not it, however it answers (#1712): ``proc`` then
+    fails to take the port and exits, and this returns False.
 
     Past ``timeout`` it keeps waiting as long as the server is alive and its
     start-up progress note (``progress_path``) changed within the last
@@ -680,6 +761,7 @@ def wait_for_health(
     text each time it changes."""
     from app.services import startup_progress
 
+    instance = getattr(proc, "_slowbooks_instance", None)
     url = f"http://{host}:{port}/health"
     deadline = time.monotonic() + timeout
     seen = None
@@ -708,7 +790,7 @@ def wait_for_health(
                         pass  # the status line is a courtesy
         try:
             with urllib.request.urlopen(url, timeout=HEALTH_PROBE_SECONDS) as resp:
-                if resp.status == 200:
+                if resp.status == 200 and _answered_by(resp, instance):
                     return True
         except OSError:
             pass
@@ -798,6 +880,22 @@ def _server_already_running(port: int) -> bool:
         return False
 
 
+def port_taken_message(platform: str = sys.platform) -> str:
+    """The already-running sentence, naming where this system ends a process
+    by hand: it said Task Manager on a Mac too (2.33.3 round 2, PM2-1)."""
+    where = {"win32": "Task Manager", "darwin": "Activity Monitor"}.get(
+        platform, "your system monitor"
+    )
+    return (
+        "SlowBooks Pro is already running (another window is open). "
+        f"Close it first -- or end the SlowBooksPro process in {where} "
+        "if no window is visible -- then try again."
+    )
+
+
+PORT_TAKEN_MESSAGE = port_taken_message()
+
+
 class LockedCompany(RuntimeError):
     """An encrypted company file whose key is in its keyring (#290): the
     picker unlocks it with an administrator's sign-in or the recovery key.
@@ -871,11 +969,7 @@ def launch_company(
     # A second launch while the app is already open would lose the fight
     # for the port and fail confusingly -- say what's actually wrong.
     if _server_already_running(port):
-        raise RuntimeError(
-            "SlowBooks Pro is already running (another window is open). "
-            "Close it first -- or end the SlowBooksPro process in Task "
-            "Manager if no window is visible -- then try again."
-        )
+        raise RuntimeError(PORT_TAKEN_MESSAGE)
 
     db_url = "sqlite:///" + db_path.as_posix()
     if persist:
@@ -904,6 +998,10 @@ def launch_company(
         if refused:
             # the server said why it will not open the file (#769)
             raise RuntimeError(refused)
+        # this copy's own server is stopped, so whoever answers now took the
+        # port after the look above
+        if _server_already_running(port):
+            raise RuntimeError(PORT_TAKEN_MESSAGE)
         last = startup_progress.describe(state)
         raise RuntimeError(
             f"Server did not become healthy on port {port}. "
@@ -962,9 +1060,16 @@ PICKER_HTML = """<!DOCTYPE html>
                      background: #e8ecf1; color: #1a2b3c; font-size: 12px; font-weight: 600; cursor: pointer; }
   .company .remove:focus-visible { outline: 2px solid #a37a29; outline-offset: 1px; }
   .open { color: #2f6fed; font-size: 12px; font-weight: 600; }
+  /* the row's own control for the keyboard and a screen reader (#1705),
+     drawn as the plain words it was */
+  button.open { margin: 0; padding: 0; border: 0; background: none; font-family: inherit;
+                line-height: inherit; cursor: pointer; }
+  button.open:focus-visible { outline: 2px solid #a37a29; outline-offset: 3px; border-radius: 2px; }
   .newco { margin-top: 20px; background: #fff; border: 1px dashed #b9c2cc;
            border-radius: 8px; padding: 16px; }
-  .newco input { width: 100%; box-sizing: border-box; padding: 8px 10px;
+  .newco label { display: block; font-size: 12px; color: #334; margin: 10px 0 3px; }
+  .newco select { background: #fff; color: #1a2b3c; }
+  .newco input, .newco select { width: 100%; box-sizing: border-box; padding: 8px 10px;
                  border: 1px solid #c6ccd4; border-radius: 6px; font-size: 14px; }
   .newco button { margin-top: 10px; width: 100%; padding: 9px; border: 0;
                   border-radius: 6px; background: #2f6fed; color: #fff;
@@ -1011,9 +1116,15 @@ PICKER_HTML = """<!DOCTYPE html>
   <div id="list"></div>
   <div class="newco">
     <input id="newname" placeholder="New company name (e.g. Acme Consulting)">
+    <label for="newtype">Company Type</label>
+    <select id="newtype">
+      <option value="business" selected>Business</option>
+      <option value="nonprofit">Nonprofit</option>
+      <option value="construction">Construction</option>
+    </select>
     <button id="createbtn" onclick="createCompany()">+ Create New Company</button>
     <button id="backupbtn" class="alt" onclick="openBackup('')">Open a backup…</button>
-    <p class="hint">A backup made on another computer, or sent to you: it is added to the list as a company of its own.</p>
+    <p class="hint">It starts with the backups made on this computer, if there are any. The backup you open, from here or from another computer, is added to the list as a company of its own.</p>
   </div>
   <div id="backupkey" hidden>
     <h2>Open an encrypted backup</h2>
@@ -1170,13 +1281,16 @@ async function refresh() {
       '<div><div class="name">' + esc(c.name) + sample + last + '</div>' +
       '<div class="file">' + esc(c.file) + '</div>' +
       (c.note ? '<div class="note">' + esc(c.note) + '</div>' : '') + '</div>' +
-      '<div class="open">Open &rsaquo;</div></div>';
+      '<button type="button" class="open" aria-label="Open ' + esc(c.name) + '">Open &rsaquo;</button></div>';
   }).join('');
   list.querySelectorAll('.company .logo').forEach(function (img) {
     img.addEventListener('error', function () { img.remove(); });
   });
   list.querySelectorAll('.company:not(.missing)').forEach(function (el) {
-    el.onclick = function () { openCompany(el.getAttribute('data-file'), el.querySelector('.name').firstChild.textContent); };
+    // one handler for the row: its Open button's click, from the mouse or
+    // from Enter or Space, reaches it too. While a company opens the mouse
+    // is already kept off the rows; the keyboard is kept off here.
+    el.onclick = function () { if (el.style.pointerEvents === 'none') return; openCompany(el.getAttribute('data-file'), el.querySelector('.name').firstChild.textContent); };
   });
   list.querySelectorAll('.company.missing .remove').forEach(function (btn) {
     btn.onclick = function () { removeFromList(btn.getAttribute('data-remove'), btn.closest('.company').querySelector('.name').textContent); };
@@ -1276,14 +1390,19 @@ async function createCompany() {
   if (!name) { setStatus('Enter a company name first.', true); return; }
   setBusy(true);
   setStatus('Creating "' + name + '"… this takes a moment.');
-  const result = await window.pywebview.api.create_company(name);
+  const result = await window.pywebview.api.create_company(name, document.getElementById('newtype').value);
   if (!result.success) {
     setStatus(result.error || 'Could not create company.', true);
     setBusy(false);
     return;
   }
+  // The company is made and on the list from here, whatever the open that
+  // follows does: when the open failed, the list still read "No companies
+  // yet" and the name was refused as taken (N1-2, the 2.33.3 gate).
+  await refresh();
+  setBusy(true);
   setStatus('Created. Opening…');
-  await openCompany(result.file);
+  await openCompany(result.file, name);
 }
 // Text size (#813): the size the company's pages keep, as CSS zoom, and
 // Ctrl + / Ctrl − / Ctrl 0 (Cmd on a Mac) and Ctrl + wheel step it here
@@ -1378,6 +1497,70 @@ def _documents_dir() -> Path:
             pass
     docs = Path.home() / "Documents"
     return docs if docs.is_dir() else Path.home()
+
+
+def _cloud_sync_service(folder: Path, environ=None, platform: str | None = None) -> str:
+    """The service that syncs ``folder`` to the cloud ("OneDrive"), or "".
+
+    Windows: OneDrive's own program names its folders in the environment
+    (one variable for a personal account, one for a work account, and
+    OneDrive for either), and a folder inside one of them is synced. Real
+    paths are compared, so a link or a different case does not hide it. Only
+    with none of the variables set is the folder's name read instead: a part
+    beginning "OneDrive" ("OneDrive - Harbor Light").
+
+    A Mac may keep Documents in iCloud, but nothing here can tell that
+    dependably, so nothing is said there (#1708)."""
+    if (platform or sys.platform) != "win32":
+        return ""
+    environ = os.environ if environ is None else environ
+
+    def _real(path) -> Path:
+        return Path(os.path.normcase(os.path.realpath(str(path))))
+
+    roots = [
+        root
+        for name in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")
+        if (root := (environ.get(name) or "").strip())
+    ]
+    if roots:
+        real = _real(folder)
+        inside = any(real.is_relative_to(_real(root)) for root in roots)
+    else:
+        parts = re.split(r"[\\/]", str(folder))
+        inside = any(part.lower().startswith("onedrive") for part in parts)
+    return "OneDrive" if inside else ""
+
+
+def _saved_result(dest: Path, note: str | None) -> dict:
+    """What a save tells the page: the path, the note when Documents refused
+    the file, and the service that syncs the folder, when one does."""
+    result = {"success": True, "path": str(dest)}
+    if note:
+        result["note"] = note
+    synced = _cloud_sync_service(dest.parent)
+    if synced:
+        result["synced_by"] = synced
+    return result
+
+
+def _backup_dialog_folder() -> Path:
+    """Where the first screen's "Open a backup…" dialog starts (#1708): the
+    app's own backups folder, which sits in a hidden place nobody can browse
+    to, once it holds a backup. With none there (a new computer, given a
+    backup from an old one) it is Downloads, then home. Decided here: the
+    page never names a folder."""
+    backups = get_data_dir() / "backups"
+    try:
+        if any(
+            p.suffix.lower() == ".db" and not p.name.startswith(".")
+            for p in backups.iterdir()
+        ):
+            return backups.resolve()
+    except OSError:
+        pass  # no folder yet, or one that cannot be read
+    downloads = Path.home() / "Downloads"
+    return downloads if downloads.is_dir() else Path.home()
 
 
 def _fallback_reports_dir(folder: str = "Reports") -> Path:
@@ -1490,6 +1673,69 @@ def _save_report(
         return dest, note
 
 
+# Files a report's Save As put outside the app's own folders since it
+# started, so "Show in folder" and "Open in" work for them too, and the
+# folder the last one went to, where the next Save As opens. Neither is
+# written down: a new start opens in Reports again.
+_SAVED_AS: set[Path] = set()
+_SAVE_AS_TYPES = (".pdf", ".csv")
+_last_save_as_folder: Path | None = None
+
+
+def _save_as(window, name: str, data: bytes) -> Path | None:
+    """Save a report where the person picks, in the system's Save dialog.
+    None when they dismiss it, with nothing written."""
+    global _last_save_as_folder
+    import webview
+
+    if window is None:
+        raise RuntimeError("no window")
+    suffix = Path(name).suffix
+    # A report is saved as a PDF or a CSV, and Save As writes nothing else:
+    # the file's kind comes from the page, and this is the one save that can
+    # leave the app's own folders.
+    if suffix.lower() not in _SAVE_AS_TYPES:
+        raise ValueError("Save As saves a report as a PDF or a CSV file.")
+    start = next(
+        (
+            folder
+            for folder in (
+                _last_save_as_folder,
+                _documents_dir() / "SlowBooks Pro" / "Reports",
+                _documents_dir(),
+            )
+            if folder is not None and folder.is_dir()
+        ),
+        Path.home(),
+    )
+    picked = window.create_file_dialog(
+        webview.SAVE_DIALOG,
+        directory=str(start),
+        save_filename=name,
+        file_types=(f"{suffix[1:].upper()} file (*{suffix})",),
+    )
+    if not picked:
+        return None
+    dest = Path(picked[0] if isinstance(picked, (list, tuple)) else picked)
+    try:
+        if dest.suffix.lower() == suffix.lower():
+            # the dialog asked before an existing file is replaced
+            dest.write_bytes(data)
+        else:
+            # "TB 12.31.2025" is a name with dots, not a .2025 file. The
+            # dialog asked about the name as typed, so the full name never
+            # replaces a file.
+            dest = _write_unique(dest.parent, dest.name + suffix, data)
+    except PermissionError as exc:
+        raise PermissionError(
+            f"SlowBooks Pro could not write to {dest}. If the file is open in "
+            "another program, close it there and try again."
+        ) from exc
+    _SAVED_AS.add(dest.resolve())
+    _last_save_as_folder = dest.parent
+    return dest
+
+
 def _safe_temp_filename(title: str, suffix: str) -> str:
     """Derive a safe filename for a transient viewer file from a title
     string the caller does not fully control (a document's own title,
@@ -1524,7 +1770,9 @@ def _openable_pdf(path) -> Path | None:
         return None
     if target.suffix.lower() != ".pdf" or not target.is_file():
         return None
-    if not any(target.is_relative_to(root) for root in _saved_document_roots()):
+    if target not in _SAVED_AS and not any(
+        target.is_relative_to(root) for root in _saved_document_roots()
+    ):
         return None
     return target
 
@@ -1575,11 +1823,13 @@ def _reveal(path) -> dict:
     """Open the folder that holds a file this app saved (Explorer / Finder /
     the desktop's file manager), with the file selected where the system
     can. Only paths under the app's saved-documents folders and the user's
-    Downloads folder are accepted."""
+    Downloads folder, and files a Save As wrote, are accepted."""
     try:
         target = Path(str(path or "")).resolve()
         allowed = (*_saved_document_roots(), (Path.home() / "Downloads").resolve())
-        if not any(target.is_relative_to(base) for base in allowed):
+        if target not in _SAVED_AS and not any(
+            target.is_relative_to(base) for base in allowed
+        ):
             return {"success": False, "error": "Not a file this app saved"}
         folder = target if target.is_dir() else target.parent
         if sys.platform == "win32":
@@ -1954,7 +2204,9 @@ class PickerApi:
             return {"success": False, "error": str(exc)}
         return {"success": True}
 
-    def open_document_pdf(self, title: str, base64_data: str, folder: str = "") -> dict:
+    def open_document_pdf(
+        self, title: str, base64_data: str, folder: str = "", save_as: bool = False
+    ) -> dict:
         """Save an already-fetched PDF (base64-encoded by the caller) under
         Documents/SlowBooks Pro/Reports — or .../Documents for an invoice,
         estimate, statement or other document someone is sent — and show it
@@ -1977,6 +2229,9 @@ class PickerApi:
         The window shows the PDF under a toolbar (_VIEWER_PAGE): Open in
         <the PDF app>, which has Print and Save — the platform viewer had
         neither on macOS (F24) — and Show in folder.
+
+        ``save_as`` (a report's Save As, #1693) asks where with the system's
+        Save dialog instead; {"cancelled": True} when it is dismissed.
         """
         import base64
 
@@ -1991,9 +2246,14 @@ class PickerApi:
             name = _safe_temp_filename(stem, ".pdf")
             # an attachment says it is a document (the page knows); anything
             # else is sorted by the name the server gave it
-            dest, note = _save_report(
-                name, data, _given_folder(folder) or _folder_for(name)
-            )
+            if save_as is True:
+                dest, note = _save_as(self._window, name, data), None
+                if dest is None:
+                    return {"success": False, "cancelled": True}
+            else:
+                dest, note = _save_report(
+                    name, data, _given_folder(folder) or _folder_for(name)
+                )
             # The PDF under a toolbar (Open in the PDF app, Show in folder);
             # the bare PDF if the page can't be written.
             try:
@@ -2009,13 +2269,10 @@ class PickerApi:
             )
         except Exception as exc:
             return {"success": False, "error": str(exc)}
-        result = {"success": True, "path": str(dest)}
-        if note:
-            result["note"] = note
-        return result
+        return _saved_result(dest, note)
 
     def save_document_file(
-        self, title: str, base64_data: str, folder: str = ""
+        self, title: str, base64_data: str, folder: str = "", save_as: bool = False
     ) -> dict:
         """Save an already-fetched export (a CSV, or anything the page would
         otherwise hand to a download link) under Documents/SlowBooks Pro/
@@ -2024,24 +2281,25 @@ class PickerApi:
         this over a blob <a download>: both WebView2 and WKWebView route a
         page-initiated download through native plumbing that the page
         cannot observe, so the user never learns whether or where the
-        file landed."""
+        file landed. ``save_as`` as in open_document_pdf."""
         import base64
 
         try:
             data = base64.b64decode(base64_data)
             given = Path(str(title or ""))
             suffix = given.suffix if given.suffix else ".txt"
-            dest, note = _save_report(
-                _safe_temp_filename(given.stem, suffix),
-                data,
-                _given_folder(folder) or "Reports",
-            )
+            name = _safe_temp_filename(given.stem, suffix)
+            if save_as is True:
+                dest, note = _save_as(self._window, name, data), None
+                if dest is None:
+                    return {"success": False, "cancelled": True}
+            else:
+                dest, note = _save_report(
+                    name, data, _given_folder(folder) or "Reports"
+                )
         except Exception as exc:
             return {"success": False, "error": str(exc)}
-        result = {"success": True, "path": str(dest)}
-        if note:
-            result["note"] = note
-        return result
+        return _saved_result(dest, note)
 
     def save_secret_file(self, name: str, text: str) -> dict:
         """Save a text the person must keep (the company file's recovery
@@ -2209,11 +2467,13 @@ class PickerApi:
         except Exception as exc:  # surfaced in the picker, not a traceback
             return {"success": False, "error": str(exc)}
 
-    def create_company(self, name: str) -> dict:
+    def create_company(self, name: str, company_type: str = "business") -> dict:
         from app.services import company_service
 
         try:
-            return company_service.manifest_create_company(name)
+            return company_service.manifest_create_company(
+                name, company_type=company_type
+            )
         except Exception as exc:  # surfaced in the picker, not a traceback
             return {"success": False, "error": str(exc)}
 
@@ -2446,10 +2706,9 @@ class PickerApi:
         window = self._window
         if window is None:
             return None
-        start = Path.home() / "Downloads"
         chosen = window.create_file_dialog(
             webview.OPEN_DIALOG,
-            directory=str(start if start.is_dir() else Path.home()),
+            directory=str(_backup_dialog_folder()),
             allow_multiple=False,
             file_types=("SlowBooks Pro backup (*.db)", "All files (*.*)"),
         )
@@ -2868,14 +3127,20 @@ def run_in_browser(port: int, log_fh=None) -> int:
     return 0
 
 
-def _show_error_box(message: str, mailto: str | None = None) -> None:
+def _show_error_box(
+    message: str,
+    mailto: str | None = None,
+    title: str = PRODUCT_NAME,
+    error: bool = True,
+) -> None:
     """Best-effort native popup for fatal errors -- used in --hidden mode,
     where there's no visible console to print to. No-op on unsupported
     platforms, or if it fails for any reason.
 
     When ``mailto`` is given the dialog offers an "Email support" choice that
     opens the user's mail program with the error already written (the same
-    in-app Contact support feature, from the one place the app never started)."""
+    in-app Contact support feature, from the one place the app never started).
+    ``error=False`` is for something to know that is not a fault."""
     try:
         if sys.platform == "darwin":
             buttons = (
@@ -2887,8 +3152,9 @@ def _show_error_box(message: str, mailto: str | None = None) -> None:
                     "-e",
                     "on run argv",
                     "-e",
-                    f'display alert "{PRODUCT_NAME}" message (item 1 of argv) '
-                    "as critical" + buttons,
+                    f'display alert "{title}" message (item 1 of argv) '
+                    + ("as critical" if error else "as informational")
+                    + buttons,
                     "-e",
                     "end run",
                     "--",
@@ -2912,14 +3178,16 @@ def _show_error_box(message: str, mailto: str | None = None) -> None:
                 clicked = ctypes.windll.user32.MessageBoxW(
                     0,
                     message + "\n\nEmail support about this now?",
-                    PRODUCT_NAME,
+                    title,
                     MB_YESNO | MB_ICONERROR,
                 )
                 if clicked == IDYES:
                     os.startfile(mailto)  # noqa: S606 — a mailto we built
                 return
-            MB_ICONERROR = 0x10
-            ctypes.windll.user32.MessageBoxW(0, message, PRODUCT_NAME, MB_ICONERROR)
+            MB_ICONERROR, MB_ICONINFORMATION = 0x10, 0x40
+            ctypes.windll.user32.MessageBoxW(
+                0, message, title, MB_ICONERROR if error else MB_ICONINFORMATION
+            )
     except Exception:
         pass
 
@@ -3145,11 +3413,6 @@ def save_window_geometry(geometry: dict, path: Path | None = None) -> bool:
         return False
 
 
-def _default_window_geometry() -> dict:
-    width, height = DEFAULT_WINDOW_SIZE
-    return {"x": None, "y": None, "width": width, "height": height, "maximized": False}
-
-
 def _split_screen(screen) -> tuple[tuple, tuple]:
     """A screen entry is (x, y, width, height), or that followed by the work
     area (x, y, width, height) -- the screen less the taskbar -- where the
@@ -3159,16 +3422,66 @@ def _split_screen(screen) -> tuple[tuple, tuple]:
     return full, work
 
 
+def _logical_screens(screens, scale: float) -> list[tuple]:
+    """Screens (and their work areas) measured in physical pixels, in the
+    logical pixels pywebview's create_window takes and its move and resize
+    events give: at 125% a 1920x1080 screen is 1536x864 of them (#1704).
+    Rounded inward, so a window clamped to the result is inside the physical
+    rectangle once pywebview has multiplied it back up."""
+    if not scale or scale <= 0 or scale == 1:
+        return [tuple(s) for s in screens]
+    result = []
+    for screen in screens:
+        logical: tuple = ()
+        for i in range(0, len(screen), 4):
+            x, y, w, h = screen[i : i + 4]
+            left, top = math.ceil(x / scale), math.ceil(y / scale)
+            right, bottom = math.floor((x + w) / scale), math.floor((y + h) / scale)
+            logical += (left, top, right - left, bottom - top)
+        result.append(logical)
+    return result
+
+
+def _place_unpositioned(width: int, height: int, maximized: bool, screens) -> dict:
+    """A window with no usable saved position: shrunk to the main screen's
+    work area. Where the platform reports that area (Windows) the window is
+    centered in it, because Windows opens an unplaced window a little down
+    from the corner, where one as tall as the work area runs past its bottom
+    edge (#1704). Elsewhere the OS places it."""
+    geometry = {
+        "x": None,
+        "y": None,
+        "width": width,
+        "height": height,
+        "maximized": maximized,
+    }
+    if not screens:
+        return geometry
+    # the main screen holds the origin; failing that, the largest
+    main = [
+        s for s in screens if s[0] <= 0 < s[0] + s[2] and s[1] <= 0 < s[1] + s[3]
+    ] or [max(screens, key=lambda s: s[2] * s[3])]
+    _full, (sx, sy, sw, sh) = _split_screen(main[0])
+    width, height = min(width, sw), min(height, sh)
+    geometry.update(width=width, height=height)
+    if len(main[0]) >= 8:
+        geometry.update(x=sx + (sw - width) // 2, y=sy + (sh - height) // 2)
+    return geometry
+
+
 def restore_window_geometry(
     saved: dict | None, screens, platform: str | None = None
 ) -> dict:
     """Decide where the window opens. ``screens`` is a list of (x, y, width,
     height) for every connected screen, each optionally followed by its work
-    area (see _split_screen); ``platform`` defaults to sys.platform.
+    area (see _split_screen); ``platform`` defaults to sys.platform. Screens
+    and window are in one unit, pywebview's logical pixels (_logical_screens).
 
-    - Nothing saved (missing or malformed file): today's default, 1280x860,
-      placed by the OS.
-    - Never smaller than the 900x600 minimum.
+    - Nothing saved (missing or malformed file): the default, 1280x860, or
+      the main screen's work area where that is smaller
+      (_place_unpositioned).
+    - Never smaller than the 900x600 minimum, unless the work area is (a
+      1920x1080 screen at 200%, #1704): the window always fits the screen.
     - Saved title-bar strip at least 100x40 px on a connected screen: restore
       it there, clamped to that screen's work area (shrunk to fit, then
       shifted so the whole window is on it and clear of the taskbar). When
@@ -3180,32 +3493,17 @@ def restore_window_geometry(
       screen-sized resize, not full screen, so the saved normal rectangle
       opens instead; the green button brings full screen back.
     """
+    screens = list(screens or ())
     if not saved:
-        return _default_window_geometry()
+        return _place_unpositioned(*DEFAULT_WINDOW_SIZE, False, screens)
     platform = platform or sys.platform
     width = max(int(saved["width"]), MIN_WINDOW_SIZE[0])
     height = max(int(saved["height"]), MIN_WINDOW_SIZE[1])
     maximized = bool(saved.get("maximized")) and platform != "darwin"
     x, y = saved.get("x"), saved.get("y")
-    if not screens:
-        return {
-            "x": None,
-            "y": None,
-            "width": width,
-            "height": height,
-            "maximized": maximized,
-        }
-    screens = [_split_screen(s) for s in screens]
-    if x is None or y is None:
-        # No position saved: size only, clamped to the largest screen.
-        _full, (sx, sy, sw, sh) = max(screens, key=lambda s: s[0][2] * s[0][3])
-        return {
-            "x": None,
-            "y": None,
-            "width": max(min(width, sw), MIN_WINDOW_SIZE[0]),
-            "height": max(min(height, sh), MIN_WINDOW_SIZE[1]),
-            "maximized": maximized,
-        }
+    if not screens or x is None or y is None:
+        return _place_unpositioned(width, height, maximized, screens)
+    split = [_split_screen(s) for s in screens]
 
     def _grab_overlap(screen) -> int:
         sx, sy, sw, sh = screen[0]
@@ -3219,16 +3517,14 @@ def restore_window_geometry(
         sx, sy, sw, sh = screen[0]
         return sx <= x < sx + sw and sy <= y < sy + sh
 
-    grabbable = [s for s in screens if _grab_overlap(s)]
+    grabbable = [s for s in split if _grab_overlap(s)]
     if not grabbable:
-        return _default_window_geometry()
+        return _place_unpositioned(*DEFAULT_WINDOW_SIZE, False, screens)
     # An oversized window overlaps its neighbour more than its own screen.
     holding = [s for s in grabbable if _holds_corner(s)]
     best = holding[0] if holding else max(grabbable, key=_grab_overlap)
     sx, sy, sw, sh = best[1]
-    # The minimum wins over a screen smaller than 900x600.
-    width = max(min(width, sw), MIN_WINDOW_SIZE[0])
-    height = max(min(height, sh), MIN_WINDOW_SIZE[1])
+    width, height = min(width, sw), min(height, sh)
     x = max(sx, min(x, sx + sw - width))
     y = max(sy, min(y, sy + sh - height))
     return {"x": x, "y": y, "width": width, "height": height, "maximized": maximized}
@@ -3426,6 +3722,29 @@ def _watch_window_opened(window, session: dict) -> None:
     window.events.loaded += opened
 
 
+def _windows_display_scale() -> float:
+    """The factor pywebview multiplies the window's size and position by on
+    Windows: 1.25 at 125% display scaling. It asks GetDpiForWindow, which in
+    a process that is system DPI aware, as pywebview makes this one, answers
+    the system DPI read here.
+
+    Makes the process DPI aware first, the call pywebview itself makes when
+    the window opens. Without it Windows reports the screens, listed before
+    then, already divided by the scale, or not, depending on what ran before.
+    Call it before anything asks about the screens. 1.0 when it cannot be
+    read. Windows only; never raises."""
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.SetProcessDPIAware()
+        dpi = int(user32.GetDpiForSystem())
+        return dpi / 96 if dpi > 0 else 1.0
+    except Exception as exc:
+        print(f"Could not read the display scaling: {exc}")
+        return 1.0
+
+
 def _windows_work_areas(screens) -> list[tuple]:
     """Each (x, y, width, height) screen followed by its work area -- the
     monitor less the taskbar -- from MonitorFromPoint/GetMonitorInfoW. A
@@ -3487,6 +3806,28 @@ def _track_window_geometry(window, tracker: WindowGeometryTracker, path: Path):
     events.closing += lambda: (save_window_geometry(tracker.geometry(), path), None)[1]
 
 
+def _close_document_windows(main) -> None:
+    """Close every window but the main one. A saved PDF, a W-2, a pay stub
+    and a printed page each open a window of their own, and the window loop
+    runs until the last window closes: with one of them left open, closing
+    the main window left the app running with no window to come back to, and
+    the next start answered "already running" (2.33.3 round 2, N2-1)."""
+    import webview
+
+    for other in list(getattr(webview, "windows", None) or ()):
+        if other is main:
+            continue
+        try:
+            other.destroy()
+        except Exception as exc:  # one that is already closing
+            print(f"A document window did not close with the main window: {exc!r}")
+
+
+def _close_documents_with(main) -> None:
+    """When the main window has closed, its document windows close too."""
+    main.events.closed += lambda: _close_document_windows(main)
+
+
 def run_window(port: int, log_fh=None) -> int:
     # Before anything loads pywebview's .NET backend (listing the screens
     # below does): a portable copy extracted from a downloaded .zip.
@@ -3536,12 +3877,16 @@ def run_window(port: int, log_fh=None) -> int:
 
     # Open where it was closed last time (#681), clamped to today's screens.
     geometry_path = window_geometry_path()
+    scale = _windows_display_scale() if sys.platform == "win32" else 1.0
     screens = _connected_screens(webview)
     if sys.platform == "darwin":
         screens = _mac_top_left_screens(screens)
         install_mac_window_move_guard()
     # Clamp to the work area, clear of the taskbar, where Windows reports one.
-    placement = _windows_work_areas(screens) if sys.platform == "win32" else screens
+    # Both are in physical pixels there and the window's size is not (#1704).
+    placement = screens
+    if sys.platform == "win32":
+        placement = _logical_screens(_windows_work_areas(screens), scale)
     geometry = restore_window_geometry(load_window_geometry(geometry_path), placement)
     api = PickerApi(port, log_fh)
     api._window = webview.create_window(
@@ -3553,7 +3898,11 @@ def run_window(port: int, log_fh=None) -> int:
         x=geometry["x"],
         y=geometry["y"],
         maximized=geometry["maximized"],
-        min_size=MIN_WINDOW_SIZE,
+        # below 900x600 only where the screen's work area is
+        min_size=(
+            min(MIN_WINDOW_SIZE[0], geometry["width"]),
+            min(MIN_WINDOW_SIZE[1], geometry["height"]),
+        ),
         zoomable=True,
         # pywebview's default (False) puts body { user-select: none } on every
         # page, so no figure, name or sentence could be selected or copied
@@ -3572,6 +3921,10 @@ def run_window(port: int, log_fh=None) -> int:
         _watch_window_opened(api._window, session)
     except Exception:
         pass  # without the events every error reads as a failed start
+    try:
+        _close_documents_with(api._window)
+    except Exception as exc:  # an older pywebview without the event
+        print(f"Document windows will not close with the main window: {exc}")
     try:
         # Require the WebView2 (Chromium) renderer on Windows. Without this,
         # pywebview silently falls back to the legacy IE/MSHTML control on
@@ -3994,11 +4347,19 @@ def _serve() -> int:
         traceback.print_exc(file=sys.stderr)
         raise
 
+    from app.services import server_log
+
     port = int(os.environ.get("APP_PORT", "3001"))
     host = os.environ.get("APP_HOST", "127.0.0.1")
+    server_log.explain_a_port_in_use(port, _server_already_running)
     restore_timer = raise_timer_resolution()
     try:
-        uvicorn.run(app.main.app, host=host, port=port, use_colors=False)
+        uvicorn.run(
+            server_log.QuietDisconnects(app.main.app),
+            host=host,
+            port=port,
+            use_colors=False,
+        )
     finally:
         restore_timer()
     return 0
@@ -4427,6 +4788,143 @@ def mac_print_pdf(data: bytes, title: str) -> None:
     AppHelper.callAfter(run)
 
 
+# ---------------------------------------------------------------------------
+# One window at a time (#1712)
+# ---------------------------------------------------------------------------
+# The windowed app holds a lock for its data folder for as long as it runs,
+# the backup at close included. The operating system lets go of it when the
+# process ends, however it ends, so there is never a stale one to clean up.
+# The server child, the windowless modes, --setup-only, --smoke-test and
+# --_repair-schema neither take it nor look at it.
+
+APP_LOCK_FILE = "app.lock"  # macOS and Linux; its existence means nothing
+# How long a start waits for the lock: a copy just closed, or quit to open
+# an updated one, may need a moment to end.
+APP_LOCK_WAIT = 2.0
+APP_LOCK_POLL = 0.1
+ALREADY_RUNNING_TITLE = "SlowBooks Pro"
+ALREADY_RUNNING_MESSAGE = (
+    "SlowBooks Pro is already running. If you just closed it, it may still be "
+    "saving its backup: give it a moment and try again."
+)
+
+
+class AppAlreadyRunning(Exception):
+    """Another window of SlowBooks Pro holds this data folder."""
+
+
+def _app_mutex_name(folder: str) -> str:
+    """The Windows mutex for a data folder: the same for every spelling of
+    its path. Local: the Windows session's own, so two people signed in to
+    one PC do not block each other."""
+    path = ntpath.normcase(ntpath.normpath(folder))
+    digest = hashlib.sha256(path.encode("utf-8", "surrogatepass")).hexdigest()
+    return f"Local\\SlowBooksPro-{digest[:32]}"
+
+
+class _WindowsMutexes:
+    """The three kernel32 calls, each returning Windows' own error number."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+
+        self._ctypes = ctypes
+        k32 = self._k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = wintypes.HANDLE
+        k32.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+        k32.OpenMutexW.restype = wintypes.HANDLE
+        k32.OpenMutexW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+    def create(self, name: str) -> tuple:
+        self._ctypes.set_last_error(0)
+        # no security attributes: no child process inherits the handle
+        handle = self._k32.CreateMutexW(None, False, name)
+        return handle, self._ctypes.get_last_error()
+
+    def open(self, name: str) -> tuple:
+        SYNCHRONIZE = 0x00100000
+        self._ctypes.set_last_error(0)
+        handle = self._k32.OpenMutexW(SYNCHRONIZE, False, name)
+        return handle, self._ctypes.get_last_error()
+
+    def close(self, handle) -> None:
+        self._k32.CloseHandle(handle)
+
+
+def _hold_mutex(name: str, mutexes):
+    """Make the mutex and keep it: what lets go of it. AppAlreadyRunning if
+    it was there already, OSError if Windows would not make it."""
+    ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS = 5, 183
+    handle, error = mutexes.create(name)
+    if handle and error != ERROR_ALREADY_EXISTS:
+        return lambda: mutexes.close(handle)
+    if handle:
+        # Windows hands out a handle to the other copy's mutex too. Kept, it
+        # would hold the name after that copy is gone.
+        mutexes.close(handle)
+        raise AppAlreadyRunning
+    if error == ERROR_ACCESS_DENIED:
+        # The other copy was started "as administrator", so this one may not
+        # open its mutex; or Windows refuses to make one. Asking to open it
+        # tells them apart: a name that is not there is "not found".
+        other, error = mutexes.open(name)
+        if other:
+            mutexes.close(other)
+        if other or error == ERROR_ACCESS_DENIED:
+            raise AppAlreadyRunning
+    raise OSError(f"Windows error {error} making the mutex")
+
+
+def _hold_lock_file(path: Path):
+    """Take the kernel's lock on the file: what lets go of it.
+    AppAlreadyRunning if another process has it. A child process never
+    inherits it (Python opens files close-on-exec)."""
+    import fcntl
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise AppAlreadyRunning from None
+    except BaseException:
+        os.close(fd)
+        raise
+    return lambda: os.close(fd)
+
+
+def _hold_data_folder(folder: Path):
+    """One try at the lock for a data folder, on this system."""
+    if sys.platform == "win32":
+        return _hold_mutex(_app_mutex_name(os.path.realpath(folder)), _WindowsMutexes())
+    return _hold_lock_file(folder / APP_LOCK_FILE)
+
+
+def take_app_lock(folder: Path, hold=_hold_data_folder, wait: float = APP_LOCK_WAIT):
+    """Hold the data folder for this window, waiting up to ``wait`` seconds
+    for a copy that is just ending. Returns what lets go of it; raises
+    AppAlreadyRunning when another copy keeps it. A lock that cannot be taken
+    for any other reason never keeps anyone out of their books: it is logged,
+    and the app starts without one."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            return hold(folder)
+        except AppAlreadyRunning:
+            if time.monotonic() >= deadline:
+                raise
+        except Exception as exc:
+            print(
+                "WARNING: could not check for another copy of SlowBooks Pro "
+                f"({exc!r}); starting anyway."
+            )
+            return lambda: None
+        time.sleep(APP_LOCK_POLL)
+
+
 def main() -> int:
     # Make every stdio write total BEFORE argparse can print anything.
     # A frozen console=False build launched with redirected stdio (any
@@ -4547,7 +5045,7 @@ def main() -> int:
         data_dir.mkdir(parents=True, exist_ok=True)
         log_path = data_dir / "launcher.log"
         try:
-            log_fh = open(log_path, "a", encoding="utf-8", buffering=1)
+            log_fh = open_log_for_append(log_path)
             log_fh.write(
                 f"\n==== {datetime.now().isoformat(timespec='seconds')} ====\n"
             )
@@ -4555,6 +5053,22 @@ def main() -> int:
             sys.stderr = log_fh
         except OSError:
             log_fh = None  # best effort; proceed without file logging
+
+    # The windowed app only, and before anything is written or started: two
+    # copies opened together must not both prepare .env either.
+    let_go = None
+    if not (args.setup_only or args.smoke_test or args.serve_lan or args.no_window):
+        try:
+            let_go = take_app_lock(get_data_dir())
+        except AppAlreadyRunning:
+            print(
+                "INFO: SlowBooks Pro is already running with this data folder, "
+                "so this second copy closes."
+            )
+            _show_error_box(
+                ALREADY_RUNNING_MESSAGE, title=ALREADY_RUNNING_TITLE, error=False
+            )
+            return 0
 
     try:
         prepare_env(
@@ -4619,6 +5133,9 @@ def main() -> int:
             mailto=_support_mailto(log_path, deployment),
         )
         return 1
+    finally:
+        if let_go is not None:
+            let_go()
 
 
 if __name__ == "__main__":

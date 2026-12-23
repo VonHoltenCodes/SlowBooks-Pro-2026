@@ -1595,6 +1595,13 @@ td.actions > .actions-set { display: inline-block; }
     /* a row Tab reaches is never left under the held headings */
     scroll-padding-top: 32px;
 }
+/* A list marked as wider than its box (the Payroll Register): WebKit does
+   not count a sideways bar that shows only when needed in the box's height,
+   and drew it over the lower half of the Total row (2.33.2 gate, PM3-9).
+   One that is always there it counts. On the screen only. */
+@media screen {
+    .list-view > .table-container.list-scroll--wide { overflow-x: scroll; }
+}
 .list-scroll thead th {
     position: sticky;
     top: 0;
@@ -1857,6 +1864,11 @@ a.card-link:focus-visible { box-shadow: 0 0 0 8px var(--focus-halo); }
     margin-top: 8px;
 }
 .rule-look-row[hidden] { display: none; }
+
+/* A file box's focus halo is 8px of solid color, and its label sits 2px
+   above it: the halo covered a two-line label's second line (Import Bank
+   File, PN1-2 of the 2.33.3 gate). The box keeps room for its halo. */
+.form-group > input[type="file"] { margin: 8px 0; }
 
 .form-group label {
     font-size: 10px;
@@ -2968,11 +2980,8 @@ tr.clickable { cursor: pointer; }
     justify-content: center;
     z-index: 500;
     animation: splash-fade-in 0.3s ease;
-    /* A window shorter than the splash (the terms and What's New on a
-       700px window) scrolls it, so its button is always within reach: the
-       box's auto margins centre it when it fits and keep its top in view
-       when it does not, where align-items: center would push the top and
-       the button both off screen. */
+    /* The box is never taller than the window: what is in it scrolls above
+       its button (.splash-scroll, #1704). */
     overflow-y: auto;
     padding: 16px;
 }
@@ -2987,6 +2996,11 @@ tr.clickable { cursor: pointer; }
 .splash-box {
     width: 420px;
     max-width: 100%;
+    max-height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     margin: auto;
     flex-shrink: 0;
     background: linear-gradient(180deg, var(--qb-navy) 0%, #001a33 100%);
@@ -2997,6 +3011,24 @@ tr.clickable { cursor: pointer; }
     position: relative;
     overflow: hidden;
 }
+
+/* Everything on the splash but its button. It reaches the box's sides, so
+   its scroll bar sits at the edge and not over the text. */
+.splash-scroll {
+    align-self: stretch;
+    flex: 0 1 auto;
+    min-height: 0;
+    margin: 0 -24px;
+    padding: 0 24px;
+    overflow-y: auto;
+}
+.splash-scroll > :last-child { margin-bottom: 4px; }
+/* Its focus ring is drawn inside it: it reaches the frame's sides, so a
+   ring outside it lost its two sides to the frame and showed as two bands
+   (PM1-3, 2.33.3 gate). The ring's halo is left off here: it lies outside
+   the ring, where the frame cut its sides and left two white bands above
+   and below (PM2-2), and the gold needs none on the splash's navy. */
+.splash-scroll:focus-visible { outline-offset: -3px; box-shadow: none; }
 
 .splash-box::before {
     content: '';
@@ -3114,6 +3146,8 @@ tr.clickable { cursor: pointer; }
 .splash-legal a { color: #fff; font-weight: 600; text-decoration: underline; }
 
 .splash-btn {
+    flex: none;
+    margin-top: 12px;
     padding: 6px 28px;
     background: linear-gradient(180deg, var(--qb-gold) 0%, #b8862e 100%);
     border: 1px solid #8a6420;

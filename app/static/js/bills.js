@@ -1165,6 +1165,8 @@ const BillsPage = {
         Replace.set(form, 'date', p.date);
         Replace.set(form, 'method', p.method || 'check');
         Replace.set(form, 'check_number', p.check_number || '');
+        // its own class, before the bills are checked and the box follows them
+        PaymentClass.keep(document.getElementById('pay-class'), p.class_id);
         // a bill on payment hold (#1555) is never filled in: its row is disabled
         for (const a of p.allocations || []) {
             const cb = document.querySelector(`.pay-check[data-bill="${Number(a.bill_id)}"]`);

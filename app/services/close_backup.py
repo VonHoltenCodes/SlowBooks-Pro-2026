@@ -1,11 +1,13 @@
 # ============================================================================
 # A backup made when the company closes (#1538)
 #
-# A setting under Settings -> Backups, off until an administrator turns it
-# on. When it is on, closing the company makes one backup of it, in the same
-# fixed backups folder and the same way as Create Backup (the SQLite online
-# backup API, or pg_dump on PostgreSQL; an encrypted company file is copied
-# under its own key, so the copy is encrypted too). The last so many of
+# A setting under Settings -> Backups. A company made since 2.33.3 starts
+# with it on (start_on, written into its books as they are made); in a
+# company that has never had it saved it is off. When it is on, closing the
+# company makes one backup of it, in the same fixed backups folder and the
+# same way as Create Backup (the SQLite online backup API, or pg_dump on
+# PostgreSQL; an encrypted company file is copied under its own key, so the
+# copy is encrypted too). The last so many of
 # these are kept (5 unless the administrator chose 1 to 30); older ones are
 # removed. A backup made by hand is never removed: only a backup whose
 # record in the books says "at-close" is, never a file judged by its name.
@@ -233,6 +235,24 @@ def save(db: Session, enabled: bool, keep) -> dict:
     set_setting(db, SETTING_KEEP, str(n))
     db.commit()
     return {"enabled": bool(enabled), "keep": n}
+
+
+def start_on(db: Session) -> bool:
+    """A company being made starts with the backup at close on (#1708). Only
+    the code that makes a company's books calls this, before they are used:
+    the setting is written, so what no setting means (off) stays the same
+    for every company that already exists. Not written where it could not
+    work (PostgreSQL with no pg_dump here), which would only put up a notice
+    after every close. The caller commits."""
+    from app.models.settings import Settings
+
+    if db.query(Settings.key).filter(Settings.key == SETTING_ON).first():
+        return False
+    # the new company's own engine: this process may be on another database
+    if db.get_bind().dialect.name != "sqlite" and not shutil.which("pg_dump"):
+        return False
+    db.add(Settings(key=SETTING_ON, value="true"))
+    return True
 
 
 # ---------------------------------------------------------------------------

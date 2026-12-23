@@ -146,7 +146,9 @@ _add(
         D(10000),
         flat_rate=D("0.0307"),
         employee_items=(
-            OtherItem("PA employee unemployment contribution", D("0.0007"), None),
+            OtherItem(
+                "PA employee unemployment contribution", D("0.0007"), None, kind="ui"
+            ),
         ),
         year="2027",
         source="Tax Reform Code of 1971, Act of Mar. 4, 1971, P.L. 6, No. 2, Section 302(a) and (b) (72 P.S. 7302; palegis.us, Unconsolidated Statutes, 1971 Act 2, as amended Dec. 14, 2023, No. 64): a tax 'upon each dollar of income received ... at the rate of three and seven hundredths per cent'; no year limit. PA Department of Revenue, Personal Income Tax Rates (https://www.pa.gov/agencies/revenue/resources/tax-rates/personal-income-tax-rates): 'Tax Year Rate 2004 - Present 3.07%'; Employer Withholding (https://www.pa.gov/agencies/revenue/resources/tax-types-and-information/employer-withholding): 'Entities are required to withhold PA personal income tax at a flat rate of 3.07 percent of compensation'. UC: PA Department of Labor & Industry, Calculating Contributions (https://www.pa.gov/agencies/dli/resources/for-employers-and-educators/how-to-file/uc-tax/calculating-contributions--penalties-and-interest): taxable wage base 'Year Taxable Wage Base 2018 and thereafter $10,000'; 'The employee contribution rate has been set at 0.07 percent for the calendar year 2027.'",
@@ -325,7 +327,9 @@ _add(
         "none",
         D(56900),
         employee_items=(
-            OtherItem("AK employee unemployment insurance", D("0.005"), D(56900)),
+            OtherItem(
+                "AK employee unemployment insurance", D("0.005"), D(56900), kind="ui"
+            ),
         ),
         year="2027",
         source="Alaska DOL&WD Employment Security Tax, 2027 Unemployment Insurance Tax Rates (https://labor.alaska.gov/estax/2027-experience-rates.html): 'The 2027 Taxable Wage Base is $56,900.00'; 'The 2027 Employee Rate is 0.50%'.",
@@ -578,7 +582,12 @@ _add(
         ),
         exemption=D(1000),
         employee_items=(
-            OtherItem("NJ unemployment + workforce (employee)", D("0.00425"), D(46400)),
+            OtherItem(
+                "NJ unemployment + workforce (employee)",
+                D("0.00425"),
+                D(46400),
+                kind="ui",
+            ),
             OtherItem("NJ disability insurance (employee)", D("0.0024"), D(177100)),
             OtherItem("NJ family leave insurance", D("0.0024"), D(177100)),
         ),

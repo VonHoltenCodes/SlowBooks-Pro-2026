@@ -130,7 +130,7 @@ class TableEngine(StateEngine):
         **_ignored,
     ) -> StateTaxResult:
         s = self.spec
-        if gross <= 0:
+        if gross <= 0 and not _ignored.get("non_cash_pay"):
             return StateTaxResult()
         detail: dict = {}
         income_tax = ZERO

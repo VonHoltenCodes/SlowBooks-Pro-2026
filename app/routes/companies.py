@@ -21,10 +21,13 @@ router = APIRouter(prefix="/api/companies", tags=["companies"])
 
 class CompanyCreate(StrictModel):
     name: str
-    # Postgres (server) installs only — desktop/SQLite installs derive the
-    # company's .db filename from the name.
+    # The form's "File name" (#1705): the database's name on a Postgres
+    # server, where it is required; elsewhere the company file's name,
+    # made from the company's name when left out.
     database_name: Optional[str] = None
     description: Optional[str] = None
+    # business (the default) | nonprofit | construction
+    company_type: Optional[str] = None
 
 
 @router.get("")
@@ -80,7 +83,13 @@ def _add_logos(companies: list[dict], db: Session) -> None:
 
 @router.post("", status_code=201)
 def new_company(data: CompanyCreate, db: Session = Depends(get_db)):
-    result = create_company(db, data.name, data.database_name, data.description)
+    result = create_company(
+        db,
+        data.name,
+        data.database_name,
+        data.description,
+        company_type=data.company_type,
+    )
     if not result.get("success"):
         raise HTTPException(
             status_code=400, detail=result.get("error", "Failed to create company")

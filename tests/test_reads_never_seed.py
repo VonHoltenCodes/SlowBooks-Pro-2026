@@ -470,7 +470,7 @@ def test_books_from_before_2_9_get_the_default_asset_type_at_the_upgrade(tmp_pat
     db, cfg = _books_before_the_type(tmp_path, "old", CHART)
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision("407d52f22d78").down_revision == "d7b3f9a1c5e2"
-    assert script.get_heads() == ["f17c4b9e2a60"]  # local taxes (#1691)
+    assert script.get_heads() == ["b83e5d2c1729"]  # not paid in cash (#1729)
     command.upgrade(cfg, "407d52f22d78")
     types, accounts = _after_upgrade(db)
     expense = accounts["Depreciation Expense"]

@@ -67,7 +67,7 @@ from tests.test_dialog_contrast import (  # noqa: E402,F401  (the dialogs)
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     HOST_PLATFORM,
     REDIRECTS,
-    _open,
+    _open as _open_with_splash,
     _platform,
     _theme,
     _visit,
@@ -76,6 +76,17 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     contrast,
     settle,
 )
+
+
+def _open(browser, client, served=None):
+    """The app, with the start-up splash put away as a person puts it away
+    before reaching any page or dialog. While the splash is up Tab stays on
+    it (the 2.33.3 gate, PM1-3), so a walk through a dialog behind it is not
+    one anybody can make; the splash's own Tab is test_browser_first_run_
+    short_window_1704's."""
+    page, handled = _open_with_splash(browser, client, served)
+    page.evaluate(NO_SPLASH)
+    return page, handled
 
 
 @pytest.fixture(name="classed")

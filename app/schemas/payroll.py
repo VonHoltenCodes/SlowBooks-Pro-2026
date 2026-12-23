@@ -74,6 +74,8 @@ class EmployeeCreate(StrictModel):
     # exempt from the Local Services Tax: low_income, or withheld_elsewhere
     lst_exempt: bool = False
     lst_exempt_reason: Optional[Literal["low_income", "withheld_elsewhere"]] = None
+    # a more than 2% S corporation shareholder, family counted as one included
+    scorp_shareholder: bool = False
     email: Optional[str] = None
     role: EmployeeRole = EmployeeRole.EMPLOYEE
     manager_id: Optional[int] = None
@@ -132,6 +134,7 @@ class EmployeeUpdate(StrictModel):
     # exempt from the Local Services Tax: low_income, or withheld_elsewhere
     lst_exempt: Optional[bool] = None
     lst_exempt_reason: Optional[Literal["low_income", "withheld_elsewhere"]] = None
+    scorp_shareholder: Optional[bool] = None
     email: Optional[str] = None
     role: Optional[EmployeeRole] = None
     manager_id: Optional[int] = None
@@ -184,6 +187,7 @@ class EmployeeResponse(BaseModel):
     # exempt from the Local Services Tax: low_income, or withheld_elsewhere
     lst_exempt: bool = False
     lst_exempt_reason: Optional[str] = None
+    scorp_shareholder: bool = False
     email: Optional[str] = None
     role: EmployeeRole = EmployeeRole.EMPLOYEE
     manager_id: Optional[int] = None
@@ -367,7 +371,8 @@ class PayStubResponse(BaseModel):
     # wage used, and each fund line; empty on every other stub
     union_wages: list[PayStubUnionWageResponse] = []
     union_funds: list[PayStubUnionFundResponse] = []
-    # lines of the company's earnings types (#1690), part of gross_pay
+    # lines of the company's earnings types (#1690), part of gross_pay but
+    # for the ones not paid in cash (`non_cash`, #1729)
     earnings: list[PayStubEarningResponse] = []
     # figured from local tax jurisdictions (#1691); part of
     # state_other_employee. Empty on a stub with the flat local rate.

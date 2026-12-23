@@ -68,7 +68,7 @@ def test_create_company_rejects_db_name_with_trailing_newline(suffix):
     ) as init_db:
         result = create_company(db, "Acme", "acme" + suffix)
     assert result["success"] is False
-    assert "Invalid database name" in result["error"]
+    assert "Invalid file name" in result["error"]
     engine_factory.assert_not_called()
     init_db.assert_not_called()
 

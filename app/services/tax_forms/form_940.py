@@ -20,6 +20,7 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.payroll import PayRun, PayStub, PayRunStatus
 from app.services.accounting import _q
+from app.services.earnings_types import non_cash_total
 from app.services.payroll_service import FUTA_WAGE_BASE, stub_taxable_wages
 from app.services.pdf_service import _jinja_env, render_pdf
 
@@ -113,6 +114,10 @@ def compute_940(db, year: int, legacy: bool = False) -> dict:
     for s in sorted(stubs, key=lambda x: (x.pay_run.pay_date, x.id)):
         emp_id = s.employee_id
         gross = Decimal(str(s.gross_pay or 0))
+        if not legacy:
+            # line 3 is every payment, exempt or not: what was taxed and not
+            # paid in cash is one (#1729)
+            gross += non_cash_total(s)
         total_payments += gross
         futa_tax += Decimal(str(s.futa_tax or 0))
 

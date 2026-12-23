@@ -381,6 +381,11 @@ def _pay_run(co, when):
                 "period_start": (TODAY - timedelta(days=14)).isoformat(),
                 "period_end": TODAY.isoformat(),
                 "pay_date": when.isoformat(),
+                # nine days ahead is next year from 23 December on, and
+                # Oregon's tables for a new year come out when the state
+                # publishes them: the run is figured with its newest tables
+                # then, as a person ticks (#1590). No effect when they exist.
+                "use_prior_state_tables": True,
                 "stubs": [{"employee_id": employee}],
             },
         )

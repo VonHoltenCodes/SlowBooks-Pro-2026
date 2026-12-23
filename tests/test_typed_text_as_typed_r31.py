@@ -293,7 +293,8 @@ def test_a_company_file_name_taken_is_said_as_typed(client, data_dir):
     r = client.post("/api/companies", json={"name": "Customer Invoices"})
     assert r.status_code == 400, r.text
     assert r.json()["detail"] == (
-        "A company file named 'customer-invoices.db' already exists"
+        "A company file named 'customer-invoices.db' already exists. "
+        "Give this company a different name, or a file name of its own."
     )
 
 
@@ -349,7 +350,7 @@ def test_a_server_database_name_taken_is_said_as_typed(client, db_session, monke
         "/api/companies", json={"name": "Lakeside", "database_name": "customer-books"}
     )
     assert r.status_code == 400, r.text
-    assert r.json()["detail"] == "Database 'customer-books' already exists"
+    assert r.json()["detail"] == ("The file name 'customer-books' is already in use")
 
 
 def test_a_forecast_cell_of_an_unknown_cost_type_is_said_as_typed(client):

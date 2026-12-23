@@ -2363,7 +2363,13 @@ async def robots_txt():
 async def health_check():
     """Liveness probe. Always on, no auth. Used by load balancers,
     k8s probes, and uptime monitors."""
-    return {"status": "ok", "version": app.version}
+    answer = {"status": "ok", "version": app.version}
+    # The name the desktop launcher gave this server, so it knows its own from
+    # another on the same port (#1712). Not a secret; absent everywhere else.
+    instance = os.environ.get("SLOWBOOKS_SERVER_INSTANCE")
+    if instance:
+        answer["instance"] = instance
+    return answer
 
 
 @app.get("/")

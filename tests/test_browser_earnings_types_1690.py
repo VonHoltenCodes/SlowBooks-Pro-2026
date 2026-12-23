@@ -18,6 +18,14 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     settle,
 )
 
+# The register's Total row ends above the bottom of its box's inside, with
+# nothing left to scroll to.
+TOTAL_SHOWN = """() => {
+    const box = document.querySelector('.list-scroll');
+    const foot = box.querySelector('tfoot').getBoundingClientRect();
+    return foot.bottom <= box.getBoundingClientRect().top + box.clientTop + box.clientHeight
+        && box.scrollHeight <= box.clientHeight; }"""
+
 
 def test_a_type_is_set_up_and_paid(browser, client, seed_accounts):
     hal = _emp(client, "Hal")
@@ -85,6 +93,23 @@ def test_a_type_is_set_up_and_paid(browser, client, seed_accounts):
         heads = page.locator("table thead th")
         expect(heads.filter(has_text="Call-In Hours")).to_have_count(1)
         expect(page.locator("tfoot")).to_contain_text("$960.00")
+        # PM3-9: while the table is wider than its box the sideways bar is
+        # always there, so every engine counts it in the box's height, and
+        # the Total row is whole above it; a table that fits has no bar (the
+        # page's width cap is off here, so that it can)
+        page.add_style_tag(content="#page-content { max-width: none !important; }")
+        for view in ("By Employee", "By Pay Run"):
+            page.get_by_role("button", name=view).click()
+            settle(page, handled)
+            for width, overflow in ((1000, "scroll"), (2400, "auto")):
+                page.set_viewport_size({"width": width, "height": 900})
+                page.wait_for_function(
+                    "want => getComputedStyle(document.querySelector("
+                    "'.list-scroll')).overflowX === want",
+                    arg=overflow,
+                )
+                assert page.evaluate(TOTAL_SHOWN), (view, width)
+        page.set_viewport_size({"width": 1500, "height": 980})
         page.get_by_role("button", name="By Paycheck").click()
         expect(page.locator("tbody tr")).to_contain_text(["Hal Example"])
         settle(page, handled)

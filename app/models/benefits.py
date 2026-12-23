@@ -36,7 +36,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
+    true,
 )
 from sqlalchemy.orm import relationship
 
@@ -60,6 +62,12 @@ EMPLOYER_CALC_METHODS = CALC_METHODS + ("match_percent",)
 BURDEN_ROUTINGS = ("fringe_pool", "job_burden")
 
 
+def _switch(on: bool) -> Column:
+    return Column(
+        Boolean, nullable=False, default=on, server_default=true() if on else false()
+    )
+
+
 class BenefitCode(Base):
     __tablename__ = "benefit_codes"
 
@@ -79,8 +87,19 @@ class BenefitCode(Base):
     reduces_state = Column(Boolean, nullable=False, default=False)
     reduces_fica = Column(Boolean, nullable=False, default=False)
     # Employer contributions that are taxable income to the employee (group
-    # term life over $50k, some fringe) — reported, not withheld from here.
+    # term life over $50k, some fringe): with this on (#1729) the employer
+    # amount is added to the wages of the taxes switched on below, and to
+    # nothing the employee is paid. The defaults are group term life's.
     employer_taxable = Column(Boolean, nullable=False, default=False)
+    employer_subject_federal = _switch(True)
+    employer_subject_state = _switch(True)
+    employer_subject_local = _switch(True)
+    employer_subject_ss = _switch(True)
+    employer_subject_medicare = _switch(True)
+    employer_subject_futa = _switch(False)
+    employer_subject_suta = _switch(False)
+    # Prints the year's taxable employer amounts in W-2 box 14
+    employer_box14_label = Column(String(20), nullable=True)
 
     # Pre-tax codes apply in this order; each changes the taxable base for
     # the next. Never rely on insertion order.
@@ -99,6 +118,11 @@ class BenefitCode(Base):
     # Codes with a running balance (loans): the assignment carries the
     # balance and the deduction stops when it reaches zero.
     tracks_balance = Column(Boolean, nullable=False, default=False)
+
+    # The W-2 box 12 code each side's amounts are reported under (#1728,
+    # services/w2_box12.BOX12_CODES); NULL = not in box 12.
+    w2_box12_employee = Column(String(2), nullable=True)
+    w2_box12_employer = Column(String(2), nullable=True)
 
     effective_from = Column(Date, nullable=True)
     effective_to = Column(Date, nullable=True)
@@ -281,6 +305,17 @@ class PayStubBenefit(Base):
     liability_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
     remittance_vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=True)
     burden_routing = Column(String(12), nullable=False, default="fringe_pool")
+    # The employer side as it was taxed on this stub (#1729). Off on every
+    # stub figured before the checkbox did anything, whatever its code said.
+    employer_taxable = _switch(False)
+    employer_subject_federal = _switch(True)
+    employer_subject_state = _switch(True)
+    employer_subject_local = _switch(True)
+    employer_subject_ss = _switch(True)
+    employer_subject_medicare = _switch(True)
+    employer_subject_futa = _switch(False)
+    employer_subject_suta = _switch(False)
+    employer_box14_label = Column(String(20), nullable=True)
     rule_json = Column(Text, nullable=True)
     # The amounts
     employee_amount = Column(Numeric(15, 2), nullable=False, default=0)
