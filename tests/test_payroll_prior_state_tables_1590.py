@@ -169,7 +169,13 @@ def test_refused_without_the_tick_and_nothing_is_written(client, db_session):
     # what the pay run form needs to offer the tick
     assert body["pay_date_year"] == 2027
     assert body["prior_state_tables"] == [
-        {"state": "VA", "name": "Virginia", "year": 2026, "published": True}
+        {
+            "state": "VA",
+            "name": "Virginia",
+            "year": 2026,
+            "published": True,
+            "not_figured": None,
+        }
     ]
     assert client.get("/api/payroll").json() == []
     assert _overrides(db_session) == []

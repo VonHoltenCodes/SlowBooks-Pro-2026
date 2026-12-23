@@ -35,7 +35,11 @@ from app.services.state_tax.ca import CAEngine
 from app.services.state_tax.generic import GenericStateEngine
 from app.services.state_tax.ny import NYEngine
 from app.services.state_tax.oregon import OregonEngine
-from app.services.state_tax.published_2027 import ENGINES_2027, applied_figures
+from app.services.state_tax.published_2027 import (
+    ENGINES_2027,
+    NOT_FIGURED_2027,
+    applied_figures,
+)
 from app.services.state_tax.table_engine import TableEngine, describe
 from app.services.state_tax.tables import DEDICATED, STATES
 from app.services.state_tax.tables_2027 import STATES_2027
@@ -59,6 +63,7 @@ __all__ = [
     "prior_state_tables_text",
     "has_published_figures",
     "published_figures_used",
+    "not_figured",
     "list_states",
     "is_supported",
 ]
@@ -95,6 +100,8 @@ _BY_YEAR: dict[int, dict[str, StateEngine]] = {
 # Reached only by a run a person chose to figure that way, and by what reads
 # the same year's unemployment wage base (the state unemployment report).
 _PUBLISHED: dict[int, dict[str, StateEngine]] = {2027: ENGINES_2027}
+# and what such a run does NOT figure, said with the choice and on the run
+_NOT_FIGURED: dict[int, dict[str, str]] = {2027: NOT_FIGURED_2027}
 
 # The employee's share of state unemployment (#1730): Alaska, New Jersey and
 # Pennsylvania withhold one, and it is paid to the state with the employer's
@@ -190,6 +197,22 @@ def has_published_figures(state_code: str, year: int | None) -> bool:
     return code not in _BY_YEAR.get(year, {}) and code in _PUBLISHED.get(year, {})
 
 
+def not_figured(state_code: str, year: int | None) -> str | None:
+    """The sentence saying what a run dated in `year`, figured for the state
+    with an earlier year's tables, leaves out although the state has
+    published it; None when there is nothing of the kind."""
+    code = (state_code or "").strip().upper()
+    if code in _BY_YEAR.get(year, {}):
+        return None
+    return _NOT_FIGURED.get(year, {}).get(code)
+
+
+def _not_figured_words(used: dict[str, int], year: int | None) -> str:
+    """Those sentences for the states of a refusal, each after a space."""
+    said = [not_figured(code, year) for code in sorted(used, key=state_name)]
+    return "".join(f" {s}" for s in said if s)
+
+
 def published_figures_used(
     year: int | None, work_state: str | None, withholding_state: str | None = None
 ) -> dict[str, list[str]]:
@@ -281,12 +304,14 @@ def state_tables_refusal(
         return (
             f"{first} To run payroll now, choose to figure "
             f"{_with_tables(used, year)}; the choice is recorded on the run."
+            f"{_not_figured_words(used, year)}"
         )
     return (
         f"{first} To run payroll now, a person signed in to SlowBooks Pro "
         f"must choose on the pay run form to figure "
         f"{_with_tables(used, year)}; "
         "an AI assistant cannot make that choice."
+        f"{_not_figured_words(used, year)}"
     )
 
 
@@ -310,6 +335,7 @@ def prior_state_tables_notes(
                 f"{state_name(code)} figured with its {got} tables, using its "
                 f"published {year} figures in place of the matching {got} ones "
                 f"(chosen when the run was made): {'; '.join(figures)}."
+                + (f" {left_out}" if (left_out := not_figured(code, year)) else "")
             )
         else:
             by_year.setdefault(got, []).append(state_name(code))

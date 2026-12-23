@@ -284,12 +284,16 @@ const PayrollPage = {
         if (!box || !states || !states.length) return;
         const names = PayrollPage._listed(states.map(s => s.name));
         const words = PayrollPage._priorTablesWords(year, states);
+        // what such a run leaves out although the state has published it (#1392)
+        const leftOut = states.filter(s => s.not_figured)
+            .map(s => `<p style="margin:0 0 6px">${escapeHtml(s.not_figured)}</p>`).join('');
         box.className = 'card note--caution';
         box.setAttribute('role', 'note');
         box.style.cssText = 'padding:10px 12px;margin:8px 0;font-size:12px;';
         box.innerHTML = `
             <p style="margin:0 0 6px">SlowBooks Pro does not yet have ${escapeHtml(String(year))} payroll tables for ${escapeHtml(names)}.
             To run payroll now, figure ${escapeHtml(words)}; federal taxes stay ${escapeHtml(String(year))}'s. The choice is recorded on the run and in the audit log.</p>
+            ${leftOut}
             <label style="display:flex;align-items:center;gap:8px;">
                 <input type="checkbox" id="pr-prior-state-tables">
                 Figure ${escapeHtml(words)}

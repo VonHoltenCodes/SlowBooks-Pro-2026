@@ -144,3 +144,19 @@ test('the list badge reads the choice, or the older sentence, or nothing', () =>
     assert.equal(PayrollPage._tablesBadge({ tables_choice: [], warnings: [] }), '');
     assert.equal(PayrollPage._tablesBadge({}), '');
 });
+
+test('the card says what such a run leaves out', () => {
+    const ctx = context();
+    const leftOut = "Maryland's family and medical leave (FAMLI) contribution, 0.9% of wages, is new in 2027 and is not figured.";
+    ctx.PayrollPage._showPriorTables(2027, [
+        { state: 'MD', name: 'Maryland', year: 2026, published: true, not_figured: leftOut },
+        { state: 'VT', name: 'Vermont', year: 2026, published: true, not_figured: null },
+    ]);
+    const html = ctx.els['pr-prior-tables'].innerHTML;
+    assert.equal(html.split('is not figured.').length, 2, 'said once');
+    assert.ok(html.indexOf('is not figured.') < html.indexOf('pr-prior-state-tables'), 'before the tick');
+    // nothing of the kind for states that leave nothing out
+    ctx.PayrollPage._showPriorTables(2027, [{ state: 'VT', name: 'Vermont', year: 2026, published: true, not_figured: null }]);
+    assert.ok(!ctx.els['pr-prior-tables'].innerHTML.includes('not figured'));
+});
+

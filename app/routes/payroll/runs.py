@@ -44,6 +44,7 @@ from app.services.state_tax import (
     employee_unemployment,
     employer_share,
     has_published_figures,
+    not_figured,
     parse_prior_state_tables,
     prior_state_tables_notes,
     prior_state_tables_text,
@@ -414,6 +415,8 @@ def _prior_tables_refusal(sentence: str, year: int, used: dict[str, int]):
                     "name": state_name(code),
                     "year": got,
                     "published": has_published_figures(code, year),
+                    # what the run would leave out, to say beside the choice
+                    "not_figured": not_figured(code, year),
                 }
                 for code, got in used.items()
             ],

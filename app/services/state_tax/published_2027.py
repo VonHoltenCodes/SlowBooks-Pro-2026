@@ -184,6 +184,15 @@ RECORDED_ONLY_2027: dict[tuple[str, str], str] = {
     ): "It is only for employers at the highest tax rate, and SlowBooks Pro does not know which employers those are.",
 }
 
+# What the person who makes the choice is told is NOT figured: a recorded
+# figure that changes what is owed and replaces nothing. (The two rates that
+# are both shares together change nothing, so they are not said.) A test holds
+# each sentence's figures to the recorded ones.
+NOT_FIGURED_2027: dict[str, str] = {
+    "MD": "Maryland's family and medical leave (FAMLI) contribution, 0.9% of wages, is new in 2027 and is not figured.",
+    "RI": "An employer at Rhode Island's highest unemployment tax rate pays on a wage base of $33,500, not the $32,000 used here.",
+}
+
 
 def tables_2026(code: str):
     """The 2026 tables a waiting state is figured with."""

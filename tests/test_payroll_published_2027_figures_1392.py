@@ -49,11 +49,19 @@ RI_FIGURES = [
     "Temporary Disability Insurance rate 1.2%",
     "Temporary Disability Insurance wage base $100,000",
 ]
+RI_LEFT_OUT = (
+    "An employer at Rhode Island's highest unemployment tax rate pays on a "
+    "wage base of $33,500, not the $32,000 used here."
+)
+MD_LEFT_OUT = (
+    "Maryland's family and medical leave (FAMLI) contribution, 0.9% of "
+    "wages, is new in 2027 and is not figured."
+)
 RI_NOTE = (
     "Rhode Island figured with its 2026 tables, using its published 2027 "
     "figures in place of the matching 2026 ones (chosen when the run was "
     "made): unemployment wage base $32,000; Temporary Disability Insurance "
-    "rate 1.2%; Temporary Disability Insurance wage base $100,000."
+    "rate 1.2%; Temporary Disability Insurance wage base $100,000. " + RI_LEFT_OUT
 )
 
 
@@ -249,7 +257,7 @@ def test_the_choice_is_still_needed():
         "SlowBooks Pro does not yet have 2027 payroll tables for Rhode Island. "
         "To run payroll now, choose to figure Rhode Island with its 2026 "
         "tables, using its published 2027 figures in place of the matching "
-        "2026 ones; the choice is recorded on the run."
+        "2026 ones; the choice is recorded on the run. " + RI_LEFT_OUT
     )
 
 
@@ -262,7 +270,8 @@ def test_a_state_with_nothing_published_is_not_said_to_use_any():
     assert state_tables_refusal(2027, ["RI", "TN", "AR"]).endswith(
         "choose to figure Arkansas and Tennessee with their 2026 tables, and "
         "Rhode Island with its 2026 tables, using its published 2027 figures "
-        "in place of the matching 2026 ones; the choice is recorded on the run."
+        "in place of the matching 2026 ones; the choice is recorded on the run. "
+        + RI_LEFT_OUT
     )
     assert prior_state_tables_notes(
         "AR:2026,RI:2026,TN:2026", 2027, {"RI": RI_FIGURES}
@@ -326,7 +335,13 @@ def test_the_run_takes_the_figures_and_names_them(client, db_session):
     r = _post_run(client, ids)
     assert r.status_code == 422, r.text
     assert r.json()["prior_state_tables"] == [
-        {"state": "RI", "name": "Rhode Island", "year": 2026, "published": True}
+        {
+            "state": "RI",
+            "name": "Rhode Island",
+            "year": 2026,
+            "published": True,
+            "not_figured": RI_LEFT_OUT,
+        }
     ]
     r = _post_run(client, ids, use_prior_state_tables=True)
     assert r.status_code == 201, r.text
@@ -385,3 +400,47 @@ def test_the_unemployment_report_uses_the_base_the_run_used(client, seed_account
     [line] = sui["employees"]
     assert float(line["total_wages"]) == 34000
     assert float(line["suta_taxable_wages"]) == 32000
+
+
+# --- what such a run leaves out is said with the choice and on the run --------
+def test_what_is_not_figured_is_said_and_holds_the_recorded_figures():
+    from app.services.state_tax import not_figured
+    from app.services.state_tax.published_2027 import NOT_FIGURED_2027
+
+    assert NOT_FIGURED_2027 == {"MD": MD_LEFT_OUT, "RI": RI_LEFT_OUT}
+    # each sentence is about a figure that is recorded and replaces nothing,
+    # and says the recorded value: 0.9% is 0.009; $33,500 and $32,000
+    assert ("MD", "famli_rate") in RECORDED_ONLY_2027
+    assert VERIFIED_2027["MD"]["famli_rate"][0] == D("0.009")
+    assert ("RI", "suta_wage_base_highest_rate") in RECORDED_ONLY_2027
+    assert VERIFIED_2027["RI"]["suta_wage_base_highest_rate"][0] == D(33500)
+    assert VERIFIED_2027["RI"]["suta_wage_base"][0] == D(32000)
+
+    assert not_figured("md", 2027) == MD_LEFT_OUT
+    # nothing to say for another year, a state with nothing left out, or one
+    # whose 2027 tables are complete
+    assert not_figured("MD", 2026) is None
+    assert not_figured("VT", 2027) is None
+    assert not_figured("IL", 2027) is None
+
+    # the refusal, for a person and for a token, and the run's own note
+    assert state_tables_refusal(2027, ["MD"]).endswith(
+        "the choice is recorded on the run. " + MD_LEFT_OUT
+    )
+    assert state_tables_refusal(2027, ["MD"], by_person=False).endswith(
+        "an AI assistant cannot make that choice. " + MD_LEFT_OUT
+    )
+    assert state_tables_refusal(2027, ["RI", "MD"]).endswith(
+        "recorded on the run. " + MD_LEFT_OUT + " " + RI_LEFT_OUT
+    )
+    assert prior_state_tables_notes(
+        "MD:2026", 2027, {"MD": ["unemployment wage base $8,500"]}
+    ) == [
+        "Maryland figured with its 2026 tables, using its published 2027 "
+        "figures in place of the matching 2026 ones (chosen when the run was "
+        "made): unemployment wage base $8,500. " + MD_LEFT_OUT
+    ]
+    # a run made before the figures were used claims nothing of the kind
+    assert prior_state_tables_notes("MD:2026") == [
+        "Maryland figured with 2026 tables (chosen when the run was made)."
+    ]
