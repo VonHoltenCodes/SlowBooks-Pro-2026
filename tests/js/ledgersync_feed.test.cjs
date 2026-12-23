@@ -72,6 +72,18 @@ test('not connected: the logo, the way to a setup token, and one labelled box', 
     assert.doesNotMatch(html, /Disconnect|Refresh accounts|<table/);
 });
 
+test('an account chosen for a bank account that holds a replaced one says what it brings', () => {
+    const { B } = load();
+    for (const draw of [() => B._renderLedgersyncSection(feed({ replaced_after: { a1: '2026-08-10' } }), feeds, rows),
+        () => B._ledgersyncCard(feed({ replaced_after: { a1: '2026-08-10' } }), feeds, rows)]) {
+        const html = draw();
+        assert.match(row(html, 'a1'), /Imports what is dated after [^<]*2026[^<]*: its bank account already holds/);
+        if (html.includes('data-ledgersync-account="a2"')) assert.doesNotMatch(row(html, 'a2'), /Imports what is dated after/);
+    }
+    // and nothing of the kind without one
+    assert.doesNotMatch(B._renderLedgersyncSection(feed(), feeds, rows), /Imports what is dated after/);
+});
+
 test('connected: who it is, a box for each account that imports, the rest grayed', () => {
     const html = load().B._renderLedgersyncSection(feed(), feeds, rows);
     assert.match(html, /<strong>Example &amp; Company<\/strong>/);

@@ -38,13 +38,22 @@ the first may already have been used.
 
 **Checking and savings accounts in US dollars.** A bank sign-in often shares more
 than that. Credit cards, loans, investment accounts and accounts in another
-currency are listed, grayed, as "Not imported in this version".
+currency are listed, grayed, as "Not imported in this version". So is an account
+LedgerSync holds only statements and check images for: it has no transactions to
+give.
 
 **Posted transactions.** A pending one waits until the bank posts it.
 
-Sync runs when you click **Sync LedgerSync**. Each sync checks the chosen date
-range again and skips the transactions already imported. A paid check brings its
-check number, so it finds the check written in the books by its number.
+Sync runs when you click **Sync LedgerSync**. Each sync skips the transactions
+already imported. A paid check brings its check number, so it finds the check
+written in the books by its number.
+
+The first sync of an account reads everything LedgerSync has for it and keeps
+what is dated on or after the date you chose. A later sync reads what LedgerSync
+has recorded since, and goes on until it is past the last 30 days, because a bank
+can report a transaction weeks after its date. Choosing an earlier date reads
+everything again. LedgerSync asks for one request a second, so a long history
+takes about a second for every 500 transactions.
 
 If a transaction's date or amount cannot be read, nothing is imported for that
 account and a message says which account it was; the others still import.
@@ -55,7 +64,17 @@ duplicates from another feed or from a bank file.
 **Refresh accounts** (on the Bank Accounts card and in the setup) reads the list
 again, so an account you add at LedgerSync appears. An account that imports and is
 no longer shared stays on the list, marked **Gone from LedgerSync**, until you set
-it to not imported. The register balance comes from your own ledger; connecting
+it to not imported.
+
+**An account removed and added again at LedgerSync** comes back as a new one, and
+LedgerSync gives its old transactions new IDs. Set the one marked gone to not
+imported and choose the same bank account for the new one: it then imports only
+what is dated after the last LedgerSync transaction already in that bank account,
+and the setup says so beside it. Without that, the old transactions would come in
+a second time.
+
+If LedgerSync lists the same bank account twice, from two of its data sources,
+import only one of them. The register balance comes from your own ledger; connecting
 does not create an opening balance.
 
 ## When a bank needs a new sign-in

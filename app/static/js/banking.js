@@ -507,9 +507,15 @@ const BankingPage = {
     _LEDGERSYNC_TYPES: {
         checking: 'Checking', savings: 'Savings', credit_card: 'Credit card', loan: 'Loan', investment: 'Investment',
     },
-    _ledgersyncName(a) {
+    _ledgersyncName(a, feed) {
+        // An account removed and added again at LedgerSync has new IDs for
+        // the same transactions: chosen for the bank account that holds the
+        // old ones, it brings only what is dated after the last of them.
+        const after = feed && feed.replaced_after && feed.replaced_after[a.id];
         return `${escapeHtml(a.name)} ${a.last_four ? '••••' + escapeHtml(a.last_four) : ''}`
-            + (a.gone ? '<div><span class="badge badge-void">Gone from LedgerSync</span></div>' : '');
+            + (a.gone ? '<div><span class="badge badge-void">Gone from LedgerSync</span></div>' : '')
+            + (after ? `<div class="form-hint">Imports what is dated after ${escapeHtml(formatDate(after))}: its bank account already holds
+                LedgerSync transactions up to then, from an account LedgerSync has since replaced.</div>` : '');
     },
     _ledgersyncType(a) {
         return (BankingPage._LEDGERSYNC_TYPES[a.type] || 'Other') + (a.currency === 'USD' ? '' : ` (${escapeHtml(a.currency)})`);
@@ -534,15 +540,15 @@ const BankingPage = {
     _ledgersyncCard(feed, feeds, rows) {
         // an account this version does not import is on the setup's list only
         const tableRows = feed.accounts.filter(a => a.importable || feed.account_map[a.id]).map(a => `<tr data-ledgersync-account="${escapeHtml(a.id)}">
-            <td>${BankingPage._ledgersyncName(a)}</td>
+            <td>${BankingPage._ledgersyncName(a, feed)}</td>
             <td class="amount">${a.balance && !a.gone ? escapeHtml(a.balance) + ' USD' : '—'}</td>
             <td>${BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'], true)}</td></tr>`).join('');
         return `<div class="card" id="bank-feed-ledgersync" style="margin-top:16px;"><div class="card-header">Bank Feed (LedgerSync) ${hintList('Bank Feed (LedgerSync)', [
             { text: `A sync brings posted deposits and withdrawals into <em>To review</em>.
             Match them to payments already recorded, or review and add them to your books.
             Syncing does not mark invoices paid.` },
-            { name: 'Import transactions posted since', id: 'ledgersync-since-help', text: `A sync checks this whole date range again and skips transactions already imported.
-                    Choose an earlier date to bring in more history. Use one feed source per bank account to avoid duplicates from other imports.` },
+            { name: 'Import transactions posted since', id: 'ledgersync-since-help', text: `A sync brings what LedgerSync has recorded since the last one and skips transactions already imported.
+                    Choose an earlier date to bring in more history, which reads everything again. Use one feed source per bank account to avoid duplicates from other imports.` },
         ])}</div>
             <p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
             <p>${feed.last_sync ? 'Last successful sync: ' + escapeHtml(feed.last_sync.replace('T', ' ')) : 'Not synced yet.'}</p>
@@ -585,7 +591,7 @@ const BankingPage = {
             // the cells have a color of their own, so each is grayed
             const td = (a) => a.importable ? '<td>' : '<td style="color:var(--text-muted);">';
             const tableRows = feed.accounts.map(a => `<tr data-ledgersync-account="${escapeHtml(a.id)}">
-                ${td(a)}${BankingPage._ledgersyncName(a)}</td>
+                ${td(a)}${BankingPage._ledgersyncName(a, feed)}</td>
                 ${td(a)}${BankingPage._ledgersyncType(a)}</td>
                 ${td(a)}${a.importable || feed.account_map[a.id]
                     ? BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'])
