@@ -880,11 +880,20 @@ def _server_already_running(port: int) -> bool:
         return False
 
 
-PORT_TAKEN_MESSAGE = (
-    "SlowBooks Pro is already running (another window is open). "
-    "Close it first -- or end the SlowBooksPro process in Task "
-    "Manager if no window is visible -- then try again."
-)
+def port_taken_message(platform: str = sys.platform) -> str:
+    """The already-running sentence, naming where this system ends a process
+    by hand: it said Task Manager on a Mac too (2.33.3 round 2, PM2-1)."""
+    where = {"win32": "Task Manager", "darwin": "Activity Monitor"}.get(
+        platform, "your system monitor"
+    )
+    return (
+        "SlowBooks Pro is already running (another window is open). "
+        f"Close it first -- or end the SlowBooksPro process in {where} "
+        "if no window is visible -- then try again."
+    )
+
+
+PORT_TAKEN_MESSAGE = port_taken_message()
 
 
 class LockedCompany(RuntimeError):

@@ -85,3 +85,17 @@ def test_the_window_loop_is_given_the_rule():
     assert source.index("_close_documents_with(api._window)") < source.index(
         "webview.start("
     )
+
+
+def test_the_already_running_sentence_names_this_systems_process_list():
+    """It said Task Manager on a Mac too (2.33.3 round 2, PM2-1)."""
+    names = {
+        "win32": "Task Manager",
+        "darwin": "Activity Monitor",
+        "linux": "your system monitor",
+    }
+    for platform, name in names.items():
+        sentence = dl.port_taken_message(platform)
+        assert f"in {name} if no window is visible" in sentence
+        assert not any(other in sentence for other in set(names.values()) - {name})
+    assert dl.PORT_TAKEN_MESSAGE == dl.port_taken_message(dl.sys.platform)

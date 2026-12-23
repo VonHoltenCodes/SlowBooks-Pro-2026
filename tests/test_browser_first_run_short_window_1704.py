@@ -155,6 +155,12 @@ def test_tab_stays_on_the_splash_while_it_is_up(browser):  # noqa: F811
             )
             == "-3px"
         )
+        # and it has no halo: outside the ring, the frame cut its sides and
+        # left two white bands above and below (PM2-2, the 2.33.3 gate)
+        assert (
+            page.evaluate("() => getComputedStyle(document.activeElement).boxShadow")
+            == "none"
+        )
         page.keyboard.press("Shift+Tab")
         assert page.evaluate("() => document.activeElement.id") == "splash-dismiss"
         # from the page itself, Tab lands on the splash, either way round

@@ -2969,8 +2969,10 @@ tr.clickable { cursor: pointer; }
 .splash-scroll > :last-child { margin-bottom: 4px; }
 /* Its focus ring is drawn inside it: it reaches the frame's sides, so a
    ring outside it lost its two sides to the frame and showed as two bands
-   (PM1-3, 2.33.3 gate). */
-.splash-scroll:focus-visible { outline-offset: -3px; }
+   (PM1-3, 2.33.3 gate). The ring's halo is left off here: it lies outside
+   the ring, where the frame cut its sides and left two white bands above
+   and below (PM2-2), and the gold needs none on the splash's navy. */
+.splash-scroll:focus-visible { outline-offset: -3px; box-shadow: none; }
 
 .splash-box::before {
     content: '';
