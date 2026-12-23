@@ -467,6 +467,10 @@ Who reads it, each on purpose:
   periods, so its employees are not on line 1 unless a pay run puts them
   there; `line_1_opening_employees` counts those left out, and the PDF says
   so beside line 1. `num_employees` stays everyone paid in the quarter.
+  Line 16 (`month_liability`, #1753) is line 12's liability by the month of
+  the pay date, in the quarter's order, for a monthly schedule depositor. An
+  opening has no month: its liability is `opening_liability`, and the three
+  months and it add up to line 12.
 - **Tax liability schedule**: the quarter's opening amounts, as
   `prior_system` on each line beside `due` (what is left to deposit), so the
   941 line equals line 12.
@@ -490,7 +494,8 @@ Who reads it, each on purpose:
   sentence says the form comes out differently now.
   A 941 generated before line 1 had its own count (#1752) is compared
   without it (`without_line_1`), and the sentence gives both counts when
-  they differ.
+  they differ; one generated before the tax by month (#1753) is compared
+  without that (`without_months`), and the sentence says the lines are new.
 - Not counted: benefit remittances, the pay-run list, NACHA and the payroll
   journal.
 

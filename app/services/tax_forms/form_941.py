@@ -5,6 +5,7 @@
 # quarter into the wage/withholding totals reported on IRS Form 941.
 # ============================================================================
 
+import calendar
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -111,6 +112,39 @@ def without_line_1(figures: dict) -> dict | None:
     return {k: v for k, v in figures.items() if k not in _LINE_1_KEYS}
 
 
+# Line 16's figures, which a 941 generated before #1753 did not have.
+_MONTH_KEYS = frozenset(("month_liability", "opening_liability"))
+
+
+def without_months(figures: dict) -> dict:
+    """A 941's figures as one generated before #1753 had them, with no split
+    of the liability by month."""
+    return {k: v for k, v in figures.items() if k not in _MONTH_KEYS}
+
+
+def quarter_months(quarter: int) -> list[str]:
+    """The names of the quarter's three months, for line 16."""
+    return [calendar.month_name[3 * quarter - back] for back in (2, 1, 0)]
+
+
+def _liability(row) -> Decimal:
+    """What a pay stub, or an opening's quarter, adds to line 12: federal
+    income tax and both shares of Social Security and Medicare."""
+    return sum(
+        (
+            Decimal(str(getattr(row, field) or 0))
+            for field in (
+                "federal_tax",
+                "ss_tax",
+                "employer_ss_tax",
+                "medicare_tax",
+                "employer_medicare_tax",
+            )
+        ),
+        Decimal("0"),
+    )
+
+
 def _fica_wages(stub: PayStub) -> tuple[Decimal, Decimal]:
     """(Social Security wages, Medicare wages): the gross less the pre-tax
     benefit amounts that reduce FICA wages (Section 125 cafeteria plans,
@@ -151,9 +185,15 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
     what was withheld and matched. Printing the per-paycheck sums on 5a/5c
     showed 12.4% of $3,726.67 as $462.10 (2.17.3, macbase1 F23).
 
+    `month_liability` is line 16 for a monthly schedule depositor: line 12's
+    liability by the month of the pay date, the quarter's three months in
+    order (#1753). An opening balance is kept by quarter and has no month, so
+    its liability is `opening_liability`; the three months and it add up to
+    line 12.
+
     `legacy` figures it as SlowBooks did before 2.29.0 (each earlier stub's
     gross toward the wage base and the threshold, the 2026 Social Security
-    base for every year), without line 1's own figures: Form history's Check
+    base for every year), without line 1's own figures or line 16's: Form history's Check
     uses it to tell a 941 generated then from books that changed
     (document_check).
     """
@@ -172,6 +212,8 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
     ss_wages = Decimal("0")
     medicare_wages = Decimal("0")
     additional_wages = Decimal("0")
+    months = [Decimal("0")] * 3  # line 12's liability, by month of pay date
+    opening_liability = Decimal("0")
     # What already counted toward each employee's Social Security wage base
     # and Additional Medicare threshold: the measure the paycheck used
     # (ytd.wage_base_ytd): a stub's FICA wages, an opening's own taxable
@@ -217,6 +259,7 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
             ss_employer += Decimal(str(row.employer_ss_tax or 0))
             medicare_employee += Decimal(str(row.medicare_tax or 0))
             medicare_employer += Decimal(str(row.employer_medicare_tax or 0))
+            opening_liability += _liability(row)
             ss_wages += row_ss
             medicare_wages += row_med
             additional_wages += _additional_medicare_wages(row_med, med_prior)
@@ -242,6 +285,7 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
         ss_employer += Decimal(str(s.employer_ss_tax or 0))
         medicare_employee += Decimal(str(s.medicare_tax or 0))
         medicare_employer += Decimal(str(s.employer_medicare_tax or 0))
+        months[s.pay_run.pay_date.month - start.month] += _liability(s)
         ss_wages += _capped_wages(ss, ss_prior, wage_base)
         medicare_wages += med
         additional_wages += _additional_medicare_wages(med, med_prior)
@@ -294,6 +338,9 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
         on_line_1 = _line_1_employee_ids(db, year, quarter)
         figures["line_1_employees"] = len(on_line_1)
         figures["line_1_opening_employees"] = len(opening_ids - on_line_1)
+        # Line 16 — the liability by month, and what has no month
+        figures["month_liability"] = [_q(month) for month in months]
+        figures["opening_liability"] = _q(opening_liability)
     return figures
 
 
@@ -306,6 +353,7 @@ def generate_941_pdf(
     html_str = template.render(
         data=data,
         line_1_date=line_1_date(year, quarter),
+        months=quarter_months(quarter),
         company=company or {},
         audit=audit or {},
     )
