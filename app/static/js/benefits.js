@@ -97,12 +97,36 @@ const BenefitsPage = {
             }) : '<div class="empty-state"><p>No benefit codes yet — seed the standard set or add one.</p></div>'}`;
     },
 
+    // The taxes a taxable employer side is subject to (#1729); the ones
+    // group term life is, ticked on a new code
+    EMPLOYER_TAXES: [
+        ['employer_subject_federal', 'Federal income tax', true],
+        ['employer_subject_state', 'State income tax', true],
+        ['employer_subject_local', 'Local income tax', true],
+        ['employer_subject_ss', 'Social Security', true],
+        ['employer_subject_medicare', 'Medicare', true],
+        ['employer_subject_futa', 'Federal unemployment (FUTA)', false],
+        ['employer_subject_suta', 'State unemployment (SUTA)', false],
+    ],
+
+    _employerTaxHtml(c) {
+        return `<fieldset id="ben-employer-tax" style="margin:8px 0;"${c.employer_taxable ? '' : ' hidden'}><legend>Employer side is subject to ${hint(`The whole employer amount of each paycheck is added to the wages of the taxes ticked here, on the paycheck, the W-2 and the tax returns. It is not paid to the employee: gross pay stays the same, and the tax on it comes out of the paycheck.
+                    The ticks a new code starts with are the ones for group-term life insurance over $50,000. Only its taxable cost belongs here: if the company's premium is more than that, leave this code's employer side untaxed and use an earnings type marked "Not paid in cash" for the taxable part.
+                    States differ, so check with a tax professional.`, 'Employer side is subject to')}</legend>
+                    <div style="display:flex;gap:6px 16px;flex-wrap:wrap;">${BenefitsPage.EMPLOYER_TAXES.map(([key, label]) =>
+                        `<label><input type="checkbox" name="${key}" ${c[key] ? 'checked' : ''}> ${label}</label>`).join('')}</div>
+                    <div class="form-group" style="margin-top:8px;"><label for="ben-box14">W-2 box 14 label ${hint("Prints the year's taxable employer amounts of this code in box 14 of the employee's W-2 under this label. Leave it blank to print nothing.", 'W-2 box 14 label')}</label>
+                        <input id="ben-box14" name="employer_box14_label" maxlength="20" value="${escapeHtml(c.employer_box14_label || '')}"></div>
+                </fieldset>`;
+    },
+
     async showCodeForm(id = null) {
         const { accounts, vendors } = await BenefitsPage._lookups();
         let c = { code: '', name: '', kind: 'deduction', category: 'pretax', calc_method: 'fixed_amount', employer_calc_method: '',
                   reduces_federal: true, reduces_state: true, reduces_fica: false, employer_taxable: false, sequence: 100,
                   expense_account_id: '', liability_account_id: '', remittance_vendor_id: '', burden_routing: 'fringe_pool',
-                  tracks_balance: false, effective_from: '', effective_to: '', notes: '' };
+                  tracks_balance: false, effective_from: '', effective_to: '', notes: '',
+                  ...Object.fromEntries(BenefitsPage.EMPLOYER_TAXES.map(([key, , on]) => [key, on])) };
         if (id) c = await API.get(`/benefits/codes/${id}`);
         const sel = (name, options, value) => `<select name="${name}">${options.map(([v, l]) => `<option value="${v}" ${String(value) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
         const methods = [['fixed_amount', 'Fixed amount per period'], ['percent_of_gross', 'Percent of gross'], ['percent_of_taxable', 'Percent of taxable (after earlier codes)'], ['amount_per_hour', 'Amount per hour'], ['tiered', 'Tiered bands']];
@@ -139,9 +163,10 @@ const BenefitsPage = {
                     <label><input type="checkbox" name="reduces_federal" ${c.reduces_federal ? 'checked' : ''}> Reduces federal wages</label>
                     <label><input type="checkbox" name="reduces_state" ${c.reduces_state ? 'checked' : ''}> Reduces state wages</label>
                     <label><input type="checkbox" name="reduces_fica" ${c.reduces_fica ? 'checked' : ''}> Reduces FICA wages</label>
-                    <label><input type="checkbox" name="employer_taxable" ${c.employer_taxable ? 'checked' : ''}> Employer side is taxable to employee</label>
+                    <label><input type="checkbox" name="employer_taxable" ${c.employer_taxable ? 'checked' : ''} onchange="this.form.querySelector('#ben-employer-tax').hidden = !this.checked"> Employer side is taxable to employee</label>
                     <label><input type="checkbox" name="tracks_balance" ${c.tracks_balance ? 'checked' : ''}> Tracks a balance (loan)</label>
                 </div>
+                ${BenefitsPage._employerTaxHtml(c)}
                 <div class="form-group"><label>Notes</label><input name="notes" value="${escapeHtml(c.notes || '')}"></div>
                 ${rateBlock}
                 <div class="form-actions">
@@ -167,7 +192,9 @@ const BenefitsPage = {
             effective_from: raw.effective_from || null, effective_to: raw.effective_to || null,
             notes: raw.notes || null,
         };
-        for (const k of ['reduces_federal', 'reduces_state', 'reduces_fica', 'employer_taxable', 'tracks_balance']) data[k] = f[k].checked;
+        for (const k of ['reduces_federal', 'reduces_state', 'reduces_fica', 'employer_taxable', 'tracks_balance',
+            ...BenefitsPage.EMPLOYER_TAXES.map(([key]) => key)]) data[k] = f[k].checked;
+        data.employer_box14_label = raw.employer_box14_label || null;
         if (!id) {
             data.rate = {
                 effective_from: todayISO(),
