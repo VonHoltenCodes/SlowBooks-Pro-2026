@@ -3797,6 +3797,28 @@ def _track_window_geometry(window, tracker: WindowGeometryTracker, path: Path):
     events.closing += lambda: (save_window_geometry(tracker.geometry(), path), None)[1]
 
 
+def _close_document_windows(main) -> None:
+    """Close every window but the main one. A saved PDF, a W-2, a pay stub
+    and a printed page each open a window of their own, and the window loop
+    runs until the last window closes: with one of them left open, closing
+    the main window left the app running with no window to come back to, and
+    the next start answered "already running" (2.33.3 round 2, N2-1)."""
+    import webview
+
+    for other in list(getattr(webview, "windows", None) or ()):
+        if other is main:
+            continue
+        try:
+            other.destroy()
+        except Exception as exc:  # one that is already closing
+            print(f"A document window did not close with the main window: {exc!r}")
+
+
+def _close_documents_with(main) -> None:
+    """When the main window has closed, its document windows close too."""
+    main.events.closed += lambda: _close_document_windows(main)
+
+
 def run_window(port: int, log_fh=None) -> int:
     # Before anything loads pywebview's .NET backend (listing the screens
     # below does): a portable copy extracted from a downloaded .zip.
@@ -3890,6 +3912,10 @@ def run_window(port: int, log_fh=None) -> int:
         _watch_window_opened(api._window, session)
     except Exception:
         pass  # without the events every error reads as a failed start
+    try:
+        _close_documents_with(api._window)
+    except Exception as exc:  # an older pywebview without the event
+        print(f"Document windows will not close with the main window: {exc}")
     try:
         # Require the WebView2 (Chromium) renderer on Windows. Without this,
         # pywebview silently falls back to the legacy IE/MSHTML control on
