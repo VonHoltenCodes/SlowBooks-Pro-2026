@@ -37,6 +37,11 @@ from app.services.state_tax import (
 )
 
 D = Decimal
+CHOICE = (
+    "Virginia figured with its 2026 tables, using its published 2027 figures in "
+    "place of the matching 2026 ones (chosen when the run was made): "
+    "unemployment wage base $8,000."
+)
 REVISION = "f3c8a2d6b190"
 BELOW = "e7b3c1d9a5f2"
 
@@ -51,13 +56,15 @@ def test_idaho_has_no_2027_tables_and_kentucky_does():
 def test_the_refusal_names_the_state_and_the_choice():
     assert state_tables_refusal(2027, ["VA"]) == (
         "SlowBooks Pro does not yet have 2027 payroll tables for Virginia. To "
-        "run payroll now, choose to figure Virginia with its 2026 tables; the "
+        "run payroll now, choose to figure Virginia with its 2026 tables, using "
+        "its published 2027 figures in place of the matching 2026 ones; the "
         "choice is recorded on the run."
     )
     assert state_tables_refusal(2027, ["va", "GA", "KY", "", None]) == (
         "SlowBooks Pro does not yet have 2027 payroll tables for Georgia and "
         "Virginia. To run payroll now, choose to figure Georgia and Virginia with their "
-        "2026 tables; the choice is recorded on the run."
+        "2026 tables, using their published 2027 figures in place of the matching "
+        "2026 ones; the choice is recorded on the run."
     )
 
 
@@ -66,7 +73,8 @@ def test_a_token_is_told_a_person_must_choose():
     assert msg == (
         "SlowBooks Pro does not yet have 2027 payroll tables for Virginia. To "
         "run payroll now, a person signed in to SlowBooks Pro must choose on "
-        "the pay run form to figure Virginia with its 2026 tables; an AI "
+        "the pay run form to figure Virginia with its 2026 tables, using its "
+        "published 2027 figures in place of the matching 2026 ones; an AI "
         "assistant cannot make that choice."
     )
     assert "MCP" not in msg
@@ -81,6 +89,10 @@ def test_the_choice_is_recorded_and_read_back():
     assert prior_state_tables_notes(text) == [
         "Georgia and Virginia figured with 2026 tables (chosen when the run was made)."
     ]
+    # with the published figures the run recorded, each state names its own
+    assert prior_state_tables_notes(
+        text, 2027, {"VA": ["unemployment wage base $8,000"]}
+    ) == ["Georgia figured with 2026 tables (chosen when the run was made).", CHOICE]
     assert prior_state_tables_text({}) is None
     assert prior_state_tables_notes(None) == []
     assert prior_state_years(2027, ["KY", "WA", ""]) == {}
@@ -157,7 +169,13 @@ def test_refused_without_the_tick_and_nothing_is_written(client, db_session):
     # what the pay run form needs to offer the tick
     assert body["pay_date_year"] == 2027
     assert body["prior_state_tables"] == [
-        {"state": "VA", "name": "Virginia", "year": 2026}
+        {
+            "state": "VA",
+            "name": "Virginia",
+            "year": 2026,
+            "published": True,
+            "not_figured": None,
+        }
     ]
     assert client.get("/api/payroll").json() == []
     assert _overrides(db_session) == []
@@ -190,16 +208,11 @@ def test_with_the_tick_state_figures_are_2026s_and_federal_2027s(client, db_sess
     assert r.status_code == 201, r.text
     run = r.json()
     assert run["prior_state_tables"] == "VA:2026"
-    assert (
-        "Virginia figured with 2026 tables (chosen when the run was made)."
-        in run["notes"]
-    )
+    assert CHOICE in run["notes"]
     # read back, the run still says so
     got = person.get(f"/api/payroll/{run['id']}").json()
     assert got["prior_state_tables"] == "VA:2026"
-    assert got["notes"][0] == (
-        "Virginia figured with 2026 tables (chosen when the run was made)."
-    )
+    assert got["notes"][0] == CHOICE
 
     r = _post_run(person, before["id"], pay_date="2026-01-09")
     assert r.status_code == 201, r.text
@@ -230,6 +243,7 @@ def test_with_the_tick_state_figures_are_2026s_and_federal_2027s(client, db_sess
     assert row.new_values["prior_state_tables"] == "VA:2026"
     assert row.new_values["states"] == {"Virginia": 2026}
     assert row.new_values["pay_date"] == "2027-01-08"
+    assert row.new_values["note"] == CHOICE
 
 
 def test_a_state_with_2027_tables_records_nothing_even_with_the_tick(

@@ -258,6 +258,11 @@ jobs:
     needs: build
     # Signing secrets exist only in the canonical repo; forks build unsigned.
     if: github.repository == 'VonHoltenCodes/SlowBooks-Pro-2026'
+    # The Developer ID certificate and the notary password are secrets of the
+    # `release` environment and of nothing else, so only a job bound to it can
+    # read them, under that environment's protection rules (as the Windows
+    # signing job is). A job that drops this line gets empty secrets.
+    environment: release
     runs-on: macos-15
     timeout-minutes: 60
     steps:

@@ -29,7 +29,11 @@ from app.services.state_tax import state_tables_year
 from app.models.bank_accounts import DepositType
 
 ROOT = Path(__file__).resolve().parent.parent
-CHOICE = "Virginia figured with 2026 tables (chosen when the run was made)."
+CHOICE = (
+    "Virginia figured with its 2026 tables, using its published 2027 figures in "
+    "place of the matching 2026 ones (chosen when the run was made): "
+    "unemployment wage base $8,000."
+)
 BARE_NAME = re.compile(r"SlowBooks(?! Pro)")
 
 
