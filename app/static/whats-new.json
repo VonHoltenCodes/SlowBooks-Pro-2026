@@ -19,6 +19,8 @@
       "Windows: a printed document no longer carries the web view's date, title, address and page count.",
       "+ W-2 box 12: a benefit code can carry a box 12 code for the employee's and the employer's amounts, the W-2 prints them in boxes 12a to 12d and marks Retirement plan in box 13, and the W-3 has box 12a. Seed standard codes adds a SIMPLE IRA.",
       "+ Save As on a report in the desktop app: a PDF or a CSV, in the folder and under the name you choose.",
+      "+ Wages taxed and not paid in cash: an earnings type marked so adds to taxable wages and the W-2 without adding to gross or net pay, for an S corporation shareholder's health premiums or group-term life. Earnings Types has Add 2% Shareholder Health, and an employee has a more-than-2% shareholder mark.",
+      "A benefit code's \"Employer side is taxable to employee\" now taxes the employer's amount on new paychecks, for the taxes ticked beside it. It was saved and did nothing before: check any code that has it ticked.",
       "The employee's share of state unemployment (Alaska, New Jersey, Pennsylvania) posts to the SUTA payable account with the employer's.",
       "The unlock screen names a restored copy as the company list does, and each company's Open on the first screen is a button the keyboard reaches."
     ]
