@@ -321,7 +321,8 @@ The Windows and Apple Silicon desktop builds freeze the same codebase
 with PyInstaller + pywebview. Both sign in CI on every release tag:
 Windows via Azure Trusted Signing, macOS with the project's Apple
 Developer ID — signed, notarized, and stapled on the runner (signing
-credentials live only in repo secrets, never in the repo).
+credentials live only in the `release` environment's secrets, never in
+the repo).
 
 Full layout in [docs/development.md](docs/development.md).
 
