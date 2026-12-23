@@ -184,18 +184,34 @@ def test_tab_stays_on_the_splash_while_it_is_up(browser):  # noqa: F811
 
 def test_setup_over_the_splash_keeps_its_own_tab(browser):  # noqa: F811
     """First-run Setup opens over the splash; Tab walks Setup's fields then,
-    and never drops to the splash underneath."""
+    and never drops to the splash underneath: not from its last control
+    either, where six Tabs never got (2.33.3 round 2, P2-1)."""
     page = _setup(browser, 1280, 600)
     try:
         assert page.evaluate(
             "() => !document.getElementById('splash').classList.contains('hidden')"
         ), "the splash is up under Setup, which is the case this guards"
-        for _ in range(6):
+        on_setup = (
+            "() => document.getElementById('auth-overlay')"
+            ".contains(document.activeElement)"
+        )
+        seen = []
+        for _ in range(30):  # more than twice round
             page.keyboard.press("Tab")
-            assert page.evaluate(
-                "() => document.getElementById('auth-overlay')"
-                ".contains(document.activeElement)"
-            )
+            assert page.evaluate(on_setup)
+            seen.append(page.evaluate("() => document.activeElement.id"))
+        assert seen.count("auth-submit") >= 2, seen  # it went round
+        # the stop after the last is the first, and back again
+        page.focus("#auth-submit")
+        page.keyboard.press("Tab")
+        first = page.evaluate("() => document.activeElement.id")
+        assert page.evaluate(on_setup) and first != "auth-submit"
+        page.keyboard.press("Shift+Tab")
+        assert page.evaluate("() => document.activeElement.id") == "auth-submit"
+        # from nowhere, Tab lands on Setup, not on what it covers
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("Tab")
+        assert page.evaluate(on_setup)
     finally:
         page.close()
 

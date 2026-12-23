@@ -7,7 +7,7 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
-### v2.33.3 — A new company's first hour: New Company asks the company type, imports say what happened and Import from Report CSV has a Dry Run, one copy of the app at a time, and an edited payment keeps its bank match
+### v2.33.3 — A new company's first hour, W-2 box 12 and wages that are taxed and not paid in cash, Save As on a report, one copy of the app at a time, and an edited payment keeps its bank match
 
 **Save As on a report (#1693, @KeithBerg321).** Save PDF and Save CSV always put a report in Documents/SlowBooks Pro/Reports, so a report meant for a client's folder had to be found and moved. In the desktop app a report's toolbar, and the Financial Statements pack, now have **Save As**: choose PDF or CSV, then the folder and the name in the system's own Save window. The next Save As opens in the folder the last one used, until SlowBooks Pro is closed. Save PDF, Save CSV and Print are unchanged.
 
