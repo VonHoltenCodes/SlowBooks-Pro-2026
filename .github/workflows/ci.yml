@@ -863,11 +863,14 @@ jobs:
           # PostgreSQL step of test_migration_w2_box12_1728.py and of
           # test_migration_non_cash_1729.py, and two tests in
           # test_w2_box12_1728.py that render a W-2, which needs the PDF engine.
-          # 609 on the release candidate: the journal form's two browser
+          # 607: test_the_pay_stub_of_such_a_run_still_prints in
+          # test_payroll_published_2027_figures_1392.py prints a pay stub, which
+          # needs the PDF engine.
+          # 610 on the release candidate: the journal form's two browser
           # modules (test_browser_journal_next_line.py for #1687,
           # test_browser_account_add_journal_and_item.py for #1688) and the
           # browser module test_browser_own_questions_1706.py.
-          MAX_SKIPS: "609"
+          MAX_SKIPS: "610"
         run: |
           total=0
           for f in shards/*/skips.txt; do

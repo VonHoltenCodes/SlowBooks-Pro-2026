@@ -28,6 +28,7 @@ from app.schemas.payroll import PayRunCreate, PayRunResponse
 from app.schemas.deductions import GrossUpRequest, GrossUpResponse
 from app.services.payroll_accounts import PayrollAccountProblem, posting_accounts
 from app.services.payroll_service import (
+    META_PUBLISHED_FIGURES,
     META_TABLES_YEAR,
     TABLE_YEARS,
     _q,
@@ -42,10 +43,13 @@ from app.services.state_tax.wa import salaried_lni_hours
 from app.services.state_tax import (
     employee_unemployment,
     employer_share,
+    has_published_figures,
+    not_figured,
     parse_prior_state_tables,
     prior_state_tables_notes,
     prior_state_tables_text,
     prior_state_years,
+    published_figures_used,
     state_name,
 )
 from app.services.accounting import create_journal_entry
@@ -110,6 +114,28 @@ def _tables_notes(run: PayRun) -> list[str]:
         year, states, parse_prior_state_tables(run.prior_state_tables)
     )
     return [note] if note else []
+
+
+def _merge_published(into: dict[str, list[str]], more) -> None:
+    """Add a stub's published figures (words by state) to a run's, each once."""
+    if not isinstance(more, dict):
+        return
+    for code, words in more.items():
+        said = into.setdefault(code, [])
+        said.extend(w for w in words if w not in said)
+
+
+def _tables_choice(run: PayRun) -> list[str]:
+    """The run's sentences about a person's choice to figure a state with an
+    earlier year's tables (#1590), with the published figures of its own
+    year that its stubs recorded (#1392)."""
+    if not run.prior_state_tables:
+        return []
+    published: dict[str, list[str]] = {}
+    for stub in run.stubs:
+        _merge_published(published, _stub_detail(stub).get(META_PUBLISHED_FIGURES))
+    year = run.pay_date.year if run.pay_date else None
+    return prior_state_tables_notes(run.prior_state_tables, year, published)
 
 
 # The stub detail key of the sentence saying whether the work state's
@@ -180,7 +206,7 @@ def _with_employee_names(run: PayRun) -> PayRunResponse:
         resp.warnings = notes
     # a person's choice to figure a state with an earlier year's tables
     # (#1590), said wherever the run is read
-    resp.tables_choice = prior_state_tables_notes(run.prior_state_tables)
+    resp.tables_choice = _tables_choice(run)
     resp.notes = resp.tables_choice + _run_notes(run) + _union_run_notes(run)
     resp.notes += _overtime_notes(run)
     resp.notes += _local_tax_notes(run)
@@ -384,7 +410,14 @@ def _prior_tables_refusal(sentence: str, year: int, used: dict[str, int]):
             "detail": sentence,
             "pay_date_year": year,
             "prior_state_tables": [
-                {"state": code, "name": state_name(code), "year": got}
+                {
+                    "state": code,
+                    "name": state_name(code),
+                    "year": got,
+                    "published": has_published_figures(code, year),
+                    # what the run would leave out, to say beside the choice
+                    "not_figured": not_figured(code, year),
+                }
                 for code, got in used.items()
             ],
         },
@@ -457,21 +490,6 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
     )
     db.add(run)
     db.flush()
-    if prior_used:
-        # the choice is on the audit trail with who made it (the row's
-        # username), the run and each state with its tables' year (#1590)
-        log_event(
-            db,
-            table_name="pay_runs",
-            record_id=run.id,
-            action="OVERRIDE",
-            new_values={
-                "prior_state_tables": run.prior_state_tables,
-                "pay_date": data.pay_date.isoformat(),
-                "states": {state_name(c): got for c, got in prior_used.items()},
-                "note": " ".join(prior_state_tables_notes(run.prior_state_tables)),
-            },
-        )
 
     year = data.pay_date.year
     # the company's active employees, for the state leave programs whose
@@ -506,6 +524,7 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
     refused: list[str] = []
     warnings: list[str] = []
     states_used: set[str] = set()
+    published_used: dict[str, list[str]] = {}
 
     for stub_input in data.stubs:
         emp = db.query(Employee).filter(Employee.id == stub_input.employee_id).first()
@@ -916,6 +935,11 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
         detail.update(stub_notes_)
         # the year whose tables figured the stub (#818)
         detail[META_TABLES_YEAR] = str(year)
+        if prior_used:
+            published = published_figures_used(year, work_state, wh_state)
+            if published:
+                detail[META_PUBLISHED_FIGURES] = published
+                _merge_published(published_used, published)
         states_used.update({work_state, (wh_state or "").strip().upper()} - {""})
 
         stub = PayStub(
@@ -992,6 +1016,24 @@ def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(g
     note = tables_year_note(year, states_used, prior_used)
     if note:
         warnings.append(note)
+
+    if prior_used:
+        # the choice is on the audit trail with who made it (the row's
+        # username), the run, each state with its tables' year (#1590) and
+        # the published figures used with them (#1392)
+        choice = prior_state_tables_notes(run.prior_state_tables, year, published_used)
+        log_event(
+            db,
+            table_name="pay_runs",
+            record_id=run.id,
+            action="OVERRIDE",
+            new_values={
+                "prior_state_tables": run.prior_state_tables,
+                "pay_date": data.pay_date.isoformat(),
+                "states": {state_name(c): got for c, got in prior_used.items()},
+                "note": " ".join(choice),
+            },
+        )
 
     run.total_gross = total_gross
     run.total_taxes = total_taxes
