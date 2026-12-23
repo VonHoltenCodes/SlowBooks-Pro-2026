@@ -1669,6 +1669,7 @@ def _save_report(
 # folder the last one went to, where the next Save As opens. Neither is
 # written down: a new start opens in Reports again.
 _SAVED_AS: set[Path] = set()
+_SAVE_AS_TYPES = (".pdf", ".csv")
 _last_save_as_folder: Path | None = None
 
 
@@ -1681,6 +1682,11 @@ def _save_as(window, name: str, data: bytes) -> Path | None:
     if window is None:
         raise RuntimeError("no window")
     suffix = Path(name).suffix
+    # A report is saved as a PDF or a CSV, and Save As writes nothing else:
+    # the file's kind comes from the page, and this is the one save that can
+    # leave the app's own folders.
+    if suffix.lower() not in _SAVE_AS_TYPES:
+        raise ValueError("Save As saves a report as a PDF or a CSV file.")
     start = next(
         (
             folder

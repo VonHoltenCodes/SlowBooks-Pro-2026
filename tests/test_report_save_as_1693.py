@@ -134,3 +134,26 @@ def test_only_the_saved_file_can_be_opened_outside_the_apps_folders(docs, tmp_pa
     assert dl._openable_pdf(mine) == mine.resolve()
     assert dl._openable_pdf(other) is None
     assert dl._reveal(other)["success"] is False
+
+
+@pytest.mark.parametrize("name", ["tb.bat", "tb.exe", "tb.html", "tb", "tb.csv.lnk"])
+def test_save_as_writes_only_a_pdf_or_a_csv(docs, tmp_path, name):
+    """The file's kind comes from the page, and Save As is the one save that
+    can leave the app's own folders: anything but a report's PDF or CSV is
+    refused before the Save window opens."""
+    window = Window((str(tmp_path / name),))
+    result = bridge(window).save_document_file(name, DATA, "", True)
+    assert result == {
+        "success": False,
+        "error": "Save As saves a report as a PDF or a CSV file.",
+    }
+    assert window.asked == []
+    assert not (tmp_path / name).exists()
+    assert dl._SAVED_AS == set()
+
+
+def test_save_as_takes_the_type_in_any_case(docs, tmp_path):
+    window = Window((str(tmp_path / "TB.CSV"),))
+    result = bridge(window).save_document_file("TB.CSV", DATA, "", True)
+    assert result["success"] is True
+    assert (tmp_path / "TB.CSV").read_bytes() == b"new"
