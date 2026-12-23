@@ -76,18 +76,17 @@ def test_the_same_run_is_one_pdf_for_a_mac_to_print(client, three):
     assert len(pages) == 3
     for page, inv in zip(pages, three):
         assert f"#{inv['invoice_number']}" in page
-    # the run's pages are headed "Page n of N" of the run after the first
-    assert "Page 1 of 3" not in pages[0]
-    assert "Page 2 of 3" in pages[1] and "Page 3 of 3" in pages[2]
+    # no page of the run is headed with a count of the run: the second
+    # customer's one-page invoice read "Page 2 of 3" (the 2.33.3 gate)
+    for page in pages:
+        assert "Page " not in page and " of 3" not in page
     r = client.get(f"/api/invoices/pdf?ids={three[0]['id']}")
     assert f"Invoices_{first}.pdf" in r.headers["content-disposition"]
 
 
-def test_the_run_is_headed_page_n_of_n_not_the_first_invoice(client, three):
-    assert (
-        '@top-center{content:"Page " counter(page) " of " counter(pages)' in _PAGE_STYLE
-    )
-    assert "@page :first{@top-center{content:none}}" in _PAGE_STYLE
+def test_the_run_has_no_page_header_its_own_or_the_first_invoices(client, three):
+    assert "@page{@top-center{content:none}}" in _PAGE_STYLE
+    assert "counter(" not in _PAGE_STYLE
     ids = ",".join(str(inv["id"]) for inv in three)
     assert _PAGE_STYLE in client.get(f"/api/invoices/print-preview?ids={ids}").text
 

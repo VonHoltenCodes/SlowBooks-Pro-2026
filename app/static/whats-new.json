@@ -14,6 +14,8 @@
       "Import from IIF accounts for every record in the file: imported, already here, skipped or failed. After a QuickBooks Online import, the notes say what was done.",
       "Editing a payment received from a bank line keeps the line matched. The payment's form opens with its own Apply amounts only, and keeps its class.",
       "The IIF and CSV exports leave out voided deposits.",
+      "The Trial Balance shows one figure for every account: an income or expense account's net is in the Debit or the Credit column, so an entry voided and entered again is no longer counted in both.",
+      "Print all on the Invoices list no longer heads each page with its place in the whole batch.",
       "Windows: a printed document no longer carries the web view's date, title, address and page count.",
       "The unlock screen names a restored copy as the company list does, and each company's Open on the first screen is a button the keyboard reaches."
     ]
