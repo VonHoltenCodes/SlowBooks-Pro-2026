@@ -585,6 +585,10 @@ def test_published_figures_of_incomplete_states():
         ("MA", "suta_wage_base"): D(15000),
         ("ND", "suta_wage_base"): D(47800),
         ("VA", "suta_wage_base"): D(8000),
+        ("RI", "suta_wage_base"): D(32000),
+        ("RI", "suta_wage_base_highest_rate"): D(33500),
+        ("RI", "tdi_rate"): D("0.012"),
+        ("RI", "tdi_wage_base"): D(100000),
     }
     got = {
         (code, figure): value

@@ -33,6 +33,11 @@
 # Montana, once their revenue departments published 2027 withholding.
 # WAITING_2027 says, for every other state, what its 2027 table still lacks.
 #
+# Rhode Island's 2027 unemployment wage bases and TDI rate (#1392), read
+# 2026-12-23 in the Department of Labor and Training's release of
+# 2026-12-21 and its 2027 UI and TDI Quick Reference: recorded in
+# VERIFIED_2027, since the Division of Taxation's 2027 booklet is not out.
+#
 # VERIFIED_2027 holds 2027 figures already published for states whose 2027
 # tables are not complete yet (most often the unemployment wage base, which
 # the labor departments announce before the revenue departments publish
@@ -752,6 +757,30 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "32 V.S.A. 10553(b): The contribution rate shall be 0.44 percent of each employee's covered wages.",
         ),
     },
+    # The release (2026-12-21) and the Department's one-page 2027 UI and TDI
+    # Quick Reference ("Effective January 1, 2027") give the same figures.
+    "RI": {
+        "suta_wage_base": (
+            D(32000),
+            "https://dlt.ri.gov/press-releases/2027-tax-rates-unemployment-insurance-and-temporary-disability-insurance",
+            "The 2027 UI Taxable Wage Base for most employers will be $32,000, an increase of $1,200 or 3.9 percent, from the 2026 taxable wage base of $30,800.",
+        ),
+        "suta_wage_base_highest_rate": (
+            D(33500),
+            "https://dlt.ri.gov/press-releases/2027-tax-rates-unemployment-insurance-and-temporary-disability-insurance",
+            "For employers at the highest tax rate, the UI taxable wage base is set $1,500 higher and will be $33,500 in 2027.",
+        ),
+        "tdi_rate": (
+            D("0.012"),
+            "https://dlt.ri.gov/press-releases/2027-tax-rates-unemployment-insurance-and-temporary-disability-insurance",
+            "The TDI contribution rate will be set at 1.2 percent for calendar year 2027, up from 1.1 percent in 2026.",
+        ),
+        "tdi_wage_base": (
+            D(100000),
+            "https://dlt.ri.gov/press-releases/2027-tax-rates-unemployment-insurance-and-temporary-disability-insurance",
+            "The 2027 TDI Taxable Wage Base for Rhode Island employees will be $100,000, unchanged from 2026.",
+        ),
+    },
     "OR": {
         "suta_wage_base": (
             D(58600),
@@ -873,7 +902,7 @@ WAITING_2027: dict[str, str] = {
     "ND": "The 2027 unemployment wage base ($47,800) is recorded. The Office of State Tax Commissioner has not published 2027 Withholding Rates & Instructions (its page links the 2026 booklet).",
     "NM": "The 2027 FYI-104 could not be read on the Taxation and Revenue Department's site, and the 2027 unemployment wage base has not been read.",
     "OR": "The 2027 unemployment wage base ($58,600) and Paid Leave Oregon (1% to $192,300) are recorded. The Department of Revenue has not published the 2027 Oregon Withholding Tax Formulas (150-206-436).",
-    "RI": "The Division of Taxation has not published a 2027 Withholding Tax Booklet that could be read (tax.ri.gov refuses automated readers), and the 2027 TDI rate and unemployment wage base have not been read.",
+    "RI": "The 2027 unemployment wage base ($32,000; $33,500 for employers at the highest tax rate) and TDI (1.2% of the first $100,000) are recorded. The Division of Taxation has not published a 2027 Withholding Tax Booklet that could be read (tax.ri.gov refuses automated readers).",
     "TN": "Tennessee taxes no wages, but its unemployment wage base varies with the trust fund, and the Department of Labor's table lists 2026 ($7,000) as its newest year.",
     "VA": "The 2027 unemployment wage base ($8,000, Va. Code 60.2-229) is recorded. The Withholding Guide (Rev. 10/26) is for wages paid after July 1, 2025 and says the standard deduction increase sunsets after 2026; no 2027 formula has been published.",
     "VT": "The 2027 unemployment wage base ($16,100) and the Child Care Contribution (0.44%) are recorded. GB-1210 for 2027 has not been published (the 2026 edition runs to 2026-12-31).",
