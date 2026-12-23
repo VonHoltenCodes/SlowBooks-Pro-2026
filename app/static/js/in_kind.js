@@ -120,7 +120,7 @@ const InKindPage = {
             });
         });
         // the total the form shows decides the $0.00 question
-        if (!ZeroTotal.ask('In-Kind Gift', InKindPage.recalc())) return;
+        if (!(await ZeroTotal.ask('In-Kind Gift', InKindPage.recalc()))) return;
         if (!(await TxnWarn.ok(form))) return;
         if (!(await ClassWarn.ok(form))) return;
         try {
@@ -168,7 +168,7 @@ const InKindPage = {
     },
 
     async voidEntry(id) {
-        if (!confirm('Void this in-kind gift? A reversing entry is posted; the original stays in the ledger.')) return;
+        if (!(await askConfirm('Void this in-kind gift? A reversing entry is posted; the original stays in the ledger.', { danger: true }))) return;
         try {
             await API.post(`/in-kind-gifts/${id}/void`, {});
             toast('In-kind gift voided');

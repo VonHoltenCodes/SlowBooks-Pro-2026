@@ -4,7 +4,19 @@
  */
 const EmployeesPage = {
     _states: [],
-    _stateHint(code) { const st = EmployeesPage._states.find(x => x.code === (code || '').toUpperCase()); return st ? `${st.name}: ${st.summary}${st.uses_local_rate ? ' · needs a local rate' : ''}${st.uses_rate_election ? ' · elected rate' : ''}` : 'Type a 2-letter code; every state + DC is supported'; },
+    // The work state's one line. A state with local taxes asks for a local
+    // rate until the employee's local tax jurisdictions are chosen; then the
+    // tax comes from those, and the line says so (2.33.2 gate, P1-7).
+    _usesJurisdictions() {
+        const el = id => document.getElementById(id);
+        return !!((el('emp-resident-tax') && el('emp-resident-tax').value) || (el('emp-work-tax') && el('emp-work-tax').value));
+    },
+    _stateHint(code, uses = EmployeesPage._usesJurisdictions()) {
+        const st = EmployeesPage._states.find(x => x.code === (code || '').toUpperCase());
+        if (!st) return 'Type a 2-letter code; every state + DC is supported';
+        const local = !st.uses_local_rate ? '' : uses ? ' · local tax from the jurisdictions chosen' : ' · needs a local rate';
+        return `${st.name}: ${st.summary}${local}${st.uses_rate_election ? ' · elected rate' : ''}`;
+    },
     async render() {
         const emps = await API.get(`/employees${ActiveLists.query('employees')}`);
         ActiveLists.remember('employees', emps);
@@ -93,6 +105,7 @@ const EmployeesPage = {
             email: '', pay_frequency: 'biweekly', work_state: '', residence_state: '',
             state_allowances: 0, state_extra_withholding: 0, state_rate_override: '', local_tax_rate: '',
             role: 'employee', manager_id: '',
+            scorp_shareholder: false,
             multiple_jobs: false, dependents_amount: 0, other_income_annual: 0,
             deductions_annual: 0, extra_withholding: 0,
             address1: '', address2: '', city: '', state: '', zip: '',
@@ -106,7 +119,7 @@ const EmployeesPage = {
         const groups = await API.get('/benefits/groups').catch(() => []);
         const states = await API.get('/payroll/states').catch(() => []);
         EmployeesPage._states = states;
-        const stateHint = (code) => { const st = states.find(x => x.code === (code || '').toUpperCase()); return st ? `${st.name}: ${st.summary}${st.uses_local_rate ? ' · needs a local rate' : ''}${st.uses_rate_election ? ' · elected rate' : ''}` : 'Type a 2-letter code; every state + DC is supported'; };
+        const stateHint = (code) => EmployeesPage._stateHint(code, !!(emp.resident_tax_jurisdiction_id || emp.work_tax_jurisdiction_id));
         const stateList = '<datalist id="state-codes">' + states.map(x => `<option value="${x.code}">${escapeHtml(x.name)} — ${escapeHtml(x.summary)}</option>`).join('') + '</datalist>';
         // Union Payroll (#1654): the home local and classification, with the area on
         const unionFields = typeof UnionPage !== 'undefined' ? await UnionPage.employeeFieldsHtml(emp) : '';
@@ -177,6 +190,9 @@ const EmployeesPage = {
                         <input name="manager_id" type="number" value="${emp.manager_id || ''}"></div>
                     <div class="form-group"><label>WC Class Code</label>
                         <input name="wc_class_code" value="${escapeHtml(emp.wc_class_code || '')}"></div>
+                    <div class="form-group" style="grid-column:1/-1">
+                        <label style="display:inline"><input name="scorp_shareholder" type="checkbox" ${emp.scorp_shareholder ? 'checked' : ''}> More than 2% S corporation shareholder</label>
+                        ${hint("Tick this for an employee who owns more than 2% of the S corporation. Family members who count as shareholders by attribution are included. It changes no pay by itself: it lets a pay run add the earnings types kept for shareholders, such as 2% Shareholder Health.", 'More than 2% S corporation shareholder')}</div>
                 </div>
 
                 <h4>Form W-4 (2020+)</h4>
@@ -332,6 +348,7 @@ const EmployeesPage = {
         data.deductions_annual = parseFloat(data.deductions_annual) || 0;
         data.extra_withholding = parseFloat(data.extra_withholding) || 0;
         data.multiple_jobs = data.multiple_jobs === 'on';
+        data.scorp_shareholder = data.scorp_shareholder === 'on';
         if (data.manager_id) { data.manager_id = parseInt(data.manager_id) || null; }
         else { delete data.manager_id; }
         if (!data.hire_date) delete data.hire_date;
@@ -392,6 +409,7 @@ const EmployeesPage = {
                     <dt>Role</dt><dd>${emp.role || '—'}</dd>
                     <dt>Manager ID</dt><dd>${emp.manager_id ?? '—'}</dd>
                     <dt>WC Class Code</dt><dd>${escapeHtml(emp.wc_class_code || '—')}</dd>
+                    ${emp.scorp_shareholder ? '<dt>S corporation</dt><dd>More than 2% shareholder</dd>' : ''}
                     <dt>Status</dt><dd>${emp.is_active ? 'Active' : 'Inactive'}</dd>
                     <dt style="grid-column:1/-1">Address</dt>
                     <dd style="grid-column:1/-1">${[emp.address1, emp.address2, emp.city, emp.state, emp.zip].filter(Boolean).map(escapeHtml).join(', ') || '—'}</dd>
@@ -905,7 +923,7 @@ const EmployeesPage = {
     async deleteOpening(id, year) {
         const r = EmployeesPage._openingReason(id);
         if (!r.ok) return;
-        if (!confirm(`Delete the ${year} opening balance?`)) return;
+        if (!(await askConfirm(`Delete the ${year} opening balance?`, { danger: true }))) return;
         const q = new URLSearchParams({ year: String(year) });
         if (r.reason) q.append('reason', r.reason);
         try {
@@ -1131,7 +1149,7 @@ const EmployeesPage = {
     },
 
     async _deleteBankAccount(empId, acctId) {
-        if (!confirm('Delete this bank account?')) return;
+        if (!(await askConfirm('Delete this bank account?', { danger: true }))) return;
         try {
             await API.del(`/employees/${empId}/bank-accounts/${acctId}`);
             toast('Bank account deleted');
@@ -1275,7 +1293,7 @@ const EmployeesPage = {
     },
 
     async _deleteDocument(empId, docId) {
-        if (!confirm('Delete this document?')) return;
+        if (!(await askConfirm('Delete this document?', { danger: true }))) return;
         try {
             await API.del(`/employees/${empId}/documents/${docId}`);
             toast('Document deleted');

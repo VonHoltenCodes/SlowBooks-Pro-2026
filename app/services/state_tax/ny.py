@@ -240,7 +240,9 @@ class NYEngine(StateEngine):
         wc_class_code: str | None,
         **_extra,
     ) -> StateTaxResult:
-        if gross <= 0 or (taxable <= 0 and not _extra.get("state_exempt_pay")):
+        if (gross <= 0 and not _extra.get("non_cash_pay")) or (
+            taxable <= 0 and not _extra.get("state_exempt_pay")
+        ):
             return StateTaxResult()
 
         t = self.t

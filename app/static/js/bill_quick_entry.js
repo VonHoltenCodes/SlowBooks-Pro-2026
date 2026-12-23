@@ -252,7 +252,7 @@ const BillQuickEntry = {
         const { lines, missing } = BillQuickEntry._lines();
         // $0.00 is asked about first, as the bill form asks (ZeroTotal); a
         // bill is never saved for nothing, so Yes is answered in a sentence
-        if (!ZeroTotal.ask('Bill', BillQuickEntry.recalc())) return;
+        if (!(await ZeroTotal.ask('Bill', BillQuickEntry.recalc()))) return;
         if (BillQuickEntry.recalc() <= 0) {
             toast('Enter what the vendor charged: an amount on at least one line.', 'error');
             return;
@@ -335,6 +335,7 @@ if (typeof AccountQuickAdd !== 'undefined') {
     AccountQuickAdd.register('bill-entry', {
         types: AccountQuickAdd.PURCHASE_TYPES,
         compact: true,
+        lines: '#bqe-lines',
         chart: () => BillQuickEntry._accounts,
         added: () => AccountQuickAdd.refillPurchase($$('#bqe-lines select.line-account'), BillQuickEntry._accounts),
     });

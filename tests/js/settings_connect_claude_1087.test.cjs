@@ -35,7 +35,7 @@ function fixture(answers = {}) {
         copyLineHtml: (id, label, value, handler) => `<code id="${id}">${value}</code><button type="button" onclick="${handler}">Copy</button>`,
         copyToClipboard: async () => true,
         toast: (m, kind) => toasts.push([m, kind]),
-        confirm: m => { confirms.push(m); return true; },
+        askConfirm: m => { confirms.push(m); return true; },
         document: { getElementById: () => null },
         setTimeout() {},
         Date,

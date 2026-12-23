@@ -230,7 +230,7 @@ const RecurringPage = {
             data.customer_id = parseInt(form.customer_id.value);
             data.start_date = form.start_date.value;
         }
-        if (!ZeroTotal.ask('Recurring ' + T('Invoice'), RecurringPage.recalc().total)) return;
+        if (!(await ZeroTotal.ask('Recurring ' + T('Invoice'), RecurringPage.recalc().total))) return;
         if (!(await ClassWarn.ok(form))) return;
         try {
             if (id) { await API.put(`/recurring/${id}`, data); toast('Recurring updated'); }
@@ -247,7 +247,7 @@ const RecurringPage = {
     },
 
     async del(id) {
-        if (!confirm('Delete this recurring invoice?')) return;
+        if (!(await askConfirm('Delete this recurring invoice?', { danger: true }))) return;
         try {
             await API.del(`/recurring/${id}`);
             toast('Deleted');

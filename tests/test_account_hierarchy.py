@@ -634,9 +634,11 @@ def test_a_migration_parent_inactive_in_the_books_is_refused_in_the_dry_run(
         _spec("Travel", "8830"),
         _spec("Hotel", "8831", "Travel"),
     ]
+    # will not be, at the dry run; was not, once imported (#1707)
+    planned = "'Hotel' will not be made a sub-account of 'Travel'"
     refused = "'Hotel' was not made a sub-account of 'Travel'"
     preview, out = _bundle(db_session, chart)
-    assert any(refused in w and "inactive" in w for w in preview["warnings"]), preview
+    assert any(planned in w and "inactive" in w for w in preview["warnings"]), preview
     assert any(refused in w for w in out["warnings"]), out
     assert _stored(db_session, "Hotel")["Hotel"].parent_id is None
 
@@ -650,6 +652,7 @@ def test_the_migration_result_lists_each_parent_warning_once(db_session, seed_ac
     preview, out = _bundle(db_session, chart)
     for w in preview["warnings"]:
         if "Hotel" in w or "Petty cash" in w:
+            w = w.replace("will not be made", "was not made")  # done now (#1707)
             assert out["warnings"].count(w) == 1, out["warnings"]
     assert any("'Hotel' takes Other Expense" in w for w in out["warnings"])
     assert any("'Petty cash' was not made" in w for w in out["warnings"])

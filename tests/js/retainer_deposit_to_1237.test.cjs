@@ -42,7 +42,7 @@ function loadPayments({ accounts = ALL, settings = {}, source = null } = {}) {
         T: s => s,
         Terms: { text: s => s, isNonprofit: () => false, isConstruction: () => false },
         App,
-        toast() {}, closeModal() {}, confirm: () => true,
+        toast() {}, closeModal() {}, askConfirm: () => true,
         openModal: (_title, html) => { modal = html; },
         PaymentClass: { load: async () => {}, groupHtml: () => '' },
         DepositAccounts: depositAccounts(App),
@@ -236,7 +236,7 @@ test('only Record Payment offers them: Sales Receipts and Make Deposits do not',
                 escapeHtml: s => String(s ?? ''), customerLabel: c => (c && c.name) || '',
                 formatCurrency: n => String(n), formatDate: s => s || '', todayISO: () => '2026-11-27',
                 T: s => s, Terms: { text: s => s, isNonprofit: () => false, isConstruction: () => false }, App,
-                ClassWarn: { enabled: () => false, okValue: () => true }, toast() {}, closeModal() {}, confirm: () => true,
+                ClassWarn: { enabled: () => false, okValue: () => true }, toast() {}, closeModal() {}, askConfirm: () => true,
                 openModal: (_t, h) => { modal = h; }, classFormGroupHtml: async () => '', jobFormGroupHtml: async () => '',
                 currencyFormGroupsHtml: () => '', TaxExempt: { enforce() {}, switchHtml: () => '', watchJob() {}, value: () => undefined },
                 PaymentClass: { load: async () => {}, groupHtml: () => '' }, ScanHelper: { scanRowHtml: () => '', wire() {} },
@@ -269,7 +269,7 @@ function saving({ settings = LISTED, depositTo, remaining = 0, amount = '300.00'
     const asked = [];
     Object.assign(p.context, {
         toast: (m, kind) => toasts.push([m, kind]),
-        confirm: m => { asked.push(m); return answer; },
+        askConfirm: m => { asked.push(m); return answer; },
         TxnWarn: { ok: async () => true }, ClassWarn: { ok: async () => true },
         PaymentTerms: { asksOverride: () => false, rememberDiscountAccount() {} },
         Replace: { suffix: () => '', replacing: () => false },
@@ -357,19 +357,19 @@ test('Save: an edit keeping its own retainer account counts its own money back, 
     assert.equal(yes.sent[0][1].allow_overdraw, true);
 });
 
-test('_asksOverdraw: the server\'s "holds less" answer is the form\'s own question, asked once', () => {
+test('_asksOverdraw: the server\'s "holds less" answer is the form\'s own question, asked once', async () => {
     // the form rounded a foreign amount a cent apart and did not ask
     const msg = 'Retainer Payable holds $500.00, less than the $500.01 applied from it. Lower the amount, or confirm applying more than it holds. Nothing was recorded.';
     const p = loadPayments({ settings: LISTED });
     const asked = [];
-    p.context.confirm = m => { asked.push(m); return true; };
+    p.context.askConfirm = m => { asked.push(m); return true; };
     const err = Object.assign(new Error(msg), { status: 422 });
     const data = {};
-    assert.equal(p.page._asksOverdraw(err, data), true);
+    assert.equal(await p.page._asksOverdraw(err, data), true);
     assert.equal(asked[0], 'Retainer Payable holds $500.00, less than the $500.01 applied from it. Apply it anyway?');
     // once the override was sent, or for any other refusal, never asked
-    assert.equal(p.page._asksOverdraw(err, { allow_overdraw: true }), false);
-    assert.equal(p.page._asksOverdraw(Object.assign(new Error('Customer not found'), { status: 404 }), {}), false);
+    assert.equal(await p.page._asksOverdraw(err, { allow_overdraw: true }), false);
+    assert.equal(await p.page._asksOverdraw(Object.assign(new Error('Customer not found'), { status: 404 }), {}), false);
     assert.equal(asked.length, 1);
 });
 

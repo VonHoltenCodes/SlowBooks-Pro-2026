@@ -240,7 +240,7 @@ const CCChargesPage = {
     },
 
     async deleteAttachment(attachmentId, id) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${attachmentId}`);
             toast('Attachment deleted');
@@ -249,7 +249,7 @@ const CCChargesPage = {
     },
 
     async voidCharge(id) {
-        if (!confirm('Void this charge? A reversing entry is posted.')) return;
+        if (!(await askConfirm('Void this charge? A reversing entry is posted.', { danger: true }))) return;
         try {
             await API.post(`/cc-charges/${id}/void`);
             toast('Charge voided');

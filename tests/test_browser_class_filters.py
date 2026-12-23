@@ -35,6 +35,8 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_browser_classes import classed as _classed  # noqa: E402,F401
 from tests.test_browser_report_views import (
     _hash,
@@ -48,7 +50,6 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
-from tests.splash import NO_SPLASH  # noqa: E402
 
 SEPT = ("2026-09-01", "2026-09-30")
 MODAL_SHOWN = (
@@ -185,7 +186,7 @@ def test_the_ledger_shows_the_class_column_and_its_pickers_filter_it(
         assert _query(_hash(page))["class_id"] == str(site["id"])
 
         # a saved report keeps the filters
-        page.on("dialog", lambda d: d.accept("Site Prep ledger"))
+        on_question(page, lambda d: d.accept("Site Prep ledger"))
         page.get_by_role("button", name="Add to Saved Reports…").click()
         settle(page, handled)
         saved = _ok(company.get("/api/saved-reports"))
@@ -532,7 +533,7 @@ def test_the_warn_setting_asks_before_saving_without_a_class(
 
     # off: the picker starts on Uncategorized and nothing asks
     page, handled = _open_at(browser, company, "#/journal")
-    page.on("dialog", on_dialog)
+    on_question(page, on_dialog)
     try:
         _open_form(page, handled, "JournalPage.showForm()", "#je-lines tr")
         assert page.evaluate(
@@ -552,7 +553,7 @@ def test_the_warn_setting_asks_before_saving_without_a_class(
     _ok(company.put("/api/settings", json={"class_warn_blank": "true"}))
     try:
         page, handled = _open_at(browser, company, "#/settings")
-        page.on("dialog", on_dialog)
+        on_question(page, on_dialog)
         try:
             page.click("#settings-tab-lists")  # its group (#720)
             page.wait_for_selector("#class-warn-blank")
@@ -691,7 +692,7 @@ def test_the_warn_setting_starts_the_deposit_picker_blank_and_asks(
     _ok(company.put("/api/settings", json={"class_warn_blank": "true"}))
     try:
         page, handled = _open_at(browser, company, "#/deposits")
-        page.on("dialog", on_dialog)
+        on_question(page, on_dialog)
         try:
             page.wait_for_selector("#deposit-class")
             picker = page.locator("#deposit-class")

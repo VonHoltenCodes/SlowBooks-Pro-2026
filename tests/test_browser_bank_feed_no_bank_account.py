@@ -23,6 +23,7 @@ from app.models.accounts import Account, AccountType
 from app.models.banking import BankAccount
 from app.services import simplefin_service as sf
 from app.services.settings_service import get_setting_raw, set_setting
+from tests.app_questions import on_question
 from tests.test_simplefin import ACCESS_URL
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -82,7 +83,7 @@ def _to_setup(page):
 def _browse(client, test, setup=True):
     """Open Banking with every request answered by the app, go on to bank
     feed setup (unless `setup` is false), then run test(page, dialogs).
-    `dialogs` collects each confirm()'s message, which is accepted."""
+    `dialogs` collects each question's message, which is accepted."""
     with sync_api.sync_playwright() as p:
         try:
             browser = p.chromium.launch()
@@ -96,7 +97,7 @@ def _browse(client, test, setup=True):
             dialogs.append(dialog.message)
             dialog.accept()
 
-        page.on("dialog", on_dialog)
+        on_question(page, on_dialog)
 
         def serve(route):
             url = urlsplit(route.request.url)

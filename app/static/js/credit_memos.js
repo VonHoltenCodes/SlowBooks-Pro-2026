@@ -109,7 +109,7 @@ const CreditMemosPage = {
     },
 
     async void(id) {
-        if (!confirm('Void this credit memo? Any applied credit goes back onto the invoice and a reversing entry is posted.')) return;
+        if (!(await askConfirm('Void this credit memo? Any applied credit goes back onto the invoice and a reversing entry is posted.', { danger: true }))) return;
         try {
             await API.post(`/credit-memos/${id}/void`, {});
             toast('Credit memo voided');
@@ -387,7 +387,7 @@ const CreditMemosPage = {
             lines,
         };
         // no lines, or lines that add up to $0.00: asked first (ZeroTotal)
-        const zero = ZeroTotal.ask('Credit Memo', CreditMemosPage.recalc().total);
+        const zero = await ZeroTotal.ask('Credit Memo', CreditMemosPage.recalc().total);
         if (!zero) return;
         if (!(await TxnWarn.ok(form))) return;
         if (!(await ClassWarn.ok(form, { rows: '#cm-lines tr', cls: 'line-class' }))) return;

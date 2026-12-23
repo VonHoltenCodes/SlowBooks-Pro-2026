@@ -68,6 +68,14 @@ def pages(client, db, monkeypatch):
     codes = {
         c["code"]: c for c in _ok(client.post("/api/benefits/codes/seed-standard"))
     }
+    # the preset has a W-2 box 12 code since #1728; a benefit code without one
+    # still prints the W-2 recorded here
+    _ok(
+        client.put(
+            f"/api/benefits/codes/{codes['401K']['id']}",
+            json={"w2_box12_employee": None},
+        )
+    )
     _ok(
         client.post(
             "/api/benefits/enrollments",

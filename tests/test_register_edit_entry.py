@@ -965,7 +965,7 @@ def test_a_reconciled_refusal_is_asked_in_the_form_not_a_browser_dialog():
     assert "confirm_reconciled: true" in js
     start = js.index("async _putEntry(")
     end = js.index("async saveEntryAnyway(")
-    assert "confirm(" not in js[start:end].replace("confirm_reconciled", "")
+    assert "onfirm(" not in js[start:end]  # nor in a question of the app's own
 
 
 def test_the_edit_form_shows_a_fee_line_as_typed():

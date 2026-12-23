@@ -68,7 +68,7 @@ DEFAULT_SETTINGS = {
     # see no change until they choose. llc_tax_election is only meaningful
     # when entity_type == "llc". Books never change; this is tax form only.
     # entity_type: sole_proprietor | general_partnership | limited_partnership
-    #              | llp | llc | c_corp | s_corp
+    #              | llp | llc | c_corp | s_corp | nonprofit_corp
     # llc_tax_election: disregarded | partnership | s_corp | c_corp
     "entity_type": "",
     "llc_tax_election": "",

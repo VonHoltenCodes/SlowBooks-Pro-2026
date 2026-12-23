@@ -46,6 +46,7 @@ from app.services.column_fit import (
 )
 from app.services.safe_errors import DataProblem
 from app.services.settings_service import use_account_numbers
+from app.services.two_tense import TwoTense, as_done, as_planned
 
 logger = logging.getLogger(__name__)
 
@@ -214,11 +215,38 @@ def onto_accounts(db: Session, accounts: list[dict]) -> dict:
 
 def planned_sub_account_note(name: str, parent_name: str, acct_type) -> str:
     """The words for a trial-balance account planned under its parent
-    (#690), one sentence for the engine and for a dialect that plans it."""
+    (#690), one sentence for the engine and for a dialect that plans it;
+    after the import, that it was created (#1707)."""
+
+    def said(verb: str) -> str:
+        return (
+            f"Account {name!r} is on the trial balance but not in the chart "
+            f"files; it {verb} created as a sub-account of {parent_name!r} "
+            f"({_value(acct_type)}) to carry its opening balance"
+        )
+
+    return TwoTense(said("will be"), said("was"))
+
+
+def _not_under_parent(name: str, parent_name: str, why: str) -> str:
+    """An account whose parent the chart's rules refuse (#416)."""
+    rest = f"made a sub-account of '{parent_name}': {why}"
+    return TwoTense(f"'{name}' will not be {rest}", f"'{name}' was not {rest}")
+
+
+def _opening_description(source_label: str) -> str:
+    return f"{source_label} migration — opening balances"
+
+
+def _already_opened(db: Session, source_label: str) -> bool:
+    """Whether an earlier import posted this source's opening journal,
+    which is posted once."""
     return (
-        f"Account {name!r} is on the trial balance but not in the chart "
-        f"files; it will be created as a sub-account of {parent_name!r} "
-        f"({_value(acct_type)}) to carry its opening balance"
+        db.query(Transaction.id)
+        .filter(Transaction.source_type == "opening_balance")
+        .filter(Transaction.description == _opening_description(source_label))
+        .first()
+        is not None
     )
 
 
@@ -362,8 +390,11 @@ def _parent_decision(
         # same rule and words as the API / chart import, minus "Reactivate it"
         return (
             False,
-            f"'{spec['name']}' was not made a sub-account of '{parent.name}': "
-            f"{named} is inactive and cannot take sub-accounts",
+            _not_under_parent(
+                spec["name"],
+                parent.name,
+                f"{named} is inactive and cannot take sub-accounts",
+            ),
             None,
         )
     problem = parent_link_problem(
@@ -378,7 +409,7 @@ def _parent_decision(
     if problem:
         return (
             False,
-            f"'{spec['name']}' was not made a sub-account of '{parent.name}': {problem}",
+            _not_under_parent(spec["name"], parent.name, problem),
             None,
         )
     inherited = inherited_detail_type(parent.detail_type, spec.get("detail_type"))
@@ -603,18 +634,20 @@ def dry_run_bundle(
             str(g[0].get("journal") or g[0].get("reference") or g[0]["date"])
             for g in empty[:5]
         ]
-        warnings.append(
-            f"{len(empty)} journal(s) have no amounts and will be skipped "
-            f"(first: {', '.join(refs)})"
-        )
+        head = f"{len(empty)} journal(s) have no amounts and"
+        tail = f"skipped (first: {', '.join(refs)})"
+        warnings.append(TwoTense(f"{head} will be {tail}", f"{head} were {tail}"))
 
     seen = already_imported(db, source_type)
     duplicates = [g for g in journals if g and _group_reference(g) in seen]
     if duplicates:
+        head = f"{len(duplicates)} of the {len(journals)} journals"
+        source = "already in the books from an earlier import (same transaction id)"
         warnings.append(
-            f"{len(duplicates)} of the {len(journals)} journals are already in "
-            f"the books from an earlier import (same transaction id) and will "
-            f"be skipped, not imported twice"
+            TwoTense(
+                f"{head} are {source} and will be skipped, not imported twice",
+                f"{head} were {source} and were skipped, not imported twice",
+            )
         )
 
     simulated: dict[str, Decimal] = {}
@@ -689,12 +722,24 @@ def dry_run_bundle(
                     {"account": name, "name": tb_names[name], "amount": float(diff)}
                     for name, diff in residuals
                 ]
-                warnings.append(
+                head = (
                     f"Trial balance differs from the journals on "
                     f"{len(residuals)} account(s) by amounts that net to zero "
-                    f"— treated as opening balances; import will post one "
-                    f"balanced opening journal for the difference"
+                    f"— treated as opening balances;"
                 )
+                if _already_opened(db, source_label):
+                    warnings.append(
+                        f"{head} an earlier import posted the opening journal, "
+                        f"and it is not posted twice"
+                    )
+                else:
+                    tail = "one balanced opening journal for the difference"
+                    warnings.append(
+                        TwoTense(
+                            f"{head} import will post {tail}",
+                            f"{head} the import posted {tail}",
+                        )
+                    )
             else:
                 for name, diff in residuals:
                     errors.append(
@@ -716,15 +761,15 @@ def dry_run_bundle(
         errors.append(_missing_problem(missing))
 
     # Preview the parent rules the import applies (#416): the same plan the
-    # apply follows, so the inheritance and refusal warnings — identical
-    # words — are what the import will do with the links.
+    # apply follows, so the inheritance and refusal warnings are what the
+    # import will do with the links.
     for decision in sorted(_plan_accounts(db, accounts), key=lambda d: d["index"]):
         if decision["warning"]:
             warnings.append(decision["warning"])
 
     # A value longer than its column is cut to fit on import, and said so
-    # (PostgreSQL refuses it; SQLite took it): the same sentences here.
-    warnings.extend(_column_fit_notes(db, accounts, journals, seen))
+    # (PostgreSQL refuses it; SQLite took it): the same notes here.
+    warnings.extend(as_planned(_column_fit_notes(db, accounts, journals, seen)))
 
     existing = set(books_by_name(db)) | set(onto_accounts(db, accounts))
     return {
@@ -820,7 +865,8 @@ def _run_import_bundle(
         }
     accounts = accounts + extra
     created = 0
-    warnings = list(verdict.get("warnings") or [])
+    # what the dry run said it would do, as done (#1707)
+    warnings = as_done(verdict.get("warnings") or [])
     # the books' accounts by path, then by name (NEW-203)
     by_name: dict[str, Account] = books_by_name(db)
     onto = onto_accounts(db, accounts)
@@ -917,18 +963,11 @@ def _run_import_bundle(
             # never a short opening entry (#690); nothing is committed yet
             db.rollback()
             raise DataProblem(_missing_problem(unresolved))
-        opening_desc = f"{source_label} migration — opening balances"
-        already_opened = (
-            db.query(Transaction.id)
-            .filter(Transaction.source_type == "opening_balance")
-            .filter(Transaction.description == opening_desc)
-            .first()
-        )
-        if ob_lines and not already_opened:
+        if ob_lines and not _already_opened(db, source_label):
             create_journal_entry(
                 db,
                 first_date - timedelta(days=1),
-                f"{source_label} migration — opening balances",
+                _opening_description(source_label),
                 ob_lines,
                 source_type="opening_balance",
                 reference="OPENING",

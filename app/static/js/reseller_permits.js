@@ -225,7 +225,7 @@ const ResellerPermitsPage = {
     },
 
     async markVerified(id) {
-        const who = prompt('Verifier (your name or initials):', '');
+        const who = await askText('Verifier (your name or initials):', '');
         if (who === null) return;  // operator cancelled
         try {
             await API.post(`/reseller-permits/${id}/mark-verified`, { verified_by: who });
@@ -354,14 +354,14 @@ const ResellerPermitsPage = {
             </div>`);
     },
 
-    _openLookup() {
+    async _openLookup() {
         const cur = ResellerPermitsPage._currentVerify;
         if (!cur || !cur.url) return;
         // Always confirm before sending the operator off to an external
         // site — partly because state-DoR pages aren't sandboxed and we
         // want the operator to consciously leave the app, partly so popup
         // blockers don't fire silently.
-        const ok = confirm(
+        const ok = await askConfirm(
             `Open the ${cur.state} reseller-permit lookup in your default browser?\n\n` +
             `URL: ${cur.url}\n\n` +
             `After you verify there, come back here to record the outcome.`
@@ -405,7 +405,7 @@ const ResellerPermitsPage = {
     },
 
     async del(id) {
-        if (!confirm('Delete this permit record? The audit trail goes away too.')) return;
+        if (!(await askConfirm('Delete this permit record? The audit trail goes away too.', { danger: true }))) return;
         try {
             await API.del(`/reseller-permits/${id}`);
             toast('Permit deleted');

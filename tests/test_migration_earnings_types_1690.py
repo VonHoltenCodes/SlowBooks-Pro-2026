@@ -110,6 +110,10 @@ def test_upgrade_adds_empty_tables_and_keeps_the_stub(tmp_path):
     command.upgrade(_cfg(_url(db)), REVISION)
 
 
+# added by b83e5d2c1729 (#1729), which has its own test
+_LATER = {"non_cash", "shareholders_only"}
+
+
 def test_the_tables_match_the_models(tmp_path):
     import sqlalchemy as sa
     from alembic import command
@@ -124,8 +128,9 @@ def test_the_tables_match_the_models(tmp_path):
         for model in (EarningsType, PayStubEarning):
             table = model.__table__
             made = {c["name"]: c for c in insp.get_columns(table.name)}
-            assert set(made) == set(table.columns.keys())
-            for column in table.columns:
+            columns = [c for c in table.columns if c.name not in _LATER]
+            assert set(made) == {c.name for c in columns}
+            for column in columns:
                 assert made[column.name]["nullable"] == column.nullable, column
                 assert str(made[column.name]["type"]) == str(
                     column.type.compile(engine.dialect)

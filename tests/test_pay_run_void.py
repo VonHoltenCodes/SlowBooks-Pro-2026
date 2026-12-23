@@ -639,6 +639,36 @@ def test_a_paid_941_deposit_needs_confirm(client, db_session, seed_accounts):
     assert r.json()["warnings"] == [w]
 
 
+def test_a_payment_voided_since_is_not_a_payment(client, db_session, seed_accounts):
+    """2.33.2 gate, PM1-6: a local tax bill made and then voided left its
+    debit to the payable counted, and the run's void asked for a second
+    look over money nobody paid. Any voided payment is the same."""
+    emp = _employee(client)
+    run = _run(client, emp["id"])
+    _process(client, run["id"])
+    fed = run["stubs"][0]["federal_tax"]
+    dep = client.post(
+        "/api/journal",
+        json={
+            "date": "2026-05-15",
+            "description": "EFTPS 941 deposit",
+            "lines": [
+                {"account_id": seed_accounts["2310"].id, "debit": fed, "credit": 0},
+                {"account_id": seed_accounts["1000"].id, "debit": 0, "credit": fed},
+            ],
+        },
+    )
+    assert dep.status_code in (200, 201), dep.text
+    # live, it is counted
+    assert client.post(f"/api/payroll/{run['id']}/void").status_code == 409
+    gone = client.post(f"/api/journal/{dep.json()['id']}/void")
+    assert gone.status_code in (200, 201), gone.text
+
+    r = client.post(f"/api/payroll/{run['id']}/void")
+    assert r.status_code == 200, r.text
+    assert r.json()["warnings"] == []
+
+
 def test_a_payment_before_the_pay_date_is_not_this_runs(
     client, db_session, seed_accounts
 ):

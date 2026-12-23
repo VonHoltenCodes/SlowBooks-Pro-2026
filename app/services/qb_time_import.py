@@ -41,6 +41,7 @@ from app.models.jobs import Job
 from app.models.payroll import Employee
 from app.models.time_entries import TimeEntry, TimeEntryStatus
 from app.services.terminology import terms_from_db
+from app.services.two_tense import TwoTense
 
 SOURCE = "qb_time_report"
 # The columns both reports share. Time by Name by Job detail carries the
@@ -401,31 +402,40 @@ def import_time_report(
         have.add(ref)
         result["time_entries"] += 1
     if added:
-        result["warnings"].append(
-            f"{len(added)} person(s) in the report were not on the Employees list "
-            "and were added from their names: "
+        head = f"{len(added)} person(s) in the report"
+        tail = (
+            "added from their names: "
             + "; ".join(f"'{name}'" for name in added)
             + ". Set their pay type and rate on the Employees page."
         )
+        done = f"{head} were not on the Employees list and were {tail}"
+        result["warnings"].append(
+            TwoTense(
+                f"{head} are not on the Employees list and will be {tail}", done, done
+            )
+        )
     if left_out:
         n = sum(left_out.values())
-        entries = f"{n} entr{'y was' if n == 1 else 'ies were'} left out"
         named = "; ".join(f"'{name}' ({k})" for name, k in left_out.items())
         if may_add_employees:
             said = (
-                f"{entries}, as asked: {named}. Add them on the Employees page, "
+                f", as asked: {named}. Add them on the Employees page, "
                 "then import the report again to bring their time in."
             )
         else:
             said = (
-                f"{entries}: {named}. An administrator adds them on the "
+                f": {named}. An administrator adds them on the "
                 "Employees page, or a token that may run payroll imports this "
                 "report; once they are on the list, importing it again brings "
                 "their time in."
             )
-        result["warnings"].append(
+        head = (
             f"{len(left_out)} person(s) in the report are not on the Employees "
-            f"list, so their {said}"
+            f"list, so their {n} entr{'y' if n == 1 else 'ies'}"
+        )
+        done = f"{head} {'was' if n == 1 else 'were'} left out{said}"
+        result["warnings"].append(
+            TwoTense(f"{head} will be left out{said}", done, done)
         )
         result["people_left_out"] = list(left_out)
         result["entries_left_out"] = n

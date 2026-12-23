@@ -344,6 +344,11 @@ def alembic_cli():
     return for_file
 
 
+# Where a test was shortly before its time limit, kept for a worker that is
+# then stopped (#1715): only when SLOWBOOKS_STALL_STACKS names a folder.
+from tests.stall_stacks import pytest_runtest_protocol  # noqa: E402,F401
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_call(item):
     seen_before = _ENGINE_MISSING_SEEN

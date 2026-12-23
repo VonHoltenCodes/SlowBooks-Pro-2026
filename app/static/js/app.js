@@ -96,7 +96,7 @@ const App = {
         '/hr/benefits':     { page: 'hr-benefits',     label: 'Benefits',          render: () => BenefitsPage.render() },
         // Earnings types and the payroll register (#1690)
         '/hr/earnings-types': { page: 'hr-earnings',   label: 'Earnings Types',    render: () => EarningsTypesPage.render() },
-        '/payroll/register': { page: 'payroll',        label: 'Payroll Register',  render: () => PayrollRegisterPage.render() },
+        '/payroll/register': { page: 'payroll',        label: 'Payroll Register',  render: () => PayrollRegisterPage.render(), mount: () => PayrollRegisterPage.mount() },
         // Union Payroll (#1654): the locals, a local, a rate sheet
         '/hr/union':        { page: 'hr-union',        label: 'Union Payroll',     render: () => UnionPage.render() },
         '/hr/union/:id':    { page: 'hr-union',        label: 'Union Local',       render: (id) => UnionPage.renderLocal(id) },
@@ -380,7 +380,10 @@ const App = {
                 c.style.setProperty('--frozen-head', `${t.tHead.offsetHeight}px`);
             }
         }
-        if (c.scrollWidth > c.clientWidth) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (c.scrollWidth > c.clientWidth) {
+            a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            if (typeof TableFit !== 'undefined') TableFit.clearPinned(c, a);  // (#1682)
+        }
         else if (frozen && c.scrollHeight > c.clientHeight) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     },
 
@@ -2189,7 +2192,7 @@ const App = {
         // Deleting is for an account that was never used. Anything with
         // history, or anything the books resolve by number, is refused by
         // the server with a reason — deactivating is the answer there.
-        if (!confirm(`Delete "${name}"? This only works if nothing has ever posted to it. If it has history, deactivate it instead.`)) return;
+        if (!(await askConfirm(`Delete "${name}"? This only works if nothing has ever posted to it. If it has history, deactivate it instead.`, { danger: true }))) return;
         try {
             await API.del(`/accounts/${id}`);
             toast('Account deleted');
@@ -2845,7 +2848,7 @@ const App = {
         // named as the document it makes: Quick Entry sends no is_pledge,
         // so a nonprofit's entry is a program-fee Invoice, not a Pledge
         // (asSaid: the name is the document's own, not reworded to Pledge)
-        let zero = ZeroTotal.ask(invoiceDocName(App.qeInvoiceData(form)), App.qeRecalc().total, true);
+        let zero = await ZeroTotal.ask(invoiceDocName(App.qeInvoiceData(form)), App.qeRecalc().total, true);
         if (!zero) return;
         if (form.customer_id.value === '__new__') {
             if (!(await App.qeSaveNewCustomer())) return;
@@ -2855,7 +2858,7 @@ const App = {
         const total = App.qeRecalc().total;
         const entry = App.qeInvoiceData(form);
         if (ZeroTotal.isZero(total) && !zero.allow_zero_total) {
-            zero = ZeroTotal.ask(invoiceDocName(entry), total, true);
+            zero = await ZeroTotal.ask(invoiceDocName(entry), total, true);
             if (!zero) return;
         }
         try {

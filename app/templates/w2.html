@@ -32,6 +32,19 @@
 </style>
 </head>
 <body>
+{%- macro box12_rows(lines) %}
+        {%- for pair in lines | batch(2) %}
+        {%- set row = loop.index0 %}
+        <tr>
+            {%- for line in pair %}
+            <td{% if pair | length == 1 %} colspan="2"{% endif %}>
+                <div class="box-num">Box 12{{ 'abcd'[row * 2 + loop.index0] }} &mdash; {{ line.label }}</div>
+                <div class="box-val">{{ line.code }} {{ line.amount | currency }}</div>
+            </td>
+            {%- endfor %}
+        </tr>
+        {%- endfor %}
+{%- endmacro %}
 {% set forms = forms or [{"number": 1, "of": 1, "federal": True, "states": [{"state": data.employee.work_state if data.employee else '', "box16_state_wages": data.box16_state_wages, "box17_state_income_tax": data.box17_state_income_tax}]}] %}
 {% for form in forms %}
 <div class="w2-form{% if not loop.last %} next-page{% endif %}">
@@ -104,6 +117,15 @@
                 <div class="box-val">{{ data.box6_medicare_tax_withheld | currency }}</div>
             </td>
         </tr>
+        {{- box12_rows(form.box12 or []) }}
+        {%- if data.box13_retirement_plan %}
+        <tr>
+            <td colspan="2">
+                <div class="box-num">Box 13 &mdash; Retirement plan</div>
+                <div class="box-val">X</div>
+            </td>
+        </tr>
+        {%- endif %}
         {%- if data.box14 or data.box14_local_services_tax %}
         <tr>
             <td colspan="2">
@@ -120,12 +142,18 @@
         {% else %}
         <tr>
             <td colspan="2" class="federal-note">
+                {%- if data.box12 | default([]) | length > 4 %}
+                Boxes 1&ndash;11, 13 and 14 are reported on Form 1 of {{ form.of }}: this form carries only the lines
+                that did not fit there (more than four in box 12, or more than two states or localities).
+                {%- else %}
                 Boxes 1&ndash;14 are reported on Form 1 of {{ form.of }}: this form carries only the state {{ 'and local ' if data.localities }}lines
                 that did not fit there (more than two states{{ ' or localities' if data.localities }}).
+                {%- endif %}
             </td>
         </tr>
+        {{- box12_rows(form.box12 or []) }}
         {% endif %}
-        {%- if form.states or not data.localities %}
+        {%- if form.states or (form.federal and not data.localities) %}
         <tr class="state-head">
             <td colspan="2">
                 <div class="box-num">Boxes 15&ndash;17 &mdash; State, state wages, state income tax</div>

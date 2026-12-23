@@ -76,6 +76,15 @@ def _clean_amount(raw) -> Decimal:
     return amount
 
 
+def _check_number(raw) -> str | None:
+    """A statement line's check number as the bank gives it (<CHECKNUM>, or a
+    feed's own field): its text without the spaces round it, or None when
+    there is none. One longer than the column is not a check number and is
+    left out, not cut."""
+    text = str(raw or "").strip()
+    return text if text and len(text) <= 50 else None
+
+
 def parse_ofx(content: str) -> list[dict]:
     """Parse OFX/QFX file content into a list of transaction dicts.
     Uses ofxparse if available, falls back to simple regex parsing.
@@ -118,6 +127,7 @@ def parse_ofx(content: str) -> list[dict]:
                         "payee": txn.payee or txn.memo or "",
                         "memo": txn.memo or "",
                         "type": txn.type or "",
+                        "check_number": _check_number(getattr(txn, "checknum", "")),
                     }
                 )
     except UnreadableStatement:
@@ -209,6 +219,7 @@ def _parse_ofx_fallback(content: str) -> list[dict]:
                     "payee": name or "",
                     "memo": memo or "",
                     "type": "",
+                    "check_number": _check_number(_extract_tag(block, "CHECKNUM")),
                 }
             )
     return transactions
@@ -232,6 +243,9 @@ def import_transactions(
 
     Shared by the OFX upload path and the SimpleFIN feed (which passes
     import_source="simplefin" and SimpleFIN transaction ids as fitids).
+    A line's check number ("check_number": an OFX file's <CHECKNUM>, or a
+    feed's own) is kept, so a paid check finds the check written in the
+    books by its number (bank_matching.auto_match).
     """
     from app.services.bank_dedupe import drop_already_imported
 
@@ -246,6 +260,7 @@ def import_transactions(
             description=txn.get("memo", ""),
             import_id=txn.get("fitid", ""),
             import_source=import_source,
+            check_number=_check_number(txn.get("check_number")),
             match_status="unmatched",
         )
         db.add(bt)

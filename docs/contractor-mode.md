@@ -2390,10 +2390,10 @@ estimate list's `status` takes `lost` for the estimates marked lost (stored as
   signature pad (a typed name and a photo), no daily reports or timesheets
   on the ticket, and no received-not-billed accrual from delivery tickets.
 
-- **No first-run prompt.** `company_type` still defaults to Business for a
-  new company file; Construction is chosen in Settings afterward, as
-  Nonprofit is. There is no "what kind of company is this?" step at
-  creation.
+- **No question at first-run setup.** `company_type` defaults to Business
+  for a new company file. **+ New Company** and the desktop's company picker
+  have a Company Type choice, so a contractor's company can be made as one
+  (v2.33.3, #1705); one already made is switched in Settings.
 - **Customer:Job** prints with a space; there is no no-space form.
 - **No cost-plus billing.** Nothing bills a cost-plus or GMP job's cost to
   date plus its fee; enter it on a pay application or an invoice (see *The

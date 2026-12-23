@@ -29,7 +29,7 @@ function load({ admin = false, giving = null } = {}) {
         Terms: { text: (s) => { shown.keys.push(s); return s; }, isNonprofit: () => false, isConstruction: () => false },
         App: { isAdmin: () => admin, navigate() {} },
         API: { post: async () => giving },
-        confirm: () => true,
+        askConfirm: () => true,
         $: (sel) => (sel === '#gs-year' ? { value: '2025' } : sel === '#gs-result' ? box : null),
         $$: () => [],
         openModal: (title, html) => shown.modals.push({ title, html }),

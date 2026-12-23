@@ -551,7 +551,7 @@ def test_employee_page_has_the_opening_ytd_block_and_the_reason_path():
     assert "/opening-ytd" in js
     # the reason is an inline field, never window.prompt
     assert "emp-opening-reason-${id}" in js and "body.reason = r.reason" in js
-    assert "prompt(" not in js
+    assert "prompt(" not in js and "askText(" not in js
     assert "Locked: a pay run dated" in js
 
 

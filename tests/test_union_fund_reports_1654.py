@@ -23,6 +23,7 @@ from app.models.benefits import BenefitYTD, PayStubBenefit
 from app.models.transactions import TransactionLine
 from app.models.union_payroll import PayStubUnionFund, UnionFund
 from app.models.users import ROLE_BOOKKEEPER
+from app.routes._print import NO_BROWSER_HEADER
 from app.services import employee_ssn, union_pay
 from tests.test_api_token_payroll_grant_755 import _bearer, _mint
 from tests.test_employee_full_ssn_1654 import _never_holds, _number, _signed_in
@@ -646,7 +647,12 @@ def test_the_document_renders_with_the_footer_once(client, seed_accounts):
         "/api/union/fund-reports/print", params=_params(b, b["office"])
     ).text
     assert html.count('class="footer"') == 1
-    assert "position: fixed" not in html and "@bottom" not in html
+    # nothing of the document is in a page margin box: the only ones on the
+    # page are the four empty corners that keep the web view's own header
+    # and footer off the sheet (#1706), which print nothing
+    own = html.replace(NO_BROWSER_HEADER, "")
+    assert "position: fixed" not in own and "@bottom" not in own
+    assert "@top" not in own
     assert "Pay runs included:" in html and "Total due to Test Fund Office" in html
     assert "Example, Uma" in html
 

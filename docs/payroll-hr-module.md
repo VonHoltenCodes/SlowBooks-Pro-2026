@@ -38,13 +38,19 @@ no federal schedules; that refusal has no override. A run whose pay date is
 later than the newest year a stub's work or withholding state has tables for
 (#835) is also refused by default, with a sentence naming the state and how
 to go on, but payroll is never blocked because a state has not published
-(#1590): on the pay run form a person ticks "Figure Georgia with its 2026
+(#1590): on the pay run form a person ticks "Figure Tennessee with its 2026
 tables" (the form shows the tick after the refusal, unticked), and the run
 is made with that state's withholding, unemployment wage base and other
 state items from the newest year SlowBooks Pro keeps for it, while the
-federal figures stay the pay date's year. The run records the choice
-(`pay_runs.prior_state_tables`, e.g. `GA:2026`; the run's view says "Georgia
-figured with 2026 tables (chosen when the run was made)") and the audit log
+federal figures stay the pay date's year. Figures of the pay date's year the
+state has already published replace the matching ones of those tables (#1392;
+`app/services/state_tax/published_2027.py` lists each one and what it
+replaces, or why it replaces nothing): a 2027 Rhode Island run takes TDI at
+1.2%, not 2026's 1.1%. The run records the choice
+(`pay_runs.prior_state_tables`, e.g. `GA:2026`) and each stub the published
+figures it was figured with; the run's view says "Tennessee figured with 2026
+tables (chosen when the run was made)", and for a state with published
+figures names them. The audit log
 has an `OVERRIDE` row on `pay_runs` naming the person, the run, and each
 state with its tables' year. The request field is `use_prior_state_tables`;
 it is left out of the published API schema, and a request made with an API
@@ -53,13 +59,13 @@ make the choice in the app. A state that has the year's tables needs no tick
 and records nothing. 2027 state tables are added state by state as each
 state publishes them (California, New York and Washington in their engines,
 the others in `app/services/state_tax/tables_2027.py`). The states with 2027
-tables (as of 2026-12-21) are Alabama, Alaska, Arizona, California, Colorado, Connecticut, the
+tables (as of 2026-12-23) are Alabama, Alaska, Arizona, California, Colorado, Connecticut, the
 District of Columbia, Florida, Idaho, Illinois, Indiana, Iowa, Kansas, Kentucky, Maine, Michigan,
 Missouri, Montana, Nebraska, Nevada, New Hampshire, New Jersey, New York, North Carolina, Ohio,
-Oklahoma, Pennsylvania, South Carolina, South Dakota, Texas, Utah,
+Oklahoma, Oregon, Pennsylvania, South Carolina, South Dakota, Texas, Utah,
 Washington, West Virginia, Wisconsin and Wyoming (#835, #1392, #1590). The
-other sixteen (Arkansas, Delaware, Georgia, Hawaii, Louisiana, Maryland,
-Massachusetts, Minnesota, Mississippi, New Mexico, North Dakota, Oregon,
+other fifteen (Arkansas, Delaware, Georgia, Hawaii, Louisiana, Maryland,
+Massachusetts, Minnesota, Mississippi, New Mexico, North Dakota,
 Rhode Island, Tennessee, Vermont and Virginia) wait for their states to
 publish; `docs/state-withholding.md` says, state by state, what each one
 waits for. A
@@ -71,7 +77,8 @@ Publication 15-T (2027)'s, final, dated Dec 2, 2026 (`FEDERAL_2027_SOURCE`
 names it): a 2027 pay date is figured when every stub's work and withholding
 state has 2027 tables (or the stub has no work state, so no state taxes),
 and refused, naming the states, when one does not, until a person ticks to
-figure those states with their 2026 tables. A 2028 pay date is refused until
+figure those states with their 2026 tables and the 2027 figures they have
+published. A 2028 pay date is refused until
 Pub 15-T (2028).
 
 Washington PFML's employer share and Paid Leave Oregon's apply by headcount:
@@ -168,7 +175,7 @@ entries, approve them, and tick **Use approved time entries** on the pay run.
 | Method + Path | Purpose |
 |---------------|---------|
 | `GET/POST /api/benefits/codes`, `PUT/DELETE …/{id}` | Benefit code catalog (retire, never delete) |
-| `POST /api/benefits/codes/seed-standard` | Section 125, HSA, 401(k) w/ tiered match, Roth, union, loan, employer health, GTL |
+| `POST /api/benefits/codes/seed-standard` | Section 125, HSA, 401(k) w/ tiered match, SIMPLE IRA, Roth, union, loan, employer health, GTL (the retirement, HSA and GTL codes with their W-2 box 12 codes) |
 | `GET/POST /api/benefits/codes/{id}/rates` | Effective-dated rates + limits (previous row closes itself) |
 | `GET/POST/PUT/DELETE /api/benefits/groups…` | Employee groups, their code sets and members |
 | `GET/POST/PUT/DELETE /api/benefits/enrollments` | Per-employee assignments (end-date keeps history) |
@@ -384,8 +391,8 @@ nothing posts exactly as before. The table is
 | Social Security payable (both shares) | `payroll_social_security_account_id` | a liability | 2330 (2300) |
 | Medicare payable (both shares) | `payroll_medicare_account_id` | a liability | 2340 (2300) |
 | FUTA payable | `payroll_futa_account_id` | a liability | 2350 (2300) |
-| SUTA payable | `payroll_suta_account_id` | a liability | 2360 (2300) |
-| Other payroll deductions payable | `payroll_other_deductions_account_id` | a liability | 2370 (2300) |
+| SUTA payable (the employer's state unemployment, and the employee's share in Alaska, New Jersey and Pennsylvania) | `payroll_suta_account_id` | a liability | 2360 (2300) |
+| Other payroll deductions payable (garnishments, state taxes other than income tax and unemployment, deductions typed on a stub) | `payroll_other_deductions_account_id` | a liability | 2370 (2300) |
 
 Reimbursements (6140, else 6950) and benefit codes (each code's own
 accounts, 6150 for the rest) are not settings. The save refuses an account

@@ -253,3 +253,102 @@ test('the search box names the edition of the register it searches', () => {
     assert.equal(P.registerEditionWords('OH'), '');
     assert.match(P.registerFindHtml(), /The 2027 register: rates in effect 2027-01-01, read 2026-12-22\./);
 });
+
+// 2.33.2 gate, P1-7: a work location with no home chosen gets the work
+// location's nonresident rate, and the form says so; and the work state's
+// line stops asking for a local rate once a jurisdiction is chosen.
+test('a work location with no home says which rate is withheld', () => {
+    const P = load();
+    assert.equal(P.whoNote('', ''), '');
+    assert.equal(P.whoNote(2, 2), '');
+    assert.equal(P.whoNote(2, ''), '');
+    assert.match(P.whoNote('', 2), /work location's nonresident rate is withheld\. Choose Lives in/);
+    const only = P.employeeFields({ work_tax_jurisdiction_id: 2 }, [PLACE]);
+    assert.match(only, /<select id="emp-work-tax"[^>]*aria-describedby="emp-local-who"/);
+    assert.match(only, /<small id="emp-local-who" role="status"[^>]*>No home is chosen/);
+    const both = P.employeeFields({ work_tax_jurisdiction_id: 2, resident_tax_jurisdiction_id: 2 }, [PLACE]);
+    assert.match(both, /<small id="emp-local-who" role="status"[^>]*><\/small>/);
+});
+
+test('choosing a jurisdiction refreshes the notes and the work state line', () => {
+    const els = {
+        'emp-resident-tax': { value: '' }, 'emp-work-tax': { value: '2' },
+        'emp-local-note': { textContent: '' }, 'emp-local-who': { textContent: '' },
+        'emp-lst-reason': { disabled: false }, 'emp-lst-exempt': { checked: false },
+        'state-hint': { textContent: 'Testland: Flat 3% · needs a local rate' },
+    };
+    const ctx = {
+        console, escapeHtml: esc, hint: t => t,
+        document: { getElementById: id => els[id] || null, querySelector: () => ({ value: 'pa' }) },
+    };
+    vm.createContext(ctx);
+    vm.runInContext(`${read('employees.js')};${read('local_tax.js')};this.P = LocalTaxPage;this.E = EmployeesPage;`, ctx);
+    ctx.E._states = [{ code: 'PA', name: 'Testland', summary: 'Flat 3%', uses_local_rate: true, uses_rate_election: false },
+        { code: 'IL', name: 'Otherland', summary: 'Flat 4%', uses_local_rate: false, uses_rate_election: false }];
+    ctx.P.employeeChanged();
+    assert.match(els['emp-local-note'].textContent, /Not used/);
+    assert.match(els['emp-local-who'].textContent, /nonresident rate is withheld/);
+    assert.equal(els['state-hint'].textContent, 'Testland: Flat 3% · local tax from the jurisdictions chosen');
+    assert.equal(els['emp-lst-reason'].disabled, true);
+    // both cleared: back to asking for a rate
+    els['emp-work-tax'].value = '';
+    ctx.P.employeeChanged();
+    assert.equal(els['emp-local-who'].textContent, '');
+    assert.equal(els['state-hint'].textContent, 'Testland: Flat 3% · needs a local rate');
+    // typing a state reads the pickers as they stand
+    els['emp-resident-tax'].value = '2';
+    assert.equal(ctx.E._stateHint('PA'), 'Testland: Flat 3% · local tax from the jurisdictions chosen');
+    assert.equal(ctx.E._stateHint('IL'), 'Otherland: Flat 4%');
+    assert.equal(ctx.E._stateHint('zz'), 'Type a 2-letter code; every state + DC is supported');
+});
+
+// ---- 2.33.2 gate, the Mac's round 3 ----------------------------------------
+test('before the first rates start the row shows them with their date (PM3-6)', () => {
+    const P = load();
+    const first = { id: 8, effective_date: '2027-01-01', resident_rate: 3.4, nonresident_rate: 1, lst_annual: 156 };
+    const later = { ...first, id: 9, effective_date: '2028-01-01', resident_rate: 5, lst_annual: 0 };
+    // the server sends them newest first; the earliest is the one to start
+    // the row's own HTML is read: the date stands in a <small> after its figure
+    const from = day => `<small style="white-space:nowrap;">from ${day}</small>`;
+    const soon = P.rowHtml({ ...PLACE, current: null, rates: [later, first] });
+    assert.ok(soon.includes(`3.40% ${from('2027-01-01')}`));
+    assert.ok(soon.includes(`1.00% ${from('2027-01-01')}`));
+    assert.ok(soon.includes(`$156.00 ${from('2027-01-01')}`));
+    assert.doesNotMatch(soon, /5\.00%|2028/);
+    // no services tax then: a dash, with no date
+    assert.equal(P.rowHtml({ ...PLACE, current: null, rates: [later] }).split(from('2028-01-01')).length - 1, 2);
+    // rates in force today are shown as before, with no date
+    const now = P.rowHtml({ ...PLACE, rates: [first, RATE] });
+    assert.match(now, /1\.125%/);
+    assert.doesNotMatch(now, /from|3\.40%/);
+    assert.match(P.rowHtml({ ...PLACE, current: null, rates: [] }), /—/);
+});
+
+test('the note in the Rates dialog says where the collector is set (PM3-4)', () => {
+    const P = load();
+    const add = P.registerNoteHtml(LINE);
+    assert.match(add, /Choose that vendor below, adding it under Vendors first if it is new\./);
+    const rates = P.registerNoteHtml(LINE, true);
+    assert.doesNotMatch(rates, /below/);
+    assert.match(rates, /The jurisdiction's tax collector is set on its Edit form: choose that vendor there, adding it under Vendors first if it is new\./);
+});
+
+test('a name or code already taken is said on the form and in the toast (PM3-8)', () => {
+    const run = (err, shown) => {
+        const said = [], toasts = [];
+        const ctx = {
+            console, toast: t => toasts.push(t),
+            AmountProblem: { show: () => shown, say: (form, box, text) => said.push([form, box, text]) },
+        };
+        vm.createContext(ctx);
+        vm.runInContext(`${read('local_tax.js')};this.P = LocalTaxPage;`, ctx);
+        ctx.P._refused('form', err);
+        return { said, toasts };
+    };
+    const taken = run({ status: 409, message: 'There is already a jurisdiction named A.' }, false);
+    assert.deepEqual(taken, { said: [['form', null, 'There is already a jurisdiction named A.']], toasts: ['There is already a jurisdiction named A.'] });
+    // a 422 AmountProblem has shown is not said twice
+    assert.deepEqual(run({ status: 422, message: 'No.' }, true), { said: [], toasts: ['No.'] });
+    // a lost connection is the toast's alone
+    assert.deepEqual(run({ status: 500, message: 'Down.' }, false), { said: [], toasts: ['Down.'] });
+});

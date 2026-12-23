@@ -51,6 +51,13 @@ test('"All classes" is found by its words too', () => {
     assert.deepEqual([...match('all cl')], ['All classes']);
 });
 
+// 2.33.2 gate, PM3-7: the fee's Expense account
+test('typing "Default" finds a "Default (…)" line, first', () => {
+    const match = box([opt('', 'Default (Merchant Account Fees)'), opt('7', '6210 · Merchant Account Fees'), opt('8', '6300 · Default Judgments')]);
+    assert.deepEqual([...match('Default')], ['Default (Merchant Account Fees)', '6300 · Default Judgments']);
+    assert.deepEqual([...match('merchant')], ['Default (Merchant Account Fees)', '6210 · Merchant Account Fees']);
+});
+
 test('a "Select..." blank is still no match', () => {
     const match = box([opt('', 'Select...'), opt('1', 'Select Foods')]);
     assert.deepEqual([...match('sel')], ['Select Foods']);

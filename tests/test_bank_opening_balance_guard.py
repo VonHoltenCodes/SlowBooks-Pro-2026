@@ -142,8 +142,8 @@ def test_the_new_account_form_shows_the_books_and_confirms_a_difference():
     shower = re.search(r"async _showLedgerBalance\(form\).*?\n    },\n", JS, re.S)
     assert shower and "/banking/ledger-balance?account_id=" in shower.group(0)
     save = re.search(r"async saveAccount\(e\).*?\n    },\n", JS, re.S).group(0)
-    assert "ledger_has_balance" in save and "confirm(" in save
-    assert save.index("confirm(") < save.index("post_difference: true")
+    assert "ledger_has_balance" in save and "askConfirm(" in save
+    assert save.index("askConfirm(") < save.index("post_difference: true")
 
 
 def test_import_file_offers_the_feed_on_its_own_account():

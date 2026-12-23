@@ -277,7 +277,7 @@ const MemorizedPage = {
 
     async del(kind, id) {
         const r = MemorizedPage.row(kind, id);
-        if (!confirm(`Delete ${r ? r.name : 'this schedule'}? What it has already entered stays in the books.`)) return;
+        if (!(await askConfirm(`Delete ${r ? r.name : 'this schedule'}? What it has already entered stays in the books.`, { danger: true }))) return;
         try {
             if (kind === 'invoice') await API.del(`/recurring/${id}`);
             else await API.del(`/memorized/${id}`);
@@ -449,7 +449,7 @@ const MemorizedPage = {
         // is a line id (the grid draws one from a bill's line, or from the
         // template's own, and a template is saved whole)
         lines.forEach(l => { delete l.purchase_order_line_id; delete l.id; });
-        if (!ZeroTotal.ask('Memorized Bill', BillsPage.recalc())) return;
+        if (!(await ZeroTotal.ask('Memorized Bill', BillsPage.recalc()))) return;
         if (BillsPage.recalc() <= 0) {
             toast('Enter what the vendor charges: an amount, or a quantity and rate, on at least one line.', 'error');
             return;
@@ -547,7 +547,7 @@ const MemorizedPage = {
                 <h3 style="margin:12px 0 8px; font-size:14px;">Lines</h3>
                 <table class="line-items-table je-lines-table">
                     <thead><tr><th scope="col">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${JournalPage.jobHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-rate">Debit</th><th scope="col" class="col-rate">Credit</th><th scope="col" class="col-actions"></th></tr></thead>
-                    <tbody id="je-lines"></tbody>
+                    <tbody id="je-lines" oninput="JournalPage.keepBlankLine(event.target)" onchange="JournalPage.keepBlankLine(event.target)"></tbody>
                 </table>
                 <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="JournalPage.addLine()">+ Add Line</button>
                 <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center;">
@@ -567,6 +567,7 @@ const MemorizedPage = {
             JournalPage.addLine();
             if (l && body) JournalPage.fillLine(body.lastElementChild, l);
         });
+        JournalPage.keepBlankLine();
         JournalPage.recalc();
     },
 
@@ -574,9 +575,9 @@ const MemorizedPage = {
         e.preventDefault();
         const form = e.target;
         const lines = JournalPage.collectLines();
-        if (!ZeroTotal.ask('Memorized Journal Entry', lines.reduce((sum, l) => sum + l.debit + l.credit, 0))) return;
+        if (!(await ZeroTotal.ask('Memorized Journal Entry', lines.reduce((sum, l) => sum + l.debit + l.credit, 0)))) return;
         if (lines.length < 2) { toast('At least 2 lines required', 'error'); return; }
-        if (!(await ClassWarn.ok(form, { rows: '#je-lines tr', cls: 'je-function' }))) return;
+        if (!(await ClassWarn.ok(form, { rows: '#je-lines tr', cls: 'je-function', used: JournalPage.lineStarted }))) return;
         const body = {
             ...MemorizedPage.scheduleFromForm(form, !id),
             description: form.description.value,

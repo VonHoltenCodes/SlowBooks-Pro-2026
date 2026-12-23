@@ -121,7 +121,7 @@ def create_code(data: BenefitCodeCreate, db: Session = Depends(get_db)):
 @router.post("/codes/seed-standard", response_model=list[BenefitCodeResponse])
 def seed_standard(db: Session = Depends(get_db)):
     """Create the common codes (Section 125, HSA, 401(k) with a tiered
-    match, Roth, union dues, loan, employer health, GTL) if missing."""
+    match, SIMPLE IRA, Roth, union dues, loan, employer health, GTL) if missing."""
     engine.ensure_accounts(db)
     codes = engine.seed_standard_codes(db)
     db.commit()

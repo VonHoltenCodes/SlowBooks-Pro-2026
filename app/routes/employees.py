@@ -124,6 +124,7 @@ _EMPLOYEE_PRIVATE_DEFAULTS = {
     "work_tax_jurisdiction_id": None,
     "lst_exempt": False,
     "lst_exempt_reason": None,
+    "scorp_shareholder": False,
     # the union classification says the wage (#1654)
     "union_local_id": None,
     "union_classification_id": None,

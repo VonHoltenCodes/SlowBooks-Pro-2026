@@ -20,6 +20,7 @@ from app.services.payroll_documents import employer_block
 from app.services.request_utils import content_disposition, file_name
 from app.services.tax_forms.form_940 import compute_940, generate_940_pdf
 from app.services.tax_forms.form_941 import compute_941, generate_941_pdf
+from app.services.w2_box12 import box12_opening_notes
 from app.services.tax_forms.w2_w3 import (
     compute_w2,
     local_opening_notes,
@@ -87,6 +88,14 @@ def generate_w2_form(
         }
         for line in w2_state_lines(db, year, emp_id)
     ]
+    # boxes 12 and 13 (#1728); neither key is here for an employee with none
+    if data.get("box12"):
+        w2_data["box_12"] = [
+            {"code": line["code"], "amount": str(line["amount"])}
+            for line in data["box12"]
+        ]
+    if data.get("box13_retirement_plan"):
+        w2_data["box_13_retirement_plan"] = True
     # earnings types with a box 14 label (#1690)
     if data.get("box14"):
         w2_data["box_14"] = [
@@ -111,6 +120,7 @@ def generate_w2_form(
     # paychecks figured with no work state are in no state's boxes (#818)
     warnings = missing_work_state(db, year, employee_id=emp_id)
     warnings += local_opening_notes(db, year, emp_id)
+    warnings += box12_opening_notes(db, year, emp_id)
     if warnings:
         w2_data["warnings"] = warnings
 
@@ -149,6 +159,8 @@ def generate_w3_form(
     if "box18_local_wages" in data:  # local tax jurisdictions (#1691)
         w3_data["box_18"] = str(data["box18_local_wages"])
         w3_data["box_19"] = str(data["box19_local_income_tax"])
+    if "box12a_deferred_compensation" in data:  # (#1728)
+        w3_data["box_12a"] = str(data["box12a_deferred_compensation"])
 
     return JSONResponse(content=w3_data, status_code=200)
 

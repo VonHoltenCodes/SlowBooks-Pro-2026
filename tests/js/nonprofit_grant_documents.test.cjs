@@ -232,7 +232,7 @@ test('the credit-limit question takes the form\'s word; left out, the dictionary
         const f = pageContext(mode);
         const asked = [];
         f.context.fetchAllPages = async () => [];
-        f.context.confirm = (q) => { asked.push(q); return false; };
+        f.context.askConfirm = (q) => { asked.push(q); return false; };
         const ok = await f.page.creditLimitOk({ id: 7, name: 'Hall renter', credit_limit: '10' }, 50, null, noun);
         assert.equal(ok, false, mode);
         assert.match(asked[0], new RegExp(expected), `${mode} ${noun}`);
@@ -296,7 +296,7 @@ async function windowActions(mode, doc) {
     const f = pageContext(mode);
     const asked = [], toasts = [];
     Object.assign(f.context, {
-        confirm: (q) => { asked.push(q); return true; },
+        askConfirm: (q) => { asked.push(q); return true; },
         toast: (m) => toasts.push(m),
         toastAction: () => {},
         closeModal: () => {},

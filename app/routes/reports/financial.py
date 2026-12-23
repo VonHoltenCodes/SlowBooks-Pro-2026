@@ -1679,17 +1679,20 @@ def trial_balance(
     hide_zero: bool = _HIDE_ZERO,
     as_of_date: date = _TB_AS_OF,
 ):
-    """Trial Balance as QuickBooks reads it: asset, liability and equity
-    accounts at their balance as of the end date (one debit or credit
-    figure), income, cost and expense accounts at their activity from the
-    start date. The two readings differ by the net income of the periods
-    before the start, so that sits in one derived equity row and the report
-    still foots. `basis` (#483): accrual or cash, else the company's default.
-    `hide_zero` (#625) leaves out a row with nothing in either column (a
-    balance-sheet account that stands at zero); a P&L account whose debits
-    and credits offset keeps both figures, so each column still adds up to
-    its total. `as_of_date` (#806) is the end date under the Balance Sheet's
-    name: either may be sent; when both are, they must be the same day."""
+    """Trial Balance as QuickBooks reads it: every account has one figure,
+    in the debit or the credit column. Asset, liability and equity accounts
+    stand at their balance as of the end date; income, cost and expense
+    accounts at their net activity from the start date. The two readings
+    differ by the net income of the periods before the start, so that sits
+    in one derived equity row and the report still foots. An income or
+    expense account used to show the period's whole debits and whole
+    credits, so an entry voided and entered again (a payment edited) was
+    counted in both columns and in both totals. `basis` (#483): accrual or
+    cash, else the company's default. `hide_zero` (#625) leaves out a row
+    with nothing in either column: an account that stands at zero, or one
+    whose debits and credits for the period offset. `as_of_date` (#806) is
+    the end date under the Balance Sheet's name: either may be sent; when
+    both are, they must be the same day."""
     basis = cash_basis.resolve_basis(db, basis if isinstance(basis, str) else None)
     exclude_adjusting = _flag(exclude_adjusting)
     hide_zero = _flag(hide_zero)
@@ -1741,11 +1744,9 @@ def trial_balance(
     total_credit = Decimal(0)
     chart = _chart_index(db)
     for acct_id, acct_num, acct_name, acct_type, debit, credit in results:
-        if acct_type in _BALANCE_SHEET_TYPES:
-            # the balance as of the end date, on its normal side
-            debit, credit = max(debit - credit, Decimal(0)), max(
-                credit - debit, Decimal(0)
-            )
+        # one figure an account: a balance-sheet account's balance as of the
+        # end date, any other's net activity since the start date
+        debit, credit = max(debit - credit, Decimal(0)), max(credit - debit, Decimal(0))
         total_debit += debit
         total_credit += credit
         path, label = _account_words(chart, acct_id)

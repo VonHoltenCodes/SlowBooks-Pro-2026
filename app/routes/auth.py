@@ -169,6 +169,17 @@ def _company_name(db: Session) -> str:
     return "" if name == placeholder else name
 
 
+def _listed_name() -> str:
+    """The name the company list (the picker, and Server Edition's sign-in
+    list) gives the company in hand, or "" where there is no such list."""
+    from app.services.company_service import current_manifest_name
+
+    try:
+        return current_manifest_name() or ""
+    except Exception:
+        return ""
+
+
 def _desktop_window(request: Request) -> bool:
     """True when the request comes from the desktop app's own window: the
     launcher's flag, not the windowless Server Edition (--serve-lan), and a
@@ -574,6 +585,14 @@ def _auth_status(request: Request, db: Session) -> dict:
     # New Company dialog (F3) nor silently renames a file that already holds
     # a company's books (2.9.0 gate).
     out["company_name"] = _company_name(db)
+    if not setup_needed:
+        # The company list's name for this file when it is another one: a
+        # restored copy is "Lantern Hill Pottery (2)" on the picker while its
+        # books still say "Lantern Hill Pottery", and the unlock screen
+        # names the company as it was picked (#1705).
+        listed = _listed_name()
+        if listed and listed != out["company_name"]:
+            out["company_listed_name"] = listed
     # Its own logo (2.32.0), when it turned "Show the company logo in
     # SlowBooks Pro" on: the address only, and only then, so a company that
     # has not opted in reads as one with no logo.
@@ -1173,7 +1192,21 @@ def setup(
         from app.services.entity_equity import apply_entity_equity
         from app.services.settings_service import entity_info, get_all_settings
 
+        from app.models.transactions import Transaction
+
         db.flush()
+        if (
+            to_store["entity_type"] == "nonprofit_corp"
+            and db.query(Transaction.id).first() is None
+        ):
+            # A brand-new company set up as a nonprofit corporation is a
+            # nonprofit company too (#1705): its type and that type's
+            # accounts, as Settings gives them. Books that already hold
+            # postings keep the type they have, and so does a company that
+            # changes its entity type in Settings later.
+            from app.services import company_type
+
+            company_type.give(db, "nonprofit")
         apply_entity_equity(db, entity_info(get_all_settings(db)))
 
     set_password(db, payload.password)

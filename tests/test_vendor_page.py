@@ -229,9 +229,13 @@ def test_the_page_s_edit_opens_the_form_and_the_notes_save(browser, company, boo
         notes = page.locator(f"#vend-notes-{books['vendor']}")
         notes.fill("Delivers Tuesdays.")
         notes.evaluate("el => el.blur()")
-        settle(page, handled)
-        assert (
-            page.inner_text(f"#vend-note-status-{books['vendor']}").strip() == "✓ saved"
+        # the word reads "saving…" until the save answers: wait for the
+        # answer itself. A quiet moment can pass while the request is still
+        # out, and the word was then read too soon (CI, 2026-12-22).
+        status = f"#vend-note-status-{books['vendor']}"
+        page.wait_for_function(
+            "sel => document.querySelector(sel).textContent.trim() === '✓ saved'",
+            arg=status,
         )
         page.click("#modal-body button:has-text('Edit')")
         page.wait_for_function(

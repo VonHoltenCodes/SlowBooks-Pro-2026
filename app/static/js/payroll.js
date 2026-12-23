@@ -261,24 +261,39 @@ const PayrollPage = {
         return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
     },
 
-    _priorTablesWords(states) {
-        const byYear = {};
-        for (const s of states) (byYear[s.year] = byYear[s.year] || []).push(s.name);
-        return PayrollPage._listed(Object.keys(byYear).sort().map(y =>
-            `${PayrollPage._listed(byYear[y])} with ${byYear[y].length === 1 ? 'its' : 'their'} ${y} tables`));
+    _priorTablesWords(year, states) {
+        // a state that has published figures of the run's year comes last,
+        // with the words that say they are used (#1392), as in the refusal
+        const words = [];
+        for (const published of [false, true]) {
+            const byYear = {};
+            for (const s of states) {
+                if (!!s.published === published) (byYear[s.year] = byYear[s.year] || []).push(s.name);
+            }
+            for (const y of Object.keys(byYear).sort()) {
+                const its = byYear[y].length === 1 ? 'its' : 'their';
+                words.push(`${PayrollPage._listed(byYear[y])} with ${its} ${y} tables`
+                    + (published ? `, using ${its} published ${year} figures in place of the matching ${y} ones` : ''));
+            }
+        }
+        return words.join(', and ');
     },
 
     _showPriorTables(year, states) {
         const box = $('#pr-prior-tables');
         if (!box || !states || !states.length) return;
         const names = PayrollPage._listed(states.map(s => s.name));
-        const words = PayrollPage._priorTablesWords(states);
+        const words = PayrollPage._priorTablesWords(year, states);
+        // what such a run leaves out although the state has published it (#1392)
+        const leftOut = states.filter(s => s.not_figured)
+            .map(s => `<p style="margin:0 0 6px">${escapeHtml(s.not_figured)}</p>`).join('');
         box.className = 'card note--caution';
         box.setAttribute('role', 'note');
         box.style.cssText = 'padding:10px 12px;margin:8px 0;font-size:12px;';
         box.innerHTML = `
             <p style="margin:0 0 6px">SlowBooks Pro does not yet have ${escapeHtml(String(year))} payroll tables for ${escapeHtml(names)}.
             To run payroll now, figure ${escapeHtml(words)}; federal taxes stay ${escapeHtml(String(year))}'s. The choice is recorded on the run and in the audit log.</p>
+            ${leftOut}
             <label style="display:flex;align-items:center;gap:8px;">
                 <input type="checkbox" id="pr-prior-state-tables">
                 Figure ${escapeHtml(words)}
@@ -481,7 +496,7 @@ const PayrollPage = {
     // creating it changed — benefit year-to-date, loan balances, the time
     // entries it paid — is undone.
     async discard(id, question) {
-        if (!confirm(question || 'Discard this draft pay run? Its stubs are deleted, and the benefit year-to-date, loan balances and time entries it took are put back as they were.')) return;
+        if (!(await askConfirm(question || 'Discard this draft pay run? Its stubs are deleted, and the benefit year-to-date, loan balances and time entries it took are put back as they were.', { danger: true }))) return;
         try {
             const res = await API.del(`/payroll/${id}`);
             const flagged = (res && res.flagged_runs) || [];
@@ -494,7 +509,7 @@ const PayrollPage = {
     },
 
     async process(id) {
-        if (!confirm('Process this pay run? This will create journal entries.')) return;
+        if (!(await askConfirm('Process this pay run? This will create journal entries.'))) return;
         // Net pay leaves the net pay account when the run is processed: the
         // one chosen under Settings → Payroll Accounts (#620), 1000 Checking
         // when none is. Ask first if that would overdraw it, as expenses and
@@ -512,7 +527,7 @@ const PayrollPage = {
         // A draft figured before an employee's opening YTD changed (#433):
         // say so, and process it as figured only when asked to; otherwise
         // offer to discard it, so the run can be created again.
-        if (stale && !confirm(`${stale}\n\nProcess it as figured anyway?`)) {
+        if (stale && !(await askConfirm(`${stale}\n\nProcess it as figured anyway?`))) {
             PayrollPage.discard(id, 'Discard this draft instead, so the run can be created again with the new figures?');
             return;
         }
@@ -532,7 +547,7 @@ const PayrollPage = {
     // the warnings; they are shown and the void is sent again with
     // confirm=true only if the user says so.
     async void(id) {
-        if (!confirm('Void this pay run? The payroll journal entry is reversed, the time entries go back to approved, and the stubs are marked void.')) return;
+        if (!(await askConfirm('Void this pay run? The payroll journal entry is reversed, the time entries go back to approved, and the stubs are marked void.', { danger: true }))) return;
         try {
             let run;
             try {
@@ -540,7 +555,7 @@ const PayrollPage = {
             } catch (err) {
                 if (!(err.status === 409 && err.detail && err.detail.code === 'confirm_void')) throw err;
                 const list = (err.detail.warnings || []).map(w => '\u2022 ' + w).join('\n\n');
-                if (!confirm('Before voiding this pay run:\n\n' + list + '\n\nVoid it anyway?')) return;
+                if (!(await askConfirm('Before voiding this pay run:\n\n' + list + '\n\nVoid it anyway?', { danger: true }))) return;
                 run = await API.post(`/payroll/${id}/void`, undefined, { query: { confirm: true } });
             }
             toast('Pay run voided');

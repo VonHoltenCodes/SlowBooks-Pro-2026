@@ -158,7 +158,7 @@ const DashboardPage = {
     },
 
     async resetLayout() {
-        if (!confirm('Reset to the standard overview?')) return;
+        if (!(await askConfirm('Reset to the standard overview?'))) return;
         try {
             await API.del('/preferences/dashboard');
             toast('Layout reset');

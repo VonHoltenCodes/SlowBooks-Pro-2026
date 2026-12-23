@@ -22,11 +22,21 @@ from __future__ import annotations
 
 from decimal import Decimal
 from functools import lru_cache
-from importlib import import_module
 from typing import Optional
 
-# state -> the years the app carries a register for
-_MODULES = {"PA": {2027: "app.services.state_tax.pa_local_register_2027"}}
+
+# Each register is loaded by a plain import inside a function: it is a large
+# module, so it is read only when asked for, and an import written out is one
+# the packaged builds' scanner can see. Loaded by name alone, the Windows
+# build left the 2027 register out (2.33.2 gate, W1-1).
+def _pa_2027():
+    from app.services.state_tax import pa_local_register_2027
+
+    return pa_local_register_2027
+
+
+# state -> the years the app carries a register for, each with its loader
+_MODULES = {"PA": {2027: _pa_2027}}
 
 
 def registers() -> list[dict]:
@@ -34,7 +44,7 @@ def registers() -> list[dict]:
     out = []
     for state, years in sorted(_MODULES.items()):
         for year in sorted(years):
-            out.append(dict(import_module(years[year]).SOURCE))
+            out.append(dict(years[year]().SOURCE))
     return out
 
 
@@ -49,7 +59,7 @@ def _year_for(state: str, year: Optional[int]) -> Optional[int]:
 
 @lru_cache(maxsize=4)
 def _load(state: str, year: int) -> tuple[dict, dict[str, dict]]:
-    mod = import_module(_MODULES[state][year])
+    mod = _MODULES[state][year]()
     collectors = [dict(zip(mod.COLLECTOR_COLUMNS, c)) for c in mod.COLLECTORS]
     rows: dict[str, dict] = {}
     for line in mod.ROWS.splitlines():

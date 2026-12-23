@@ -1182,7 +1182,10 @@ def test_a_table_wider_than_its_container_scrolls_and_tab_brings_a_stop_in_whole
     for line in (
         "const a = e.target, c = a && a.closest && a.closest('.table-container');",
         "if (!c || a === c || c.id === 'grid-scroll' || !App.keyboardFocus()) return;",
-        "if (c.scrollWidth > c.clientWidth) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });",
+        "if (c.scrollWidth > c.clientWidth) {",
+        "a.scrollIntoView({ block: 'nearest', inline: 'nearest' });",
+        # and clear of a buttons column held at the right (#1682)
+        "if (typeof TableFit !== 'undefined') TableFit.clearPinned(c, a);",
     ):
         assert line in reveal, line
     init = app[app.index("    init() {") :]

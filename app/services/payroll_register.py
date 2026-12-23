@@ -1,7 +1,8 @@
 """The payroll register (#1690): what the processed pay runs of a range of
 pay dates paid, by employee, by pay run and paycheck by paycheck, with a
 column for each earnings type that was paid in the range and none for one
-that was not.
+that was not. What was taxed and not paid in cash (#1729) is in no gross, so its
+columns stand last, after Net Pay, and only when there was any.
 
 Read from the stubs as they were figured, so the register, the journal
 entries and the stubs agree. Drafts and void runs are left out."""
@@ -47,6 +48,7 @@ def _blank(**who) -> dict:
         "wages": ZERO,
         **{key: ZERO for key, _label, _col in MONEY},
         "earnings": {},
+        "non_cash": {},
     }
 
 
@@ -61,6 +63,8 @@ def _add(row: dict, stub) -> None:
         if paid["hours"] is not None:
             mine["hours"] = (mine["hours"] or ZERO) + paid["hours"]
         mine["amount"] += paid["amount"]
+    for key, taxed in et.non_cash_by_key([stub]).items():
+        row["non_cash"][key] = row["non_cash"].get(key, ZERO) + taxed["amount"]
 
 
 def _done(row: dict) -> dict:
@@ -75,7 +79,18 @@ def _done(row: dict) -> dict:
         }
         for type_id, e in row["earnings"].items()
     ]
+    # on a row only when it has any
+    taxed = out.pop("non_cash")
+    if taxed:
+        out["non_cash"] = [
+            {"key": _key(key), "amount": _q(amount)} for key, amount in taxed.items()
+        ]
     return out
+
+
+def _key(key: tuple) -> str:
+    """A type's or a benefit code's key as the page reads it: "benefit-3"."""
+    return f"{key[0]}-{key[1]}"
 
 
 def register(
@@ -88,6 +103,7 @@ def register(
             joinedload(PayStub.pay_run),
             joinedload(PayStub.employee),
             selectinload(PayStub.earnings),
+            selectinload(PayStub.benefits),
         )
         .filter(PayRun.status == PayRunStatus.PROCESSED)
         .filter(PayRun.pay_date >= start_date, PayRun.pay_date <= end_date)
@@ -137,6 +153,14 @@ def register(
                 types.items(), key=lambda kv: kv[1]["name"].lower()
             )
         ],
+        # what was taxed and not paid in cash in the range, by name (#1729)
+        "non_cash": [
+            {"key": _key(key), "name": t["name"]}
+            for key, t in sorted(
+                et.non_cash_by_key(stubs).items(),
+                key=lambda kv: (kv[1]["name"].lower(), str(kv[0])),
+            )
+        ],
         "employees": [
             _done(r)
             for r in sorted(
@@ -173,7 +197,9 @@ def csv_text(data: dict, view: str) -> str:
         if t["has_hours"]:
             head.append(f"{t['name']} Hours")
         head.append(t["name"])
-    w.writerow([_csv_safe(h) for h in head + [label for _k, label, _c in MONEY]])
+    head += [label for _k, label, _c in MONEY]
+    head += [f"{t['name']} (not paid in cash)" for t in data["non_cash"]]
+    w.writerow([_csv_safe(h) for h in head])
 
     def cells(row: dict) -> list:
         paid = {e["earnings_type_id"]: e for e in row["earnings"]}
@@ -183,9 +209,12 @@ def csv_text(data: dict, view: str) -> str:
             if t["has_hours"]:
                 mid.append((e and e["hours"]) or Decimal("0.00"))
             mid.append(e["amount"] if e else Decimal("0.00"))
-        return [row["paychecks"], row["hours"], row["wages"], *mid] + [
-            row[key] for key, _label, _c in MONEY
-        ]
+        taxed = {e["key"]: e["amount"] for e in row.get("non_cash", ())}
+        return (
+            [row["paychecks"], row["hours"], row["wages"], *mid]
+            + [row[key] for key, _label, _c in MONEY]
+            + [taxed.get(t["key"], Decimal("0.00")) for t in data["non_cash"]]
+        )
 
     for row in data[view]:
         w.writerow([_csv_safe(str(row[key])) for _l, key in lead] + cells(row))

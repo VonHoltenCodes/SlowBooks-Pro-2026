@@ -47,7 +47,7 @@ const ctx = {
   App: { settings: { home_currency: 'USD' }, navigate() {} },
   toast() {},
   closeModal() {},
-  confirm: () => true,
+  askConfirm: () => true,
   openModal: (title, html) => { modal = html; },
   classFormGroupHtml: async () => '',
   // the No online payment box (#1648): not what this probe reads

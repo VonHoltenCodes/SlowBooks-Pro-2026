@@ -84,6 +84,23 @@ test('with no type set up the New Pay Run form is as it was', () => {
     assert.match(Types.runFormHtml(), /Add Earnings/);
 });
 
+// 2.33.2 gate: the holiday-hours hint is where the lines are entered, on New
+// Pay Run, not only on the Earnings Types page; and a register's name, date
+// and period keep to one line.
+test('New Pay Run says to leave holiday hours out of the hours entered', () => {
+    const { Types } = load();
+    Types._runTypes = TYPES;
+    const html = Types.runFormHtml();
+    assert.match(html, /<h3 id="pr-earnings-title"[^>]*>Other Earnings<\/h3>/);
+    assert.match(html, /aria-labelledby="pr-earnings-title"/);
+    const src = fs.readFileSync(path.join(__dirname, '../../app/static/js/earnings_types.js'), 'utf8');
+    const form = src.slice(src.indexOf('runFormHtml()'), src.indexOf('addRunLine()'));
+    assert.match(form, /hint\("Each line is added to the employee's regular pay\. Leave an hourly employee's holiday hours out of the hours entered above; a salary already pays a holiday\.", 'Other Earnings'\)/);
+    const table = src.slice(src.indexOf('_table(data)'));
+    assert.match(table, /const name = r => `<td style="white-space:nowrap">\$\{escapeHtml\(r\.employee_name\)\}<\/td>`/);
+    assert.equal(table.slice(table.indexOf('const dates'), table.indexOf('const name')).split('white-space:nowrap').length - 1, 2);
+});
+
 test("the run's card lists the lines, and is not there without any", () => {
     const { Types } = load();
     const who = s => s.employee_name;
@@ -119,4 +136,32 @@ test("the pages are an administrator's, in Payroll & HR, and leave with the area
     assert.match(app, /ADMIN_ONLY_PAGES: \[[^\]]*'hr-earnings'/);
     assert.match(app, /pages: \['employees', 'payroll'[^\]]*'hr-earnings'/);
     assert.match(html, /data-page="hr-earnings"/);
+});
+
+// 2.33.2 gate, PM3-9: the box is marked while its table is wider than it,
+// and the bar it then always has is the screen's only
+test('a register wider than its box is marked, one that fits is not', () => {
+    const marks = [];
+    const box = { scrollWidth: 1400, clientWidth: 1000, classList: { toggle: (c, on) => marks.push([c, on]) } };
+    const { Register } = load({ document: { getElementById: id => (id === 'payroll-register-employees-table' ? box : null) } });
+    Register._fit();
+    box.scrollWidth = 1000;
+    Register._fit();
+    assert.deepEqual(marks, [['list-scroll--wide', true], ['list-scroll--wide', false]]);
+    const css = fs.readFileSync(path.join(__dirname, '../../app/static/css/style.css'), 'utf8');
+    assert.match(css, /@media screen \{\s*\.list-view > \.table-container\.list-scroll--wide \{ overflow-x: scroll; \}/);
+});
+
+// 2.33.3 round 2, PN2-1: a run processed ahead of its pay date was not in the
+// register until Through was moved, because the range ended today
+test('the register opens on the whole of this year, so a pay date after today is in it', async () => {
+    const asked = [];
+    const { Register } = load({
+        API: { get: async url => { asked.push(url); throw new Error('stop here'); } },
+        document: { getElementById: () => null },
+    });
+    await Register.render().catch(() => {});
+    assert.equal(asked[0], '/payroll/register?start_date=2026-01-01&end_date=2026-12-31');
+    assert.equal(Register._start, '2026-01-01');
+    assert.equal(Register._end, '2026-12-31');
 });

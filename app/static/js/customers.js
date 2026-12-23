@@ -616,7 +616,7 @@ const CustomersPage = {
             // Making a parent inactive asks about its active sub-customers
             // (#638); yes sends the save again with them.
             if (err.status === 409 && err.detail && err.detail.error === 'active_subs') {
-                if (confirm(err.detail.message)) await CustomersPage.save(e, id, force, true);
+                if (await askConfirm(err.detail.message)) await CustomersPage.save(e, id, force, true);
                 return;
             }
             AmountProblem.show(e.target, err);

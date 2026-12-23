@@ -214,7 +214,8 @@ def test_the_words_of_the_report_csv_paragraph_are_kept_whole():
     src = _src("iif.js")
     [call] = [c for c in _calls(src, "hintList") if "'Import from Report CSV'" in c]
     paras = re.findall(r"\{ text: `(.*?)` \}", call, re.S)
-    assert len(paras) == 8
+    assert len(paras) == 9
+    assert paras[8].startswith("<strong>Dry Run</strong> reads the file")  # #1707
     joined = " ".join(paras[:7])
     assert joined.startswith("QuickBooks Desktop can't export transactions to IIF")
     assert (

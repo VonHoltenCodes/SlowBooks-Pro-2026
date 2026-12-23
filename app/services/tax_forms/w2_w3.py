@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import joinedload, selectinload
 
+from app.models.benefits import PayStubBenefit
 from app.models.local_tax import EIT, LST
 from app.models.payroll import Employee, PayRun, PayStub, PayRunStatus
 from app.services.accounting import _q
@@ -22,6 +23,7 @@ from app.services.payroll_service import (
     stub_taxable_wages,
 )
 from app.services.pdf_service import _jinja_env, render_pdf
+from app.services.w2_box12 import BOX12_CODES, w2_boxes, w3_boxes
 
 
 def _year_stubs(db, year: int, employee_id: int | None = None) -> list[PayStub]:
@@ -34,7 +36,7 @@ def _year_stubs(db, year: int, employee_id: int | None = None) -> list[PayStub]:
         .options(
             joinedload(PayStub.pay_run),
             joinedload(PayStub.employee),
-            selectinload(PayStub.benefits),
+            selectinload(PayStub.benefits).joinedload(PayStubBenefit.benefit_code),
             selectinload(PayStub.earnings),
             selectinload(PayStub.local_taxes),
         )
@@ -130,7 +132,8 @@ def _employee_box_totals(
     that reduce income tax, boxes 3 and 5 only those that reduce FICA
     (Section 125, HSA; never a 401(k)), box 16 those that reduce state
     income tax; each also drops the earnings lines its tax does not apply
-    to (#1690). `legacy` figures it as SlowBooks did before 2.29.0 (box 1
+    to (#1690) and has the amounts it taxed that were not paid in cash
+    (#1729; "gross_pay" does not). `legacy` figures it as SlowBooks did before 2.29.0 (box 1
     and 16 gross less every pre-tax amount, boxes 3 and 5 gross, the 2026
     Social Security base): Form history's Check uses it (document_check)."""
     gross = Decimal("0")
@@ -321,14 +324,17 @@ def _build_w2(
     result.update(boxes)
     if len(lines) > 1 and not legacy:
         result["states"] = lines
-    # Box 14 (#1690): the year's earnings lines whose type has a label, one
-    # total a label. Added only when there is one, so every other W-2 keeps
+    # Box 14 (#1690): the year's earnings lines whose type has a label, and
+    # the taxable employer benefits whose code has one (#1729), one total a
+    # label. Added only when there is one, so every other W-2 keeps
     # its figures and its Form history hash.
     other = [] if legacy else box14(stubs)
     if other:
         result["box14"] = other
     if not legacy:
         result.update(_local_boxes(stubs))
+        # Boxes 12 and 13 (#1728), only with a box 12 amount
+        result.update(w2_boxes(stubs, opening))
     return result
 
 
@@ -430,20 +436,28 @@ STATES_PER_FORM = 2
 LOCALITIES_PER_FORM = 2
 
 
+BOX12_PER_FORM = 4  # 12a to 12d
+
+
 def w2_forms(data: dict, lines: list[dict]) -> list[dict]:
     """The W-2 forms one employee's statement prints on. A W-2 has room
     for two states (boxes 15-17, two lines); a third goes on an additional
     W-2, as the IRS instructions say, with only the identifying boxes and
     the state lines — the federal boxes are reported once, on the first.
     Boxes 18-20 have two lines a form too: a third locality (#1691) goes on
-    an additional W-2 the same way."""
+    an additional W-2 the same way, and so does a fifth box 12 item (#1728)."""
 
     def pairs(items: list, size: int) -> list:
         return [items[i : i + size] for i in range(0, len(items), size)]
 
     states = pairs(lines, STATES_PER_FORM) or [[]]
     local = pairs(data.get("localities") or [], LOCALITIES_PER_FORM)
-    count = max(len(states), len(local))
+    box12 = [
+        {**line, "label": BOX12_CODES.get(line["code"], "")}
+        for line in data.get("box12") or []
+    ]
+    items = pairs(box12, BOX12_PER_FORM)
+    count = max(len(states), len(local), len(items))
     return [
         {
             "number": n + 1,
@@ -451,6 +465,7 @@ def w2_forms(data: dict, lines: list[dict]) -> list[dict]:
             "federal": n == 0,
             "states": states[n] if n < len(states) else [],
             "localities": local[n] if n < len(local) else [],
+            "box12": items[n] if n < len(items) else [],
         }
         for n in range(count)
     ]
@@ -547,6 +562,7 @@ def compute_w3(db, year: int, legacy: bool = False) -> dict:
     if local:
         for key in ("box18_local_wages", "box19_local_income_tax"):
             out[key] = _q(sum((ln[key] for ln in local), Decimal("0")))
+    out.update(w3_boxes(w2s))  # box 12a (#1728), only when there is any
     return out
 
 

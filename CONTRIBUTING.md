@@ -118,7 +118,7 @@ credential.
   maintains the `.app`/DMG build and release tooling in
   `packaging/macos/` and reviews macOS. Releases sign, notarize and staple
   in CI with the project's Apple Developer ID (credentials live only in
-  repo secrets); Keith's local run of the same tooling is the documented
+  the `release` environment's secrets); Keith's local run of the same tooling is the documented
   fallback. Apple Silicon only — Intel Macs run the Docker image.
 - **Release QA** runs in the testing repo above, one lane per platform,
   with a person at the installed program for the checks that need one.

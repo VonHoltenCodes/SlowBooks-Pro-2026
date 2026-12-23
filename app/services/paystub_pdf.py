@@ -223,7 +223,7 @@ def _earnings_rows(stub, wage_lines: list[dict], ytd: dict, ytd_stubs) -> list[d
     year has a row too, so the year-to-date column adds up."""
     from app.services import earnings_types as et
 
-    if not et.lines_of(stub):
+    if not et.cash_lines(stub):
         return wage_lines
     current = et.by_type([stub])
     year = et.by_type(ytd_stubs or [stub])
@@ -236,7 +236,7 @@ def _earnings_rows(stub, wage_lines: list[dict], ytd: dict, ytd_stubs) -> list[d
         )
         if wages or wages_ytd:
             rows.append({"label": "Gross Wages", "amount": wages, "ytd": wages_ytd})
-    rates = {ln.earnings_type_id: ln for ln in et.lines_of(stub)}
+    rates = {ln.earnings_type_id: ln for ln in et.cash_lines(stub)}
     for type_id in [*current, *(t for t in year if t not in current)]:
         now, so_far = current.get(type_id), year.get(type_id)
         words = []
@@ -259,6 +259,26 @@ def _earnings_rows(stub, wage_lines: list[dict], ytd: dict, ytd_stubs) -> list[d
             }
         )
     return rows
+
+
+def _non_cash_rows(stub, ytd_stubs) -> list[dict]:
+    """What the stub taxed and did not pay in cash (#1729): an earnings type
+    marked so, or an employer benefit taxable to the employee, each with its
+    year to date. Empty for a stub with none this period."""
+    from app.services import earnings_types as et
+
+    current = et.non_cash_by_key([stub])
+    if not current:
+        return []
+    year = et.non_cash_by_key(ytd_stubs or [stub])
+    return [
+        {
+            "label": (current.get(key) or year[key])["name"],
+            "amount": _q(current[key]["amount"]) if key in current else _q(0),
+            "ytd": _q(year[key]["amount"]) if key in year else None,
+        }
+        for key in [*current, *(k for k in year if k not in current)]
+    ]
 
 
 def _rate(value) -> str:
@@ -486,6 +506,8 @@ def generate_paystub_pdf(
             ytd or {},
             ytd_stubs,
         ),
+        # what it taxed and did not pay in cash (#1729)
+        "non_cash": _non_cash_rows(stub, ytd_stubs),
         # its employer fund contributions, by the company's setting (#1654)
         "employer_funds": _employer_funds_shown(stub, show_employer_funds),
         "net_pay": _q(stub.net_pay),

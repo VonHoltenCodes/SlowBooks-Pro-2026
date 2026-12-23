@@ -258,7 +258,7 @@ const PTOPage = {
                 ? `These dates have already passed. Cancel anyway? ${hours} back into the bank and the relief journal is reversed.`
                 : `Cancel this approved request? ${hours} back into the bank.`;
         }
-        if (!confirm(question)) return;
+        if (!(await askConfirm(question))) return;
         try {
             await API.post(`/pto/requests/${id}/cancel`, {});
             toast('Request cancelled');
@@ -309,7 +309,7 @@ const PTOPage = {
     },
 
     async revalue(id) {
-        if (!confirm("Restate this bank's dollars at the employee's current rate?")) return;
+        if (!(await askConfirm("Restate this bank's dollars at the employee's current rate?"))) return;
         try {
             await API.post(`/pto/accruals/${id}/revalue`, {});
             toast('Balance revalued');
@@ -319,7 +319,7 @@ const PTOPage = {
 
     async runAccrual(id) {
         // Bonus: prompt for hours worked, since per-hour-worked policies need it.
-        const hoursStr = prompt('Hours worked this period (only used by "per_hour_worked" policies — leave blank for fixed accruals):', '');
+        const hoursStr = await askText('Hours worked this period (only used by "per_hour_worked" policies — leave blank for fixed accruals):', '');
         const body = { hours_worked: parseFloat(hoursStr) || 0 };
         try {
             await API.post(`/pto/accruals/${id}/accrue`, body);

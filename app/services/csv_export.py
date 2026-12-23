@@ -514,7 +514,7 @@ def export_bills(db: Session, date_from=None, date_to=None) -> str:
 
 def export_deposits(db: Session, date_from=None, date_to=None) -> str:
     from app.models.transactions import Transaction
-    from app.services.undeposited_funds import deposit_bank_line
+    from app.services.undeposited_funds import dead_transaction_ids, deposit_bank_line
 
     q = db.query(Transaction).filter(Transaction.source_type == "deposit")
     if date_from:
@@ -536,7 +536,13 @@ def export_deposits(db: Session, date_from=None, date_to=None) -> str:
             "Amount",
         ]
     )
-    for t in q.order_by(Transaction.date, Transaction.id).all():
+    deposits = q.order_by(Transaction.date, Transaction.id).all()
+    # a voided deposit carries no flag, only a second entry reversing it: it
+    # is no line of the file (#1711), as on the Deposits page
+    voided = dead_transaction_ids(db, deposits)
+    for t in deposits:
+        if t.id in voided:
+            continue
         # a fee taken off the deposit (#1689) is a line of less than zero,
         # so the lines add up to what reached the bank
         bank = deposit_bank_line(t)

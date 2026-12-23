@@ -70,7 +70,7 @@ const BankingPage = {
                     <div class="bank-overview-account">
                         <div class="card-header">${escapeHtml(a.name)} <span id="${id}-kind" style="font-size:10px; color:var(--gray-400);">${accountLabel(a, '', '') ? accountLabel(a, '', '') + ' · ' : ''}${BankingPage._kindLabel(a.bank_kind)}</span></div>
                         <div id="${id}-feed" style="font-size:12px; color:var(--gray-400);">
-                            ${a.feed ? `${escapeHtml(a.feed.bank_name || a.feed.name)} ${a.feed.last_four ? '****' + a.feed.last_four : ''}` : 'No bank feed'}
+                            ${a.feed ? BankingPage._bankDetails(a) : 'No bank feed'}
                         </div>
                     </div>
                     <div class="bank-overview-fact">
@@ -91,6 +91,16 @@ const BankingPage = {
         }
         html += BankingPage._feedCards(feed, mercury, feeds, rows);
         return html;
+    },
+
+    // An account's bank details on its row: the name typed for its statement,
+    // the bank and the last four digits. The bank's name used to take the
+    // place of the name typed, which was then shown nowhere (#1708). A name
+    // that only repeats the account's or the bank's is left out.
+    _bankDetails(a) {
+        const { name, bank_name: bank, last_four: last } = a.feed;
+        const typed = name && !(bank && (name === bank || name === a.name)) ? name : '';
+        return [typed, bank].filter(Boolean).map(escapeHtml).join(' · ') + (last ? ` ****${escapeHtml(last)}` : '');
     },
 
     // ------------------------------------------------------------------
@@ -396,7 +406,7 @@ const BankingPage = {
     },
 
     async disableMercuryWebhook(button) {
-        if (!confirm('Stop accepting Mercury webhooks? Also pause or delete the endpoint in Mercury.')) return;
+        if (!(await askConfirm('Stop accepting Mercury webhooks? Also pause or delete the endpoint in Mercury.'))) return;
         button.disabled = true;
         try {
             await API.del('/mercury/webhook-settings');
@@ -448,7 +458,7 @@ const BankingPage = {
     },
 
     async disconnectMercury(button) {
-        if (!confirm('Disconnect Mercury? Imported transactions stay in your books.')) return;
+        if (!(await askConfirm('Disconnect Mercury? Imported transactions stay in your books.', { danger: true }))) return;
         button.disabled = true;
         try {
             await API.post('/mercury/disconnect');
@@ -473,7 +483,7 @@ const BankingPage = {
     },
 
     async postLegacy(feedId) {
-        const d = prompt('Post the opening balance as of which date? (YYYY-MM-DD)', todayISO());
+        const d = await askText('Post the opening balance as of which date? (YYYY-MM-DD)', todayISO());
         if (!d) return;
         try {
             await API.post(`/banking/accounts/${feedId}/post-legacy-balance`, { date: d });
@@ -483,7 +493,7 @@ const BankingPage = {
     },
 
     async dismissLegacy(feedId) {
-        if (!confirm('Dismiss the pre-2.10 balance? It will not be posted.')) return;
+        if (!(await askConfirm('Dismiss the pre-2.10 balance? It will not be posted.'))) return;
         try {
             await API.put(`/banking/accounts/${feedId}`, { legacy_balance: null });
             BankingPage.go('#/banking');
@@ -662,7 +672,7 @@ const BankingPage = {
         if (!acct) return;
         const kind = acct.account_type === 'liability' ? 'credit_card' : 'bank';
         const what = kind === 'bank' ? 'a bank account' : 'a credit-card account';
-        if (!confirm(`${accountWords(acct)} will become ${what} and get a register. ${rowName} will import into it.`)) return;
+        if (!(await askConfirm(`${accountWords(acct)} will become ${what} and get a register. ${rowName} will import into it.`))) return;
         const button = form.querySelector('button[type=submit]');
         button.disabled = true;
         try {
@@ -1020,7 +1030,7 @@ const BankingPage = {
     },
 
     async disconnectSimpleFIN() {
-        if (!confirm('Disconnect the SimpleFIN bank feed? Imported transactions are kept.')) return;
+        if (!(await askConfirm('Disconnect the SimpleFIN bank feed? Imported transactions are kept.', { danger: true }))) return;
         try {
             await API.post('/simplefin/disconnect');
             toast('Bank feed disconnected');
@@ -1051,14 +1061,16 @@ const BankingPage = {
         // Mercury feeds bank accounts only
         const bankOnly = !!feedRow && feedRow.source === 'mercury';
         const free = bankAccts.filter(a => !taken.has(a.id) && (!bankOnly || a.bank_kind === 'bank'));
+        BankingPage._accountFormChoices = free;
         const opts = free.map(a => `<option value="${a.id}">${accountLabel(a)} (${BankingPage._kindLabel(a.bank_kind)})</option>`).join('');
         openModal('New Bank Account', `
             <form onsubmit="BankingPage.saveAccount(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group full-width"><label>Ledger account *</label>
-                        <select name="account_id" onchange="BankingPage._toggleNewAcct(this); BankingPage._showLedgerBalance(this.form)">
+                        <select name="account_id" aria-describedby="acct-choice-note" onchange="BankingPage._toggleNewAcct(this); BankingPage._showLedgerBalance(this.form)">
                             ${opts}<option value="__new__">+ Create a new chart account…</option>
-                        </select></div>
+                        </select>
+                        <div id="acct-choice-note" style="font-size:11px; margin-top:4px;" role="status"></div></div>
                     <div id="new-acct-fields" class="form-group full-width" style="display:${free.length ? 'none' : 'block'};">
                         <div class="form-grid">
                             <div class="form-group"><label>Account name</label><input name="new_name"></div>
@@ -1087,12 +1099,31 @@ const BankingPage = {
         const sel = document.querySelector('select[name=account_id]');
         if (!free.length) { if (sel) sel.value = '__new__'; }
         else if (sel && accountId != null && free.some(a => a.id === accountId)) sel.value = String(accountId);
-        if (sel) BankingPage._showLedgerBalance(sel.form);
+        if (sel) {
+            BankingPage._sayAccountChoice(sel);
+            BankingPage._showLedgerBalance(sel.form);
+        }
     },
 
     _toggleNewAcct(sel) {
         const box = $('#new-acct-fields');
         if (box) box.style.display = sel.value === '__new__' ? 'block' : 'none';
+        BankingPage._sayAccountChoice(sel);
+    },
+
+    // What Save will do with the account chosen, said under the list: the
+    // form opens on an account already in the chart, and someone expecting
+    // a new one saw nothing appear (#1708).
+    _sayAccountChoice(sel) {
+        const note = $('#acct-choice-note');
+        if (!note) return;
+        const acct = BankingPage._formAccount(sel.value);
+        note.textContent = acct
+            ? `These bank details will be added to your existing account: ${acct.name}. No new account is created.`
+            : 'A new account will be created with these bank details.';
+    },
+    _formAccount(value) {
+        return (BankingPage._accountFormChoices || []).find(a => String(a.id) === String(value)) || null;
     },
 
     // What the books already say about the chosen account on the As-of
@@ -1125,6 +1156,8 @@ const BankingPage = {
         const form = e.target;
         try {
             let accountId = form.account_id.value;
+            const existing = BankingPage._formAccount(accountId);
+            let done = existing ? `Bank details added to your existing account: ${existing.name}.` : 'Bank details added.';
             if (accountId === '__new__') {
                 const kind = form.new_kind.value;
                 const created = await API.post('/accounts', {
@@ -1134,6 +1167,7 @@ const BankingPage = {
                     bank_kind: kind,
                 });
                 accountId = created.id;
+                done = `New account created: ${form.new_name.value}. Its bank details are saved.`;
             }
             const body = {
                 name: form.name.value,
@@ -1150,7 +1184,7 @@ const BankingPage = {
                 // differs: say both figures, and post only the difference
                 // when the user says so.
                 if (!(err.status === 409 && err.detail && err.detail.code === 'ledger_has_balance')) throw err;
-                if (!confirm(`${err.detail.message}\n\nPost the ${formatCurrency(Number(err.detail.difference))} difference now?`)) {
+                if (!(await askConfirm(`${err.detail.message}\n\nPost the ${formatCurrency(Number(err.detail.difference))} difference now?`))) {
                     toast('Nothing was created. Enter the balance the books already show to post nothing.', 'error');
                     return;
                 }
@@ -1161,9 +1195,9 @@ const BankingPage = {
             if (feedRow) {
                 // the page under the dialog still holds the other rows' choices
                 await BankingPage._mapFeedRow(feedRow.source, feedRow.row, parseInt(accountId, 10));
-                toast(`Bank account created. ${feedRow.rowName} imports into it.`);
+                toast(`${done} ${feedRow.rowName} imports into it.`);
             } else {
-                toast('Bank account created');
+                toast(done);
             }
             closeModal();
             const importFor = BankingPage._accountFormImportFor;
@@ -1815,8 +1849,8 @@ const BankingPage = {
                 </tr></thead>`;
         if (!reg.entries.length) {
             html += `<div class="empty-state"><p>${filtered ? 'Nothing posted to this account for these filters' : 'Nothing posted to this account yet'}</p></div>`;
-            html += newestFirst ? `<div class="table-container"><table>${head}${entryFirst}<tbody></tbody></table></div>`
-                : `<div class="table-container"><table>${head}<tbody></tbody>${quickRow}</table></div>`;
+            html += newestFirst ? `<div class="table-container" data-row-buttons><table class="reg-table">${head}${entryFirst}<tbody></tbody></table></div>`
+                : `<div class="table-container" data-row-buttons><table class="reg-table">${head}<tbody></tbody>${quickRow}</table></div>`;
         } else {
             // the running balance is the service's, read oldest first;
             // Newest first only draws the rows the other way up (#903)
@@ -1842,8 +1876,8 @@ const BankingPage = {
             // Newest first: the balance brought forward is the oldest line,
             // so it closes the table
             html += newestFirst
-                ? `<div class="table-container"><table>${head}${entryFirst}<tbody>${rows}${opening}</tbody></table></div>${hiddenNote}${jumpTop}`
-                : `<div class="table-container"><table>${head}<tbody>${opening}${rows}</tbody>${quickRow}</table></div>${hiddenNote}${jumpTop}`;
+                ? `<div class="table-container" data-row-buttons><table class="reg-table">${head}${entryFirst}<tbody>${rows}${opening}</tbody></table></div>${hiddenNote}${jumpTop}`
+                : `<div class="table-container" data-row-buttons><table class="reg-table">${head}<tbody>${opening}${rows}</tbody>${quickRow}</table></div>${hiddenNote}${jumpTop}`;
         }
         return html;
     },
@@ -2154,7 +2188,7 @@ const BankingPage = {
         const picks = BankingPage._reviewPicks(lineId);
         const body = { ...picks };
         if (sel && sel.value) body.category_account_id = parseInt(sel.value, 10);
-        if (document.getElementById(`rv-class-${lineId}`) && !ClassWarn.okValue(picks.class_id)) return;
+        if (document.getElementById(`rv-class-${lineId}`) && !(await ClassWarn.okValue(picks.class_id))) return;
         try {
             const added = await API.post(`/banking/transactions/${lineId}/add`, body);
             const said = added.vendor_name ? `Added to the books for ${added.vendor_name}` : 'Added to the books';
@@ -2734,7 +2768,7 @@ const BankingPage = {
         const ids = BankingPage._shownIds();
         if (!ids.length) return;
         const n = ids.length;
-        if (!confirm(`Exclude all ${n} statement line${n === 1 ? '' : 's'} shown? They leave To review and nothing is posted; Show excluded brings any back.`)) return;
+        if (!(await askConfirm(`Exclude all ${n} statement line${n === 1 ? '' : 's'} shown? They leave To review and nothing is posted; Show excluded brings any back.`))) return;
         try {
             const r = await API.post(`/banking/accounts/${feedId}/feed/exclude-all`, { line_ids: ids });
             toast(`Excluded ${r.excluded} statement line${r.excluded === 1 ? '' : 's'}`);
@@ -3242,7 +3276,7 @@ const BankingPage = {
     },
 
     async voidEntry(sourceType, txnId, accountId) {
-        if (!confirm('Void this entry? A reversing entry is posted; the original stays in the ledger.')) return;
+        if (!(await askConfirm('Void this entry? A reversing entry is posted; the original stays in the ledger.', { danger: true }))) return;
         const path = sourceType === 'transfer' ? `/transfers/${txnId}/void`
             : sourceType === 'cc_charge' ? `/cc-charges/${txnId}/void`
             : `/banking/entries/${txnId}/void`;
@@ -3387,7 +3421,7 @@ const BankingPage = {
         const classBox = document.getElementById('qe-class');
         if (classBox) {
             data.class_id = classBox.value ? parseInt(classBox.value, 10) : null;
-            if (!ClassWarn.okValue(data.class_id)) return;
+            if (!(await ClassWarn.okValue(data.class_id))) return;
         }
         // a date far from today asks first, as every form does (#481),
         // unless it is the last entry's date carried over (#566)
@@ -3650,7 +3684,7 @@ const BankingPage = {
     },
 
     async deleteAttachment(attachmentId, id) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${attachmentId}`);
             toast('Attachment deleted');
@@ -4351,7 +4385,7 @@ const BankingPage = {
     },
 
     async voidTransfer(id) {
-        if (!confirm('Void this transfer?')) return;
+        if (!(await askConfirm('Void this transfer?', { danger: true }))) return;
         try {
             await API.post(`/transfers/${id}/void`);
             toast('Transfer voided');
@@ -4420,7 +4454,7 @@ const BankingPage = {
                     + `with an ending balance of ${formatCurrency(open.statement_balance)}.\n\n`
                     + `Use the date and balance you just typed (${formatCurrency(Number(typedBalance))} through ${formatDate(typedDate)})? `
                     + `Cancel keeps the open one as it is.`;
-                if (confirm(msg)) {
+                if (await askConfirm(msg)) {
                     await API.put(`/banking/reconciliations/${existing}`, {
                         statement_date: typedDate,
                         statement_balance: typedBalance,
@@ -4682,7 +4716,7 @@ const BankingPage = {
                 toast(why, 'error');
                 return;
             }
-            if (!confirm('Mark this reconciliation as complete? Cleared lines are locked.')) return;
+            if (!(await askConfirm('Mark this reconciliation as complete? Cleared lines are locked.'))) return;
             await API.post(`/banking/reconciliations/${reconId}/complete`);
             toast('Reconciliation completed');
             BankingPage.go(BankingPage._regUrl(accountId));
@@ -4773,7 +4807,7 @@ const BankingPage = {
     },
 
     async abandonReconcile(reconId, accountId) {
-        if (!confirm('Abandon this reconciliation? Ticks are kept.')) return;
+        if (!(await askConfirm('Abandon this reconciliation? Ticks are kept.'))) return;
         try {
             await API.del(`/banking/reconciliations/${reconId}`);
             BankingPage.go(BankingPage._regUrl(accountId));
@@ -4784,7 +4818,8 @@ const BankingPage = {
     // File import (OFX/QFX/QBO; CSV: Bank of America, Chase checking/credit,
     // PayPal, or any file whose header names a date, a description and an
     // amount — and, for one that doesn't, a step that asks which column is
-    // which) — needs a feed on the account; offers to create one.
+    // which) — needs the account's bank details; asks for them the first
+    // time, in the user's words (#1708).
     // ------------------------------------------------------------------
     _csvMapping: null,   // the mapping step's answer, sent with preview and import
     _csvLayout: null,    // the columns and sample rows the step shows
@@ -4793,7 +4828,10 @@ const BankingPage = {
         const feeds = await API.get('/banking/accounts');
         const feed = feeds.find(f => f.account_id === accountId);
         if (!feed) {
-            if (confirm('Importing needs a bank feed (statement identity) on this account. Create one now?')) BankingPage.showAccountForm(accountId, null, true);
+            const ctx = BankingPage._ctx;
+            const account = (ctx && ctx.accountId === accountId && ctx.accountName) || 'this account';
+            if (await askConfirm(`Before the first file goes into ${account}, SlowBooks Pro asks for the account's bank details. `
+                + 'It keeps them, so you are asked only once. Enter them now?')) BankingPage.showAccountForm(accountId, null, true);
             return;
         }
         const feedId = feed.id;

@@ -148,7 +148,7 @@ def test_the_page_answers_the_servers_question_and_carries_its_own():
     assert "code === 'credit_limit' ? 'allow_over_credit_limit'" in helper
     assert "if (!flag || flags[flag]) throw err;" in helper
     # the form's own prompt, once answered, rides along so the server doesn't ask twice
-    assert "InvoicesPage._overLimitOk = confirm(" in src
+    assert "InvoicesPage._overLimitOk = await askConfirm(" in src
     assert "InvoicesPage._overLimitOk ? { allow_over_credit_limit: true } : {}" in src
     est = open("app/static/js/estimates.js", encoding="utf-8").read()
     assert "InvoicesPage._overLimitOk ? { allow_over_credit_limit: true } : {}" in est
