@@ -41,8 +41,9 @@
 # VERIFIED_2027 holds 2027 figures already published for states whose 2027
 # tables are not complete yet (most often the unemployment wage base, which
 # the labor departments announce before the revenue departments publish
-# withholding tables). They figure nothing until the state's StateSpec is
-# complete and moves into STATES_2027.
+# withholding tables). When a person chooses to figure a 2027 run with such a
+# state's 2026 tables, they replace the matching 2026 figures; published_2027
+# lists what each one replaces, or why it replaces nothing.
 # ============================================================================
 
 from decimal import Decimal
@@ -730,7 +731,8 @@ _add(
 # state's own page, statute or agency release; where the
 # printed copy carries no address, the source is the agency, title and date
 # as printed. A figure
-# here figures nothing until its state's StateSpec is complete.
+# here must also be listed in published_2027.py: what it replaces in the 2026
+# table on a 2027 run, or why it is recorded only.
 VERIFIED_2027: dict[str, dict[str, tuple]] = {
     # Statute text, not an agency notice (the Department of Labor's page still
     # gives 2026 only). Clause (vi), the open-ended trust-fund-balance
@@ -804,6 +806,21 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "https://paidleave.maryland.gov/employers/make-contributions/",
             "MD Labor set the initial contribution rate at 0.9% of wages up to the Social Security wage cap.",
         ),
+        # Read 2026-12-23 on the same page: "This rate will apply to wages
+        # paid from January 1, 2027 through December 31, 2027." and "Starting
+        # January 2027, you will collect employee contributions through
+        # payroll deductions". Employers with fewer than 15 total employees
+        # remit the employee share only.
+        "famli_employee_rate": (
+            D("0.0045"),
+            "https://paidleave.maryland.gov/employers/make-contributions/",
+            "The contribution amount is split equally between employers and employees (0.45% each).",
+        ),
+        "famli_employer_rate": (
+            D("0.0045"),
+            "https://paidleave.maryland.gov/employers/make-contributions/",
+            "The contribution amount is split equally between employers and employees (0.45% each).",
+        ),
         "suta_wage_base": (
             D(8500),
             "https://labor.maryland.gov/employment/uitax.shtml",
@@ -832,6 +849,51 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             D(5500),
             "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
             "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula Step 3: Multiply the number of the employee's withholding allowances by $5,500.",
+        ),
+        # The booklet's computer formula (p.34; the cover says "Start using
+        # this booklet Jan. 1, 2027"), read 2026-12-23. Each figure is the
+        # "More than" amount of one row of the Chart for Step 5; the rates
+        # (5.35%, 6.80%, 7.85%, 9.85%) are 2026's. Form W-4MN has single and
+        # married only, so head of household uses the single chart.
+        "single_zero_bracket": (
+            D(4800),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is single and the result from step 4 is: More than 4,800, But not more than 39,190, Subtract this amount from the result in step 4 4,800, Multiply result by 5.35%.",
+        ),
+        "single_over_2": (
+            D(39190),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is single and the result from step 4 is: More than 39,190, But not more than 117,780, Subtract this amount from the result in step 4 39,190, Multiply result by 6.80%, Add 1,839.87.",
+        ),
+        "single_over_3": (
+            D(117780),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is single and the result from step 4 is: More than 117,780, But not more than 214,540, Subtract this amount from the result in step 4 117,780, Multiply result by 7.85%, Add 7,183.99.",
+        ),
+        "single_over_4": (
+            D(214540),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is single and the result from step 4 is: More than 214,540, Subtract this amount from the result in step 4 214,540, Multiply result by 9.85%, Add 14,779.65.",
+        ),
+        "married_zero_bracket": (
+            D(15100),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is married and the result from step 4 is: More than 15,100, But not more than 65,380, Subtract this amount from the result in step 4 15,100, Multiply result by 5.35%.",
+        ),
+        "married_over_2": (
+            D(65380),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is married and the result from step 4 is: More than 65,380, But not more than 214,850, Subtract this amount from the result in step 4 65,380, Multiply result by 6.80%, Add 2,689.98.",
+        ),
+        "married_over_3": (
+            D(214850),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is married and the result from step 4 is: More than 214,850, But not more than 363,990, Subtract this amount from the result in step 4 214,850, Multiply result by 7.85%, Add 12,853.94.",
+        ),
+        "married_over_4": (
+            D(363990),
+            "https://www.revenue.state.mn.us/sites/default/files/2026-12/wh-inst-27.pdf",
+            "2027 Minnesota Income Tax Withholding Instruction Booklet and Tax Tables, Computer Formula, Chart for Step 5, If the employee is married and the result from step 4 is: More than 363,990, Subtract this amount from the result in step 4 363,990, Multiply result by 9.85%, Add 24,561.43.",
         ),
     },
     "HI": {
@@ -886,7 +948,8 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
 # --- What each state without 2027 tables still waits for ----------------------
 # As read on 2026-12-21. A state here refuses a 2027 pay date by default with
 # state_tables_refusal's sentence until its StateSpec is complete; the person
-# can tick to figure it with its 2026 tables. docs/state-withholding.md lists
+# can tick to figure it with its 2026 tables and the figures recorded above
+# (published_2027.py). docs/state-withholding.md lists
 # these (scripts/gen_state_withholding_doc.py).
 WAITING_AS_OF = "2026-12-21"
 WAITING_2027: dict[str, str] = {
@@ -896,8 +959,8 @@ WAITING_2027: dict[str, str] = {
     "HI": "The 2027 TDI weekly wage base ($1,564.18) is recorded. Hawaii's 2027 withholding tables are only proposed administrative rules so far (Booklet A is Rev. 2025), and the 2027 unemployment wage base has not been read.",
     "LA": "Louisiana's 3% rate and the 2027 unemployment wage base ($7,000) are recorded. The withholding standard deduction is indexed each year and the 2027 tables (R-1306 or a 2027 bulletin) have not been published.",
     "MA": "The 2027 unemployment wage base ($15,000, M.G.L. c. 151A s. 14) is recorded. The 2027 Circular M is published only as a draft marked subject to change, and the 2027 PFML rates could not be read (mass.gov refuses automated readers).",
-    "MD": "The 2027 unemployment wage base ($8,500) and the FAMLI rate (0.9%) are recorded. The Comptroller has not published a 2027 Employer Withholding Guide.",
-    "MN": "The 2027 withholding booklet (published December 2026: $5,500 per allowance, new brackets) and Paid Leave (0.88%, up to 0.44% from the employee) are published. The 2027 unemployment wage base has not been published (the UI site gives 2026's $44,000 only).",
+    "MD": "The 2027 unemployment wage base ($8,500) and FAMLI, new in 2027 (0.9% of wages up to the Social Security wage base, half from the employee and half from the employer), are recorded. The Comptroller has not published a 2027 Employer Withholding Guide.",
+    "MN": "The 2027 withholding booklet ($5,500 per allowance and the 2027 chart) and Paid Leave (0.88%, up to 0.44% from the employee) are published and recorded. The 2027 unemployment wage base has not been published (the UI site gives 2026's $44,000 only).",
     "MS": "The 2027 rate over $10,000 (3.75%, H.B. 1 of 2025) is recorded. The 2027 unemployment wage base has not been read on an agency page dated for 2027, and the Department of Revenue has not published 2027 withholding tables (Pub 89-700 is the 2026 edition).",
     "ND": "The 2027 unemployment wage base ($47,800) is recorded. The Office of State Tax Commissioner has not published 2027 Withholding Rates & Instructions (its page links the 2026 booklet).",
     "NM": "The 2027 FYI-104 could not be read on the Taxation and Revenue Department's site, and the 2027 unemployment wage base has not been read.",

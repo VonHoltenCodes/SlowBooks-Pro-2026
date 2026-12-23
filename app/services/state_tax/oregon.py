@@ -196,9 +196,11 @@ class OregonEngine(StateEngine):
     # OED 2025-11-18: 2026 taxable wage base $56,700 (Tax Schedule 3).
     suta_wage_base: Decimal = Decimal("56700")
 
-    def __init__(self, year: int = 2026) -> None:
+    def __init__(self, year: int = 2026, tables: dict | None = None) -> None:
+        """`tables` stands in for the year's own (published_2027: 2026's with
+        the 2027 figures Oregon has published)."""
         self.year = year
-        self.t = OR_YEARS[year]
+        self.t = tables or OR_YEARS[year]
         self.suta_wage_base = self.t["suta_wage_base"]
 
     def calculate(
