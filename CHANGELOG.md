@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**The 941 figures carry the company's name, address and EIN (#1753).** `GET /api/tax-forms/941` adds `company`, with `name`, `address`, `city`, `state`, `zip` and `ein` from Settings, as the 941 PDF prints them. A program that fills in the form no longer needs them typed in again. The permission is the one the figures already ask for, and no figure changes.
+
 **LedgerSync bank feed.** LedgerSync is a bank-data service, and a customer's bank accounts there can now feed SlowBooks Pro. Copy the one-time setup token from LedgerSync, paste it in **Settings → Connections → Bank Feeds**, and choose the bank account each checking or savings account imports into. **Sync LedgerSync**, on Bank Accounts, brings posted deposits and withdrawals into **To review**: a second sync skips what is already imported, and a paid check brings its number, so it finds the check written in the books. When a bank needs a new sign-in, a line on the feed says so; that is done at LedgerSync. SlowBooks Pro reads LedgerSync directly with a read-only token, stored encrypted, which cannot move money. Credit cards, loans and accounts not in US dollars are listed and not imported in this version. See `docs/setup-ledgersync.md`.
 
 **An upload sent after the sign-in has ended opens the sign-in box.** Import on Interoperability, a bank file, an attachment, a logo, a backup to restore and the other uploads showed "Not authenticated" in red when the sign-in had ended (after four idle hours, by default) and left the person to work out why. They open the sign-in box now, as every other action does. The upload is not sent again by itself: the page reloads once the person is in.
