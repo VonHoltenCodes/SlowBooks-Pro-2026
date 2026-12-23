@@ -863,7 +863,10 @@ jobs:
           # PostgreSQL step of test_migration_w2_box12_1728.py and of
           # test_migration_non_cash_1729.py, and two tests in
           # test_w2_box12_1728.py that render a W-2, which needs the PDF engine.
-          MAX_SKIPS: "606"
+          # 607: test_the_pay_stub_of_such_a_run_still_prints in
+          # test_payroll_published_2027_figures_1392.py prints a pay stub, which
+          # needs the PDF engine.
+          MAX_SKIPS: "607"
         run: |
           total=0
           for f in shards/*/skips.txt; do

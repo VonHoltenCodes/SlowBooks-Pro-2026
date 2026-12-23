@@ -417,7 +417,15 @@ def test_the_run_takes_the_figures_and_names_them(client, db_session):
     [row] = db_session.query(AuditLog).filter(AuditLog.action == "OVERRIDE").all()
     assert row.record_id == made["id"]
     assert row.new_values["note"] == RI_NOTE
-    # the pay stub prints with the record on it
+
+
+def test_the_pay_stub_of_such_a_run_still_prints(client):
+    # on its own: printing needs the PDF engine, which Windows CI does not
+    # carry, and the test above must run there
+    emp = _employee(client)
+    r = _post_run(client, [emp["id"]], use_prior_state_tables=True)
+    assert r.status_code == 201, r.text
+    made = r.json()
     pdf = client.get(f"/api/payroll/{made['id']}/paystub/{made['stubs'][0]['id']}")
     assert pdf.status_code == 200, pdf.text
 
