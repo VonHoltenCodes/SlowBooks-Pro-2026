@@ -7,7 +7,7 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
-**A bank file's check number is kept.** An OFX, QFX or Web Connect file says which check a line paid, and the import read the line and dropped the number. It is kept now and shows in the To review list's Ref column, so a paid check finds the check written in the books by its number: two checks for the same amount on the same day no longer leave both lines waiting. A bank feed that gives a check number passes it the same way.
+**A bank file's check number is kept.** An OFX, QFX or Web Connect file says which check a line paid, and the import read the line and dropped the number. It is kept now, so a paid check finds the check written in the books by its number: two checks for the same amount on the same day no longer leave both lines waiting. A bank feed that gives a check number passes it the same way.
 
 **Questions and messages are SlowBooks Pro's own box (#1706).** Most of the app's questions ("Void this bill?", "Delete this account?"), short messages and one-line entries were the web view's own dialogs, which in the desktop app opened under a title such as `127.0.0.1:3001 says` and looked like nothing else in the program. They are now SlowBooks Pro's own box, with the same words and the same OK and Cancel: the keyboard starts on OK, so Enter is OK as before, Escape is Cancel, and the keyboard goes back to where it was. Where the question deletes, voids or removes something, OK is red.
 
