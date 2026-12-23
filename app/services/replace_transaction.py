@@ -240,6 +240,28 @@ def replace(
                 f"{spec.word} #{original.replaced_by_id}; edit that one."
             ),
         )
+    # A statement line matched to the original posting follows the
+    # replacement when its account and amount are unchanged (#1709).
+    from app.models.banking import BankTransaction
+    from app.models.transactions import TransactionLine
+
+    orig_txn_id = (
+        original.id
+        if spec.table == "transactions"
+        else getattr(original, "transaction_id", None)
+    )
+    stmt_links: list[tuple] = []
+    if orig_txn_id:
+        stmt_links = [
+            (bt.id, ln.account_id, ln.debit, ln.credit, bt.match_status)
+            for bt, ln in db.query(BankTransaction, TransactionLine)
+            .join(
+                TransactionLine,
+                BankTransaction.transaction_line_id == TransactionLine.id,
+            )
+            .filter(TransactionLine.transaction_id == orig_txn_id)
+            .all()
+        ]
     with _one_commit(db):
         spec.void(db, original_id)
         resp = spec.create(
@@ -248,6 +270,30 @@ def replace(
         new_id = spec.new_id(resp)
         original = db.get(model, original_id)
         new = db.get(model, new_id)
+        if stmt_links:
+            new_txn_id = (
+                new_id
+                if spec.table == "transactions"
+                else getattr(new, "transaction_id", None)
+            )
+            for bt_id, acct_id, debit, credit, status in stmt_links:
+                new_line = (
+                    db.query(TransactionLine)
+                    .filter(
+                        TransactionLine.transaction_id == new_txn_id,
+                        TransactionLine.account_id == acct_id,
+                        TransactionLine.debit == debit,
+                        TransactionLine.credit == credit,
+                    )
+                    .first()
+                )
+                if new_line is None:
+                    continue
+                bt = db.get(BankTransaction, bt_id)
+                bt.transaction_id = new_txn_id
+                bt.transaction_line_id = new_line.id
+                bt.match_status = status
+                new_line.cleared = True
         original.replaced_by_id = new_id
         new.replaces_id = original_id
         log_event(
