@@ -66,6 +66,8 @@ const ctx = {
   openModal: (t, h) => calls.push(['modal', t]),
 };
 ctx.window.open = (u) => calls.push(['open', u]);
+// the page's own uploads and file reads go through API.fetch, which is fetch() here
+if (ctx.API && !ctx.API.fetch) ctx.API.fetch = (...a) => ctx.fetch(...a);
 vm.createContext(ctx);
 vm.runInContext(warnSrc + '\nthis.CheckNumberWarn = CheckNumberWarn;', ctx);
 vm.runInContext(fs.readFileSync('app/static/js/bills.js', 'utf8') + '\nthis.BillsPage = BillsPage;', ctx);
