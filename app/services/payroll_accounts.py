@@ -96,14 +96,16 @@ PIECES: tuple[PostingPiece, ...] = (
         "SUTA payable",
         ("liability",),
         ("2360", "2300"),
+        "The employer's state unemployment, and the employee's share in the "
+        "states that withhold one (Alaska, New Jersey, Pennsylvania).",
     ),
     PostingPiece(
         "payroll_other_deductions_account_id",
         "Other payroll deductions payable",
         ("liability",),
         ("2370", "2300"),
-        "Garnishments, state taxes other than income tax, and deductions typed "
-        "on a stub with no benefit code.",
+        "Garnishments, state taxes other than income tax and unemployment, and "
+        "deductions typed on a stub with no benefit code.",
     ),
 )
 PIECE_BY_KEY = {piece.key: piece for piece in PIECES}

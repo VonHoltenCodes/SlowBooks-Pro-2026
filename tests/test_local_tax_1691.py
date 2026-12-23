@@ -344,7 +344,11 @@ def test_it_is_owed_from_its_own_account(client, setup, db_session):
     run = _run(client, [local["id"]])
     after = _credits(db_session, run["id"])
     assert after["2375"] == 42
-    assert after["2370"] == before["2370"] - 60
+    # nothing else is left there: Pennsylvania's employee unemployment share
+    # is owed from the SUTA account with the employer's (#1730)
+    assert before["2370"] == 60
+    assert after.get("2370", 0) == before["2370"] - 60
+    assert after["2360"] == before["2360"]
     acct = db_session.query(Account).filter_by(account_number="2375").one()
     assert acct.name == "Local Income Tax Payable"
     # and a second run uses the same one
@@ -437,8 +441,15 @@ def test_the_liability_schedule_lists_each_tax(client, setup):
     assert lines["Local EIT"]["agency"] == "Test Tax Bureau"
     assert lines["Local EIT"]["due_date"] == "2026-04-30"
     assert lines["Local LST"]["amount"] == 2
-    other = run["stubs"][0]["state_other_employee"] - 42
-    assert lines["State Other"]["due"] == pytest.approx(other, abs=0.01)
+    # what is left of the stub's "other" is the employee's unemployment
+    # share, which is listed with the employer's (#1730)
+    stub = run["stubs"][0]
+    share = stub["state_other_employee"] - 42
+    assert share > 0
+    assert lines["State Other"]["due"] == 0
+    assert lines["State SUI"]["due"] == pytest.approx(
+        stub["suta_tax"] + share, abs=0.01
+    )
     total = sum(x["due"] for x in got["liabilities"])
     assert got["total_due"] == pytest.approx(total, abs=0.01)
 
@@ -894,6 +905,20 @@ def test_rates_are_changed_and_deleted_but_never_all(client, setup):
     assert got["rates"][0]["resident_rate"] == 1.125
     _ok(client.delete(f"{BASE}/rates/{newest['id']}"))
     _refused(client.delete(f"{BASE}/rates/{first['id']}"), 409, "only rates")
+
+
+def test_the_list_carries_rates_that_have_not_started(client, setup):
+    """2.33.2 gate, PM3-6: none are in force, and the ones to come are sent,
+    newest first, for the list to show with their date."""
+    year = date.today().year
+    first = {"effective_date": f"{year + 1}-01-01", "resident_rate": 3.4}
+    more = {"effective_date": f"{year + 2}-01-01", "resident_rate": 5}
+    j = _place(client, "Later Township", "999970", 0, 0, rate=first)
+    _ok(client.post(f"{BASE}/jurisdictions/{j['id']}/rates", json=more))
+    listed = _ok(client.get(f"{BASE}/jurisdictions"))
+    got = next(x for x in listed if x["id"] == j["id"])
+    assert got["current"] is None
+    assert [r["resident_rate"] for r in got["rates"]] == [5, 3.4]
 
 
 def test_a_used_jurisdiction_is_made_inactive_not_deleted(client, setup):

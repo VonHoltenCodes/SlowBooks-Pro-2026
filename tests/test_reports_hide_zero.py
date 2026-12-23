@@ -172,10 +172,12 @@ def test_trial_balance_leaves_out_a_row_with_nothing_in_either_column(client, bo
 
     assert "2400" in _numbers(shown["items"])
     assert "2400" not in _numbers(hidden["items"])
-    # an expense whose debits and credits offset keeps both figures: each
-    # column still adds up to its total
-    supplies = {i["account_number"]: i for i in hidden["items"]}["6400"]
-    assert (supplies["total_debit"], supplies["total_credit"]) == (100.0, 100.0)
+    # an expense whose debits and credits offset has nothing in either
+    # column (it kept both figures until 2.33.3): it goes too, as it does
+    # from the Profit & Loss, and each column still adds up to its total
+    supplies = {i["account_number"]: i for i in shown["items"]}["6400"]
+    assert (supplies["total_debit"], supplies["total_credit"]) == (0.0, 0.0)
+    assert "6400" not in _numbers(hidden["items"])
     for key in ("total_debit", "total_credit", "difference"):
         assert hidden[key] == shown[key], key
     assert hidden["difference"] == 0.0

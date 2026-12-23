@@ -11,7 +11,7 @@ function harness(result) {
   const els = {};
   const toasts = [];
   const anchors = [];
-  const el = () => ({ innerHTML: '', value: '', checked: false, files: [{ name: 'x.csv' }], style: {}, classList: { add() {}, remove() {} } });
+  const el = () => ({ innerHTML: '', value: '', checked: false, files: [{ name: 'x.csv' }], style: {}, classList: { add() {}, remove() {} }, focus() {} });
   const $ = (sel) => (els[sel] = els[sel] || el());
   const ctx = {
     // the page revokes the saved file's URL 30 s later; an unref'd timer
@@ -61,7 +61,7 @@ function box(html) {
 (async () => {
   const out = {};
   let h = harness({ detected: 'ledger', journals: 0, errors: errors(25), warnings: [] });
-  await h.ctx.IIFPage.importQbReportCsv();
+  await h.ctx.IIFPage.dryRunQbReport();
   out.many = box(h.els['#qbcsv-import-result'].innerHTML);
   // Save the list from that same page
   await h.ctx.IIFPage.saveErrors('qbcsv');
@@ -69,7 +69,7 @@ function box(html) {
   out.saved = { name: a.download || '', lines: (h.ctx.IIFPage._errors.qbcsv || []).length, toast: h.toasts[h.toasts.length - 1] || '' };
 
   h = harness({ detected: 'ledger', journals: 0, errors: errors(1), warnings: [] });
-  await h.ctx.IIFPage.importQbReportCsv();
+  await h.ctx.IIFPage.dryRunQbReport();
   out.one = box(h.els['#qbcsv-import-result'].innerHTML);
 
   h = harness({});

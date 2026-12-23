@@ -1087,6 +1087,18 @@ def export_bills(db: Session, date_from: date = None, date_to: date = None) -> s
     return lines
 
 
+def _live_entries(db: Session, q) -> list:
+    """The entries of a Transaction query in date order, less the voided
+    ones (#1711): an entry with no document behind it carries no void flag,
+    only a second entry reversing it."""
+    from app.models.transactions import Transaction
+    from app.services.undeposited_funds import dead_transaction_ids
+
+    txns = q.order_by(Transaction.date, Transaction.id).all()
+    dead = dead_transaction_ids(db, txns)
+    return [txn for txn in txns if txn.id not in dead]
+
+
 def export_deposits(db: Session, date_from: date = None, date_to: date = None) -> str:
     """Make Deposits entries (journal-only transactions, source_type
     'deposit') as DEPOSIT blocks: TRNS = the bank debit (positive), SPL =
@@ -1100,7 +1112,7 @@ def export_deposits(db: Session, date_from: date = None, date_to: date = None) -
     if date_to:
         q = q.filter(Transaction.date <= date_to)
     lines = _txn_header()
-    for txn in q.order_by(Transaction.date, Transaction.id).all():
+    for txn in _live_entries(db, q):
         bank = deposit_bank_line(txn)
         if bank is None:
             continue
@@ -1302,7 +1314,7 @@ def export_register_entries(
         date_to,
     )
     lines = _txn_header(_TXN_COLUMNS_SHORT)
-    for txn in q.order_by(Transaction.date, Transaction.id).all():
+    for txn in _live_entries(db, q):
         side, others, accounts = _register_side(db, txn)
         if side is None or not others:
             continue
@@ -1371,7 +1383,7 @@ def export_transfers(db: Session, date_from: date = None, date_to: date = None) 
         date_to,
     )
     lines = _txn_header(_TXN_COLUMNS_SHORT)
-    for txn in q.order_by(Transaction.date, Transaction.id).all():
+    for txn in _live_entries(db, q):
         credits = [ln for ln in txn.lines if ln.credit and ln.credit > 0]
         debits = [ln for ln in txn.lines if ln.debit and ln.debit > 0]
         if not credits or not debits:

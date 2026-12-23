@@ -7,9 +7,10 @@
 # the same sentences: a reconciled line, a closed period, a payment whose
 # discount or application would be left behind), the new one is posted
 # through its own create with the edited fields, and each names the other
-# (replaces_id / replaced_by_id, and an audit-log entry naming both). One
-# database transaction: a refusal on either side leaves the books as they
-# were.
+# (replaces_id / replaced_by_id, and an audit-log entry naming both). A bank
+# line matched to the original goes to the new one when its money is the
+# same (#1709). One database transaction: a refusal on either side leaves
+# the books as they were.
 # ============================================================================
 
 from contextlib import contextmanager
@@ -240,8 +241,11 @@ def replace(
                 f"{spec.word} #{original.replaced_by_id}; edit that one."
             ),
         )
+    from app.services.bank_posting import noting_released_links, relink_statement_lines
+
     with _one_commit(db):
-        spec.void(db, original_id)
+        with noting_released_links() as released:
+            spec.void(db, original_id)
         resp = spec.create(
             db, data, allow_duplicate_check_number=allow_duplicate_check_number
         )
@@ -250,6 +254,12 @@ def replace(
         new = db.get(model, new_id)
         original.replaced_by_id = new_id
         new.replaces_id = original_id
+        # a bank line matched to the original is the replacement's now (#1709)
+        relink_statement_lines(
+            db,
+            released,
+            new_id if spec.table == "transactions" else new.transaction_id,
+        )
         log_event(
             db,
             spec.table,

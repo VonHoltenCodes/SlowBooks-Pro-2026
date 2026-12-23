@@ -37,7 +37,8 @@ from app.schemas.nonprofit import (
     ReleaseSuggestion,
     SplitResponse,
 )
-from app.services.accounting import NONPROFIT_ACCOUNTS, ensure_nonprofit_accounts
+from app.services import company_type
+from app.services.accounting import NONPROFIT_ACCOUNTS
 from app.services.closing_date import check_closing_date
 from app.services.nonprofit import (
     allocation_pool,
@@ -58,7 +59,7 @@ def setup_accounts(db: Session = Depends(get_db)):
     (3300, 3400, 4400, 6960; numbers yield to an existing chart). Safe to
     call any number of times — the Settings page calls it when a company
     switches to nonprofit."""
-    accounts = ensure_nonprofit_accounts(db)
+    accounts = company_type.set_up_nonprofit(db)
     db.commit()
     return [accounts[number] for number, _name, _type in NONPROFIT_ACCOUNTS]
 

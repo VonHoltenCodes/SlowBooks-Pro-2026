@@ -89,6 +89,25 @@
         return root;
     }
 
+    // The overlay covers the whole window, so Tab stays on it. It used to go
+    // on from its last control to what it covers: the splash under first-run
+    // Setup, the page under sign-in (2.33.3 round 2, P2-1).
+    document.addEventListener("keydown", function (e) {
+        if (e.key !== "Tab") return;
+        const overlay = document.getElementById(OVERLAY_ID);
+        if (!overlay) return;
+        const stops = Array.prototype.filter.call(
+            overlay.querySelectorAll("a[href], button, input, select, textarea, summary, [tabindex]"),
+            function (el) { return !el.disabled && el.tabIndex >= 0 && el.getClientRects().length; }
+        );
+        if (!stops.length) return;
+        const first = stops[0], last = stops[stops.length - 1];
+        const at = document.activeElement;
+        if (!overlay.contains(at)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+        else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+    });
+
     function inputStyle() {
         return (
             "width:100%;padding:9px 11px;font-size:14px;border:1px solid #ccc;" +
@@ -749,7 +768,12 @@
             '<form id="auth-form" ' +
             'style="background:#fff;color:#111;padding:28px 28px 24px;border-radius:8px;' +
             'min-width:380px;max-width:440px;width:100%;' +
+            // Never taller than the window: the fields scroll above the
+            // button, which stays in view (#1704). The recovery key, which
+            // takes this form's place, scrolls in the form itself.
+            'box-sizing:border-box;max-height:100%;overflow-y:auto;display:flex;flex-direction:column;' +
             'box-shadow:0 20px 60px rgba(0,0,0,0.4);">' +
+            '<div id="auth-setup-fields" style="flex:0 1 auto;min-height:120px;overflow-y:auto;margin:0 -28px;padding:0 28px;">' +
             // The setup's teaching lines sit behind one tortoise beside its
             // heading (#977): the lead, the Settings line and Legal entity.
             '<div style="display:flex;align-items:center;gap:4px;margin:0 0 8px;">' +
@@ -766,7 +790,8 @@
                     id: "entity_choice-hint",
                     text:
                         "Picks the tax return and the equity accounts (owner's equity and draw; partner capital; " +
-                        "common stock and shareholder distributions). You can change it in Settings.",
+                        "common stock and shareholder distributions). You can change it in Settings. " +
+                        "Nonprofit corporation also makes this a nonprofit company, with the net-asset accounts and donor words.",
                 },
             ]) +
             "</div>" +
@@ -823,8 +848,8 @@
                   'and a recovery key shown once opens them if every password is lost. Recommended where the customer list is private ' +
                   '(a clinic, a law office).</span></label>'
                 : '') +
-            '<div style="height:18px"></div>' +
-            '<button type="submit" id="auth-submit" style="' +
+            '</div>' +
+            '<button type="submit" id="auth-submit" style="flex:none;margin-top:18px;' +
             primaryButtonStyle() +
             '">Set up & continue</button>' +
             '<div id="auth-error" style="' +
@@ -850,6 +875,7 @@
         ["llp", "Limited liability partnership"],
         ["s_corp", "S corporation"],
         ["c_corp", "C corporation"],
+        ["nonprofit_corp", "Nonprofit corporation"],
     ];
 
     // A short fixed list of kinds, not names: it stays the system's own
@@ -1084,7 +1110,9 @@
                 companyLogo = typeof status.company_logo_url === "string" ? status.company_logo_url : "";
                 if (window.SlowBooksAppIcon) window.SlowBooksAppIcon(status.app_manifest_url, status.app_touch_icon_url);
                 existingCompany = {
-                    name: status.company_name || "",
+                    // on sign-in, as the company list names it: a restored
+                    // copy's books still carry the original's name (#1705)
+                    name: (!status.setup_needed && status.company_listed_name) || status.company_name || "",
                     hasData: status.has_data === true,
                 };
                 if (status.authenticated) return false;

@@ -16,6 +16,7 @@ from app.models.local_tax import EIT
 from app.models.payroll import PayRun, PayStub, PayRunStatus
 from app.services.accounting import _q
 from app.services.local_tax import KIND_WORDS, stub_total
+from app.services.state_tax import employee_unemployment
 
 
 def _quarter_bounds(year: int, quarter: int) -> tuple:
@@ -98,7 +99,10 @@ def compute_tax_liability(db, year: int, quarter: int) -> dict:
         (_q(s.medicare_tax) + _q(s.employer_medicare_tax) for s in stubs), Decimal("0")
     )
     futa = sum((_q(s.futa_tax) for s in stubs), Decimal("0"))
-    suta = sum((_q(s.suta_tax) for s in stubs), Decimal("0"))
+    # the employee's share of state unemployment is deposited with the
+    # employer's, on the one return (#1730): in the SUI line, out of "other"
+    employee_ui = sum((_q(employee_unemployment(s)) for s in stubs), Decimal("0"))
+    suta = sum((_q(s.suta_tax) for s in stubs), Decimal("0")) + employee_ui
     state_income = sum((_q(s.state_tax) for s in stubs), Decimal("0"))
     # the jurisdictions' local taxes have lines of their own (#1691)
     local = sum((stub_total(s) for s in stubs), Decimal("0"))
@@ -108,6 +112,7 @@ def compute_tax_liability(db, year: int, quarter: int) -> dict:
             Decimal("0"),
         )
         - local
+        - employee_ui
     )
 
     # Opening balances (#433): the old system's share of this quarter. The

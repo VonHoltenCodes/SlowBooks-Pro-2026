@@ -258,12 +258,17 @@ async def csv_import_qb_report(
     add_employees: bool | None = Form(None),
     outflow_positive: bool = Form(False),
     answers: UploadFile | str | None = Form(None),
+    dry_run: bool = Query(False),
     db: Session = Depends(get_db),
 ):
     """Import a QuickBooks Desktop report CSV — the documented fallback
     for Desktop, which can't export transactions to IIF. Auto-detects the
     report by its columns: Transaction Detail filtered to Sales Receipt,
     Deposit Detail, or Check Detail.
+
+    `dry_run=true` runs the import and rolls it back (#1707): the answer
+    has the same fields, counting what would come in, and nothing is
+    written. The page sends it first. Left out, the report is imported.
 
     A Transaction Detail by Account file with problems posts nothing and
     answers with them and the file's sha256 (#663); ``answers``, a JSON
@@ -284,7 +289,7 @@ async def csv_import_qb_report(
         file_sha256,
         read_answers,
     )
-    from app.services.qb_report_import import import_qb_report
+    from app.services.qb_report_import import import_qb_report, planned_words
     from app.services.safe_errors import DataProblem
 
     may_add = may_run_payroll(request)
@@ -326,11 +331,12 @@ async def csv_import_qb_report(
     # ``outflow_positive`` (#328): a categorized bank sheet whose amounts
     # read money out as positive
     try:
-        return _fitted(
+        result = _fitted(
             db,
             lambda: import_qb_report(
                 db,
                 content,
+                dry_run=dry_run,
                 adjusting_only=adjusting_only,
                 posted_by=db.info.get("acting_username"),
                 outflow_positive=outflow_positive,
@@ -340,6 +346,7 @@ async def csv_import_qb_report(
                 may_add_employees=may_add,
             ),
         )
+        return planned_words(result) if dry_run else result
     except DataProblem as e:
         # an answer the chart's rules refuse (an account made with a type
         # its parent does not take, #663): nothing is kept

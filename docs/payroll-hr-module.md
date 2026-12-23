@@ -168,7 +168,7 @@ entries, approve them, and tick **Use approved time entries** on the pay run.
 | Method + Path | Purpose |
 |---------------|---------|
 | `GET/POST /api/benefits/codes`, `PUT/DELETE …/{id}` | Benefit code catalog (retire, never delete) |
-| `POST /api/benefits/codes/seed-standard` | Section 125, HSA, 401(k) w/ tiered match, Roth, union, loan, employer health, GTL |
+| `POST /api/benefits/codes/seed-standard` | Section 125, HSA, 401(k) w/ tiered match, SIMPLE IRA, Roth, union, loan, employer health, GTL (the retirement, HSA and GTL codes with their W-2 box 12 codes) |
 | `GET/POST /api/benefits/codes/{id}/rates` | Effective-dated rates + limits (previous row closes itself) |
 | `GET/POST/PUT/DELETE /api/benefits/groups…` | Employee groups, their code sets and members |
 | `GET/POST/PUT/DELETE /api/benefits/enrollments` | Per-employee assignments (end-date keeps history) |
@@ -384,8 +384,8 @@ nothing posts exactly as before. The table is
 | Social Security payable (both shares) | `payroll_social_security_account_id` | a liability | 2330 (2300) |
 | Medicare payable (both shares) | `payroll_medicare_account_id` | a liability | 2340 (2300) |
 | FUTA payable | `payroll_futa_account_id` | a liability | 2350 (2300) |
-| SUTA payable | `payroll_suta_account_id` | a liability | 2360 (2300) |
-| Other payroll deductions payable | `payroll_other_deductions_account_id` | a liability | 2370 (2300) |
+| SUTA payable (the employer's state unemployment, and the employee's share in Alaska, New Jersey and Pennsylvania) | `payroll_suta_account_id` | a liability | 2360 (2300) |
+| Other payroll deductions payable (garnishments, state taxes other than income tax and unemployment, deductions typed on a stub) | `payroll_other_deductions_account_id` | a liability | 2370 (2300) |
 
 Reimbursements (6140, else 6950) and benefit codes (each code's own
 accounts, 6150 for the rest) are not settings. The save refuses an account

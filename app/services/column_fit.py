@@ -19,6 +19,8 @@ from contextlib import contextmanager
 from sqlalchemy import Enum, String, event, inspect
 from sqlalchemy.orm import Session
 
+from app.services.two_tense import TwoTense
+
 _SINKS = "_column_fit_sinks"
 _LISTENER = "_column_fit_listener"
 
@@ -123,7 +125,9 @@ def _text_columns(obj):
 def note(label: str, model_name: str, column: str, length: int) -> str:
     words = field_words(model_name, column)
     verb = "were" if words.endswith("notes") else "was"
-    return f"{label} — the {words} {verb} cut to {length} characters"
+    done = f"{label} — the {words} {verb} cut to {length} characters"
+    planned = f"{label} — the {words} will be cut to {length} characters"
+    return TwoTense(planned, done, done)
 
 
 def fit_record(

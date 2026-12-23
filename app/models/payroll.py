@@ -164,6 +164,11 @@ class Employee(Base):
     # Exempt from the Local Services Tax, and why (LST_EXEMPT_REASONS)
     lst_exempt = Column(Boolean, nullable=False, default=False, server_default=false())
     lst_exempt_reason = Column(String(20), nullable=True)
+    # A more than 2% shareholder of the S corporation, or family counted as
+    # one (#1729): who an earnings type "for shareholders only" may be paid to
+    scorp_shareholder = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     # Job costing: loaded hourly cost (blank = pay rate; salary / 2080) and a
     # burden % that overrides the labor cost type's
     cost_rate = Column(Numeric(15, 2), nullable=True)

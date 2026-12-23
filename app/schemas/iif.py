@@ -23,6 +23,10 @@ class IIFImportResult(BaseModel):
     transaction_blocks: int = 0
     unsupported: int = 0
     unsupported_blocks: list[dict] = []
+    # What became of every record in the file, by the section name Validate
+    # counts it under (ACCNT, CLASS, CUST, VEND, INVITEM, TRNS): in_file =
+    # imported + already_here + skipped + failed (#1707)
+    records: dict[str, dict[str, int]] = {}
     # ALL-CAPS names rewritten on request ("Change ALL-CAPS names", #195)
     names_changed: int = 0
     errors: list[dict] = []
