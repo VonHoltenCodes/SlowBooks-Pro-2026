@@ -1203,7 +1203,7 @@ STANDARD_CODES = [
         None,
         (True, True, True),
         30,
-        {},
+        {"box12": ("W", "W")},
     ),
     (
         "401K",
@@ -1220,6 +1220,26 @@ STANDARD_CODES = [
             "tiers_json": json.dumps(
                 [{"up_to_pct": 3, "match_pct": 100}, {"up_to_pct": 5, "match_pct": 50}]
             ),
+            "box12": ("D", None),
+        },
+    ),
+    (
+        "SIMPLE",
+        "SIMPLE IRA",
+        "both",
+        "pretax",
+        "percent_of_gross",
+        "match_percent",
+        (True, True, False),
+        45,
+        {
+            "employer_rate": 100,
+            "employer_match_limit_pct": 3,
+            "box12": ("S", None),
+            "notes": "Employer match: dollar for dollar, up to 3% of pay. For the "
+            "2% nonelective contribution instead, set the employer calc method to "
+            "Percent of gross and add an employer rate of 2. Some states tax these "
+            "deferrals (Pennsylvania does): clear Reduces state wages there.",
         },
     ),
     (
@@ -1231,7 +1251,7 @@ STANDARD_CODES = [
         None,
         (False, False, False),
         50,
-        {},
+        {"box12": ("AA", None)},
     ),
     (
         "UNION",
@@ -1275,7 +1295,7 @@ STANDARD_CODES = [
         None,
         (False, False, False),
         90,
-        {"employer_taxable": True},
+        {"employer_taxable": True, "box12": (None, "C")},
     ),
 ]
 
@@ -1300,6 +1320,9 @@ def seed_standard_codes(db: Session) -> list[BenefitCode]:
             sequence=seq,
             tracks_balance=bool(extra.get("tracks_balance")),
             employer_taxable=bool(extra.get("employer_taxable")),
+            w2_box12_employee=extra.get("box12", (None, None))[0],
+            w2_box12_employer=extra.get("box12", (None, None))[1],
+            notes=extra.get("notes"),
             expense_account_id=expense.id if expense else None,
             liability_account_id=liability.id if liability else None,
         )

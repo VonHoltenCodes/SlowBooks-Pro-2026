@@ -11,6 +11,7 @@ from app.models.benefits import (
     CALC_METHODS,
     EMPLOYER_CALC_METHODS,
 )
+from app.services.w2_box12 import clean_code
 
 
 def _one_of(value, allowed, label):
@@ -70,6 +71,11 @@ class _CodeValidators(StrictModel):
     def _routing(cls, v):
         return _one_of(v, BURDEN_ROUTINGS, "burden_routing")
 
+    @field_validator("w2_box12_employee", "w2_box12_employer", check_fields=False)
+    @classmethod
+    def _box12(cls, v):
+        return clean_code(v)
+
 
 class BenefitCodeBase(_CodeValidators):
     code: str
@@ -88,6 +94,8 @@ class BenefitCodeBase(_CodeValidators):
     remittance_vendor_id: Optional[int] = None
     burden_routing: str = "fringe_pool"
     tracks_balance: bool = False
+    w2_box12_employee: Optional[str] = None
+    w2_box12_employer: Optional[str] = None
     effective_from: Optional[date] = None
     effective_to: Optional[date] = None
     notes: Optional[str] = None
@@ -115,6 +123,8 @@ class BenefitCodeUpdate(_CodeValidators):
     remittance_vendor_id: Optional[int] = None
     burden_routing: Optional[str] = None
     tracks_balance: Optional[bool] = None
+    w2_box12_employee: Optional[str] = None
+    w2_box12_employer: Optional[str] = None
     effective_from: Optional[date] = None
     effective_to: Optional[date] = None
     is_active: Optional[bool] = None

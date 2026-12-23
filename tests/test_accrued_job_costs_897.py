@@ -694,7 +694,7 @@ def test_the_accrual_migration_is_its_own_step(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision("d897a2c4e6f1").down_revision == "c894a1e7d2b3"
-    assert script.get_heads() == ["f17c4b9e2a60"]  # local taxes (#1691)
+    assert script.get_heads() == ["b17e28d4c905"]  # W-2 box 12 (#1728)
     command.upgrade(cfg, "c894a1e7d2b3")  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(
