@@ -8,6 +8,14 @@ const BenefitsPage = {
     _enrollEmpId: '',
     _accounts: null,
     _vendors: null,
+    // The W-2 box 12 codes (#1728), as app/services/w2_box12.py has them.
+    BOX12: [
+        ['C', 'Group-term life insurance over $50,000 (taxable cost)'], ['D', '401(k) deferrals'], ['E', '403(b) deferrals'],
+        ['F', 'SEP deferrals'], ['G', '457(b) deferrals and contributions'], ['H', '501(c)(18)(D) plan deferrals'],
+        ['P', 'Excludable moving expenses'], ['S', 'SIMPLE IRA deferrals'], ['T', 'Adoption benefits'],
+        ['W', 'HSA contributions through payroll'], ['Y', '409A plan deferrals'], ['AA', 'Roth 401(k) contributions'],
+        ['BB', 'Roth 403(b) contributions'], ['DD', 'Cost of employer-sponsored health coverage'], ['EE', 'Roth 457(b) contributions'],
+    ],
 
     async render() {
         const tab = BenefitsPage._tab;
@@ -65,6 +73,12 @@ const BenefitsPage = {
         return `EE ${fmt(r.employee_rate)} · ER ${er}`;
     },
 
+    // "EE W · ER W", as the rate column says whose is whose
+    _fmtBox12(c) {
+        return [['EE', c.w2_box12_employee], ['ER', c.w2_box12_employer]]
+            .filter(([, code]) => code).map(([side, code]) => `${side} ${escapeHtml(code)}`).join(' · ') || '—';
+    },
+
     async _codesTab() {
         const codes = await API.get('/benefits/codes?include_inactive=true');
         const codeRow = c => `<tr data-id="${Number(c.id)}" ${c.is_active ? '' : 'class="row--dim"'}>
@@ -73,6 +87,7 @@ const BenefitsPage = {
             <td>${escapeHtml(c.kind)} · ${c.category === 'pretax' ? 'pre-tax' : 'post-tax'}</td>
             <td>${escapeHtml(c.calc_method)}${c.employer_calc_method ? ` / ${escapeHtml(c.employer_calc_method)}` : ''}</td>
             <td style="font-size:12px;">${c.category === 'pretax' ? ['reduces_federal', 'reduces_state', 'reduces_fica'].filter(k => c[k]).map(k => k.replace('reduces_', '')).join(', ') || 'none' : '—'}</td>
+            <td style="white-space:nowrap;">${BenefitsPage._fmtBox12(c)}</td>
             <td>${BenefitsPage._fmtRate(c)}</td>
             <td>${c.burden_routing === 'job_burden' ? Terms.text('job burden') : 'fringe pool'}${c.tracks_balance ? ' · balance' : ''}</td>
             <td class="actions">
@@ -90,7 +105,7 @@ const BenefitsPage = {
             ${codes.length ? listViewHtml({
                 id: 'benefit-codes',
                 columns: [{ label: 'Seq', cls: 'amount', key: 'sequence' }, { label: 'Code', key: 'code' }, 'Kind',
-                    'Method (EE / ER)', 'Reduces', 'Rate in force', 'Routing', 'Actions'],
+                    'Method (EE / ER)', 'Reduces', 'W-2 box 12', 'Rate in force', 'Routing', 'Actions'],
                 sort: { id: 'benefit-codes' },
                 items: codes,
                 row: codeRow,
@@ -102,10 +117,11 @@ const BenefitsPage = {
         let c = { code: '', name: '', kind: 'deduction', category: 'pretax', calc_method: 'fixed_amount', employer_calc_method: '',
                   reduces_federal: true, reduces_state: true, reduces_fica: false, employer_taxable: false, sequence: 100,
                   expense_account_id: '', liability_account_id: '', remittance_vendor_id: '', burden_routing: 'fringe_pool',
-                  tracks_balance: false, effective_from: '', effective_to: '', notes: '' };
+                  tracks_balance: false, w2_box12_employee: '', w2_box12_employer: '', effective_from: '', effective_to: '', notes: '' };
         if (id) c = await API.get(`/benefits/codes/${id}`);
         const sel = (name, options, value) => `<select name="${name}">${options.map(([v, l]) => `<option value="${v}" ${String(value) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
         const methods = [['fixed_amount', 'Fixed amount per period'], ['percent_of_gross', 'Percent of gross'], ['percent_of_taxable', 'Percent of taxable (after earlier codes)'], ['amount_per_hour', 'Amount per hour'], ['tiered', 'Tiered bands']];
+        const box12 = [['', '— none —'], ...BenefitsPage.BOX12.map(([v, l]) => [v, `${v}: ${l}`])];
         const rateBlock = id ? '' : `
             <h3 style="margin:16px 0 8px;font-size:14px;">Initial rate (effective today; add dated changes later under Rates)</h3>
             <div class="form-grid">
@@ -132,6 +148,8 @@ const BenefitsPage = {
                     <div class="form-group"><label>Expense account (employer side)</label><select name="expense_account_id">${BenefitsPage._acctOptions(accounts, c.expense_account_id, ['expense', 'cogs'])}</select></div>
                     <div class="form-group"><label>Liability account</label><select name="liability_account_id">${BenefitsPage._acctOptions(accounts, c.liability_account_id, ['liability'])}</select></div>
                     <div class="form-group"><label>Remittance vendor</label><select name="remittance_vendor_id"><option value="">— none —</option>${vendors.map(v => `<option value="${v.id}" ${String(v.id) === String(c.remittance_vendor_id || '') ? 'selected' : ''}>${escapeHtml(v.name)}</option>`).join('')}</select></div>
+                    <div class="form-group"><label>W-2 box 12 code, employee side ${hint("Prints the year's employee amounts of this benefit in box 12 of the W-2 under this code. Benefits with the same box 12 code are added together. Every year's W-2 uses the code chosen here now: for a different plan, add a new benefit code instead of changing this one. Choose none to print nothing.", 'W-2 box 12 code, employee side')}</label>${sel('w2_box12_employee', box12, c.w2_box12_employee || '')}</div>
+                    <div class="form-group"><label>W-2 box 12 code, employer side ${hint("The same for the employer's amounts. An HSA is W on both sides. Group-term life is C on this side, and the amount must be only the taxable cost of coverage over $50,000. An employer match to a 401(k), 403(b) or SIMPLE IRA is not reported in box 12: choose none.", 'W-2 box 12 code, employer side')}</label>${sel('w2_box12_employer', box12, c.w2_box12_employer || '')}</div>
                     <div class="form-group"><label>Effective from</label><input name="effective_from" type="date" value="${c.effective_from || ''}"></div>
                     <div class="form-group"><label>Effective to</label><input name="effective_to" type="date" value="${c.effective_to || ''}"></div>
                 </div>
@@ -166,6 +184,7 @@ const BenefitsPage = {
             remittance_vendor_id: raw.remittance_vendor_id ? parseInt(raw.remittance_vendor_id) : null,
             effective_from: raw.effective_from || null, effective_to: raw.effective_to || null,
             notes: raw.notes || null,
+            w2_box12_employee: raw.w2_box12_employee || null, w2_box12_employer: raw.w2_box12_employer || null,
         };
         for (const k of ['reduces_federal', 'reduces_state', 'reduces_fica', 'employer_taxable', 'tracks_balance']) data[k] = f[k].checked;
         if (!id) {

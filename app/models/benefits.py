@@ -100,6 +100,11 @@ class BenefitCode(Base):
     # balance and the deduction stops when it reaches zero.
     tracks_balance = Column(Boolean, nullable=False, default=False)
 
+    # The W-2 box 12 code each side's amounts are reported under (#1728,
+    # services/w2_box12.BOX12_CODES); NULL = not in box 12.
+    w2_box12_employee = Column(String(2), nullable=True)
+    w2_box12_employer = Column(String(2), nullable=True)
+
     effective_from = Column(Date, nullable=True)
     effective_to = Column(Date, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
