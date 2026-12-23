@@ -33,6 +33,7 @@ NEW_SETUP_TOKEN = "Get a new setup token at LedgerSync and connect with that one
 # Safe in a URL path and in an import id, where ":" separates the parts.
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*")
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_US_DATE = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
 
 
 class LedgerSyncError(Exception):
@@ -334,10 +335,20 @@ def sign_in_notices(token: str, connection_ids) -> list[str]:
 
 
 def _posted(value) -> date:
+    """A transaction's posted date. LedgerSync sends it as YYYY-MM-DD from
+    some of its sources and as MM/DD/YYYY from others, and says so in its
+    API description; both are read, each by its own shape. Anything else is
+    not guessed at."""
     try:
-        if not isinstance(value, str) or not _ISO_DATE.fullmatch(value):
+        if not isinstance(value, str):
             raise ValueError
-        return date.fromisoformat(value)
+        if _ISO_DATE.fullmatch(value):
+            return date.fromisoformat(value)
+        us = _US_DATE.fullmatch(value)
+        if not us:
+            raise ValueError
+        month, day, year = (int(part) for part in us.groups())
+        return date(year, month, day)
     except ValueError:
         raise UnreadableTransaction(
             "LedgerSync sent a transaction whose date cannot be read."

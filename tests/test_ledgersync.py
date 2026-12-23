@@ -419,15 +419,28 @@ def test_pending_transactions_wait():
     assert ledgersync.to_import_rows(rows, ACCOUNT) == []
 
 
+def test_the_posted_date_is_read_in_both_shapes_ledgersync_sends():
+    # YYYY-MM-DD from some of its sources, MM/DD/YYYY from others
+    for sent in ("2026-08-10", "08/10/2026"):
+        (row,) = ledgersync.to_import_rows([transaction(date=sent)], ACCOUNT)
+        assert row["date"] == date(2026, 8, 10)
+    # month first: 03/04 is March 4th
+    (row,) = ledgersync.to_import_rows([transaction(date="03/04/2026")], ACCOUNT)
+    assert row["date"] == date(2026, 3, 4)
+
+
 @pytest.mark.parametrize(
     "changes",
     [
         {"amount": "NaN"},
         {"amount": Decimal("1.001")},
         {"amount": None},
-        {"date": "08/10/2026"},
         {"date": "20260810"},
         {"date": "2026-02-30"},
+        {"date": "8/10/2026"},
+        {"date": "02/30/2026"},
+        {"date": "13/10/2026"},
+        {"date": "08-10-2026"},
         {"date": None},
         {"account_id": SECOND},
         {"iso_currency_code": "CAD"},

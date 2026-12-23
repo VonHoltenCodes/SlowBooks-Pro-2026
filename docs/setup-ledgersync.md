@@ -90,7 +90,3 @@ read-only users can view the feed.
 SlowBooks Pro talks to `https://api.ledgersyncappv2.com` directly from the
 computer it runs on (the server, on a Server Edition host). No other server is
 in between, and it needs no public address and no open port.
-
-For testing against LedgerSync's sandbox, `LEDGERSYNC_API_URL` in the `.env`
-beside the app's data replaces the address, for example
-`https://api-sandbox.ledgersyncappv2.com/v3`.
