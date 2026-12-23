@@ -174,13 +174,18 @@
     // in folder. Resolves false when there is no bridge (a browser), so the
     // caller downloads the file itself. Pages that fetch a file themselves
     // (the IIF export) use it as window.SlowbooksDesktop.saveFile.
-    async function saveFile(blob, name, folder) {
+    // With saveAs the system's Save dialog asks where instead (a report's
+    // Save As, #1693); dismissed, nothing is written and nothing is said.
+    async function saveFile(blob, name, folder, saveAs) {
         const api = window.pywebview && window.pywebview.api;
         if (!api || !api.save_document_file) return false;
         const buffer = await blob.arrayBuffer();
-        const result = folder
-            ? await api.save_document_file(name, arrayBufferToBase64(buffer), folder)
-            : await api.save_document_file(name, arrayBufferToBase64(buffer));
+        const result = saveAs
+            ? await api.save_document_file(name, arrayBufferToBase64(buffer), '', true)
+            : folder
+                ? await api.save_document_file(name, arrayBufferToBase64(buffer), folder)
+                : await api.save_document_file(name, arrayBufferToBase64(buffer));
+        if (result && result.cancelled) return true;
         if (result && result.success && result.path) {
             sayWhereSaved(result);
         } else if (typeof toast === 'function') {
@@ -257,6 +262,8 @@
 
     window.SlowbooksDesktop = {
         saveFile: saveFile,
+        // a report's PDF or CSV, saved where the person picks (#1693)
+        saveAs: function (url) { return openSameOriginUrl(url, true); },
         // the print sheet a URL names, as POST /api/print-tokens takes it,
         // or null (#823)
         printSheet: printSheet,
@@ -376,7 +383,7 @@
         return false;
     }
 
-    async function openSameOriginUrl(url) {
+    async function openSameOriginUrl(url, saveAs) {
         if (await printDocumentPdf(url)) return;
         if (await openPrintAddress(url)) return;
         let response;
@@ -418,7 +425,7 @@
             // Prefer the bridge: it writes to Documents/SlowBooks Pro/Reports
             // and says where, exactly like Save PDF. A blob <a download> is
             // the fallback for a shell without the bridge.
-            if (!(await saveFile(blob, name, attachmentFolder(url)))) saveBlob(blob, name);
+            if (!(await saveFile(blob, name, attachmentFolder(url), saveAs))) saveBlob(blob, name);
             return;
         }
 
@@ -428,9 +435,11 @@
             const title = filenameFromDisposition(disposition, fallbackName);
             if (window.pywebview && window.pywebview.api && window.pywebview.api.open_document_pdf) {
                 const folder = attachmentFolder(url);
-                const result = folder
-                    ? await window.pywebview.api.open_document_pdf(title, base64, folder)
-                    : await window.pywebview.api.open_document_pdf(title, base64);
+                const result = saveAs
+                    ? await window.pywebview.api.open_document_pdf(title, base64, '', true)
+                    : folder
+                        ? await window.pywebview.api.open_document_pdf(title, base64, folder)
+                        : await window.pywebview.api.open_document_pdf(title, base64);
                 if (result && result.success && result.path) {
                     // The viewer window has no address bar; tell the user where
                     // the file actually is and offer to open that folder. A

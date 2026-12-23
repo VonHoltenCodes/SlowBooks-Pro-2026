@@ -4209,6 +4209,7 @@ ReportsPage.financialStatementsPdf = async function (prefill) {
         return `<div style="text-align:right; margin-bottom:6px;">
                 <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('print')">Print</button>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('pdf')">Save PDF</button>
+                ${ReportsPage._canSaveAs() ? `<button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('save-as')">Save As&hellip;</button>` : ''}
             </div>
             <div style="font-size:12px;" id="pack-opened">Pick the dates above and the pages below,
             then press Save PDF or Print. The pack is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)},
@@ -4277,6 +4278,7 @@ ReportsPage.packQuery = function () {
 ReportsPage.packOpen = function (how) {
     const qs = ReportsPage.packQuery();
     if (how === 'print') window.open(`/api/reports/financial-statements/print?${qs}`, '_blank');
+    else if (how === 'save-as') window.SlowbooksDesktop.saveAs(`/api/reports/financial-statements/pdf?${qs}`);
     else window.open(`/api/reports/financial-statements/pdf?${qs}`, '_blank');
 };
 
@@ -5273,7 +5275,23 @@ ReportsPage._exportButtons = function (path, qs, kinds = ['pdf', 'csv']) {
     return `<div style="text-align:right; margin-bottom:6px; margin-left:auto;">
         ${pdf}
         ${csv}
+        ${ReportsPage._saveAsButtons(path, qs, kinds)}
     </div>`;
+};
+
+// Save As (#1693): this one file, where the person picks. Only the desktop
+// app has a Save dialog to show; a browser asks on its own terms. With both
+// kinds the button opens a menu of them, the one a list row's More opens.
+ReportsPage._canSaveAs = function () {
+    const desktop = typeof window === 'undefined' ? null : window.SlowbooksDesktop;
+    return !!(desktop && desktop.saveAs && desktop.inShell());
+};
+
+ReportsPage._saveAsButtons = function (path, qs, kinds) {
+    if (!ReportsPage._canSaveAs()) return '';
+    const save = kind => `window.SlowbooksDesktop.saveAs('/api/reports/${path}/${kind}?${qs}')`;
+    if (kinds.length === 1) return `<button type="button" class="btn btn-sm btn-secondary" onclick="${save(kinds[0])}">Save As&hellip;</button>`;
+    return rowMore(kinds.map(kind => rowMenuItem(kind.toUpperCase(), save(kind))), 'Save As');
 };
 
 // Prior-year comparison on the Profit & Loss and the Balance Sheet: the
