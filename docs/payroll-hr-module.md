@@ -168,7 +168,7 @@ entries, approve them, and tick **Use approved time entries** on the pay run.
 | Method + Path | Purpose |
 |---------------|---------|
 | `GET/POST /api/benefits/codes`, `PUT/DELETE …/{id}` | Benefit code catalog (retire, never delete) |
-| `POST /api/benefits/codes/seed-standard` | Section 125, HSA, 401(k) w/ tiered match, Roth, union, loan, employer health, GTL |
+| `POST /api/benefits/codes/seed-standard` | Section 125, HSA, 401(k) w/ tiered match, SIMPLE IRA, Roth, union, loan, employer health, GTL (the retirement, HSA and GTL codes with their W-2 box 12 codes) |
 | `GET/POST /api/benefits/codes/{id}/rates` | Effective-dated rates + limits (previous row closes itself) |
 | `GET/POST/PUT/DELETE /api/benefits/groups…` | Employee groups, their code sets and members |
 | `GET/POST/PUT/DELETE /api/benefits/enrollments` | Per-employee assignments (end-date keeps history) |
