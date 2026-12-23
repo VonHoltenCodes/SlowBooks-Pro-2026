@@ -12,12 +12,13 @@ function iif(answers = []) {
     const els = {};
     const sent = [];
     const toasts = [];
-    const $ = (sel) => (els[sel] = els[sel] || { innerHTML: '', style: {}, focus() {} });
+    const doc = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], activeElement: null };
+    const $ = (sel) => (els[sel] = els[sel] || { innerHTML: '', style: {}, focus() { doc.activeElement = this; } });
     const ctx = {
         console, Promise, setTimeout,
         FormData: class { constructor() { this.parts = {}; } append(k, v) { this.parts[k] = v; } },
         Blob: class {},
-        document: { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] },
+        document: doc,
         $, $$: () => [], escapeHtml,
         T: (w) => w,
         toast: (m) => toasts.push(m),
@@ -32,7 +33,7 @@ function iif(answers = []) {
     vm.createContext(ctx);
     vm.runInContext(read('app/static/js/hint.js'), ctx);
     vm.runInContext(read('app/static/js/iif.js') + '\nthis.IIFPage = IIFPage;', ctx);
-    return { P: ctx.IIFPage, els, sent, toasts };
+    return { P: ctx.IIFPage, els, sent, toasts, doc, $ };
 }
 
 const rows = (html) => [...html.matchAll(/<div class="result-row[^"]*">([\s\S]*?)<\/div>/g)]
@@ -177,4 +178,24 @@ test('an import that failed may be tried again', async () => {
     await p.P.importQbReportCsv();
     assert.equal(p.toasts.at(-1), 'The server is busy.');
     assert.equal(p.locked(), false);
+});
+
+// Import locks itself, and a locked button cannot keep the keyboard's place:
+// focus fell to the page (the 2.33.3 gate, skytech W1-2)
+test('Import by keyboard leaves the keyboard on the result', async () => {
+    const p = report([dry(), { ...dry(), dry_run: false }]);
+    await p.P.dryRunQbReport();
+    p.$('#qbcsv-import-btn').focus();
+    await p.P.importQbReportCsv();
+    assert.match(p.els[out].innerHTML, /<h4 id="qbcsv-result-title" tabindex="-1">Results<\/h4>/);
+    assert.equal(p.doc.activeElement, p.els['#qbcsv-result-title']);
+});
+
+test('Import by mouse from elsewhere moves the keyboard nowhere', async () => {
+    const p = report([dry(), { ...dry(), dry_run: false }]);
+    await p.P.dryRunQbReport();
+    p.$('#qbcsv-file-input').focus = function () { p.doc.activeElement = this; };
+    p.$('#qbcsv-file-input').focus();
+    await p.P.importQbReportCsv();
+    assert.equal(p.doc.activeElement, p.els['#qbcsv-file-input']);
 });

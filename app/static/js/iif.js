@@ -257,8 +257,14 @@ const IIFPage = {
 
     async importQbReportCsv() {
         if (!IIFPage._qbDryRunOk || !IIFPage._qbReport) { toast('Run a passing dry run first', 'error'); return; }
-        IIFPage._qbUnlock(false);  // a second click sends nothing
+        // Import locks itself, so a second click sends nothing, and a locked
+        // button cannot keep the keyboard's place: it fell to the page (the
+        // 2.33.3 gate, skytech W1-2). The result takes it, as it does after
+        // an IIF import; when nothing came back, Dry Run does.
+        const hadFocus = document.activeElement === $('#qbcsv-import-btn');
+        IIFPage._qbUnlock(false);
         await IIFPage._sendQbReport(null, false);
+        if (hadFocus) ($('#qbcsv-result-title') || $('#qbcsv-dry-run-btn'))?.focus();
     },
 
     async _sendQbReport(answers, dryRun) {

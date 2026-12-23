@@ -570,6 +570,58 @@ def _server_env(
     return env
 
 
+def open_log_for_append(path):
+    """launcher.log, open so that every write goes to the end of the file,
+    whoever makes it.
+
+    The server is a child process that writes through this handle, and a
+    second copy of the app writes its one line through a handle of its own.
+    On Windows `open(path, "a")` appends only in the process that opened it:
+    the C runtime seeks to the end before each of its own writes, and a child
+    that inherits the handle writes wherever the handle's position was left.
+    So the server's next request line was written over what the second copy
+    had just added (the 2.33.3 gate, skytech W1-1). A handle opened with
+    append access alone is appended to by Windows itself, in every process
+    that holds it. Elsewhere O_APPEND already means that."""
+    if os.name != "nt":
+        return open(path, "a", encoding="utf-8", buffering=1)
+    try:
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        create = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
+        create.restype = wintypes.HANDLE
+        create.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        # FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, and no
+        # FILE_WRITE_DATA: without it a write cannot land anywhere but the end
+        access = 0x0004 | 0x0080 | 0x00100000
+        share = 0x1 | 0x2 | 0x4  # read, write, delete: as open() shares it
+        handle = create(str(path), access, share, None, 4, 0x80, None)  # OPEN_ALWAYS
+        if handle in (None, wintypes.HANDLE(-1).value):
+            raise OSError(ctypes.get_last_error(), "CreateFileW")
+        try:
+            # binary, as open() makes its own: the text layer above writes the
+            # line ends, and a text-mode descriptor would write them twice
+            fd = msvcrt.open_osfhandle(handle, os.O_APPEND | os.O_BINARY)
+        except OSError:
+            ctypes.WinDLL("kernel32").CloseHandle(wintypes.HANDLE(handle))
+            raise
+        return os.fdopen(fd, "a", encoding="utf-8", buffering=1)
+    except Exception:
+        # the log is a convenience: any surprise here falls back to the
+        # plain open, which is what every release before this one did
+        return open(path, "a", encoding="utf-8", buffering=1)
+
+
 def migrate(db_url: str, output=None, key: bytes | None = None) -> None:
     """Run `alembic upgrade head` against the chosen company database.
 
@@ -4877,7 +4929,7 @@ def main() -> int:
         data_dir.mkdir(parents=True, exist_ok=True)
         log_path = data_dir / "launcher.log"
         try:
-            log_fh = open(log_path, "a", encoding="utf-8", buffering=1)
+            log_fh = open_log_for_append(log_path)
             log_fh.write(
                 f"\n==== {datetime.now().isoformat(timespec='seconds')} ====\n"
             )
