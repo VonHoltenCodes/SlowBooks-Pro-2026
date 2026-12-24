@@ -133,6 +133,10 @@ def fake(monkeypatch):
         config, "LEDGERSYNC_API_URL", "https://api.ledgersyncappv2.com/v3"
     )
     monkeypatch.setattr(ledgersync.httpx, "Client", make_client)
+    # no second between calls here; the waits a test asks about are kept
+    fake.waits = []
+    monkeypatch.setattr(ledgersync, "MIN_INTERVAL", 0.0)
+    monkeypatch.setattr(ledgersync.time, "sleep", fake.waits.append)
     return fake
 
 
@@ -458,7 +462,9 @@ def test_sync_reads_every_page_and_a_second_one_adds_nothing(
     connect_and_map(client, bank)
 
     def transactions(request):
-        assert request.url.params["from"] == "2026-08-01"
+        # no dates are asked for: the newest recorded comes first
+        assert "from" not in request.url.params
+        assert "to" not in request.url.params
         if "cursor" not in request.url.params:
             return httpx.Response(200, json=page(transaction(), cursor="cur_2"))
         return httpx.Response(
@@ -468,13 +474,15 @@ def test_sync_reads_every_page_and_a_second_one_adds_nothing(
                 transaction(),
                 transaction(id="txn_TEST_2", amount=-15.10, merchant_name="Shop"),
                 transaction(id="txn_TEST_3", pending=True),
-                # a source that does not apply the date asked for
+                # before the start date chosen, which is applied here
                 transaction(id="txn_TEST_4", date="2026-07-31"),
             ),
         )
 
     fake.answers["GET", TRANSACTIONS] = transactions
-    for imported, skipped in [(2, 0), (0, 2)]:
+    # the second one stops at the first page: it holds what was first, and
+    # nothing recent
+    for imported, skipped in [(2, 0), (0, 1)]:
         r = client.post("/api/ledgersync/sync", json=SINCE)
         assert r.status_code == 200, r.text
         assert (r.json()["imported"], r.json()["skipped"]) == (imported, skipped)
@@ -550,6 +558,165 @@ def test_an_account_no_longer_shared_does_not_hold_up_the_others(
     r = client.post("/api/ledgersync/sync", json=SINCE).json()
     assert r["imported"] == 1
     assert "Reserve can no longer be read" in r["warnings"][0]
+
+
+def test_the_trade_says_it_has_no_body(client, fake):
+    # without Content-Length: 0 the server in front of the API answers 411
+    connect(client)
+    (trade,) = fake.made("POST", TRADE)
+    assert trade.headers["Content-Length"] == "0" and trade.content == b""
+
+
+def test_calls_are_a_second_apart(client, bank, fake, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(ledgersync, "MIN_INTERVAL", 1.0)
+    monkeypatch.setattr(ledgersync, "_last_call", 0.0)
+    monkeypatch.setattr(ledgersync.time, "monotonic", lambda: clock[0])
+    connect(client)  # the trade, then the accounts: the clock has not moved
+    assert fake.waits == [1.0]
+    clock[0] += 0.4
+    ledgersync.fetch_accounts(TOKEN)
+    assert fake.waits == [1.0, pytest.approx(0.6)]
+    clock[0] += 5
+    ledgersync.fetch_accounts(TOKEN)
+    assert len(fake.waits) == 2
+
+
+def test_a_rate_limit_waits_as_long_as_it_says_and_asks_once_more(fake):
+    answers = [
+        httpx.Response(429, headers={"Retry-After": "7"}, json={}),
+        httpx.Response(200, json=page(account())),
+    ]
+    fake.answers["GET", ACCOUNTS] = lambda request: answers.pop(0)
+    assert [a["id"] for a in ledgersync.fetch_accounts(TOKEN)] == [ACCOUNT]
+    assert fake.waits == [7]
+    # a second refusal, a long wait or none named is the customer's to retry
+    for headers, words in [
+        ({"Retry-After": "7"}, "in 7 seconds"),
+        ({"Retry-After": "600"}, "in 600 seconds"),
+        ({}, "later"),
+        ({"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}, "later"),
+    ]:
+        fake.answers["GET", ACCOUNTS] = httpx.Response(429, headers=headers, json={})
+        with pytest.raises(ledgersync.LedgerSyncError, match=words):
+            ledgersync.fetch_accounts(TOKEN)
+
+
+def test_an_account_with_no_transactions_to_give_is_listed_and_not_imported(
+    client, bank, fake
+):
+    # statements and check images only
+    fake.answers["GET", ACCOUNTS] = page(
+        account(), account(id=SECOND, name="Images", source="FDE")
+    )
+    by_id = {a["id"]: a for a in connect(client)["accounts"]}
+    assert by_id[ACCOUNT]["importable"] and not by_id[SECOND]["importable"]
+    r = client.post("/api/ledgersync/map", json={"mapping": {SECOND: bank.id}})
+    assert r.status_code == 400 and "not imported in this version" in r.json()["detail"]
+
+
+def _history(newest, count=6):
+    """`count` settled transactions, the newest first, a day apart."""
+    return [
+        transaction(id=f"txn_TEST_{n}", date=(newest - timedelta(days=i)).isoformat())
+        for i, n in enumerate(range(count, 0, -1))
+    ]
+
+
+def _paged(fake, rows, size=2):
+    """Serve `rows` in pages of `size` and count the pages asked for."""
+    asked = []
+
+    def transactions(request):
+        at = int(request.url.params.get("cursor", "0"))
+        asked.append(at)
+        more = at + size < len(rows)
+        return httpx.Response(
+            200,
+            json=page(*rows[at : at + size], cursor=str(at + size) if more else None),
+        )
+
+    fake.answers["GET", TRANSACTIONS] = transactions
+    return asked
+
+
+def test_a_later_sync_stops_once_it_is_past_what_it_read_before(
+    client, db_session, bank, fake
+):
+    connect_and_map(client, bank)
+    old = date.today() - timedelta(days=90)
+    since = {"since": (old - timedelta(days=30)).isoformat()}
+    rows = _history(old)
+    asked = _paged(fake, rows)
+    assert client.post("/api/ledgersync/sync", json=since).json()["imported"] == 6
+    assert asked == [0, 2, 4]  # the first sync reads every page
+    # nothing new: the first page holds what was first, and nothing recent
+    del asked[:]
+    assert client.post("/api/ledgersync/sync", json=since).json()["imported"] == 0
+    assert asked == [0]
+    # two recorded since, one of them dated long ago: both are found, and the
+    # reading goes on to the page that holds what was first last time
+    late = transaction(id="txn_TEST_8", date=(old - timedelta(days=20)).isoformat())
+    new = transaction(id="txn_TEST_7", date=(old + timedelta(days=1)).isoformat())
+    rows[:0] = [late, new]
+    del asked[:]
+    assert client.post("/api/ledgersync/sync", json=since).json()["imported"] == 2
+    assert asked == [0, 2]
+
+
+def test_a_page_with_something_recent_or_pending_is_not_the_last_one_read(
+    client, bank, fake
+):
+    connect_and_map(client, bank)
+    today = date.today()
+    since = {"since": (today - timedelta(days=60)).isoformat()}
+    rows = _history(today)
+    asked = _paged(fake, rows)
+    client.post("/api/ledgersync/sync", json=since)
+    del asked[:]
+    # every page has a date in the last 30 days: all are read again
+    client.post("/api/ledgersync/sync", json=since)
+    assert asked == [0, 2, 4]
+
+
+def test_an_earlier_start_date_reads_every_page_again(client, bank, fake):
+    connect_and_map(client, bank)
+    old = date.today() - timedelta(days=90)
+    asked = _paged(fake, _history(old))
+    first = {"since": (old - timedelta(days=2)).isoformat()}
+    assert client.post("/api/ledgersync/sync", json=first).json()["imported"] == 3
+    del asked[:]
+    earlier = {"since": (old - timedelta(days=30)).isoformat()}
+    assert client.post("/api/ledgersync/sync", json=earlier).json()["imported"] == 3
+    assert asked == [0, 2, 4]
+    # and that reading is the one later syncs go by
+    del asked[:]
+    client.post("/api/ledgersync/sync", json=first)
+    assert asked == [0]
+
+
+def test_an_account_added_again_brings_only_what_is_after_the_last_one_here(
+    client, db_session, bank, fake
+):
+    # removed and added again at LedgerSync, an account has new ids throughout
+    connect_and_map(client, bank)
+    client.post("/api/ledgersync/sync", json=SINCE)
+    assert db_session.query(BankTransaction).count() == 1  # 2026-08-10
+    fake.answers["GET", ACCOUNTS] = page(account(id=SECOND))
+    fake.answers["GET", f"/v3/accounts/{SECOND}/transactions"] = page(
+        transaction(id="txn_NEW_1", account_id=SECOND, date="2026-08-12"),
+        transaction(id="txn_NEW_2", account_id=SECOND),  # the one already here
+        transaction(id="txn_NEW_3", account_id=SECOND, date="2026-08-02"),
+    )
+    client.post("/api/ledgersync/refresh")
+    r = client.post("/api/ledgersync/map", json={"mapping": {SECOND: bank.id}})
+    assert r.status_code == 200, r.text
+    status = client.get("/api/ledgersync/status").json()
+    assert status["replaced_after"] == {SECOND: "2026-08-10"}
+    r = client.post("/api/ledgersync/sync", json=SINCE).json()
+    assert (r["imported"], r["warnings"]) == (1, [])
+    dates = sorted(t.date.isoformat() for t in db_session.query(BankTransaction))
+    assert dates == ["2026-08-10", "2026-08-12"]
 
 
 def test_a_failure_on_a_later_page_imports_nothing(client, db_session, bank, fake):
