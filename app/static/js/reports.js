@@ -1520,6 +1520,15 @@ const ReportsPage = {
         catch (e) { return false; }
     },
     _fillLabel(fills) { return fills ? 'Smaller window' : 'Fill window'; },
+    // The button, for a report's row of buttons: the shared shell's, and
+    // the few reports that draw their own dialog (the 1099 Summary, Past
+    // customers, Reconciliation Reports, Fixed Asset Reconciliation,
+    // Year-End Giving Statements). Each passes { fill: _fills() } to
+    // openModal beside it.
+    _fillButton(fills) {
+        return `<button type="button" class="btn btn-secondary" id="report-fill-btn" onclick="ReportsPage.toggleFill()"
+                    title="${ReportsPage._FILL_HELP}">${ReportsPage._fillLabel(fills)}</button>`;
+    },
     toggleFill() {
         const fills = !ReportsPage._fills();
         try {
@@ -1633,8 +1642,7 @@ const ReportsPage = {
             <div class="form-actions">
                 <span id="report-refreshed" role="status" aria-live="polite" style="margin-right:auto; align-self:center; font-size:11px; color:var(--text-muted);"></span>
                 ${opts.actions || ''}
-                <button type="button" class="btn btn-secondary" id="report-fill-btn" onclick="ReportsPage.toggleFill()"
-                    title="${ReportsPage._FILL_HELP}">${ReportsPage._fillLabel(fills)}</button>
+                ${ReportsPage._fillButton(fills)}
                 <button type="button" class="btn btn-secondary" id="report-refresh-btn" onclick="ReportsPage.refresh()"
                     title="Run the report again on the books as they are now">Refresh</button>
                 ${saveBtn}
@@ -2648,7 +2656,8 @@ const ReportsPage = {
                     <input type="checkbox" ${f.include_do_not_contact ? 'checked' : ''} onchange="ReportsPage.setPastParam('include_do_not_contact', this.checked ? '1' : '')"> Include do-not-contact in export</label></div>
             </div>
             <div id="pc-content"><div style="font-size:11px; color:var(--gray-500);">Loading…</div></div>
-            <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true });
+            <div class="form-actions">${ReportsPage._fillButton(ReportsPage._fills())}
+                <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true, fill: ReportsPage._fills() });
         await ReportsPage.loadPastCustomers();
     },
 
@@ -3377,7 +3386,8 @@ const ReportsPage = {
                     <button type="button" class="btn btn-primary" onclick="ReportsPage.load1099()">Generate</button></div>
             </div>
             <div id="report-1099-content" ${vendorId ? `data-vendor-id="${vendorId}"` : ''}><div style="font-size:11px; color:var(--gray-500);">Select year and click Generate</div></div>
-            <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
+            <div class="form-actions">${ReportsPage._fillButton(ReportsPage._fills())}
+                <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { fill: ReportsPage._fills() });
         if (year) await ReportsPage.load1099(true);
     },
 
@@ -4200,7 +4210,9 @@ ReportsPage.fixedAssetReconciliation = async function () {
                 <td class="amount">${formatCurrency(data.total_book_value)}</td>
             </tr></tfoot>
         </table></div>
-        ${glHtml}`, { wide: true });
+        ${glHtml}
+        <div class="form-actions">${ReportsPage._fillButton(ReportsPage._fills())}
+            <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true, fill: ReportsPage._fills() });
 };
 
 // Reconciliation Reports (#395): every completed bank reconciliation, by
@@ -4229,7 +4241,8 @@ ReportsPage.reconciliationReports = async function () {
         </tr>`).join('')}</tbody></table></div>`
         : '<p>No completed reconciliations yet. Finish one from Bank Accounts → the account → Reconcile and it is listed here.</p>';
     openModal('Reconciliation Reports', `${body}
-        <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
+        <div class="form-actions">${ReportsPage._fillButton(ReportsPage._fills())}
+            <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { fill: ReportsPage._fills() });
 };
 
 // Financial statements pack — one PDF with P&L, Balance Sheet, Trial Balance,
@@ -5172,10 +5185,11 @@ ReportsPage.givingStatements = function (prefill) {
         </div>
         <div id="gs-result" style="font-size:12px;margin:8px 0;"></div>
         <div class="form-actions">
+            ${ReportsPage._fillButton(ReportsPage._fills())}
             <button class="btn btn-secondary" onclick="window.open('/api/donors/giving-statements/pdf?year=' + $('#gs-year').value, '_blank')">Download all (PDF)</button>
             <button class="btn btn-primary" onclick="ReportsPage.emailGivingStatements()">Email all</button>
             <button class="btn btn-secondary" onclick="closeModal()">Close</button>
-        </div>`);
+        </div>`, { fill: ReportsPage._fills() });
 };
 
 ReportsPage.emailGivingStatements = async function () {

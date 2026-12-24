@@ -31,6 +31,7 @@ BOX = """() => {
         filled: modal.classList.contains('modal--fill'),
         label: document.getElementById('report-fill-btn').textContent.trim(),
         kept: localStorage.getItem('slowbooks.reports.fill'),
+        back: r(document.getElementById('back-btn')),
         focus: document.activeElement && document.activeElement.id,
         window: { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight } }; }"""
 
@@ -47,6 +48,13 @@ def _in_the_window(box, name):
     return b["left"] >= 0 and b["right"] <= w["width"] and b["bottom"] <= w["height"]
 
 
+def _back_is_clear(box):
+    # The bar's Back stands above a report's overlay (it is wanted there):
+    # the report must begin below it, or Back covers the report's title.
+    assert box["back"]["width"] > 0, "the bar's Back is not drawn"
+    return box["back"]["bottom"] <= box["modal"]["top"]
+
+
 def test_fill_window_makes_the_report_as_wide_as_the_window(browser, company, books):
     page, handled = _open_pl(browser, company)
     try:
@@ -57,9 +65,11 @@ def test_fill_window_makes_the_report_as_wide_as_the_window(browser, company, bo
         settle(page, handled)
         big = page.evaluate(BOX)
         assert big["label"] == "Smaller window" and big["filled"]
-        # 6px of the page shows on each side and above
+        # 6px of the page shows on each side; it starts below the bar, as
+        # every dialog does, so the bar's Back is clear of its title
         assert abs(big["modal"]["width"] - (big["window"]["width"] - 12)) <= 1
-        assert abs(big["modal"]["top"] - 6) <= 1
+        assert abs(big["modal"]["top"] - 40) <= 1
+        assert _back_is_clear(big)
         assert big["kept"] == "1"
         # the button is still where the keyboard is, and still in the window
         assert big["focus"] == "report-fill-btn"
@@ -112,6 +122,47 @@ def test_a_filled_report_keeps_its_buttons_in_the_window_at_a_larger_text_size(
         assert big["modal"]["right"] <= big["window"]["width"] + 1
         assert big["modal"]["bottom"] <= big["window"]["height"] + 1
         assert _in_the_window(big, "fill") and _in_the_window(big, "close")
+        assert _back_is_clear(big)
     finally:
         page.evaluate("() => SlowbooksTextSize.apply('100')")
+        page.close()
+
+
+# The reports that draw their own dialog, outside the shared shell (2.33.4
+# gate, W1-2): they had only Close, so "every report" was not true of them.
+OWN_DIALOGS = [
+    "1099-summary",
+    "past-customers",
+    "fixed-asset-reconciliation",
+    "reconciliation-reports",
+    "giving-statements",
+]
+
+
+@pytest.mark.parametrize("view", OWN_DIALOGS)
+def test_a_report_with_its_own_dialog_has_fill_window_too(
+    browser, company, books, view
+):
+    page, handled = _open_at(browser, company, f"#/reports/{view}")
+    try:
+        page.wait_for_selector("#report-fill-btn")
+        settle(page, handled)
+        small = page.evaluate(BOX)
+        assert small["label"] == "Fill window" and not small["filled"]
+        page.click("#report-fill-btn")
+        settle(page, handled)
+        big = page.evaluate(BOX)
+        assert big["label"] == "Smaller window" and big["filled"]
+        assert abs(big["modal"]["width"] - (big["window"]["width"] - 12)) <= 1
+        assert _back_is_clear(big)
+        assert _in_the_window(big, "fill") and _in_the_window(big, "close")
+        page.click("#report-fill-btn")
+        settle(page, handled)
+        back = page.evaluate(BOX)
+        assert not back["filled"] and back["kept"] is None
+        assert abs(back["modal"]["width"] - small["modal"]["width"]) <= 1
+    finally:
+        page.evaluate(
+            "() => { try { localStorage.removeItem('slowbooks.reports.fill'); } catch (e) {} }"
+        )
         page.close()
