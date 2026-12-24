@@ -1804,6 +1804,11 @@ function openModal(title, html, opts) {
     $('#modal-overlay').classList.remove('hidden');
     const modal = $('#modal');
     modal.classList.toggle('modal--wide', !!(opts && opts.wide));
+    // opts.fill: as large as the window allows (a report asked to fill it,
+    // #1785); the overlay gives up its margin at the top for it
+    const fill = !!(opts && opts.fill);
+    modal.classList.toggle('modal--fill', fill);
+    $('#modal-overlay').classList.toggle('modal-overlay--fill', fill);
     // No address of its own until the router gives it one (a document, a
     // page, a report view: App.dialogAddressed); over a plain form the
     // toolbar's Back is inert, and sits under the overlay (App.syncBack).
@@ -1859,6 +1864,8 @@ function closeModal(opts) {
     const wasOpen = !overlay.classList.contains('hidden');
     overlay.classList.add('hidden');
     $('#modal').classList.remove('modal--wide');
+    $('#modal').classList.remove('modal--fill');
+    overlay.classList.remove('modal-overlay--fill');
     delete $('#modal').dataset.address;
     if (window.App && typeof window.App.syncBack === 'function') window.App.syncBack();
     if (wasOpen) _modalCloses++;
