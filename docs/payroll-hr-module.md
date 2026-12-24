@@ -462,6 +462,11 @@ Who reads it, each on purpose:
 - **941**: the quarter's own opening figures (the old system filed its
   finished quarters); earlier quarters fill the wage base and the Additional
   Medicare threshold.
+  Line 1 (`line_1_employees`) counts employees with wages for a pay period
+  that includes the 12th of the quarter's last month. An opening has no pay
+  periods, so its employees are not on line 1 unless a pay run puts them
+  there; `line_1_opening_employees` counts those left out, and the PDF says
+  so beside line 1. `num_employees` stays everyone paid in the quarter.
 - **Tax liability schedule**: the quarter's opening amounts, as
   `prior_system` on each line beside `due` (what is left to deposit), so the
   941 line equals line 12.
@@ -483,6 +488,9 @@ Who reads it, each on purpose:
   re-figures it that way too (`legacy=True`); the same hash means the pay
   runs are as they were (`matches`, `figured_before_2_29`), and the
   sentence says the form comes out differently now.
+  A 941 generated before line 1 had its own count (#1752) is compared
+  without it (`without_line_1`), and the sentence gives both counts when
+  they differ.
 - Not counted: benefit remittances, the pay-run list, NACHA and the payroll
   journal.
 
