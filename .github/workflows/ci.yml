@@ -866,7 +866,9 @@ jobs:
           # 607: test_the_pay_stub_of_such_a_run_still_prints in
           # test_payroll_published_2027_figures_1392.py prints a pay stub, which
           # needs the PDF engine.
-          MAX_SKIPS: "607"
+          # 608: test_browser_report_fill_1785.py is a browser test file, which
+          # needs playwright's Chromium.
+          MAX_SKIPS: "608"
         run: |
           total=0
           for f in shards/*/skips.txt; do
