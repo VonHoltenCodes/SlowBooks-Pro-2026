@@ -1,4 +1,15 @@
 {
+  "2.33.5": {
+    "title": "Bank imports that keep every line, a 1099 Summary that matches the form, depreciation that adds up however often it is run, and 2027 payroll tables for Minnesota, Vermont and Virginia",
+    "items": [
+      "A bank line with its own id from the bank is no longer skipped as a duplicate of another line with the same date, amount and description, and a payment nobody has recorded stays in To review. If a payment is missing from a bank account, import that file again: the lines already in are skipped.",
+      "Auto-match no longer clears a check for a statement line that carries a different check number. The line waits in To review, where you can still match it by hand.",
+      "The 1099 Summary shows the same total as the 1099-NEC: what was paid to the vendor in the year, applied to a bill or not. If you paid a 1099 vendor more than you applied to bills, look at the 1099 Summary again before you file for 2026.",
+      "Depreciation comes to the same total whether you run it monthly, quarterly or once a year. A fixed asset can't be disposed of on a date before its purchase, or before depreciation already posted.",
+      "An inactive item that still has stock stays in the inventory valuation, so the valuation agrees with the ledger.",
+      "Minnesota, Vermont and Virginia have 2027 payroll tables."
+    ]
+  },
   "2.33.4": {
     "title": "Card-paid bills left off the 1099, line 1 of Form 941, a report that fills the window, and tax forms for an API token",
     "items": [

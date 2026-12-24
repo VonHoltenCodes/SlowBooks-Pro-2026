@@ -72,6 +72,10 @@ READY_2027 = {
     "IL",
     "MT",
     "NC",
+    # #1392, read 2026-12-24
+    "MN",
+    "VA",
+    "VT",
 }
 
 
@@ -236,6 +240,10 @@ def test_unemployment_wage_bases_2027():
         "IL": 14592,
         "MT": 49600,
         "NC": 35600,
+        # #1392, read 2026-12-24
+        "MN": 46000,
+        "VA": 8000,
+        "VT": 16100,
     }
     for code, base in bases.items():
         assert get_engine(code, 2027).suta_wage_base == D(base), code
@@ -652,22 +660,9 @@ def test_published_figures_of_incomplete_states():
     expected = {
         ("DE", "suta_wage_base"): D(16500),
         ("HI", "suta_wage_base"): D(67200),
-        ("VT", "suta_wage_base"): D(16100),
-        ("VT", "child_care_contribution_rate"): D("0.0044"),
         ("MD", "famli_rate"): D("0.009"),
         ("MD", "suta_wage_base"): D(8500),
         ("MS", "rate_over_10000"): D("0.0375"),
-        ("MN", "paid_leave_rate"): D("0.0088"),
-        ("MN", "paid_leave_employee_rate"): D("0.0044"),
-        ("MN", "withholding_allowance"): D(5500),
-        ("MN", "single_zero_bracket"): D(4800),
-        ("MN", "single_over_2"): D(39190),
-        ("MN", "single_over_3"): D(117780),
-        ("MN", "single_over_4"): D(214540),
-        ("MN", "married_zero_bracket"): D(15100),
-        ("MN", "married_over_2"): D(65380),
-        ("MN", "married_over_3"): D(214850),
-        ("MN", "married_over_4"): D(363990),
         ("HI", "tdi_weekly_wage_base"): D("1564.18"),
         ("GA", "suta_wage_base"): D(9500),
         ("MD", "famli_employee_rate"): D("0.0045"),
@@ -676,7 +671,6 @@ def test_published_figures_of_incomplete_states():
         ("LA", "suta_wage_base"): D(7000),
         ("MA", "suta_wage_base"): D(15000),
         ("ND", "suta_wage_base"): D(47800),
-        ("VA", "suta_wage_base"): D(8000),
         ("RI", "suta_wage_base"): D(32000),
         ("RI", "suta_wage_base_highest_rate"): D(33500),
         ("RI", "tdi_rate"): D("0.012"),
@@ -1062,6 +1056,131 @@ def test_1392_montana_2027_annual_tables():
     assert _lines("MT", 2026, "100000", 1)[0] == _c(
         D("47500") * D("0.047") + D("36400") * D("0.0565")
     )
+
+
+# --- #1392, read 2026-12-24: Minnesota, Vermont and Virginia --------------------
+def test_1392_minnesota_2027_computer_formula():
+    from decimal import ROUND_HALF_UP
+
+    mn = STATES_2027["MN"]
+    assert mn.exemption == D(5500)
+    assert mn.std_deduction == {
+        "single": D(4800),
+        "married": D(15100),
+        "head_of_household": D(4800),
+    }
+    # the rates are 2026's, as the 2027 chart prints them
+    for status in ("single", "married", "head_of_household"):
+        assert [r for _lo, r in mn.brackets[status]] == [
+            D("0.0535"),
+            D("0.068"),
+            D("0.0785"),
+            D("0.0985"),
+        ]
+    # the chart's "More than" amounts, as printed (wages before the zero
+    # bracket is taken off), and its "Add" column: the tax on the rows below
+    printed = {
+        "single": ([4800, 39190, 117780, 214540], ["1839.87", "7183.99", "14779.65"]),
+        "married": (
+            [15100, 65380, 214850, 363990],
+            ["2689.98", "12853.94", "24561.43"],
+        ),
+    }
+    for status, (more_than, adds) in printed.items():
+        rows = mn.brackets[status]
+        assert [lo + mn.std_deduction[status] for lo, _r in rows] == more_than
+        total, got = D(0), []
+        for (lo, rate), (hi, _rate) in zip(rows, rows[1:]):
+            total += (hi - lo) * rate
+            got.append(str(total.quantize(D("0.01"), rounding=ROUND_HALF_UP)))
+        assert got == adds, status
+    assert mn.brackets["head_of_household"] == mn.brackets["single"]
+    # Single, one allowance, 2,000 x 26 = 52,000 - 5,500 = 46,500; over
+    # 39,190: 7,310 x 6.8% = 497.08 + 1,839.87 = 2,336.95 / 26 = 89.88
+    assert _run("MN", "2000", 26, state_allowances=1).income_tax == D("89.88")
+    # no allowance: 12,810 x 6.8% = 871.08 + 1,839.87 = 2,710.95 / 26
+    assert _run("MN", "2000", 26).income_tax == D("104.27")
+    # married, two allowances, 4,000 x 26 = 104,000 - 11,000 = 93,000; over
+    # 65,380: 27,620 x 6.8% = 1,878.16 + 2,689.98 = 4,568.14 / 26 = 175.70
+    r = _run("MN", "4000", 26, state_allowances=2, filing_status="married")
+    assert r.income_tax == D("175.70")
+    # head of household uses the single chart (Form W-4MN has no such box)
+    r = _run("MN", "2000", 26, filing_status="head_of_household")
+    assert r.income_tax == D("104.27")
+    # 2026's chart and $5,300: 13,990 x 6.8% + 1,782.09 = 2,733.41 / 26
+    assert _lines("MN", 2026, "2000", 26)[0] == D("105.13")
+    # Paid Leave, 0.44% from each side, to 2027's Social Security wage base
+    r = _run("MN", "2000", 26)
+    assert r.detail["MN Paid Leave (employee)"] == D("8.80")
+    assert r.detail["MN Paid Leave (employer)"] == D("8.80")
+    r = _run("MN", "5000", 26, ytd_gross=D("190000"))
+    assert r.detail["MN Paid Leave (employee)"] == _c(D("2300") * D("0.0044"))
+
+
+def test_1392_vermont_2027_gb_1210():
+    vt = STATES_2027["VT"]
+    assert vt.exemption == D(5600) and vt.std_deduction == {}
+    assert vt.brackets["single"] == _br_pct(
+        [(0, 0), (4050, 3.35), (56450, 6.6), (130950, 7.6), (268750, 8.75)]
+    )
+    assert vt.brackets["married"] == _br_pct(
+        [(0, 0), (12188, 3.35), (99638, 6.6), (223638, 7.6), (334438, 8.75)]
+    )
+    assert vt.brackets["head_of_household"] == vt.brackets["single"]
+    # Annual Payrolls, single, $100,000, one allowance: 100,000 - 5,600 =
+    # 94,400; $1,755.40 + 6.60% over 56,450 = 1,755.40 + 37,950 x .066 =
+    # 1,755.40 + 2,504.70 = 4,260.10
+    assert _run("VT", "100000", state_allowances=1).income_tax == D("4260.10")
+    # married, $300,000, no allowance: $11,113.58 + 7.60% over 223,638 =
+    # 11,113.58 + 76,362 x .076 = 11,113.58 + 5,803.512 = 16,917.09. The
+    # table's $11,113.58 is 2,929.575 + 8,184 to the cent; the engine keeps
+    # the half cent: 16,917.087
+    r = _run("VT", "300000", filing_status="married")
+    assert r.income_tax == D("16917.09")
+    # GB-1210's example: weekly $1,800, married, two allowances = $45.25 by
+    # its weekly table (234 a week x 52 = 12,168). The annual table's 12,188:
+    # 93,600 - 11,200 = 82,400 - 12,188 = 70,212 x .0335 = 2,352.102 / 52 =
+    # 45.2327, two cents under the weekly table's figure
+    r = _run("VT", "1800", 52, state_allowances=2, filing_status="married")
+    assert r.income_tax == D("45.23")
+    assert D("45.25") - r.income_tax == D("0.02")
+    # the Child Care Contribution, the employer's: 2,000 x 0.44% = 8.80
+    r = _run("VT", "2000", 26)
+    assert r.detail["VT Child Care Contribution (employer)"] == D("8.80")
+    # 2026's $5,400 and 3,925: 100,000 - 5,400 = 94,600; (54,675 - 3,925) x
+    # .0335 + (94,600 - 54,675) x .066 = 1,700.125 + 2,635.05 = 4,335.18
+    assert _lines("VT", 2026, "100000", 1, state_allowances=1)[0] == D("4335.18")
+
+
+def test_1392_virginia_2027_formula():
+    va = STATES_2027["VA"]
+    assert va.exemption == D(930)
+    assert va.std_deduction == {
+        "single": D(9200),
+        "married": D(9200),
+        "head_of_household": D(9200),
+    }
+    rows = _br_pct([(0, 2), (3000, 3), (5000, 5), (17000, 5.75)])
+    assert va.brackets == {s: rows for s in va.std_deduction}
+    # The tables package's example: semi-monthly $2,649, five exemptions:
+    # 2,649 x 24 = 63,576 - [9,200 + 5 x 930] = 49,726; 720 + 5.75% x 32,726
+    # = 720 + 1,881.745 = 2,601.745. The example rounds that to $2,602 and
+    # prints $108.42 a period; the engine does not round: 2,601.745 / 24 =
+    # 108.406, a cent under
+    r = _run("VA", "2649", 24, state_allowances=5)
+    assert r.income_tax == D("108.41")
+    assert D("108.42") - r.income_tax == D("0.01")
+    # every filing status takes the one $9,200
+    assert (
+        _run("VA", "2649", 24, state_allowances=5, filing_status="married").income_tax
+        == r.income_tax
+    )
+    # in the 5% band: $20,000 a year, one exemption: 20,000 - 9,200 - 930 =
+    # 9,870; 120 + 5% x 4,870 = 363.50
+    assert _run("VA", "20000", state_allowances=1).income_tax == D("363.50")
+    # 2026's $8,750: 63,576 - 8,750 - 4,650 = 50,176; 720 + 5.75% x 33,176 =
+    # 2,627.62 / 24 = 109.48
+    assert _lines("VA", 2026, "2649", 24, state_allowances=5)[0] == D("109.48")
 
 
 def test_every_state_without_2027_tables_says_what_it_waits_for():
