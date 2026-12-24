@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**A check is not cleared for another check's statement line (#1797).** When a statement line carried a check number and no entry in the books had that number, the match fell back to the amount and the date, and cleared a check with a different number if it was the only one of that amount nearby. An entry that carries a different check number is now passed over, and the line waits in To review, where it can still be matched by hand. An entry with no number, or with a reference that is not a number, matches on the amount and the date as before, and a number written with leading zeros (0001052) is read as the same check.
+
 ### v2.33.4 — Card-paid bills left off the 1099, line 1 of Form 941, a report that fills the window, and tax forms for an API token
 
 **A report's window can fill the app window (#1785).** A report opened in a small window in the middle of the screen, 700 pixels wide at most, and nothing made it bigger: on a laptop a Cash Flow statement or a Statement of Activities was read by scrolling inside it, with unused room on every side. Every report now has **Fill window** among its buttons at the bottom, beside Refresh where the report has one, which makes it as wide as the window and as tall as the room below the top bar, and **Smaller window** puts it back. The choice is kept on this computer, so the next report opens the same way. A short report is still only as tall as it is, the buttons at the bottom stay in view while a long one scrolls, and it holds at every Text size. Printing and PDFs do not change.
