@@ -397,6 +397,15 @@ def reconciliation(db: Session = Depends(get_db)):
         ):
             gl_net_by_acct[aid] = Decimal(str(net_val or 0))
         if register_last_depr is not None:
+            # A run's entry is dated the day it was run, which can be after
+            # the day the assets are depreciated through (#1802): the ledger
+            # is read to the later of the two, so the run's own entry is in.
+            last_entry = (
+                db.query(sqlfunc.max(Transaction.date))
+                .filter(Transaction.source_type == "depreciation")
+                .scalar()
+            )
+            gl_cutoff = max(register_last_depr, last_entry or register_last_depr)
             for aid, net_val in (
                 db.query(
                     TransactionLine.account_id,
@@ -407,7 +416,7 @@ def reconciliation(db: Session = Depends(get_db)):
                 .join(Transaction, Transaction.id == TransactionLine.transaction_id)
                 .filter(
                     TransactionLine.account_id.in_(all_acct_ids),
-                    Transaction.date <= register_last_depr,
+                    Transaction.date <= gl_cutoff,
                 )
                 .group_by(TransactionLine.account_id)
                 .all()
