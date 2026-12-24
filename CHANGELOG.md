@@ -7,6 +7,10 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**A second payment the bank lists separately is not skipped as a duplicate (#1794).** A bank file or feed gives every line an id. When a later file held a line with a new id but the same date, amount and description as a line already imported (a second $100 at the same shop on the same day), the import counted it as a duplicate and left it out. Two lines from the same kind of source with different ids are now two lines, and so are two lines with different check numbers. The same month imported again in another format (a CSV and then an OFX file) is still recognised line by line and skipped.
+
+**A payment nobody has recorded stays in To review (#1795).** A new statement line was set aside as already in the books when another line of the same date and amount was matched, even when the two had different ids, payees and check numbers. It was not lost (Show excluded listed it, with Restore), but it left the review list without being recorded. A line is now set aside only when the matched line could be the same line.
+
 ### v2.33.4 — Card-paid bills left off the 1099, line 1 of Form 941, a report that fills the window, and tax forms for an API token
 
 **A report's window can fill the app window (#1785).** A report opened in a small window in the middle of the screen, 700 pixels wide at most, and nothing made it bigger: on a laptop a Cash Flow statement or a Statement of Activities was read by scrolling inside it, with unused room on every side. Every report now has **Fill window** among its buttons at the bottom, beside Refresh where the report has one, which makes it as wide as the window and as tall as the room below the top bar, and **Smaller window** puts it back. The choice is kept on this computer, so the next report opens the same way. A short report is still only as tall as it is, the buttons at the bottom stay in view while a long one scrolls, and it holds at every Text size. Printing and PDFs do not change.
