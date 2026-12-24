@@ -628,6 +628,10 @@ def labor_cost_for_entry(
 
 
 def post_time_entry_to_job(db: Session, entry: TimeEntry) -> JobCost:
+    if entry.portal_entered and entry.status != TimeEntryStatus.APPROVED:
+        raise DataProblem(
+            "Approve the weekly timesheet before posting its time to a job"
+        )
     if entry.job_cost_id:
         raise DataProblem("Time entry is already posted to its job")
     if not entry.job_id:
