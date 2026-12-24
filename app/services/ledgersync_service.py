@@ -369,17 +369,15 @@ def fetch_transactions(
     )
 
 
-def sign_in_notices(token: str, connection_ids) -> list[str]:
-    """One line for each bank connection waiting on the person, by
-    LedgerSync's ConnectionStatus: `requires_action` (they have to act) and
-    `disconnected` (stopped until they sign in again). `failed` is the bank's
-    or LedgerSync's to fix, so it asks nothing of them. A connection that
-    cannot be read just now says nothing."""
-    notices = []
+def read_connections(token: str, connection_ids) -> dict[str, dict]:
+    """Each bank connection as LedgerSync describes it, by id, asked once.
+    One that cannot be read just now is left out; LedgerSync's own refusal of
+    the whole connection is raised."""
+    found = {}
     with _client(token, timeout=10) as client:
         for connection_id in sorted(set(connection_ids)):
             try:
-                data = _get(
+                found[connection_id] = _get(
                     client,
                     token,
                     f"connections/{_id(connection_id)}",
@@ -388,27 +386,43 @@ def sign_in_notices(token: str, connection_ids) -> list[str]:
             except LedgerSyncError as exc:
                 if exc.code in CONNECTION_OFF:
                     raise
-                continue
-            if data.get("status") not in ("requires_action", "disconnected"):
-                continue
-            institution = data.get("institution")
-            name = institution.get("name") if isinstance(institution, dict) else None
-            bank = _text(name)[:200] or "A bank"
-            error = data.get("last_error")
-            if (
-                data["status"] == "requires_action"
-                and isinstance(error, dict)
-                and error.get("is_user_actionable") is False
-            ):
-                notices.append(
-                    f"{bank} needs you to act at the bank itself, for example to "
-                    "unlock your sign-in. Until then it sends no new transactions."
-                )
-            else:
-                notices.append(
-                    f"{bank} needs you to sign in again. That is done at LedgerSync, "
-                    "not here; until then it sends no new transactions."
-                )
+    return found
+
+
+def bank_name(connection: dict) -> str:
+    """The bank a connection is to, as LedgerSync names it; "" if it does not."""
+    institution = connection.get("institution")
+    name = institution.get("name") if isinstance(institution, dict) else None
+    return _text(name)[:200]
+
+
+def sign_in_notices(connections: dict[str, dict]) -> list[str]:
+    """One line for each bank connection waiting on the person, by
+    LedgerSync's ConnectionStatus: `requires_action` (they have to act) and
+    `disconnected` (stopped until they sign in again). `failed` is the bank's
+    or LedgerSync's to fix, so it asks nothing of them. `connections` is what
+    read_connections gave, so one that could not be read says nothing."""
+    notices = []
+    for connection_id in sorted(connections):
+        data = connections[connection_id]
+        if data.get("status") not in ("requires_action", "disconnected"):
+            continue
+        bank = bank_name(data) or "A bank"
+        error = data.get("last_error")
+        if (
+            data["status"] == "requires_action"
+            and isinstance(error, dict)
+            and error.get("is_user_actionable") is False
+        ):
+            notices.append(
+                f"{bank} needs you to act at the bank itself, for example to "
+                "unlock your sign-in. Until then it sends no new transactions."
+            )
+        else:
+            notices.append(
+                f"{bank} needs you to sign in again. That is done at LedgerSync, "
+                "not here; until then it sends no new transactions."
+            )
     return list(dict.fromkeys(notices))
 
 

@@ -16,8 +16,9 @@ list. The connection only reads; it cannot move money.
    paste the setup token and click **Connect LedgerSync**. SlowBooks Pro trades
    it for a read-only token of its own and forgets the setup token.
 3. Choose the bank account each LedgerSync account corresponds to under
-   **Imports into**. Every account starts as not imported, and nothing comes in
-   until you choose. A choice is saved as you make it. When the chart has no
+   **Imports into**. Each account is listed with its last four digits and, under
+   its name, the bank it is at. Every account starts as not imported, and
+   nothing comes in until you choose. A choice is saved as you make it. When the chart has no
    account marked as a bank account, the row says so and offers
    **+ New bank account** and **Use an account I already have…**. Each
    LedgerSync account needs a bank account of its own, and the company books

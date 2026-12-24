@@ -41,6 +41,16 @@ function storedFileNote(file, verb = 'attach') {
     return text ? `<div class="stored-file-note" style="flex-basis:100%; font-size:10px; color:var(--text-muted);">${escapeHtml(text)}</div>` : '';
 }
 
+// A moment the server stored, shown in this computer's own time. The server
+// writes UTC, so a stamp with no offset is read as UTC.
+const _DATE_TIME = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+function formatDateTime(stamp) {
+    if (!stamp) return '';
+    const d = new Date(/([zZ]|[+-]\d\d:?\d\d)$/.test(stamp) ? stamp : stamp + 'Z');
+    if (Number.isNaN(d.getTime())) return String(stamp).replace('T', ' ');
+    return _DATE_TIME.format(d);
+}
+
 function formatDate(dateStr) {
     if (!dateStr) return '';
     const d = dateStr.includes('T')

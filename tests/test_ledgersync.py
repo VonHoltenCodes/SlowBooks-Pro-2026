@@ -572,14 +572,15 @@ def test_calls_are_a_second_apart(client, bank, fake, monkeypatch):
     monkeypatch.setattr(ledgersync, "MIN_INTERVAL", 1.0)
     monkeypatch.setattr(ledgersync, "_last_call", 0.0)
     monkeypatch.setattr(ledgersync.time, "monotonic", lambda: clock[0])
-    connect(client)  # the trade, then the accounts: the clock has not moved
-    assert fake.waits == [1.0]
+    # the trade, then the accounts, then their bank: the clock has not moved
+    connect(client)
+    assert fake.waits == [1.0, 1.0]
     clock[0] += 0.4
     ledgersync.fetch_accounts(TOKEN)
-    assert fake.waits == [1.0, pytest.approx(0.6)]
+    assert fake.waits == [1.0, 1.0, pytest.approx(0.6)]
     clock[0] += 5
     ledgersync.fetch_accounts(TOKEN)
-    assert len(fake.waits) == 2
+    assert len(fake.waits) == 3
 
 
 def test_a_rate_limit_waits_as_long_as_it_says_and_asks_once_more(fake):
@@ -825,18 +826,24 @@ def test_a_bank_waiting_on_the_person_is_one_line(
         "institution": {"name": "Prairie Bank"},
         **connection,
     }
+    fake.answers["GET", "/v3/connections/con_TEST_3"] = {
+        "id": "con_TEST_3",
+        "status": "disconnected",
+        "institution": {"name": "Second Bank"},
+    }
     # two accounts of the one bank: asked once, said once
     fake.answers["GET", ACCOUNTS] = page(
         account(), account(id=SECOND), account(id="acc_3", connection_id="con_TEST_3")
     )
     connect(client)
-    # nothing is mapped, so no bank is asked about
+    # nothing is mapped, so nothing is said, whatever a bank is waiting on
     assert client.post("/api/ledgersync/refresh").json()["notices"] == []
     client.post("/api/ledgersync/map", json={"mapping": {ACCOUNT: bank.id}})
-    assert not fake.made("GET", BANK)
+    # each list of accounts asked each bank its name, once
+    assert len(fake.made("GET", BANK)) == 2
     # the plain status answers from what is kept here
     assert client.get("/api/ledgersync/status").json()["notices"] == []
-    assert not fake.made("GET", BANK)
+    assert len(fake.made("GET", BANK)) == 2
     for r in (
         client.post("/api/ledgersync/refresh"),
         client.get("/api/ledgersync/status?check=true"),
@@ -847,7 +854,68 @@ def test_a_bank_waiting_on_the_person_is_one_line(
         else:
             (line,) = notices
             assert line.startswith("Prairie Bank needs you to ") and words in line
-    assert len(fake.made("GET", BANK)) == 2
+    assert len(fake.made("GET", BANK)) == 4
+
+
+# ---- which bank an account is at -------------------------------------------
+
+
+def _two_banks(fake):
+    """Two accounts with one name at two banks, and a loan at a third."""
+    fake.answers["GET", BANK] = {
+        "id": CONNECTION,
+        "status": "active",
+        "institution": {"name": "Prairie Bank"},
+    }
+    fake.answers["GET", "/v3/connections/con_TEST_2"] = {
+        "id": "con_TEST_2",
+        "status": "active",
+        "institution": {"name": "Second Bank"},
+    }
+    fake.answers["GET", ACCOUNTS] = page(
+        account(name="Checking"),
+        account(id=SECOND, name="Checking", connection_id="con_TEST_2"),
+        account(id="acc_loan", type="loan", connection_id="con_TEST_LOAN"),
+    )
+
+
+def _banks(accounts):
+    return {a["id"]: a.get("bank") for a in accounts}
+
+
+def test_each_account_says_which_bank_it_is_at(client, bank, fake):
+    _two_banks(fake)
+    named = {ACCOUNT: "Prairie Bank", SECOND: "Second Bank", "acc_loan": None}
+    assert _banks(connect(client)["accounts"]) == named
+    # an account that is not imported has no dropdown: its bank is not asked
+    assert not fake.made("GET", "/v3/connections/con_TEST_LOAN")
+    assert _banks(client.get("/api/ledgersync/status").json()["accounts"]) == named
+    assert _banks(client.post("/api/ledgersync/refresh").json()["accounts"]) == named
+    asked = len(fake.requests)
+    # a sync reads the accounts again and keeps each one's bank without asking
+    client.post("/api/ledgersync/map", json={"mapping": {ACCOUNT: bank.id}})
+    assert client.post("/api/ledgersync/sync", json=SINCE).status_code == 200
+    assert not [r for r in fake.requests[asked:] if "/connections/" in r.url.path]
+    assert _banks(client.get("/api/ledgersync/status").json()["accounts"]) == named
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        refusal(503),
+        httpx.ReadTimeout("no answer"),
+        {"id": CONNECTION, "status": "active"},
+        {"id": CONNECTION, "status": "active", "institution": None},
+        {"id": CONNECTION, "status": "active", "institution": {"name": 7}},
+    ],
+)
+def test_a_bank_that_cannot_be_named_holds_nothing_up(client, fake, answer):
+    _two_banks(fake)
+    fake.answers["GET", BANK] = answer
+    named = {ACCOUNT: None, SECOND: "Second Bank", "acc_loan": None}
+    assert _banks(connect(client)["accounts"]) == named
+    r = client.post("/api/ledgersync/refresh")
+    assert r.status_code == 200 and _banks(r.json()["accounts"]) == named
 
 
 @pytest.mark.parametrize(
