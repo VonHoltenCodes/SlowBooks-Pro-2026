@@ -19,6 +19,8 @@ android {
 
 
 dependencies {
+    // Align old transitive JDK stdlib artifacts with the merged Kotlin 1.8+ stdlib.
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
     implementation 'androidx.biometric:biometric:1.1.0'
     implementation 'androidx.fragment:fragment:1.8.5'
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
