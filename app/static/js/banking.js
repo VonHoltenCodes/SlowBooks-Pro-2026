@@ -2015,6 +2015,7 @@ const BankingPage = {
                 <select id="reg-sort" data-no-search onchange="BankingPage.regSortChanged(this, ${id})"><option value="oldest"${newestFirst ? '' : ' selected'}>Oldest first</option><option value="newest"${newestFirst ? ' selected' : ''}>Newest first</option></select>
                 <label for="reg-open-at" style="font-size:11px;">Open at</label>
                 <select id="reg-open-at" data-no-search onchange="BankingPage.regOpenAtChanged(this)"><option value=""${openAt ? '' : ' selected'}>To review if any, else newest</option><option value="newest"${openAt === 'newest' ? ' selected' : ''}>Newest entries</option><option value="top"${openAt === 'top' ? ' selected' : ''}>Top of page (To review)</option></select>
+                <button type="button" class="btn btn-sm btn-secondary" data-admin onclick="BankingPage.showRetainedEvidence()">Retained audit photos</button>
                 <button type="button" class="btn btn-sm btn-secondary" id="reg-jump-newest" onclick="BankingPage.jumpRegister('newest')">Jump to newest</button>
                 ${filtered ? `<button type="button" class="btn btn-sm btn-secondary" onclick="BankingPage.regClear(${id})">Clear</button>` : ''}
                 ${filtered ? `<span id="reg-filter-note" style="font-size:11px; color:var(--gray-500);">Showing ${reg.class_name ? `${T('class').toLowerCase()} <strong>${escapeHtml(reg.class_name)}</strong>` : 'every ' + T('class').toLowerCase()}${f.start_date ? ` from ${formatDate(f.start_date)}` : ''}${f.end_date ? ` to ${formatDate(f.end_date)}` : ''}: the running balance counts these lines${reg.class_name ? ` only — the account's whole balance is ${formatCurrency(reg.balance)}` : ''}.</span>` : ''}
@@ -2056,7 +2057,7 @@ const BankingPage = {
                     <td>${formatDate(e.date)}</td>
                     <td>${escapeHtml(e.payee || '')}</td>
                     <td>${BankingPage._memoCell(e)}</td>
-                    <td>${escapeHtml(e.reference || '')}</td>
+                    <td>${escapeHtml(e.reference || '')}${e.payment > 0 && e.reference ? `<button type="button" class="btn btn-sm btn-secondary" onclick="BankingPage.showCheckEvidence(${e.transaction_id})">Evidence</button> ` : ''}</td>
                     <td style="font-size:10px; color:var(--gray-500);">${escapeHtml(sourceWord(e.source_type, e.source_kind, e.doc_label))}</td>
                     ${BankingPage._categoryCell(e)}
                     <td class="amount">${e.payment > 0 ? formatCurrency(e.payment) : ''}</td>
@@ -3134,6 +3135,22 @@ const BankingPage = {
         await BankingPage.showMatch(lineId, accountId, { refocus: true });
     },
 
+    async showCheckEvidence(transactionId) {
+        try {
+            const evidence = await API.get(`/banking/entries/${transactionId}/check-evidence`);
+            const links = rows => rows.length ? rows.map(a => `<p><a href="/api/attachments/download/${a.id}" target="_blank" rel="noopener">${escapeHtml(a.filename)}</a><br><small>SHA-256: ${escapeHtml(a.sha256)}</small></p>`).join('') : '<p>No photo attached.</p>';
+            openModal('Check evidence', `<h3>Original record photos</h3>${links(evidence.original_photos)}<h3>Bank statement / additional check photos</h3>${links(evidence.additional_check_photos)}`);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async showRetainedEvidence(after = 0) {
+        try {
+            const items = await API.get(`/attachments/retained?after=${after}`);
+            const rows = items.map(a => `<tr><td><a href="/api/attachments/retained/${a.id}/download" target="_blank" rel="noopener">${escapeHtml(a.filename)}</a></td><td>${escapeHtml(a.entity_type)} #${a.entity_id}</td><td>${escapeHtml(a.actor)} · ${escapeHtml(a.uploaded_at)}</td><td>${a.active ? 'Active' : 'Removed; retained'}</td><td><small>${escapeHtml(a.sha256)}</small></td></tr>`).join('');
+            openModal('Retained audit photos', '<div class="table-container"><table><thead><tr><th>Original</th><th>Record</th><th>Uploaded</th><th>Status</th><th>SHA-256</th></tr></thead><tbody>' + rows + '</tbody></table></div>' + (items.length === 100 ? `<button type="button" class="btn btn-secondary" onclick="BankingPage.showRetainedEvidence(${items[99].id})">Next 100</button>` : '') + (after ? '<button type="button" class="btn btn-secondary" onclick="BankingPage.showRetainedEvidence()">First page</button>' : ''));
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
     async showMatch(lineId, accountId, { refocus = false } = {}) {
         try {
             const days = BankingPage._matchRange();
@@ -3143,7 +3160,9 @@ const BankingPage = {
             const rows = cands.map(c => `<tr>
                 <td>${formatDate(c.date)} <span style="font-size:10px; color:var(--gray-400);">${c.days_off ? c.days_off + 'd off' : 'same day'}</span></td>
                 <td>${escapeHtml(c.payee || c.description || '')}</td>
-                <td>${escapeHtml(c.reference || '')}</td>
+                <td>${escapeHtml(c.reference || '')}
+                    ${c.check_evidence ? '<div>Photo evidence score: ' + c.check_evidence.score + '/100' + (c.check_evidence.requires_review ? ' · Verify manually' : '') + '</div>' + c.check_evidence.original_photos.map(a => '<a href="/api/attachments/download/' + a.id + '" target="_blank" rel="noopener">' + escapeHtml(a.filename) + '</a>').join(' ') : ''}
+                </td>
                 <td style="font-size:10px;">${escapeHtml(sourceWord(c.source_type, c.source_kind, c.doc_label))}</td>
                 <td class="actions"><button class="btn btn-sm btn-primary" onclick="BankingPage.matchLine(${lineId}, ${c.line_id}, ${accountId})" aria-label="Match to ${escapeHtml(c.payee || c.description || 'this posting')}, ${formatDate(c.date)}">Match</button></td>
             </tr>`).join('');
@@ -3152,7 +3171,7 @@ const BankingPage = {
             const opts = BankingPage.MATCH_RANGES.map(([v, label]) => `<option value="${v}"${v === days ? ' selected' : ''}>${label}</option>`).join('');
             const bar = `<div style="margin-bottom:8px; font-size:12px;"><label for="match-range">Look for postings</label>
                 <select id="match-range" data-readonly-ok onchange="BankingPage.matchRangeChanged(this, ${lineId}, ${accountId})" style="margin-left:6px;">${opts}</select>
-                <span style="color:var(--gray-500); margin-left:6px;">either side of the line's date</span></div>`;
+                <span style="color:var(--gray-500); margin-left:6px;">either side of the line's date (photographed checks may reach 90 days back)</span></div>`;
             // with nothing to match, the line most often pays open bills
             // (or is a customer's payment): name that way, and open it
             const offer = BankingPage._feedPayOffer(lineId, accountId);

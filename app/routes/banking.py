@@ -474,7 +474,30 @@ def statement_candidates(txn_id: int, days: str = "30", db: Session = Depends(ge
         )
     bt = _statement_line(db, txn_id)
     acct = m._feed_account(db, bt)
-    return m.candidate_lines(db, acct.id, bt.amount, bt.date, m.MATCH_RANGES[days])
+    from app.services.check_evidence_matching import annotate
+
+    return annotate(
+        db, bt, m.candidate_lines(db, acct.id, bt.amount, bt.date, m.MATCH_RANGES[days])
+    )
+
+
+@router.get("/entries/{txn_id}/check-evidence")
+def register_check_evidence(txn_id: int, db: Session = Depends(get_db)):
+    from app.services.check_evidence_matching import _photos
+
+    if not db.get(Transaction, txn_id):
+        raise HTTPException(404, "Posting not found.")
+    return {
+        "original_photos": _photos(db, txn_id),
+        "additional_check_photos": _photos(db, txn_id, cleared=True),
+    }
+
+
+@router.get("/transactions/{txn_id}/check-evidence")
+def statement_check_evidence(txn_id: int, db: Session = Depends(get_db)):
+    from app.services.check_evidence_matching import linked_photos
+
+    return linked_photos(db, _statement_line(db, txn_id))
 
 
 @router.post("/transactions/{txn_id}/match", response_model=BankTransactionResponse)

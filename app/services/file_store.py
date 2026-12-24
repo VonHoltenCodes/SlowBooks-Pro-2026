@@ -136,6 +136,9 @@ def add_attachment(
     attachment.stored_file = row
     db.add(attachment)
     db.flush()
+    from app.services.audit_evidence import retain
+
+    retain(db, attachment)
     return attachment
 
 
@@ -159,16 +162,25 @@ def attach_stored(
     attachment.stored_file = row
     db.add(attachment)
     db.flush()
+    from app.services.audit_evidence import retain
+
+    retain(db, attachment)
     return attachment
 
 
 def delete_attachment(db: Session, attachment: Attachment) -> None:
-    """The attachment and its bytes, together. Caller commits."""
+    """Remove the active attachment; retain financial photo bytes. Caller commits."""
+    from app.services.audit_evidence import retain, removal
+
     stored = attachment.stored_file
+    evidence = retain(db, attachment, legacy=True)
+    if evidence:
+        removal(db, attachment, evidence)
     db.delete(attachment)
     # The row that points at the file goes first: PostgreSQL enforces the key.
     db.flush()
-    delete_stored(db, stored)
+    if evidence is None:
+        delete_stored(db, stored)
 
 
 def delete_record_attachments(db: Session, entity_type: str, entity_id: int) -> int:

@@ -76,16 +76,30 @@ def candidate_lines(
         .filter(~linked)
         .filter(~Transaction.source_type.like("%\\_void", escape="\\"))
     )
-    if window_days is not None:
+    # Keep the usual 30-day window for ordinary entries. Photographed
+    # outgoing checks can clear much later; the native agent uses this
+    # same candidate function and must be able to propose those matches.
+    extended = amount < 0 and window_days == CANDIDATE_WINDOW_DAYS
+    query_days = 90 if extended else window_days
+    if query_days is not None:
         q = q.filter(
-            Transaction.date >= on_date - timedelta(days=window_days),
-            Transaction.date <= on_date + timedelta(days=window_days),
+            Transaction.date >= on_date - timedelta(days=query_days),
+            Transaction.date <= on_date + timedelta(days=query_days),
         )
     rows = [(tl, txn) for tl, txn in q.all() if tl.id not in exclude_line_ids]
     if not rows:
         return []
     voided = voided_transaction_ids(db, {txn.id for _, txn in rows})
     rows = [(tl, txn) for tl, txn in rows if txn.id not in voided]
+    if extended:
+        from app.services.check_evidence_matching import _photos
+
+        rows = [
+            (tl, txn)
+            for tl, txn in rows
+            if abs((txn.date - on_date).days) <= window_days
+            or (0 <= (on_date - txn.date).days <= 90 and _photos(db, txn.id))
+        ]
     payees = payees_for(db, [txn for _, txn in rows])
     refs = references_for(db, list({txn.id: txn for _, txn in rows}.values()))
     rows.sort(key=lambda r: (abs((r[1].date - on_date).days), r[1].id, r[0].id))
@@ -126,8 +140,59 @@ def auto_match(db: Session, bank_account: BankAccount, rows) -> int:
         return 0
     consumed: set[int] = set()
     matched = 0
+    from app.services.check_evidence_matching import auto_choice
+    from app.services.audit import log_event
+
     for bt in sorted(rows, key=lambda r: (r.date, r.id)):
         if bt.match_status != "unmatched":
+            continue
+        photo_context, choice = auto_choice(db, bt, bank_account.account_id, consumed)
+        if photo_context:
+            if choice is None:
+                continue  # a missing/conflicting/ambiguous reference needs review
+            locked = (
+                db.query(BankTransaction)
+                .filter_by(id=bt.id)
+                .with_for_update()
+                .populate_existing()
+                .first()
+            )
+            if (
+                locked is None
+                or locked.match_status != "unmatched"
+                or locked.transaction_line_id
+            ):
+                continue
+            bt = locked
+            # The existing ledger line is locked and rechecked; no new posting.
+            line = (
+                db.query(TransactionLine)
+                .filter_by(id=choice["line_id"])
+                .with_for_update()
+                .first()
+            )
+            if (
+                line is None
+                or line.reconciliation_id
+                or db.query(BankTransaction.id)
+                .filter_by(transaction_line_id=line.id)
+                .first()
+            ):
+                continue
+            _link(bt, line, "auto")
+            consumed.add(line.id)
+            log_event(
+                db,
+                "bank_transactions",
+                bt.id,
+                "UPDATE",
+                new_values={
+                    "event": "photographed_check_matched",
+                    "transaction_line_id": line.id,
+                    "check_evidence": choice["check_evidence"],
+                },
+            )
+            matched += 1
             continue
         cands = candidate_lines(
             db, bank_account.account_id, bt.amount, bt.date, AUTO_WINDOW_DAYS, consumed
@@ -152,7 +217,12 @@ def match(db: Session, bt: BankTransaction, line_id: int) -> BankTransaction:
     acct = _feed_account(db, bt)
     if bt.transaction_line_id:
         raise HTTPException(status_code=400, detail="Statement line is already matched")
-    line = db.query(TransactionLine).filter(TransactionLine.id == line_id).first()
+    line = (
+        db.query(TransactionLine)
+        .filter(TransactionLine.id == line_id)
+        .with_for_update()
+        .first()
+    )
     if not line or line.account_id != acct.id:
         raise HTTPException(
             status_code=400, detail="That ledger line is not on this account"
@@ -164,6 +234,13 @@ def match(db: Session, bt: BankTransaction, line_id: int) -> BankTransaction:
             status_code=400,
             detail="Amounts differ; match needs the same amount on the same side",
         )
+    txn = db.get(Transaction, line.transaction_id)
+    if (
+        txn is None
+        or (txn.source_type or "").endswith("_void")
+        or txn.id in voided_transaction_ids(db, {txn.id})
+    ):
+        raise HTTPException(400, "A voided posting cannot be matched")
     if line.reconciliation_id:
         raise HTTPException(
             status_code=400, detail="That line is in a completed reconciliation"
@@ -277,6 +354,9 @@ def add(
         raise HTTPException(
             status_code=400, detail="Statement line is already in the books"
         )
+    from app.services.check_evidence_matching import refuse_duplicate_post
+
+    refuse_duplicate_post(db, bt, acct.id)
     if splits:
         if category_account_id:
             raise HTTPException(

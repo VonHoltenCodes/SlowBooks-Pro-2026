@@ -294,3 +294,5 @@ from app.models.local_tax import (  # noqa: E402,F401
     LocalTaxRate,
     PayStubLocalTax,
 )
+
+from app.models.audit_evidence import AuditEvidence  # noqa: E402,F401

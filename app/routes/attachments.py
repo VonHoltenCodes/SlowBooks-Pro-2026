@@ -12,7 +12,7 @@
 import re
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request, Query
 from sqlalchemy.orm import Session
 
 from app.services.terminology import said
@@ -309,6 +309,46 @@ async def upload_attachment(
 # never get it back, and no test caught it because they all called the
 # handler rather than the URL (found by macbase1, reproduced by skytech,
 # 2.10.3 gate). The literal-prefix route must stay ABOVE the catch-all.
+def _retention_admin(request: Request):
+    from app.routes._roles import require_admin
+
+    require_admin(request)
+    if getattr(request.state, "token_principal", None):
+        raise HTTPException(403, "A signed-in administrator is required.")
+
+
+@router.get("/retained")
+def list_retained(
+    request: Request, after: int = Query(0, ge=0), db: Session = Depends(get_db)
+):
+    from app.models.audit_evidence import AuditEvidence
+    from app.services.audit_evidence import describe
+
+    _retention_admin(request)
+    rows = (
+        db.query(AuditEvidence)
+        .filter(AuditEvidence.id > after)
+        .order_by(AuditEvidence.id)
+        .limit(100)
+        .all()
+    )
+    return [describe(db, row) for row in rows]
+
+
+@router.get("/retained/{evidence_id}/download")
+def download_retained(
+    evidence_id: int, request: Request, db: Session = Depends(get_db)
+):
+    from app.models.audit_evidence import AuditEvidence
+    from app.services.audit_evidence import download
+
+    _retention_admin(request)
+    record = db.get(AuditEvidence, evidence_id)
+    if record is None:
+        raise HTTPException(404, "Retained evidence not found.")
+    return download(db, record)
+
+
 @router.get("/download/{attachment_id}")
 def download_attachment(attachment_id: int, db: Session = Depends(get_db)):
     attachment = _record_attachment(db, attachment_id)
@@ -338,7 +378,7 @@ def delete_attachment(attachment_id: int, db: Session = Depends(get_db)):
     attachment = _record_attachment(db, attachment_id)
     if not attachment:
         raise HTTPException(status_code=404, detail="Attachment not found")
-    # The bytes go with the row: nothing is left behind anywhere.
+    # Financial photo originals are retained for audit; other files are removed.
     file_store.delete_attachment(db, attachment)
     db.commit()
     return {"status": "deleted"}
