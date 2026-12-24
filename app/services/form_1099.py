@@ -19,10 +19,10 @@
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models.accounts import AccountType
+from app.models.accounts import Account, AccountType
 from app.models.contacts import Vendor
 from app.models.bills import BillPayment
 from app.models.transactions import Transaction
@@ -95,9 +95,9 @@ def paid_bill_payments(
 ):
     """The one definition of a bill payment that counts as money paid to a
     vendor: not voided (#287), dated in the range. The 1099 totals below
-    and a vendor's payment history (#569) are both built on it, so the
-    history's bill-payment subtotal for a year is the vendor's 1099 figure.
-    Returns a query, for callers to sum or list."""
+    and a vendor's payment history (#569) are both built on it; the 1099
+    leaves out the ones paid from a card (not_paid_by_card), which the
+    history lists and counts. Returns a query, for callers to sum or list."""
     q = db.query(BillPayment).filter(BillPayment.is_voided.isnot(True))
     if start:
         q = q.filter(BillPayment.date >= start)
@@ -106,6 +106,19 @@ def paid_bill_payments(
     if vendor_id is not None:
         q = q.filter(BillPayment.vendor_id == vendor_id)
     return q
+
+
+def not_paid_by_card():
+    """The bill payments a 1099 counts: those whose Pay From account is not
+    a credit card (#1756), as reportable_amount has it for register entries.
+    The card processor reports a card payment on a 1099-K. The account
+    decides, not the Method, which is only a word on the payment; Pay From
+    left blank is paid from Checking, and counts."""
+    cards = select(Account.id).where(Account.bank_kind == "credit_card")
+    return or_(
+        BillPayment.pay_from_account_id.is_(None),
+        BillPayment.pay_from_account_id.not_in(cards),
+    )
 
 
 def register_entries(
@@ -175,9 +188,10 @@ def register_payment_totals(db: Session, year: int) -> dict[int, Decimal]:
 
 def _vendor_payment_totals(db: Session, year: int) -> dict[int, Decimal]:
     """Sum payments per vendor for the given calendar year: bill payments
-    plus register entries that name the vendor (#590)."""
+    not paid from a card, plus register entries that name the vendor (#590)."""
     rows = (
         paid_bill_payments(db, date(year, 1, 1), date(year, 12, 31))
+        .filter(not_paid_by_card())
         .with_entities(BillPayment.vendor_id, func.sum(BillPayment.amount))
         .group_by(BillPayment.vendor_id)
         .all()
