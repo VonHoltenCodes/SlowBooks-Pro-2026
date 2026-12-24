@@ -218,7 +218,9 @@ def test_the_shell_takes_a_toolbar_and_actions_and_saves_the_params():
     )
     assert "${opts.toolbar || ''}" in shell
     assert "${opts.actions || ''}" in shell
-    assert "{ wide: !!opts.wide }" in shell
+    # the wide dialog when the view asks, and the filled one when this
+    # computer asked (#1785)
+    assert "{ wide: !!opts.wide, fill: fills }" in shell
     assert (
         "ReportsPage.saveCurrent(reportType, { ...params(), ...currentParams })"
         in shell
