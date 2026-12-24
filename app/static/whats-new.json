@@ -1,4 +1,15 @@
 {
+  "2.33.4": {
+    "title": "Card-paid bills left off the 1099, line 1 of Form 941, a report that fills the window, and tax forms for an API token",
+    "items": [
+      "A bill paid from a credit card account is no longer counted on the vendor's 1099-NEC, the 1096 or the 1099 Summary: the card processor reports those payments. If you pay bills by card, look at the 1099 Summary again before you file for 2026.",
+      "Form 941 line 1 counts the employees paid for the pay period that includes the 12th of the quarter's last month, as the form asks. It printed everyone paid in the quarter. No tax figure changes.",
+      "Every report has Fill window among its buttons at the bottom: the report becomes as large as the window allows, and Smaller window puts it back. The choice is kept on this computer. Printing and PDFs do not change.",
+      "Settings → API Tokens has Can read tax forms, for a token of any role: a program that fills in tax forms can read them without being able to run payroll. It is off until an administrator ticks it.",
+      "Oregon's 2027 payroll tables are complete, and Rhode Island's 2027 unemployment wage base and TDI rate are in.",
+      "A 2027 pay run figured with a state's 2026 tables now uses the 2027 figures that state has already published, and the question on the pay run says which."
+    ]
+  },
   "2.33.3": {
     "title": "A new company's first hour, W-2 box 12 and wages that are taxed and not paid in cash, Save As on a report, one copy of the app at a time, and an edited payment keeps its bank match",
     "items": [
