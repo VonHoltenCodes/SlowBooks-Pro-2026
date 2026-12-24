@@ -140,66 +140,7 @@ def _bracket_rate(lower: Decimal, words: str) -> Applied:
     return Applied(words, read, put, percent=True, income_tax=True)
 
 
-def _zero_bracket(statuses: tuple[str, ...], words: str, said_as: str = "") -> Applied:
-    """The wages no income tax is taken on (the first row's "More than"
-    amount of a state's chart), for the filing statuses that use the chart.
-    The table holds its brackets from that amount up, so the other rows'
-    printed amounts stay where they are when it moves."""
-
-    def read(spec):
-        [amount] = {spec.std_deduction[s] for s in statuses}
-        return amount
-
-    def put(spec, value):
-        moved = read(spec) - value
-        return replace(
-            spec,
-            std_deduction={**spec.std_deduction, **dict.fromkeys(statuses, value)},
-            brackets={
-                status: (
-                    [(lo if lo == 0 else lo + moved, r) for lo, r in rows]
-                    if status in statuses
-                    else rows
-                )
-                for status, rows in spec.brackets.items()
-            },
-        )
-
-    return Applied(words, read, put, income_tax=True, said_as=said_as)
-
-
-def _bracket_from(
-    statuses: tuple[str, ...], row: int, words: str, said_as: str = ""
-) -> Applied:
-    """The "More than" amount of one later row of the chart (row 1 is the
-    second row), as the state prints it: wages before the zero bracket is
-    taken off."""
-
-    def read(spec):
-        [amount] = {spec.brackets[s][row][0] + spec.std_deduction[s] for s in statuses}
-        return amount
-
-    def put(spec, value):
-        return replace(
-            spec,
-            brackets={
-                status: (
-                    [
-                        (value - spec.std_deduction[status] if i == row else lo, r)
-                        for i, (lo, r) in enumerate(rows)
-                    ]
-                    if status in statuses
-                    else rows
-                )
-                for status, rows in spec.brackets.items()
-            },
-        )
-
-    return Applied(words, read, put, income_tax=True, said_as=said_as)
-
-
 _RI_TDI = "RI Temporary Disability Insurance"
-_MN_CHART = "2027 income tax withholding chart"
 
 APPLIED_2027: dict[tuple[str, str], Applied] = {
     ("DE", "suta_wage_base"): _suta(),
@@ -234,36 +175,6 @@ APPLIED_2027: dict[tuple[str, str], Applied] = {
         "family and medical leave (FAMLI) employer rate",
         remark="Employers with fewer than 15 employees, in Maryland and outside it together, owe no employer share.",
     ),
-    ("MN", "paid_leave_employee_rate"): _item(
-        "MN Paid Leave (employee)", "rate", "Paid Leave employee rate", percent=True
-    ),
-    ("MN", "withholding_allowance"): _field(
-        "exemption", "amount per withholding allowance", income_tax=True
-    ),
-    ("MN", "single_zero_bracket"): _zero_bracket(
-        ("single", "head_of_household"), "single: no income tax on the first", _MN_CHART
-    ),
-    ("MN", "single_over_2"): _bracket_from(
-        ("single", "head_of_household"), 1, "single: 6.80% over", _MN_CHART
-    ),
-    ("MN", "single_over_3"): _bracket_from(
-        ("single", "head_of_household"), 2, "single: 7.85% over", _MN_CHART
-    ),
-    ("MN", "single_over_4"): _bracket_from(
-        ("single", "head_of_household"), 3, "single: 9.85% over", _MN_CHART
-    ),
-    ("MN", "married_zero_bracket"): _zero_bracket(
-        ("married",), "married: no income tax on the first", _MN_CHART
-    ),
-    ("MN", "married_over_2"): _bracket_from(
-        ("married",), 1, "married: 6.80% over", _MN_CHART
-    ),
-    ("MN", "married_over_3"): _bracket_from(
-        ("married",), 2, "married: 7.85% over", _MN_CHART
-    ),
-    ("MN", "married_over_4"): _bracket_from(
-        ("married",), 3, "married: 9.85% over", _MN_CHART
-    ),
     ("MS", "rate_over_10000"): _bracket_rate(
         Decimal(10000), "income tax rate on taxable income over $10,000,"
     ),
@@ -275,14 +186,6 @@ APPLIED_2027: dict[tuple[str, str], Applied] = {
     ("RI", "tdi_wage_base"): _item(
         _RI_TDI, "wage_base", "Temporary Disability Insurance wage base"
     ),
-    ("VA", "suta_wage_base"): _suta(),
-    ("VT", "child_care_contribution_rate"): _item(
-        "VT Child Care Contribution (employer)",
-        "rate",
-        "Child Care Contribution rate",
-        percent=True,
-    ),
-    ("VT", "suta_wage_base"): _suta(),
 }
 
 RECORDED_ONLY_2027: dict[tuple[str, str], str] = {
@@ -291,18 +194,14 @@ RECORDED_ONLY_2027: dict[tuple[str, str], str] = {
         "famli_rate",
     ): "This is the employee's and employer's shares together; each share, 0.45%, is figured on its own.",
     (
-        "MN",
-        "paid_leave_rate",
-    ): "This is the employee's and employer's shares together; the 2026 table keeps each share, and they already add up to 0.88%.",
-    (
         "RI",
         "suta_wage_base_highest_rate",
     ): "It is only for employers at the highest tax rate, and SlowBooks Pro does not know which employers those are.",
 }
 
 # What the person who makes the choice is told is NOT figured: a recorded
-# figure that changes what is owed and replaces nothing. (The two rates that
-# are both shares together change nothing, so they are not said.) A test holds
+# figure that changes what is owed and replaces nothing. (A rate that is
+# both shares together changes nothing, so it is not said.) A test holds
 # each sentence's figures to the recorded ones.
 NOT_FIGURED_2027: dict[str, str] = {
     "RI": "An employer at Rhode Island's highest unemployment tax rate pays on a wage base of $33,500, not the $32,000 used here.",

@@ -86,10 +86,10 @@ test('the card and the tick say whose published figures are used', () => {
     assert.ok(!ctx.els['pr-prior-tables'].innerHTML.includes('published'));
     ctx.PayrollPage._showPriorTables(2027, [
         { state: 'GA', name: 'Georgia', year: 2026, published: true },
-        { state: 'VT', name: 'Vermont', year: 2026, published: true },
+        { state: 'LA', name: 'Louisiana', year: 2026, published: true },
     ]);
     assert.ok(ctx.els['pr-prior-tables'].innerHTML.includes(
-        'Georgia and Vermont with their 2026 tables, using their published 2027 figures in place of the matching 2026 ones'));
+        'Georgia and Louisiana with their 2026 tables, using their published 2027 figures in place of the matching 2026 ones'));
 });
 
 test('with no card shown, a change leaves another refusal alone', () => {

@@ -59,14 +59,14 @@ make the choice in the app. A state that has the year's tables needs no tick
 and records nothing. 2027 state tables are added state by state as each
 state publishes them (California, New York and Washington in their engines,
 the others in `app/services/state_tax/tables_2027.py`). The states with 2027
-tables (as of 2026-12-23) are Alabama, Alaska, Arizona, California, Colorado, Connecticut, the
+tables (as of 2026-12-24) are Alabama, Alaska, Arizona, California, Colorado, Connecticut, the
 District of Columbia, Florida, Idaho, Illinois, Indiana, Iowa, Kansas, Kentucky, Maine, Michigan,
-Missouri, Montana, Nebraska, Nevada, New Hampshire, New Jersey, New York, North Carolina, Ohio,
-Oklahoma, Oregon, Pennsylvania, South Carolina, South Dakota, Texas, Utah,
+Minnesota, Missouri, Montana, Nebraska, Nevada, New Hampshire, New Jersey, New York, North Carolina, Ohio,
+Oklahoma, Oregon, Pennsylvania, South Carolina, South Dakota, Texas, Utah, Vermont, Virginia,
 Washington, West Virginia, Wisconsin and Wyoming (#835, #1392, #1590). The
-other fifteen (Arkansas, Delaware, Georgia, Hawaii, Louisiana, Maryland,
-Massachusetts, Minnesota, Mississippi, New Mexico, North Dakota,
-Rhode Island, Tennessee, Vermont and Virginia) wait for their states to
+other twelve (Arkansas, Delaware, Georgia, Hawaii, Louisiana, Maryland,
+Massachusetts, Mississippi, New Mexico, North Dakota,
+Rhode Island and Tennessee) wait for their states to
 publish; `docs/state-withholding.md` says, state by state, what each one
 waits for. A
 state's 2027 tables are its 2027 publication, or the withholding table it

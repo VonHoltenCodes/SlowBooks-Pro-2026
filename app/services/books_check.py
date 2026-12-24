@@ -1041,18 +1041,8 @@ def check_inventory(db: Session, as_of: date, today: date, t) -> Check:
                 .first()
             )
             qty, avg = _d(item.quantity_on_hand), _d(item.avg_cost)
-            if item.is_active is False and qty * avg != 0:
-                out.append(
-                    _doc(
-                        "item",
-                        item.id,
-                        item.name,
-                        qty * avg,
-                        f"An inactive item with {qty.normalize()} on hand: the "
-                        "valuation leaves inactive items out, the ledger keeps "
-                        "their value.",
-                    )
-                )
+            # an inactive item with stock is in the valuation (#1804), so it
+            # is no difference to explain
             if last is not None and (
                 _d(last.balance_qty) != qty or _d(last.balance_avg_cost) != avg
             ):

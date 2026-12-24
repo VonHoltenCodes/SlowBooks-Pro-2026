@@ -10,6 +10,7 @@
 # drops below salvage.
 # ============================================================================
 
+import calendar
 import csv
 import io
 import logging
@@ -115,6 +116,32 @@ def _full_months_between(start: date, end: date) -> int:
     return max(0, months)
 
 
+def _months_after(start: date, months: int) -> date:
+    """The day `months` whole months after `start`, as _full_months_between
+    counts them: the same day of the month, or, in a month that has no such
+    day (a month after January 31), the 1st of the next, which is the first
+    day that function calls a whole month."""
+    index = start.year * 12 + (start.month - 1) + months
+    year, month = divmod(index, 12)
+    if start.day <= calendar.monthrange(year, month + 1)[1]:
+        return date(year, month + 1, start.day)
+    year, month = divmod(index + 1, 12)
+    return date(year, month + 1, 1)
+
+
+def depreciated_through(asset: FixedAsset, run_date: date) -> date:
+    """Where a run on run_date leaves the asset's depreciation date: moved
+    on by the whole months the run posts, not to the day it was run (#1802).
+
+    The run posts whole months and used to set the date to the run date,
+    so the days past the last whole month were dropped: a run on February
+    28 and another on April 15 posted two months for an asset bought
+    January 1, where one run on April 15 posts three. How often
+    depreciation is run no longer changes what it adds up to."""
+    start = asset.last_depreciation_date or asset.purchase_date
+    return _months_after(start, _full_months_between(start, run_date))
+
+
 def period_depreciation(asset: FixedAsset, run_date: date) -> Decimal:
     """Depreciation to post for the period ending run_date."""
     if asset.status != FixedAssetStatus.REGISTERED:
@@ -158,6 +185,8 @@ def run_depreciation(db: Session, run_date: date) -> dict:
     One journal entry per asset (DR depreciation expense / CR accumulated
     depreciation) so drill-down stays per-asset. Assets with nothing to
     post (fully depreciated, < 1 month elapsed) are skipped and counted.
+    The entry is dated the run date; the asset's depreciation date moves
+    on by the months posted (depreciated_through).
     """
     assets = (
         db.query(FixedAsset)
@@ -198,7 +227,7 @@ def run_depreciation(db: Session, run_date: date) -> dict:
         asset.accumulated_depreciation = _q(
             Decimal(str(asset.accumulated_depreciation or 0)) + amount
         )
-        asset.last_depreciation_date = run_date
+        asset.last_depreciation_date = depreciated_through(asset, run_date)
         posted += 1
         total += amount
     db.commit()
@@ -225,6 +254,45 @@ def _disposal_account_id(db: Session) -> int:
     return acct.id
 
 
+def _long_date(day: date) -> str:
+    return f"{day:%B} {day.day}, {day.year}"
+
+
+def _refuse_disposal_date(db: Session, asset: FixedAsset, disposal_date: date):
+    """A disposal can't be dated before the asset was bought, or before
+    depreciation already posted for it (#1803). The disposal takes off all
+    the depreciation the asset has, so dated earlier than some of it, it
+    reversed depreciation from after the day of the sale and worked the
+    gain or loss from it. Nothing is posted when it is refused."""
+    if disposal_date < asset.purchase_date:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"The disposal date can't be before the purchase date, "
+                f"{_long_date(asset.purchase_date)}."
+            ),
+        )
+    entries = (
+        db.query(Transaction.id, Transaction.date)
+        .filter(
+            Transaction.source_type == "depreciation",
+            Transaction.source_id == asset.id,
+        )
+        .all()
+    )
+    voided = voided_transaction_ids(db, [i for i, _when in entries])
+    posted = [when for i, when in entries if i not in voided]
+    through = [d for d in (*posted, asset.last_depreciation_date) if d]
+    if through and disposal_date < max(through):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"This asset is depreciated through {_long_date(max(through))}. "
+                f"Use that date or a later one."
+            ),
+        )
+
+
 def dispose_asset(
     db: Session,
     asset: FixedAsset,
@@ -236,6 +304,7 @@ def dispose_asset(
     post the residual as gain (credit) or loss (debit) on disposal."""
     if asset.status == FixedAssetStatus.DISPOSED:
         raise HTTPException(status_code=400, detail="Asset is already disposed")
+    _refuse_disposal_date(db, asset, disposal_date)
     atype = asset.asset_type
     if not atype.asset_account_id:
         raise HTTPException(
