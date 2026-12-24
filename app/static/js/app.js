@@ -83,6 +83,7 @@ const App = {
         '/csv':           { page: 'csv',             label: 'CSV Import/Export',  render: () => App.renderCSV() },
         // Phase 5: Advanced Integration
         '/tax':           { page: 'tax',             label: 'Tax Reports',        render: () => TaxPage.render() },
+        '/tax/planning':  { page: 'tax',             label: 'Year-End Tax Planning', render: () => TaxPlanningPage.render() },
         '/tax/lines':     { page: 'tax',             label: 'Tax Lines',          render: () => TaxLinesPage.render() },
         // Phase 6: Ambitious
         '/companies':     { page: 'companies',       label: 'Companies',          render: () => CompaniesPage.render() },

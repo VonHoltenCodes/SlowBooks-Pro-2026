@@ -56,7 +56,7 @@ const TaxPage = {
         const overview = await TaxPage._overview();
         TaxPage._chosen = overview.chosen || null;
         const path = TaxPage._reportPath(info, TaxPage._chosen);
-        const linesButton = '<a class="btn btn-secondary" href="#/tax/lines">Tax Lines</a>';
+        const linesButton = '<a class="btn btn-secondary" href="#/tax/lines">Tax Lines</a> <a class="btn btn-secondary" href="#/tax/planning">Year-End Tax Planning</a>';
         // A company that files something this page does not draw (a nonprofit
         // on Form 990) sees one sentence in place of the report controls — but
         // the header and the Pay Sales Tax button stay, since that button is

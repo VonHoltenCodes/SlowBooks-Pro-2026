@@ -81,7 +81,15 @@ from app.routes import csv as csv_routes
 from app.routes import uploads
 
 # Phase 5: Advanced Integration
-from app.routes import bank_import, ledgersync, simplefin, mercury, tax, backups
+from app.routes import (
+    bank_import,
+    ledgersync,
+    simplefin,
+    mercury,
+    tax,
+    backups,
+    tax_planning,
+)
 from app.routes import company_file as company_file_routes
 from app.routes import accountants_copy as accountants_copy_routes
 from app.routes import reclassify as reclassify_routes
@@ -1456,7 +1464,12 @@ def _role_allows(role: str, method: str, path: str) -> bool:
     # Making a print page's one-time address (#823) is a read whatever the
     # method: the sheet is drawn under the caller's own role, so a read-only
     # or accountant sign-in prints what it can read and nothing more.
-    if method == "POST" and path == _PRINT_TOKENS_PATH:
+    # Tax planning calculations and CPA exports are also stateless reads.
+    if method == "POST" and path in (
+        _PRINT_TOKENS_PATH,
+        "/api/tax/planning/calculate",
+        "/api/tax/planning/report",
+    ):
         return True
     if _is_hr_sensitive(path):
         return False
@@ -2132,6 +2145,7 @@ app.include_router(api_tokens_routes.router)
 app.include_router(switchboard_routes.router)
 app.include_router(whoami_routes.router)
 app.include_router(tax.router)
+app.include_router(tax_planning.router)
 app.include_router(backups.router)
 app.include_router(company_file_routes.router)
 app.include_router(accountants_copy_routes.router)
