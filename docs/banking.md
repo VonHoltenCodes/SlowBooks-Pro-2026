@@ -913,3 +913,72 @@ screen (register → **Reconciliations…**) and as a PDF: `GET /{id}/report`,
   `opening_balance` (the old `balance` field is refused); `POST
   /api/banking/transactions` needs `category_account_id` and returns the
   journal entry; `GET /api/banking/transactions` lists statement lines only.
+
+### Evidence-assisted matching and exception review (#1780)
+
+In the statement review queue, select **Match → Evidence-assisted
+suggestions**. This is optional, local and works offline, without an AI
+provider. Exact amounts and the correct debit/credit side are mandatory.
+A versioned 0–100 heuristic ranks eligible existing postings by date,
+reference/check number, normalized payee and earlier linked statement rows
+within the previous year (at most 1,000 rows). It is a ranking, not a
+statistical probability; multiple candidates must be inspected. A conflicting
+reference lowers the score even if the amount is exact.
+
+The matching panel links available image attachments on the posting or its
+associated payment document. These are ordinary existing company attachments,
+not OCR-verified check data; a receipt image does not prove a check matches.
+The panel does not copy image bytes into the audit log or send them to any
+external provider. Legacy shared-folder files and HR attachments are omitted.
+Use the existing document's Attachments panel to add a photograph or scan.
+
+**Approve match** records an ordinary manual feed match to an existing
+ledger line and marks it cleared; it does not post a new journal entry.
+**Record rejection** records the review without changing the posting. Both
+record the candidate ID, score, reasons, image attachment IDs (not contents),
+decision, time and actor in the existing Audit Log. Repeated identical
+decisions do not add new decisions. The server refreshes the statement and
+ledger candidate under locks and rechecks the amount, account, cleared
+period, void state and allocation before approval. The ordinary manual
+matching dialog remains available. Do not use a score as a substitute for
+looking at the actual statement and checks.
+
+Possible grouped matches are shown separately: the bounded search considers
+two or three same-direction lines in a five-day window on either side
+(exact sums; at most 24 candidates per pool, 10 results). A truncated search
+is marked. **They are advisory only**: the existing bank statement schema
+has one ledger-line link per row; durable multi-line allocation, unmatching,
+void/replacement handling and provenance for groups need a follow-up.
+Use existing grouped deposit/payment or manual reconciliation workflows as
+appropriate; do not post a duplicate entry solely to resolve a suggestion.
+
+**Reconcile → Review exceptions** shows the authoritative statement and
+register balances, cleared-line progress, age and amount of outstanding
+ledger lines, same-day/same-amount/same-payee/reference possible duplicates
+in unmatched statement rows, and reference-bearing ledger lines without
+linked images. This is a live review, not an immutable statement snapshot.
+A duplicate or missing-image flag is for investigation, not a factual error.
+Lists display the first 200 items; counts include the entire scope.
+The original reconciliation must still balance to zero before completing
+and completed reconciliations cannot be reopened. The reconciliation report
+and the Accountant's Package now include outstanding item counts by age.
+
+#### REST API (existing company-scoped authentication)
+
+- `GET /api/banking/transactions/{id}/assisted-matches?days=30`
+  (also 90, 365 or all): candidate IDs, score and reasons, ambiguity,
+  truncation, previous decision and advisory groups. At most 100 single-line
+  candidates; no ledger writes.
+- `POST /api/banking/transactions/{id}/assisted-decision` with
+  `{"line_id":42,"decision":"approve","days":"30"}` (or reject): requires
+  an administrator or bookkeeper signed in with a session, not an API
+  token. Approval of a stale, conflicting or out-of-scope match is refused.
+- `GET /api/banking/reconciliations/{id}/exceptions`: live summary for
+  an open reconciliation. Money fields are returned as exact decimal strings.
+
+Use existing company-scoped, read-only API tokens for an optional external
+assistant. The new read endpoints never supply image attachment IDs or
+image-availability counts to API tokens. No third-party service is called by
+SlowBooks. Existing token permissions for other endpoints are unchanged.
+The feature does not depend on #1764, #1765 or #1773 being merged; those
+features can consume or augment the review results independently.

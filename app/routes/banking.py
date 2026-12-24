@@ -6,11 +6,12 @@
 import re
 from datetime import date
 from types import SimpleNamespace
-from typing import Optional
+from typing import Literal, Optional
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import HTMLResponse
+from pydantic import Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -454,8 +455,11 @@ def list_bank_transactions(
     return _statement_out(rows, db)
 
 
-def _statement_line(db: Session, txn_id: int) -> BankTransaction:
-    bt = db.query(BankTransaction).filter(BankTransaction.id == txn_id).first()
+def _statement_line(db: Session, txn_id: int, *, lock=False) -> BankTransaction:
+    query = db.query(BankTransaction).filter(BankTransaction.id == txn_id)
+    if lock:
+        query = query.populate_existing().with_for_update()
+    bt = query.first()
     if not bt:
         raise HTTPException(status_code=404, detail="Statement line not found")
     return bt
@@ -477,11 +481,62 @@ def statement_candidates(txn_id: int, days: str = "30", db: Session = Depends(ge
     return m.candidate_lines(db, acct.id, bt.amount, bt.date, m.MATCH_RANGES[days])
 
 
+class AssistedDecision(StrictModel):
+    line_id: int = Field(ge=1, le=BIGINT_MAX)
+    decision: Literal["approve", "reject"]
+    days: Literal["30", "90", "365", "all"] = "30"
+
+
+def _may_see_match_evidence(request: Request) -> bool:
+    from app.routes._roles import current_role
+
+    return not getattr(request.state, "token_principal", None) and current_role(
+        request
+    ) in ("admin", "bookkeeper")
+
+
+@router.get("/transactions/{txn_id}/assisted-matches")
+def assisted_matches(
+    request: Request,
+    txn_id: int = Path(ge=1, le=BIGINT_MAX),
+    days: Literal["30", "90", "365", "all"] = "30",
+    db: Session = Depends(get_db),
+):
+    """Read-only match recommendations; no external provider or ledger writes."""
+    from app.services import reconciliation_assistance as assistance
+
+    return assistance.suggestions(
+        db,
+        _statement_line(db, txn_id),
+        days,
+        include_evidence=_may_see_match_evidence(request),
+    )
+
+
+@router.post("/transactions/{txn_id}/assisted-decision")
+def assisted_decision(
+    request: Request,
+    data: AssistedDecision,
+    txn_id: int = Path(ge=1, le=BIGINT_MAX),
+    db: Session = Depends(get_db),
+):
+    """Only a signed-in administrator/bookkeeper may review a suggestion."""
+    from app.services import reconciliation_assistance as assistance
+
+    if not _may_see_match_evidence(request):
+        raise HTTPException(
+            403, "A signed-in administrator or bookkeeper must review matches"
+        )
+    result = assistance.review_match(db, txn_id, data.line_id, data.decision, data.days)
+    db.commit()
+    return result
+
+
 @router.post("/transactions/{txn_id}/match", response_model=BankTransactionResponse)
 def statement_match(txn_id: int, data: StatementMatch, db: Session = Depends(get_db)):
     from app.services import bank_matching as m
 
-    bt = m.match(db, _statement_line(db, txn_id), data.line_id)
+    bt = m.match(db, _statement_line(db, txn_id, lock=True), data.line_id)
     db.commit()
     db.refresh(bt)
     return _statement_out([bt], db)[0]
@@ -491,7 +546,7 @@ def statement_match(txn_id: int, data: StatementMatch, db: Session = Depends(get
 def statement_unmatch(txn_id: int, db: Session = Depends(get_db)):
     from app.services import bank_matching as m
 
-    bt = m.unmatch(db, _statement_line(db, txn_id))
+    bt = m.unmatch(db, _statement_line(db, txn_id, lock=True))
     db.commit()
     db.refresh(bt)
     return _statement_out([bt], db)[0]
@@ -508,7 +563,7 @@ def statement_add(
 
     data = data or StatementAdd()
     _review_memo(data.memo)
-    bt = _statement_line(db, txn_id)
+    bt = _statement_line(db, txn_id, lock=True)
     splits = None
     if data.splits:
         # The same conversion and total check the register uses, against
@@ -580,7 +635,7 @@ def statement_payout(txn_id: int, data: StatementPayout, db: Session = Depends(g
                 "nothing to pay out; turn it on first"
             ),
         )
-    bt = _statement_line(db, txn_id)
+    bt = _statement_line(db, txn_id, lock=True)
     net = _q(bt.amount)
     if net <= 0:
         raise HTTPException(
@@ -649,7 +704,7 @@ def statement_receive_payment(
     from app.services.bank_feed_payments import receive_payment
 
     _review_memo(data.memo)
-    bt = receive_payment(db, _statement_line(db, txn_id), data)
+    bt = receive_payment(db, _statement_line(db, txn_id, lock=True), data)
     db.commit()
     db.refresh(bt)
     return _statement_out([bt], db)[0]
@@ -664,7 +719,7 @@ def statement_pay_bills(
     from app.services.bank_feed_payments import pay_bills
 
     _review_memo(data.memo)
-    bt = pay_bills(db, _statement_line(db, txn_id), data)
+    bt = pay_bills(db, _statement_line(db, txn_id, lock=True), data)
     db.commit()
     db.refresh(bt)
     return _statement_out([bt], db)[0]
@@ -691,7 +746,7 @@ def statement_set_category(
     left out is left as it was."""
     from app.services import bank_matching as m
 
-    bt = _statement_line(db, txn_id)
+    bt = _statement_line(db, txn_id, lock=True)
     sent = data.model_fields_set
     _review_memo(data.memo)
     if "category_account_id" in sent:
@@ -708,7 +763,7 @@ def statement_set_category(
 def statement_exclude(txn_id: int, db: Session = Depends(get_db)):
     from app.services import bank_matching as m
 
-    bt = m.exclude(_statement_line(db, txn_id))
+    bt = m.exclude(_statement_line(db, txn_id, lock=True))
     db.commit()
     db.refresh(bt)
     return _statement_out([bt], db)[0]
@@ -718,7 +773,7 @@ def statement_exclude(txn_id: int, db: Session = Depends(get_db)):
 def statement_restore(txn_id: int, db: Session = Depends(get_db)):
     from app.services import bank_matching as m
 
-    bt = m.restore(_statement_line(db, txn_id))
+    bt = m.restore(_statement_line(db, txn_id, lock=True))
     db.commit()
     db.refresh(bt)
     return _statement_out([bt], db)[0]
@@ -806,6 +861,9 @@ def feed_exclude_all(
             BankTransaction.match_status == "unmatched",
             BankTransaction.transaction_line_id.is_(None),
         )
+        .order_by(BankTransaction.id)
+        .populate_existing()
+        .with_for_update()
         .all()
     )
     for bt in rows:
@@ -1592,6 +1650,20 @@ def get_reconciliation_transactions(recon_id: int, db: Session = Depends(get_db)
     from app.services import reconciliation as rc
 
     return rc.session(db, _recon(db, recon_id))
+
+
+@router.get("/reconciliations/{recon_id}/exceptions")
+def reconciliation_exceptions(
+    request: Request,
+    recon_id: int = Path(ge=1, le=BIGINT_MAX),
+    db: Session = Depends(get_db),
+):
+    """Live, as-of-statement-date review summary for an open reconciliation."""
+    from app.services import reconciliation_assistance as assistance
+
+    return assistance.exceptions(
+        db, _recon(db, recon_id), include_evidence=_may_see_match_evidence(request)
+    )
 
 
 @router.post("/reconciliations/{recon_id}/toggle/{line_id}")

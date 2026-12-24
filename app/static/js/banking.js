@@ -3161,11 +3161,53 @@ const BankingPage = {
             const payWay = !offer ? ''
                 : moneyIn ? ` If it is a ${T('customer').toLowerCase()}'s payment, pick or check the ${T('customer').toLowerCase()} under <strong>Receive payment</strong> above.`
                 : ' If it pays open bills, pick or check the vendor under <strong>Pay bills</strong> above.';
-            openModal('Match to a posting', bar + offer + (rows
+            openModal('Match to a posting', bar + `<p><button type="button" class="btn btn-sm btn-secondary" onclick="BankingPage.showAssistedMatches(${lineId}, ${accountId})">Evidence-assisted suggestions…</button></p>` + offer + (rows
                 ? `<div class="table-container"><table><thead><tr><th scope="col">Date</th><th scope="col">Payee / description</th><th scope="col">Ref #</th><th scope="col">Type</th><th scope="col" class="actions">Actions</th></tr></thead><tbody>${rows}</tbody></table></div>`
                 : `<p>Nothing in the books has this amount ${within}.${payWay} Otherwise look further back, or use <strong>Add</strong> to post it.</p>`));
             if (!rows && offer) await BankingPage.openFeedPay(lineId, accountId, { focus: !refocus });
             if (refocus) { const sel = document.getElementById('match-range'); if (sel) sel.focus(); }
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async showAssistedMatches(lineId, accountId) {
+        try {
+            const days = BankingPage._matchRange();
+            const data = await API.get(`/banking/transactions/${lineId}/assisted-matches?days=${days}`);
+            const rows = data.candidates.map(c => `<tr>
+                <td>${formatDate(c.date)}<br>${escapeHtml(c.payee || c.description || '')}<br>Ref: ${escapeHtml(c.reference || '—')}</td>
+                <td>${c.score}/100<br><small>${c.reasons.map(escapeHtml).join('; ')}</small>${c.previous_decision === 'reject' ? '<br><strong>Previously rejected</strong>' : ''}</td>
+                <td>${c.image_attachment_ids.map(id => `<a href="/api/attachments/download/${Number(id)}" target="_blank" rel="noopener">Image #${Number(id)}</a>`).join('<br>') || 'None available'}</td>
+                <td><button data-write class="btn btn-sm btn-primary" onclick="BankingPage.assistedDecision(${lineId}, ${c.line_id}, ${accountId}, 'approve')">Approve match</button>
+                    <button data-write class="btn btn-sm btn-secondary" onclick="BankingPage.assistedDecision(${lineId}, ${c.line_id}, ${accountId}, 'reject')">Record rejection</button></td>
+            </tr>`).join('');
+            const groups = data.groups.map(g => `<li>${formatCurrency(g.amount)} — statement #${g.statement_ids.map(Number).join(', #')} / ledger line #${g.ledger_line_ids.map(Number).join(', #')}</li>`).join('');
+            openModal('Evidence-assisted suggestions', `
+                <p>Local heuristic scores are not probabilities. Images are not automatically read or verified. No suggestion posts a new entry.</p>
+                ${data.ambiguous ? '<p role="status"><strong>Multiple or incomplete candidates:</strong> compare evidence before approval.</p>' : ''}
+                ${data.truncated || data.groups_truncated ? '<p>Search limited; more candidates may exist. Use manual review.</p>' : ''}
+                <div class="table-container"><table><thead><tr><th>Posting</th><th>Score and rationale</th><th>Linked images</th><th>Review</th></tr></thead>
+                <tbody>${rows || '<tr><td colspan="4">No eligible exact match in this range.</td></tr>'}</tbody></table></div>
+                ${groups ? `<h3>Possible grouped matches — advisory only</h3><p>Review manually; grouped allocations cannot yet be saved as feed matches. Do not add these statement rows as new entries solely on this suggestion.</p><ul>${groups}</ul>` : ''}
+                <p><button class="btn btn-secondary" onclick="BankingPage.showMatch(${lineId}, ${accountId})">Back to manual matching</button></p>`);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async assistedDecision(lineId, ledgerId, accountId, decision) {
+        if (!(await askConfirm(decision === 'approve'
+            ? 'Approve this existing ledger match and mark it cleared? No new entry will be posted.'
+            : 'Record that you rejected this suggested match?'))) return;
+        try {
+            await Promise.allSettled([...BankingPage._pendingCategories]);
+            await API.post(`/banking/transactions/${lineId}/assisted-decision`, {
+                line_id: ledgerId, days: BankingPage._matchRange(), decision
+            });
+            toast(decision === 'approve' ? 'Match approved' : 'Rejection recorded');
+            if (decision === 'approve') {
+                closeModal();
+                BankingPage._dropReviewRow(lineId, accountId);
+            } else {
+                await BankingPage.showAssistedMatches(lineId, accountId);
+            }
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -4753,6 +4795,35 @@ const BankingPage = {
         if (key && typeof Store !== 'undefined') Store.set(key, JSON.stringify(next));
         return BankingPage.showReconcileView(reconId);
     },
+    async showReconcileExceptions(reconId) {
+        try {
+            const data = await API.get(`/banking/reconciliations/${reconId}/exceptions`);
+            const outstanding = data.outstanding.map(r => `<tr><td>${r.age_days} days</td><td>${escapeHtml(r.payee || '')}</td>
+                <td>${escapeHtml(r.reference || '')}</td><td>${formatCurrency(r.amount)}</td>
+                <td>${r.source_link ? `<a href="${escapeHtml(r.source_link)}" onclick="closeModal()">Open posting</a>` : '—'}</td></tr>`).join('');
+            const unmatched = data.unmatched.map(r => `<tr><td>${formatDate(r.date)}</td><td>${escapeHtml(r.payee || '')}</td><td>${escapeHtml(r.reference || '')}${data.potential_duplicate_statement_ids.includes(r.id) ? ' · Possible duplicate' : ''}</td><td>${formatCurrency(r.amount)}</td></tr>`).join('');
+            const missing = (data.missing_reference_images || []).map(r => `<li>${formatDate(r.date)} · ${escapeHtml(r.payee || '')} · ${escapeHtml(r.reference || '')}
+                ${r.source_link ? `<a href="${escapeHtml(r.source_link)}" onclick="closeModal()">Open posting</a>` : ''}</li>`).join('');
+            openModal('Reconciliation exception review', `
+                <p>Live review as of ${formatDate(data.statement_date)}. Outstanding entries may be legitimate timing differences.</p>
+                <div class="card-grid">
+                    <div class="card"><div class="card-header">Register balance</div><div class="card-value">${formatCurrency(data.register_balance)}</div></div>
+                    <div class="card"><div class="card-header">Unexplained difference</div><div class="card-value">${formatCurrency(data.difference)}</div></div>
+                    <div class="card"><div class="card-header">Cleared ledger lines</div><div class="card-value">${data.cleared_count} / ${data.ledger_count}</div></div>
+                </div><p>${data.unmatched_count} unmatched statement rows · ${data.potential_duplicate_count} possible duplicate rows
+                    ${data.missing_check_image_count === null ? '' : ` · ${data.missing_check_image_count} reference-bearing postings without linked images`}</p>
+                <h3>Outstanding ledger entries (${data.outstanding_count})</h3>
+                <div class="table-container"><table><thead><tr><th>Age</th><th>Payee</th><th>Ref</th><th>Amount</th><th>Document</th></tr></thead>
+                <tbody>${outstanding || '<tr><td colspan="5">None</td></tr>'}</tbody></table></div>
+                <h3>Unmatched statement rows (${data.unmatched_count})</h3>
+                <div class="table-container"><table><thead><tr><th>Date</th><th>Payee</th><th>Ref</th><th>Amount</th></tr></thead>
+                <tbody>${unmatched || '<tr><td colspan="4">None</td></tr>'}</tbody></table></div>
+                ${data.outstanding_count > data.outstanding.length || data.unmatched_count > data.unmatched.length ? '<p>Lists limited to 200 items; totals count all items.</p>' : ''}
+                ${missing ? `<h3>Reference-bearing entries without linked images</h3><ul>${missing}</ul>` : ''}
+                <p>Return to the register’s To review queue to investigate statement rows. This review does not change the books.</p>`);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
     async showReconcileView(reconId) {
         const [data] = await Promise.all([
             API.get(`/banking/reconciliations/${reconId}/transactions`),
@@ -4793,6 +4864,7 @@ const BankingPage = {
                 <h2>Reconcile — statement of ${formatDate(data.statement_date)}</h2>
                 <div class="btn-group">
                     <button class="btn btn-secondary" onclick="BankingPage.go(BankingPage._regUrl(${data.account_id}))">Later</button>
+                    <button class="btn btn-secondary" onclick="BankingPage.showReconcileExceptions(${reconId})">Review exceptions</button>
                     <button class="btn btn-secondary" onclick="BankingPage.abandonReconcile(${reconId}, ${data.account_id})">Abandon</button>
                     <button class="btn btn-primary" id="recon-finish-btn" onclick="BankingPage.finishReconcile(${reconId}, ${data.account_id})">Finish Reconciliation</button>
                 </div>

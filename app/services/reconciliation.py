@@ -168,7 +168,7 @@ def _candidates(db: Session, recon: Reconciliation):
     )
 
 
-def session(db: Session, recon: Reconciliation) -> dict:
+def session(db: Session, recon: Reconciliation, *, exact=False) -> dict:
     acct = db.query(Account).filter(Account.id == recon.account_id).first()
     if not acct:
         raise HTTPException(
@@ -190,6 +190,7 @@ def session(db: Session, recon: Reconciliation) -> dict:
     cleared_total = Decimal("0")
     uncleared_total = Decimal("0")
     out_rows = []
+    number = (lambda value: value) if exact else float
     for tl, txn in rows:
         dr = Decimal(str(tl.debit or 0))
         cr = Decimal(str(tl.credit or 0))
@@ -207,7 +208,7 @@ def session(db: Session, recon: Reconciliation) -> dict:
                 "description": header_text(txn, tl.description),
                 "reference": refs.get(txn.id, ""),
                 "check_number": refs.get(txn.id) or None,
-                "amount": float(amount),
+                "amount": number(amount),
                 "reconciled": bool(tl.cleared),
                 "matched": tl.id in matched_lines,
                 "source_type": txn.source_type,
@@ -221,11 +222,11 @@ def session(db: Session, recon: Reconciliation) -> dict:
         "reconciliation_id": recon.id,
         "account_id": recon.account_id,
         "statement_date": recon.statement_date.isoformat(),
-        "statement_balance": float(statement),
-        "beginning_balance": float(beginning),
-        "cleared_total": float(cleared_total),
-        "uncleared_total": float(uncleared_total),
-        "difference": float(difference),
+        "statement_balance": number(statement),
+        "beginning_balance": number(beginning),
+        "cleared_total": number(cleared_total),
+        "uncleared_total": number(uncleared_total),
+        "difference": number(difference),
         "status": recon.status.value,
         "ticked_after_date": ticked_after_statement_date(db, recon),
         "transactions": out_rows,
@@ -338,8 +339,23 @@ def mark_all(db: Session, recon: Reconciliation, cleared: bool, through=None) ->
 
 def complete(db: Session, recon: Reconciliation) -> dict:
     _open(recon)
-    data = session(db, recon)
-    difference = Decimal(str(data["difference"]))
+    # Serialize completion against competing review of the same ledger
+    # lines; refresh after waiting on PostgreSQL row locks.
+    recon = (
+        db.query(Reconciliation)
+        .filter_by(id=recon.id)
+        .populate_existing()
+        .with_for_update()
+        .one()
+    )
+    _open(recon)
+    ids = [tl.id for tl, _ in _candidates(db, recon)]
+    if ids:
+        db.query(TransactionLine).filter(TransactionLine.id.in_(ids)).order_by(
+            TransactionLine.id
+        ).populate_existing().with_for_update().all()
+    data = session(db, recon, exact=True)
+    difference = data["difference"]
     if abs(difference) > TOLERANCE:
         raise HTTPException(
             status_code=400,
@@ -350,7 +366,7 @@ def complete(db: Session, recon: Reconciliation) -> dict:
         if tl.cleared:
             tl.reconciliation_id = recon.id
             n += 1
-    recon.cleared_total = Decimal(str(data["cleared_total"]))
+    recon.cleared_total = data["cleared_total"]
     recon.status = ReconciliationStatus.COMPLETED
     recon.completed_at = datetime.utcnow()
     return {"status": "completed", "reconciliation_id": recon.id, "cleared_count": n}
@@ -447,15 +463,29 @@ def report(db: Session, recon: Reconciliation) -> dict:
         )
         g["total"] += amount
         g["count"] += 1
+    aging = {"0–30 days": 0, "31–60 days": 0, "61–90 days": 0, "Over 90 days": 0}
+    for side in groups["uncleared"].values():
+        for item in side["items"]:
+            age = (recon.statement_date - date.fromisoformat(item["date"])).days
+            bucket = (
+                "0–30 days"
+                if age <= 30
+                else (
+                    "31–60 days"
+                    if age <= 60
+                    else "61–90 days" if age <= 90 else "Over 90 days"
+                )
+            )
+            aging[bucket] += 1
+    cleared_total = (
+        groups["cleared"]["increase"]["total"] + groups["cleared"]["decrease"]["total"]
+    )
     for state in groups.values():
         for g in state.values():
             g["total"] = float(g["total"])
 
     beginning = Decimal(str(recon.beginning_balance or 0))
     ending = Decimal(str(recon.statement_balance or 0))
-    cleared_total = Decimal(str(groups["cleared"]["increase"]["total"])) + Decimal(
-        str(groups["cleared"]["decrease"]["total"])
-    )
     register, _ = balance_as_of(db, acct, recon.statement_date)
     return {
         "reconciliation_id": recon.id,
@@ -476,6 +506,7 @@ def report(db: Session, recon: Reconciliation) -> dict:
         "labels": _labels(acct),
         "cleared": groups["cleared"],
         "uncleared": groups["uncleared"],
+        "outstanding_aging": aging,
     }
 
 
@@ -566,7 +597,7 @@ def report_sections(data: dict, numbered: bool = True) -> list[dict]:
             )
     if not detail:
         detail.append({"cells": ["Nothing was on or before the statement date", ""]})
-    return [
+    sections = [
         {
             "title": "Reconciliation Summary",
             "period": period,
@@ -580,3 +611,16 @@ def report_sections(data: dict, numbered: bool = True) -> list[dict]:
             "rows": detail,
         },
     ]
+    if data.get("outstanding_aging"):
+        sections.append(
+            {
+                "title": "Outstanding items by age",
+                "period": period,
+                "columns": ["Age as of statement date", "Count"],
+                "rows": [
+                    {"cells": [label, str(count)]}
+                    for label, count in data["outstanding_aging"].items()
+                ],
+            }
+        )
+    return sections

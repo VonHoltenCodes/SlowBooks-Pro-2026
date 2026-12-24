@@ -127,6 +127,13 @@ def auto_match(db: Session, bank_account: BankAccount, rows) -> int:
     consumed: set[int] = set()
     matched = 0
     for bt in sorted(rows, key=lambda r: (r.date, r.id)):
+        bt = (
+            db.query(BankTransaction)
+            .filter_by(id=bt.id)
+            .populate_existing()
+            .with_for_update()
+            .one()
+        )
         if bt.match_status != "unmatched":
             continue
         cands = candidate_lines(
@@ -141,23 +148,54 @@ def auto_match(db: Session, bank_account: BankAccount, rows) -> int:
         nearest = [c for c in cands if c["days_off"] == cands[0]["days_off"]]
         if len(nearest) != 1:
             continue
-        line = db.query(TransactionLine).get(nearest[0]["line_id"])
-        _link(bt, line, "auto")
-        consumed.add(line.id)
+        try:
+            match(db, bt, nearest[0]["line_id"], status="auto")
+        except HTTPException as exc:
+            if exc.status_code != 400:
+                raise
+            # Another reviewer may have claimed the candidate while we waited.
+            continue
+        consumed.add(nearest[0]["line_id"])
         matched += 1
     return matched
 
 
-def match(db: Session, bt: BankTransaction, line_id: int) -> BankTransaction:
+def match(
+    db: Session, bt: BankTransaction, line_id: int, *, status="manual"
+) -> BankTransaction:
+    # Lock in statement-then-ledger order, refreshing objects already in the
+    # identity map. SQLite uses begin_write for FOR UPDATE ORM queries.
+    bt = (
+        db.query(BankTransaction)
+        .filter_by(id=bt.id)
+        .populate_existing()
+        .with_for_update()
+        .one()
+    )
     acct = _feed_account(db, bt)
-    if bt.transaction_line_id:
+    if bt.transaction_line_id or bt.match_status not in (None, "unmatched"):
         raise HTTPException(status_code=400, detail="Statement line is already matched")
-    line = db.query(TransactionLine).filter(TransactionLine.id == line_id).first()
+    line = (
+        db.query(TransactionLine)
+        .filter(TransactionLine.id == line_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
     if not line or line.account_id != acct.id:
         raise HTTPException(
             status_code=400, detail="That ledger line is not on this account"
         )
+    txn = db.get(Transaction, line.transaction_id)
+    if (
+        not txn
+        or (txn.source_type or "").endswith("_void")
+        or voided_transaction_ids(db, {txn.id})
+    ):
+        raise HTTPException(400, "A voided ledger posting cannot be matched")
     amount = _q(bt.amount)
+    if not amount:
+        raise HTTPException(400, "A zero-amount statement cannot be matched")
     have = line.debit if amount > 0 else line.credit
     if _q(have) != abs(amount):
         raise HTTPException(
@@ -178,7 +216,10 @@ def match(db: Session, bt: BankTransaction, line_id: int) -> BankTransaction:
             status_code=400,
             detail="That ledger line is already matched to another statement line",
         )
-    _link(bt, line, "manual")
+    _link(bt, line, status)
+    # Subsequent matches in the same batch must see this claim even when
+    # the session has autoflush disabled.
+    db.flush()
     return bt
 
 
@@ -690,7 +731,12 @@ def add_all(
         )
     else:
         q = q.filter(BankTransaction.id.in_(only or [-1]))
-    rows = q.order_by(BankTransaction.date, BankTransaction.id).all()
+    rows = (
+        q.order_by(BankTransaction.date, BankTransaction.id)
+        .populate_existing()
+        .with_for_update()
+        .all()
+    )
     added, skipped, no_vendor = 0, [], []
 
     def skip(bt, reason):
