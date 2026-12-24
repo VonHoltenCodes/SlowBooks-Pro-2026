@@ -991,13 +991,7 @@ def report_1099_summary(
     if not year:
         year = date.today().year
 
-    from app.models.bills import BillPayment, BillPaymentAllocation
-
-    from app.services.form_1099 import (
-        is_1099_vendor,
-        not_paid_by_card,
-        register_payment_totals,
-    )
+    from app.services.form_1099 import is_1099_vendor, vendor_payment_totals
 
     # The same rule as the 1099-NEC / 1096, so a vendor on this summary is
     # on those forms too (NEC type).
@@ -1005,30 +999,12 @@ def report_1099_summary(
     if not vendors_1099:
         return {"year": year, "items": [], "total": 0, "vendors_above_threshold": 0}
 
-    # Single query: sum bill payment allocations grouped by vendor for the year.
-    # Replaces a query-per-vendor loop that made this O(N) in DB round-trips.
-    totals_by_vendor = dict(
-        db.query(
-            BillPayment.vendor_id,
-            sqlfunc.coalesce(sqlfunc.sum(BillPaymentAllocation.amount), 0),
-        )
-        .join(
-            BillPaymentAllocation,
-            BillPaymentAllocation.bill_payment_id == BillPayment.id,
-        )
-        .filter(sqlfunc.extract("year", BillPayment.date) == year)
-        # a voided payment keeps its allocation rows (the void restores the
-        # bills' balances and flags the payment); it is not money paid (#287)
-        .filter(BillPayment.is_voided.isnot(True))
-        # nor is one paid from a card on a 1099 (#1756)
-        .filter(not_paid_by_card())
-        .group_by(BillPayment.vendor_id)
-        .all()
-    )
-    # plus the register entries that name the vendor (#590): the same source
-    # the 1099-NEC adds beside bill payments
-    for vid, paid in register_payment_totals(db, year).items():
-        totals_by_vendor[vid] = Decimal(str(totals_by_vendor.get(vid, 0))) + paid
+    # The form's own total of what each vendor was paid (#1801): the year's
+    # bill payments, voided ones (#287) and those paid from a card (#1756)
+    # left out, plus the register entries that name the vendor (#590). It
+    # is the payment that counts, applied to a bill or not; this summary
+    # used to add up the amounts applied, and so left a prepayment out.
+    totals_by_vendor = vendor_payment_totals(db, year)
 
     from app.services.form_1099 import nec_threshold
 

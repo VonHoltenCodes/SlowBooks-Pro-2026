@@ -186,9 +186,15 @@ def register_payment_totals(db: Session, year: int) -> dict[int, Decimal]:
     return totals
 
 
-def _vendor_payment_totals(db: Session, year: int) -> dict[int, Decimal]:
+def vendor_payment_totals(db: Session, year: int) -> dict[int, Decimal]:
     """Sum payments per vendor for the given calendar year: bill payments
-    not paid from a card, plus register entries that name the vendor (#590)."""
+    not paid from a card, plus register entries that name the vendor (#590).
+
+    The one total of what a vendor was paid in a year. The 1099-NEC, the
+    1096 and the 1099 Summary all read it (#1801): the summary used to add
+    up what each payment was applied to bills, which left the unapplied
+    part of a payment out and disagreed with the form. A 1099 reports what
+    was paid, applied to a bill or not."""
     rows = (
         paid_bill_payments(db, date(year, 1, 1), date(year, 12, 31))
         .filter(not_paid_by_card())
@@ -200,6 +206,9 @@ def _vendor_payment_totals(db: Session, year: int) -> dict[int, Decimal]:
     for vid, paid in register_payment_totals(db, year).items():
         totals[vid] = _q(totals.get(vid, Decimal("0")) + paid)
     return totals
+
+
+_vendor_payment_totals = vendor_payment_totals  # its name before #1801
 
 
 def compute_1099_data(db: Session, year: int) -> list[dict]:
