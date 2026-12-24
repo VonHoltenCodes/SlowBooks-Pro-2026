@@ -9,7 +9,9 @@ key of ours is involved, and nothing passes through a server of ours.
 
 import logging
 import re
-from datetime import date
+import threading
+import time
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 import httpx
@@ -20,6 +22,19 @@ logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 500  # the API's maximum
 MAX_PAGES = 1000
+
+# LedgerSync asks for one call at a time and at most one a second, and after
+# a 429 for a wait of the seconds it names.
+MIN_INTERVAL = 1.0
+LONGEST_WAIT = 30  # seconds a sync waits when told to; longer is "try later"
+_one_at_a_time = threading.Lock()
+_last_call = 0.0
+
+# A source with statements and check images and no transactions.
+NO_TRANSACTIONS_SOURCE = "FDE"
+# How far back a transaction LedgerSync has only now recorded can be dated
+# and still be found by a sync that does not read every page.
+LATE_DAYS = 30
 
 # What this version imports. Every other account the bank shared is listed
 # and cannot be mapped.
@@ -68,6 +83,28 @@ def _url(path: str) -> str:
     return f"{config.LEDGERSYNC_API_URL.rstrip('/')}/{path}"
 
 
+def _send(client, method: str, path: str, **kwargs):
+    """One call, never two at once and never sooner than MIN_INTERVAL after
+    the one before, whichever company or person asked."""
+    global _last_call
+    with _one_at_a_time:
+        wait = _last_call + MIN_INTERVAL - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            return client.request(method, _url(path), **kwargs)
+        finally:
+            _last_call = time.monotonic()
+
+
+def _retry_after(response) -> int | None:
+    """The whole seconds a 429 says to wait, when it says and they are few."""
+    value = response.headers.get("Retry-After", "")
+    if not value.isascii() or not value.isdigit() or len(value) > 6:
+        return None
+    return int(value)
+
+
 def _error(response, what: str, token: str) -> tuple[str, str]:
     """(code, message) of a failed call, which is logged with LedgerSync's
     trace id. The token is in neither the log line nor the message."""
@@ -101,8 +138,10 @@ def _raise_for(response, what: str, token: str) -> None:
     if (response.status_code, code) == (403, NOT_ACTIVE):
         raise LedgerSyncError(message or "Your LedgerSync account is not active.", code)
     if response.status_code == 429:
+        seconds = _retry_after(response)
+        when = f"in {seconds} seconds" if seconds else "later"
         raise LedgerSyncError(
-            "LedgerSync's request limit is reached. Try again later.", code
+            f"LedgerSync's request limit is reached. Try again {when}.", code
         )
     if response.status_code in (401, 403):
         raise LedgerSyncError(
@@ -131,7 +170,13 @@ def _json(response) -> dict:
 
 def _get(client, token: str, path: str, what: str, params=None) -> dict:
     try:
-        response = client.get(_url(path), params=params)
+        response = _send(client, "GET", path, params=params)
+        if response.status_code == 429:
+            # a read can be asked again: once, after the wait it names
+            seconds = _retry_after(response)
+            if seconds is not None and seconds <= LONGEST_WAIT:
+                time.sleep(seconds)
+                response = _send(client, "GET", path, params=params)
     except httpx.RequestError as exc:
         logger.warning("LedgerSync %s got no answer: %s", what, type(exc).__name__)
         raise LedgerSyncError(
@@ -151,9 +196,12 @@ def _text(value) -> str:
     return " ".join(value.split()) if isinstance(value, str) else ""
 
 
-def _pages(token: str, path: str, what: str, params: dict) -> list[dict]:
+def _pages(token: str, path: str, what: str, params: dict, enough=None) -> list[dict]:
     """Every row of a list, following the opaque cursor. A row changed while
-    the pages are read can come twice: the first one read is kept."""
+    the pages are read can come twice: the first one read is kept.
+
+    `enough(rows so far, this page)` may end the reading before the last
+    page, for a list that is newest first."""
     rows, cursors = {}, set()
     query = {**params, "limit": PAGE_SIZE}
     with _client(token) as client:
@@ -168,7 +216,7 @@ def _pages(token: str, path: str, what: str, params: dict) -> list[dict]:
                 if not isinstance(row, dict):
                     raise LedgerSyncError(UNREADABLE)
                 rows.setdefault(_id(row.get("id")), row)
-            if not data["has_more"]:
+            if not data["has_more"] or (enough and enough(rows, batch)):
                 return list(rows.values())
             cursor = data.get("next_cursor")
             if not isinstance(cursor, str) or not cursor or cursor in cursors:
@@ -188,7 +236,9 @@ def trade_setup_token(setup_token: str) -> dict:
     what = "setup token trade"
     try:
         with _client(setup_token) as client:
-            response = client.post(_url("client-token"))
+            # No body, and said so: without Content-Length: 0 the server in
+            # front of LedgerSync's API answers 411 with a web page.
+            response = _send(client, "POST", "client-token", content=b"")
     except httpx.RequestError as exc:
         logger.warning("LedgerSync %s got no answer: %s", what, type(exc).__name__)
         raise LedgerSyncError(f"LedgerSync did not answer. {NEW_SETUP_TOKEN}") from None
@@ -231,7 +281,7 @@ def end_token(token: str) -> None:
     what = "disconnect"
     try:
         with _client(token) as client:
-            response = client.delete(_url("client-token"))
+            response = _send(client, "DELETE", "client-token")
     except httpx.RequestError as exc:
         logger.warning("LedgerSync %s got no answer: %s", what, type(exc).__name__)
         raise LedgerSyncError("Could not reach LedgerSync right now.") from None
@@ -267,6 +317,7 @@ def fetch_accounts(token: str) -> list[dict]:
         except LedgerSyncError:
             balance = ""  # none reported yet; shown as a dash
         connection = row.get("connection_id")
+        source = _text(row.get("source"))[:50]
         accounts.append(
             {
                 "id": _id(row["id"]),
@@ -276,18 +327,45 @@ def fetch_accounts(token: str) -> list[dict]:
                 "currency": currency[:3],
                 "balance": balance,
                 "connection_id": _id(connection) if connection else "",
-                "importable": kind in IMPORTED_TYPES and currency == IMPORTED_CURRENCY,
+                "source": source,
+                "importable": kind in IMPORTED_TYPES
+                and currency == IMPORTED_CURRENCY
+                and source.upper() != NO_TRANSACTIONS_SOURCE,
             }
         )
     return accounts
 
 
-def fetch_transactions(token: str, account_id: str, since: date) -> list[dict]:
+def fetch_transactions(
+    token: str, account_id: str, today: date, last_first: str = ""
+) -> list[dict]:
+    """An account's transactions, as LedgerSync lists them: the one it
+    recorded last comes first, whatever its date, and one can reach it weeks
+    after it posted. So no dates are asked for, and the reading is by page.
+
+    The first sync reads every page. A later one is given `last_first`, the
+    id that came first at the last complete sync, and stops at the end of a
+    page once it has passed that transaction and the page has nothing dated
+    in the last LATE_DAYS days."""
+    recent = today - timedelta(days=LATE_DAYS)
+
+    def enough(rows, batch):
+        if not last_first or last_first not in rows:
+            return False
+        for row in batch:
+            try:
+                if row.get("pending") or _posted(row.get("date")) >= recent:
+                    return False
+            except UnreadableTransaction:
+                return False
+        return True
+
     return _pages(
         token,
         f"accounts/{_id(account_id)}/transactions",
         "transaction list",
-        {"from": since.isoformat()},
+        {},
+        enough,
     )
 
 
