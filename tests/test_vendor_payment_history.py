@@ -1,9 +1,9 @@
 """A vendor's payment history (#569): every bill payment, direct expense
 and bank-feed entry to the vendor, in a date range (year to date unless
 asked otherwise) with a running total, and the same list as a CSV through
-the CSV export service. The bill-payment subtotal is summed by the 1099
-query itself (form_1099.paid_bill_payments), so for a 1099 vendor over a
-year it is the figure on the 1099-NEC; expenses and bank entries, which the
+the CSV export service. The bill-payment subtotal is summed by
+form_1099.paid_bill_payments, so for a 1099 vendor over a year, none of it
+paid from a card (#1756), it is the figure on the 1099-NEC; expenses and bank entries, which the
 1099 leaves out, are listed and subtotalled beside it rather than folded in.
 The list's search box (#335) and the list route's `search` cover name,
 company, email and phone."""

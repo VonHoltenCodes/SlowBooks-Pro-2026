@@ -993,7 +993,11 @@ def report_1099_summary(
 
     from app.models.bills import BillPayment, BillPaymentAllocation
 
-    from app.services.form_1099 import is_1099_vendor, register_payment_totals
+    from app.services.form_1099 import (
+        is_1099_vendor,
+        not_paid_by_card,
+        register_payment_totals,
+    )
 
     # The same rule as the 1099-NEC / 1096, so a vendor on this summary is
     # on those forms too (NEC type).
@@ -1016,6 +1020,8 @@ def report_1099_summary(
         # a voided payment keeps its allocation rows (the void restores the
         # bills' balances and flags the payment); it is not money paid (#287)
         .filter(BillPayment.is_voided.isnot(True))
+        # nor is one paid from a card on a 1099 (#1756)
+        .filter(not_paid_by_card())
         .group_by(BillPayment.vendor_id)
         .all()
     )
