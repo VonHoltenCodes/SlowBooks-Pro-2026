@@ -249,7 +249,9 @@ def import_transactions(
     """
     from app.services.bank_dedupe import drop_already_imported
 
-    fresh, skipped = drop_already_imported(db, bank_account_id, transactions)
+    fresh, skipped = drop_already_imported(
+        db, bank_account_id, transactions, import_source
+    )
     new_rows = []
     for txn in fresh:
         bt = BankTransaction(

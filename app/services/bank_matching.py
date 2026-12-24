@@ -117,11 +117,24 @@ def _link(bt: BankTransaction, line: TransactionLine, status: str) -> None:
     line.cleared = True
 
 
+def _check_key(value) -> str:
+    """A check number as either side writes it: "001052" and "1052" are one
+    number. "" for none, and for a reference that is not a number (a
+    confirmation code, an invoice number), which says nothing about which
+    check it is."""
+    text = str(value or "").strip()
+    return text.lstrip("0") if text.isdigit() else ""
+
+
 def auto_match(db: Session, bank_account: BankAccount, rows) -> int:
     """Link each unmatched statement line to the one nearest ledger line
     with its amount within ±AUTO_WINDOW_DAYS. A check number narrows to
-    lines carrying it as reference. Two candidates at the same distance is
-    ambiguity, and ambiguity stays unmatched — no guessing."""
+    lines carrying it as reference, and rules out a line carrying another
+    check's number: the statement says check 1052 cleared, so check 1051
+    of the same amount is not it, and was being cleared in its place
+    (#1797). A line with no number of its own still matches on the amount
+    and the date. Two candidates at the same distance is ambiguity, and
+    ambiguity stays unmatched — no guessing."""
     if not bank_account.account_id:
         return 0
     consumed: set[int] = set()
@@ -133,9 +146,17 @@ def auto_match(db: Session, bank_account: BankAccount, rows) -> int:
             db, bank_account.account_id, bt.amount, bt.date, AUTO_WINDOW_DAYS, consumed
         )
         if bt.check_number:
-            by_ref = [c for c in cands if c["reference"] == bt.check_number]
+            number = _check_key(bt.check_number)
+            by_ref = [
+                c
+                for c in cands
+                if c["reference"] == bt.check_number
+                or (number and _check_key(c["reference"]) == number)
+            ]
             if by_ref:
                 cands = by_ref
+            elif number:
+                cands = [c for c in cands if not _check_key(c["reference"])]
         if not cands:
             continue
         nearest = [c for c in cands if c["days_off"] == cands[0]["days_off"]]
