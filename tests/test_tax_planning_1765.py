@@ -288,7 +288,7 @@ def test_api_and_report_are_read_only(client, db_session, seed_accounts):
     assert csv.status_code == 200, csv.text
     assert "CPA review" in csv.text
     assert "'=2+2" in csv.text
-    assert "US-federal-2027.1" in csv.text
+    assert "US-federal-2027.2" in csv.text
     assert "irs.gov" in csv.text
     assert (
         db_session.query(Transaction).count(),
@@ -402,3 +402,105 @@ vm.runInContext(fs.readFileSync('app/static/js/tax_planning.js','utf8')+'\\nglob
     assert "$10,000.00" in html["result"]
     assert "<script>unsafe</script>" not in html["result"]
     assert "&lt;script&gt;unsafe&lt;/script&gt;" in html["result"]
+
+    # Verify the rendered chart values and each bar's shared-scale width,
+    # independently of the JavaScript plotting function. The expected
+    # dollars come from the hand-derived reference case below.
+    import re
+
+    tax, timing = html["result"].split("Timing into 2027", 1)
+    timing = timing.split("Two-year totals and carryforwards", 1)[0]
+    groups = [
+        (
+            tax,
+            [
+                28461.78,
+                7370.93,
+                35832.71,
+                16647.46,
+                16591.46,
+                33238.92,
+                31510.40,
+                5141.32,
+                36651.72,
+            ],
+        ),
+        (timing, [0, 0, 0, 0, 40000, 0, 0, 0, 0, 10000, 0, 0]),
+    ]
+    for markup, expected in groups:
+        labels = re.findall(r'class="tp-value">([^<]+)', markup)
+        widths = re.findall(r'class="tp-bar" style="width:([\d.]+)%', markup)
+        assert labels == [f"${value:,.2f}" for value in expected]
+        assert list(map(float, widths)) == pytest.approx(
+            [100 * value / max(expected) for value in expected]
+        )
+
+
+def test_independent_farm_reference_calculations():
+    """Hand-derived from IRS 2026/27 rate schedules, SE and 199A rules.
+
+    No calls to calculator helpers for expected values. The 2026 baseline
+    has $120k net farm profit, $16,955.46 SE tax, $16,100 standard
+    deduction and 20% of $95,422.27 taxable income before QBI.
+    """
+    data = scenario(payload(), change("commodity", 40000), name="Defer grain")
+    scenario(data, change("expense", 10000), name="Delay expense")
+    scenario(data, change("crop_insurance", 40000), name="Defer claim")
+    base, grain, expense, claim = run(data)
+    expected = [
+        (base, ("28461.78", "7370.93"), "35832.71"),
+        (grain, ("16647.46", "16591.46"), "33238.92"),
+        (expense, ("31510.40", "5141.32"), "36651.72"),
+        (claim, ("16647.46", "16591.46"), "33238.92"),
+    ]
+    for result, annual, total in expected:
+        assert [y["federal_tax"] for y in result["years"]] == list(map(D, annual))
+        assert result["total_federal_tax"] == D(total)
+        assert not result["incomplete"]
+    assert grain["tax_savings_vs_baseline"] == D("2593.79")
+    assert expense["tax_savings_vs_baseline"] == D("-819.01")
+    assert base["years"][0]["qbi_deduction"] == D("19084.45")
+    assert base["years"][0]["taxable_income"] == D("76337.82")
+    assert grain["years"][0]["cash_before_tax"] == 80000
+    assert claim["years"][0]["cash_before_tax"] == 120000
+
+
+def test_2027_social_security_published_wage_base():
+    # SSA's 2027 COLA fact sheet: $192,300 maximum taxable earnings.
+    # $250,000 net farm profit -> $230,875 SE earnings; SS capped at
+    # $192,300 * 12.4%, plus $230,875 * 2.9% Medicare.
+    data = payload()
+    data["years"][1].update(gross_receipts=250000, deductible_expenses=0)
+    y = run(data)[0]["years"][1]
+    assert y["self_employment_tax"] == D("30540.58")
+    assert y["additional_medicare_tax"] == D("277.88")
+    # Covered wages already consume $192,000 of the 2027 limit.
+    data["years"][1].update(own_wages=192000)
+    y = run(data)[0]["years"][1]
+    assert y["self_employment_tax"] == D("6732.58")
+
+
+def test_zero_qbi_needs_no_wage_or_property_inputs():
+    data = payload()
+    data["years"][0].update(gross_receipts=80000, own_wages=350000)
+    year = run(data)[0]["years"][0]
+    assert year["qbi_deduction"] == 0
+    assert not year["incomplete"]
+
+
+def test_schedule_j_changed_election_requires_own_confirmation():
+    data = payload()
+    data["prior_years"] = [
+        dict(year=y, filing_status="single", taxable_income=0)
+        for y in (2023, 2024, 2025)
+    ]
+    data["years"][0].update(schedule_j_election=30000, schedule_j_confirmed=True)
+    data["years"][1].update(schedule_j_election=12000, schedule_j_confirmed=True)
+    y1, y2 = run(data)[0]["years"]
+    assert y1["schedule_j_income_tax"] == D("8312.54")
+    assert y2["schedule_j_income_tax"] == D("1815.43")
+    scenario(data, overrides=[dict(year=2026, schedule_j_election=31000)])
+    with pytest.raises(PlanningError, match="confirmation"):
+        run(data)
+    data["scenarios"][0]["overrides"][0]["schedule_j_confirmed"] = True
+    assert run(data)[1]["years"][0]["schedule_j_elected_income"] == 31000

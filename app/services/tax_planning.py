@@ -128,6 +128,9 @@ def qbi_estimate(taxable, qbi_income, yr, plan, rules, warnings):
         return ZERO, True
 
     eligible = max(ZERO, qbi_income)
+    # No positive QBI means no deduction regardless of wage/property limits.
+    if not eligible:
+        return ZERO, False
     phase = min(
         D(1),
         max(ZERO, taxable - rules.qbi_threshold[plan.filing_status])
@@ -285,6 +288,10 @@ def _projection(plan, scenario):
             override = overrides[y]
             changes = override.model_dump(exclude_unset=True, exclude={"year"})
             changes = {k: v for k, v in changes.items() if v is not None}
+            # Changing an election requires confirmation for that scenario.
+            # An omitted confirmation must not inherit approval of a different amount.
+            if override.schedule_j_election is not None:
+                changes["schedule_j_confirmed"] = override.schedule_j_confirmed
             if override.assets is not None:
                 changes["assets"] = override.assets
             yr = yr.model_copy(update=changes)
