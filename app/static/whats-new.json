@@ -1,4 +1,17 @@
 {
+  "2.34.0": {
+    "title": "A bank feed from LedgerSync, Form 941's tax by month, a Cash Flow statement that sets apart what moved no cash, and lists that keep their buttons in view",
+    "items": [
+      "Release candidate 1 of 2.34.0, for trying the next version: work on a copy of your company file or on the sample company.",
+      "A bank feed from LedgerSync: paste the one-time setup token from LedgerSync in Settings → Connections → Bank Feeds, choose the bank account each checking or savings account imports into, and Sync LedgerSync on Bank Accounts brings posted deposits and withdrawals into To review. The connection only reads.",
+      "Form 941 lists the quarter's tax by month under line 12, for a monthly schedule depositor's line 16. No tax figure changes.",
+      "The Cash Flow statement lists what moved no cash below the statement: equipment bought on a loan is no longer shown as money paid out and money received.",
+      "A list's row buttons stay in view at every text size: a list too wide for its window stands its columns closer, then puts a row's buttons under More.",
+      "The app's questions (\"Void this bill?\") are SlowBooks Pro's own box. Enter is still OK and Escape is still Cancel.",
+      "A journal entry opens its next line by itself, and each line has an Add button for an account missing from the chart.",
+      "A bank file's check number is kept, so a paid check finds the check written in the books; and a bank feed's sync times read in your own time."
+    ]
+  },
   "2.33.5": {
     "title": "Bank imports that keep every line, a 1099 Summary that matches the form, depreciation that adds up however often it is run, and 2027 payroll tables for Minnesota, Vermont and Virginia",
     "items": [
