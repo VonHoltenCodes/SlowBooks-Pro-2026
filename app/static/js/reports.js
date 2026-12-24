@@ -60,6 +60,7 @@ const ReportsPage = {
         'financial-statements': { label: 'Financial Statements Pack', open: (p) => ReportsPage.financialStatementsPdf(p) },
         'fixed-asset-reconciliation': { label: 'Fixed Asset Reconciliation', open: () => ReportsPage.fixedAssetReconciliation() },
         'reconciliation-reports': { label: 'Reconciliation Reports', open: () => ReportsPage.reconciliationReports() },
+        'reconciliation-report': { label: 'Reconciliation', open: (p) => ReportsPage.reconciliationReport(p) },
         'customer-statement':   { label: () => T('Customer Statement'), open: () => ReportsPage.customerStatementPicker() },
         '1099-summary':         { label: '1099 Summary',       open: (p) => ReportsPage.report1099(p) },
         'statement-of-financial-position': { label: 'Statement of Financial Position', open: (p) => ReportsPage.statementOfFinancialPosition(p), asOf: true },
@@ -1522,9 +1523,9 @@ const ReportsPage = {
     _fillLabel(fills) { return fills ? 'Smaller window' : 'Fill window'; },
     // The button, for a report's row of buttons: the shared shell's, and
     // the few reports that draw their own dialog (the 1099 Summary, Past
-    // customers, Reconciliation Reports, Fixed Asset Reconciliation,
-    // Year-End Giving Statements). Each passes { fill: _fills() } to
-    // openModal beside it.
+    // customers, Reconciliation Reports and a reconciliation's own report,
+    // Fixed Asset Reconciliation, Year-End Giving Statements). Each passes
+    // { fill: _fills() } to openModal beside it.
     _fillButton(fills) {
         return `<button type="button" class="btn btn-secondary" id="report-fill-btn" onclick="ReportsPage.toggleFill()"
                     title="${ReportsPage._FILL_HELP}">${ReportsPage._fillLabel(fills)}</button>`;
@@ -4234,7 +4235,7 @@ ReportsPage.reconciliationReports = async function () {
             <td class="amount">${r.cleared_total === null ? '' : formatCurrency(r.cleared_total)}</td>
             <td>${r.completed_at ? formatDate(r.completed_at) : ''}</td>
             <td class="actions" style="white-space:nowrap;">
-                <button type="button" class="btn btn-sm btn-secondary" onclick="BankingPage.showReconReport(${r.id}, ReportsPage.reconciliationReports)">View</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-row-key="reconciliation:${r.id}" onclick="ReportsPage.openReconciliation(${r.id}, this)">View</button>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/print', '_blank')">Print</button>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/pdf', '_blank')">Save PDF</button>
             </td>
@@ -4243,6 +4244,26 @@ ReportsPage.reconciliationReports = async function () {
     openModal('Reconciliation Reports', `${body}
         <div class="form-actions">${ReportsPage._fillButton(ReportsPage._fills())}
             <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { fill: ReportsPage._fills() });
+};
+
+// One reconciliation's report, from the list above: a view with an address
+// of its own (#/reports/reconciliation-report?id=4), opened through the
+// router as a row's hop to a customer's page is (ReportsPage.openCustomer).
+// It was a plain dialog drawn over the list, with no address: the toolbar's
+// Back did nothing over it, though it was a report being read and not a
+// form being filled in (#1790). Now Back returns to the list and puts focus
+// on the row's View, and the report can be reloaded or bookmarked.
+ReportsPage.openReconciliation = function (id, from) {
+    ReportsPage._leaveFrom(from);
+    App.navigate(ReportsPage.viewUrl('reconciliation-report', { id }));
+};
+ReportsPage.reconciliationReport = async function (p) {
+    const id = /^[1-9]\d*$/.test(String((p || {}).id ?? '')) ? parseInt(p.id, 10) : null;
+    if (!id) {
+        toast('Choose a reconciliation from Reconciliation Reports', 'error');
+        return;
+    }
+    await BankingPage.showReconReport(id, { view: true });
 };
 
 // Financial statements pack — one PDF with P&L, Balance Sheet, Trial Balance,
